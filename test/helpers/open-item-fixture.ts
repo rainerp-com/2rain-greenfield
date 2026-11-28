@@ -1,13 +1,16 @@
 /**
- * OPEN-ITEM-1 slice 1: a tenant-declared receivable pair, built by Customize
+ * OPEN-ITEM-1 slices 1 and 2: tenant-declared receivables, built by Customize
  * patches and then given the open-item role as data. A "fee note" is a
  * debit-side item with lines; a "receipt" is a line-less credit-side item
- * with an entered amount; a "receipt application" moves an amount from one
- * receipt to fee notes. No Customize member declares the role before a later
- * slice, so the test edits the authored package the patches produced: the
- * generated issue transition becomes the core's issue operation, the
- * application type's create becomes the core's apply operation, and its other
- * generic operations go (the type is capability owned).
+ * with an entered amount; a "credit note" is a separate credit-side document
+ * with lines, in its own number series. A "receipt application" moves an
+ * amount from one receipt to fee notes, a "credit application" from one
+ * credit note to fee notes. No Customize member declares the role yet, so
+ * the test edits the authored package the patches produced: the generated
+ * issue and void transitions become the core's issue and void operations,
+ * an application type's create becomes the core's apply and its archive the
+ * core's unapply, and its other generic operations go (the type is
+ * capability owned).
  *
  * Fee notes and receipts are a test case only: every block is general
  * (rule 17), and nothing here is code under packages/.
@@ -22,6 +25,8 @@ import {
   normalizeApplicationPackage,
   OPEN_ITEM_APPLY_CAPABILITY,
   OPEN_ITEM_ISSUE_CAPABILITY,
+  OPEN_ITEM_UNAPPLY_CAPABILITY,
+  OPEN_ITEM_VOID_CAPABILITY,
 } from '../../packages/canonical-model/src/index.js';
 import {
   compileApplicationRelease,
@@ -46,18 +51,36 @@ export const NOTE = entity('fee_note');
 export const NOTE_LINES = entity('fee_note_lines');
 export const RECEIPT = entity('receipt');
 export const APPLICATION = entity('receipt_application');
+export const CREDIT = entity('credit_note');
+export const CREDIT_LINES = entity('credit_note_lines');
+export const CREDIT_APPLICATION = entity('credit_application');
 export const note = (local: string) => field(`fee_note_${local}`);
 export const line = (local: string) => field(`fee_note_lines_${local}`);
 export const receipt = (local: string) => field(`receipt_${local}`);
 export const applied = (local: string) => field(`receipt_application_${local}`);
+export const credit = (local: string) => field(`credit_note_${local}`);
+export const creditLine = (local: string) =>
+  field(`credit_note_lines_${local}`);
+export const credited = (local: string) => field(`credit_application_${local}`);
 export const NOTE_ACCOUNT = relation('fee_note_account');
 export const NOTE_LINES_PARENT = relation('fee_note_lines_parent');
 export const RECEIPT_ACCOUNT = relation('receipt_account');
 export const APPLICATION_SOURCE = relation('receipt_application_receipt');
 export const APPLICATION_TARGET = relation('receipt_application_fee_note');
+export const CREDIT_ACCOUNT = relation('credit_note_account');
+export const CREDIT_LINES_PARENT = relation('credit_note_lines_parent');
+export const CREDIT_SOURCE = relation('credit_application_credit_note');
+export const CREDIT_TARGET = relation('credit_application_fee_note');
 export const ISSUE_NOTE = operation('fee_note_action_issue');
 export const ISSUE_RECEIPT = operation('receipt_action_issue');
 export const APPLY = operation('receipt_application_create');
+/** The core's operations on one application type: its create and archive. */
+export const UNAPPLY = operation('receipt_application_archive');
+export const APPLY_CREDIT = operation('credit_application_create');
+export const UNAPPLY_CREDIT = operation('credit_application_archive');
+/** The item types and application types of the fixture. */
+const ITEMS = ['fee_note', 'receipt', 'credit_note'] as const;
+const APPLICATIONS = ['receipt_application', 'credit_application'] as const;
 
 const money = {
   type: 'money',
@@ -78,7 +101,10 @@ const lifecycle = (local: string) => ({
     { label: 'Settled' },
     { label: 'Void' },
   ],
-  transitions: [{ label: 'Issue', from: 'Draft', to: 'Open' }],
+  transitions: [
+    { label: 'Issue', from: 'Draft', to: 'Open' },
+    { label: 'Void', from: 'Open', to: 'Void' },
+  ],
 });
 
 export const patches = [
@@ -160,28 +186,84 @@ export const patches = [
     target: NOTE,
     required: true,
   },
+  {
+    kind: 'addRecordType',
+    label: 'Credit note',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Currency', type: 'currency', required: true },
+      { label: 'Number', type: 'text' },
+      ...figures,
+    ],
+  },
+  lifecycle('credit_note'),
+  {
+    kind: 'addLineTable',
+    entity: CREDIT,
+    label: 'Lines',
+    fields: [
+      { label: 'Item', type: 'text' },
+      { label: 'Amount', ...money },
+    ],
+  },
+  {
+    kind: 'addLink',
+    entity: CREDIT,
+    label: 'Account',
+    target: ACCOUNT,
+    required: true,
+  },
+  {
+    kind: 'addRecordType',
+    label: 'Credit application',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text' },
+      { label: 'Amount', type: 'decimal', scale: 2 },
+    ],
+  },
+  {
+    kind: 'addLink',
+    entity: CREDIT_APPLICATION,
+    label: 'Credit note',
+    target: CREDIT,
+    required: true,
+  },
+  {
+    kind: 'addLink',
+    entity: CREDIT_APPLICATION,
+    label: 'Fee note',
+    target: NOTE,
+    required: true,
+  },
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Authored = Record<string, any>;
 
 let cached: { authored: Authored; bindings: readonly unknown[] } | null = null;
-function patched(): { authored: Authored; bindings: readonly unknown[] } {
-  if (!cached) {
+function patched(extra: readonly unknown[] = []): {
+  authored: Authored;
+  bindings: readonly unknown[];
+} {
+  if (!cached || extra.length > 0) {
     const base = JSON.parse(
       readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
     ) as Record<string, unknown>;
     const result = customization.applyCustomizationPatches(
       base,
-      patches.map((patch) =>
+      [...patches, ...extra].map((patch) =>
         customization.CustomizationPatchSchema.parse(patch),
       ),
     );
     assert.ok(result.status === 'applied', JSON.stringify(result));
-    cached = {
+    const applied = {
       authored: result.authored as Authored,
       bindings: result.permissionBindings,
     };
+    if (extra.length > 0) return applied;
+    cached = applied;
   }
   return structuredClone(cached);
 }
@@ -252,6 +334,10 @@ const openItem = (
     operationId: operation(`${local}_action_issue`),
     transitionId: `${NS}:transition.custom_${local}_issue`,
   },
+  void: {
+    operationId: operation(`${local}_action_void`),
+    transitionId: `${NS}:transition.custom_${local}_void`,
+  },
 });
 
 export interface OpenItemOptions {
@@ -261,6 +347,10 @@ export interface OpenItemOptions {
   readonly looseArchive?: boolean;
   /** Declare the receipt payable (amendment 4's refusal). */
   readonly payableReceipt?: boolean;
+  /** A required link on the receipt application the core never writes. */
+  readonly requiredApplicationLink?: boolean;
+  /** Keep the receipt application's name required (Customize's default). */
+  readonly requiredApplicationName?: boolean;
 }
 
 /** The patched package with the open-item role given as data. */
@@ -268,9 +358,39 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
   authored: Authored;
   bindings: readonly unknown[];
 } {
-  const { authored, bindings } = patched();
-  const prefix: Record<string, string> = { fee_note: 'FN', receipt: 'RC' };
-  for (const local of ['fee_note', 'receipt']) {
+  const { authored, bindings } = patched(
+    options.requiredApplicationLink
+      ? [
+          {
+            kind: 'addLink',
+            entity: APPLICATION,
+            label: 'Account',
+            target: ACCOUNT,
+            required: true,
+          },
+        ]
+      : [],
+  );
+  const prefix: Record<string, string> = {
+    fee_note: 'FN',
+    receipt: 'RC',
+    credit_note: 'CN',
+  };
+  // A person-confirmed core operation in place of a generated one.
+  const toCore = (operationId: string, capabilityId: string) => {
+    const entry = authored.operations.find(
+      (candidate: Authored) => candidate.operationId === operationId,
+    );
+    entry.effect = {
+      capability: ref('capabilityReference', capabilityId),
+      kind: 'registeredCapabilityEffect',
+      schemaVersion: 'v6',
+    };
+    entry.tier = 'o1';
+    entry.confirmation = 'humanRequired';
+    delete entry.precondition;
+  };
+  for (const local of ITEMS) {
     const number = authored.fields.find(
       (entry: Authored) => entry.fieldId === field(`${local}_number`),
     );
@@ -289,25 +409,14 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
           (entry: Authored) =>
             entry.operationId === operation(`${local}_${verb}`),
         ).precondition = draftOnly(local);
-    if (!options.genericIssue) {
-      // The generated transition becomes the core's person-confirmed issue.
-      const issue = authored.operations.find(
-        (entry: Authored) =>
-          entry.operationId === operation(`${local}_action_issue`),
-      );
-      issue.effect = {
-        capability: ref('capabilityReference', OPEN_ITEM_ISSUE_CAPABILITY),
-        kind: 'registeredCapabilityEffect',
-        schemaVersion: 'v6',
-      };
-      issue.tier = 'o1';
-      issue.confirmation = 'humanRequired';
-      delete issue.precondition;
-    }
+    // The generated transitions become the core's issue and void.
+    if (!options.genericIssue)
+      toCore(operation(`${local}_action_issue`), OPEN_ITEM_ISSUE_CAPABILITY);
+    toCore(operation(`${local}_action_void`), OPEN_ITEM_VOID_CAPABILITY);
   }
   // A core-written figure is nobody's input, so no editor offers it.
   const written = new Set(
-    ['fee_note', 'receipt'].flatMap((local) =>
+    ITEMS.flatMap((local) =>
       ['number', 'subtotal', 'total', 'applied', 'balance'].map((role) =>
         field(`${local}_${role}`),
       ),
@@ -322,38 +431,35 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
           (entry: Authored) => !written.has(entry.fieldId),
         );
   }
-  // Only the core writes an application, so its name is optional.
-  authored.fields.find(
-    (entry: Authored) => entry.fieldId === applied('name'),
-  ).presence = 'optional';
-  // The application type is capability owned: its create becomes the apply,
-  // and its other generic writes go.
-  const generic = ['update', 'archive', 'restore'].map((verb) =>
-    operation(`receipt_application_${verb}`),
-  );
-  authored.operations = authored.operations.filter(
-    (entry: Authored) => !generic.includes(entry.operationId),
-  );
-  const apply = authored.operations.find(
-    (entry: Authored) => entry.operationId === APPLY,
-  );
-  apply.effect = {
-    capability: ref('capabilityReference', OPEN_ITEM_APPLY_CAPABILITY),
-    kind: 'registeredCapabilityEffect',
-    schemaVersion: 'v6',
-  };
-  apply.tier = 'o1';
-  apply.confirmation = 'humanRequired';
-  delete apply.precondition;
+  for (const local of APPLICATIONS) {
+    // Only the core writes an application, so its name is optional.
+    if (!(options.requiredApplicationName && local === 'receipt_application'))
+      authored.fields.find(
+        (entry: Authored) => entry.fieldId === field(`${local}_name`),
+      ).presence = 'optional';
+    // The type is capability owned: its create becomes the apply, its
+    // archive the unapply, and its other generic writes go.
+    const generic = ['update', 'restore'].map((verb) =>
+      operation(`${local}_${verb}`),
+    );
+    authored.operations = authored.operations.filter(
+      (entry: Authored) => !generic.includes(entry.operationId),
+    );
+    toCore(operation(`${local}_create`), OPEN_ITEM_APPLY_CAPABILITY);
+    toCore(operation(`${local}_archive`), OPEN_ITEM_UNAPPLY_CAPABILITY);
+  }
   authored.capabilityRequirements = [
     ...authored.capabilityRequirements,
     capabilityRequirement(OPEN_ITEM_ISSUE_CAPABILITY),
     capabilityRequirement(OPEN_ITEM_APPLY_CAPABILITY),
+    capabilityRequirement(OPEN_ITEM_VOID_CAPABILITY),
+    capabilityRequirement(OPEN_ITEM_UNAPPLY_CAPABILITY),
   ];
-  authored.createOnlyFields = [
-    { schemaVersion: 'v6', fieldId: note('currency'), entityId: NOTE },
-    { schemaVersion: 'v6', fieldId: receipt('currency'), entityId: RECEIPT },
-  ];
+  authored.createOnlyFields = ITEMS.map((local) => ({
+    schemaVersion: 'v6',
+    fieldId: field(`${local}_currency`),
+    entityId: entity(local),
+  }));
   authored.openItems = [
     openItem('fee_note', 'debit', {
       lines: { relationId: NOTE_LINES_PARENT, amountFieldId: line('amount') },
@@ -362,6 +468,12 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
       ...openItem('receipt', 'credit', { amountFieldId: receipt('amount') }),
       ...(options.payableReceipt ? { direction: 'payable' } : {}),
     },
+    openItem('credit_note', 'credit', {
+      lines: {
+        relationId: CREDIT_LINES_PARENT,
+        amountFieldId: creditLine('amount'),
+      },
+    }),
   ];
   authored.openItemApplications = [
     {
@@ -371,6 +483,16 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
       targetRelationId: APPLICATION_TARGET,
       amountFieldId: applied('amount'),
       applyOperationId: APPLY,
+      unapplyOperationId: UNAPPLY,
+    },
+    {
+      schemaVersion: 'v6',
+      entityId: CREDIT_APPLICATION,
+      sourceRelationId: CREDIT_SOURCE,
+      targetRelationId: CREDIT_TARGET,
+      amountFieldId: credited('amount'),
+      applyOperationId: APPLY_CREDIT,
+      unapplyOperationId: UNAPPLY_CREDIT,
     },
   ];
   return { authored, bindings };
