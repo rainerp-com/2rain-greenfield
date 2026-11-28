@@ -15,6 +15,11 @@ export interface ServiceUseInput {
 }
 type EarlyReturn = NonNullable<ServiceUseInput['earlyReturn']>;
 
+/** The identity of a band's committed interval: the time from the last
+ * return to a service end held later by a declared early-return rule. */
+export const committedIntervalId = (bandId: string) =>
+  JSON.stringify(['committed', bandId]);
+
 /** Actual use sets the service end (ADR-0083, calculation v3). A live use
  * leg keeps the service open, so cycles continue through the review instant.
  * Once every leg is returned the service ends at the later of the agreed end
@@ -104,6 +109,10 @@ export function serviceUseCoverage(
   // Under a declared early-return rule the time from the last return to the
   // service end (the agreed end, or the minimum term) is committed coverage:
   // it is charged like use once it has elapsed, never before (arrears).
+  // The committed identity is reserved: a use leg carrying it would be read
+  // as a declared hold and clip the cycles after it (quote.ts).
+  if (legs.some((r) => r.id === committedIntervalId(bandId)))
+    throw new Error('Billing service-use leg uses a reserved identity');
   const intervals = legs.map(interval);
   const lastReturn = legs.every((r) => r.end !== null)
     ? Math.max(...legs.map((r) => Date.parse(r.end!)))
@@ -115,7 +124,7 @@ export function serviceUseCoverage(
     Date.parse(serviceEnd) > lastReturn
   )
     intervals.push({
-      id: JSON.stringify(['committed', bandId]),
+      id: committedIntervalId(bandId),
       revision: snapshot.cursor,
       start: new Date(lastReturn).toISOString(),
       end: serviceEnd,

@@ -141,7 +141,7 @@ test(
             // lineage then moves both sides alike, and byte identity still
             // compares the same inputs.
             // DOCUMENT-POSTING: every composed release now carries operation
-            // reader 10, so the preceding binary cannot compile or answer on the
+            // reader 11, so the preceding binary cannot compile or answer on the
             // current first-party base; that half is owed in
             // FIRST-TENANT-OWED.md (older-reader "answers" proofs, 2026-11-28).
             const readAsPredecessor = () =>
@@ -160,7 +160,7 @@ test(
             assert.equal(refused.code, 'UNSUPPORTED_RUNTIME_CAPABILITY');
             assert.match(
               refused.message ?? '',
-              /operation-catalog requires version 10 /u,
+              /operation-catalog requires version 11 /u,
             );
           });
           const url = new URL('/', app.baseUrl);

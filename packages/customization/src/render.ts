@@ -154,7 +154,12 @@ export function renderReleaseDiff(input: {
         terms =
           fee.kind === 'oneOff'
             ? `One charge from “${c.amount}” at ${fee.at}.`
-            : `Charge “${c.amount}” ${billingScheduleText(fee.cadence)}. Proration ${fee.feeProration}, pause policy ${fee.fixedFeeDuringPause}.`;
+            : `Charge “${c.amount}” ${billingScheduleText(fee.cadence)}. Proration ${fee.feeProration}, pause policy ${fee.fixedFeeDuringPause}.` +
+              (c.minimumTerm
+                ? ` Minimum term ${c.minimumTerm.count} ${c.minimumTerm.period} from the agreed start.`
+                : '');
+      } else if (c.kind === 'percentage') {
+        terms = `Charge “${c.rate}” percent of component “${c.base.componentId}” at its ${c.base.stage} amount, before tax.`;
       } else {
         const basis = c.allowanceBasis;
         const allowance =
@@ -165,13 +170,15 @@ export function renderReleaseDiff(input: {
             : basis.quantity;
         terms = `Stream “${c.streamId}” in ${c.unit} with allowance “${allowance}” ${basis.kind} and overage rate “${c.overageRate}”. Allowance proration ${c.allowanceProration}.`;
       }
+      if (c.kind !== 'percentage' && c.discount)
+        terms += ` Discount “${c.discount.rate}” percent (reason ${c.discount.reason}) after the minimum and cap.`;
       lines.push(
         `Component “${c.id}”. ${terms} Tax classification “${c.taxClassification}”.`,
       );
     }
     for (const slot of plan.slots)
       lines.push(
-        `Publish “${slot.id}” in ${slot.kind === 'money' ? slot.currency : slot.unit} with up to ${slot.scale} decimal places.`,
+        `Publish “${slot.id}” in ${slot.kind === 'money' ? slot.currency : slot.kind === 'quantity' ? slot.unit : 'percent'} with up to ${slot.scale} decimal places.`,
       );
   }
   for (const plan of from.billingPlans ?? [])

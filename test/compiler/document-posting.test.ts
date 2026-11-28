@@ -96,7 +96,7 @@ function problem(
     ?.reason;
 }
 
-test('DOCUMENT-POSTING: the product post compiles, its catalog carries the block and the release needs reader 10', () => {
+test('DOCUMENT-POSTING: the product post compiles, its catalog carries the block and the release needs reader 11', () => {
   const compiled = mustCompile(compilerInput(normalizedBytes(source())));
   const family = PROJECTION_FAMILY_IDS.operationCatalog;
   const payload = projectionPayload<{ operations: Json[] }>(compiled, family);

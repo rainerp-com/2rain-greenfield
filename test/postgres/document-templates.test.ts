@@ -316,7 +316,7 @@ test(
                   outcome: 'refused',
                   stage: 'load',
                   code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-                  // DOCUMENT-POSTING: the base now carries operation reader 10, which
+                  // DOCUMENT-POSTING: the base now carries operation reader 11, which
                   // the archived binary refuses first, by name.
                   message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DOCUMENT_POSTING_OPERATION_READER} and this runtime supports 6`,
                 };

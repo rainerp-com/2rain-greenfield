@@ -161,7 +161,7 @@ export const reportAnalysisCase = (archived: boolean) => async () => {
             : work();
         await withReader(async (older) => {
           // DOCUMENT-POSTING: every composed release now carries operation
-          // reader 10, which the preceding binary refuses first, by name; its
+          // reader 11, which the preceding binary refuses first, by name; its
           // "answers a query" half is owed in FIRST-TENANT-OWED.md
           // (older-reader "answers" proofs, 2026-11-28).
           const refusal = (minimumVersion: number) => {

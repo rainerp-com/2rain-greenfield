@@ -25,9 +25,10 @@ import { DocumentPostingBinding } from './document-posting-schema.js';
 /**
  * The operation-catalog reader that understands the block. Assigned at merge
  * (charter rungs rule): the next free operation reader, above the open-item
- * reader (9, OPEN-ITEM-1); assigned 10 at TRAIN-AA.
+ * reader (9 OPEN-ITEM-1 s1, 10 OPEN-ITEM-1 s2); provisional 11 at the rejoin
+ * after TRAIN-AB (10 at the dropped TRAIN-AA merge).
  */
-export const DOCUMENT_POSTING_OPERATION_READER = 10;
+export const DOCUMENT_POSTING_OPERATION_READER = 11;
 
 /** The value a role accepts, independent of any one engine. */
 export type DocumentPostingValueClass =

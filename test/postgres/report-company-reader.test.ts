@@ -338,7 +338,7 @@ test(
                   outcome: 'refused',
                   phase: 'load',
                   code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-                  // DOCUMENT-POSTING: operation reader 10 is refused first.
+                  // DOCUMENT-POSTING: operation reader 11 is refused first.
                   message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DOCUMENT_POSTING_OPERATION_READER} and this runtime supports 6`,
                 });
                 await assertStoredBytes(pool, app.runtime.activeReleaseId, tip);
@@ -409,7 +409,7 @@ test(
                   outcome: 'refused',
                   phase: 'load',
                   code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-                  // DOCUMENT-POSTING: operation reader 10 is refused first,
+                  // DOCUMENT-POSTING: operation reader 11 is refused first,
                   // whatever surface floor the release also needs.
                   message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DOCUMENT_POSTING_OPERATION_READER} and this runtime supports 6`,
                 });

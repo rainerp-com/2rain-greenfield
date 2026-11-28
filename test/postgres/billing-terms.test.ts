@@ -1876,7 +1876,7 @@ test('a period meter reviews the first earned cycle through its company-scoped g
         assert.deepEqual(await probeArchivedBilling(run, f), {
           outcome: 'refused',
           code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-          // DOCUMENT-POSTING: operation reader 10 is refused first, by name.
+          // DOCUMENT-POSTING: operation reader 11 is refused first, by name.
           message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DOCUMENT_POSTING_OPERATION_READER} and this runtime supports 6`,
         });
       });

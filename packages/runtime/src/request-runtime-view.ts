@@ -188,8 +188,9 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     capabilityId: 'northstar.runtime:capability.operation-catalog',
     // 8 reads derived fields, create-only fields, money compared with zero
     // and a totalled relation's maximum and header lock (ADR-0094); 9 an
-    // operation's open-item binding (OPEN-ITEM-1); 10 reads the
-    // document-posting binding (DOCUMENT-POSTING).
+    // operation's open-item binding (OPEN-ITEM-1); 10 its void, unapply and
+    // ledger bindings (OPEN-ITEM-1 s2); 11 reads the document-posting binding
+    // (DOCUMENT-POSTING).
     maximumSupportedVersion: DOCUMENT_POSTING_OPERATION_READER,
   },
   [REQUEST_RUNTIME_FORMULA_RULE_FAMILY]: {
@@ -266,10 +267,13 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // WORKFLOW-3 s1, assigned at TRAIN-Y).
     // 56 reads per-component billing timing: a recurring fixed fee in
     // advance under keepPaidPeriod (BILLING_TIMING_READER, BILLING-1 s3a-ii;
-    // assigned at TRAIN-Z). A literal, because the name law keeps engine
-    // names out of this generic file; request-runtime-view.test.ts pins it
-    // to the constant.
-    maximumSupportedVersion: 56,
+    // assigned at TRAIN-Z).
+    // 57 reads billing pricing adjustments: a fee's minimum term, percent
+    // discounts and percentage components (BILLING_PRICING_READER, BILLING-1
+    // s3a-ii-b; provisional, assigned at merge). A literal, because the name
+    // law keeps engine names out of this generic file;
+    // request-runtime-view.test.ts pins it to the constant.
+    maximumSupportedVersion: 57,
   },
 });
 

@@ -110,7 +110,7 @@ test(
           };
           await withArchivedCustomizationRuntime(preceding, async (run) => {
             // DOCUMENT-POSTING: every composed release now carries operation
-            // reader 10, so the preceding binary cannot answer on, or compile,
+            // reader 11, so the preceding binary cannot answer on, or compile,
             // the current first-party base; that half is owed in
             // FIRST-TENANT-OWED.md (older-reader "answers" proofs, 2026-11-28).
             await activate(shipmentType);

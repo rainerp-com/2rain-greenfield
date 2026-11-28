@@ -14,6 +14,7 @@ import {
   BILLING_ALLOCATION_READER,
   BILLING_RULES_READER,
   BILLING_TIMING_READER,
+  BILLING_PRICING_READER,
   BILLING_INTERVAL_READER,
 } from '../../packages/canonical-model/src/billing.js';
 import { RECORD_TEMPLATE_READER } from '../../packages/canonical-model/src/record-template.js';
@@ -443,8 +444,8 @@ test(
                 );
                 assert.match(
                   refused.message ?? '',
-                  // DOCUMENT-POSTING: operation reader 10 is refused first, by name.
-                  /northstar\.runtime:capability\.operation-catalog requires version 10 and this runtime supports 6/u,
+                  // DOCUMENT-POSTING: operation reader 11 is refused first, by name.
+                  /northstar\.runtime:capability\.operation-catalog requires version 11 and this runtime supports 6/u,
                 );
               },
             );
@@ -571,6 +572,7 @@ test('the capability comparison binds the family to its capability, then compare
     BILLING_RULES_READER,
     RECORD_TRANSITIONED_TRIGGER_READER,
     BILLING_TIMING_READER,
+    BILLING_PRICING_READER,
   ];
   // Each capability owns its own rung: a renumbering collision at a merge
   // would let one feature's floor stand in for another's.
@@ -631,7 +633,7 @@ test('the capability comparison binds the family to its capability, then compare
   // capability on one side alone reds here rather than in production.
   assert.deepEqual(SUPPORTED_RUNTIME_CAPABILITIES[surface], {
     capabilityId: 'northstar.runtime:capability.surface-manifest',
-    maximumSupportedVersion: BILLING_TIMING_READER,
+    maximumSupportedVersion: BILLING_PRICING_READER,
   });
 });
 
@@ -1265,7 +1267,7 @@ test('G1-P5 pins one immutable release while policy and pointer authority remain
               ],
               {
                 capabilityId: 'northstar.runtime:capability.surface-manifest',
-                maximumSupportedVersion: BILLING_TIMING_READER,
+                maximumSupportedVersion: BILLING_PRICING_READER,
               },
             );
           },
@@ -1290,7 +1292,7 @@ test('G1-P5 pins one immutable release while policy and pointer authority remain
                 ),
               'UNSUPPORTED_RUNTIME_CAPABILITY',
               new RegExp(
-                `requires version 999 and this runtime supports ${BILLING_TIMING_READER}`,
+                `requires version 999 and this runtime supports ${BILLING_PRICING_READER}`,
               ),
             );
           },
@@ -1321,7 +1323,7 @@ test('G1-P5 pins one immutable release while policy and pointer authority remain
                 ),
               'UNSUPPORTED_RUNTIME_CAPABILITY',
               new RegExp(
-                `requires version 999 and this runtime supports ${BILLING_TIMING_READER}`,
+                `requires version 999 and this runtime supports ${BILLING_PRICING_READER}`,
               ),
             );
           },
