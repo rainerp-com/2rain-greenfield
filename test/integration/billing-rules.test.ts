@@ -2491,9 +2491,14 @@ test('B2 time: early return, keepPaidPeriod and the overrun over service use (E6
 
 test('B2 time: a minimum term charges exactly the term, and never shrinks an opened cycle (time analogues of 900 / 1110)', () => {
   // Open-ended, early-return term 10 days, returned day 3: the service is held
-  // to day 10. The second cycle opens after the return, so it adds no agreed
-  // floor: 10 days, 300.00, never 14 days.
+  // to day 10. The held time falls due at the return (ruling 2026-11-28, as a
+  // fee term falls due at the service end): 10 days, 300.00 on day 3. The
+  // second cycle opens after the return and adds no floor: never 14 days.
   const term = { bill: 'actualEnd', minimumTerm: { period: 'day', count: 10 } };
+  assert.deepEqual(
+    e6Use(3, 3, { agreedDays: null, earlyReturn: term }),
+    timeLine('30000'),
+  );
   assert.deepEqual(
     e6Use(10, 3, { periodStart: 7, agreedDays: null, earlyReturn: term }),
     timeLine('30000', e6Day(7)),

@@ -527,16 +527,23 @@ function calculate(
       ? Math.max(...heldFrom)
       : Number.POSITIVE_INFINITY;
   // Advance time (s3a-ii-c): the agreed interval is a floor through the end
-  // of the latest owed invoice cycle (clipped to the agreed end). A cycle
-  // that opens after the last return adds no floor: its time is the
-  // committed interval, billed as it elapses, so a held term is charged
-  // exactly (ruling 2026-11-28). Actual use past the floor is billed in
-  // arrears on top (the overrun).
+  // of the latest owed invoice cycle (clipped to the agreed end). Once every
+  // band is returned, a held end (an early-return term, or the agreed end
+  // under agreedEnd) caps the floor and falls due at the return, as a fee
+  // term falls due at the service end (ruling 2026-11-28): a cycle that
+  // opens after the return adds no floor of its own, so the hold is charged
+  // exactly. Actual use past the floor is billed in arrears on top.
+  const heldThrough = Number.isFinite(committedFrom)
+    ? Math.max(...committed.map((s) => s.end))
+    : anchor;
   const advancedThrough =
     advanceTime.length && plan.schedule.kind !== 'onServiceEnd'
       ? openedOccurrences(calendar, plan.schedule, asOf, serviceEnd)
           .filter((o) => o.start < committedFrom)
-          .reduce((m, o) => Math.max(m, Math.min(o.fullEnd, agreedEnd)), anchor)
+          .reduce(
+            (m, o) => Math.max(m, Math.min(o.fullEnd, agreedEnd)),
+            heldThrough,
+          )
       : anchor;
   for (const c of advanceOnly
     ? advanceTime
