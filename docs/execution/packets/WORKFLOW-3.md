@@ -56,6 +56,8 @@ Rung 55 (assigned at TRAIN-Y; provisional 54). No preceding-binary proof was bui
 
 **Slice 1b · engineFactChanged (Booking commitment states), BUILD 2026-11-28.** Critical (migration, a definer in a capability writer, grant SQL; rule 24). Design: `notes/WORKFLOW-3-s1b` design note; Mythos design read APPROVE WITH AMENDMENTS E1-E9. Migrations 0077 (generic) and 0078 (Booking) and rung 57 are provisional (renumbered after TRAIN-Z took 0076 and rung 56). **Merge gate E9:** 0078 needs an owner or delegated ADR-0073 line.
 
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46172213632 (on f5f25c0c3; later commits are test-only: the journey became a subtest so every control is measured). Controls 9/9 green: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46175176145 (on 4de5727f9).
+
 ## What slice 1b adds
 
 - E1 (s1 review findings 1-2, test-only): the state-writer census counts managed-table upserts, matches case-insensitively, scans `apps/`, lists `goods-receipt.ts`, and derives each writer's machines from its state-field literals (settlement's family template expanded; any other template reds).
@@ -82,3 +84,6 @@ Nine controls in [`WORKFLOW-3-s1b.expected-red.json`](../../../test/evidence/WOR
 - The Booking actor carries no cause, so self-cause and depth do not apply to facts (FIRST-TENANT-OWED).
 - Deploy the worker with or before 0077; occurrence pruning (FIRST-TENANT-OWED).
 - No eval base can serve a Booking binding, so the positive member eval is a dated exception; EF01 scores "unsupported" on a base with no fact.
+- Mythos review (MERGE): findings 1-3 fixed (every DO UPDATE is counted or listed; a read-only writer's write statements carry no literal state field, a state column passed through a variable is still only the reason's word; the drafter says a created subject starts nothing).
+- The prep-task check is scoped to the journey's two companies: the full run showed prep-task creations in two companies the journey never creates, which the Customize verification appears to write (s1's suites filter by record ID for the same reason). Not traced to its writer.
+- TRAIN-Z: a recordTransitioned workflow on an open item's machine is refused at compile (unit test), backing the census's read-only classification of the open-item executor.
