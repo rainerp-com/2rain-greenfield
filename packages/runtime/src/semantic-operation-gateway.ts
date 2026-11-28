@@ -1,7 +1,19 @@
 import {
+  parseCompiledDerivedFields,
+  parseCompiledTotalledRelations,
+  parseCreateOnlyFieldIds,
+  type CompiledDerivedField,
+  type CompiledTotalledRelation,
+} from '../../canonical-model/src/line-totals.js';
+import {
   BOOKING_CAPABILITY,
   BookingOperationBinding,
 } from '@north-star/canonical-model';
+import {
+  OPEN_ITEM_BINDING_CAPABILITY,
+  OPEN_ITEM_CAPABILITIES,
+  OpenItemOperationBinding,
+} from '../../canonical-model/src/open-item.js';
 import { authorizedDateTimeWorkingCompany } from './date-time-working-company.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
 import {
@@ -107,6 +119,8 @@ export interface RegisteredRecordOperationDefinition extends RegisteredOperation
 
 export interface RegisteredCapabilityOperationDefinition extends RegisteredOperationDefinitionBase {
   readonly booking?: BookingOperationBinding;
+  /** OPEN-ITEM-1: the compiled binding an issue or apply executes by. */
+  readonly openItem?: OpenItemOperationBinding;
   readonly effect: {
     readonly capability: {
       readonly kind: string;
@@ -208,6 +222,12 @@ export interface RegisteredOperationInputContract {
   readonly systemInput?: RegisteredOperationSystemInput;
   /** Fields a create assigns on the server; none of them is an input. */
   readonly assignedFields?: readonly RegisteredOperationAssignedField[];
+  /** ADR-0094: derived targets the server computes on create and update. */
+  readonly derivedFields?: readonly CompiledDerivedField[];
+  /** ADR-0094: fields an update refuses, named for the editor (update only). */
+  readonly createOnlyFieldIds?: readonly string[];
+  /** ADR-0094: a line write's totalled parent: header lock and maximum. */
+  readonly totalledRelations?: readonly CompiledTotalledRelation[];
   readonly writableFieldIds: readonly string[];
 }
 
@@ -1488,6 +1508,7 @@ export function assertPinnedOperationDefinition(
       ...(hasInputContract ? ['inputContract'] : []),
       ...(hasLabel ? ['label'] : []),
       ...(Object.hasOwn(value, 'booking') ? ['booking'] : []),
+      ...(Object.hasOwn(value, 'openItem') ? ['openItem'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
     ],
     invalid,
@@ -1544,6 +1565,26 @@ export function assertPinnedOperationDefinition(
     )
       throw invalid(
         'booking operation requires a released binding and the declared approval',
+      );
+  }
+  // OPEN-ITEM-1: an open-item operation carries exactly its binding, and a
+  // binding rides only the person-confirmed core operation it was compiled for.
+  const openItemCapability =
+    isRecord(value.effect.capability) &&
+    typeof value.effect.capability.targetId === 'string' &&
+    OPEN_ITEM_CAPABILITIES.includes(value.effect.capability.targetId);
+  if (Object.hasOwn(value, 'openItem') || openItemCapability) {
+    const binding = OpenItemOperationBinding.safeParse(value.openItem);
+    if (
+      !binding.success ||
+      value.effect.kind !== 'registeredCapabilityEffect' ||
+      !isRecord(value.effect.capability) ||
+      value.effect.capability.targetId !==
+        OPEN_ITEM_BINDING_CAPABILITY[binding.data.bindingVersion] ||
+      value.confirmation !== 'humanRequired'
+    )
+      throw invalid(
+        'open-item operation requires its released binding and the declared approval',
       );
   }
   if (value.effect.kind === 'registeredCapabilityEffect') {
@@ -1884,10 +1925,14 @@ function assertOperationInputContract(
   }
   const hasSystemInput = Object.hasOwn(value, 'systemInput');
   const hasAssignedFields = Object.hasOwn(value, 'assignedFields');
+  const lineTotalKeys = (
+    ['createOnlyFieldIds', 'derivedFields', 'totalledRelations'] as const
+  ).filter((key) => Object.hasOwn(value, key));
   assertExactKeys(
     value,
     [
       ...(hasAssignedFields ? ['assignedFields'] : []),
+      ...lineTotalKeys,
       'closedArgumentKeys',
       'fields',
       'relationInputs',
@@ -1934,6 +1979,16 @@ function assertOperationInputContract(
         throw invalid('pinned assigned field has an invalid shape');
     }
   }
+  // ADR-0094 keys, each read exactly by the one shared reader.
+  if (
+    (Object.hasOwn(value, 'derivedFields') &&
+      parseCompiledDerivedFields(value.derivedFields) === null) ||
+    (Object.hasOwn(value, 'createOnlyFieldIds') &&
+      parseCreateOnlyFieldIds(value.createOnlyFieldIds) === null) ||
+    (Object.hasOwn(value, 'totalledRelations') &&
+      parseCompiledTotalledRelations(value.totalledRelations) === null)
+  )
+    throw invalid('pinned line-total contract has an invalid shape');
   if (
     (value.schemaVersion !== 'northstar.module-input-contract/v1' &&
       value.schemaVersion !== 'northstar.module-input-contract/v2' &&

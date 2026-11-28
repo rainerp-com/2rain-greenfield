@@ -40,10 +40,10 @@
     },
     {
       "name": "billing-booking-microseconds",
-      "claim": "Billing accepts the microsecond instants Booking writes and truncates them to the millisecond.",
-      "file": "packages/postgres-provider/src/billing-booking-usage.ts",
-      "original": "  .transform(truncateBookingInstant);",
-      "replacement": "  .refine((s) => !/\\.\\d{3}\\d*[1-9]/u.test(s), 'Booking time exceeds the Billing precision')\n  .transform(truncateBookingInstant);",
+      "claim": "Booking hands Billing its microsecond instants through the service-use protocol truncated to the millisecond.",
+      "file": "packages/canonical-model/src/booking.ts",
+      "original": "  return truncateBookingInstant(bookingInstant.parse(value));",
+      "replacement": "  const text = bookingInstant.parse(value);\n  if (/\\.\\d{3}\\d*[1-9]/u.test(text))\n    throw new Error('Booking time exceeds the Billing precision');\n  return truncateBookingInstant(text);",
       "test": {
         "files": ["test/integration/billing-booking-possession.test.ts"],
         "namePattern": "^Booking microsecond instants truncate toward the past to the Billing millisecond$"
@@ -59,9 +59,9 @@
     {
       "name": "billing-booking-live-leg",
       "claim": "A live use leg keeps the hire open past its agreed end.",
-      "file": "packages/postgres-provider/src/billing-booking-usage.ts",
-      "original": "    if (leg.effectiveEnd === null) return null;",
-      "replacement": "    if (leg.effectiveEnd === null) return agreedEnd;",
+      "file": "packages/domain/src/billing/service-use.ts",
+      "original": "    if (leg.end === null) return null;",
+      "replacement": "    if (leg.end === null) return agreedEnd;",
       "test": {
         "files": ["test/integration/billing-booking-possession.test.ts"],
         "namePattern": "^a live use leg past the agreed end keeps earning completed cycles$"
@@ -77,7 +77,7 @@
     {
       "name": "billing-booking-overrun",
       "claim": "A hire returned after its agreed end bills through the recorded return.",
-      "file": "packages/postgres-provider/src/billing-booking-usage.ts",
+      "file": "packages/domain/src/billing/service-use.ts",
       "original": "agreedEnd === null ? returned : Math.max(returned, Date.parse(agreedEnd)),",
       "replacement": "agreedEnd === null ? returned : Date.parse(agreedEnd),",
       "test": {
@@ -148,10 +148,10 @@
     },
     {
       "name": "billing-booking-possession-wired",
-      "claim": "The released quote query sets the hire service end from Booking possession.",
-      "file": "packages/postgres-provider/src/billing-quote.ts",
-      "original": "  evidence.serviceEnd = bookingPossessionServiceEnd(",
-      "replacement": "  void bookingPossessionServiceEnd(",
+      "claim": "The released quote query sets the hire service end from actual use (Booking through the service-use protocol).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "    evidence.serviceEnd = serviceUseEnd(",
+      "replacement": "    void serviceUseEnd(",
       "test": {
         "files": ["test/postgres/billing-terms.test.ts"],
         "namePattern": "^an equipment hire reviews possession Booking stamped on its production clock through the released quote query$"
@@ -161,6 +161,1418 @@
           "file": "test/postgres/billing-terms.test.ts",
           "name": "an equipment hire reviews possession Booking stamped on its production clock through the released quote query",
           "expected": "a live hire past its end is open"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-prorate",
+      "claim": "The prorate combination charges the reached rate pro rata (10 days at 100 a week is 142.86).",
+      "file": "packages/domain/src/billing/cover.ts",
+      "original": "      return prorateCover(segments, monthDays, component, values, budget);",
+      "replacement": "      return bestCover(segments, monthDays, component, values, budget);",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B1: each combination rule prices 3, 10 and 13 days at 20 a day or 100 a week$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B1: each combination rule prices 3, 10 and 13 days at 20 a day or 100 a week",
+          "expected": "prorate \\(the tier reached\\)"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-ladder",
+      "claim": "The ladder combination fills whole blocks from the longest rate down (13 days is 220 uncapped).",
+      "file": "packages/domain/src/billing/cover.ts",
+      "original": "      return ladderCover(segments, monthDays, component, values, budget);",
+      "replacement": "      return bestCover(segments, monthDays, component, values, budget);",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B1: each combination rule prices 3, 10 and 13 days at 20 a day or 100 a week$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B1: each combination rule prices 3, 10 and 13 days at 20 a day or 100 a week",
+          "expected": "ladder without a cap"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-ladder-cap",
+      "claim": "A ladder capped at the next tier never charges more than one more block of the rate above.",
+      "file": "packages/domain/src/billing/cover.ts",
+      "original": "    if (capped && rest.price.compare(offer.rate) > 0) {",
+      "replacement": "    if (capped && false) {",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B1: each combination rule prices 3, 10 and 13 days at 20 a day or 100 a week$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B1: each combination rule prices 3, 10 and 13 days at 20 a day or 100 a week",
+          "expected": "ladder capped at the next tier"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-best-price",
+      "claim": "bestPrice, the default, keeps the least exact price of any cover.",
+      "file": "packages/domain/src/billing/cover.ts",
+      "original": "      return bestCover(segments, monthDays, component, values, budget);",
+      "replacement": "      return ladderCover(segments, monthDays, component, values, budget);",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B1: each combination rule prices 3, 10 and 13 days at 20 a day or 100 a week$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B1: each combination rule prices 3, 10 and 13 days at 20 a day or 100 a week",
+          "expected": "bestPrice, declared"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-partial",
+      "claim": "A per-rate partial rule decides whether a final partial block of that rate is whole or pro rata.",
+      "file": "packages/domain/src/billing/cover.ts",
+      "original": "  if (declared) return declared === 'prorate';",
+      "replacement": "  if (declared) return false;",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B1: a per\\-rate partial rule prorates a final partial block of that rate$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B1: a per-rate partial rule prorates a final partial block of that rate",
+          "expected": "18000 !== 17000"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-cap-multiple",
+      "claim": "A cap can be a whole multiple of an offered rate.",
+      "file": "packages/domain/src/billing/cover.ts",
+      "original": "  return decimal(values[component.rates[cap.rate]!]!).times(integer(cap.times));",
+      "replacement": "  return decimal(values[component.rates[cap.rate]!]!);",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B1: a cap can be a whole multiple of an offered rate$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B1: a cap can be a whole multiple of an offered rate",
+          "expected": "\\+\\s+10000"
+        }
+      ]
+    },
+    {
+      "name": "billing-per-quantity",
+      "claim": "A per-quantity fee multiplies by the service's commercial quantity (5 seats x fee).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      const quantity = c.perQuantity ? coverage.bands[0]!.quantity : one;",
+      "replacement": "      const quantity = one;",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B7: a per\\-quantity fee charges 5 seats x the monthly fee$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B7: a per-quantity fee charges 5 seats x the monthly fee",
+          "expected": "\\+\\s+'1500'"
+        }
+      ]
+    },
+    {
+      "name": "billing-early-return-actual-end",
+      "claim": "Under actualEnd an early return ends the service at the return, not the agreed end.",
+      "file": "packages/domain/src/billing/service-use.ts",
+      "original": "    if (earlyReturn.bill === 'agreedEnd' && agreedEnd !== null)",
+      "replacement": "    if (agreedEnd !== null)",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B9: early return bills to the agreed end or the actual end, and absent keeps v3$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B9: early return bills to the agreed end or the actual end, and absent keeps v3",
+          "expected": "\\+\\s+cents: '15000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-early-return-committed",
+      "claim": "Under agreedEnd the time from the return to the agreed end is billed once it has elapsed.",
+      "file": "packages/domain/src/billing/service-use.ts",
+      "original": "    Date.parse(serviceEnd) > lastReturn",
+      "replacement": "    Date.parse(serviceEnd) < lastReturn",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B9: early return bills to the agreed end or the actual end, and absent keeps v3$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B9: early return bills to the agreed end or the actual end, and absent keeps v3",
+          "expected": "\\+\\s+cents: '9000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-minimum-term",
+      "claim": "A minimum term in periods holds the service open until it elapses.",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "      term && minimumTermEnd(evidence, term),",
+      "replacement": "      undefined,",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B9: a minimum term in periods holds the service open until it elapses$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B9: a minimum term in periods holds the service open until it elapses",
+          "expected": "-\\s+cents: '21000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-replay-rule",
+      "claim": "The reader-45 provider-named declaration reads as the service-use protocol with its slot as subject.",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "  if (source.kind === 'evidenceQuery') return source;",
+      "replacement": "  if (source.kind === 'evidenceQuery') return source;\n  if (source.kind !== 'evidenceQuery') return undefined;",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^the evidence source declares the service\\-use protocol and the persisted reader\\-45 form replays as it$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "the evidence source declares the service-use protocol and the persisted reader-45 form replays as it",
+          "expected": "\\+ undefined"
+        }
+      ]
+    },
+    {
+      "name": "billing-evidence-protocol",
+      "claim": "An evidence query must implement the declared service-use protocol (a registered provider for its binding).",
+      "file": "packages/compiler/src/billing.ts",
+      "original": "      const provider = serviceUseProvider(model?.binding);",
+      "replacement": "      const provider = serviceUseProvider(model?.binding) ?? serviceUseProvider('northstar.booking:protocol.owner_usage_v1');",
+      "test": {
+        "files": ["test/postgres/billing-terms.test.ts"],
+        "namePattern": "^any read model implementing the service\\-use protocol is an evidence source, and its provider checks the subject$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-terms.test.ts",
+          "name": "any read model implementing the service-use protocol is an evidence source, and its provider checks the subject",
+          "expected": "evidence: the query implements the service-use protocol"
+        }
+      ]
+    },
+    {
+      "name": "billing-quantity-field",
+      "claim": "A bound record quantity is a required exact number on the billed record.",
+      "file": "packages/compiler/src/billing.ts",
+      "original": "      quantityProblem(interval.quantityFieldId) ||",
+      "replacement": "      false ||",
+      "test": {
+        "files": ["test/postgres/billing-terms.test.ts"],
+        "namePattern": "^a bound record quantity is a required exact number on the billed record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-terms.test.ts",
+          "name": "a bound record quantity is a required exact number on the billed record",
+          "expected": "an optional quantity cannot bind"
+        }
+      ]
+    },
+    {
+      "name": "billing-usage-company-scope",
+      "claim": "The usage query is scoped to exactly one company.",
+      "file": "packages/compiler/src/billing.ts",
+      "original": "        usage.legalEntityScope?.cardinality !== 'exactlyOne' ||",
+      "replacement": "        false ||",
+      "test": {
+        "files": ["test/postgres/billing-terms.test.ts"],
+        "namePattern": "^any read model implementing the service\\-use protocol is an evidence source, and its provider checks the subject$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-terms.test.ts",
+          "name": "any read model implementing the service-use protocol is an evidence source, and its provider checks the subject",
+          "expected": "evidence: the usage query is scoped to one company"
+        }
+      ]
+    },
+    {
+      "name": "billing-usage-owner-query",
+      "claim": "The usage query reads the billing owner (source) query.",
+      "file": "packages/compiler/src/billing.ts",
+      "original": "        model.queries.owner?.targetId !== source?.queryId ||",
+      "replacement": "        false ||",
+      "test": {
+        "files": ["test/postgres/billing-terms.test.ts"],
+        "namePattern": "^any read model implementing the service\\-use protocol is an evidence source, and its provider checks the subject$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-terms.test.ts",
+          "name": "any read model implementing the service-use protocol is an evidence source, and its provider checks the subject",
+          "expected": "evidence: the usage query reads the billing owner query"
+        }
+      ]
+    },
+    {
+      "name": "billing-slot-owner",
+      "claim": "The Booking subject is a slot whose owner is the billed record type.",
+      "file": "packages/canonical-model/src/booking.ts",
+      "original": "        op.booking.ownerEntity === query.sourceEntity.targetId &&",
+      "replacement": "        true &&",
+      "test": {
+        "files": ["test/postgres/billing-terms.test.ts"],
+        "namePattern": "^any read model implementing the service\\-use protocol is an evidence source, and its provider checks the subject$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-terms.test.ts",
+          "name": "any read model implementing the service-use protocol is an evidence source, and its provider checks the subject",
+          "expected": "evidence: the slot owner is the billing entity"
+        }
+      ]
+    },
+    {
+      "name": "billing-slot-tracked",
+      "claim": "The Booking subject is a tracked slot.",
+      "file": "packages/canonical-model/src/booking.ts",
+      "original": "        op.booking.fulfilmentMode === 'tracked' &&",
+      "replacement": "        true &&",
+      "test": {
+        "files": ["test/postgres/billing-terms.test.ts"],
+        "namePattern": "^any read model implementing the service\\-use protocol is an evidence source, and its provider checks the subject$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-terms.test.ts",
+          "name": "any read model implementing the service-use protocol is an evidence source, and its provider checks the subject",
+          "expected": "evidence: the slot is tracked"
+        }
+      ]
+    },
+    {
+      "name": "billing-meter-no-time",
+      "claim": "A meter source has no time component.",
+      "file": "packages/compiler/src/billing.ts",
+      "original": "            c.kind === 'time' ||",
+      "replacement": "            false ||",
+      "test": {
+        "files": ["test/postgres/billing-terms.test.ts"],
+        "namePattern": "^period meter bindings require distinct selected boundaries, canonical units and a single stream$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-terms.test.ts",
+          "name": "period meter bindings require distinct selected boundaries, canonical units and a single stream",
+          "expected": "a meter source has no time component"
+        }
+      ]
+    },
+    {
+      "name": "billing-meter-per-cycle",
+      "claim": "A meter source uses a per-cycle allowance.",
+      "file": "packages/compiler/src/billing.ts",
+      "original": "              (c.allowanceBasis.kind !== 'perCycle' ||",
+      "replacement": "              (false ||",
+      "test": {
+        "files": ["test/postgres/billing-terms.test.ts"],
+        "namePattern": "^period meter bindings require distinct selected boundaries, canonical units and a single stream$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-terms.test.ts",
+          "name": "period meter bindings require distinct selected boundaries, canonical units and a single stream",
+          "expected": "a meter source uses a per-cycle allowance"
+        }
+      ]
+    },
+    {
+      "name": "billing-readings-basis",
+      "claim": "Boundary readings require a usage-only basis.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      e.basis !== 'usageOnly' ||",
+      "replacement": "      false ||",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^boundary readings refuse every shape that is not one unpaused meter cycle$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "boundary readings refuse every shape that is not one unpaused meter cycle",
+          "expected": "Missing expected exception: basis"
+        }
+      ]
+    },
+    {
+      "name": "billing-readings-usage-events",
+      "claim": "Boundary readings refuse usage events beside them.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      e.usage.length ||",
+      "replacement": "      false ||",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^boundary readings refuse every shape that is not one unpaused meter cycle$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "boundary readings refuse every shape that is not one unpaused meter cycle",
+          "expected": "Missing expected exception: usage events"
+        }
+      ]
+    },
+    {
+      "name": "billing-readings-pauses",
+      "claim": "Boundary readings refuse pauses.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      e.pauses.length ||",
+      "replacement": "      false ||",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^boundary readings refuse every shape that is not one unpaused meter cycle$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "boundary readings refuse every shape that is not one unpaused meter cycle",
+          "expected": "Missing expected exception: pauses"
+        }
+      ]
+    },
+    {
+      "name": "billing-readings-opening",
+      "claim": "The opening reading is at the period start.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      e.periodMeter.opening.at !== e.periodStart ||",
+      "replacement": "      false ||",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^boundary readings refuse every shape that is not one unpaused meter cycle$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "boundary readings refuse every shape that is not one unpaused meter cycle",
+          "expected": "opening instant"
+        }
+      ]
+    },
+    {
+      "name": "billing-readings-stream",
+      "claim": "The readings belong to the meter component's stream.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "          (c.streamId !== e.periodMeter!.streamId ||",
+      "replacement": "          (false ||",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^boundary readings refuse every shape that is not one unpaused meter cycle$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "boundary readings refuse every shape that is not one unpaused meter cycle",
+          "expected": "Missing expected exception: stream"
+        }
+      ]
+    },
+    {
+      "name": "billing-readings-per-cycle",
+      "claim": "Boundary readings rate only a per-cycle allowance.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "            c.allowanceBasis.kind !== 'perCycle'),",
+      "replacement": "            false),",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^boundary readings refuse every shape that is not one unpaused meter cycle$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "boundary readings refuse every shape that is not one unpaused meter cycle",
+          "expected": "Missing expected exception: per-cycle allowance"
+        }
+      ]
+    },
+    {
+      "name": "billing-invalid-service-period",
+      "claim": "An arrears review refuses a period before the anchor or an end at it.",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "  if (start < anchor || (end !== null && end <= anchor))",
+      "replacement": "  if (false)",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^an arrears review refuses an invalid service period$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "an arrears review refuses an invalid service period",
+          "expected": "a period before the anchor"
+        }
+      ]
+    },
+    {
+      "name": "billing-engagement-own-facts",
+      "claim": "A Booking engagement carries only its own booking's facts.",
+      "file": "packages/canonical-model/src/booking.ts",
+      "original": "      (r) => r.bookingId === bookingId && !r.voided && r.kind === kind,",
+      "replacement": "      (r) => !r.voided && r.kind === kind,",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^a service\\-use engagement carries only its own facts in its own unit$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "a service-use engagement carries only its own facts in its own unit",
+          "expected": "\\+\\s+'theirs'"
+        }
+      ]
+    },
+    {
+      "name": "billing-leg-unit",
+      "claim": "Billing refuses a use leg measured in another unit.",
+      "file": "packages/domain/src/billing/service-use.ts",
+      "original": "        r.unit !== unit ||",
+      "replacement": "        false ||",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^a service\\-use engagement carries only its own facts in its own unit$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "a service-use engagement carries only its own facts in its own unit",
+          "expected": "Missing expected exception\\."
+        }
+      ]
+    },
+    {
+      "name": "billing-loader-arrears-floor",
+      "claim": "The release loader refuses an arrears plan below the arrears reader.",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "        ? BILLING_ARREARS_READER",
+      "replacement": "        ? BILLING_ALLOCATION_READER",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^the release loader refuses a plan below its billing reader \\(BILLING_PLAN_MISMATCH\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "the release loader refuses a plan below its billing reader (BILLING_PLAN_MISMATCH)",
+          "expected": "the arrears floor"
+        }
+      ]
+    },
+    {
+      "name": "billing-quote-permission-role",
+      "claim": "The quote grant is a read of the billed record type, bound by role, not name.",
+      "file": "packages/compiler/src/billing.ts",
+      "original": "      declared(permissionId)?.action === 'read' &&",
+      "replacement": "      true &&",
+      "test": {
+        "files": ["test/postgres/billing-terms.test.ts"],
+        "namePattern": "^the quote and terms permissions are bound by their declared role, not by name$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-terms.test.ts",
+          "name": "the quote and terms permissions are bound by their declared role, not by name",
+          "expected": "the quote grant is a read"
+        }
+      ]
+    },
+    {
+      "name": "billing-terms-permission-role",
+      "claim": "The terms grant is a write, never a read.",
+      "file": "packages/compiler/src/billing.ts",
+      "original": "      ['create', 'update', 'transition'].includes(",
+      "replacement": "      ['create', 'update', 'transition', 'read'].includes(",
+      "test": {
+        "files": ["test/postgres/billing-terms.test.ts"],
+        "namePattern": "^the quote and terms permissions are bound by their declared role, not by name$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-terms.test.ts",
+          "name": "the quote and terms permissions are bound by their declared role, not by name",
+          "expected": "the terms grant is a write"
+        }
+      ]
+    },
+    {
+      "name": "billing-member-bindings",
+      "claim": "The rate-plan member refuses source bindings, even a fully valid object.",
+      "file": "packages/customization/src/patch.ts",
+      "original": "  .omit({ bindings: true });",
+      "replacement": "  .omit({});",
+      "test": {
+        "files": ["test/unit/customization-ai-draft-slice2.test.ts"],
+        "namePattern": "^the drafting tool builds a rate plan version and keeps amounts and source authority out of the patch$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-ai-draft-slice2.test.ts",
+          "name": "the drafting tool builds a rate plan version and keeps amounts and source authority out of the patch",
+          "expected": "\\+ 'parsed'"
+        }
+      ]
+    },
+    {
+      "name": "billing-drafter-one-of",
+      "claim": "The drafter description renders oneOf variants.",
+      "file": "packages/customization/src/ai-draft-kinds.ts",
+      "original": "  for (const variants of [node.anyOf, node.oneOf])",
+      "replacement": "  for (const variants of [node.anyOf])",
+      "test": {
+        "files": ["test/unit/customization-ai-draft-slice2.test.ts"],
+        "namePattern": "^the drafter sees every variant of a discriminated union \\(oneOf\\), so rate rules are draftable$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-ai-draft-slice2.test.ts",
+          "name": "the drafter sees every variant of a discriminated union (oneOf), so rate rules are draftable",
+          "expected": "\\{rule: \"ladder\", capAtNextTier: true\\|false\\}"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-version-selection",
+      "claim": "A plan with a rule key is quoted under calculation v4, and calculate refuses it under any other version.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "    : hasBillingRules(plan)\n      ? BILLING_RULES_CALCULATION\n      : otherwise;",
+      "replacement": "    : hasBillingRules(plan)\n      ? otherwise\n      : otherwise;",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B1: each combination rule prices 3, 10 and 13 days at 20 a day or 100 a week$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B1: each combination rule prices 3, 10 and 13 days at 20 a day or 100 a week",
+          "expected": "Billing rate rules require calculation v4"
+        }
+      ]
+    },
+    {
+      "name": "billing-snapshot-schema",
+      "claim": "Billing holds every provider's snapshot to the service-use protocol shape where it consumes it.",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "    snapshot: ServiceUseSnapshotSchema.parse(input.snapshot),",
+      "replacement": "    snapshot: input.snapshot,",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^the service\\-use protocol shape is enforced where Billing consumes it$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "the service-use protocol shape is enforced where Billing consumes it",
+          "expected": "Missing expected exception: an undeclared key"
+        }
+      ]
+    },
+    {
+      "name": "billing-agreed-quantity",
+      "claim": "The agreed band reads the bound record quantity field (B7), not a fixed 1.",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "  if (quantityFieldId === undefined) return '1';",
+      "replacement": "  return '1';",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B7: the agreed band reads the record quantity field, 1 when none is bound$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B7: the agreed band reads the record quantity field, 1 when none is bound",
+          "expected": "'1' !== '5'"
+        }
+      ]
+    },
+    {
+      "name": "billing-quote-grant-dedicated",
+      "claim": "No active query but a bound plan's quote reads under the quote grant.",
+      "file": "packages/compiler/src/billing.ts",
+      "original": "          !boundQuotes.has(q.queryId) &&",
+      "replacement": "          false &&",
+      "test": {
+        "files": ["test/postgres/billing-terms.test.ts"],
+        "namePattern": "^the quote and terms permissions are bound by their declared role, not by name$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-terms.test.ts",
+          "name": "the quote and terms permissions are bound by their declared role, not by name",
+          "expected": "no other query reads under the quote grant"
+        }
+      ]
+    },
+    {
+      "name": "billing-terms-grant-dedicated",
+      "claim": "No operation but a bound plan's terms writes holds the terms grant.",
+      "file": "packages/compiler/src/billing.ts",
+      "original": "          !boundWrites.has(o.operationId) &&",
+      "replacement": "          false &&",
+      "test": {
+        "files": ["test/postgres/billing-terms.test.ts"],
+        "namePattern": "^the quote and terms permissions are bound by their declared role, not by name$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-terms.test.ts",
+          "name": "the quote and terms permissions are bound by their declared role, not by name",
+          "expected": "no operation outside the terms writes holds the terms grant"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-ladder-partial",
+      "claim": "Under ladder a partial rule may name only the shortest offered rate, the one a ladder charges partly.",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "          c.combination?.rule === 'ladder' &&",
+      "replacement": "          false &&",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B1: partial rules name offered rates and replace the legacy shortest\\-tail switch$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B1: partial rules name offered rates and replace the legacy shortest-tail switch",
+          "expected": "a longer rate under ladder"
+        }
+      ]
+    },
+    {
+      "name": "billing-quantity-field-source",
+      "claim": "A record quantity binds only beside an agreed-interval source (or none), where the agreed band reads it.",
+      "file": "packages/compiler/src/billing.ts",
+      "original": "      interval?.quantityFieldId !== undefined &&",
+      "replacement": "      false &&",
+      "test": {
+        "files": ["test/postgres/billing-terms.test.ts"],
+        "namePattern": "^a bound record quantity is a required exact number on the billed record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-terms.test.ts",
+          "name": "a bound record quantity is a required exact number on the billed record",
+          "expected": "an evidence source rates its legs, not a record quantity"
+        }
+      ]
+    },
+    {
+      "name": "billing-meter-per-quantity",
+      "claim": "A period meter plan has no per-quantity fee: readings carry no commercial quantity.",
+      "file": "packages/compiler/src/billing.ts",
+      "original": "      if (p.components.some((c) => c.kind === 'fixed' && c.perQuantity))",
+      "replacement": "      if (false)",
+      "test": {
+        "files": ["test/postgres/billing-terms.test.ts"],
+        "namePattern": "^period meter bindings require distinct selected boundaries, canonical units and a single stream$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-terms.test.ts",
+          "name": "period meter bindings require distinct selected boundaries, canonical units and a single stream",
+          "expected": "a meter source has no per-quantity fee"
+        }
+      ]
+    },
+    {
+      "name": "billing-early-return-last-return",
+      "claim": "Committed early-return time runs from the last return to the service end, never the agreed interval in full (120 under agreedEnd, 180 under a one-week minimum, for a day-one pickup).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "        advance.length ? evidence.asOf : cycle!.end,\n        evidence.serviceEnd,\n      ),\n    );",
+      "replacement": "        advance.length ? evidence.asOf : cycle!.end,\n        evidence.serviceEnd,\n      ),\n      use.earlyReturn && {\n        bands: [\n          {\n            id: 'agreed',\n            quantity: '1',\n            intervals: [\n              {\n                id: 'agreed',\n                revision: '1',\n                start: evidence.periodStart,\n                end: evidence.serviceEnd!,\n              },\n            ],\n          },\n        ],\n      },\n    );",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B9: committed time runs from the last return, not from pickup$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B9: committed time runs from the last return, not from pickup",
+          "expected": "\\+\\s+cents: '15000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-early-return-rules-only",
+      "claim": "Early return is rated under calculation v4 only: a plan that does not declare it is refused one.",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "  if (use?.earlyReturn && !hasBillingRules(plan))",
+      "replacement": "  if (false)",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B9: early return is rated under calculation v4 only$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B9: early return is rated under calculation v4 only",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "billing-quote-grant-plans",
+      "claim": "Every bound plan's quote is inside the quote grant, so two plans share one grant.",
+      "file": "packages/compiler/src/billing.ts",
+      "original": "          !boundQuotes.has(q.queryId) &&",
+      "replacement": "          q.queryId !== b.quoteQueryId &&",
+      "test": {
+        "files": ["test/postgres/billing-terms.test.ts"],
+        "namePattern": "^the quote and terms permissions are bound by their declared role, not by name$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-terms.test.ts",
+          "name": "the quote and terms permissions are bound by their declared role, not by name",
+          "expected": "two bound plans share the quote and terms grants"
+        }
+      ]
+    },
+    {
+      "name": "billing-terms-grant-plans",
+      "claim": "Every bound plan's terms writes are inside the terms grant, so two plans share one grant.",
+      "file": "packages/compiler/src/billing.ts",
+      "original": "          !boundWrites.has(o.operationId) &&",
+      "replacement": "          !writes.includes(o.operationId) &&",
+      "test": {
+        "files": ["test/postgres/billing-terms.test.ts"],
+        "namePattern": "^the quote and terms permissions are bound by their declared role, not by name$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-terms.test.ts",
+          "name": "the quote and terms permissions are bound by their declared role, not by name",
+          "expected": "two bound plans share the quote and terms grants"
+        }
+      ]
+    },
+    {
+      "name": "billing-advance-agreed-not-elapsed",
+      "claim": "An advance fee bills the opened cycle on agreed coverage, not on time elapsed at the review.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "          const ms = covered(\n            o.term ? held : o.start >= committedFrom ? afterReturn : opened,\n            o.start,\n            o.fullEnd,\n          );",
+      "replacement": "          const ms = covered(\n            o.term ? held : o.start >= committedFrom ? afterReturn : opened,\n            o.start,\n            Math.min(o.fullEnd, asOf),\n          );",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2: an advance fee bills the opened cycle on agreed coverage, not on elapsed time$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2: an advance fee bills the opened cycle on agreed coverage, not on elapsed time",
+          "expected": "\\+ +'0'\\n- +'21000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-advance-keep-paid-period",
+      "claim": "keepPaidPeriod: an early return never reduces an opened cycle; it is rated on the agreed interval kept before actual use moves the service end, also through the released quote query.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "{ start: anchor, end: agreedEnd },",
+      "replacement": "{ start: anchor, end: anchor },",
+      "test": {
+        "files": [
+          "test/integration/billing-rules.test.ts",
+          "test/postgres/billing-terms.test.ts"
+        ],
+        "namePattern": "^(B2: keepPaidPeriod keeps an opened cycle whole after an early end, and no cycle opens after it|an advance fee bills its opened cycles on the agreed interval through the released quote query, and an early return keeps them)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2: keepPaidPeriod keeps an opened cycle whole after an early end, and no cycle opens after it",
+          "expected": "\\+ +'11129'\\n- +'30000'"
+        },
+        {
+          "file": "test/postgres/billing-terms.test.ts",
+          "name": "an advance fee bills its opened cycles on the agreed interval through the released quote query, and an early return keeps them",
+          "expected": "- +'3000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-advance-final-no-rerate",
+      "claim": "An opened advance cycle keeps its amount when it closes; it is never re-rated on the arrears coverage.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "          const ms = covered(\n            o.term ? held : o.start >= committedFrom ? afterReturn : opened,\n            o.start,\n            o.fullEnd,\n          );",
+      "replacement": "          const ms = covered(\n            o.term ? held : o.start >= committedFrom ? committed : o.fullEnd <= asOf\n                  ? coverage.eligible\n                  : opened,\n            o.start,\n            o.fullEnd,\n          );",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2: an opened advance cycle is not rated again when it closes$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2: an opened advance cycle is not rated again when it closes",
+          "expected": "\\+ +'0'\\n- +'30000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-advance-no-cycle-after-end",
+      "claim": "No advance cycle opens at or after the service end.",
+      "file": "packages/domain/src/billing/occurrences.ts",
+      "original": "(o) => o.start <= asOf && (serviceEnd === null || o.start < serviceEnd),",
+      "replacement": "(o) => o.start <= asOf,",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2: keepPaidPeriod keeps an opened cycle whole after an early end, and no cycle opens after it$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2: keepPaidPeriod keeps an opened cycle whole after an early end, and no cycle opens after it",
+          "expected": "'2027-08-01T06:00:00.000Z',\\n\\+ +'30000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-advance-late-review",
+      "claim": "A late first review owes every opened cycle, not only the cycle containing the review instant.",
+      "file": "packages/domain/src/billing/occurrences.ts",
+      "original": "(o) => o.start <= asOf && (serviceEnd === null || o.start < serviceEnd),",
+      "replacement": "(o) =>\n      o.start <= asOf &&\n      asOf < o.fullEnd &&\n      (serviceEnd === null || o.start < serviceEnd),",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2: a late first review still owes every opened cycle$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2: a late first review still owes every opened cycle",
+          "expected": "\\+ \\[\\]\\n- \\["
+        }
+      ]
+    },
+    {
+      "name": "billing-advance-arrears-closed-only",
+      "claim": "Only a fee declared in advance bills an open cycle; an arrears fee in the same plan stays closed-cycle only.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "c.occurrence.kind === 'recurring' &&\n    c.timing?.when === 'advance'",
+      "replacement": "c.occurrence.kind === 'recurring' &&\n    c.timing !== undefined",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2: arrears fees and one-offs in an advance plan stay closed-cycle only$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2: arrears fees and one-offs in an advance plan stay closed-cycle only",
+          "expected": "\\+ +'fuel',"
+        }
+      ]
+    },
+    {
+      "name": "billing-timing-unstated",
+      "claim": "No implicit timing under v5: a plan that states timing on one component states it on every time and recurring fixed component.",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "          issue(\n            'A plan that states billing timing states it on every component',\n          );",
+      "replacement": "          void 'A plan that states billing timing states it on every component';",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2: timing refusals \\(unstated, suspend, prorateAndRefund, advance outside a recurring fee\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2: timing refusals (unstated, suspend, prorateAndRefund, advance outside a recurring fee)",
+          "expected": "an unstated recurring fee beside a timed one"
+        }
+      ]
+    },
+    {
+      "name": "billing-timing-absent-pause",
+      "claim": "An advance fee must say continue during a pause; absent means suspend and is refused.",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "          c.occurrence.fixedFeeDuringPause !== 'continue'",
+      "replacement": "          c.occurrence.fixedFeeDuringPause === 'suspend'",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2: timing refusals \\(unstated, suspend, prorateAndRefund, advance outside a recurring fee\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2: timing refusals (unstated, suspend, prorateAndRefund, advance outside a recurring fee)",
+          "expected": "advance with a suspending pause: absent"
+        }
+      ]
+    },
+    {
+      "name": "billing-timing-advance-time",
+      "claim": "Advance time is billed per invoice cycle (s3a-ii-c): a plan with no invoice cadence refuses rather than silently billing it in arrears.",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "issue('Advance time requires an invoice cadence');",
+      "replacement": "void 'Advance time requires an invoice cadence';",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2: timing refusals \\(unstated, suspend, prorateAndRefund, advance outside a recurring fee\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2: timing refusals (unstated, suspend, prorateAndRefund, advance outside a recurring fee)",
+          "expected": "advance time with no invoice cadence"
+        }
+      ]
+    },
+    {
+      "name": "billing-timing-version-gate",
+      "claim": "A timed plan is rated only under calculation v5, and an untimed plan never under v5.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "if (timed !== (algorithm === BILLING_TIMING_CALCULATION))",
+      "replacement": "if (timed !== timed && algorithm === BILLING_TIMING_CALCULATION)",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2: timing selects calculation v5 and the timing reader; plans without it keep their bytes$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2: timing selects calculation v5 and the timing reader; plans without it keep their bytes",
+          "expected": "Billing replay digest mismatch"
+        }
+      ]
+    },
+    {
+      "name": "billing-timing-service-use-early-return",
+      "claim": "Advance on a service-use source requires a declared early return; without one, cycles after a return would keep opening at the full fee.",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "          source !== 'agreedInterval' &&\n          !(arrears?.kind === 'evidenceQuery' && arrears.earlyReturn)",
+      "replacement": "          source !== 'agreedInterval' &&\n          arrears?.kind !== 'evidenceQuery' &&\n          !arrears?.earlyReturn",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2: advance on service use requires a declared early return$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2: advance on service use requires a declared early return",
+          "expected": "an evidence source with no early return"
+        }
+      ]
+    },
+    {
+      "name": "billing-term-held-cycles",
+      "claim": "A fee minimum term owes the cycles from the service end to the term end at an early end (E1m): August and Sep 1-10 are not lost.",
+      "file": "packages/domain/src/billing/occurrences.ts",
+      "original": ".filter((o) => o.start >= binding.start)",
+      "replacement": ".filter((o) => o.start >= binding.end)",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 minimum: a fixed minimum term bills to the term end at an early end \\(E1m\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 minimum: a fixed minimum term bills to the term end at an early end (E1m)",
+          "expected": "-\\s+'2027-08-01T06:00:00.000Z'"
+        }
+      ]
+    },
+    {
+      "name": "billing-term-prorated-to-end",
+      "claim": "Cycles held by a fee minimum term are rated on the term alone, never on an open-ended agreed interval: September is 90.00, not 300.00.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "o.term ? held :",
+      "replacement": "o.term ? opened :",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 minimum: a fixed minimum term bills to the term end at an early end \\(E1m\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 minimum: a fixed minimum term bills to the term end at an early end (E1m)",
+          "expected": "\\+\\s+'30000'\\n\\s*-\\s+'9000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-term-arrears-final-review",
+      "claim": "An arrears fee with a minimum term bills to the term end in the review that reaches the service end.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "through === serviceEnd\n          ? bindingTerm(",
+      "replacement": "through === Number.NaN\n          ? bindingTerm(",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 minimum: an arrears fee with a minimum term bills to the term end in its final review$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 minimum: an arrears fee with a minimum term bills to the term end in its final review",
+          "expected": "\\+\\s+'11129'\\n\\s*-\\s+'30000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-committed-cycle-clip",
+      "claim": "Slice-a correction (ruling 2026-11-28): an advance cycle opening after the last return is rated on the committed interval only, so the early-return term form charges 900.00, not 1110.00.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "o.start >= committedFrom ? afterReturn",
+      "replacement": "o.start >= Number.POSITIVE_INFINITY ? afterReturn",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 minimum: the early-return term form charges exactly the term too \\(slice-a correction\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 minimum: the early-return term form charges exactly the term too (slice-a correction)",
+          "expected": "\\+\\s+'30000'\\n\\s*-\\s+'9000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-discount-after-cap",
+      "claim": "B13: a percent discount reduces the capped amount (after the minimum and the cap), never the uncapped cover.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "totalNet = totalNet.plus(net.times(keep));",
+      "replacement": "totalNet = totalNet.plus(gross.times(keep));",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B13: a percent discount applies after the minimum and the cap \\(E3\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B13: a percent discount applies after the minimum and the cap (E3)",
+          "expected": "'27000' !== '21600'"
+        }
+      ]
+    },
+    {
+      "name": "billing-discount-net-entitlement",
+      "claim": "The discounted line's entitlement is the net: the discount is not dropped from the charged amount.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "const cents = earned.cents(),",
+      "replacement": "const cents = gross.cents(),",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B13: a percent discount applies after the minimum and the cap \\(E3\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B13: a percent discount applies after the minimum and the cap (E3)",
+          "expected": "'10000' !== '9000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-percentage-at-most-100",
+      "claim": "publishRateTable refuses a percentage above 100 in every table, overrides included, so no discount produces a negative net.",
+      "file": "packages/domain/src/billing/terms.ts",
+      "original": "decimal(value).compare(integer(100)) > 0",
+      "replacement": "decimal(value).compare(integer(100)) > 1",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B13: a percentage above 100 refuses in every table, overrides included$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B13: a percentage above 100 refuses in every table, overrides included",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "billing-percentage-stage",
+      "claim": "A percentage component rates its base at the named stage: net is after the base discount.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "c.base.stage === 'gross' ? base.gross : base.net",
+      "replacement": "c.base.stage === 'gross' ? base.gross : base.gross",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B13: a percentage component rates its base at the named stage \\(E5\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B13: a percentage component rates its base at the named stage (E5)",
+          "expected": "\\+\\s+'2880'\\n\\s*-\\s+'2592'"
+        }
+      ]
+    },
+    {
+      "name": "billing-pricing-reader",
+      "claim": "A fee minimum term, a discount or a percentage component takes the pricing reader: rung 56 (timing only) refuses it by name.",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": ": priced\n        ? BILLING_PRICING_READER",
+      "replacement": ": false\n        ? BILLING_PRICING_READER",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 minimum: refusals and the pricing reader$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 minimum: refusals and the pricing reader",
+          "expected": "\\+\\s+floor: 56\\n\\s*-\\s+floor: 57"
+        }
+      ]
+    },
+    {
+      "name": "billing-v5-key-states-timing",
+      "claim": "Any calculation v5 key, not only a timing key, requires stated timing on every time and recurring fixed component.",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "        if (!t) {\n          issue(",
+      "replacement": "        if (!t) {\n          if (hasBillingTiming(plan)) issue(",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 minimum: refusals and the pricing reader$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 minimum: refusals and the pricing reader",
+          "expected": "a minimum term with no stated timing"
+        }
+      ]
+    },
+    {
+      "name": "billing-term-after-return",
+      "claim": "A fee minimum term still binds on a cycle that opens between the last return and a held agreed end (review finding 1): August 300.00, not 183.87.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "? union([...committed, binding])",
+      "replacement": "? committed",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 minimum: a fee term still binds on cycles opening between the return and a held agreed end \\(review finding 1\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 minimum: a fee term still binds on cycles opening between the return and a held agreed end (review finding 1)",
+          "expected": "\\+\\s+'18387'\\n\\s*-\\s+'30000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-time-advance-floor",
+      "claim": "Advance time bills the agreed interval through the owed cycle before it elapses (E6 day 0: 210.00).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "union([...band.active, { start: anchor, end: advancedThrough }])",
+      "replacement": "union([...band.active, { start: anchor, end: anchor }])",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 time: rent billed in advance per invoice period on the agreed interval \\(E6\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 time: rent billed in advance per invoice period on the agreed interval (E6)",
+          "expected": "\\+\\s+'0'\\n\\s*-\\s+'21000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-time-agreed-end-clip",
+      "claim": "The advance-time floor stops at the agreed end: the second week bills days 7-10, never the whole week (E6 day 7: 300.00).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "(m, o) => Math.max(m, Math.min(o.fullEnd, agreedEnd)),",
+      "replacement": "(m, o) => Math.max(m, o.fullEnd),",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 time: rent billed in advance per invoice period on the agreed interval \\(E6\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 time: rent billed in advance per invoice period on the agreed interval (E6)",
+          "expected": "\\+\\s+'42000'\\n\\s*-\\s+'30000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-time-keep-paid-period",
+      "claim": "keepPaidPeriod for advance time: an early return never shrinks the opened week (returned day 5: 210.00, not 150.00).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "(m, o) => Math.max(m, Math.min(o.fullEnd, agreedEnd)),",
+      "replacement": "(m, o) =>\n              Math.max(m, Math.min(o.fullEnd, agreedEnd, serviceEnd ?? agreedEnd)),",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 time: early return, keepPaidPeriod and the overrun over service use \\(E6\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 time: early return, keepPaidPeriod and the overrun over service use (E6)",
+          "expected": "\\+\\s+'15000'\\n\\s*-\\s+'21000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-time-overrun-on-top",
+      "claim": "Actual use past the agreed floor is billed on top in arrears (returned day 12: 360.00).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "union([...band.active, { start: anchor, end: advancedThrough }])",
+      "replacement": "union([{ start: anchor, end: advancedThrough }])",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 time: early return, keepPaidPeriod and the overrun over service use \\(E6\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 time: early return, keepPaidPeriod and the overrun over service use (E6)",
+          "expected": "\\+\\s+'30000'\\n\\s*-\\s+'36000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-time-held-cycle-no-floor",
+      "claim": "A cycle opening after the last return adds no agreed floor, so a held early-return term on advance time is charged exactly (300.00, not 420.00).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": ".filter((o) => o.start < committedFrom)",
+      "replacement": ".filter((o) => o.start < Number.POSITIVE_INFINITY)",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 time: a minimum term charges exactly the term, and never shrinks an opened cycle \\(time analogues of 900 / 1110\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 time: a minimum term charges exactly the term, and never shrinks an opened cycle (time analogues of 900 / 1110)",
+          "expected": "\\+\\s+'42000'\\n\\s*-\\s+'30000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-held-from-every-band",
+      "claim": "The hold starts only once every band is returned: a band still in use is never clipped (review note 3).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "committed.length && heldFrom.every(Number.isFinite)\n      ? Math.max(...heldFrom)",
+      "replacement": "committed.length\n      ? committed[0]!.start",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2: a band still in use keeps the agreed floor for later cycles \\(review note 3\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2: a band still in use keeps the agreed floor for later cycles (review note 3)",
+          "expected": "\\+\\s+'8710'\\n\\s*-\\s+'13548'"
+        }
+      ]
+    },
+    {
+      "name": "billing-advance-time-reader",
+      "claim": "Advance time takes reader 59: rung 57 refuses it by name.",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "floor: advanceTime",
+      "replacement": "floor: false",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 time: refusals, one commercial quantity, and the advance-time reader$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 time: refusals, one commercial quantity, and the advance-time reader",
+          "expected": "\\+\\s+floor: 56\\n\\s*-\\s+floor: 59"
+        }
+      ]
+    },
+    {
+      "name": "billing-time-held-due-at-return",
+      "claim": "Held time on advance time falls due at the return (ruling 2026-11-28): the 300.00 early-return term is on the return-date review, not trickled in over later cycles.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "? Math.max(...committed.map((s) => s.end))",
+      "replacement": "? anchor",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 time: a minimum term charges exactly the term, and never shrinks an opened cycle \\(time analogues of 900 / 1110\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 time: a minimum term charges exactly the term, and never shrinks an opened cycle (time analogues of 900 / 1110)",
+          "expected": "\\+\\s+'21000'\\n\\s*-\\s+'30000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-amount-discount-net",
+      "claim": "An amount discount reduces the charged net once per occurrence (75.00 - 10.00 = 65.00); it is never dropped from the entitlement.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "? gross.minus(decimal(priced.table!.values[off.amount]!)).max(zero)",
+      "replacement": "? gross",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B13 amount: once per occurrence after quantity, clamped at zero \\(E4\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B13 amount: once per occurrence after quantity, clamped at zero (E4)",
+          "expected": "'7500' !== '6500'"
+        }
+      ]
+    },
+    {
+      "name": "billing-amount-discount-meter-per-cycle",
+      "claim": "An amount discount on a meter is refused unless its allowance is perCycle: per pricing window, CAD 10 off would take 300.00 off one monthly invoice.",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "if (c.kind === 'meter' && c.allowanceBasis.kind !== 'perCycle')",
+      "replacement": "if (c.kind === 'meter' && c.allowanceBasis.kind === 'none')",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B13 amount: a meter takes an amount discount only per cycle$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B13 amount: a meter takes an amount discount only per cycle",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "billing-amount-discount-reader",
+      "claim": "An amount discount takes reader 59: rung 57 parses percent discounts only.",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "(p) => hasBillingAdvanceTime(p) || hasBillingAmountDiscount(p),",
+      "replacement": "(p) => hasBillingAdvanceTime(p),",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B13 amount: refused on time, and the reader$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B13 amount: refused on time, and the reader",
+          "expected": "57 !== 59"
         }
       ]
     }

@@ -1,5 +1,15 @@
 import { z } from 'zod';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
+import {
+  registerEngineFactProvider,
+  type EngineFactDeclaration,
+} from './engine-facts.js';
+import {
+  registerServiceUseProvider,
+  SERVICE_USE_SNAPSHOT_VERSION,
+  type ServiceUseProvider,
+  type ServiceUseSnapshot,
+} from './service-evidence.js';
 
 export const BOOKING_CAPABILITY = 'northstar.booking:capability.commitments';
 export const BOOKING_USAGE_CAPABILITY =
@@ -335,3 +345,207 @@ export function bookingCatalogTerms(value: unknown): [unknown, unknown][] {
       : [],
   );
 }
+
+// ---- Booking declares its commitment state as an engine fact ----
+
+/**
+ * ADR-0073 A1 engineFactChanged (WORKFLOW-3 s1b). A commitment's state is a
+ * Booking fact, not a declared record machine. Every state change ends in one
+ * of Booking's two history writers, which name it (migration
+ * 0078_booking_engine_facts.sql): one occurrence per commitment and revision,
+ * owned by the binding's owner record. A create (a new hold, or an import of a
+ * confirmed or in-use commitment) is not a change and names nothing.
+ */
+export const BOOKING_COMMITMENT_STATE_FACT =
+  'northstar.booking:fact.commitment-state';
+export const BOOKING_COMMITMENT_SUBJECT = 'northstar.booking:entity.booking';
+/** Stored state to value ID; the SQL emit maps the same seven states. */
+export const BOOKING_COMMITMENT_VALUES = Object.freeze({
+  hold: 'northstar.booking:value.hold',
+  confirmed: 'northstar.booking:value.confirmed',
+  inUse: 'northstar.booking:value.in-use',
+  returned: 'northstar.booking:value.returned',
+  completed: 'northstar.booking:value.completed',
+  noShow: 'northstar.booking:value.no-show',
+  cancelled: 'northstar.booking:value.cancelled',
+});
+type CommitmentState = keyof typeof BOOKING_COMMITMENT_VALUES;
+const COMMITMENT_LABELS: Readonly<Record<CommitmentState, string>> = {
+  hold: 'Hold',
+  confirmed: 'Confirmed',
+  inUse: 'In use',
+  returned: 'Returned',
+  completed: 'Completed',
+  noShow: 'No-show',
+  cancelled: 'Cancelled',
+};
+/**
+ * Every move a Booking writer makes (0059/0062 booking_fulfil, booking_apply,
+ * booking_apply_kit, booking_finalize_due, the hold expiry). Timer moves run
+ * under the arming command's release, so a value any timer enters is refused
+ * as a trigger (E3): cancelled, completed and no-show.
+ */
+const COMMITMENT_MOVES: readonly (readonly [
+  CommitmentState,
+  CommitmentState,
+  'command' | 'timer',
+])[] = [
+  ['hold', 'confirmed', 'command'],
+  ['hold', 'cancelled', 'command'],
+  ['hold', 'cancelled', 'timer'],
+  ['confirmed', 'cancelled', 'command'],
+  ['confirmed', 'inUse', 'command'],
+  ['confirmed', 'noShow', 'command'],
+  ['confirmed', 'noShow', 'timer'],
+  ['confirmed', 'completed', 'timer'],
+  ['noShow', 'inUse', 'command'],
+  ['inUse', 'returned', 'command'],
+  ['completed', 'noShow', 'command'],
+  ['noShow', 'completed', 'command'],
+];
+
+/** One commitment-state fact per owner type an active binding names. */
+export function bookingEngineFacts(
+  value: unknown,
+): readonly EngineFactDeclaration[] {
+  if (!record(value) || !Array.isArray(value.operations)) return [];
+  const owners = new Set<string>();
+  for (const operation of value.operations) {
+    if (!record(operation) || operation.lifecycle === 'retired') continue;
+    const parsed = BookingOperationBinding.safeParse(operation.booking);
+    if (parsed.success && parsed.data.operation !== 'setCapacity')
+      owners.add(parsed.data.ownerEntity);
+  }
+  const states = Object.keys(BOOKING_COMMITMENT_VALUES) as CommitmentState[];
+  return [...owners].sort().map((ownerTypeId) => ({
+    factId: BOOKING_COMMITMENT_STATE_FACT,
+    subjectId: BOOKING_COMMITMENT_SUBJECT,
+    ownerTypeId,
+    values: states.map((state) => ({
+      valueId: BOOKING_COMMITMENT_VALUES[state],
+      label: COMMITMENT_LABELS[state],
+    })),
+    moves: COMMITMENT_MOVES.map(([from, to, via]) => ({
+      from: BOOKING_COMMITMENT_VALUES[from],
+      to: BOOKING_COMMITMENT_VALUES[to],
+      via,
+    })),
+  }));
+}
+
+registerEngineFactProvider({
+  provider: 'northstar.booking',
+  declarations: bookingEngineFacts,
+});
+
+// ---- Booking implements the service-use evidence protocol ----
+
+/** Booking stamps its decision clock in microseconds. The protocol carries
+ * whole milliseconds, so every instant is truncated toward the past. The
+ * truncation is monotone: Booking's no-overlap and pause-inside-use rules
+ * still hold, and a sub-millisecond span becomes empty. */
+export function truncateBookingInstant(value: string) {
+  return new Date(value.replace(/(\.\d{3})\d+/u, '$1')).toISOString();
+}
+const bookingInstant = z.iso.datetime({ offset: true });
+/** Validates a Booking instant, then truncates it. Canonical contracts only
+ * validate (no schema transform), so the truncation is an explicit step. */
+function effectiveInstant(value: unknown) {
+  return truncateBookingInstant(bookingInstant.parse(value));
+}
+const ownerUsage = z.object({
+  schemaVersion: z.literal('booking.ownerUsage/v1'),
+  ownerRef: z.object({ entityId: z.string(), recordId: z.string() }),
+  ownerScope: z.object({ kind: z.literal('company'), companyId: z.string() }),
+  asOf: bookingInstant,
+  cursor: z.string().regex(/^(0|[1-9]\d*)$/u),
+  highWater: z.string(),
+  hasMore: z.literal(false),
+  changes: z.array(z.never()),
+  bookings: z.array(
+    z.object({
+      bookingId: z.string(),
+      slotId: z.string(),
+      fulfilmentMode: z.string(),
+      unit: z.string(),
+    }),
+  ),
+  evidence: z.array(
+    z.object({
+      id: z.string(),
+      bookingId: z.string(),
+      revision: z.int().positive(),
+      kind: z.enum(['use', 'pause', 'assignment', 'attendance']),
+      voided: z.boolean(),
+      effectiveStart: z.string(),
+      effectiveEnd: z.string().nullable(),
+      quantity: z.string().nullable(),
+      unit: z.string().nullable(),
+    }),
+  ),
+});
+
+/** One engagement per booking. Each booking carries only its own unvoided
+ * use and pause facts (a fact of another booking never joins it); assignment
+ * and attendance facts are not use. A tracked booking reports actual use. */
+export function bookingServiceUse(value: unknown): ServiceUseSnapshot {
+  const usage = ownerUsage.parse(value);
+  const facts = (bookingId: string, kind: 'use' | 'pause') =>
+    usage.evidence.filter(
+      (r) => r.bookingId === bookingId && !r.voided && r.kind === kind,
+    );
+  const span = (r: (typeof usage.evidence)[number]) => ({
+    id: r.id,
+    revision: String(r.revision),
+    start: effectiveInstant(r.effectiveStart),
+    end: r.effectiveEnd === null ? null : effectiveInstant(r.effectiveEnd),
+  });
+  return {
+    schemaVersion: SERVICE_USE_SNAPSHOT_VERSION,
+    owner: { ...usage.ownerRef, companyId: usage.ownerScope.companyId },
+    asOf: effectiveInstant(usage.asOf),
+    cursor: usage.cursor,
+    complete: usage.cursor === usage.highWater,
+    engagements: usage.bookings.map((b) => ({
+      id: b.bookingId,
+      subjectId: b.slotId,
+      mode: b.fulfilmentMode === 'tracked' ? 'actual' : 'planned',
+      unit: b.unit,
+      legs: facts(b.bookingId, 'use').map((r) => ({
+        ...span(r),
+        quantity: r.quantity,
+        unit: r.unit,
+      })),
+      pauses: facts(b.bookingId, 'pause').map(span),
+    })),
+  };
+}
+
+const bookingServiceUseProvider: ServiceUseProvider = {
+  binding: BOOKING_USAGE_BINDING,
+  resultKey: 'usage',
+  // A subject is a tracked slot whose owner is the queried record type and
+  // whose unit is the consumer's, at a scale the protocol's quantities carry.
+  subjectProblem(pkg, query, subjectId, unit) {
+    if (
+      !('readModel' in query) ||
+      query.readModel?.capability.targetId !== BOOKING_USAGE_CAPABILITY
+    )
+      return 'booking.usageCapabilityRequired';
+    const declared = pkg.operations.some(
+      (op) =>
+        op.lifecycle === 'active' &&
+        'booking' in op &&
+        op.booking &&
+        op.booking.slotId === subjectId &&
+        op.booking.ownerEntity === query.sourceEntity.targetId &&
+        op.booking.fulfilmentMode === 'tracked' &&
+        op.booking.unit === unit &&
+        op.booking.scale <= 9,
+    );
+    return declared ? undefined : 'booking.trackedSlotRequired';
+  },
+  window: (from, until) => ({ usage: { from, until } }),
+  decode: bookingServiceUse,
+};
+registerServiceUseProvider(bookingServiceUseProvider);

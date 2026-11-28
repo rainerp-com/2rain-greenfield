@@ -36,6 +36,8 @@ import {
 } from './constants.js';
 import { calculatedDisplayFieldSchema } from './calculated-display-schema.js';
 import { formulaValidationRuleSchema } from './formula-validation-schema.js';
+import { lineTotalsSchemas } from './line-totals-schema.js';
+import { openItemSchemas } from './open-item-schema.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
 
 const nodeVersion = z.enum(SUPPORTED_LANGUAGE_VERSIONS);
@@ -2996,6 +2998,19 @@ export const FieldNumberingSchema = z.strictObject({
   prefix: z.string().regex(/^[A-Z][A-Z0-9]{0,7}$/u),
   minimumDigits: z.int().min(1).max(12),
   start: z.int().min(1).max(1_000_000_000),
+  /**
+   * OPEN-ITEM-1: assign the number when a declared open-item issue moves the
+   * record across this transition, not on create. Absent, a create assigns it
+   * as before. The field is then optional, carries no business key, and
+   * leaves every input.
+   */
+  assignOn: z.strictObject({ transitionId: CanonicalIdSchema }).optional(),
+  /**
+   * The series one number counts in: every record of the tenant (absent, the
+   * create-time sequence), or each company apart. Only an issue-assigned
+   * number is counted per company.
+   */
+  scope: z.enum(['tenant', 'legalEntity']).optional(),
 });
 export type FieldNumbering = z.infer<typeof FieldNumberingSchema>;
 /**
@@ -3154,6 +3169,16 @@ const calculatedDisplayFields = z
   .max(128)
   .optional();
 
+// ADR-0094: derived stored decimals, line rollups and create-only fields.
+const lineTotals = lineTotalsSchemas(
+  CanonicalIdSchema,
+  LabelSchema,
+  CanonicalSignedDecimalStringSchema,
+);
+
+// OPEN-ITEM-1: the open-item role and its application type.
+const openItems = openItemSchemas(CanonicalIdSchema);
+
 const formulaRules = z
   .array(FormulaValidationRuleDefinitionSchema)
   .min(1)
@@ -3268,13 +3293,46 @@ export const RecordCreatedTriggerSchema = z.strictObject({
   triggerVersion: z.literal('v1'),
   recordTypeId: CanonicalIdSchema,
 });
+/**
+ * ADR-0073 A1 lifecycle member (WORKFLOW-3 s1): a record of the type entering
+ * `toStateId`, optionally only from `fromStateId`. Admission (compiler
+ * workflows.ts) requires a declared machine every transition of which a
+ * generic transition operation performs, so its governed writer names each
+ * move; a machine any other writer moves is refused by name.
+ */
+export const RecordTransitionedTriggerSchema = z.strictObject({
+  kind: z.literal('recordTransitioned'),
+  triggerVersion: z.literal('v1'),
+  recordTypeId: CanonicalIdSchema,
+  toStateId: CanonicalIdSchema,
+  fromStateId: CanonicalIdSchema.optional(),
+});
+/**
+ * ADR-0073 A1 engine-fact member (WORKFLOW-3 s1b): a fact an engine declares
+ * (engine-facts.ts) changing to `toValueId` on a subject owned by a record of
+ * `recordTypeId`, optionally only from `fromValueId`. Admission (compiler
+ * workflows.ts) requires an active engine binding of the release to declare
+ * the fact on that owner type, and refuses a value any timer move enters.
+ */
+export const EngineFactChangedTriggerSchema = z.strictObject({
+  kind: z.literal('engineFactChanged'),
+  triggerVersion: z.literal('v1'),
+  factId: CanonicalIdSchema,
+  recordTypeId: CanonicalIdSchema,
+  toValueId: CanonicalIdSchema,
+  fromValueId: CanonicalIdSchema.optional(),
+});
 export const WORKFLOW_TRIGGER_MEMBERS = Object.freeze({
   goodsReceiptPosted: z.literal('goodsReceiptPosted'),
   recordCreated: RecordCreatedTriggerSchema,
+  recordTransitioned: RecordTransitionedTriggerSchema,
+  engineFactChanged: EngineFactChangedTriggerSchema,
 });
 export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.goodsReceiptPosted,
   WORKFLOW_TRIGGER_MEMBERS.recordCreated,
+  WORKFLOW_TRIGGER_MEMBERS.recordTransitioned,
+  WORKFLOW_TRIGGER_MEMBERS.engineFactChanged,
 ]);
 export type WorkflowTrigger = z.infer<typeof WorkflowTriggerSchema>;
 export type WorkflowTriggerMember = keyof typeof WORKFLOW_TRIGGER_MEMBERS;
@@ -3341,6 +3399,8 @@ const v6NormalizedShape = {
   workflows,
   formulaRules,
   calculatedDisplayFields,
+  ...lineTotals,
+  ...openItems,
   operationRoleNarrowings,
   queries: z.array(normalizedV6QueryDefinition),
   languageVersion: v6NodeVersion,
@@ -3490,6 +3550,8 @@ const v6AuthoredShape = {
   workflows,
   formulaRules,
   calculatedDisplayFields,
+  ...lineTotals,
+  ...openItems,
   operationRoleNarrowings,
   queries: z.array(authoredV6QueryDefinition),
   languageVersion: v6NodeVersion,

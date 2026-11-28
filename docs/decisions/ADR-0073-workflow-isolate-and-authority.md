@@ -445,6 +445,86 @@ start key for a creation is (occurrence, workflow), so one command that creates
 N records starts N runs; the receipt keeps (event, workflow). The script's
 event is `TriggerEvent`, generated with the record type as a literal.
 
+**Owner rulings, 2026-11-27 ("Yes, approve all four"; WORKFLOW-3 design note
+and its Fable read).** These replace the stops this section names for the owner.
+
+- O1. The generic transition writer and the posting kernel name transition
+  occurrences, as the 2026-11-21 ruling has create writers name creations. The
+  change document is not parsed: it carries no company and its event type is per
+  operation.
+- O2. The generic update writer emits a date-edit hint for `scheduledOnField`
+  (slice 2), with the Fable read's B10 (no hint is resolved by the activation
+  capture) and B11 (admission refuses date fields written outside the generic
+  writers). This amends "nothing is added to a record writer" under *A scheduled
+  trigger has two phases* for that hint only.
+- O3. The bare `goodsReceiptPosted` trigger is retired in slice 3, pre-tenant,
+  by converting the receipt into a first-party machine the kernel moves (route
+  L, B14-B18). Until then it keeps its bytes.
+- O4. The past-date ruling under *Dates already past* stands.
+
+**Limit, orchestrator ruling Q3 (2026-11-28).** O1 authorizes the generic
+writer and the posting kernel only. Four capability executors also write a
+machine's state (the purchase and sales order lifecycles: close, reopen, cancel,
+approval release, settlement confirm and reopen) and do not name the move. So a
+`recordTransitioned` trigger is admitted only on a machine EVERY declared
+transition of which an active generic transition operation performs; a machine
+any other writer moves is refused by name at compile
+(`COMPILER_TYPE_INVALID` naming the machine). The writers are listed, with the
+machines they move, in `test/architecture/record-state-writers.test.ts`, which
+fails closed on an unlisted managed-table UPDATE and on a listed machine that
+admission would admit. Having those executors name their moves is the owner's
+decision and is not part of WORKFLOW-3.
+
+**As built in WORKFLOW-3 slice 1 (2026-11-28).** The 0070 occurrence gains a
+kind (`created` or `transitioned`) and both states; migration 0075 adds the
+definer `record_transitions`, which the generic transition writer calls after
+its UPDATE with the company that UPDATE returned, and which requires the stored
+row in that company to be in the target state (exactly one row). The from-state
+is the compiled constant the UPDATE pins in its WHERE. The member persists
+`{kind: 'recordTransitioned', triggerVersion: 'v1', recordTypeId, toStateId,
+fromStateId?}`; the definition row adds `to_state` and `from_state`, appended to
+the digest and the approval binding only when present, so a `recordCreated`
+definition keeps its exact digest and binding bytes. The start key is the
+occurrence, as for creations (the transition's own row, so each real transition
+is its own occurrence; one command runs one effect on one record, so the
+per-command key (kind, record) cannot collapse two). The claim page stays keyed
+by record type; the consumer matches kind and states and resolves the rest
+INELIGIBLE. The trigger scope that loadRun, the approval worklist and staff
+Retry re-derive through also matches the occurrence's kind and states with the
+run's definition. The event is `TriggerEvent` with `fromStateId` and
+`toStateId`, the record type and target state (and a pinned from-state) as
+literals. Reader rung: 55 (assigned at TRAIN-Y); each floor gate reads
+one per-member rung table.
+
+**As built in WORKFLOW-3 slice 1b (2026-11-28): engine facts.** A fourth
+member `{kind: 'engineFactChanged', triggerVersion: 'v1', factId, recordTypeId,
+toValueId, fromValueId?}` starts a run when a fact an engine declares changes
+value on a subject owned by a company-owned record. An engine declares its facts
+in its own contract and registers a provider (`engine-facts.ts`); admission
+reads the declarations the provider derives from the release's own engine
+bindings, so no release byte changes. Booking declares
+`northstar.booking:fact.commitment-state` on each binding's owner type, with
+seven values and every move marked command or timer. Admission refuses an
+undeclared fact, value or move, a shared owner, and any value a timer enters
+(cancelled, completed, no-show): timer moves run under the arming command's
+release and would never start (owed: a timer-release ruling). The 0070
+occurrence gains kind `engineFact`, the fact, subject and subject revision and
+the invocation (migration 0077, kept at TRAIN-AC): writer columns are NULL for that
+kind only, a deferred FK to the invocation seals it, and one occurrence exists
+per (fact, subject, revision). The generic definer `engine_facts` takes tenant,
+environment and company from the engine's stored rows, never from a session
+setting, because Booking's timer sweep runs with no tenant scope over every
+tenant; it re-reads the owner row in that company (exactly one) and no runtime
+role may call it. Booking's two history writers call it once per state change
+(migration 0078, kept at TRAIN-AC); a create (a hold, an import) names nothing. The
+page and trigger scope reach a fact's event through its own invocation with the
+same equalities, and match the kind by the definition's event type and the fact
+by IS NOT DISTINCT FROM. The definition row adds `fact_id`, appended to the
+digest and the approval binding only when present. Reader rung 58
+(assigned at TRAIN-AC; main's highest was 57). E9 resolved: the owner approved
+on 2026-11-28 that Booking's history writers (booking_record_change,
+booking_record_kit) emit commitment-state engine facts (migration 0078).
+
 **Exactly-once firing, and the occurrence key.** The existing unique start key
 (tenant, environment, source event, stable workflow identity) stays the
 mechanism. What changes is what the "source event" is for each member:

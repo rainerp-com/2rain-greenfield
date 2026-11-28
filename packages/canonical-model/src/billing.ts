@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { SERVICE_USE_PROTOCOL } from './service-evidence.js';
+import { canonicalize } from './canonicalize.js';
 
 export const BILLING_CALCULATION_VERSION = 'northstar.billing-calculation/v2';
 export const BILLING_READER = 30;
@@ -6,6 +8,29 @@ export const BILLING_INTERVAL_READER = 36;
 export const BILLING_ALLOCATION_READER = 41;
 export const BILLING_ARREARS_READER = 45;
 export const BILLING_CYCLE_CALCULATION = 'northstar.billing-calculation/v3';
+/** Rate rules (combination, per-rate partials, a cap as a multiple of a
+ * rate, per-quantity fees, record quantities, early return) and the
+ * service-use evidence source. A plan that declares none of them keeps v2/v3
+ * and its earlier reader. Provisional: renumbered at merge. */
+export const BILLING_RULES_READER = 54;
+export const BILLING_RULES_CALCULATION = 'northstar.billing-calculation/v4';
+/** Per-component timing (B2): a recurring fixed fee may bill in advance under
+ * keepPaidPeriod. A plan that states no timing keeps v2-v4 and its earlier
+ * reader. Assigned at TRAIN-Z (55 is WORKFLOW-3 s1). */
+export const BILLING_TIMING_READER = 56;
+export const BILLING_TIMING_CALCULATION = 'northstar.billing-calculation/v5';
+/** Pricing adjustments under calculation v5 (BILLING-1 s3a-ii-b): a minimum
+ * term on a recurring fixed fee, percent discounts, percentage components and
+ * percentage slots. Rung 56 admits timing only, so a plan that declares any of
+ * these takes its own rung. Provisional: renumbered at merge. */
+export const BILLING_PRICING_READER = 57;
+/** Time billed in advance under calculation v5 (BILLING-1 s3a-ii-c): rung 57
+ * refuses a time component declared in advance, so a plan that declares one
+ * takes its own rung. 59, assigned at TRAIN-AC (provisional 58; WORKFLOW-3
+ * s1b's engine-fact trigger took 58). */
+export const BILLING_ADVANCE_TIME_READER = 59;
+// Rung 59 also admits amount discounts (slice f, same packet): rung 57
+// parses only percent discounts.
 export const BILLING_QUOTE_CAPABILITY = 'northstar.billing:capability.quote';
 export const BILLING_TERMS_CAPABILITY = 'northstar.billing:capability.terms';
 export const billingPeriods = [
@@ -22,7 +47,36 @@ const period = z.enum(billingPeriods);
 const civilPeriod = z.enum(['day', 'week', 'fourWeek', 'month']);
 const proration = z.enum(['activeCoverage', 'none']);
 const periodSlots = z.partialRecord(period, id);
+const term = z.strictObject({ period, count: z.int().min(1).max(744) });
+// B13: a discount reduces the base of its own line (after the minimum and
+// the cap, before tax); the line stores the net, the discount is evidence.
+// The rate names a percentage slot, so per-customer and price-list discounts
+// come from the ordinary override tables. Absent, never null, when unused.
+// An amount discount (s3a-ii-c) names a money slot: it is taken once per
+// occurrence after quantity, never prorated, and clamped so the net is at
+// least zero. It is refused on time, whose line is one cumulative occurrence.
+const percentOff = z.strictObject({
+  kind: z.literal('percent'),
+  rate: id,
+  reason: id,
+});
+const discount = z
+  .discriminatedUnion('kind', [
+    percentOff,
+    z.strictObject({ kind: z.literal('amount'), amount: id, reason: id }),
+  ])
+  .optional();
 const common = { id, taxClassification: id };
+// B2. Absent means arrears, so v2-v4 bytes replay unchanged; a plan that
+// states timing on any component states it on every time and recurring fixed
+// component. earlyEnd absent means keepPaidPeriod: no opened cycle is
+// refunded. prorateAndRefund waits for customer credit balances.
+const timing = z
+  .strictObject({
+    when: z.enum(['advance', 'arrears']),
+    earlyEnd: z.enum(['keepPaidPeriod', 'prorateAndRefund']).optional(),
+  })
+  .optional();
 const cadence = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('anniversary'),
@@ -53,8 +107,36 @@ const component = z.discriminatedUnion('kind', [
       .strictObject({ period, count: z.int().min(1).max(744) })
       .optional(),
     minimumScope: z.enum(['perEnrollment', 'perPricingWindow']).optional(),
-    cap: id.optional(),
+    // A money slot, or a whole multiple of an offered rate ("2 x weekly").
+    cap: z
+      .union([
+        id,
+        z.strictObject({ rate: period, times: z.int().min(1).max(1000) }),
+      ])
+      .optional(),
     partialTime: z.enum(['wholeStarted', 'prorateShortestTail']).optional(),
+    // How offered rates combine to cover a pricing window's active time.
+    // Absent is bestPrice, the least exact price of any cover (calculation
+    // v2/v3 behaviour). ladder fills whole blocks from the longest rate down;
+    // capAtNextTier never lets the shorter rates exceed one more block of the
+    // rate above. prorate charges the longest rate one whole block of which
+    // fits, pro rata for the whole active time.
+    combination: z
+      .discriminatedUnion('rule', [
+        z.strictObject({ rule: z.literal('bestPrice') }),
+        z.strictObject({
+          rule: z.literal('ladder'),
+          capAtNextTier: z.boolean(),
+        }),
+        z.strictObject({ rule: z.literal('prorate') }),
+      ])
+      .optional(),
+    // Per offered rate: is a final, partly used block charged whole or pro
+    // rata? Absent rates are whole under bestPrice and ladder, and pro rata
+    // under prorate.
+    partial: z.partialRecord(period, z.enum(['whole', 'prorate'])).optional(),
+    timing,
+    discount,
   }),
   z.strictObject({
     ...common,
@@ -62,6 +144,14 @@ const component = z.discriminatedUnion('kind', [
     base: z.literal('enrollment'),
     stage: z.literal('afterCapBeforeTax'),
     amount: id,
+    // The amount is per unit of the service's one commercial quantity.
+    perQuantity: z.literal(true).optional(),
+    timing,
+    // A minimum charge from the agreed start (B2, calculation v5): when the
+    // service ends before the term has elapsed, the fee for the cycles up to
+    // the term's end falls due at the service end. Recurring fees only.
+    minimumTerm: term.optional(),
+    discount,
     occurrence: z.discriminatedUnion('kind', [
       z.strictObject({
         kind: z.literal('oneOff'),
@@ -83,6 +173,7 @@ const component = z.discriminatedUnion('kind', [
     unit: id,
     overageRate: id,
     allowanceProration: proration.optional(),
+    discount,
     allowanceBasis: z.discriminatedUnion('kind', [
       z.strictObject({ kind: z.literal('perCycle'), quantity: id }),
       z.strictObject({ kind: z.literal('perPricingWindow'), quantity: id }),
@@ -92,6 +183,17 @@ const component = z.discriminatedUnion('kind', [
         quantities: periodSlots,
       }),
     ]),
+  }),
+  // The reserved percentage row (ADR-0083): a rate on one earlier
+  // component's line, before tax. gross is that line after its minimum, cap,
+  // proration and quantity; net is after its discount. No default stage, and
+  // tax is never a base. It mirrors its base's occurrences and timing.
+  z.strictObject({
+    ...common,
+    kind: z.literal('percentage'),
+    stage: z.literal('afterCapBeforeTax'),
+    rate: id,
+    base: z.strictObject({ componentId: id, stage: z.enum(['gross', 'net']) }),
   }),
 ]);
 export const BillingPlanSchema = z
@@ -115,6 +217,8 @@ export const BillingPlanSchema = z
             currencyFieldId: id,
             startFieldId: id,
             endFieldId: id,
+            // A required number on the billed record: its commercial quantity.
+            quantityFieldId: id.optional(),
             zone: z.string().min(1).max(100),
           })
           .optional(),
@@ -130,10 +234,34 @@ export const BillingPlanSchema = z
               openingInstantFieldId: id,
               closingInstantFieldId: id,
             }),
+            // Persisted at reader 45 before the protocol existed. Read through
+            // the replay rule below, never rewritten: rate tables are keyed
+            // by the plan digest.
             z.strictObject({
               kind: z.literal('bookingActuals'),
               queryId: id,
               slotId: id,
+            }),
+            z.strictObject({
+              kind: z.literal('evidenceQuery'),
+              queryId: id,
+              protocol: z.literal(SERVICE_USE_PROTOCOL),
+              subjectId: id,
+              // Absent keeps calculation v3: the agreed end still closes the
+              // service and only use inside it is rated. agreedEnd keeps the
+              // service open to the agreed end; actualEnd ends it at the last
+              // return. A minimum term in periods from service start holds
+              // the service end at least that late. Committed time runs from
+              // the LAST RETURN to the service end: time before the first
+              // pickup and gaps between legs are not committed.
+              earlyReturn: z
+                .strictObject({
+                  bill: z.enum(['agreedEnd', 'actualEnd']),
+                  minimumTerm: z
+                    .strictObject({ period, count: z.int().min(1).max(744) })
+                    .optional(),
+                })
+                .optional(),
             }),
           ])
           .optional(),
@@ -159,6 +287,12 @@ export const BillingPlanSchema = z
             unit: id,
             scale: z.int().min(0).max(9),
           }),
+          // A percentage, 0 to 100 (publishRateTable refuses more).
+          z.strictObject({
+            id,
+            kind: z.literal('percentage'),
+            scale: z.int().min(0).max(4),
+          }),
         ]),
       )
       .min(1)
@@ -178,13 +312,16 @@ export const BillingPlanSchema = z
     for (const slot of slots.values())
       if (slot.kind === 'money' && slot.currency !== plan.currency)
         issue('Mixed billing currencies');
-    function check(key: string, unit?: string) {
+    function check(
+      key: string,
+      want: 'money' | 'percentage' | { unit: string } = 'money',
+    ) {
       const slot = slots.get(key);
       if (
         !slot ||
-        (unit === undefined
-          ? slot.kind !== 'money'
-          : slot.kind !== 'quantity' || slot.unit !== unit)
+        (typeof want === 'string'
+          ? slot.kind !== want
+          : slot.kind !== 'quantity' || slot.unit !== want.unit)
       )
         issue('Incompatible billing slot ' + key);
       used.add(key);
@@ -194,9 +331,33 @@ export const BillingPlanSchema = z
         if (!Object.keys(c.rates).length) issue('Missing time offer');
         for (const ref of Object.values(c.rates)) check(ref);
         if (c.minimumMoney) check(c.minimumMoney);
-        if (c.cap) check(c.cap);
+        if (typeof c.cap === 'string') check(c.cap);
+        else if (c.cap && !c.rates[c.cap.rate])
+          issue('A cap multiple must name an offered rate');
+        if (Object.keys(c.partial ?? {}).some((p) => !(p in c.rates)))
+          issue('A partial rule must name an offered rate');
+        // A ladder charges a partial block only in its shortest offered rate;
+        // a partial rule on a longer rate would be declared and never read.
+        const shortest = billingPeriods.find((p) => p in c.rates);
+        if (
+          c.combination?.rule === 'ladder' &&
+          Object.keys(c.partial ?? {}).some((p) => p !== shortest)
+        )
+          issue('Under ladder a partial rule names only the shortest rate');
+        if (
+          c.partialTime === 'prorateShortestTail' &&
+          (c.combination || c.partial)
+        )
+          issue('partialTime is replaced by partial under a combination');
       } else if (c.kind === 'fixed') check(c.amount);
-      else {
+      else if (c.kind === 'percentage') {
+        check(c.rate, 'percentage');
+        const base = plan.components.find((b) => b.id === c.base.componentId);
+        // One earlier-stage base: never itself, another percentage or tax.
+        if (!base || base.kind === 'percentage')
+          issue('A percentage names one non-percentage component as its base');
+        continue;
+      } else {
         check(c.overageRate);
         const basis = c.allowanceBasis;
         if (basis.kind === 'perBilledPeriod') {
@@ -209,11 +370,138 @@ export const BillingPlanSchema = z
               Object.keys(basis.quantities).sort().join()
           )
             issue('Allowance must name every offer of one time component');
-          for (const ref of Object.values(basis.quantities)) check(ref, c.unit);
-        } else check(basis.quantity, c.unit);
+          for (const ref of Object.values(basis.quantities))
+            check(ref, { unit: c.unit });
+        } else check(basis.quantity, { unit: c.unit });
+      }
+      if (c.discount?.kind === 'percent') check(c.discount.rate, 'percentage');
+      else if (c.discount) {
+        check(c.discount.amount);
+        // "Once per what" is ambiguous on the cumulative time line.
+        if (c.kind === 'time')
+          issue('An amount discount applies to a fee or a meter, not to time');
+        // A meter's occurrence is its allowance period: per pricing window,
+        // CAD 10 off over 30 day windows would take 300.00 off a monthly
+        // invoice. Refused until the owner rules on per-window amounts.
+        if (c.kind === 'meter' && c.allowanceBasis.kind !== 'perCycle')
+          issue('An amount discount on a meter needs a perCycle allowance');
       }
     }
     if (used.size !== slots.size) issue('Unused or unknown billing slots');
+    // Calculation v5 (B2 timing, then the s3a-ii-b pricing keys). Only a
+    // recurring fixed fee bills in advance; every other admitted key is rated.
+    // Any v5 key requires stated timing (no implicit timing under v5).
+    if (hasBillingV5Keys(plan)) {
+      const arrears = plan.bindings?.arrearsSource;
+      const source = arrears?.kind;
+      for (const c of plan.components) {
+        if (c.kind === 'meter' || c.kind === 'percentage') continue;
+        if (c.kind === 'time' && c.minimumDuration)
+          minimumFits(c.minimumDuration, plan.pricingWindow ?? 'month');
+        const t = c.timing;
+        if (c.kind === 'fixed' && c.occurrence.kind === 'oneOff') {
+          if (t) issue('A one-off fee has no billing timing');
+          // A one-off is due once; a term has no cycles to hold.
+          if (c.minimumTerm) issue('A one-off fee has no minimum term');
+          continue;
+        }
+        // Two forms for one rule: the fee's term and the early-return term
+        // would each hold a different end (the read's amendment 6 keeps the
+        // early-return form admitted on its own).
+        if (
+          c.kind === 'fixed' &&
+          c.minimumTerm &&
+          arrears?.kind === 'evidenceQuery' &&
+          arrears.earlyReturn?.minimumTerm
+        )
+          issue('A plan states one minimum term form');
+        // A minimum term charges exactly the term, prorated, never more
+        // (ruling 2026-11-28). feeProration none would bill a partly held
+        // cycle whole, so it refuses beside either term form on a fee.
+        if (
+          c.kind === 'fixed' &&
+          c.occurrence.kind === 'recurring' &&
+          c.occurrence.feeProration === 'none' &&
+          (c.minimumTerm ||
+            (t?.when === 'advance' &&
+              arrears?.kind === 'evidenceQuery' &&
+              arrears.earlyReturn?.minimumTerm))
+        )
+          issue('A minimum term prorates its last cycle');
+        if (!t) {
+          issue(
+            'A plan that states billing timing states it on every component',
+          );
+          continue;
+        }
+        if (t.earlyEnd === 'prorateAndRefund')
+          issue('prorateAndRefund requires customer credit balances');
+        if (t.when !== 'advance') {
+          // keepPaidPeriod governs an opened advance cycle; arrears never
+          // opens one, so the rule would be declared and never read.
+          if (t.earlyEnd !== undefined)
+            issue('An early-end rule applies only to an advance component');
+          continue;
+        }
+        // Suspending an advance fee during a pause would need a refund.
+        if (
+          c.kind === 'fixed' &&
+          c.occurrence.kind === 'recurring' &&
+          c.occurrence.fixedFeeDuringPause !== 'continue'
+        )
+          issue('An advance fee continues during a pause');
+        if (c.kind === 'time') {
+          // Advance time is billed per invoice cycle (s3a-ii-c): it needs
+          // cycles, and an allowance earned per billed block would earn on
+          // blocks not yet elapsed.
+          if (plan.schedule.kind === 'onServiceEnd')
+            issue('Advance time requires an invoice cadence');
+          // A per-window minimum would charge a whole window's minimum on a
+          // window the floor only touches because a cycle ends inside it
+          // (review note 2): never more than the term.
+          if (c.minimumScope === 'perPricingWindow')
+            issue('Advance time takes an enrollment minimum');
+          if (
+            plan.components.some(
+              (m) =>
+                m.kind === 'meter' &&
+                m.allowanceBasis.kind === 'perBilledPeriod' &&
+                m.allowanceBasis.timeComponent === c.id,
+            )
+          )
+            issue('A billed-period allowance cannot name advance time');
+        }
+        if (source === undefined || source === 'periodMeter')
+          issue('Advance billing requires an interval or service-use source');
+        // Without a declared early return, service use holds the service
+        // open to the agreed end, so cycles after a return would keep
+        // opening at the full rate (no commitment was declared). The
+        // persisted reader-45 form declares none either.
+        else if (
+          source !== 'agreedInterval' &&
+          !(arrears?.kind === 'evidenceQuery' && arrears.earlyReturn)
+        )
+          issue('Advance on service use requires a declared early return');
+      }
+    }
+    // A minimum duration is priced inside one pricing window (cover.ts), so
+    // one that can never fit any window would refuse every review. Only the
+    // certain cases refuse here; month lengths decide the rest at rating.
+    function minimumFits(
+      duration: { period: BillingPeriod; count: number },
+      window: z.infer<typeof civilPeriod>,
+    ) {
+      const longestWindowDays = { day: 1, week: 7, fourWeek: 28, month: 31 }[
+        window
+      ];
+      const fits =
+        duration.period === 'hour'
+          ? duration.count <= (longestWindowDays + 1) * 24
+          : duration.count *
+              { day: 1, week: 7, fourWeek: 28, month: 28 }[duration.period] <=
+            longestWindowDays;
+      if (!fits) issue('A minimum duration can never fit its pricing window');
+    }
   });
 export const BillingPlansSchema = z
   .array(BillingPlanSchema)
@@ -259,3 +547,196 @@ export const BillingListAssignmentSchema = z
     (a) => !a.effectiveEnd || a.effectiveEnd > a.effectiveFrom,
     'Invalid list assignment interval',
   );
+
+type ArrearsSource = NonNullable<
+  NonNullable<AuthoredBillingPlan['bindings']>['arrearsSource']
+>;
+export type BillingEvidenceQuery = Extract<
+  ArrearsSource,
+  { kind: 'evidenceQuery' }
+>;
+
+/** The service-use evidence source a plan reads, if any. Replay rule: the
+ * provider-named declaration persisted at reader 45 reads as the service-use
+ * protocol with its slot as the subject, so its bytes, digest, reader and
+ * calculation stay what they were. */
+export function billingEvidenceQuery(
+  source: ArrearsSource | undefined,
+): BillingEvidenceQuery | undefined {
+  if (
+    !source ||
+    source.kind === 'agreedInterval' ||
+    source.kind === 'periodMeter'
+  )
+    return undefined;
+  if (source.kind === 'evidenceQuery') return source;
+  return {
+    kind: 'evidenceQuery',
+    queryId: source.queryId,
+    protocol: SERVICE_USE_PROTOCOL,
+    subjectId: source.slotId,
+  };
+}
+
+/** Whether a plan declares anything that needs calculation v4 and the rules
+ * reader. Absent keys keep every earlier plan's bytes and floor. It reads the
+ * stored JSON shape, so the release loader can ask it before parsing. */
+export function hasBillingRules(plan: unknown): boolean {
+  const record = (v: unknown): v is Record<string, unknown> =>
+    typeof v === 'object' && v !== null && !Array.isArray(v);
+  if (!record(plan)) return false;
+  const bindings = record(plan.bindings) ? plan.bindings : {};
+  const source = record(bindings.arrearsSource) ? bindings.arrearsSource : {};
+  const interval = record(bindings.agreedInterval)
+    ? bindings.agreedInterval
+    : {};
+  const components = Array.isArray(plan.components) ? plan.components : [];
+  return (
+    source.kind === 'evidenceQuery' ||
+    interval.quantityFieldId !== undefined ||
+    components.some(
+      (c) =>
+        record(c) &&
+        (c.combination !== undefined ||
+          c.partial !== undefined ||
+          record(c.cap) ||
+          c.perQuantity !== undefined),
+    )
+  );
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Whether a plan states per-component timing (calculation v5 and the timing
+ * reader). It reads the stored JSON shape, as hasBillingRules does. */
+export function hasBillingTiming(plan: unknown): boolean {
+  if (!isRecord(plan) || !Array.isArray(plan.components)) return false;
+  return plan.components.some((c) => isRecord(c) && c.timing !== undefined);
+}
+
+/** Whether a plan declares a calculation v5 pricing key (the pricing reader):
+ * a minimum term on a fixed fee, a discount, a percentage component or a
+ * percentage slot. It reads the stored JSON shape, as hasBillingRules does. */
+export function hasBillingPricing(plan: unknown): boolean {
+  if (!isRecord(plan)) return false;
+  const components = Array.isArray(plan.components) ? plan.components : [];
+  const slots = Array.isArray(plan.slots) ? plan.slots : [];
+  return (
+    components.some(
+      (c) =>
+        isRecord(c) &&
+        (c.kind === 'percentage' ||
+          c.minimumTerm !== undefined ||
+          c.discount !== undefined),
+    ) || slots.some((s) => isRecord(s) && s.kind === 'percentage')
+  );
+}
+
+/** Whether a plan bills a time component in advance (the advance-time
+ * reader). It reads the stored JSON shape, as hasBillingRules does. */
+export function hasBillingAdvanceTime(plan: unknown): boolean {
+  if (!isRecord(plan) || !Array.isArray(plan.components)) return false;
+  return plan.components.some(
+    (c) =>
+      isRecord(c) &&
+      c.kind === 'time' &&
+      isRecord(c.timing) &&
+      c.timing.when === 'advance',
+  );
+}
+
+/** Whether a plan declares an amount discount (the advance-time reader, which
+ * s3a-ii-c's slice f shares). It reads the stored JSON shape. */
+export function hasBillingAmountDiscount(plan: unknown): boolean {
+  if (!isRecord(plan) || !Array.isArray(plan.components)) return false;
+  return plan.components.some(
+    (c) => isRecord(c) && isRecord(c.discount) && c.discount.kind === 'amount',
+  );
+}
+
+/** Whether a plan needs calculation v5: timing or a pricing key. */
+export function hasBillingV5Keys(plan: unknown): boolean {
+  return hasBillingTiming(plan) || hasBillingPricing(plan);
+}
+
+/** The calculation version and reader floor a set of stored plans requires.
+ * `calculation` is undefined when no plan binds an agreed interval. */
+export function billingReleaseTerms(plans: unknown) {
+  const list = Array.isArray(plans) ? plans : [];
+  const bound = (key: string) =>
+    list.some((p) => isRecord(p) && isRecord(p.bindings) && p.bindings[key]);
+  const agreed = bound('agreedInterval');
+  const arrears = bound('arrearsSource');
+  const rules = list.some(hasBillingRules);
+  const timed = list.some(hasBillingV5Keys);
+  const priced = list.some(hasBillingPricing);
+  const advanceTime = list.some(
+    (p) => hasBillingAdvanceTime(p) || hasBillingAmountDiscount(p),
+  );
+  return {
+    agreed,
+    calculation: !agreed
+      ? undefined
+      : timed
+        ? BILLING_TIMING_CALCULATION
+        : rules
+          ? BILLING_RULES_CALCULATION
+          : arrears
+            ? BILLING_CYCLE_CALCULATION
+            : BILLING_CALCULATION_VERSION,
+    floor: advanceTime
+      ? BILLING_ADVANCE_TIME_READER
+      : priced
+        ? BILLING_PRICING_READER
+        : timed
+          ? BILLING_TIMING_READER
+          : rules
+            ? BILLING_RULES_READER
+            : arrears
+              ? BILLING_ARREARS_READER
+              : agreed
+                ? BILLING_ALLOCATION_READER
+                : BILLING_READER,
+  };
+}
+
+/** The release loader's admission of billing (BILLING_PLAN_MISMATCH): the
+ * surface carries exactly the declared plans, the calculation version they
+ * need, and a reader floor at least theirs; a release without plans never
+ * claims a billing reader. A surface floor below the allocation reader with
+ * no calculation version is the interval reader. */
+export function billingReleaseMismatch(
+  declared: unknown,
+  payload: Record<string, unknown>,
+  surfaceFloor: number,
+): boolean {
+  const terms = billingReleaseTerms(declared);
+  const hasCalculation = Object.hasOwn(payload, 'billingCalculationVersion');
+  const floor =
+    terms.floor === BILLING_ALLOCATION_READER && !hasCalculation
+      ? BILLING_INTERVAL_READER
+      : terms.floor;
+  return (
+    canonicalize(payload.billingPlans ?? null) !==
+      canonicalize(declared ?? null) ||
+    (hasCalculation &&
+      (!terms.agreed ||
+        payload.billingCalculationVersion !== terms.calculation)) ||
+    (terms.agreed &&
+      surfaceFloor >= BILLING_ALLOCATION_READER &&
+      !hasCalculation) ||
+    (Boolean(declared) && surfaceFloor < floor) ||
+    (!declared &&
+      [
+        BILLING_READER,
+        BILLING_INTERVAL_READER,
+        BILLING_ALLOCATION_READER,
+        BILLING_ARREARS_READER,
+        BILLING_RULES_READER,
+        BILLING_TIMING_READER,
+        BILLING_PRICING_READER,
+        BILLING_ADVANCE_TIME_READER,
+      ].includes(surfaceFloor))
+  );
+}

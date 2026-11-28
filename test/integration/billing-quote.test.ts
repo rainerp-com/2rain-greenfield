@@ -1,8 +1,11 @@
 import type { PoolClient } from 'pg';
 import {
-  billingBookingUsage,
-  fenceBillingBookingOwners,
-} from '../../packages/postgres-provider/src/billing-booking-usage.js';
+  BOOKING_USAGE_BINDING,
+  bookingServiceUse,
+} from '../../packages/canonical-model/src/booking.js';
+import { serviceUseCoverage } from '../../packages/domain/src/billing/service-use.js';
+import '../../packages/postgres-provider/src/booking-owner-usage.js';
+import { serviceUseFence } from '../../packages/postgres-provider/src/service-use-fence.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -44,10 +47,16 @@ function plan(
   for (const c of components) {
     const money =
       c.kind === 'time'
-        ? [...Object.values(c.rates), c.cap, c.minimumMoney]
+        ? [
+            ...Object.values(c.rates),
+            typeof c.cap === 'string' ? c.cap : undefined,
+            c.minimumMoney,
+          ]
         : c.kind === 'fixed'
           ? [c.amount]
-          : [c.overageRate];
+          : c.kind === 'meter'
+            ? [c.overageRate]
+            : [];
     for (const id of money)
       if (id) slots.set(id, { id, kind: 'money', currency: 'CAD', scale: 6 });
     if (c.kind === 'meter') {
@@ -785,7 +794,7 @@ test('arrears review stops at the next earned cycle and pins the exact late quot
     })),
   });
   assert.equal(next.status, 'due');
-  assert.equal(next.cycle.end, '2025-03-31T15:00:00.000Z');
+  assert.equal(next.cycle!.end, '2025-03-31T15:00:00.000Z');
   assert.equal(next.quote.lines[0]!.differenceCents, '49000');
 });
 
@@ -807,7 +816,7 @@ test('arrears end charges require an attested end and keep the original quote re
   const first = reviewArrearsCharges(p, e);
   assert.equal(first.status, 'due');
   assert.deepEqual(first.quote.lines, []);
-  const last = reviewArrearsCharges(p, { ...e, periodStart: first.cycle.end });
+  const last = reviewArrearsCharges(p, { ...e, periodStart: first.cycle!.end });
   assert.equal(last.status, 'due');
   assert.equal(last.quote.lines[0]!.differenceCents, '3100');
   assert.throws(
@@ -815,7 +824,7 @@ test('arrears end charges require an attested end and keep the original quote re
     /not delivered/,
   );
   assert.throws(
-    () => quoteBillingService(p, { ...e, coverageThrough: first.cycle.end }),
+    () => quoteBillingService(p, { ...e, coverageThrough: first.cycle!.end }),
     /coverage boundary/,
   );
   p.schedule = { kind: 'onServiceEnd' };
@@ -919,7 +928,11 @@ test('three businesses review net charge lines through the same closed-cycle cal
     ],
   };
   const read = (input: unknown) =>
-    billingBookingUsage(input, owner, 'equipment', 'each', hire.asOf);
+    serviceUseCoverage(
+      { snapshot: bookingServiceUse(input), subjectId: 'equipment', owner },
+      'each',
+      hire.asOf,
+    );
   Object.assign(hire, read(snapshot));
   const meter = evidence(usagePlan, 10, { price: '1.50', allowance: '10' });
   meter.basis = 'usageOnly';
@@ -946,7 +959,7 @@ test('three businesses review net charge lines through the same closed-cycle cal
         l.servicePeriodEnd,
         l.differenceCents,
       ]),
-      [[start, review.cycle.end, expected]],
+      [[start, review.cycle!.end, expected]],
     );
     assert.deepEqual(replayBillingQuote(review.quote), review.quote);
   }
@@ -960,9 +973,12 @@ test('three businesses review net charge lines through the same closed-cycle cal
   );
   assert.throws(
     () => read({ ...snapshot, highWater: '10' }),
-    /Incomplete booking/,
+    /Incomplete service-use/,
   );
-  assert.throws(() => read({ ...snapshot, asOf: start }), /Incomplete booking/);
+  assert.throws(
+    () => read({ ...snapshot, asOf: start }),
+    /Incomplete service-use/,
+  );
   for (const ownerRef of [
     { ...owner, entityId: 'foreign' },
     { ...owner, recordId: 'other' },
@@ -1060,6 +1076,7 @@ test('three businesses review net charge lines through the same closed-cycle cal
 });
 
 test('the billing consumer fences all owners in one call and checks identities and cursors', async () => {
+  const fenceBillingBookingOwners = serviceUseFence(BOOKING_USAGE_BINDING)!;
   const owners = [
     { queryId: 'one', entityId: 'visit', recordId: 'a', cursor: '2' },
     { queryId: 'two', entityId: 'account', recordId: 'b', cursor: '7' },
@@ -1100,7 +1117,7 @@ test('the billing consumer fences all owners in one call and checks identities a
   await fenceBillingBookingOwners(client, 'release', 4, owners);
   await assert.rejects(
     fenceBillingBookingOwners(client, 'release', 4, [owners[0]!, owners[0]!]),
-    /Duplicate billing booking owner/,
+    /Duplicate service-use owner/,
   );
   assert.equal(calls, 1);
   for (const incorrect of [
@@ -1115,7 +1132,7 @@ test('the billing consumer fences all owners in one call and checks identities a
     observed = incorrect;
     await assert.rejects(
       fenceBillingBookingOwners(client, 'release', 4, owners),
-      /Stale billing booking cursor/,
+      /Stale service-use cursor/,
     );
   }
 });

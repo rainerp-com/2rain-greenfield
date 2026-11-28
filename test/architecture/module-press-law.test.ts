@@ -8,6 +8,7 @@ import test from 'node:test';
 import {
   checkModulePressLaw,
   formatModulePressLaw,
+  isNameLawObservationRule,
   isNameLawRule,
   lowerNameLawBaseline,
   type ModulePressLawResult,
@@ -319,6 +320,7 @@ test('one auto-discovered guard covers every definition-backed product module', 
   const result = checkModulePressLaw(process.cwd());
   console.log(formatModulePressLaw(result));
   assert.deepEqual(result.moduleDirectories, [
+    'bookkeeping',
     'catalog',
     'inventory',
     'location',
@@ -327,7 +329,7 @@ test('one auto-discovered guard covers every definition-backed product module', 
     'purchasing',
     'sales',
   ]);
-  assert.equal(result.modulesRead, 7);
+  assert.equal(result.modulesRead, 8);
   assert.ok(
     result.productionFilesRead > 0,
     'press-law guard read zero production files',
@@ -2412,4 +2414,228 @@ test('name law: guard:lower-baseline refuses a rise or a moved file and writes n
   } finally {
     removeArchitectureFixture(falling);
   }
+});
+
+// BUILD-MODE-1, switch `nameGuardReportOnly`. These tests assume build mode is
+// on; NORTH_STAR_BUILD_MODE=off would force strict, so each one clears it for
+// its own run and restores it (the real-tree tests above stay strict under off).
+function withBuildModeEnvCleared(run: () => void): void {
+  const saved = process.env.NORTH_STAR_BUILD_MODE;
+  delete process.env.NORTH_STAR_BUILD_MODE;
+  try {
+    run();
+  } finally {
+    if (saved === undefined) delete process.env.NORTH_STAR_BUILD_MODE;
+    else process.env.NORTH_STAR_BUILD_MODE = saved;
+  }
+}
+const buildModeOn = JSON.stringify({
+  enabled: true,
+  switches: { nameGuardReportOnly: true },
+  version: 1,
+});
+
+test('BUILD-MODE-1: build mode reports a name-law rise and a new name as warnings, and nothing else', () =>
+  withBuildModeEnvCleared(() => {
+    const files = {
+      'build-mode.json': buildModeOn,
+      [genericFile]:
+        "export const first = 'booking';\nexport const second = 'booking';\nexport const id = 'sales_order';\n",
+    };
+    const baselineFiles = {
+      [genericFile]: nameLawRow({ 'engine:booking': 1 }),
+    };
+    withNameLawFixture(
+      files,
+      (result) => {
+        assert.deepEqual(nameLawViolations(result), []);
+        assert.deepEqual(
+          result.warnings.map((warning) => warning.ruleId).toSorted(),
+          ['PRESS011_FIRST_PARTY_NAME', 'PRESS015_BASELINE_RISE'],
+        );
+        assert.match(formatModulePressLaw(result), /WARNING .*PRESS015/u);
+        // Rises keep their allowance; nothing is raised or added.
+        assert.deepEqual(
+          lowerNameLawBaseline(
+            { files: baselineFiles, measuredOn: 'fixture', version: 1 },
+            result.nameLaw.observations,
+            'report',
+          ).files,
+          baselineFiles,
+        );
+      },
+      baselineFiles,
+    );
+    // The same tree with the switch off (env, or no build-mode.json) is strict.
+    const previous = process.env.NORTH_STAR_BUILD_MODE;
+    process.env.NORTH_STAR_BUILD_MODE = 'off';
+    try {
+      withNameLawFixture(
+        files,
+        (result) => {
+          assert.deepEqual(result.warnings, []);
+          assert.deepEqual(
+            nameLawViolations(result)
+              .map((violation) => violation.ruleId)
+              .toSorted(),
+            ['PRESS011_FIRST_PARTY_NAME', 'PRESS015_BASELINE_RISE'],
+          );
+        },
+        baselineFiles,
+      );
+    } finally {
+      if (previous === undefined) delete process.env.NORTH_STAR_BUILD_MODE;
+      else process.env.NORTH_STAR_BUILD_MODE = previous;
+    }
+    withNameLawFixture(
+      { [genericFile]: files[genericFile] },
+      (result) => {
+        assert.deepEqual(result.warnings, []);
+        assert.equal(nameLawViolations(result).length, 2);
+      },
+      baselineFiles,
+    );
+  }));
+
+test('BUILD-MODE-1: build mode never reports away a malformed input or a changed frozen migration', () =>
+  withBuildModeEnvCleared(() => {
+    withNameLawFixture(
+      { 'build-mode.json': buildModeOn, [appliedMigration]: 'SELECT 2;\n' },
+      (result) => {
+        assert.deepEqual(result.warnings, []);
+        assert.deepEqual(
+          nameLawViolations(result).map((violation) => violation.ruleId),
+          ['PRESS010_NAME_LAW_INPUT'],
+        );
+      },
+      {
+        [appliedMigration]: frozenMigrationRow(appliedMigrationSql, {
+          'name:sales_order': 1,
+        }),
+      },
+    );
+  }));
+
+test('BUILD-MODE-1: a ratified engine ID is exempt in every mode; the same name outside it is not', () => {
+  const policyPath = 'test/architecture/first-party-names.policy.json';
+  const ratified = {
+    ...nameLawPolicy,
+    ratifiedEngineIds: [
+      { id: 'acme.ledger:role.sales_order', reason: 'fixture ratification' },
+    ],
+  };
+  withNameLawFixture(
+    {
+      [policyPath]: JSON.stringify(ratified),
+      'db/migrations/0072_new.sql': "SELECT 'acme.ledger:role.sales_order';\n",
+    },
+    (result) => {
+      assert.deepEqual(nameLawViolations(result), []);
+      assert.deepEqual(result.warnings, []);
+    },
+  );
+  withNameLawFixture(
+    {
+      [policyPath]: JSON.stringify(ratified),
+      'db/migrations/0072_new.sql':
+        "SELECT 'acme.ledger:role.sales_order', 'acme.app:role.sales_order';\n",
+    },
+    (result) => {
+      assert.deepEqual(
+        nameLawViolations(result).map((violation) => violation.ruleId),
+        ['PRESS011_FIRST_PARTY_NAME'],
+      );
+    },
+  );
+  const widened = {
+    ...nameLawPolicy,
+    ratifiedEngineIds: [
+      { id: 'acme.ledger:role.sales_order', reason: 'fixture ratification' },
+      {
+        id: 'acme.ledger:role.sales_order_line',
+        reason: 'fixture ratification',
+      },
+    ],
+  };
+  withNameLawFixture(
+    {
+      [policyPath]: JSON.stringify(widened),
+      'db/migrations/0072_new.sql':
+        "SELECT 'acme.ledger:role.sales_order', 'acme.ledger:role.sales_order_line';\n",
+    },
+    (result) => assert.deepEqual(nameLawViolations(result), []),
+  );
+  withNameLawFixture(
+    {
+      [policyPath]: JSON.stringify(ratified),
+      'db/migrations/0072_new.sql':
+        "SELECT 'northstar.ledger:role.customer_credit_note', 'acme.ledger:role.sales_order_line';\n",
+    },
+    (result) => {
+      assert.deepEqual(
+        nameLawViolations(result).map((violation) => violation.ruleId),
+        ['PRESS011_FIRST_PARTY_NAME'],
+      );
+    },
+  );
+  withNameLawFixture(
+    {
+      [policyPath]: JSON.stringify({
+        ...nameLawPolicy,
+        ratifiedEngineIds: [{ id: 'sales_order', reason: 'too broad' }],
+      }),
+    },
+    (result) => {
+      assert.match(
+        nameLawViolations(result)[0]?.message ?? '',
+        /not a namespaced engine ID/u,
+      );
+    },
+  );
+});
+
+test('BUILD-MODE-1: the real policy ratifies exactly the reviewed ledger roles', () => {
+  const policy = JSON.parse(
+    readFileSync('test/architecture/first-party-names.policy.json', 'utf8'),
+  ) as { ratifiedEngineIds: { id: string }[] };
+  assert.deepEqual(
+    policy.ratifiedEngineIds.map((row) => row.id),
+    [
+      'northstar.ledger:role.customer_credit',
+      'northstar.ledger:role.inventory_asset',
+    ],
+  );
+});
+
+test('BUILD-MODE-1: a rise on a baselined import key is PRESS013 and still fails in build mode', () =>
+  withBuildModeEnvCleared(() => {
+    const importKey = 'import:packages/domain/src/widget/terms#terms';
+    const baselineFiles = { [genericFile]: nameLawRow({ [importKey]: 1 }) };
+    withNameLawFixture(
+      {
+        'build-mode.json': buildModeOn,
+        [genericFile]: [
+          "import { terms } from '../../domain/src/widget/terms.js';",
+          "import { terms as again } from '../../domain/src/widget/terms.js';",
+          'export const used = [terms, again];',
+        ].join('\n'),
+      },
+      (result) => {
+        assert.deepEqual(result.warnings, []);
+        assert.deepEqual(
+          nameLawViolations(result).map((violation) => violation.ruleId),
+          ['PRESS013_DOMAIN_IMPORT'],
+        );
+        assert.match(
+          nameLawViolations(result)[0]?.message ?? '',
+          /rose from 1 to 2/u,
+        );
+      },
+      baselineFiles,
+    );
+  }));
+
+test('BUILD-MODE-1: a domain import (PRESS013) is never report-only', () => {
+  assert.equal(isNameLawObservationRule('PRESS013_DOMAIN_IMPORT'), false);
+  assert.equal(isNameLawObservationRule('PRESS011_FIRST_PARTY_NAME'), true);
 });

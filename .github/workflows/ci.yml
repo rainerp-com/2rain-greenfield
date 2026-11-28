@@ -273,6 +273,28 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # SPEED-2: a red quality job (the architecture and hygiene tests fail in
+  # minutes) cancels every other job in this run, so a red costs minutes, not
+  # 30. A separate job does it so quality itself finishes as failed (red) and
+  # is not cancelled mid-step. Nothing is weakened: no check is skipped or
+  # relaxed, and a cancelled run never counts as a pass (promote and the
+  # reachability roll-up both require success).
+  fail-fast:
+    needs: quality
+    if: always() && needs.quality.result == 'failure'
+    name: Cancel the run after a quality failure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: gh api -X POST "repos/$GH_REPO/actions/runs/$RUN_ID/cancel"
+
   performance:
     needs: select
     if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
@@ -326,7 +348,32 @@ jobs:
         # 30-minute limit: a margin, not a bound. See docs/execution/packets/CI-7.md.
         # TRAIN-Q (owner approved): shard 12 holds report-analysis and
         # workflow-record-created (about 825 s), which fit in no other shard.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        # CI-10: runners now often run about 2 times slower, so shards 1-16 are
+        # estimated at most 650 s each and the four files over 650 s alone run in
+        # shards 17-20 of their own (test/helpers/postgres-shard-estimates.json).
+        shard:
+          [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+          ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -387,6 +434,30 @@ jobs:
       - name: Run PostgreSQL shard 12
         if: matrix.shard == 12
         run: corepack pnpm test:postgres:12
+      - name: Run PostgreSQL shard 13
+        if: matrix.shard == 13
+        run: corepack pnpm test:postgres:13
+      - name: Run PostgreSQL shard 14
+        if: matrix.shard == 14
+        run: corepack pnpm test:postgres:14
+      - name: Run PostgreSQL shard 15
+        if: matrix.shard == 15
+        run: corepack pnpm test:postgres:15
+      - name: Run PostgreSQL shard 16
+        if: matrix.shard == 16
+        run: corepack pnpm test:postgres:16
+      - name: Run PostgreSQL shard 17
+        if: matrix.shard == 17
+        run: corepack pnpm test:postgres:17
+      - name: Run PostgreSQL shard 18
+        if: matrix.shard == 18
+        run: corepack pnpm test:postgres:18
+      - name: Run PostgreSQL shard 19
+        if: matrix.shard == 19
+        run: corepack pnpm test:postgres:19
+      - name: Run PostgreSQL shard 20
+        if: matrix.shard == 20
+        run: corepack pnpm test:postgres:20
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale
