@@ -190,6 +190,7 @@ const suiteDefinitions = [
     discoveryPattern: 'test/postgres/**/*.test.ts',
     excludedFiles: [
       'test/postgres/composed-application.test.ts',
+      'test/postgres/line-rows.test.ts',
       'test/postgres/commercial-totals.test.ts',
       'test/postgres/counter-sale.test.ts',
       'test/postgres/customer-credit.test.ts',
@@ -258,7 +259,6 @@ const suiteDefinitions = [
       'test/postgres/ledger-books-by-hand.test.ts',
       'test/postgres/ledger-journal-core.test.ts',
       'test/postgres/line-logical-fields.test.ts',
-      'test/postgres/line-rows.test.ts',
       'test/postgres/line-totals.test.ts',
       'test/postgres/location-runtime.test.ts',
       'test/postgres/locations.test.ts',
@@ -324,8 +324,14 @@ const suiteDefinitions = [
     ],
   },
   {
-    discoveryPattern: 'test/postgres/composed-application.test.ts',
-    expectedFiles: ['test/postgres/composed-application.test.ts'],
+    // LINE-ROWS-1: line-rows runs beside the composed application, outside
+    // the budgeted shards, which are all within 40 s of their budget.
+    discoveryPattern:
+      'test/postgres/**/@(composed-application|line-rows).test.ts',
+    expectedFiles: [
+      'test/postgres/composed-application.test.ts',
+      'test/postgres/line-rows.test.ts',
+    ],
     script: 'test:postgres:composed',
   },
   {
