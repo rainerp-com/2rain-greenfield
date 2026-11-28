@@ -47,6 +47,8 @@ import {
 } from './board-admission.js';
 import {
   BOOKING_USAGE_QUERY_READER,
+  BOOKING_AVAILABILITY_QUERY_READER,
+  hasBookingAvailability,
   hasBookingUsage,
   bookingReaderFloor,
   bookingCatalogTerms,
@@ -1278,7 +1280,9 @@ function verifyFormulaProjectionReference(
                 requiredFormulaValidationOperationReader(rules)
               : operationFloor >= LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
-    (lineTotals.query
+    (hasBookingAvailability(normalized)
+      ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
+      : lineTotals.query
       ? queryFloor !== ROLLUP_QUERY_READER
       : declaresOptionalReadModelDependency(
             isRecord(normalized) ? normalized.queries : undefined,
