@@ -9,9 +9,7 @@
       "original": "'unrounded', CASE WHEN r.scope IS NULL THEN r.base * r.rate_percent * 0.01 ELSE 0 END)",
       "replacement": "'unrounded', CASE WHEN r.scope IS NULL THEN round(r.base * r.rate_percent * 0.01, doc_scale) ELSE 0 END)",
       "test": {
-        "files": [
-          "test/postgres/document-tax.test.ts"
-        ]
+        "files": ["test/postgres/document-tax.test.ts"]
       },
       "kills": [
         {
@@ -43,9 +41,7 @@
       "original": "IF declared_point IS NOT NULL THEN point := declared_point;",
       "replacement": "IF false THEN point := declared_point;",
       "test": {
-        "files": [
-          "test/postgres/document-tax.test.ts"
-        ]
+        "files": ["test/postgres/document-tax.test.ts"]
       },
       "kills": [
         {
@@ -67,9 +63,7 @@
       "original": "(t, e, l.code_id) AND w.effective_from <= point\n        ORDER BY",
       "replacement": "(t, e, l.code_id)\n        ORDER BY",
       "test": {
-        "files": [
-          "test/postgres/document-tax.test.ts"
-        ]
+        "files": ["test/postgres/document-tax.test.ts"]
       },
       "kills": [
         {
@@ -91,9 +85,7 @@
       "original": "IF unmatched > 0 THEN",
       "replacement": "IF false THEN",
       "test": {
-        "files": [
-          "test/postgres/document-tax.test.ts"
-        ]
+        "files": ["test/postgres/document-tax.test.ts"]
       },
       "kills": [
         {
@@ -110,9 +102,7 @@
       "original": "'northstar.tax:permission.document_tax_read', 'company')",
       "replacement": "'northstar.tax:permission.document_tax_read', 'any')",
       "test": {
-        "files": [
-          "test/postgres/document-tax.test.ts"
-        ]
+        "files": ["test/postgres/document-tax.test.ts"]
       },
       "kills": [
         {
@@ -129,9 +119,7 @@
       "original": "IF NOT FOUND OR g.consumed_xact IS DISTINCT FROM pg_current_xact_id()\n     OR g.capability_id",
       "replacement": "IF NOT FOUND\n     OR g.capability_id",
       "test": {
-        "files": [
-          "test/postgres/document-tax.test.ts"
-        ]
+        "files": ["test/postgres/document-tax.test.ts"]
       },
       "kills": [
         {
@@ -148,9 +136,7 @@
       "original": "\n     OR g.input->>'recordId' IS DISTINCT FROM record::text THEN",
       "replacement": " THEN",
       "test": {
-        "files": [
-          "test/postgres/document-tax.test.ts"
-        ]
+        "files": ["test/postgres/document-tax.test.ts"]
       },
       "kills": [
         {
@@ -167,9 +153,7 @@
       "original": "ORDER BY c.code_id FOR SHARE LOOP",
       "replacement": "ORDER BY c.code_id LOOP",
       "test": {
-        "files": [
-          "test/postgres/document-tax.test.ts"
-        ]
+        "files": ["test/postgres/document-tax.test.ts"]
       },
       "kills": [
         {
