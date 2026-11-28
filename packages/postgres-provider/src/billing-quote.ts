@@ -7,12 +7,20 @@ import {
   BILLING_ARREARS_READER,
   BILLING_RULES_READER,
   BILLING_TIMING_READER,
+  BILLING_ROLE_SOURCE_READER,
   billingEvidenceQuery,
   hasBillingRules,
   hasBillingTiming,
   type BillingEvidenceQuery,
 } from '../../canonical-model/src/billing.js';
 import { serviceUseProvider } from '../../canonical-model/src/service-evidence.js';
+import {
+  BillingRoleBindingsSchema,
+  readsBeyondRecord,
+  runtimeBillingRoles,
+} from '../../canonical-model/src/billing-role-sources.js';
+import { isPlainRoleSource } from '../../canonical-model/src/engine-role-source.js';
+import { readEngineRoles } from './engine-role-reader.js';
 import {
   BillingQuoteEvidenceSchema,
   type BillingQuoteEvidence,
@@ -53,6 +61,17 @@ export function agreedQuantity(
   return typeof value === 'string' || typeof value === 'number'
     ? String(value)
     : undefined;
+}
+
+/** G1: the surface manifest's compiled role reads (absent: plain values). */
+export function billingRoleBindingsIn(payload: unknown) {
+  if (
+    !payload ||
+    typeof payload !== 'object' ||
+    !('billingRoleSources' in payload)
+  )
+    return [];
+  return BillingRoleBindingsSchema.parse(payload.billingRoleSources);
 }
 
 export function billingPlansIn(payload: unknown) {
@@ -109,38 +128,67 @@ export function billingQuoteReadModel(
     ];
     if (typeof company !== 'string')
       throw new Error('Billing requires one company');
-    const read = await gateway.invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: source.queryId,
-      arguments: {
-        recordId: base.recordId,
-        [source.legalEntityScope.operand.parameterId]: company,
-      },
-    });
-    const row = read.records[0];
-    if (
-      read.outcome !== 'exact' ||
-      read.records.length !== 1 ||
-      row?.recordId !== base.recordId ||
-      row.revision !== base.revision ||
-      row.archived
-    )
-      throw new Error('Incomplete or stale service evidence');
     const fields = b.agreedInterval;
-    if (!fields || b.evidenceFieldId)
+    const roles = runtimeBillingRoles(p, billingRoleBindingsIn(surface.payload));
+    if (!fields || !roles || b.evidenceFieldId)
       throw new Error('BILLING_SOURCE_FIELDS_REQUIRED');
-    const customerId = row.values[fields.customerFieldId],
-      currency = row.values[fields.currencyFieldId],
-      anchor = row.values[fields.startFieldId],
-      end = row.values[fields.endFieldId];
-    const quantity = agreedQuantity(row.values, fields.quantityFieldId);
-    // Both reads attest the same revision, company and commercial identity.
+    // G1: a role read beyond the billed record needs the role-source reader.
+    // A parent is read only by the quote's own declared parent dependency.
+    const parentQuery = definition.readModel?.queries.parent?.targetId;
+    if (
+      (readsBeyondRecord(roles) &&
+        (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+          BILLING_ROLE_SOURCE_READER) ||
+      Object.values(roles).some(
+        (role) => role?.parent && role.parent.queryId !== parentQuery,
+      )
+    )
+      throw new Error('Unbound billing quote');
+    // The billed record and, for a billed line, its parent, each read by its
+    // declared scoped get under the caller's grants and the same company.
+    const read = await readEngineRoles(
+      gateway,
+      view,
+      { queryId: source.queryId, recordId: base.recordId, company },
+      roles,
+    );
+    const row = read.record;
+    if (row.revision !== base.revision)
+      throw new Error('Incomplete or stale service evidence');
+    const role = (name: 'customer' | 'currency' | 'start' | 'end') => {
+      const value = read.values[name];
+      if (!value) throw new Error('BILLING_SOURCE_FIELDS_REQUIRED');
+      return value;
+    };
+    const customerId = role('customer').value,
+      currency = role('currency').value,
+      anchor = role('start').value,
+      end = role('end').value;
+    const quantity = read.values.quantity
+      ? agreedQuantity({ q: read.values.quantity.value }, 'q')
+      : '1';
+    // A logical start or end is measured in the plan's pinned zone, so its
+    // captured zone must be that zone: a wall time typed in another zone
+    // would silently move every day and month boundary.
+    for (const bound of [role('start'), role('end')])
+      if (bound.zone !== undefined && bound.zone !== fields.zone)
+        throw Object.assign(
+          new Error(
+            'A billed date-time was captured in another zone than the plan',
+          ),
+          { code: 'BILLING_SOURCE_ZONE_MISMATCH' },
+        );
+    // Both reads attest the same revision, company and commercial identity;
+    // a stored value of the billed record is also attested by the quote read.
+    const attested = (role: 'customer' | 'currency', value: unknown) =>
+      !isPlainRoleSource(roles[role]) ||
+      base.values[roles[role].sourceId] === value;
     if (
       typeof customerId !== 'string' ||
       !customerId ||
       currency !== p.currency ||
-      base.values[fields.customerFieldId] !== customerId ||
-      base.values[fields.currencyFieldId] !== currency ||
+      !attested('customer', customerId) ||
+      !attested('currency', currency) ||
       typeof anchor !== 'string' ||
       (typeof end !== 'string' && !(b.arrearsSource && end === null)) ||
       quantity === undefined
@@ -182,7 +230,11 @@ export function billingQuoteReadModel(
         ...(a.effectiveEnd ? { effectiveEnd: a.effectiveEnd } : {}),
       };
     });
-    const revision = String(row.revision);
+    // A billed line's parent revision is part of what was read: a header
+    // edit moves the source revision even though the line did not change.
+    const revision = read.parent
+      ? `${String(row.revision)}.${String(read.parent.record.revision)}`
+      : String(row.revision);
     const evidence = BillingQuoteEvidenceSchema.parse({
       schemaVersion: 'northstar.billing-quote-evidence/v1',
       tenantId: view.tenantId,
@@ -191,7 +243,9 @@ export function billingQuoteReadModel(
       serviceId: row.recordId,
       sourceQueryId: source.queryId,
       sourceRevision: revision,
-      cursor: revision,
+      // The cursor stays the billed record's own revision: a service-use
+      // fence compares it as before.
+      cursor: String(row.revision),
       release: view.release.contentHash,
       customerId,
       currency,
@@ -255,6 +309,13 @@ export function billingQuoteReadModel(
                 sourceRevision: evidence.sourceRevision,
                 cursor: evidence.cursor,
                 basis: evidence.basis,
+                ...(read.parent && {
+                  parent: {
+                    queryId: read.parent.queryId,
+                    recordId: read.parent.record.recordId,
+                    revision: read.parent.record.revision,
+                  },
+                }),
               },
               release: evidence.release,
             }),

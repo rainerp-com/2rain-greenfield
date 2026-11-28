@@ -20,6 +20,7 @@ import {
   REPORT_MEASURE_READER,
 } from '../../canonical-model/src/declared-report-v2.js';
 import { billingReleaseTerms } from '../../canonical-model/src/billing.js';
+import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
   POPUP_READER,
   compiledPopups,
@@ -700,10 +701,16 @@ export function lowerBaseProjectionPayloads(
       (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
     )!;
     const billingPlans = verificationPackageRevision.billingPlans;
-    const terms = billingReleaseTerms(billingPlans);
+    // G1: each role read beyond a stored value of the billed record, as the
+    // binder resolved it (the binding check has already refused a plan whose
+    // roles cannot bind). Omitted when every role reads as before.
+    const roleBindings =
+      billingRoleBindings(verificationPackageRevision) ?? [];
+    const terms = billingReleaseTerms(billingPlans, roleBindings);
     surface.payload = {
       ...(surface.payload as object),
       billingPlans,
+      ...(roleBindings.length > 0 && { billingRoleSources: roleBindings }),
       ...(terms.calculation && {
         billingCalculationVersion: terms.calculation,
       }),

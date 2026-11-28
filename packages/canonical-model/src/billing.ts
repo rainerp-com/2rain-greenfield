@@ -19,6 +19,13 @@ export const BILLING_RULES_CALCULATION = 'northstar.billing-calculation/v4';
  * reader. Assigned at TRAIN-Z (55 is WORKFLOW-3 s1). */
 export const BILLING_TIMING_READER = 56;
 export const BILLING_TIMING_CALCULATION = 'northstar.billing-calculation/v5';
+/** G1: a role read beyond a stored value of the billed record (a customer
+ * link, a logical dateTime start or end, a billed line's parent). The plan's
+ * calculation is unchanged; only the read is new, so a release that reads
+ * every role as before keeps its bytes and reader. Provisional 57 (main holds
+ * 56; WORKFLOW-3 s1b, BILLING s3a-ii-b and s3a-ii-c hold provisional 57/58):
+ * renumbered at merge. */
+export const BILLING_ROLE_SOURCE_READER = 57;
 export const BILLING_QUOTE_CAPABILITY = 'northstar.billing:capability.quote';
 export const BILLING_TERMS_CAPABILITY = 'northstar.billing:capability.terms';
 export const billingPeriods = [
@@ -470,8 +477,13 @@ export function hasBillingTiming(plan: unknown): boolean {
 }
 
 /** The calculation version and reader floor a set of stored plans requires.
- * `calculation` is undefined when no plan binds an agreed interval. */
-export function billingReleaseTerms(plans: unknown) {
+ * `calculation` is undefined when no plan binds an agreed interval. A plan
+ * whose roles read beyond the billed record (`roleBindings`, the surface
+ * manifest's compiled reads) needs the role-source reader. */
+export function billingReleaseTerms(
+  plans: unknown,
+  roleBindings: unknown = undefined,
+) {
   const list = Array.isArray(plans) ? plans : [];
   const bound = (key: string) =>
     list.some((p) => isRecord(p) && isRecord(p.bindings) && p.bindings[key]);
@@ -490,7 +502,22 @@ export function billingReleaseTerms(plans: unknown) {
           : arrears
             ? BILLING_CYCLE_CALCULATION
             : BILLING_CALCULATION_VERSION,
-    floor: timed
+    floor: Math.max(
+      Array.isArray(roleBindings) && roleBindings.length > 0
+        ? BILLING_ROLE_SOURCE_READER
+        : 0,
+      billingPlanFloor(agreed, arrears, rules, timed),
+    ),
+  };
+}
+
+function billingPlanFloor(
+  agreed: boolean,
+  arrears: boolean,
+  rules: boolean,
+  timed: boolean,
+): number {
+  return timed
       ? BILLING_TIMING_READER
       : rules
         ? BILLING_RULES_READER
@@ -498,8 +525,7 @@ export function billingReleaseTerms(plans: unknown) {
           ? BILLING_ARREARS_READER
           : agreed
             ? BILLING_ALLOCATION_READER
-            : BILLING_READER,
-  };
+            : BILLING_READER;
 }
 
 /** The release loader's admission of billing (BILLING_PLAN_MISMATCH): the
@@ -511,14 +537,20 @@ export function billingReleaseMismatch(
   declared: unknown,
   payload: Record<string, unknown>,
   surfaceFloor: number,
+  // G1: the role reads the definition resolves to (billingRoleBindings), or
+  // null when its roles cannot bind. The manifest carries exactly these.
+  roleBindings: readonly unknown[] | null = [],
 ): boolean {
-  const terms = billingReleaseTerms(declared);
+  const terms = billingReleaseTerms(declared, roleBindings);
   const hasCalculation = Object.hasOwn(payload, 'billingCalculationVersion');
   const floor =
     terms.floor === BILLING_ALLOCATION_READER && !hasCalculation
       ? BILLING_INTERVAL_READER
       : terms.floor;
   return (
+    roleBindings === null ||
+    canonicalize(payload.billingRoleSources ?? null) !==
+      canonicalize(roleBindings.length ? roleBindings : null) ||
     canonicalize(payload.billingPlans ?? null) !==
       canonicalize(declared ?? null) ||
     (hasCalculation &&
@@ -536,6 +568,7 @@ export function billingReleaseMismatch(
         BILLING_ARREARS_READER,
         BILLING_RULES_READER,
         BILLING_TIMING_READER,
+        BILLING_ROLE_SOURCE_READER,
       ].includes(surfaceFloor))
   );
 }

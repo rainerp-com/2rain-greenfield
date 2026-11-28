@@ -443,6 +443,13 @@ const ADMITTED = new Set([
   'surfaces.composition.fields.field',
   'surfaces.list.columns.field',
   'formulaRules.fieldAnchors',
+  // G1: an engine role that reads an instant reads the logical value's stored
+  // UTC instant (and checks its captured zone) through the engine-role
+  // resolver: billing's agreed service start and end. Other billing positions
+  // (a customer, a currency, a quantity, a meter's reading instants) stay
+  // refused.
+  'billingPlans.bindings.agreedInterval.startFieldId',
+  'billingPlans.bindings.agreedInterval.endFieldId',
 ]);
 
 const CONSUMERS: readonly (readonly [string, string])[] = [
