@@ -1283,16 +1283,16 @@ function verifyFormulaProjectionReference(
     (hasBookingAvailability(normalized)
       ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
       : lineTotals.query
-      ? queryFloor !== ROLLUP_QUERY_READER
-      : declaresOptionalReadModelDependency(
-            isRecord(normalized) ? normalized.queries : undefined,
-          )
-        ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
-        : hasBookingUsage(normalized)
-          ? queryFloor !== BOOKING_USAGE_QUERY_READER
-          : displays.length
-            ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
-            : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
+        ? queryFloor !== ROLLUP_QUERY_READER
+        : declaresOptionalReadModelDependency(
+              isRecord(normalized) ? normalized.queries : undefined,
+            )
+          ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
+          : hasBookingUsage(normalized)
+            ? queryFloor !== BOOKING_USAGE_QUERY_READER
+            : displays.length
+              ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
+              : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
     (declaring &&
       (reference?.instanceId !==
         `${declaring.package.namespace}:projection.formula-rule` ||

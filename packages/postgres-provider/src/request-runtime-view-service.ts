@@ -1116,12 +1116,12 @@ function definitionFromSnapshotRows(
   const featureFloor = hasBookingAvailability(query.payload)
     ? BOOKING_AVAILABILITY_QUERY_READER
     : lineTotals.query
-    ? ROLLUP_QUERY_READER
-    : optionalDependencies
-      ? OPTIONAL_DEPENDENCY_QUERY_READER
-      : usage
-        ? BOOKING_USAGE_QUERY_READER
-        : 0;
+      ? ROLLUP_QUERY_READER
+      : optionalDependencies
+        ? OPTIONAL_DEPENDENCY_QUERY_READER
+        : usage
+          ? BOOKING_USAGE_QUERY_READER
+          : 0;
   if (
     featureFloor
       ? queryFloor !== featureFloor

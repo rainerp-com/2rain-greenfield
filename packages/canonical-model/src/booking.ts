@@ -148,7 +148,9 @@ export function bookingUsageCatalogTerms(value: unknown): unknown[] {
       record(model.queries) && record(model.queries[key])
         ? model.queries[key].targetId
         : undefined;
-    const source = queries.find((candidate) => candidate.queryId === dependency);
+    const source = queries.find(
+      (candidate) => candidate.queryId === dependency,
+    );
     return [[terms(q), model, source ? terms(source) : null]];
   });
 }

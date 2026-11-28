@@ -2475,14 +2475,15 @@ function verifyCompleteness(
     (hasBookingAvailability(packageRevision)
       ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
       : lineTotalsOf(packageRevision).rollups.size > 0
-      ? queryFloor !== ROLLUP_QUERY_READER
-      : hasBookingUsage(packageRevision) ||
-          declaresOptionalReadModelDependency(packageRevision.queries)
-        ? queryFloor !==
-          (declaresOptionalReadModelDependency(packageRevision.queries)
-            ? OPTIONAL_DEPENDENCY_QUERY_READER
-            : BOOKING_USAGE_QUERY_READER)
-        : declaredDisplays && queryFloor !== CALCULATED_DISPLAY_QUERY_READER) ||
+        ? queryFloor !== ROLLUP_QUERY_READER
+        : hasBookingUsage(packageRevision) ||
+            declaresOptionalReadModelDependency(packageRevision.queries)
+          ? queryFloor !==
+            (declaresOptionalReadModelDependency(packageRevision.queries)
+              ? OPTIONAL_DEPENDENCY_QUERY_READER
+              : BOOKING_USAGE_QUERY_READER)
+          : declaredDisplays &&
+            queryFloor !== CALCULATED_DISPLAY_QUERY_READER) ||
     ((declaredRules || declaredDisplays) &&
       (ruleReference?.instanceId !==
         `${packageRevision.package.namespace}:projection.formula-rule` ||
