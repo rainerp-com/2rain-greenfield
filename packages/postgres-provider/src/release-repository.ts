@@ -1269,7 +1269,9 @@ function verifyFormulaProjectionReference(
     );
   if (
     references.length !== Number(Boolean(declaring)) ||
-    (lineTransitionGuards(normalized).size > 0
+    (lineTransitionGuards(
+      parseNormalizedApplicationPackageJson(revision.desiredState),
+    ).size > 0
       ? operationFloor !== LINE_TRANSITION_OPERATION_READER
       : openItems
         ? operationFloor !== OPEN_ITEM_OPERATION_READER

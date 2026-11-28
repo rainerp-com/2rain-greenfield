@@ -2283,7 +2283,11 @@ async function executeMutationOnClient(
       // its compiled catalog entry names, not by the header's editable state
       // (which guards the line's edits). The header row is still read under
       // FOR SHARE and must be active.
-      if (definition.parentStates)
+      if (
+        definition.effect.kind === 'transitionStateEffect' &&
+        'parentStates' in definition &&
+        definition.parentStates
+      )
         await requireParentStates(
           client,
           storage,
