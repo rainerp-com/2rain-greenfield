@@ -1500,7 +1500,7 @@
         {
           "file": "test/integration/billing-rules.test.ts",
           "name": "B2 time: refusals, one commercial quantity, and the advance-time reader",
-          "expected": "\\+\\s+floor: 57\\n\\s*-\\s+floor: 58"
+          "expected": "\\+\\s+floor: 56\\n\\s*-\\s+floor: 58"
         }
       ]
     }
