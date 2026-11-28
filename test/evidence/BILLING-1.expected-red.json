@@ -1503,6 +1503,24 @@
           "expected": "\\+\\s+floor: 56\\n\\s*-\\s+floor: 58"
         }
       ]
+    },
+    {
+      "name": "billing-time-held-due-at-return",
+      "claim": "Held time on advance time falls due at the return (ruling 2026-11-28): the 300.00 early-return term is on the return-date review, not trickled in over later cycles.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "? Math.max(...committed.map((s) => s.end))",
+      "replacement": "? anchor",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 time: a minimum term charges exactly the term, and never shrinks an opened cycle \\(time analogues of 900 / 1110\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 time: a minimum term charges exactly the term, and never shrinks an opened cycle (time analogues of 900 / 1110)",
+          "expected": "\\+\\s+'21000'\\n\\s*-\\s+'30000'"
+        }
+      ]
     }
   ]
 }
