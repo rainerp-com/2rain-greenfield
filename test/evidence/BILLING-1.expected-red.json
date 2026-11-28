@@ -1521,6 +1521,42 @@
           "expected": "\\+\\s+'21000'\\n\\s*-\\s+'30000'"
         }
       ]
+    },
+    {
+      "name": "billing-amount-discount-net",
+      "claim": "An amount discount reduces the charged net once per occurrence (75.00 - 10.00 = 65.00); it is never dropped from the entitlement.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "? gross.minus(decimal(priced.table!.values[off.amount]!)).max(zero)",
+      "replacement": "? gross",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B13 amount: once per occurrence after quantity, clamped at zero \\(E4\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B13 amount: once per occurrence after quantity, clamped at zero (E4)",
+          "expected": "'7500' !== '6500'"
+        }
+      ]
+    },
+    {
+      "name": "billing-amount-discount-reader",
+      "claim": "An amount discount takes reader 58: rung 57 parses percent discounts only.",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "(p) => hasBillingAdvanceTime(p) || hasBillingAmountDiscount(p),",
+      "replacement": "(p) => hasBillingAdvanceTime(p),",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B13 amount: refused on time, and the reader$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B13 amount: refused on time, and the reader",
+          "expected": "57 !== 58"
+        }
+      ]
     }
   ]
 }
