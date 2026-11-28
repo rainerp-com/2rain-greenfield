@@ -15,6 +15,7 @@ import {
 } from './occurrences.js';
 import { isAdvanceFee, isAdvanceTime, quoteBillingCycle } from './quote.js';
 import { digest } from './terms.js';
+import { advanceComponentIds } from './charge-set.js';
 import {
   serviceUseCoverage,
   serviceUseEnd,
@@ -133,6 +134,15 @@ export function reviewArrearsCharges(
   );
   const advance = timed ? dueAdvanceCycles(plan, evidence) : [];
   if (!cycle && !advance.length) return { status: 'notDue' as const };
+  // s3b: an advance-only review rates only advance components, so it matches
+  // only their prior allocations (an arrears line drafted earlier is not the
+  // review's to match). Plans without allocations are unchanged.
+  if (!cycle && evidence.allocations.length) {
+    const rated = advanceComponentIds(plan);
+    evidence.allocations = evidence.allocations.filter((a) =>
+      rated.has(a.componentId),
+    );
+  }
   // Advance coverage reads actual use through the review instant, so the
   // snapshot must be complete through it, not only through a closed cycle.
   if (use)
