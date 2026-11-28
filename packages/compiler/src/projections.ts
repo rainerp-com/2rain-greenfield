@@ -28,6 +28,7 @@ import { compilePresentation } from '../../canonical-model/src/surface-presentat
 import { PRESENTATION_READER } from '../../canonical-model/src/surface-presentation-schema.js';
 import {
   DATE_TIME_FIELD_READER,
+  LINE_RELATION_READER,
   RECORD_TEMPLATE_READER,
   RECORD_TEMPLATE_OPERATION_READER,
   hasRecordTemplateBinding,
@@ -1435,7 +1436,22 @@ function surfaceManifestPayload(
         (layout) => layout.placementRuleVersion === 1,
       ),
   );
+  // LINE-ROWS-1: a line's create-time links, or a dataset column naming a
+  // link of its own rows.
+  const lineRelations =
+    original.surfaces.some(
+      (surface) =>
+        'documentEditor' in surface &&
+        (surface.documentEditor as SurfaceDocumentEditor | undefined)
+          ?.lineRelations !== undefined,
+    ) ||
+    [...compositions.values()].some((value) =>
+      value?.children.some((child) =>
+        child.columns.some((column) => relationIds.has(column.field)),
+      ),
+    );
   const surfaceFloor = Math.max(
+    lineRelations ? LINE_RELATION_READER : 0,
     hasRecordTemplateBinding(original) ? RECORD_TEMPLATE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'map') ? MAP_VIEW_READER : 0,
     original.surfaces.some(

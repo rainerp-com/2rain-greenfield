@@ -272,7 +272,11 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // s3a-ii-b; provisional, assigned at merge). A literal, because the name
     // law keeps engine names out of this generic file;
     // request-runtime-view.test.ts pins it to the constant.
-    maximumSupportedVersion: 57,
+    // 58-60 are claimed by TRAIN-AC and G1-ENGINE-ROLE-BINDING (rungs
+    // tolerate gaps). 61 reads a line's create-time links and dataset
+    // columns naming a link of their rows (LINE_RELATION_READER,
+    // LINE-ROWS-1; provisional, assigned at merge).
+    maximumSupportedVersion: 61,
   },
 });
 

@@ -463,6 +463,11 @@ async function editorResponse(
             recordId: current.recordId,
           },
           [{ fieldId: definition.lineNumberFieldId, direction: 'ascending' }],
+          (definition.lineRelations ?? []).map((field) => ({
+            relationId: field.fieldId,
+            fieldId: field.reference.labelFieldIds[0]!,
+            queryId: field.reference.queryId,
+          })),
         )
       ).map((value) => row(value));
     else buffer.lines.push(withDefaults(row(), definition.lineFields, now));
@@ -475,10 +480,28 @@ async function editorResponse(
   const headerRelations = definition.headerRelations
     ? headerRelationInputs(view, recordRead)
     : new Map();
+  // LINE-ROWS-1: a line's links are chosen when the line is added and are
+  // read-only once it is saved, as a header's are (create-only relations).
+  const lineRelationFields = definition.lineRelations ?? [];
+  const lineRelationIds = new Set<string>(
+    lineRelationFields.map((field) => field.fieldId),
+  );
+  const lineRelations = definition.lineRelations
+    ? headerRelationInputs(
+        view,
+        surfaceFor(surfaces, definition.lineFormSurfaceId),
+      )
+    : new Map();
+  const lineInputFields: SurfaceDocumentEditor['lineFields'] = [
+    ...definition.lineFields,
+    ...lineRelationFields,
+  ];
+  const lineFieldsOf = (line: DraftRow) =>
+    line.record ? definition.lineFields : lineInputFields;
   const rowsOf = (fieldId: string) =>
     headerFields.some((value) => value.fieldId === fieldId)
       ? { rows: [buffer.header], fields: headerFields }
-      : { rows: buffer.lines, fields: definition.lineFields };
+      : { rows: buffer.lines, fields: lineInputFields };
   const findRow = (rowId: string) =>
     buffer.header.id === rowId
       ? buffer.header
@@ -1315,7 +1338,7 @@ async function editorResponse(
     }
     return known;
   };
-  const referenceFields = [...headerFields, ...definition.lineFields].filter(
+  const referenceFields = [...headerFields, ...lineInputFields].filter(
     (field) => field.reference,
   );
   /**
@@ -1506,19 +1529,23 @@ async function editorResponse(
         operationFor(view, surfaceFor(surfaces, surfaceId), 'create')
           .inputFields ?? []
       ).map((value) => [value.fieldId, value] as const),
-      ...(surfaceId === definition.headerFormSurfaceId
-        ? [...headerRelations].map(
-            ([fieldId, relation]) =>
-              [
-                fieldId,
-                {
-                  fieldId,
-                  kind: 'textFieldType' as const,
-                  required: relation.required,
-                },
-              ] as const,
-          )
-        : []),
+      ...[
+        ...(surfaceId === definition.headerFormSurfaceId
+          ? headerRelations
+          : surfaceId === definition.lineFormSurfaceId
+            ? lineRelations
+            : new Map()),
+      ].map(
+        ([fieldId, relation]) =>
+          [
+            fieldId,
+            {
+              fieldId,
+              kind: 'textFieldType' as const,
+              required: relation.required,
+            },
+          ] as const,
+      ),
     ]);
   /**
    * Required values still empty and decimals the contract cannot hold, named
@@ -1572,7 +1599,7 @@ async function editorResponse(
       if (!line.removed)
         check(
           line,
-          definition.lineFields,
+          lineFieldsOf(line),
           definition.lineFormSurfaceId,
           `Line ${index + 1}`,
         );
@@ -1591,7 +1618,12 @@ async function editorResponse(
     const { rows, fields } = rowsOf(field.fieldId);
     // The row and field must belong together; a header field cannot be aimed at
     // a line, and a removed or foreign row is refused rather than re-targeted.
-    if (!draft || !rows.includes(draft) || !fields.includes(field)) {
+    if (
+      !draft ||
+      !rows.includes(draft) ||
+      !fields.includes(field) ||
+      (draft.record !== null && lineRelationIds.has(field.fieldId))
+    ) {
       invalidTarget();
       return true;
     }
@@ -2571,7 +2603,7 @@ async function editorResponse(
               refusedLabels.push(
                 ...captureDraftFields(
                   line,
-                  definition.lineFields,
+                  lineFieldsOf(line),
                   lineInputs,
                   submission,
                 ),
@@ -3139,10 +3171,10 @@ async function editorResponse(
     // visual aid, never the only label.
     // A line's fields declared `disclosure: 'more'` wait in its own More
     // cell (LOOK-1 round 3); each control keeps its own accessible name.
-    const lineMore = definition.lineFields.some(
+    const lineMore = lineInputFields.some(
       (field) => field.disclosure === 'more',
     );
-    const shownLineFields = definition.lineFields.filter(
+    const shownLineFields = lineInputFields.filter(
       (field) => field.disclosure !== 'more',
     );
     const figure = (fieldId: string) =>
@@ -3157,16 +3189,21 @@ async function editorResponse(
         if (line.removed)
           return `<tr data-draft-line="${h(line.id)}" class="draft-line draft-line--removed"><td colspan="${shownLineFields.length + (lineMore ? 2 : 1)}">Line ${number} · removed · pending governed archive</td></tr>`;
         const rendered = await Promise.all(
-          definition.lineFields.map(async (field, position) => ({
+          lineInputFields.map(async (field, position) => ({
             field,
-            html: await control(
-              definition.lineFormSurfaceId,
-              line,
-              field,
-              index * 100 + position,
-              frozen,
-              `Line ${number} ${field.label.toLowerCase()}`,
-            ),
+            // A saved line's link is shown, never offered: the update
+            // contract carries no relations, so a picker would change nothing.
+            html:
+              line.record && lineRelationIds.has(field.fieldId)
+                ? `<span class="draft-line__fixed" aria-label="${h(`Line ${number} ${field.label.toLowerCase()}`)}">${h(line.record.relationLabels?.[field.fieldId]?.label ?? '—')}</span>`
+                : await control(
+                    definition.lineFormSurfaceId,
+                    line,
+                    field,
+                    index * 100 + position,
+                    frozen,
+                    `Line ${number} ${field.label.toLowerCase()}`,
+                  ),
           })),
         );
         const cells = rendered
@@ -3537,6 +3574,18 @@ function plan(
     const relations: Values = {};
     if (!row.record && row !== buffer.header) {
       relations[definition.parentRelationId] = buffer.header.id;
+      // LINE-ROWS-1: the line's create-time links, each one the line create
+      // operation admits as a relation input.
+      if (definition.lineRelations) {
+        const admitted = headerRelationInputs(view, surface);
+        for (const field of definition.lineRelations) {
+          if (!admitted.has(field.fieldId))
+            throw new Error('Editor relation input unavailable');
+          const value = row.values[field.fieldId];
+          if (typeof value === 'string' && value)
+            relations[field.fieldId] = value;
+        }
+      }
     } else if (!row.record && definition.headerRelations) {
       const admitted = headerRelationInputs(view, surface);
       for (const field of definition.headerRelations) {

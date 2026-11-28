@@ -1,4 +1,5 @@
 import {
+  MAXIMUM_LINE_RELATIONS,
   RecordTemplateBindingSchema,
   templateBindingDigest,
   templateBindingConflict,
@@ -236,18 +237,33 @@ export function recordTypeEntityId(namespace: string, label: string): string {
   return `${namespace}:entity.${TENANT_LOCAL_PREFIX}${slug(label)}`;
 }
 
+/** The record type `addLineTable` creates for a header's lines. */
+export function lineTableEntityId(headerEntityId: string): string {
+  return `${headerEntityId}_lines`;
+}
+
+/**
+ * A link starts from a record type created in the same change: a new record
+ * type, or a new line table (LINE-ROWS-1). Links stay create-time only, so a
+ * published table never gains a relation column.
+ */
 export function checkCreateTimeLinks(
   change: CustomizationPatch,
 ): UnsupportedCustomization | null {
   const members = change.kind === 'changeSet' ? change.patches : [change];
   const newTypes: string[] = [];
   for (const member of members) {
-    if (member.kind === 'addRecordType') newTypes.push(member.label);
+    if (member.kind === 'addRecordType') newTypes.push(`label:${member.label}`);
+    if (member.kind === 'addLineTable')
+      newTypes.push(`entity:${lineTableEntityId(member.entity)}`);
     if (member.kind === 'addLink') {
       const namespace = member.entity.split(':', 1)[0]!;
       if (
-        !newTypes.some(
-          (label) => recordTypeEntityId(namespace, label) === member.entity,
+        !newTypes.some((created) =>
+          created.startsWith('entity:')
+            ? created.slice('entity:'.length) === member.entity
+            : recordTypeEntityId(namespace, created.slice('label:'.length)) ===
+              member.entity,
         )
       )
         return addLinkLaterRefusal();
@@ -723,6 +739,8 @@ function addLink(
     );
   const namespace = namespaceOf(authored);
   const local = localOf(patch.entity);
+  if (isTenantId(patch.entity) && isLineEntity(authored, patch.entity))
+    return addLineLink(authored, patch);
   const surfaces = list(authored, 'surfaces');
   const surface = (role: string) =>
     surfaces.find(
@@ -841,6 +859,136 @@ function addLink(
       patch.label,
       targetLabel,
     );
+  return null;
+}
+
+/**
+ * LINE-ROWS-1 (G3): a to-one link from a line row to any record type with a
+ * list and record page -- an invoice line's item, a rental line's unit, a
+ * receipt line's lot. The relation is the same reference relation a header
+ * link declares, so the compiler classifies its company semantics and the
+ * provider's foreign key keeps a company-owned line on targets of its own
+ * company. The line has no list or record page of its own: the link is
+ * chosen in the header's editor when the line is added (create-only, like a
+ * header link) and shown in the header page's line table through the
+ * target's List.
+ */
+function addLineLink(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'addLink' }>,
+): Outcome | null {
+  const namespace = namespaceOf(authored);
+  const lineLocal = localOf(patch.entity);
+  const relations = list(authored, 'relations');
+  const parentRelation = relations.find(
+    (relation) =>
+      relation.ownership === 'parentScopedChild' &&
+      (relation.sourceEntity as Json).targetId === patch.entity,
+  )!;
+  const parentRelationId = String(parentRelation.relationId);
+  const headerLocal = localOf(
+    String((parentRelation.targetEntity as Json).targetId),
+  );
+  const surfaces = list(authored, 'surfaces');
+  const form = surfaces.find(
+    (surface) =>
+      surface.surfaceId === `${namespace}:surface.${headerLocal}_form`,
+  );
+  const detail = surfaces.find(
+    (surface) =>
+      surface.surfaceId === `${namespace}:surface.${headerLocal}_detail`,
+  );
+  const editor = form?.documentEditor as Json | undefined;
+  const dataset = (
+    (detail?.composition as Json | undefined)?.children as Json[] | undefined
+  )?.find(
+    (child) =>
+      (child.parent as Json | undefined)?.relationId === parentRelationId,
+  );
+  if (!editor || !dataset)
+    return unsupported(
+      'links on this source record type',
+      'Choose a tenant record type with its own list and record page.',
+    );
+  if (patch.required && patch.entity === patch.target)
+    return unsupported(
+      'required links to the same record type',
+      'Make a link to the same record type optional so the first record can be created.',
+    );
+  const targetLabel = linkTarget(authored, patch.target);
+  if (!targetLabel)
+    return unsupported(
+      'link target without a readable list and record page',
+      'Choose a record type with a list and record page.',
+    );
+  const relationId = `${namespace}:relation.${lineLocal}_${slug(patch.label)}`;
+  if (relations.some((relation) => relation.relationId === relationId))
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      'These lines already have a link with that name.',
+    );
+  const existing = relations.filter(
+    (relation) =>
+      relation.ownership === 'reference' &&
+      (relation.sourceEntity as Json).targetId === patch.entity,
+  );
+  if (existing.length >= MAXIMUM_LINE_RELATIONS)
+    return unsupported(
+      'additional links on these lines',
+      `A line can carry ${String(MAXIMUM_LINE_RELATIONS)} links.`,
+    );
+  push(authored, 'relations', {
+    archiveBehavior: 'restrict',
+    cardinality: 'manyToOne',
+    joinEligibility: 'query',
+    kind: 'relationDefinition',
+    orderKey: nextOrder([parentRelation, ...existing]),
+    ownership: 'reference',
+    relationId,
+    required: patch.required ?? false,
+    schemaVersion: version,
+    sourceEntity: {
+      kind: 'entityReference',
+      schemaVersion: version,
+      targetId: patch.entity,
+    },
+    targetEntity: {
+      kind: 'entityReference',
+      schemaVersion: version,
+      targetId: patch.target,
+    },
+  });
+  editor.lineRelations = [
+    ...((editor.lineRelations as Json[] | undefined) ?? []),
+    {
+      fieldId: relationId,
+      label: patch.label,
+      reference: {
+        queryId: targetLabel.queryId,
+        getQueryId: targetLabel.getQueryId,
+        labelFieldIds: [targetLabel.fieldId],
+      },
+    },
+  ];
+  const columns = dataset.columns as Json[];
+  columns.push({
+    columnId: `${namespace}:column.${lineLocal}_link_${slug(patch.label)}`,
+    field: relationId,
+    label: patch.label,
+    orderKey: nextOrder(columns),
+    reference: {
+      query: {
+        kind: 'queryReference',
+        schemaVersion: version,
+        targetId: targetLabel.queryId,
+      },
+      labelField: {
+        kind: 'fieldReference',
+        schemaVersion: version,
+        targetId: targetLabel.fieldId,
+      },
+    },
+  });
   return null;
 }
 
