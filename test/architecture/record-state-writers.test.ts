@@ -21,11 +21,55 @@ import test from 'node:test';
 import { workflowTransitionTargets } from '../../packages/compiler/src/workflows.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 
-const UPDATE = /UPDATE\s+(?:north_star_module\.|\$\{)/gu;
-const SQL_UPDATE = /UPDATE\s+(?:north_star_module\.|%I|%s|%\d\$I)/gu;
+const UPDATE = /UPDATE\s+(?:north_star_module\.|\$\{)/giu;
+/**
+ * An upsert of a managed table writes columns as an UPDATE does (s1 review
+ * finding 1): `INSERT INTO <managed> ... ON CONFLICT ... DO UPDATE SET`,
+ * within one SQL template.
+ */
+const UPSERT =
+  /INSERT\s+INTO\s+(?:north_star_module\.|\$\{)[^`;]*?ON\s+CONFLICT\b[^`;]*?DO\s+UPDATE\s+SET/giu;
+/** Every ON CONFLICT DO UPDATE, whatever its target (s1b review finding 1). */
+const DO_UPDATE = /DO\s+UPDATE\s+SET/giu;
+/**
+ * Upserts the managed-table pattern above does not count, each with what it
+ * writes: platform and internal tables, or a managed balance projection whose
+ * table name is a format placeholder. None writes a machine state column.
+ */
+export const OTHER_UPSERTS: Readonly<
+  Record<string, { readonly count: number; readonly reason: string }>
+> = Object.freeze({
+  'packages/postgres-provider/src/composed-application-runtime.ts': {
+    count: 5,
+    reason: 'Tenant, environment and local demo policy rows (platform tables).',
+  },
+  'packages/postgres-provider/src/customization-service.ts': {
+    count: 1,
+    reason: 'An upgrade refusal row (platform table).',
+  },
+  'packages/postgres-provider/src/module-storage-materializer.ts': {
+    count: 4,
+    reason:
+      'Attempt claims, backfill checkpoints and reference counts (internal tables), and the balance projection rebuild written through a %s table placeholder.',
+  },
+  'packages/postgres-provider/src/workflow-consumer.ts': {
+    count: 1,
+    reason: 'A receipt scan position (platform table).',
+  },
+  'apps/api/src/staff-identity.ts': {
+    count: 1,
+    reason: 'A staff ceremony row (platform table).',
+  },
+});
+/** A machine's derived state field named in source (s1 review finding 2). */
+const MACHINE_LITERAL =
+  /derived_state_field\.machine\.(?:([a-z][a-z0-9_]*)|\$\{spec\.entities\.order\}_lifecycle)/gu;
+const SQL_UPDATE = /UPDATE\s+(?:north_star_module\.|%I|%s|%\d\$I)/giu;
 
 interface StateWriter {
   readonly updates: number;
+  /** Upserts (`ON CONFLICT ... DO UPDATE SET`) of a managed table. */
+  readonly upserts?: number;
   /** Local names of the machines whose state column this file writes. */
   readonly machines?: readonly string[];
   /** The generic transition writer: it names each move it makes. */
@@ -61,9 +105,10 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
     },
     'packages/postgres-provider/src/fulfillment-lifecycle.ts': {
       updates: 4,
+      upserts: 1,
       machines: ['sales_order_lifecycle'],
       reason:
-        'Close and cancel of a sales order; the other three write reservation_state, a choice field.',
+        'Close and cancel of a sales order; the other three write reservation_state, a choice field; the upsert writes a fulfilment balance projection.',
     },
     'packages/postgres-provider/src/settlement-capability-executor.ts': {
       updates: 1,
@@ -73,8 +118,9 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
     },
     'packages/postgres-provider/src/inventory-posting-service.ts': {
       updates: 6,
+      upserts: 2,
       reason:
-        'Receipt, shipment, reservation, stock count and transaction state are choice fields, not machine state; the sales order machine is only read (assertReleasedSalesOrder).',
+        'Receipt, shipment, reservation, stock count and transaction state are choice fields, not machine state; the sales order machine is only read (assertReleasedSalesOrder); the upserts write shipped-progress and balance projections.',
     },
     'packages/postgres-provider/src/stock-count-route.ts': {
       updates: 2,
@@ -83,7 +129,7 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
     'packages/postgres-provider/src/open-item-capability-executor.ts': {
       updates: 2,
       reason:
-        "Issue, settlement, void and unapply move an open item's own tenant-declared machine (draft to open, then partially settled, settled or void, and back on unapply) with its figures; the second UPDATE archives application lines (no machine). Open-item normalization refuses any active generic transition on that machine, so recordTransitioned admission (every transition generic) never admits it; no first-party release declares an open item, so no machine is listed (TRAIN-Z).",
+        "Issue, settlement, void and unapply move an open item's own tenant-declared machine (draft to open, then partially settled, settled or void, and back on unapply) with its figures; the second UPDATE archives application lines (no machine). Open-item normalization refuses any active generic transition on that machine, so recordTransitioned admission (every transition generic) never admits it; no first-party release declares an open item, so no machine is listed (TRAIN-Z). test/unit/workflow-triggers.test.ts compiles that refusal.",
     },
     'packages/postgres-provider/src/receiving-order-capability.ts': {
       updates: 1,
@@ -91,17 +137,28 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
     },
     'packages/postgres-provider/src/fulfillment-projections.ts': {
       updates: 1,
-      reason: 'Archives a fulfilment progress projection row.',
+      upserts: 1,
+      reason:
+        'Archives a fulfilment progress projection row; the upsert writes that projection.',
     },
     'packages/postgres-provider/src/received-quantity-projection.ts': {
       updates: 1,
-      reason: 'Archives a received-quantity projection row.',
+      upserts: 1,
+      reason:
+        'Archives a received-quantity projection row; the upsert writes that projection.',
+    },
+    'packages/postgres-provider/src/goods-receipt.ts': {
+      updates: 0,
+      upserts: 1,
+      reason:
+        'The upsert (goods-receipt.ts ~536) writes a received quantity and unit on the received-progress projection; the purchase order machine is only read (released check).',
     },
     'packages/postgres-provider/src/module-storage-materializer.ts': {
       updates: 2,
+      upserts: 1,
       initialStateBackfill: true,
       reason:
-        'Storage backfill fills only NULL cells of a new column (a new machine starts at its initial state, which is no declared transition) and archives a balance projection row, outside any governed command.',
+        'Storage backfill fills only NULL cells of a new column (a new machine starts at its initial state, which is no declared transition) and archives and rebuilds a balance projection row, outside any governed command.',
     },
   });
 
@@ -129,35 +186,116 @@ const authored = JSON.parse(
   }[];
 };
 
-test('every UPDATE of a managed table is classified by the machines it moves', () => {
-  const found: Record<string, number> = {};
-  for (const path of sources('packages')) {
-    const count = readFileSync(path, 'utf8').match(UPDATE)?.length ?? 0;
-    if (count) found[path.replaceAll('\\', '/')] = count;
+/** Settlement builds its machine from spec.entities.order: every family. */
+function settlementFamilies(): string[] {
+  return ['receivables', 'payables'].map((family) => {
+    const order = /order: '([a-z_]+)'/u.exec(
+      readFileSync(
+        `packages/postgres-provider/src/${family}-capability-executor.ts`,
+        'utf8',
+      ),
+    )?.[1];
+    assert.ok(order, `${family} names its order entity`);
+    return `${order}_lifecycle`;
+  });
+}
+
+/** The machines whose derived state field a source file names. */
+function namedMachines(text: string): string[] {
+  // Only settlement's family template is expanded; any other run-time machine
+  // name cannot be derived, so it fails closed here.
+  assert.equal(
+    text.match(/derived_state_field\.machine\.\$\{/gu)?.length ?? 0,
+    text.match(
+      /derived_state_field\.machine\.\$\{spec\.entities\.order\}_lifecycle/gu,
+    )?.length ?? 0,
+    'a writer names a machine state field by a template the census cannot expand',
+  );
+  const found = new Set<string>();
+  for (const match of text.matchAll(MACHINE_LITERAL))
+    for (const machine of match[1] ? [match[1]] : settlementFamilies())
+      found.add(machine);
+  return [...found].sort();
+}
+
+test('every UPDATE or upsert of a managed table is classified by the machines it moves', () => {
+  const found: Record<string, [number, number]> = {};
+  for (const path of [...sources('packages'), ...sources('apps')]) {
+    const text = readFileSync(path, 'utf8');
+    const counts: [number, number] = [
+      text.match(UPDATE)?.length ?? 0,
+      text.match(UPSERT)?.length ?? 0,
+    ];
+    if (counts[0] || counts[1]) found[path.replaceAll('\\', '/')] = counts;
   }
   assert.deepEqual(
     Object.fromEntries(Object.entries(found).sort()),
     Object.fromEntries(
       Object.entries(RECORD_STATE_WRITERS)
-        .map(([path, writer]) => [path, writer.updates] as const)
+        .map(
+          ([path, writer]) =>
+            [path, [writer.updates, writer.upserts ?? 0]] as const,
+        )
         .sort(),
     ),
-    'a managed-table UPDATE was added or removed: classify it in RECORD_STATE_WRITERS',
+    'a managed-table UPDATE or upsert was added or removed: classify it in RECORD_STATE_WRITERS',
   );
   for (const [path, writer] of Object.entries(RECORD_STATE_WRITERS)) {
     assert.ok(writer.reason, `${path} says what its UPDATEs write`);
+    const named = namedMachines(readFileSync(path, 'utf8'));
+    // The machines a writer moves are derived from the state fields it names,
+    // so a listed writer that starts naming a second machine reds here.
+    if (writer.machines)
+      assert.deepEqual(
+        named,
+        [...writer.machines].sort(),
+        `${path} names the state fields of exactly the machines it lists`,
+      );
     // A file that names a machine state field and is not listed as moving
     // one must say why it only reads it.
-    if (
-      !writer.machines &&
-      !writer.names &&
-      readFileSync(path, 'utf8').includes('derived_state_field')
-    )
+    else if (!writer.names && named.length)
       assert.match(
         writer.reason,
         /only read/u,
         `${path} names a machine state field: list the machines it moves`,
       );
+  }
+});
+
+test('every ON CONFLICT DO UPDATE is a counted managed upsert or a listed other upsert', () => {
+  const found: Record<string, number> = {};
+  for (const path of [...sources('packages'), ...sources('apps')]) {
+    const count = readFileSync(path, 'utf8').match(DO_UPDATE)?.length ?? 0;
+    if (count) found[path.replaceAll('\\', '/')] = count;
+  }
+  const expected: Record<string, number> = {};
+  for (const [path, writer] of Object.entries(RECORD_STATE_WRITERS))
+    if (writer.upserts) expected[path] = writer.upserts;
+  for (const [path, other] of Object.entries(OTHER_UPSERTS))
+    expected[path] = (expected[path] ?? 0) + other.count;
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(found).sort()),
+    Object.fromEntries(Object.entries(expected).sort()),
+    'an upsert the managed-table pattern cannot see was added: count it or list it in OTHER_UPSERTS',
+  );
+});
+
+// s1b review finding 2, partly: a literal state field inside a write
+// statement reds; a state column passed through a variable is still only the
+// reason's word (named in the packet record).
+test('a writer that only reads a machine writes no state field in an UPDATE or upsert', () => {
+  for (const [path, writer] of Object.entries(RECORD_STATE_WRITERS)) {
+    if (writer.machines || writer.names) continue;
+    const text = readFileSync(path, 'utf8');
+    for (const machine of namedMachines(text))
+      for (const statement of text.match(
+        /(?:UPDATE\s+(?:north_star_module\.|\$\{)|ON\s+CONFLICT\b)[^`;]*/giu,
+      ) ?? [])
+        assert.doesNotMatch(
+          statement,
+          new RegExp(`derived_state_field\\.machine\\.${machine}\\b`, 'u'),
+          `${path} writes ${machine}'s state in a statement it says only reads`,
+        );
   }
 });
 
