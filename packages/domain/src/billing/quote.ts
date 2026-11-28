@@ -437,6 +437,11 @@ function calculate(
       prior = allocations.get(key);
     allocations.delete(key);
     const off = 'discount' in c ? c.discount : undefined;
+    // A caller-supplied net (time) is discounted window by window; an amount
+    // discount there would be dropped silently. The schema refuses it on time,
+    // so this guard is unreachable while that refusal holds (fail closed).
+    if (off?.kind === 'amount' && priced.net !== undefined)
+      throw new Error('Amount discount on a window-discounted billing line');
     // A percent discount scales the line; an amount discount is taken once
     // per occurrence and clamped so the net is never negative (ADR-0083).
     const earned =
