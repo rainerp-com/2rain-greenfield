@@ -6,7 +6,7 @@ authority, RLS-adjacent SQL, a migration and a reader rung) under charter rule 2
 AMENDMENTS, `/home/rvham/2rain-missions/DOCUMENT-POSTING-design-read.result.txt`), whose binding amendments 1-12 and
 thin first slice are the scope. The opening entry is slice 2 (`ledger.openingNotYet` until then).
 
-CI tier: full https://github.com/AnserBeg/2rain-greenfield/actions/runs/46154914337
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46193267794
 
 ## What was built
 
