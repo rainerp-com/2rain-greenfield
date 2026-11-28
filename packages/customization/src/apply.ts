@@ -844,6 +844,18 @@ function addLink(
   return null;
 }
 
+/** A record type whose rows belong to a parent record: a line table. */
+export function isLineEntity(
+  authored: Readonly<Json>,
+  entityId: string,
+): boolean {
+  return list(authored, 'relations').some(
+    (relation) =>
+      relation.ownership === 'parentScopedChild' &&
+      (relation.sourceEntity as Json).targetId === entityId,
+  );
+}
+
 export function linkTarget(authored: Readonly<Json>, entityId: string) {
   const namespace = entityId.split(':')[0];
   const local = localOf(entityId);
@@ -934,6 +946,13 @@ function declareLifecycle(
     return unsupported(
       'first-party lifecycle changes',
       'Choose a tenant record type for this lifecycle.',
+    );
+  // A line row has no list or record page of its own: its rows live on the
+  // header's page, so the status column and progression below have no home.
+  if (isLineEntity(authored, patch.entity))
+    return unsupported(
+      'lifecycles on line tables',
+      'Line tables cannot have a lifecycle yet; put the lifecycle on the record type that holds the lines.',
     );
   if (
     list(authored, 'stateMachines').some(
