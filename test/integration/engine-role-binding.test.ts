@@ -196,8 +196,12 @@ test('G1: a tenant-built agreement bills on its customer link and logical date-t
 test('G1: a plan reading every role as a stored value of its record keeps its bytes, floor and runtime reads', () => {
   // B4r's shape: a required text customer code and raw instants.
   const { authored, bindings } = withoutLinePlan();
-  const plan = authored.billingPlans.find((p: Authored) => p.id === HEADER_PLAN);
-  plan.bindings.agreedInterval.customerFieldId = field('agreement_customer_code');
+  const plan = authored.billingPlans.find(
+    (p: Authored) => p.id === HEADER_PLAN,
+  );
+  plan.bindings.agreedInterval.customerFieldId = field(
+    'agreement_customer_code',
+  );
   authored.dateTimeFields = undefined;
   delete authored.dateTimeFields;
   const before = compileRatePlan(plan).digest;

@@ -518,14 +518,14 @@ function billingPlanFloor(
   timed: boolean,
 ): number {
   return timed
-      ? BILLING_TIMING_READER
-      : rules
-        ? BILLING_RULES_READER
-        : arrears
-          ? BILLING_ARREARS_READER
-          : agreed
-            ? BILLING_ALLOCATION_READER
-            : BILLING_READER;
+    ? BILLING_TIMING_READER
+    : rules
+      ? BILLING_RULES_READER
+      : arrears
+        ? BILLING_ARREARS_READER
+        : agreed
+          ? BILLING_ALLOCATION_READER
+          : BILLING_READER;
 }
 
 /** The release loader's admission of billing (BILLING_PLAN_MISMATCH): the

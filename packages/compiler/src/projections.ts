@@ -704,8 +704,7 @@ export function lowerBaseProjectionPayloads(
     // G1: each role read beyond a stored value of the billed record, as the
     // binder resolved it (the binding check has already refused a plan whose
     // roles cannot bind). Omitted when every role reads as before.
-    const roleBindings =
-      billingRoleBindings(verificationPackageRevision) ?? [];
+    const roleBindings = billingRoleBindings(verificationPackageRevision) ?? [];
     const terms = billingReleaseTerms(billingPlans, roleBindings);
     surface.payload = {
       ...(surface.payload as object),

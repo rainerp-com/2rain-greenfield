@@ -34,7 +34,10 @@ export interface EngineRoleValue {
 
 export interface EngineRoleRead<Role extends string> {
   readonly record: SemanticRecordDto;
-  readonly parent?: { readonly queryId: string; readonly record: SemanticRecordDto };
+  readonly parent?: {
+    readonly queryId: string;
+    readonly record: SemanticRecordDto;
+  };
   readonly values: { readonly [K in Role]?: EngineRoleValue };
 }
 
@@ -119,7 +122,10 @@ export async function readEngineRoles<Role extends string>(
   const parents = new Map(
     entries
       .filter(([, s]) => s.parent)
-      .map(([, s]) => [`${s.parent!.relationId} ${s.parent!.queryId}`, s.parent!]),
+      .map(([, s]) => [
+        `${s.parent!.relationId} ${s.parent!.queryId}`,
+        s.parent!,
+      ]),
   );
   if (parents.size > 1)
     throw new EngineRoleSourceError('An engine reads one parent');
@@ -129,7 +135,8 @@ export async function readEngineRoles<Role extends string>(
       ...new Set(
         entries
           .filter(
-            ([, s]) => s.read === 'linkTarget' && Boolean(s.parent) === onParent,
+            ([, s]) =>
+              s.read === 'linkTarget' && Boolean(s.parent) === onParent,
           )
           .map(([, s]) => s.sourceId),
       ),

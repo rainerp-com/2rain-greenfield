@@ -160,8 +160,8 @@ export function isScopedExactGet(
 export function selects(query: Query | undefined, fieldId: string): boolean {
   return Boolean(
     query &&
-      'selections' in query &&
-      query.selections.some((s) => s.field.targetId === fieldId),
+    'selections' in query &&
+    query.selections.some((s) => s.field.targetId === fieldId),
   );
 }
 

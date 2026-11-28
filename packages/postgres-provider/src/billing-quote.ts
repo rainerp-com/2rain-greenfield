@@ -129,7 +129,10 @@ export function billingQuoteReadModel(
     if (typeof company !== 'string')
       throw new Error('Billing requires one company');
     const fields = b.agreedInterval;
-    const roles = runtimeBillingRoles(p, billingRoleBindingsIn(surface.payload));
+    const roles = runtimeBillingRoles(
+      p,
+      billingRoleBindingsIn(surface.payload),
+    );
     if (!fields || !roles || b.evidenceFieldId)
       throw new Error('BILLING_SOURCE_FIELDS_REQUIRED');
     // G1: a role read beyond the billed record needs the role-source reader.

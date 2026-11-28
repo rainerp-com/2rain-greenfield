@@ -126,8 +126,16 @@ export const patches = [
       { label: 'Billing proposal', type: 'text' },
     ],
   },
-  { kind: 'addRatePlanVersion', schemaVersion: 'v6', ratePlan: ratePlan(HEADER_PLAN) },
-  { kind: 'addRatePlanVersion', schemaVersion: 'v6', ratePlan: ratePlan(LINE_PLAN) },
+  {
+    kind: 'addRatePlanVersion',
+    schemaVersion: 'v6',
+    ratePlan: ratePlan(HEADER_PLAN),
+  },
+  {
+    kind: 'addRatePlanVersion',
+    schemaVersion: 'v6',
+    ratePlan: ratePlan(LINE_PLAN),
+  },
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -217,14 +225,22 @@ export function bindPlan(
   const subject = owner === 'agreement' ? AGREEMENT : LINES;
   const plan = find(a, 'billingPlans', 'id', planId);
   const get = find(a, 'queries', 'queryId', query(`${owner}_get`));
-  const update = find(a, 'operations', 'operationId', operation(`${owner}_update`));
+  const update = find(
+    a,
+    'operations',
+    'operationId',
+    operation(`${owner}_update`),
+  );
   const readP = permission(`${local}_billing_quote`);
   const publishP = permission(`${local}_billing_publish`);
   for (const [permissionId, from, action] of [
     [readP, permission(`${owner}_read`), 'read'],
     [publishP, permission(`${owner}_update`), 'update'],
   ] as const) {
-    a.permissions.push({ ...find(a, 'permissions', 'permissionId', from), permissionId });
+    a.permissions.push({
+      ...find(a, 'permissions', 'permissionId', from),
+      permissionId,
+    });
     bindings.push({ action, permissionId, resource: subject });
   }
   a.queries.push({
@@ -278,7 +294,9 @@ export function bindPlan(
         (c) => c.capabilityId === capability,
       )
     )
-      a.capabilityRequirements.push(capabilityRequirement(capability, [...effects]));
+      a.capabilityRequirements.push(
+        capabilityRequirement(capability, [...effects]),
+      );
 }
 
 /** The header's roles: the customer link, the currency, the two date-times. */
