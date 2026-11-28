@@ -3,7 +3,7 @@
 Status: built on packet/BILLING-1-s3a-ii-c, stacked on packet/BILLING-1-s3a-ii-b at 0e86a18e4 (train-ready, not yet on main). Tier: **Critical** (money), build mode (rule 24). No migration. No packet-own full run: the train run is the full run.
 Design: note `notes/BILLING-1-s3a-ii` (§2, time in advance), its Mythos design read (amendments 2, 3, 5), the s3a-ii-b review (note 3), and the orchestrator rulings of 2026-11-28.
 Rung: surface reader 59, `BILLING_ADVANCE_TIME_READER`, assigned at TRAIN-AC (provisional 58: s3a-ii-b took 57 at TRAIN-AB and WORKFLOW-3 s1b took 58 at TRAIN-AC). Calculation stays v5. Rule 21(c): no preceding-binary proof; the gap is listed in FIRST-TENANT-OWED.md.
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46185782400
 
 ## Claims (slice e)
 1. A `time` component may state `timing.when: advance`. The cumulative time line is priced over actual active time united with the agreed interval, from the anchor to the end of the latest owed invoice cycle, clipped to the agreed end. The owed cycles are those of the plan's cadence that opened at or before the review instant and before the service end. E6 (CAD 30 a day, weekly cycles, agreed 10 days): day 0 210.00; day 7 300.00 cumulative. An open-ended agreement bills each whole next cycle.
