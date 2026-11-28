@@ -1,0 +1,33 @@
+A R1a      applied
+A R1a2     unsupported  {"message":"Add these fields to your own record types for now.","missingCapability":"decimal, money, quantity, currency and long-text fields on built-in record types","status":"unsupported","patchIndex":3}
+A R1b      applied
+A R2a      unsupported  {"message":"Add these fields to your own record types for now.","missingCapability":"decimal, money, quantity, currency and long-text fields on built-in record types","status":"unsupported","patchIndex":5}
+A R2b      applied
+A R3a      applied
+A R3b      unsupported  {"message":"Choose a tenant record type with its own list and record page.","missingCapability":"links on this source record type","status":"unsupported","patchIndex":6}
+A R3c      applied
+A R3d      invalid  {"issues":["patches.1.states: Too big: expected array to have <=8 items"],"status":"invalid"}
+A R3e      apply-threw  "TypeError: Cannot read properties of undefined (reading 'columns')"
+A R3f      applied
+A R3g      refused  {"code":"CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET","message":"Lines cannot have date-time fields yet.","status":"refused","patchIndex":10}
+A R3h      unsupported  {"message":"This record type already has a lifecycle.","missingCapability":"editing a declared lifecycle","status":"unsupported","patchIndex":10}
+A R4a      applied
+A R4b      invalid  {"issues":["ratePlan: Advance time billing is not admitted"],"status":"invalid"}
+A R4c      invalid  {"issues":["ratePlan.components.1.kind: Invalid discriminator value. Expected 'time' | 'fixed' | 'meter'"],"status":"invalid"}
+A R5a      applied
+A R5b      applied
+A R6a      applied
+A R6b      applied
+A R6c      applied
+A R6d      invalid  {"issues":["workflow.trigger: Invalid input"],"status":"invalid"}
+A R6e      invalid  {"issues":["workflow.trigger: Invalid input"],"status":"invalid"}
+A layer-A-compile compiled  {"ms":2821}
+B B1       compiled
+B B2       compiled
+B B3       compiled
+B B4       failed  ["COMPILER_TYPE_INVALID | $.billingPlans | "]
+B B4h      failed  ["COMPILER_TYPE_INVALID | $.billingPlans | "]
+B B4w      compile-threw  ["CANON_DATE_TIME_CONSUMER_UNSUPPORTED | $.billingPlans | "]
+B B4r      compiled
+B B5       compiled
+B B6       compiled

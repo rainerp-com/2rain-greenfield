@@ -1,0 +1,10 @@
+import { writeFileSync } from 'node:fs';
+import { run } from './lib.js';
+import { rentalEdits, rentalSteps } from './rental.steps.js';
+import { distributorEdits, distributorSteps } from './distributor.steps.js';
+
+const app = process.argv[2] ?? 'rental';
+const out = app === 'rental' ? run([...rentalSteps, ...rentalEdits]) : run([...distributorSteps, ...distributorEdits]);
+const lines = out.results.map((r) => `${r.layer} ${r.id.padEnd(8)} ${r.status}${r.detail === undefined ? '' : '  ' + JSON.stringify(r.detail).slice(0, 1400)}`);
+console.log(lines.join('\n'));
+writeFileSync(`docs/design-notes/gap-discovery/${app}.results.txt`, lines.join('\n') + '\n');
