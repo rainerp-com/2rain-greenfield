@@ -650,7 +650,7 @@ test('tenant line tables use the document editor with or without company scope a
   );
 });
 
-test('a lifecycle on a line table is a typed refusal, never a crash (GAP-DISCOVERY R3e)', () => {
+test('a lifecycle on a line table applies, never a crash (GAP-DISCOVERY R3e; LINE-ROWS-1 G6)', () => {
   const header = {
     fields: [{ label: 'Name', type: 'text' }],
     kind: 'addRecordType',
@@ -677,11 +677,7 @@ test('a lifecycle on a line table is a typed refusal, never a crash (GAP-DISCOVE
     ],
   ]) {
     const outcome = applyCustomizationPatches(authored, chain);
-    assert.equal(outcome.status, 'unsupported');
-    assert.equal(
-      outcome.status === 'unsupported' && outcome.missingCapability,
-      'lifecycles on line tables',
-    );
+    assert.equal(outcome.status, 'applied', JSON.stringify(outcome));
   }
 });
 
