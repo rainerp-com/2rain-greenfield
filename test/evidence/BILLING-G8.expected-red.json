@@ -96,8 +96,8 @@
       "name": "billing-meter-hold-not-possession",
       "claim": "A held interval is not possession: the return reading closes the last segment.",
       "file": "packages/domain/src/billing/quote.ts",
-      "original": ".filter((s) => s.id !== committedIntervalId(b.id))",
-      "replacement": ".filter(() => true)",
+      "original": ".filter((s) => s.id !== committedIntervalId(b.id))\n              .map((s) => ({\n                bandId: b.id,",
+      "replacement": ".filter(() => true)\n              .map((s) => ({\n                bandId: b.id,",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "^BILLING-G8: held time earns allowance; possession alone attributes readings$"
