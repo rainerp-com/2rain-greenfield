@@ -97,6 +97,16 @@ export function compile(authored: Json, bindings: readonly unknown[]) {
   );
 }
 
+function tryCompile(authored: Json, bindings: readonly unknown[]): { status: string; detail?: unknown } {
+  try {
+    const c = compile(authored, bindings);
+    return c.status === 'compiled' ? { status: 'compiled' } : { status: c.status, detail: summarize(c.diagnostics) };
+  } catch (error) {
+    const e = error as Json;
+    return { status: 'threw', detail: (e.diagnostics ?? [String(error)]).slice(0, 6).map((d: Json) => (typeof d === 'string' ? d : [d.code, d.path, d.rule ?? d.message].join(' | '))) };
+  }
+}
+
 export function summarize(diagnostics: readonly unknown[]) {
   return diagnostics.slice(0, 12).map((d) => {
     const x = d as Json;
@@ -141,8 +151,15 @@ export function run(steps: Step[], options: { compileA?: boolean } = {}) {
       results.push({ id: step.id, layer: 'A', status: applied.status, detail: applied });
       continue;
     }
+    if (options.compileA !== false) {
+      const verdict = tryCompile(applied.authored as Json, applied.permissionBindings);
+      if (verdict.status !== 'compiled') {
+        results.push({ id: step.id, layer: 'A', status: `applied, compile ${verdict.status}`, detail: verdict.detail });
+        continue;
+      }
+    }
     accepted.push(...parsed.map((p) => (p as { patch: unknown }).patch));
-    results.push({ id: step.id, layer: 'A', status: 'applied' });
+    results.push({ id: step.id, layer: 'A', status: options.compileA === false ? 'applied' : 'applied+compiled' });
   }
   const applied = customization.applyCustomizationPatches(
     base(),
@@ -151,19 +168,7 @@ export function run(steps: Step[], options: { compileA?: boolean } = {}) {
   if (applied.status !== 'applied') throw new Error('accepted chain refused');
   let authored = applied.authored as Json;
   const bindings = applied.permissionBindings;
-  if (options.compileA !== false) {
-    const t = Date.now();
-    const c = compile(authored, bindings);
-    results.push({
-      id: 'layer-A-compile',
-      layer: 'A',
-      status: c.status,
-      detail:
-        c.status === 'compiled'
-          ? { ms: Date.now() - t }
-          : summarize(c.diagnostics),
-    });
-  }
+  void bindings;
   for (const step of steps) {
     if (!step.edit) continue;
     const candidate = structuredClone(authored);
@@ -188,5 +193,5 @@ export function run(steps: Step[], options: { compileA?: boolean } = {}) {
       results.push({ id: step.id, layer: 'B', status: c.status, detail: summarize(c.diagnostics) });
     }
   }
-  return { results, authored, accepted };
+  return { results, authored, accepted, bindings };
 }
