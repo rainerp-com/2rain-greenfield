@@ -28,6 +28,7 @@ import {
   type CompileResult,
 } from '../../packages/compiler/src/index.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
+import { engineRoleValue } from '../../packages/postgres-provider/src/engine-role-reader.js';
 import { projectionPayload } from '../compiler/helpers.js';
 import {
   ACCOUNT,
@@ -384,4 +385,26 @@ test('G1: a period meter reads its reading instants as logical date-times, as st
     refusal(authored, bindings),
     'CANON_DATE_TIME_CONSUMER_UNSUPPORTED',
   );
+});
+
+test('G1: a role field the read did not return is refused, never read as no end', () => {
+  // To an arrears plan a null end means "no end": a field the read omitted
+  // (or withheld) must not arrive as one.
+  const row = {
+    archived: false,
+    entityId: AGREEMENT,
+    recordId: 'agreement-1',
+    revision: 1,
+    values: { [STARTS]: null },
+  };
+  for (const read of ['value', 'instant'] as const) {
+    assert.deepEqual(engineRoleValue(row, { sourceId: STARTS, read }), {
+      value: null,
+    });
+    assert.throws(
+      () => engineRoleValue(row, { sourceId: ENDS, read }),
+      { code: 'ENGINE_ROLE_SOURCE_INCOMPLETE' },
+      'an absent end was read as no end',
+    );
+  }
 });

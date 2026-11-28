@@ -90,12 +90,16 @@ async function readOne(
   return row;
 }
 
-function valueOf(
+export function engineRoleValue(
   row: SemanticRecordDto,
   source: EngineRoleSource,
 ): EngineRoleValue {
   if (source.read === 'linkTarget')
     return { value: row.relationLabels?.[source.sourceId]?.recordId ?? null };
+  // A field the read did not return (or withheld) is refused, never read as
+  // null: to an arrears plan a null end means "no end".
+  if (!Object.hasOwn(row.values, source.sourceId))
+    throw new EngineRoleSourceError('An engine role field is not in its read');
   const stored = row.values[source.sourceId] ?? null;
   if (source.read === 'value' || stored === null) return { value: stored };
   // A logical dateTime reads as its stored UTC instant, never its civil
@@ -166,7 +170,7 @@ export async function readEngineRoles<Role extends string>(
   const values = Object.fromEntries(
     entries.map(([role, source]) => [
       role,
-      valueOf(source.parent ? parentRow! : record, source),
+      engineRoleValue(source.parent ? parentRow! : record, source),
     ]),
   ) as Record<Role, EngineRoleValue>;
   return {
