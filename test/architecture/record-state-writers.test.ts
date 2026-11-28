@@ -108,7 +108,7 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
 /** SQL definers that UPDATE a table named at run time. */
 export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
   Object.freeze({
-    'db/migrations/0077_ledger_document_post.sql': {
+    'db/migrations/0079_ledger_document_post.sql': {
       updates: 1,
       machines: ['bookkeeping_draft_lifecycle'],
       reason:

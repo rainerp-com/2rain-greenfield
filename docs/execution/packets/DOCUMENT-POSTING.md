@@ -42,7 +42,7 @@ CI tier: full https://github.com/AnserBeg/2rain-greenfield/actions/runs/46154914
   (the header's guarded `not(Ready) and not(Posted)`), get/list/search/resolve, Mark ready, Reopen and the bound Post
   (`northstar.ledger:capability.general_ledger`). A draft document editor in the composed application (Journal
   drafts, in Books).
-- **Migration 0077 (provisional 0075; renumbered at TRAIN-AA after 0075 record_transition_occurrences and 0076 open_items).** `ledger_release_projection(released, family)` (keyed by
+- **Migration 0079 (provisional 0075; 0077 at the dropped TRAIN-AA merge; 0079 at the rejoin after WORKFLOW-3 s1b's 0077 and 0078).** `ledger_release_projection(released, family)` (keyed by
   the decided release, not the pointer); `ledger_minor_units(numeric, smallint)` (numeric arithmetic, refuses <= 0,
   a fraction of the minor unit and bigint overflow, never rounds); `ledger_document_binding` (STRICT by operation ID
   and engine from that release's catalog; entity, relation and columns from its storage plan by canonical ID); the
@@ -116,7 +116,7 @@ the block, owns conversion; one document makes one entry per ordinal.
 
 - Amendment 10: DONE at TRAIN-AA (integrator-authored, no Mythos read). `workflowTransitionTargets` refuses a machine
   whose header or state field an active operation's `documentPosting` block binds, by name; one compiler test in
-  `test/compiler/document-posting.test.ts` (refused with the block, admitted with it stripped); 0077's state flip is
+  `test/compiler/document-posting.test.ts` (refused with the block, admitted with it stripped); 0079's state flip is
   in WORKFLOW-3's census (`SQL_STATE_WRITERS`, machine bookkeeping_draft_lifecycle), and the census refusal check now
   covers SQL writers' machines too.
 - FIRST-TENANT-OWED: the preceding-binary proof for rung 11 (operation-catalog); the declared company-ownership flag.

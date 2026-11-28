@@ -47,7 +47,7 @@ export const LEDGER_GENERAL_LEDGER_CAPABILITY =
  * books_configure: books start, account put and chart setup (0074
  * `ledger_operation_access`).
  * journal_read: the journal reads (0071), reached by no operation until the
- * read queries of slice 1a-iv. journal_post: the document post (0077
+ * read queries of slice 1a-iv. journal_post: the document post (0079
  * `ledger_apply_document_post`), never books_configure.
  */
 export const LEDGER_BOOKS_CONFIGURE_GRANT = Object.freeze({

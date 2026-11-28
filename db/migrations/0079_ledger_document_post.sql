@@ -1,6 +1,6 @@
 -- DOCUMENT-POSTING slice 1 (ADR-0093 sections 4 and 6): the ledger posts a
 -- staged manual journal through the general document-posting binding. The
--- number was provisional 0075; renumbered 0077 at TRAIN-AA (0075 is WORKFLOW-3's, 0076 OPEN-ITEM-1's).
+-- number was provisional 0075; 0077 at the dropped TRAIN-AA merge; 0079 at the rejoin (0077 and 0078 are WORKFLOW-3 s1b's).
 --
 -- A person enters a draft and its lines through the generic press, marks it
 -- Ready (a declared transition that bumps the header revision and freezes the

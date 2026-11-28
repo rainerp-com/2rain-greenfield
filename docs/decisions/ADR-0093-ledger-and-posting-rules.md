@@ -224,7 +224,7 @@ versions, shown as "waiting on held version n", until cleared. A re-post or free
   put, chart setup; migration 0074) lock, ahead of this order: the grant row FOR UPDATE; the active release pointer FOR
   SHARE; the policy epoch FOR SHARE; the company's legal-entity master row FOR SHARE; then the company row (FOR UPDATE
   for books start only, FOR SHARE otherwise); then account rows in account-code order.
-  **Amended 2026-11-28 (DOCUMENT-POSTING slice 1).** The document post (migration 0077) locks: the grant row
+  **Amended 2026-11-28 (DOCUMENT-POSTING slice 1).** The document post (migration 0079) locks: the grant row
   FOR UPDATE; the active release pointer FOR SHARE; the policy epoch FOR SHARE; the posted document's header FOR NO KEY
   UPDATE (which a line writer's parent FOR SHARE conflicts with, so the line set is fixed to commit); the header
   company's legal-entity master row FOR SHARE; then the journal order above. "The record" before the master row is
