@@ -1,4 +1,4 @@
-# BILLING-1-s3a-ii-c — time billed in advance (slice e), then amount discounts (slice f)
+# BILLING-1-s3a-ii-c — time billed in advance (slice e) and amount discounts (slice f)
 
 Status: built on packet/BILLING-1-s3a-ii-c, stacked on packet/BILLING-1-s3a-ii-b at 0e86a18e4 (train-ready, not yet on main). Tier: **Critical** (money), build mode (rule 24). No migration. No packet-own full run: the train run is the full run.
 Design: note `notes/BILLING-1-s3a-ii` (§2, time in advance), its Mythos design read (amendments 2, 3, 5), the s3a-ii-b review (note 3), and the orchestrator rulings of 2026-11-28.
@@ -22,6 +22,14 @@ CI tier: pending full
 6. Review note 3: a hold starts only once every band is returned. A band still in use keeps the agreed floor and its actual coverage for later cycles (135.48, not 87.10).
 7. Byte stability: the s3a-ii-b E3 waiver quote and the E1m review digests are pinned. The slice-a and v4 pins are unchanged.
 
+## Claims (slice f)
+8. Amount discount on `fixed` and `meter`: `{kind: amount, amount: <money slot>, reason}`.
+   - It is taken once per occurrence after quantity, never prorated, and clamped at zero.
+   - Evidence: `amount`, `rateVersion`, gross, and discount exact and in cents.
+   - E4: 75.00 - 10.00 = 65.00. With 100.00 off, a 0.00 line carries a 75.00 discount.
+   - Refused on `time`. A money slot is required.
+   - Rung 58 admits it beside advance time; rung 57 parses percent discounts only.
+
 ## Decisions
 - Held time is due at the return. The orchestrator ruled against trickling it in over later cycles, so fees and time agree.
 - The `billing-timing-advance-time` control and its test assertion are re-pointed at the new cadence refusal, because advance on time is now admitted. Four other controls are re-pointed at the moved text.
@@ -29,13 +37,13 @@ CI tier: pending full
 ## Rules 16, 17
 (a) Period rent in advance suits equipment rental, storage, coworking desks, vehicle leases and room hire. (b) Any time component on an interval or service-use source can use it unchanged. (c) Narrower: one quantity band per advance time line.
 
-## Controls (rule 24; 8 new, 5 re-pointed)
-New: billing-time-advance-floor, billing-time-agreed-end-clip, billing-time-keep-paid-period, billing-time-overrun-on-top, billing-time-held-cycle-no-floor, billing-time-held-due-at-return, billing-held-from-every-band, billing-advance-time-reader.
+## Controls (rule 24; 10 new, 5 re-pointed)
+New: billing-time-advance-floor, billing-time-agreed-end-clip, billing-time-keep-paid-period, billing-time-overrun-on-top, billing-time-held-cycle-no-floor, billing-time-held-due-at-return, billing-held-from-every-band, billing-advance-time-reader, billing-amount-discount-net, billing-amount-discount-reader.
 Re-pointed: billing-timing-advance-time, billing-advance-arrears-closed-only, billing-timing-absent-pause, billing-timing-service-use-early-return, billing-pricing-reader.
 All of them reproduced and restored with the local harness.
 
 ## Test it yourself
-`node --import tsx --test --test-name-pattern='B2 time|review note 3|s3a-ii-c' test/integration/billing-rules.test.ts`
+`node --import tsx --test --test-name-pattern='B2 time|review note 3|s3a-ii-c|B13 amount' test/integration/billing-rules.test.ts`
 
 ## Review focus
 1. `advancedThrough` and `heldThrough` in quote.ts: the floor, the agreed-end clip, the held end, and `committedFrom` across several bands.
