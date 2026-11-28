@@ -814,6 +814,28 @@ test('BILLING-G8: meter readings beside an interval bind selected quantity and i
     ],
   ] as const)
     assert.equal(problem(plan), 'BILLING_METER_SOURCE_REQUIRED', reason);
+  // Under service use the return moves and the agreed end does not: a
+  // reading stamped with the agreed end field refuses (build review
+  // finding 4). The start field passes on to the evidence checks.
+  const used = (pairs: [string, string][]): typeof rate => {
+    const plan = readings(pairs);
+    return {
+      ...plan,
+      bindings: {
+        ...plan.bindings!,
+        arrearsSource: {
+          kind: 'evidenceQuery',
+          queryId: usageQuery,
+          protocol: SERVICE_USE_PROTOCOL,
+          subjectId: trackedSlot,
+          earlyReturn: { bill: 'actualEnd' },
+        },
+      },
+    };
+  };
+  assert.equal(back[1], rate.bindings!.agreedInterval!.endFieldId);
+  assert.equal(problem(used([out, back])), 'BILLING_METER_SOURCE_REQUIRED');
+  assert.equal(problem(used([out])), 'BILLING_EVIDENCE_SOURCE_REQUIRED');
 });
 
 test('each arrears source kind compiles at the arrears reader with the cycle calculation, and absence keeps the allocation reader', () => {

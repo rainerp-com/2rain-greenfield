@@ -707,6 +707,11 @@ function calculate(
   // a held interval after the last return (nothing is used while held), kept
   // apart where legs adjoin. A usage-only service is one leg.
   const possession: Span[] = [];
+  const bounds = {
+    pickup: Number.POSITIVE_INFINITY,
+    lastReturn: Number.NEGATIVE_INFINITY,
+    junctions: new Set<number>(),
+  };
   if (e.meterReadings) {
     // One cumulative counter against a per-unit allowance (design read
     // finding 4): several units refuse until an owner rules per-unit hours.
@@ -726,6 +731,24 @@ function calculate(
                 },
               })),
           );
+    // The raw bounds, before the review clip and the pauses (build review
+    // finding 1): an open leg has not been returned.
+    const raw =
+      e.basis === 'usageOnly'
+        ? [{ start: anchor, end: serviceEnd ?? Number.POSITIVE_INFINITY }]
+        : e.bands.flatMap((b) =>
+            b.intervals
+              .filter((s) => s.id !== committedIntervalId(b.id))
+              .map((s) => ({
+                start: instant(s.start),
+                end: s.end ? instant(s.end) : Number.POSITIVE_INFINITY,
+              })),
+          );
+    for (const r of raw) {
+      bounds.pickup = Math.min(bounds.pickup, r.start);
+      bounds.lastReturn = Math.max(bounds.lastReturn, r.end);
+      if (raw.some((o) => o.start === r.end)) bounds.junctions.add(r.end);
+    }
     for (const { bandId, span } of legs)
       possession.push(
         ...exclude(
@@ -880,8 +903,11 @@ function calculate(
     } else if (c.kind === 'meter') {
       const basis = c.allowanceBasis,
         periods = basis.kind === 'perCycle' ? cycles : windows;
-      const readings = readingStreams.get(c.streamId);
-      const points = readings && readingSegments(readings, asOf);
+      // A declared stream with no reading yet pends; it never rates as zero
+      // use on the usage-entry path (build review finding 2).
+      const points =
+        e.meterReadings &&
+        readingSegments(readingStreams.get(c.streamId) ?? [], asOf);
       const events = e.usage
         .filter((u) => u.streamId === c.streamId)
         .map((u) => {
@@ -913,7 +939,8 @@ function calculate(
       for (const o of periods.filter((o) => o.closed)) {
         // Readings: the period's use, or pending until a boundary reading
         // exists (no line; the review lists it and bills everything else).
-        const read = points && periodUsage(points, possession, o.start, o.end);
+        const read =
+          points && periodUsage(points, possession, bounds, o.start, o.end);
         if (read === null) {
           pendingReadings.push({
             componentId: c.id,

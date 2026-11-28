@@ -3359,3 +3359,111 @@ test('BILLING-G8 design read: a swap, a re-pick gap and several units never bill
     /require one commercial unit/,
   );
 });
+
+test('BILLING-G8 build review: a review clip, an edge pause, a junction reading and a stream with no reading all pend', () => {
+  const plan = g8Plan();
+  const pending = (review: ReturnType<typeof reviewArrearsCharges>) => {
+    assert.ok(review.status === 'due');
+    return {
+      hours: review.quote.lines.filter((l) => l.componentId === 'hours').length,
+      pending: review.quote.pendingReadings,
+    };
+  };
+  // Finding 1a: the review of cycle one on day 8 (periodStart at the anchor)
+  // clips possession at day 7; the day-8 return reading is not cycle one's.
+  assert.deepEqual(
+    pending(
+      g8Review(plan, 8, 8, [
+        [0, '1000.0'],
+        [8, '1075.0'],
+      ]),
+    ),
+    {
+      hours: 0,
+      pending: [{ componentId: 'hours', start: e1Start, end: e6Day(7) }],
+    },
+  );
+  // Finding 2: a declared stream with no reading yet pends, never 0.00.
+  assert.deepEqual(pending(g8Review(plan, 7, null, [])), {
+    hours: 0,
+    pending: [{ componentId: 'hours', start: e1Start, end: e6Day(7) }],
+  });
+  const agreedPlan = g8Plan({ source: 'agreed' });
+  const agreed = (
+    intervals: { id: string; start: number; end: number }[],
+    pauses: { start: number; end: number }[],
+    readings: G8Reading[],
+  ) =>
+    reviewArrearsCharges(compileRatePlan(agreedPlan).plan, {
+      ...e1Evidence(agreedPlan, e6Day(7), e6Day(10), {
+        d: '30',
+        over: '12',
+        incl: '56',
+      }),
+      bands: [
+        {
+          id: 'band',
+          quantity: '1',
+          intervals: intervals.map((s) => ({
+            id: s.id,
+            revision: '1',
+            start: e6Day(s.start),
+            end: e6Day(s.end),
+          })),
+        },
+      ],
+      pauses: pauses.map((p, i) => ({
+        id: 'p' + i,
+        revision: '1',
+        start: e6Day(p.start),
+        end: e6Day(p.end),
+        bandId: 'band',
+      })),
+      meterReadings: readings.map(([at, reading], i) => ({
+        id: 'r' + i,
+        revision: '1',
+        streamId: 'engine',
+        unit: 'h',
+        at: e6Day(at),
+        reading,
+      })),
+    });
+  const cycleOne = {
+    hours: 0,
+    pending: [{ componentId: 'hours', start: e1Start, end: e6Day(7) }],
+  };
+  // Finding 1b: a pause on days 6 to 8 at the edge of the segment is not a
+  // return: hours run while paused are not billed.
+  assert.deepEqual(
+    pending(
+      agreed(
+        [{ id: 'a', start: 0, end: 10 }],
+        [{ start: 6, end: 8 }],
+        [
+          [0, '1000.0'],
+          [7, '1070.0'],
+        ],
+      ),
+    ),
+    cycleOne,
+  );
+  // Finding 3: a reading on the day-3 swap junction cannot say which unit's
+  // counter it is: never 3,300 h.
+  assert.deepEqual(
+    pending(
+      agreed(
+        [
+          { id: 'a', start: 0, end: 3 },
+          { id: 'b', start: 3, end: 10 },
+        ],
+        [],
+        [
+          [0, '1000.0'],
+          [3, '1030.0'],
+          [7, '4300.0'],
+        ],
+      ),
+    ),
+    cycleOne,
+  );
+});

@@ -30,19 +30,30 @@ const clip = (spans: readonly Span[], start: number, end: number) =>
     }))
     .filter((s) => s.end > s.start);
 
+/** The raw bounds of possession, before any review clip or pause: the first
+ * pickup, the last return (infinite while a leg is open), and each junction
+ * where one leg ends as another starts (a swap may change the counter). */
+export interface PossessionBounds {
+  readonly pickup: number;
+  readonly lastReturn: number;
+  readonly junctions: ReadonlySet<number>;
+}
+
 /** The use in one meter period [start, end), or null while it is pending a
- * reading. `pieces` is possession: each use leg minus pauses, never a held
- * interval, kept apart even where legs adjoin (a swap changes the counter).
- * A segment's increase is the period's only when the segment meets exactly
- * one piece, inside the period, and holds no pause or between-leg time: the
- * only idle time a segment may hold is before the first pickup or after the
- * last return (design read findings 1 and 2). A segment without possession
- * is not use and is dropped. Any other segment is never split pro rata: its
- * periods wait for a boundary reading. A period without possession has no
- * use. */
+ * reading. `pieces` is possession: each use leg minus pauses, clipped to the
+ * review, never a held interval. A segment's increase is the period's only
+ * when one piece covers the segment between the first pickup and the last
+ * return (`bounds`, unclipped: a review clip or a pause edge is not a return),
+ * that piece lies inside the period, and neither reading sits on a junction
+ * between two legs. So the only idle time a segment may hold is before the
+ * first pickup or after the last return (design read findings 1 and 2; build
+ * review findings 1 and 3). A segment without possession is not use and is
+ * dropped. Any other segment is never split pro rata: its periods wait for a
+ * boundary reading. A period without possession has no use. */
 export function periodUsage(
   points: ReturnType<typeof readingSegments>,
   pieces: readonly Span[],
+  bounds: PossessionBounds,
   start: number,
   end: number,
 ): Fraction | null {
@@ -58,8 +69,6 @@ export function periodUsage(
     inside.at(-1)!.end > last.at
   )
     return null;
-  const pickup = Math.min(...pieces.map((p) => p.start)),
-    lastReturn = Math.max(...pieces.map((p) => p.end));
   let usage = zero;
   for (let i = 0; i + 1 < points.length; i++) {
     const a = points[i]!,
@@ -67,16 +76,17 @@ export function periodUsage(
     const met = clip(pieces, a.at, b.at);
     if (!met.length) continue;
     if (!clip(met, start, end).length) continue;
-    // The segment between the first pickup and the last return must be
-    // possession of one piece (two pieces, as in a swap, cannot both cover
-    // it), and that piece inside the period.
-    const from = Math.max(a.at, pickup),
-      to = Math.min(b.at, lastReturn);
+    // One piece (two pieces, as in a swap, cannot both cover the segment),
+    // inside the period, with neither reading on a junction between legs.
+    const from = Math.max(a.at, bounds.pickup),
+      to = Math.min(b.at, bounds.lastReturn);
     if (
       met[0]!.start > from ||
       met[0]!.end < to ||
       met[0]!.start < start ||
-      met[0]!.end > end
+      met[0]!.end > end ||
+      bounds.junctions.has(a.at) ||
+      bounds.junctions.has(b.at)
     )
       return null;
     usage = usage.plus(b.value.minus(a.value));

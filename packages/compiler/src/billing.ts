@@ -139,8 +139,17 @@ export function billingBindingProblem(
       const fields = readings.flatMap((m) =>
         m.readings.flatMap((r) => [r.readingFieldId, r.instantFieldId]),
       );
+      // Under service use the return moves and the agreed end does not, so
+      // a reading stamped with the agreed end would sit in the wrong cycle
+      // (build review finding 4).
       if (
         arrears?.kind === 'periodMeter' ||
+        (billingEvidenceQuery(arrears) !== undefined &&
+          readings.some((m) =>
+            m.readings.some(
+              (r) => r.instantFieldId === b.agreedInterval?.endFieldId,
+            ),
+          )) ||
         new Set(fields).size !== fields.length ||
         readings.some((m) =>
           m.readings.some((r) => {
