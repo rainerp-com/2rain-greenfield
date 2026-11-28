@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "packet": "G1-ENGINE-ROLE-BINDING",
+  "entries": [
+    {
+      "name": "g1-link-customer",
+      "claim": "A customer link bills the record it links to, never the billed record itself.",
+      "file": "packages/postgres-provider/src/engine-role-reader.ts",
+      "original": "    return { value: row.relationLabels?.[source.sourceId]?.recordId ?? null };",
+      "replacement": "    return { value: row.recordId };",
+      "test": {
+        "files": ["test/postgres/engine-role-binding.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/engine-role-binding.test.ts",
+          "name": "the customer is the linked record, and its own prices apply",
+          "expected": "the quote billed another customer than the agreement links"
+        },
+        {
+          "file": "test/postgres/engine-role-binding.test.ts",
+          "name": "a line reads its customer, currency and dates from its agreement, as the agreement now stands",
+          "expected": "the line billed another customer than its agreement's"
+        }
+      ]
+    },
+    {
+      "name": "g1-instant-not-wall-time",
+      "claim": "A logical date-time is billed as its stored UTC instant, never its civil wall time.",
+      "file": "packages/postgres-provider/src/engine-role-reader.ts",
+      "original": "  return { value: saved.data.instant, zone: saved.data.zone };",
+      "replacement": "  return { value: `${saved.data.civil}Z`, zone: saved.data.zone };",
+      "test": {
+        "files": ["test/postgres/engine-role-binding.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/engine-role-binding.test.ts",
+          "name": "a logical date-time is billed as its stored instant, in the plan zone only",
+          "expected": "the service start was not the stored instant"
+        },
+        {
+          "file": "test/postgres/engine-role-binding.test.ts",
+          "name": "a line reads its customer, currency and dates from its agreement, as the agreement now stands",
+          "expected": "the line's start was not its agreement's stored instant"
+        }
+      ]
+    },
+    {
+      "name": "g1-zone-mismatch",
+      "claim": "A date-time captured in another zone than the plan's is refused, not billed on shifted boundaries.",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "      if (bound.zone !== undefined && bound.zone !== fields.zone)",
+      "replacement": "      if (bound.zone === undefined && bound.zone !== fields.zone)",
+      "test": {
+        "files": ["test/postgres/engine-role-binding.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/engine-role-binding.test.ts",
+          "name": "a logical date-time is billed as its stored instant, in the plan zone only",
+          "expected": "Missing expected rejection: a date-time typed in another zone than the plan was billed"
+        }
+      ]
+    },
+    {
+      "name": "g1-parent-revision",
+      "claim": "A billed line's source revision moves when its header changes.",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "      ? `${String(row.revision)}.${String(read.parent.record.revision)}`",
+      "replacement": "      ? `${String(row.revision)}`",
+      "test": {
+        "files": ["test/postgres/engine-role-binding.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/engine-role-binding.test.ts",
+          "name": "a line reads its customer, currency and dates from its agreement, as the agreement now stands",
+          "expected": "a header edit left the line's source revision unchanged"
+        }
+      ]
+    },
+    {
+      "name": "g1-loader-role-reads",
+      "claim": "The release loader admits exactly the role reads the definition resolves, so a manifest cannot redirect a role.",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "    canonicalize(payload.billingRoleSources ?? null) !==\n      canonicalize(roleBindings.length ? roleBindings : null) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/integration/engine-role-binding.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/engine-role-binding.test.ts",
+          "name": "G1: a tenant-built agreement bills on its customer link and logical date-times, and its lines read them from the header",
+          "expected": "a manifest carrying reads the definition does not resolve"
+        }
+      ]
+    },
+    {
+      "name": "g1-absent-role-field",
+      "claim": "A role field the read did not return is refused, never read as null (a null end means no end to an arrears plan).",
+      "file": "packages/postgres-provider/src/engine-role-reader.ts",
+      "original": "  if (!Object.hasOwn(row.values, source.sourceId))\n    throw new EngineRoleSourceError('An engine role field is not in its read');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/integration/engine-role-binding.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/engine-role-binding.test.ts",
+          "name": "G1: a role field the read did not return is refused, never read as no end",
+          "expected": "Missing expected exception: an absent end was read as no end"
+        }
+      ]
+    }
+  ]
+}
