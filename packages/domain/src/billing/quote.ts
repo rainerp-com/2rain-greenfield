@@ -124,9 +124,10 @@ export interface BillingQuoteLine {
   /** B13 (calculation v5): present only on a discounted line. The line's
    * entitlement is the net; gross = net + discount exactly in cents. */
   discount?: {
-    kind: 'percent';
+    kind: 'percent' | 'amount';
     reason: string;
     rate?: string;
+    amount?: string;
     rateVersion?: string;
     grossExact: string;
     discountExact: string;
@@ -414,7 +415,7 @@ function calculate(
   const hundred = integer(100);
   /** The share a percent discount keeps, under one table's values. */
   const kept = (c: Component, values: Readonly<Record<string, string>>) =>
-    'discount' in c && c.discount
+    'discount' in c && c.discount?.kind === 'percent'
       ? one.minus(decimal(values[c.discount.rate]!).over(hundred))
       : one;
   function line(
@@ -436,8 +437,15 @@ function calculate(
       prior = allocations.get(key);
     allocations.delete(key);
     const off = 'discount' in c ? c.discount : undefined;
+    // A percent discount scales the line; an amount discount is taken once
+    // per occurrence and clamped so the net is never negative (ADR-0083).
     const earned =
-      priced.net ?? (off ? gross.times(kept(c, priced.table!.values)) : gross);
+      priced.net ??
+      (off?.kind === 'amount'
+        ? gross.minus(decimal(priced.table!.values[off.amount]!)).max(zero)
+        : off
+          ? gross.times(kept(c, priced.table!.values))
+          : gross);
     rated.push({
       componentId: c.id,
       occurrence,
@@ -470,10 +478,16 @@ function calculate(
           kind: off.kind,
           reason: off.reason,
           ...(priced.table &&
-            priced.net === undefined && {
-              rate: priced.table.values[off.rate]!,
-              rateVersion: priced.table.version,
-            }),
+            priced.net === undefined &&
+            (off.kind === 'amount'
+              ? {
+                  amount: priced.table.values[off.amount]!,
+                  rateVersion: priced.table.version,
+                }
+              : {
+                  rate: priced.table.values[off.rate]!,
+                  rateVersion: priced.table.version,
+                })),
           grossExact: gross.toString(),
           discountExact: gross.minus(earned).toString(),
           grossCents: String(grossCents),
@@ -618,7 +632,9 @@ function calculate(
           floor: floor.toString(),
           cap: cap?.toString() ?? null,
           capped: net.toString(),
-          ...(c.discount && { discountRate: values[c.discount.rate] }),
+          ...(c.discount?.kind === 'percent' && {
+            discountRate: values[c.discount.rate],
+          }),
           quantity: band.quantity.toString(),
           blocks: cover.blocks.map((b) => ({
             period: b.period,

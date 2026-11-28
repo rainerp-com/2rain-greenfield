@@ -29,6 +29,8 @@ export const BILLING_PRICING_READER = 57;
  * takes its own rung. Provisional: renumbered at merge (WORKFLOW-3 s1b and
  * s3a-ii-b also hold provisional rungs). */
 export const BILLING_ADVANCE_TIME_READER = 58;
+// Rung 58 also admits amount discounts (slice f, same packet): rung 57
+// parses only percent discounts.
 export const BILLING_QUOTE_CAPABILITY = 'northstar.billing:capability.quote';
 export const BILLING_TERMS_CAPABILITY = 'northstar.billing:capability.terms';
 export const billingPeriods = [
@@ -50,8 +52,19 @@ const term = z.strictObject({ period, count: z.int().min(1).max(744) });
 // the cap, before tax); the line stores the net, the discount is evidence.
 // The rate names a percentage slot, so per-customer and price-list discounts
 // come from the ordinary override tables. Absent, never null, when unused.
+// An amount discount (s3a-ii-c) names a money slot: it is taken once per
+// occurrence after quantity, never prorated, and clamped so the net is at
+// least zero. It is refused on time, whose line is one cumulative occurrence.
+const percentOff = z.strictObject({
+  kind: z.literal('percent'),
+  rate: id,
+  reason: id,
+});
 const discount = z
-  .strictObject({ kind: z.literal('percent'), rate: id, reason: id })
+  .discriminatedUnion('kind', [
+    percentOff,
+    z.strictObject({ kind: z.literal('amount'), amount: id, reason: id }),
+  ])
   .optional();
 const common = { id, taxClassification: id };
 // B2. Absent means arrears, so v2-v4 bytes replay unchanged; a plan that
@@ -361,7 +374,13 @@ export const BillingPlanSchema = z
             check(ref, { unit: c.unit });
         } else check(basis.quantity, { unit: c.unit });
       }
-      if (c.discount) check(c.discount.rate, 'percentage');
+      if (c.discount?.kind === 'percent') check(c.discount.rate, 'percentage');
+      else if (c.discount) {
+        check(c.discount.amount);
+        // "Once per what" is ambiguous on the cumulative time line.
+        if (c.kind === 'time')
+          issue('An amount discount applies to a fee or a meter, not to time');
+      }
     }
     if (used.size !== slots.size) issue('Unused or unknown billing slots');
     // Calculation v5 (B2 timing, then the s3a-ii-b pricing keys). Only a
@@ -617,6 +636,15 @@ export function hasBillingAdvanceTime(plan: unknown): boolean {
   );
 }
 
+/** Whether a plan declares an amount discount (the advance-time reader, which
+ * s3a-ii-c's slice f shares). It reads the stored JSON shape. */
+export function hasBillingAmountDiscount(plan: unknown): boolean {
+  if (!isRecord(plan) || !Array.isArray(plan.components)) return false;
+  return plan.components.some(
+    (c) => isRecord(c) && isRecord(c.discount) && c.discount.kind === 'amount',
+  );
+}
+
 /** Whether a plan needs calculation v5: timing or a pricing key. */
 export function hasBillingV5Keys(plan: unknown): boolean {
   return hasBillingTiming(plan) || hasBillingPricing(plan);
@@ -633,7 +661,9 @@ export function billingReleaseTerms(plans: unknown) {
   const rules = list.some(hasBillingRules);
   const timed = list.some(hasBillingV5Keys);
   const priced = list.some(hasBillingPricing);
-  const advanceTime = list.some(hasBillingAdvanceTime);
+  const advanceTime = list.some(
+    (p) => hasBillingAdvanceTime(p) || hasBillingAmountDiscount(p),
+  );
   return {
     agreed,
     calculation: !agreed

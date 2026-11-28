@@ -171,7 +171,10 @@ export function renderReleaseDiff(input: {
         terms = `Stream “${c.streamId}” in ${c.unit} with allowance “${allowance}” ${basis.kind} and overage rate “${c.overageRate}”. Allowance proration ${c.allowanceProration}.`;
       }
       if (c.kind !== 'percentage' && c.discount)
-        terms += ` Discount “${c.discount.rate}” percent (reason ${c.discount.reason}) after the minimum and cap.`;
+        terms +=
+          c.discount.kind === 'percent'
+            ? ` Discount “${c.discount.rate}” percent (reason ${c.discount.reason}) after the minimum and cap.`
+            : ` Discount “${c.discount.amount}” once per occurrence (reason ${c.discount.reason}), never below zero.`;
       lines.push(
         `Component “${c.id}”. ${terms} Tax classification “${c.taxClassification}”.`,
       );

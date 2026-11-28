@@ -12,6 +12,7 @@ import {
   billingEvidenceQuery,
   hasBillingRules,
   hasBillingAdvanceTime,
+  hasBillingAmountDiscount,
   hasBillingPricing,
   hasBillingTiming,
   type BillingEvidenceQuery,
@@ -76,7 +77,7 @@ export function billingQuoteReadModel(
     if (
       !p?.bindings ||
       (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
-        (hasBillingAdvanceTime(p)
+        (hasBillingAdvanceTime(p) || hasBillingAmountDiscount(p)
           ? BILLING_ADVANCE_TIME_READER
           : hasBillingPricing(p)
             ? BILLING_PRICING_READER

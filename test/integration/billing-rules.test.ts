@@ -14,6 +14,7 @@ import {
   billingReleaseMismatch,
   billingReleaseTerms,
   hasBillingAdvanceTime,
+  hasBillingAmountDiscount,
   hasBillingPricing,
   hasBillingRules,
   hasBillingTiming,
@@ -2625,4 +2626,90 @@ test('B2: a band still in use keeps the agreed floor for later cycles (review no
     ['rent', july, '30000'],
     ['rent', august, '13548'],
   ]);
+});
+
+// ---- BILLING-1 slice 3a-ii-c (f): amount discounts ----
+function amountSeats(amountOff = true) {
+  const base = seatPlan(true);
+  return {
+    ...base,
+    slots: [
+      ...base.slots,
+      { id: 'off', kind: 'money', currency: 'CAD', scale: 2 },
+    ],
+    components: [
+      {
+        ...base.components[0],
+        timing: { when: 'arrears' },
+        ...(amountOff && {
+          discount: { kind: 'amount', amount: 'off', reason: 'promo' },
+        }),
+      },
+    ],
+  };
+}
+test('B13 amount: once per occurrence after quantity, clamped at zero (E4)', () => {
+  const planInput = amountSeats();
+  const quote = (off: string) => {
+    const q = quoteBillingService(
+      planInput,
+      evidence(planInput, 31, { fee: '15', off }, '5'),
+    );
+    assert.equal(q.algorithm, BILLING_TIMING_CALCULATION);
+    assert.equal(replayBillingQuote(q).resultDigest, q.resultDigest);
+    return q.lines[0]!;
+  };
+  // 5 seats x 15 = 75.00, less 10.00 once: 65.00 (never 5 x 10).
+  const ten = quote('10');
+  assert.equal(ten.differenceCents, '6500');
+  assert.deepEqual(ten.discount, {
+    kind: 'amount',
+    reason: 'promo',
+    amount: '10',
+    rateVersion: 't1',
+    grossExact: '75',
+    discountExact: '10',
+    grossCents: '7500',
+    discountCents: '1000',
+  });
+  // 100.00 off a 75.00 line: a 0.00 line carrying a 75.00 discount.
+  const all = quote('100');
+  assert.equal(all.differenceCents, '0');
+  assert.equal(all.discount?.discountCents, '7500');
+  assert.equal(all.discount?.discountExact, '75');
+});
+
+test('B13 amount: refused on time, and the reader', () => {
+  const time = timePlan(
+    {
+      timing: { when: 'arrears' },
+      discount: { kind: 'amount', amount: 'off', reason: 'promo' },
+    },
+    { day: 'd' },
+  );
+  const parsed = BillingPlanSchema.safeParse({
+    ...time,
+    slots: slotList(['d', 'off'], []),
+  });
+  assert.equal(parsed.success, false);
+  assert.match(
+    JSON.stringify(parsed.error?.issues),
+    /amount discount applies to a fee or a meter, not to time/,
+  );
+  // An amount discount names a money slot.
+  const wrong = amountSeats() as { slots: unknown[] };
+  wrong.slots = [
+    { id: 'fee', kind: 'money', currency: 'CAD', scale: 2 },
+    { id: 'off', kind: 'percentage', scale: 2 },
+  ];
+  assert.equal(BillingPlanSchema.safeParse(wrong).success, false);
+  // Rung 57 parses percent discounts only: an amount discount takes reader 58.
+  const bound = {
+    ...amountSeats(),
+    bindings: advancePlan().bindings,
+  };
+  assert.equal(hasBillingAmountDiscount(bound), true);
+  assert.equal(hasBillingAmountDiscount(e3Plan()), false);
+  assert.equal(billingReleaseTerms([bound]).floor, BILLING_ADVANCE_TIME_READER);
+  assert.equal(billingReleaseTerms([e3Plan()]).floor, BILLING_PRICING_READER);
 });
