@@ -2514,7 +2514,9 @@ test('B2 time: a minimum term charges exactly the term, and never shrinks an ope
 
 test('B2 time: refusals, one commercial quantity, and the advance-time reader', () => {
   // A billed-period allowance would earn on blocks not yet elapsed.
-  const planInput = e6Plan() as Authored & { components: Authored[] };
+  const planInput = e6Plan() as unknown as Authored & {
+    components: Authored[];
+  };
   const withMeter = {
     ...planInput,
     slots: [
