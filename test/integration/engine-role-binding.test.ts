@@ -39,8 +39,11 @@ import {
   LINES,
   PARENT,
   STARTS,
+  READ_FROM,
+  READ_TO,
   bindPlan,
   compileRoleBinding,
+  patchedFixture,
   field,
   headerInterval,
   query,
@@ -320,4 +323,65 @@ test('G1: the roles that would bill the wrong customer, at the wrong time or fro
     (r: Authored) => r.relationId === CUSTOMER,
   ).required = false;
   assert.equal(refusal(optional.authored, optional.bindings), required);
+});
+
+test('G1: a period meter reads its reading instants as logical date-times, as stored UTC instants', () => {
+  const { authored, bindings } = patchedFixture();
+  const unit = 'northstar.app:capability.unit_h';
+  authored.billingPlans = [
+    {
+      schemaVersion: 'v6',
+      id: 'agreement-meter',
+      version: '1',
+      currency: 'CAD',
+      serviceUnit: 'agreement',
+      schedule: { kind: 'anniversary', months: 1 },
+      slots: [
+        { kind: 'money', id: 'rate', currency: 'CAD', scale: 2 },
+        { kind: 'quantity', id: 'included', unit, scale: 1 },
+      ],
+      components: [
+        {
+          id: 'overage',
+          kind: 'meter',
+          stage: 'afterCapBeforeTax',
+          taxClassification: 'standard',
+          streamId: 'hours',
+          unit,
+          overageRate: 'rate',
+          allowanceProration: 'none',
+          allowanceBasis: { kind: 'perCycle', quantity: 'included' },
+        },
+      ],
+    },
+  ];
+  bindPlan(authored, bindings, 'agreement-meter', 'agreement', headerInterval);
+  const plan = authored.billingPlans[0];
+  plan.bindings.arrearsSource = {
+    kind: 'periodMeter',
+    streamId: 'hours',
+    unit,
+    openingReadingFieldId: field('agreement_opening_reading'),
+    closingReadingFieldId: field('agreement_closing_reading'),
+    openingInstantFieldId: READ_FROM,
+    closingInstantFieldId: READ_TO,
+  };
+  const { payload } = surfaceOf(compileRoleBinding(authored, bindings));
+  const roles = (
+    payload.billingRoleSources as { roles: Record<string, unknown> }[]
+  )[0]!.roles;
+  assert.deepEqual(roles.openingInstant, {
+    sourceId: READ_FROM,
+    read: 'instant',
+  });
+  assert.deepEqual(roles.closingInstant, {
+    sourceId: READ_TO,
+    read: 'instant',
+  });
+  // A reading itself is never a date-time position.
+  plan.bindings.arrearsSource.openingReadingFieldId = READ_FROM;
+  assert.equal(
+    refusal(authored, bindings),
+    'CANON_DATE_TIME_CONSUMER_UNSUPPORTED',
+  );
 });

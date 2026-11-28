@@ -185,7 +185,13 @@ export function billingQuoteReadModel(
     // A logical start or end is measured in the plan's pinned zone, so its
     // captured zone must be that zone: a wall time typed in another zone
     // would silently move every day and month boundary.
-    for (const bound of [role('start'), role('end')])
+    for (const bound of [
+      role('start'),
+      role('end'),
+      ...[read.values.openingInstant, read.values.closingInstant].filter(
+        (v) => v !== undefined,
+      ),
+    ])
       if (bound.zone !== undefined && bound.zone !== fields.zone)
         throw Object.assign(
           new Error(
@@ -288,12 +294,27 @@ export function billingQuoteReadModel(
     if (!target) throw new Error('Missing quote explanation binding');
     const arrears = b.arrearsSource;
     if (arrears) {
+      // A meter's reading instants as their roles read them (a logical
+      // instant arrives as its stored UTC instant).
+      const meterRow = {
+        ...row,
+        values: {
+          ...row.values,
+          ...Object.fromEntries(
+            (['openingInstant', 'closingInstant'] as const).flatMap((name) => {
+              const source = roles[name],
+                value = read.values[name];
+              return source && value ? [[source.sourceId, value.value]] : [];
+            }),
+          ),
+        },
+      };
       const review = await readArrearsCycle(
         pool,
         { view, gateway },
         plan,
         evidence,
-        row,
+        meterRow,
         arrears,
       );
       return {

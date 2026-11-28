@@ -36,6 +36,9 @@ export const BillingRoleBindingSchema = z.strictObject({
     start: EngineRoleSourceSchema,
     end: EngineRoleSourceSchema,
     quantity: EngineRoleSourceSchema.optional(),
+    // A period meter's reading instants: stored or logical, on the record.
+    openingInstant: EngineRoleSourceSchema.optional(),
+    closingInstant: EngineRoleSourceSchema.optional(),
   }),
 });
 export type BillingRoleBinding = z.infer<typeof BillingRoleBindingSchema>;
@@ -163,7 +166,28 @@ export function billingPlanRoles(
     return undefined;
   const compiled = (r: ResolvedRoleSource, sourceId: string) =>
     compiledRoleSource(r, sourceId, parentQueryId);
+  // A period meter's reading instants sit on the billed record with its
+  // readings (the compiler rules the readings); either may be logical.
+  const arrears = b.arrearsSource;
+  const meter: Partial<BillingRoles> = {};
+  if (arrears?.kind === 'periodMeter')
+    for (const [role, sourceId] of [
+      ['openingInstant', arrears.openingInstantFieldId],
+      ['closingInstant', arrears.closingInstantFieldId],
+    ] as const) {
+      const r = resolveEngineRoleSource(def, subject, sourceId);
+      if (
+        r?.kind !== 'field' ||
+        r.parentRelation ||
+        r.field.fieldType.kind !== 'dateTimeFieldType' ||
+        !selects(source, sourceId) ||
+        (r.logical && canonicalZone(interval.zone) !== interval.zone)
+      )
+        return undefined;
+      meter[role] = compiled(r, sourceId);
+    }
   return {
+    ...meter,
     customer: compiled(customer!, interval.customerFieldId),
     currency: compiled(currency!, interval.currencyFieldId),
     start: compiled(start!, interval.startFieldId),
@@ -231,6 +255,10 @@ export function runtimeBillingRoles(
     end: plain(interval.endFieldId),
     ...(interval.quantityFieldId !== undefined && {
       quantity: plain(interval.quantityFieldId),
+    }),
+    ...(plan.bindings?.arrearsSource?.kind === 'periodMeter' && {
+      openingInstant: plain(plan.bindings.arrearsSource.openingInstantFieldId),
+      closingInstant: plain(plan.bindings.arrearsSource.closingInstantFieldId),
     }),
   };
 }

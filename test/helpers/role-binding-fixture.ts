@@ -49,6 +49,8 @@ export const PARENT = relation('agreement_lines_parent');
 export const STARTS = field('agreement_starts_at');
 export const ENDS = field('agreement_ends_at');
 export const ZONE = 'America/Edmonton';
+export const READ_FROM = field('agreement_read_from');
+export const READ_TO = field('agreement_read_to');
 
 /** The two plans: one bills the agreement, one bills each of its lines. */
 export const HEADER_PLAN = 'agreement-hire';
@@ -96,6 +98,8 @@ export const patches = [
       { label: 'Currency', type: 'currency', required: true },
       { label: 'Customer code', type: 'text', required: true },
       { label: 'Billing proposal', type: 'text' },
+      { label: 'Opening reading', type: 'quantity', unit: 'h', scale: 1 },
+      { label: 'Closing reading', type: 'quantity', unit: 'h', scale: 1 },
     ],
   },
   {
@@ -108,6 +112,8 @@ export const patches = [
   ...[
     [STARTS, 'Starts at'],
     [ENDS, 'Ends at'],
+    [READ_FROM, 'Read from'],
+    [READ_TO, 'Read to'],
   ].map(([fieldId, label]) => ({
     kind: 'addDateTimeField',
     schemaVersion: 'northstar.date-time-field/v1',
@@ -144,6 +150,11 @@ interface Permission {
   action: string;
   permissionId: string;
   resource: string;
+}
+
+/** The patched package before any plan is bound. */
+export function patchedFixture() {
+  return patched();
 }
 
 let cached: { authored: Authored; bindings: readonly Permission[] } | null =
