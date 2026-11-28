@@ -1392,7 +1392,7 @@
         {
           "file": "test/integration/billing-rules.test.ts",
           "name": "B2 time: rent billed in advance per invoice period on the agreed interval (E6)",
-          "expected": "'0' !== '21000'"
+          "expected": "\\+\\s+'0'\\n\\s*-\\s+'21000'"
         }
       ]
     },
@@ -1410,7 +1410,7 @@
         {
           "file": "test/integration/billing-rules.test.ts",
           "name": "B2 time: rent billed in advance per invoice period on the agreed interval (E6)",
-          "expected": "'42000' !== '30000'"
+          "expected": "\\+\\s+'42000'\\n\\s*-\\s+'30000'"
         }
       ]
     },
@@ -1428,7 +1428,7 @@
         {
           "file": "test/integration/billing-rules.test.ts",
           "name": "B2 time: early return, keepPaidPeriod and the overrun over service use (E6)",
-          "expected": "'15000' !== '21000'"
+          "expected": "\\+\\s+'15000'\\n\\s*-\\s+'21000'"
         }
       ]
     },
@@ -1446,7 +1446,7 @@
         {
           "file": "test/integration/billing-rules.test.ts",
           "name": "B2 time: early return, keepPaidPeriod and the overrun over service use (E6)",
-          "expected": "'30000' !== '36000'"
+          "expected": "\\+\\s+'30000'\\n\\s*-\\s+'36000'"
         }
       ]
     },
@@ -1464,7 +1464,7 @@
         {
           "file": "test/integration/billing-rules.test.ts",
           "name": "B2 time: a minimum term charges exactly the term, and never shrinks an opened cycle (time analogues of 900 / 1110)",
-          "expected": "'42000' !== '30000'"
+          "expected": "\\+\\s+'42000'\\n\\s*-\\s+'30000'"
         }
       ]
     },
@@ -1482,7 +1482,7 @@
         {
           "file": "test/integration/billing-rules.test.ts",
           "name": "B2: a band still in use keeps the agreed floor for later cycles (review note 3)",
-          "expected": "'8710' !== '13548'"
+          "expected": "\\+\\s+'8710'\\n\\s*-\\s+'13548'"
         }
       ]
     },
@@ -1500,7 +1500,7 @@
         {
           "file": "test/integration/billing-rules.test.ts",
           "name": "B2 time: refusals, one commercial quantity, and the advance-time reader",
-          "expected": "floor: 57"
+          "expected": "\\+\\s+floor: 57\\n\\s*-\\s+floor: 58"
         }
       ]
     }
