@@ -451,6 +451,11 @@ export const BillingPlanSchema = z
           // blocks not yet elapsed.
           if (plan.schedule.kind === 'onServiceEnd')
             issue('Advance time requires an invoice cadence');
+          // A per-window minimum would charge a whole window's minimum on a
+          // window the floor only touches because a cycle ends inside it
+          // (review note 2): never more than the term.
+          if (c.minimumScope === 'perPricingWindow')
+            issue('Advance time takes an enrollment minimum');
           if (
             plan.components.some(
               (m) =>

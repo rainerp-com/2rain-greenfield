@@ -30,6 +30,13 @@ CI tier: pending full
    - Refused on `time`. A money slot is required.
    - Rung 58 admits it beside advance time; rung 57 parses percent discounts only.
 
+## Fix round (slice e Mythos review: MERGE with notes)
+1. Owed to s3b, recorded in ADR-0083: a forward-dated table published between reviews could re-price an advance floor window that was already billed. Every later review must carry the term pins of the billing review, including windows after its review instant. This is a FIX if anything is issued before s3b.
+2. Fixed: a `perPricingWindow` minimum is refused beside advance time, because it would charge a whole window's minimum on a window the floor only touches.
+3. Owed to s3b, recorded: the `advance` list names opened cycles, which can disagree with the time line's period end once a hold or an agreed end clips the floor. No amount is affected.
+4. Owed to s3b (negative advance difference): a back-dated return, or a new pickup after a held return, shrinks an opened floor.
+Pins: the E3 waiver and E1m digests were measured on the unchanged s3a-ii-b tip (0e86a18e4) before any slice-e edit.
+
 ## Decisions
 - Held time is due at the return. The orchestrator ruled against trickling it in over later cycles, so fees and time agree.
 - The `billing-timing-advance-time` control and its test assertion are re-pointed at the new cadence refusal, because advance on time is now admitted. Four other controls are re-pointed at the moved text.

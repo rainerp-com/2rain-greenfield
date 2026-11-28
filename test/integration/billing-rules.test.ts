@@ -2549,6 +2549,23 @@ test('B2 time: refusals, one commercial quantity, and the advance-time reader', 
     JSON.stringify(parsed.error?.issues),
     /billed-period allowance cannot name advance time/,
   );
+  // A per-window minimum would charge a whole window on a window the floor
+  // only touches (review note 2): refused beside advance time.
+  const perWindow = BillingPlanSchema.safeParse({
+    ...planInput,
+    components: [
+      {
+        ...planInput.components[0],
+        minimumScope: 'perPricingWindow',
+        minimumDuration: { period: 'day', count: 6 },
+      },
+    ],
+  });
+  assert.equal(perWindow.success, false);
+  assert.match(
+    JSON.stringify(perWindow.error?.issues),
+    /Advance time takes an enrollment minimum/,
+  );
   // Several quantity bands would need an agreed quantity each: refused.
   const plan = compileRatePlan(planInput).plan;
   const ev = e1Evidence(planInput, e6Day(1), e6Day(10), { d: '30' });
