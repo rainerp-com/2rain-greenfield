@@ -1,5 +1,6 @@
 import {
   MAXIMUM_LINE_RELATIONS,
+  MAXIMUM_LIFECYCLE_STATES,
   RecordTemplateBindingSchema,
   templateBindingDigest,
   templateBindingConflict,
@@ -50,7 +51,11 @@ import type {
   SingleCustomizationPatch,
   UnsupportedCustomization,
 } from './patch.js';
-import { STORED_MONEY_CURRENCIES, unsupported } from './patch.js';
+import {
+  MAXIMUM_LIFECYCLE_TRANSITIONS,
+  STORED_MONEY_CURRENCIES,
+  unsupported,
+} from './patch.js';
 
 /**
  * Patch application: an ordered patch chain applied to the first-party
@@ -341,6 +346,8 @@ export function applyOne(
       return addLineTable(authored, patch);
     case 'declareLifecycle':
       return declareLifecycle(authored, patch);
+    case 'extendLifecycle':
+      return extendLifecycle(authored, patch);
     case 'addRecordTemplateBindingRevision': {
       const source = authored as unknown as TemplateSource;
       const form = list(authored, 'surfaces').find(
@@ -992,6 +999,323 @@ function addLineLink(
   return null;
 }
 
+/**
+ * LINE-ROWS-1 (G6c): a published lifecycle grows add-only. Existing states,
+ * actions, their ids, labels, order and the initial state are never touched;
+ * new states append after the last (orderKey = the highest + 10, read from
+ * the machine, so a replay cannot renumber), and the stored state field only
+ * widens, which storage admits as an additive enum change.
+ */
+function extendLifecycle(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'extendLifecycle' }>,
+): Outcome | null {
+  const entity = list(authored, 'entities').find(
+    (candidate) => candidate.entityId === patch.entity,
+  );
+  const machine = list(authored, 'stateMachines').find(
+    (candidate) => (candidate.entity as Json).targetId === patch.entity,
+  );
+  if (!entity || !isTenantId(patch.entity))
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      `There is no tenant record type ${patch.entity}.`,
+    );
+  if (!machine)
+    return unsupported(
+      'extending a lifecycle that does not exist',
+      'Declare a lifecycle on this record type first.',
+    );
+  const namespace = namespaceOf(authored);
+  const local = localOf(patch.entity);
+  const id = (kind: string, suffix = '') =>
+    `${namespace}:${kind}.${local}${suffix}`;
+  const reference = (kind: string, targetId: string) => ({
+    kind,
+    schemaVersion: version,
+    targetId,
+  });
+  const states = machine.states as Json[];
+  const transitions = machine.transitions as Json[];
+  const stateIdOf = new Map<string, string>(
+    states.map((state) => [slug(String(state.label)), String(state.stateId)]),
+  );
+  const newSlugs = patch.states.map((state) => slug(state.label));
+  const newTransitionSlugs = patch.transitions.map((transition) =>
+    slug(transition.label),
+  );
+  if (
+    firstDuplicate([...stateIdOf.keys(), ...newSlugs]) ||
+    firstDuplicate([
+      ...transitions.map((transition) => slug(String(transition.label))),
+      ...newTransitionSlugs,
+    ])
+  )
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      'Use names for the new states and actions that this lifecycle does not have yet.',
+    );
+  if (states.length + patch.states.length > MAXIMUM_LIFECYCLE_STATES)
+    return unsupported(
+      'lifecycles over twelve states',
+      `A lifecycle has at most ${String(MAXIMUM_LIFECYCLE_STATES)} states.`,
+    );
+  if (
+    transitions.length + patch.transitions.length >
+    MAXIMUM_LIFECYCLE_TRANSITIONS
+  )
+    return unsupported(
+      'lifecycles over twenty-four actions',
+      `A lifecycle has at most ${String(MAXIMUM_LIFECYCLE_TRANSITIONS)} actions.`,
+    );
+  for (const name of newSlugs) stateIdOf.set(name, id('state', `_${name}`));
+  if (
+    patch.transitions.some(
+      (transition) =>
+        !stateIdOf.has(slug(transition.from)) ||
+        !stateIdOf.has(slug(transition.to)) ||
+        slug(transition.from) === slug(transition.to),
+    )
+  )
+    return unsupported(
+      'invalid lifecycle state',
+      'Both ends of every new action must be a state of this lifecycle, and an action moves to a different state.',
+    );
+  const collision = lifecycleIdCollision(authored, [
+    ...newSlugs.map((name) => stateIdOf.get(name)!),
+    ...newTransitionSlugs.flatMap((name) => [
+      id('transition', `_${name}`),
+      id('permission', `_action_${name}`),
+      id('operation', `_action_${name}`),
+    ]),
+  ]);
+  if (collision)
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      `The name of a state or action is already used here (${collision}); choose another.`,
+    );
+  const lineHeader = lineTableHeader(authored, patch.entity);
+  const surfaces = list(authored, 'surfaces');
+  const detail = surfaces.find(
+    (surface) => surface.surfaceId === id('surface', '_detail'),
+  );
+  const composition = detail?.composition as Json | undefined;
+  const progression = (composition?.presentation as Json | undefined)
+    ?.progression as Json | undefined;
+  const stateFieldId = `${namespace}:derived_state_field.${String(machine.machineId).split(':')[1]}`;
+  let stateOrder = Math.max(
+    0,
+    ...states.map((state) => Number(state.orderKey)),
+  );
+  for (const [index, state] of patch.states.entries())
+    states.push({
+      kind: 'stateDefinition',
+      label: state.label,
+      orderKey: (stateOrder += 10),
+      schemaVersion: version,
+      stateId: stateIdOf.get(newSlugs[index]!)!,
+      terminal: true,
+    });
+  let transitionOrder = Math.max(
+    0,
+    ...transitions.map((transition) => Number(transition.orderKey)),
+  );
+  for (const [index, transition] of patch.transitions.entries()) {
+    const name = newTransitionSlugs[index]!;
+    const permissionId = id('permission', `_action_${name}`);
+    transitions.push({
+      fromState: reference(
+        'stateReference',
+        stateIdOf.get(slug(transition.from))!,
+      ),
+      kind: 'transitionDefinition',
+      label: transition.label,
+      orderKey: (transitionOrder += 10),
+      permission: reference('permissionReference', permissionId),
+      schemaVersion: version,
+      toState: reference('stateReference', stateIdOf.get(slug(transition.to))!),
+      transitionId: id('transition', `_${name}`),
+    });
+    push(authored, 'permissions', {
+      action: 'transition',
+      kind: 'permissionDefinition',
+      label: transition.label,
+      permissionId,
+      resource: reference('entityReference', patch.entity),
+      schemaVersion: version,
+    });
+    push(authored, 'operations', {
+      confirmation: 'humanRequired',
+      effect: {
+        kind: 'transitionStateEffect',
+        schemaVersion: version,
+        transition: reference(
+          'transitionReference',
+          id('transition', `_${name}`),
+        ),
+      },
+      kind: 'operationDefinition',
+      label: transition.label,
+      module: entity.module,
+      operationId: id('operation', `_action_${name}`),
+      permission: reference('permissionReference', permissionId),
+      precondition: statePrecondition(
+        stateFieldId,
+        stateIdOf.get(slug(transition.from))!,
+      ),
+      readBack: reference('queryReference', id('query', '_get')),
+      schemaVersion: version,
+      tier: 'o0',
+    });
+  }
+  // A state with an outgoing action is not terminal; a new action from an
+  // existing terminal state makes it non-terminal (nothing reads the flag
+  // but the schema and normalization).
+  for (const state of states)
+    state.terminal = !transitions.some(
+      (transition) => (transition.fromState as Json).targetId === state.stateId,
+    );
+  if (lineHeader) {
+    lineLifecycleSurface(
+      authored,
+      lineHeader.dataset!,
+      patch.entity,
+      stateFieldId,
+      patch.transitions.map((transition, index) => ({
+        label: transition.label,
+        slug: newTransitionSlugs[index]!,
+        from: stateIdOf.get(slug(transition.from))!,
+      })),
+    );
+    return null;
+  }
+  const listing = surfaces.find(
+    (surface) => surface.surfaceId === id('surface', '_list'),
+  )?.list as Json | undefined;
+  const status = (listing?.columns as Json[] | undefined)?.find(
+    (column) => column.field === stateFieldId,
+  );
+  if (status)
+    status.statusRoles = [
+      ...((status.statusRoles as Json[] | undefined) ?? []),
+      ...patch.states.flatMap((state, index) =>
+        state.role
+          ? [{ value: stateIdOf.get(newSlugs[index]!)!, role: state.role }]
+          : [],
+      ),
+    ];
+  if (progression) {
+    // Each new state is a step: a record in it is never shown on no step.
+    (progression.steps as Json[]).push(
+      ...patch.states.map((state, index) => ({
+        label: state.label,
+        current: [
+          {
+            value: { source: 'record', field: stateFieldId },
+            operator: 'equals',
+            compare: stateIdOf.get(newSlugs[index]!)!,
+          },
+        ],
+        complete: [],
+      })),
+    );
+  }
+  return null;
+}
+
+/** The first id among `ids` the definition already declares anywhere. */
+function lifecycleIdCollision(
+  authored: Json,
+  ids: readonly string[],
+): string | null {
+  const taken = new Set<string>();
+  for (const machine of list(authored, 'stateMachines')) {
+    taken.add(String(machine.machineId));
+    for (const state of machine.states as Json[])
+      taken.add(String(state.stateId));
+    for (const transition of machine.transitions as Json[])
+      taken.add(String(transition.transitionId));
+  }
+  for (const permission of list(authored, 'permissions'))
+    taken.add(String(permission.permissionId));
+  for (const operation of list(authored, 'operations'))
+    taken.add(String(operation.operationId));
+  return (
+    firstDuplicate([...ids]) ?? ids.find((value) => taken.has(value)) ?? null
+  );
+}
+
+/**
+ * LINE-ROWS-1 (G6): a line row's status as a column of its header page's
+ * line table, and each move as an action on the selected line, offered only
+ * from its from-state. The move's operation is the generic transition.
+ */
+function lineLifecycleSurface(
+  authored: Json,
+  dataset: Json,
+  lineEntityId: string,
+  stateFieldId: string,
+  moves: readonly { label: string; slug: string; from: string }[],
+): void {
+  const namespace = namespaceOf(authored);
+  const local = localOf(lineEntityId);
+  const columns = dataset.columns as Json[];
+  if (!columns.some((column) => column.field === stateFieldId))
+    columns.push({
+      columnId: `${namespace}:column.${local}-status`,
+      field: stateFieldId,
+      label: 'Status',
+      orderKey: nextOrder(columns),
+    });
+  dataset.presentation = {
+    ...((dataset.presentation as Json | undefined) ?? {}),
+    selection: 'explicit',
+  };
+  const headerDetail = list(authored, 'surfaces').find((surface) =>
+    (
+      (surface.composition as Json | undefined)?.children as Json[] | undefined
+    )?.includes(dataset),
+  )!;
+  const actions = (headerDetail.composition as Json).actions as Json[];
+  for (const move of moves)
+    actions.push({
+      actionId: `${namespace}:action.${local}_${move.slug}`,
+      conditions: [
+        {
+          value: { source: 'selected', field: stateFieldId },
+          operator: 'equals',
+          compare: move.from,
+        },
+      ],
+      datasetId: dataset.datasetId,
+      description: `${move.label} the selected line.`,
+      inputs: [],
+      label: move.label,
+      orderKey: nextOrder(actions),
+      presentation: { placement: 'selection' },
+      steps: [
+        {
+          stepId: `${namespace}:step.${local}_${move.slug}`,
+          operation: {
+            kind: 'operationReference',
+            schemaVersion: version,
+            targetId: `${namespace}:operation.${local}_action_${move.slug}`,
+          },
+          bindings: [
+            {
+              path: ['recordId'],
+              value: { source: 'selected', field: 'recordId' },
+            },
+            {
+              path: ['expectedRevision'],
+              value: { source: 'selected', field: 'revision' },
+            },
+          ],
+        },
+      ],
+    });
+}
+
 /** A record type whose rows belong to a parent record: a line table. */
 export function isLineEntity(
   authored: Readonly<Json>,
@@ -1095,12 +1419,13 @@ function declareLifecycle(
       'first-party lifecycle changes',
       'Choose a tenant record type for this lifecycle.',
     );
-  // A line row has no list or record page of its own: its rows live on the
-  // header's page, so the status column and progression below have no home.
-  if (isLineEntity(authored, patch.entity))
+  // LINE-ROWS-1 (G6): a line row has no list or record page of its own, so
+  // its status and moves live in its header page's line table.
+  const lineHeader = lineTableHeader(authored, patch.entity);
+  if (lineHeader && (!lineHeader.dataset || !lineHeader.editor))
     return unsupported(
       'lifecycles on line tables',
-      'Line tables cannot have a lifecycle yet; put the lifecycle on the record type that holds the lines.',
+      'This line table has no line table on its header page to move lines from.',
     );
   if (
     list(authored, 'stateMachines').some(
@@ -1151,6 +1476,23 @@ function declareLifecycle(
   const machineId = id('machine');
   const stateFieldId = `${namespace}:derived_state_field.${machineId.split(':')[1]}`;
   const entityRef = reference('entityReference', patch.entity);
+  // Ids are slugs of labels, and a line's ids extend its header's: "Lines
+  // out" on a header and "Out" on its lines would share one id. Any id this
+  // lifecycle would mint that already exists is refused, never re-pointed.
+  const collision = lifecycleIdCollision(authored, [
+    machineId,
+    ...stateSlugs.map((name) => stateRef(name).targetId),
+    ...transitionSlugs.flatMap((name) => [
+      id('transition', `_${name}`),
+      id('permission', `_action_${name}`),
+      id('operation', `_action_${name}`),
+    ]),
+  ]);
+  if (collision)
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      `The name of a state or action is already used here (${collision}); choose another.`,
+    );
   push(authored, 'stateMachines', {
     entity: entityRef,
     initialState: stateRef(initial),
@@ -1226,6 +1568,20 @@ function declareLifecycle(
       schemaVersion: version,
       selectionId: id('selection', `_${String(query.queryType)}_state`),
     });
+  }
+  if (lineHeader) {
+    lineLifecycleSurface(
+      authored,
+      lineHeader.dataset!,
+      patch.entity,
+      stateFieldId,
+      patch.transitions.map((transition, index) => ({
+        label: transition.label,
+        slug: transitionSlugs[index]!,
+        from: stateRef(slug(transition.from)).targetId,
+      })),
+    );
+    return null;
   }
   const surfaces = list(authored, 'surfaces');
   const detail = surfaces.find(
@@ -2281,18 +2637,22 @@ function addField(
         'decimal, money, quantity, currency and long-text fields on built-in record types',
         'Add these fields to your own record types for now.',
       );
-    if (
-      list(authored, 'relations').some(
-        (r) =>
-          r.ownership === 'parentScopedChild' &&
-          (r.sourceEntity as Json).targetId === entityId,
-      )
-    )
-      return unsupported(
-        'decimal, money, quantity, currency and long-text fields added to an existing line table',
-        'Declare these line fields when the line table is created; adding a field to an existing line table follows the line-table work.',
-      );
   }
+  const lineHeader = lineTableHeader(authored, entityId);
+  if (lineHeader && !lineHeader.editor)
+    return unsupported(
+      'fields on this line table',
+      'This line table has no document editor to enter the field in.',
+    );
+  if (
+    lineHeader &&
+    ((lineHeader.editor!.lineFields as Json[]).length >= 15 ||
+      (lineHeader.dataset?.columns as Json[] | undefined)?.length === 30)
+  )
+    return unsupported(
+      'additional fields on these lines',
+      'A line table holds fifteen entered fields.',
+    );
   const entityLocal = localOf(entityId);
   const fieldLocal = dateTime
     ? localOf(dateTime.fieldId)
@@ -2306,18 +2666,6 @@ function addField(
     return refusal(
       'CUSTOMIZE_DUPLICATE_LABEL',
       'A tenant date-time field ID starts with field.custom_.',
-    );
-  if (
-    dateTime &&
-    list(authored, 'relations').some(
-      (r) =>
-        r.ownership === 'parentScopedChild' &&
-        (r.sourceEntity as Json).targetId === entityId,
-    )
-  )
-    return refusal(
-      'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET',
-      'Lines cannot have date-time fields yet.',
     );
   if (
     address &&
@@ -2569,8 +2917,59 @@ function addField(
       selectionId: `${namespace}:selection.${fieldLocal}_${plain ? String(query.queryType) : localOf(String(query.queryId))}`,
     });
   }
+  // LINE-ROWS-1: a field added to a line table is entered in its header's
+  // editor and shown in its header page's line table, as a field declared
+  // with the table is.
+  if (lineHeader && !bindExisting) {
+    const added = list(authored, 'fields').find(
+      (candidate) => candidate.fieldId === fieldId,
+    )!;
+    (lineHeader.editor!.lineFields as Json[]).push(
+      editorField(added, longTextFields(authored)),
+    );
+    if (lineHeader.dataset) {
+      const columns = lineHeader.dataset.columns as Json[];
+      columns.push({
+        columnId: `${namespace}:column.${fieldLocal}`,
+        field: fieldId,
+        label: field.label.trim(),
+        orderKey: nextOrder(columns),
+      });
+    }
+  }
   placeAddedLayoutField(authored as unknown as LayoutDefinition, fieldId);
   return null;
+}
+
+/** A line table's header editor and the header page's dataset of its lines. */
+function lineTableHeader(
+  authored: Json,
+  entityId: string,
+): { editor: Json | undefined; dataset: Json | undefined } | null {
+  const parent = list(authored, 'relations').find(
+    (relation) =>
+      relation.ownership === 'parentScopedChild' &&
+      (relation.sourceEntity as Json).targetId === entityId,
+  );
+  if (!parent || !isTenantId(entityId)) return null;
+  const namespace = namespaceOf(authored);
+  const headerLocal = localOf(String((parent.targetEntity as Json).targetId));
+  const surfaces = list(authored, 'surfaces');
+  const surface = (role: string) =>
+    surfaces.find(
+      (candidate) =>
+        candidate.surfaceId === `${namespace}:surface.${headerLocal}_${role}`,
+    );
+  return {
+    editor: surface('form')?.documentEditor as Json | undefined,
+    dataset: (
+      (surface('detail')?.composition as Json | undefined)?.children as
+        Json[] | undefined
+    )?.find(
+      (child) =>
+        (child.parent as Json | undefined)?.relationId === parent.relationId,
+    ),
+  };
 }
 
 function nextOrder(entries: Json[]): number {

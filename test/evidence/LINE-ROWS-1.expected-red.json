@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "packet": "LINE-ROWS-1",
+  "entries": [
+    {
+      "name": "line-rows-link-company-fk",
+      "claim": "A company-owned line's link cannot point at a record of another company: the link's foreign key carries the company column.",
+      "file": "packages/compiler/src/storage.ts",
+      "original": "    const entityScoped =\n      input.semantics === 'sameEntity' &&",
+      "replacement": "    const entityScoped =\n      !/_lines_(?!parent$)/u.test(input.relationId) &&\n      input.semantics === 'sameEntity' &&",
+      "test": {
+        "files": ["test/postgres/line-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-rows.test.ts",
+          "name": "a task line links to an asset of its own company only, moves on its own while its job is open, and the job page and editor label it",
+          "expected": "a North line linked to South's asset"
+        }
+      ]
+    },
+    {
+      "name": "line-rows-closed-header-guard",
+      "claim": "A line row never moves while its header is in a state without an action (a closed job).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    !guard.stateIds.includes(state)",
+      "replacement": "    (!guard.stateIds.includes(state) && guard.stateIds.length > 99)",
+      "test": {
+        "files": ["test/postgres/line-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-rows.test.ts",
+          "name": "a task line links to an asset of its own company only, moves on its own while its job is open, and the job page and editor label it",
+          "expected": "a line moved under a closed job"
+        }
+      ]
+    }
+  ]
+}

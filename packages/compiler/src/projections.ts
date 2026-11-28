@@ -28,6 +28,10 @@ import { compilePresentation } from '../../canonical-model/src/surface-presentat
 import { PRESENTATION_READER } from '../../canonical-model/src/surface-presentation-schema.js';
 import {
   DATE_TIME_FIELD_READER,
+  LINE_DATE_TIME_FIELD_READER,
+  LINE_TRANSITION_OPERATION_READER,
+  LONG_LIFECYCLE_READER,
+  lineTransitionGuards,
   LINE_RELATION_READER,
   RECORD_TEMPLATE_READER,
   RECORD_TEMPLATE_OPERATION_READER,
@@ -365,25 +369,28 @@ export function lowerBaseProjectionPayloads(
   // ADR-0094: the line-totals reader is the highest operation floor; it
   // claims every reader below it.
   const lineTotals = lineTotalsOf(verificationPackageRevision);
-  const operationFloor = declaresOpenItems(verificationPackageRevision)
-    ? OPEN_ITEM_OPERATION_READER
-    : lineTotals.derived.size ||
-        lineTotals.createOnly.size ||
-        lineTotals.totalled.size ||
-        zeroComparesStoredMoney(verificationPackageRevision)
-      ? LINE_TOTALS_OPERATION_READER
-      : hasRecordTemplateBinding(verificationPackageRevision)
-        ? RECORD_TEMPLATE_OPERATION_READER
-        : hasBookingOperations(verificationPackageRevision)
-          ? bookingReaderFloor(verificationPackageRevision)
-          : formulaRules
-            ? requiredFormulaValidationOperationReader(
-                formulaRules.bindings.map(({ rule }) => rule),
-              )
-            : 'operationRoleNarrowings' in verificationPackageRevision &&
-                verificationPackageRevision.operationRoleNarrowings
-              ? 2
-              : 1;
+  const operationFloor =
+    lineTransitionGuards(verificationPackageRevision).size > 0
+      ? LINE_TRANSITION_OPERATION_READER
+      : declaresOpenItems(verificationPackageRevision)
+        ? OPEN_ITEM_OPERATION_READER
+        : lineTotals.derived.size ||
+            lineTotals.createOnly.size ||
+            lineTotals.totalled.size ||
+            zeroComparesStoredMoney(verificationPackageRevision)
+          ? LINE_TOTALS_OPERATION_READER
+          : hasRecordTemplateBinding(verificationPackageRevision)
+            ? RECORD_TEMPLATE_OPERATION_READER
+            : hasBookingOperations(verificationPackageRevision)
+              ? bookingReaderFloor(verificationPackageRevision)
+              : formulaRules
+                ? requiredFormulaValidationOperationReader(
+                    formulaRules.bindings.map(({ rule }) => rule),
+                  )
+                : 'operationRoleNarrowings' in verificationPackageRevision &&
+                    verificationPackageRevision.operationRoleNarrowings
+                  ? 2
+                  : 1;
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
@@ -625,7 +632,16 @@ export function lowerBaseProjectionPayloads(
           ...projection.requiredRuntimeCapability,
           minimumVersion: Math.max(
             projection.requiredRuntimeCapability.minimumVersion,
-            DATE_TIME_FIELD_READER,
+            // LINE-ROWS-1 (G7): a line row's date-time needs the line rung.
+            dateTimeBindings.some((binding) =>
+              packageRevision.relations.some(
+                (relation) =>
+                  relation.ownership === 'parentScopedChild' &&
+                  relation.sourceEntity.targetId === binding.entityId,
+              ),
+            )
+              ? LINE_DATE_TIME_FIELD_READER
+              : DATE_TIME_FIELD_READER,
           ),
         };
     }
@@ -1134,6 +1150,8 @@ function operationCatalogPayload(
   const stateFieldIds = new Set(
     packageRevision.stateMachines.map((machine) => machine.stateField.fieldId),
   );
+  // LINE-ROWS-1 (G6): a line transition names the header states it moves in.
+  const lineGuards = lineTransitionGuards(packageRevision);
   const excludedRoles = groupBy(
     'operationRoleNarrowings' in original
       ? (original.operationRoleNarrowings ?? [])
@@ -1159,6 +1177,9 @@ function operationCatalogPayload(
         : {}),
       lifecycle: operation.lifecycle,
       operationId: operation.operationId,
+      ...(lineGuards.has(operation.operationId)
+        ? { parentStates: lineGuards.get(operation.operationId) }
+        : {}),
       ...(excludedRoles.has(operation.operationId)
         ? {
             excludedRoleKeys: excludedRoles
@@ -1452,6 +1473,12 @@ function surfaceManifestPayload(
     );
   const surfaceFloor = Math.max(
     lineRelations ? LINE_RELATION_READER : 0,
+    // LINE-ROWS-1 (G6): a progression of more than eight lifecycle steps.
+    [...compositions.values()].some(
+      (value) => (value?.presentation?.progression?.steps.length ?? 0) > 8,
+    )
+      ? LONG_LIFECYCLE_READER
+      : 0,
     hasRecordTemplateBinding(original) ? RECORD_TEMPLATE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'map') ? MAP_VIEW_READER : 0,
     original.surfaces.some(

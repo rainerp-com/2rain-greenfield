@@ -14,7 +14,10 @@ import test from 'node:test';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   canonicalize,
+  LINE_DATE_TIME_FIELD_READER,
   LINE_RELATION_READER,
+  LINE_TRANSITION_OPERATION_READER,
+  LONG_LIFECYCLE_READER,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import {
@@ -335,5 +338,365 @@ test('a line link compiles through Customize and the serving binary reads the re
   assert.equal(
     later.status === 'unsupported' && later.missingCapability,
     'links on a published record type',
+  );
+});
+
+// ---------------------------------------------------------------- G7
+const lineStarts = {
+  kind: 'addDateTimeField',
+  schemaVersion: 'northstar.date-time-field/v1',
+  target: { kind: 'tenantRecordType', recordTypeId: TASKS },
+  fieldId: `${NS}:field.custom_job_lines_starts_at`,
+  label: 'Starts at',
+  required: false,
+  zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+};
+
+test('a line row carries its own date-time, entered with the line and shown in the line table', () => {
+  for (const chain of [
+    [change(asset(), job(), tasks, lineStarts)],
+    // Added to a published line table: a nullable column.
+    [change(asset(), job(), tasks), patch(lineStarts)],
+  ]) {
+    const definition = apply(...chain);
+    const surfaces = definition.surfaces as Json[];
+    const editor = surfaces.find(
+      (surface) => surface.surfaceId === `${NS}:surface.custom_job_form`,
+    )!.documentEditor;
+    assert.ok(
+      editor.lineFields.some(
+        (field: Json) => field.fieldId === lineStarts.fieldId,
+      ),
+    );
+    const dataset = surfaces.find(
+      (surface) => surface.surfaceId === `${NS}:surface.custom_job_detail`,
+    )!.composition.children[0];
+    assert.ok(
+      dataset.columns.some(
+        (column: Json) => column.field === lineStarts.fieldId,
+      ),
+    );
+    const compiled = compileApplied(definition) as Json;
+    assert.equal(
+      compiled.status,
+      'compiled',
+      JSON.stringify(compiled.diagnostics?.slice(0, 3)),
+    );
+    const family = PROJECTION_FAMILY_IDS.surfaceManifest;
+    const requirement = (
+      compiled.bundle.releaseManifest.projections as Json[]
+    ).find(
+      (projection) => projection.familyId === family,
+    )!.requiredRuntimeCapability;
+    assert.equal(requirement.minimumVersion, LINE_DATE_TIME_FIELD_READER);
+    assert.match(
+      unsupportedRuntimeCapability(family, requirement, {
+        [family]: {
+          capabilityId: requirement.capabilityId,
+          maximumSupportedVersion: LINE_DATE_TIME_FIELD_READER - 1,
+        },
+      }) ?? '',
+      new RegExp(
+        `requires version ${String(LINE_DATE_TIME_FIELD_READER)}`,
+        'u',
+      ),
+    );
+  }
+});
+
+// ---------------------------------------------------------------- G6a
+test('a lifecycle takes up to twelve states and no more', () => {
+  const states = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      label: `Stage ${String(index + 1)}`,
+    }));
+  const lifecycle = (count: number) => ({
+    kind: 'declareLifecycle',
+    entity: ASSET,
+    initial: 'Stage 1',
+    states: states(count),
+    transitions: states(count)
+      .slice(1)
+      .map((state, index) => ({
+        label: `Advance ${String(index + 1)}`,
+        from: `Stage ${String(index + 1)}`,
+        to: state.label,
+      })),
+  });
+  const compiled = compileApplied(
+    apply(change(asset(), lifecycle(12))),
+  ) as Json;
+  assert.equal(compiled.status, 'compiled', JSON.stringify(compiled));
+  const thirteen = parseCustomizationPatch({
+    kind: 'changeSet',
+    patches: [asset(), lifecycle(13)],
+  });
+  assert.equal(thirteen.status, 'invalid');
+});
+
+// ---------------------------------------------------------------- G6b, G6c
+const jobLifecycle = {
+  kind: 'declareLifecycle',
+  entity: JOB,
+  initial: 'Planned',
+  states: [
+    { label: 'Planned' },
+    { label: 'Active' },
+    { label: 'Closed' },
+    { label: 'Cancelled' },
+  ],
+  transitions: [
+    { label: 'Start', from: 'Planned', to: 'Active' },
+    { label: 'Close', from: 'Active', to: 'Closed' },
+    { label: 'Cancel', from: 'Planned', to: 'Cancelled' },
+  ],
+};
+const taskLifecycle = {
+  kind: 'declareLifecycle',
+  entity: TASKS,
+  initial: 'Booked',
+  states: [{ label: 'Booked' }, { label: 'Out' }, { label: 'Returned' }],
+  transitions: [
+    { label: 'Deliver', from: 'Booked', to: 'Out' },
+    { label: 'Return', from: 'Out', to: 'Returned' },
+  ],
+};
+const payloads = (compiled: Json) =>
+  (compiled.bundle.artifacts as Json[]).map(
+    (artifact) =>
+      JSON.parse(new TextDecoder().decode(artifact.canonicalBytes)) as Json,
+  );
+const floorOf = (compiled: Json, family: string) =>
+  (compiled.bundle.releaseManifest.projections as Json[]).find(
+    (projection) => projection.familyId === family,
+  )!.requiredRuntimeCapability.minimumVersion as number;
+
+test('each line moves on its own lifecycle while its header is in a state with an action', () => {
+  const definition = apply(
+    change(asset(), job(), tasks, jobLifecycle, taskLifecycle),
+  );
+  const detail = (definition.surfaces as Json[]).find(
+    (surface) => surface.surfaceId === `${NS}:surface.custom_job_detail`,
+  )!.composition;
+  const dataset = detail.children[0];
+  assert.equal(dataset.presentation.selection, 'explicit');
+  assert.ok(
+    dataset.columns.some((column: Json) =>
+      String(column.field).endsWith(
+        'derived_state_field.machine.custom_job_lines',
+      ),
+    ),
+  );
+  assert.deepEqual(
+    detail.actions
+      .filter((action: Json) => action.datasetId === dataset.datasetId)
+      .map((action: Json) => action.label),
+    ['Deliver', 'Return'],
+  );
+  const compiled = compileApplied(definition) as Json;
+  assert.equal(compiled.status, 'compiled', JSON.stringify(compiled));
+  const catalog = payloads(compiled).find(
+    (payload) => payload.kind === 'operationCatalogPayload',
+  )!;
+  const deliver = (catalog.operations as Json[]).find(
+    (operation) =>
+      operation.operationId ===
+      `${NS}:operation.custom_job_lines_action_deliver`,
+  )!;
+  // Compiled into the release: Planned and Active have actions; Closed and
+  // Cancelled have none, so no line moves under a closed or cancelled job.
+  assert.deepEqual(deliver.parentStates, {
+    relationId: `${NS}:relation.custom_job_lines_parent`,
+    stateFieldId: `${NS}:derived_state_field.machine.custom_job`,
+    stateIds: [
+      `${NS}:state.custom_job_active`,
+      `${NS}:state.custom_job_planned`,
+    ],
+  });
+  // The header's own moves keep the header guard path (no parentStates).
+  assert.equal(
+    (catalog.operations as Json[]).find(
+      (operation) =>
+        operation.operationId === `${NS}:operation.custom_job_action_start`,
+    )!.parentStates,
+    undefined,
+  );
+  const family = PROJECTION_FAMILY_IDS.operationCatalog;
+  assert.equal(floorOf(compiled, family), LINE_TRANSITION_OPERATION_READER);
+  assert.match(
+    unsupportedRuntimeCapability(
+      family,
+      (compiled.bundle.releaseManifest.projections as Json[]).find(
+        (projection) => projection.familyId === family,
+      )!.requiredRuntimeCapability,
+      {
+        [family]: {
+          capabilityId: 'northstar.runtime:capability.operation-catalog',
+          maximumSupportedVersion: LINE_TRANSITION_OPERATION_READER - 1,
+        },
+      },
+    ) ?? '',
+    new RegExp(
+      `requires version ${String(LINE_TRANSITION_OPERATION_READER)}`,
+      'u',
+    ),
+  );
+});
+
+test('a lifecycle id that would collide is refused, never re-pointed', () => {
+  // A header state "Lines out" and a line state "Out" would share one id.
+  const outcome = applyCustomizationPatches(authored, [
+    change(
+      asset(),
+      job(),
+      tasks,
+      {
+        ...jobLifecycle,
+        states: [...jobLifecycle.states, { label: 'Lines out' }],
+      },
+      taskLifecycle,
+    ),
+  ]);
+  assert.equal(outcome.status, 'refused', JSON.stringify(outcome));
+  assert.equal(
+    outcome.status === 'refused' && outcome.code,
+    'CUSTOMIZE_DUPLICATE_LABEL',
+  );
+});
+
+test('a header lifecycle of nine states raises the surface floor to the long-lifecycle rung', () => {
+  const nine = {
+    kind: 'declareLifecycle',
+    entity: ASSET,
+    initial: 'S1',
+    states: Array.from({ length: 9 }, (_, index) => ({
+      label: `S${String(index + 1)}`,
+    })),
+    transitions: [{ label: 'Go', from: 'S1', to: 'S9' }],
+  };
+  const compiled = compileApplied(apply(change(asset(), nine))) as Json;
+  assert.equal(compiled.status, 'compiled', JSON.stringify(compiled));
+  assert.equal(
+    floorOf(compiled, PROJECTION_FAMILY_IDS.surfaceManifest),
+    LONG_LIFECYCLE_READER,
+  );
+});
+
+const unitLifecycle = {
+  kind: 'declareLifecycle',
+  entity: ASSET,
+  initial: 'Available',
+  states: [{ label: 'Available' }, { label: 'On rent' }],
+  transitions: [{ label: 'Send out', from: 'Available', to: 'On rent' }],
+};
+const softDown = {
+  kind: 'extendLifecycle',
+  entity: ASSET,
+  states: [{ label: 'Soft down', role: 'attention' }],
+  transitions: [
+    { label: 'Flag soft down', from: 'Available', to: 'Soft down' },
+    { label: 'Clear soft down', from: 'Soft down', to: 'Available' },
+  ],
+};
+
+test('a published lifecycle grows add-only and the release transition admits it', async () => {
+  const before = apply(change(asset(), unitLifecycle));
+  const after = apply(change(asset(), unitLifecycle), patch(softDown));
+  const machine = (value: Json) =>
+    (value.stateMachines as Json[]).find(
+      (candidate) => candidate.entity.targetId === ASSET,
+    )!;
+  // Every existing state and action keeps its id, label and order.
+  for (const key of ['states', 'transitions'] as const)
+    for (const [index, entry] of (machine(before)[key] as Json[]).entries()) {
+      const kept = { ...(machine(after)[key] as Json[])[index] };
+      const original = { ...entry };
+      delete kept.terminal;
+      delete original.terminal;
+      assert.deepEqual(kept, original);
+    }
+  assert.deepEqual(
+    (machine(after).states as Json[]).map((state) => [
+      state.label,
+      state.orderKey,
+    ]),
+    [
+      ['Available', 10],
+      ['On rent', 20],
+      ['Soft down', 30],
+    ],
+  );
+  assert.equal(
+    machine(after).initialState.targetId,
+    machine(before).initialState.targetId,
+  );
+  const detail = (after.surfaces as Json[]).find(
+    (surface) => surface.surfaceId === `${NS}:surface.custom_asset_detail`,
+  )!.composition;
+  assert.deepEqual(
+    detail.presentation.progression.steps.map((step: Json) => step.label),
+    ['Available', 'On rent', 'Soft down'],
+  );
+  // Compiled as a release transition from the published lifecycle: the
+  // stored state field widens by one option, which storage admits.
+  const result = await compileInSandbox({
+    acknowledgement,
+    base: authored,
+    chain: [change(asset(), unitLifecycle), patch(softDown)],
+    tip: serializeRelease(tip.application),
+  });
+  assert.equal(
+    result.status,
+    'compiled',
+    JSON.stringify(result.status === 'compiled' ? [] : result),
+  );
+});
+
+test('an extension that would rename, collide or overflow is refused, typed', () => {
+  const published = patch(change(asset(), unitLifecycle));
+  const outcome = (extension: object) =>
+    applyCustomizationPatches(authored, [published, patch(extension)]);
+  const existing = outcome({ ...softDown, states: [{ label: 'On rent' }] });
+  assert.equal(
+    existing.status === 'refused' && existing.code,
+    'CUSTOMIZE_DUPLICATE_LABEL',
+  );
+  const action = outcome({
+    ...softDown,
+    transitions: [{ label: 'Send out', from: 'Available', to: 'Soft down' }],
+  });
+  assert.equal(
+    action.status === 'refused' && action.code,
+    'CUSTOMIZE_DUPLICATE_LABEL',
+  );
+  const overflow = applyCustomizationPatches(authored, [
+    published,
+    patch({
+      kind: 'extendLifecycle',
+      entity: ASSET,
+      states: Array.from({ length: 10 }, (_, index) => ({
+        label: `Extra ${String(index + 1)}`,
+      })),
+      transitions: [],
+    }),
+    patch({ ...softDown, transitions: [] }),
+  ]);
+  assert.equal(
+    overflow.status === 'unsupported' && overflow.missingCapability,
+    'lifecycles over twelve states',
+  );
+  const none = applyCustomizationPatches(authored, [
+    patch(asset()),
+    patch(softDown),
+  ]);
+  assert.equal(
+    none.status === 'unsupported' && none.missingCapability,
+    'extending a lifecycle that does not exist',
+  );
+  // Declaring again is still an edit, refused by name.
+  const again = outcome({ ...unitLifecycle, initial: 'On rent' });
+  assert.equal(
+    again.status === 'unsupported' && again.missingCapability,
+    'editing a declared lifecycle',
   );
 });

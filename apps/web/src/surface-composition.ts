@@ -336,7 +336,14 @@ export function displayFieldValue(
   if (field?.kind === 'enumFieldType')
     return (
       field.options.find((option) => option.optionId === value)?.label ??
-      text(value)
+      // LINE-ROWS-1: a state this release does not declare (a row moved
+      // under a later release, read after a rollback) says so, never the
+      // bare id.
+      (value === null
+        ? text(value)
+        : fieldId.includes(':derived_state_field.')
+          ? 'Unknown status'
+          : `Unknown choice (${text(value)})`)
     );
   // A flag reads as a word, such as a counter sale's.
   if (field?.kind === 'booleanFieldType' && typeof value === 'boolean')

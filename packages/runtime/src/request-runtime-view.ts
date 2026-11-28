@@ -1,5 +1,5 @@
 import { ROLLUP_QUERY_READER } from '../../canonical-model/src/line-totals.js';
-import { OPEN_ITEM_OPERATION_READER } from '../../canonical-model/src/open-item.js';
+import { LINE_TRANSITION_OPERATION_READER } from '../../canonical-model/src/line-rows.js';
 import { CONNECTOR_FAMILY } from '@north-star/canonical-model';
 import {
   assertTrustedRequestContext,
@@ -189,8 +189,9 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // 8 reads derived fields, create-only fields, money compared with zero
     // and a totalled relation's maximum and header lock (ADR-0094); 9 an
     // operation's open-item binding (OPEN-ITEM-1); 10 its void, unapply and
-    // ledger bindings (OPEN-ITEM-1 s2).
-    maximumSupportedVersion: OPEN_ITEM_OPERATION_READER,
+    // ledger bindings (OPEN-ITEM-1 s2). 11 is claimed by DOCUMENT-POSTING
+    // s1; 12 a line transition's compiled header states (LINE-ROWS-1).
+    maximumSupportedVersion: LINE_TRANSITION_OPERATION_READER,
   },
   [REQUEST_RUNTIME_FORMULA_RULE_FAMILY]: {
     capabilityId: 'northstar.runtime:capability.formula-rule',
@@ -275,8 +276,9 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // 58-60 are claimed by TRAIN-AC and G1-ENGINE-ROLE-BINDING (rungs
     // tolerate gaps). 61 reads a line's create-time links and dataset
     // columns naming a link of their rows (LINE_RELATION_READER,
-    // LINE-ROWS-1; provisional, assigned at merge).
-    maximumSupportedVersion: 61,
+    // LINE-ROWS-1; provisional, assigned at merge). 62 reads date-time
+    // fields on line rows (LINE_DATE_TIME_FIELD_READER, LINE-ROWS-1).
+    maximumSupportedVersion: 62,
   },
 });
 

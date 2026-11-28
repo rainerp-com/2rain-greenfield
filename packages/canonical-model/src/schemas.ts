@@ -6,7 +6,10 @@ import {
 import { AddressBindingSchema, MapPlacementSchema } from './address.js';
 import { DateTimeFieldDeclarationSchema } from './date-time-field.js';
 import { LogicalFieldDeclarationSchema } from './logical-field.js';
-import { MAXIMUM_LINE_RELATIONS } from './line-rows.js';
+import {
+  MAXIMUM_LIFECYCLE_STATES,
+  MAXIMUM_LINE_RELATIONS,
+} from './line-rows.js';
 import { BillingPlansSchema } from './billing.js';
 import { RecordTemplateBindingSchema } from './record-template.js';
 import { SurfaceMapSchema } from './map-view.js';
@@ -1209,7 +1212,9 @@ export const SurfaceCompositionSchema = z.strictObject({
               }),
             )
             .min(2)
-            .max(8),
+            // LINE-ROWS-1: one step per lifecycle state, up to twelve; more
+            // than eight raises the surface floor (LONG_LIFECYCLE_READER).
+            .max(MAXIMUM_LIFECYCLE_STATES),
           next: z
             .array(
               z.union([

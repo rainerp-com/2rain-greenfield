@@ -518,6 +518,33 @@ const cases = {
       });
     },
   ),
+  // LINE-ROWS-1: an add-only extension replays as applied; a base that
+  // gained one of its ids reports the collision by name.
+  extendLifecycle: collision(
+    changeSet(
+      record,
+      {
+        kind: 'declareLifecycle',
+        entity: equipment,
+        initial: 'Pending',
+        states: [{ label: 'Pending' }, { label: 'Passed' }],
+        transitions: [{ from: 'Pending', to: 'Passed', label: 'Pass' }],
+      },
+      {
+        kind: 'extendLifecycle',
+        entity: equipment,
+        states: [{ label: 'On hold' }],
+        transitions: [{ from: 'Pending', to: 'On hold', label: 'Hold' }],
+      },
+    ),
+    id('permission.custom_equipment_action_hold'),
+    (target) => {
+      (target.permissions as Base[]).push({
+        ...(target.permissions as Base[])[0],
+        permissionId: id('permission.custom_equipment_action_hold'),
+      });
+    },
+  ),
   arrangeLayout: listRetired({
     kind: 'arrangeLayout',
     surface: itemList,

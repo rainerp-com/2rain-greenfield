@@ -8,6 +8,10 @@ import {
   declaresOpenItems,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
+import {
+  LINE_TRANSITION_OPERATION_READER,
+  lineTransitionGuards,
+} from '../../canonical-model/src/line-rows.js';
 import { lowerDeclaredReports } from '../../compiler/src/declared-reports.js';
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
 import {
@@ -1265,18 +1269,20 @@ function verifyFormulaProjectionReference(
     );
   if (
     references.length !== Number(Boolean(declaring)) ||
-    (openItems
-      ? operationFloor !== OPEN_ITEM_OPERATION_READER
-      : lineTotals.operation
-        ? operationFloor !== LINE_TOTALS_OPERATION_READER
-        : hasRecordTemplateBinding(normalized)
-          ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-          : hasBookingOperations(normalized)
-            ? operationFloor !== bookingReaderFloor(normalized)
-            : rules.length
-              ? operationFloor !==
-                requiredFormulaValidationOperationReader(rules)
-              : operationFloor >= LITERAL_VALIDATION_OPERATION_READER) ||
+    (lineTransitionGuards(normalized).size > 0
+      ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+      : openItems
+        ? operationFloor !== OPEN_ITEM_OPERATION_READER
+        : lineTotals.operation
+          ? operationFloor !== LINE_TOTALS_OPERATION_READER
+          : hasRecordTemplateBinding(normalized)
+            ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+            : hasBookingOperations(normalized)
+              ? operationFloor !== bookingReaderFloor(normalized)
+              : rules.length
+                ? operationFloor !==
+                  requiredFormulaValidationOperationReader(rules)
+                : operationFloor >= LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     (lineTotals.query
       ? queryFloor !== ROLLUP_QUERY_READER

@@ -65,6 +65,11 @@ import {
   type ReferenceLookup,
 } from './editor-controls.js';
 import { escapeHtml as h } from './html.js';
+import { dateTimeBindings } from './date-time-field.js';
+import {
+  DATE_TIME_VALUE_VERSION,
+  SavedDateTimeSchema,
+} from '@north-star/canonical-model';
 import { figuresArgument } from './list-declaration.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
 import { operationMessageRef } from './gateway-error-codes.js';
@@ -483,6 +488,7 @@ async function editorResponse(
   // LINE-ROWS-1: a line's links are chosen when the line is added and are
   // read-only once it is saved, as a header's are (create-only relations).
   const lineRelationFields = definition.lineRelations ?? [];
+  const logicalDateTimes = dateTimeBindings(view.projections.surface.payload);
   const lineRelationIds = new Set<string>(
     lineRelationFields.map((field) => field.fieldId),
   );
@@ -2126,6 +2132,7 @@ async function editorResponse(
         draft.id === buffer.header.id && lineSourceIds.has(field.fieldId),
       // A line amount reads the currency its header stores.
       header: draft.id === buffer.header.id ? undefined : buffer.header,
+      logicalDateTime: logicalDateTimes.has(field.fieldId),
     };
   };
   const referenceContext = async (
@@ -3130,6 +3137,7 @@ async function editorResponse(
         const label = `${h(field.label)}${
           field.presentation?.kind !== 'derived' &&
           !field.dateOnly &&
+          !logicalDateTimes.has(field.fieldId) &&
           shape(definition.headerFormSurfaceId).inputs.get(field.fieldId)
             ?.temporal?.timezoneSemantics === 'utcInstant'
             ? ' (UTC)'
@@ -3520,6 +3528,7 @@ function plan(
 ): SaveStep[] {
   const definition = buffer.definition;
   const steps: SaveStep[] = [];
+  const logicalDateTimes = dateTimeBindings(view.projections.surface.payload);
   const save = {
     instant: new Date().toISOString(),
     principalId: trustedContextForRequestRuntimeView(view).principalId,
@@ -3543,10 +3552,33 @@ function plan(
     const written = row.removed
       ? []
       : editorFieldsToSave(fields, operation, row.record !== null);
+    // ADR-0087 logical date-times (LINE-ROWS-1): written whole as a civil
+    // entry the server resolves; a saved value whose civil time is unchanged
+    // is not sent, so it keeps its capture.
+    const untouchedDateTimes = new Set<string>();
     for (const field of written) {
       let value = row.values[field.fieldId] ?? null;
       if (allowed.get(field.fieldId)!.required && value === null)
         throw new Error('Required editor field absent');
+      if (logicalDateTimes.has(field.fieldId)) {
+        const saved = SavedDateTimeSchema.safeParse(
+          row.record?.values[field.fieldId],
+        );
+        const civil = SavedDateTimeSchema.safeParse(value).success
+          ? (value as { civil: string }).civil.slice(0, 16)
+          : typeof value === 'string' && value
+            ? value.slice(0, 16)
+            : null;
+        if (saved.success && saved.data.civil.slice(0, 16) === civil) {
+          untouchedDateTimes.add(field.fieldId);
+          continue;
+        }
+        values[field.fieldId] =
+          civil === null
+            ? null
+            : { schemaVersion: DATE_TIME_VALUE_VERSION, civil };
+        continue;
+      }
       if (
         typeof value === 'string' &&
         DECIMAL_KINDS.includes(allowed.get(field.fieldId)!.kind)
@@ -3619,12 +3651,14 @@ function plan(
     if (
       row.record &&
       !row.removed &&
-      written.every((field) =>
-        sameValue(
-          allowed.get(field.fieldId)!.kind,
-          row.record!.values[field.fieldId],
-          values[field.fieldId],
-        ),
+      written.every(
+        (field) =>
+          untouchedDateTimes.has(field.fieldId) ||
+          sameValue(
+            allowed.get(field.fieldId)!.kind,
+            row.record!.values[field.fieldId],
+            values[field.fieldId],
+          ),
       )
     )
       return;

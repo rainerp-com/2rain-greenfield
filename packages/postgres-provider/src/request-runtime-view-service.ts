@@ -9,6 +9,10 @@ import {
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
 import {
+  LINE_TRANSITION_OPERATION_READER,
+  lineTransitionGuards,
+} from '../../canonical-model/src/line-rows.js';
+import {
   hasRecordTemplateBinding,
   RECORD_TEMPLATE_OPERATION_READER,
 } from '@north-star/canonical-model';
@@ -1083,15 +1087,19 @@ function definitionFromSnapshotRows(
     declarations.definition as unknown as VersionedNormalizedApplicationPackage,
   );
   if (
-    openItems
-      ? operationFloor !== OPEN_ITEM_OPERATION_READER
-      : lineTotals.operation
-        ? operationFloor !== LINE_TOTALS_OPERATION_READER
-        : templates
-          ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-          : booking
-            ? operationFloor !== expectedBookingFloor
-            : operationFloor >= BOOKING_OPERATION_READER
+    lineTransitionGuards(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+    ).size > 0
+      ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+      : openItems
+        ? operationFloor !== OPEN_ITEM_OPERATION_READER
+        : lineTotals.operation
+          ? operationFloor !== LINE_TOTALS_OPERATION_READER
+          : templates
+            ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+            : booking
+              ? operationFloor !== expectedBookingFloor
+              : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',

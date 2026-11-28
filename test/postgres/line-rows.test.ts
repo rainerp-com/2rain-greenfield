@@ -11,6 +11,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
 
 // LINE-ROWS-1 G3 on a running server: a tenant job whose task lines each
 // link to an asset (any record type). A line links only to an asset of its
@@ -55,16 +56,48 @@ const change = {
       target: `${ns}:entity.custom_asset`,
       required: true,
     },
+    {
+      kind: 'declareLifecycle',
+      entity: `${ns}:entity.custom_job`,
+      initial: 'Planned',
+      states: [{ label: 'Planned' }, { label: 'Active' }, { label: 'Closed' }],
+      transitions: [
+        { label: 'Start', from: 'Planned', to: 'Active' },
+        { label: 'Close', from: 'Active', to: 'Closed' },
+      ],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: `${ns}:entity.custom_job_lines`,
+      initial: 'Booked',
+      states: [{ label: 'Booked' }, { label: 'Out' }, { label: 'Returned' }],
+      transitions: [
+        { label: 'Deliver', from: 'Booked', to: 'Out' },
+        { label: 'Return', from: 'Out', to: 'Returned' },
+      ],
+    },
+    {
+      kind: 'addDateTimeField',
+      schemaVersion: 'northstar.date-time-field/v1',
+      target: {
+        kind: 'tenantRecordType',
+        recordTypeId: `${ns}:entity.custom_job_lines`,
+      },
+      fieldId: `${ns}:field.custom_job_lines_starts_at`,
+      label: 'Starts at',
+      required: false,
+      zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+    },
   ],
 };
 
 test(
-  'a task line links to an asset of its own company only, and the job page and editor label it',
+  'a task line links to an asset of its own company only, moves on its own while its job is open, and the job page and editor label it',
   { timeout: 900_000 },
   async () => {
     await withEphemeralPostgres(
       'line-rows',
-      async ({ connection }) => {
+      async ({ connection, pool }) => {
         const options = {
           databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
           tenantSlug: 'line-rows',
@@ -76,6 +109,10 @@ test(
           assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
           await opened.service.approve(drafted.patchId);
           await opened.service.activate(drafted.patchId);
+          await seedBusinessCalendar(pool, {
+            tenantId: null,
+            timeZone: 'America/Edmonton',
+          });
 
           // Two companies in the SAME tenant and environment.
           const world = worldOver(app.runtime, String(connection.database));
@@ -118,6 +155,11 @@ test(
                 values: {
                   [f('job_lines_line_number')]: number,
                   [f('job_lines_description')]: `Task ${number}`,
+                  // G7: the line's own start, in its company's calendar zone.
+                  [f('job_lines_starts_at')]: {
+                    schemaVersion: 'northstar.date-time-value/v1',
+                    civil: '2026-12-01T09:00',
+                  },
                 },
                 relations,
               })
@@ -138,7 +180,11 @@ test(
             [PARENT]: job,
             [ASSET_LINK]: southAsset,
           });
-          assert.doesNotMatch(crossed, /"outcome":"succeeded"/u, crossed);
+          assert.doesNotMatch(
+            crossed,
+            /"outcome":"succeeded"/u,
+            "a North line linked to South's asset",
+          );
           assert.match(
             crossed,
             new RegExp(`^MODULE_RELATION_VIOLATION ${ASSET_LINK} `, 'u'),
@@ -155,6 +201,60 @@ test(
             ['Task 1'],
             'a refused line was written',
           );
+          assert.match(
+            JSON.stringify(rows[0]!.values[f('job_lines_starts_at')]),
+            /"zone":"America\/Edmonton"/u,
+            "a line date-time lost its company's zone",
+          );
+
+          // G6: each line moves on its own while its job is in a state with
+          // an action -- also after the job left its editable state -- and
+          // never once the job is Closed.
+          const second = await line('4', {
+            [PARENT]: job,
+            [ASSET_LINK]: northAsset,
+          });
+          assert.match(second, /"outcome":"succeeded"/u, second);
+          const move = async (local: string, recordId: string) => {
+            const current = await world.read(
+              local.startsWith('custom_job_lines')
+                ? 'custom_job_lines'
+                : 'custom_job',
+              recordId,
+            );
+            return world
+              .invoke(local, { recordId, expectedRevision: current.revision })
+              .then(
+                (result) => JSON.stringify(result),
+                (error: Error & { code?: string }) =>
+                  `${String(error.code)} ${error.message}`,
+              );
+          };
+          const [lineOne, lineTwo] = (
+            await world.list(`${ns}:query.custom_job_lines_list`, {
+              parentScope: { recordId: job, relationId: PARENT },
+            })
+          ).map((row) => row.recordId);
+          const delivered = await move(
+            'custom_job_lines_action_deliver',
+            lineOne!,
+          );
+          assert.match(delivered, /"outcome":"succeeded"/u, delivered);
+          const started = await move('custom_job_action_start', job);
+          assert.match(started, /"outcome":"succeeded"/u, started);
+          // The job is Active, no longer editable: a line still moves.
+          const out = await move('custom_job_lines_action_deliver', lineTwo!);
+          assert.match(out, /"outcome":"succeeded"/u, out);
+          const closed = await move('custom_job_action_close', job);
+          assert.match(closed, /"outcome":"succeeded"/u, closed);
+          // Silent-harm claim: no line moves under a closed job.
+          const late = await move('custom_job_lines_action_return', lineOne!);
+          assert.doesNotMatch(
+            late,
+            /"outcome":"succeeded"/u,
+            'a line moved under a closed job',
+          );
+          assert.match(late, /^MODULE_OPERATION_PRECONDITION_REFUSED /u, late);
 
           const page = async (surface: string) => {
             const url = new URL('/', app.baseUrl);
