@@ -1076,8 +1076,8 @@
       "name": "billing-advance-arrears-closed-only",
       "claim": "Only a fee declared in advance bills an open cycle; an arrears fee in the same plan stays closed-cycle only.",
       "file": "packages/domain/src/billing/quote.ts",
-      "original": "c.timing?.when === 'advance'",
-      "replacement": "c.timing !== undefined",
+      "original": "c.occurrence.kind === 'recurring' &&\n    c.timing?.when === 'advance'",
+      "replacement": "c.occurrence.kind === 'recurring' &&\n    c.timing !== undefined",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "^B2: arrears fees and one-offs in an advance plan stay closed-cycle only$"
@@ -1112,8 +1112,8 @@
       "name": "billing-timing-absent-pause",
       "claim": "An advance fee must say continue during a pause; absent means suspend and is refused.",
       "file": "packages/canonical-model/src/billing.ts",
-      "original": "if (c.occurrence.fixedFeeDuringPause !== 'continue')",
-      "replacement": "if (c.occurrence.fixedFeeDuringPause === 'suspend')",
+      "original": "          c.occurrence.fixedFeeDuringPause !== 'continue'",
+      "replacement": "          c.occurrence.fixedFeeDuringPause === 'suspend'",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "^B2: timing refusals \\(unstated, suspend, prorateAndRefund, advance outside a recurring fee\\)$"
@@ -1166,8 +1166,8 @@
       "name": "billing-timing-service-use-early-return",
       "claim": "Advance on a service-use source requires a declared early return; without one, cycles after a return would keep opening at the full fee.",
       "file": "packages/canonical-model/src/billing.ts",
-      "original": "            source !== 'agreedInterval' &&\n            !(arrears?.kind === 'evidenceQuery' && arrears.earlyReturn)",
-      "replacement": "            source !== 'agreedInterval' &&\n            arrears?.kind !== 'evidenceQuery' &&\n            !arrears?.earlyReturn",
+      "original": "          source !== 'agreedInterval' &&\n          !(arrears?.kind === 'evidenceQuery' && arrears.earlyReturn)",
+      "replacement": "          source !== 'agreedInterval' &&\n          arrears?.kind !== 'evidenceQuery' &&\n          !arrears?.earlyReturn",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "^B2: advance on service use requires a declared early return$"
@@ -1328,8 +1328,8 @@
       "name": "billing-pricing-reader",
       "claim": "A fee minimum term, a discount or a percentage component takes the pricing reader: rung 56 (timing only) refuses it by name.",
       "file": "packages/canonical-model/src/billing.ts",
-      "original": "floor: priced",
-      "replacement": "floor: false",
+      "original": ": priced\n        ? BILLING_PRICING_READER",
+      "replacement": ": false\n        ? BILLING_PRICING_READER",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "^B2 minimum: refusals and the pricing reader$"
