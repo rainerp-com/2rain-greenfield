@@ -10,7 +10,7 @@ Gap G8 (gap discovery, rental step 5): one plan on one enrollment rates a time c
 
 Readings become usage by one rule, in the domain, for any provider:
 
-- **Possession.** The meter's coverage is actual possession: active coverage minus pauses and minus a declared hold (the committed interval after the last return). Neither an advance floor nor a held term is possession.
+- **Possession attributes readings.** Readings are attributed by actual possession: active coverage minus pauses and minus a declared hold (the committed interval after the last return). Neither an advance floor nor a held term is possession. The allowance is a different matter: it follows billed time (ruling below).
 - **Segments.** Consecutive readings of a stream form segments. A segment's increase is attributed to a meter period only when the possession inside the segment lies wholly inside that period and is one unbroken span. Idle time before the first possession or after the last is allowed.
   - If a segment's possession crosses a period boundary, or includes a pause or a gap between legs, its periods are **pending**: they need a boundary reading.
   - Possession not covered by readings (no baseline, or no reading yet after it) is also pending.
@@ -40,7 +40,11 @@ The same attribution rule serves a future reading log provider unchanged.
 - **The meter's floor** is its own: overage = max(0, usage - allowance) x rate, never below zero.
 - **Amount discounts on a meter** stay refused unless `perCycle`.
 
-**Unruled choice, recorded for the owner.** The allowance follows possession, not paid time. Days billed by an advance floor after an early return, or held by a term, earn no hours. Example: agreed 10 days, returned on day 8. The customer pays rent for 10 days but earns 64 h of allowance, not 80 h.
+**Ruled (orchestrator, delegated, 2026-11-28): the allowance follows BILLED time, not possession.** The allowance is part of what the rent buys, so overage is never charged on hours inside time already paid for. It accrues with the time the rent bills:
+- including the advance floor of an opened cycle that is kept whole, and held time that falls due at the return;
+- never beyond it.
+
+Agreed 10 days, returned on day 8: rent bills 10 days, so the allowance is 80 h (56 + 24), not 64 h. Without a time component, the allowance follows actual coverage, as before.
 
 ## Worked numbers
 
@@ -52,9 +56,9 @@ CAD 30 a day, weekly invoices (`fixedDays 7`), agreed 10 days. Service use with 
 | --- | --- | --- |
 | Day 0 (advance only) | 210.00 | none (no closed cycle) |
 | Day 7 | 300.00, floor to the agreed end of day 10 | cycle [0,7): use 60, allowance 56, overage 4 h, 48.00 |
-| Day 8, return | 300.00 (kept whole) | [0,7) 48.00 (same occurrence); [7,8): use 15, allowance 56 x 1/7 = 8, overage 7 h, 84.00 |
+| Day 8, return | 300.00 (kept whole) | [0,7) 48.00 (same occurrence); [7,8): use 15, allowance 56 x 3/7 = 24 (billed days 7 to 10), no overage |
 
-The total is 300 + 48 + 84 = 432.00. Overage is 11 h = 75 - 64. Without the day-7 reading, the segment [0,8) crosses the day-7 boundary, so both cycles are pending: no meter line, and time is still 300.00.
+The total is 300 + 48 = 348.00. The allowance is 80 h. Overage is 4 h, all of it in cycle one: unused allowance expires with its cycle. Without the day-7 reading, the segment [0,8) crosses the day-7 boundary, so both cycles are pending: no meter line, and time is still 300.00.
 
 **B. Arrears time, `perBilledPeriod` 8 h a day (default month windows).**
 
@@ -63,7 +67,7 @@ The total is 300 + 48 + 84 = 432.00. Overage is 11 h = 75 - 64. Without the day-
 | Day 7 | 210.00 | none (the window is still open) |
 | Day 8, return | 240.00 | window [0,8), closed at the return: use 75, allowance 8 day blocks x 8 = 64, overage 11 h, 132.00 |
 
-The total is 372.00. It needs only the out and in readings: the day-7 reading is optional here.
+The total is 372.00. Arrears time bills 8 days, so the allowance is 64 h, the billed time. It needs only the out and in readings: the day-7 reading is optional here.
 
 ## Double counting and the wrong cycle
 
@@ -76,7 +80,7 @@ The total is 372.00. It needs only the out and in readings: the day-7 reading is
 
 - **Compiler.** A meter is admitted beside an `agreedInterval` or service-use source when `meterReadings` declares its stream and unit. Each declaration is used by a meter, and its fields are distinct. Reading fields are quantity fields in the unit (scale <= 9, at most 18 integer digits). Instant fields are date-times. All of them are selected by the evidence query. Otherwise the plan refuses as `BILLING_METER_SOURCE_REQUIRED`. `meterReadings` beside `periodMeter` refuses at parse.
 - **Reader.** Rung 64 (`BILLING_METER_READINGS_READER`, reserved) for any plan that declares `meterReadings`. Older readers strict-parse the key and refuse by name. Rule 21: no preceding-binary proof; a FIRST-TENANT-OWED row is added.
-- **Calculation version.** No bump. No existing plan declares the key. The only rating change outside it (allowance proration excludes a held interval) is reachable only by a meter beside service use, which no bound plan could declare before this packet. The existing pins stay unchanged.
+- **Calculation version.** No bump. No existing plan declares the key. The only rating change outside it is allowance proration over the advance-time floor. It is reachable only by a meter beside advance time, which no bound plan could declare before this packet. Arrears time bills its actual coverage, so its allowance is unchanged. The existing pins stay unchanged.
 - **Rule 12.** The drafter input is generated from the member schema, so the new key is drafted with no new member. No eval case is added (no live AI spend in this slice).
 
 ## Tests (billing-rules, no PostgreSQL)
@@ -92,8 +96,5 @@ The total is 372.00. It needs only the out and in readings: the day-7 reading is
    - `meterReadings` beside `periodMeter`;
    - a stream that no meter uses;
    - the compiler field rules.
-5. Held term: the held days earn no allowance.
-6. Reader 64 floor and the release mismatch.
-7. Existing pins unchanged.
-
-One single-file PostgreSQL run of `billing-quote` at most, if the reading feed is added there.
+5. The ruling: the 10-day/day-8 case earns 80 h; a held term earns its held days.
+6. Reader 64 floor, the release mismatch, and existing pins unchanged.
