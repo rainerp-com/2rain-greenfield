@@ -154,6 +154,12 @@ jobs:
     # `quality` job id that the reachability roll-up, check-ci-results and the
     # executed-file evidence bundle name.
     timeout-minutes: ${{ needs.select.outputs.tier == 'quick' && 35 || 25 }}
+    # SPEED-2: a red here (architecture and hygiene tests fail in minutes)
+    # cancels every other job in this run, so a red costs minutes, not 30. This
+    # job stays failed and nothing here weakens a check.
+    permissions:
+      contents: read
+      actions: write
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -254,6 +260,14 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 7
+      - name: Cancel the rest of this run after a quality failure
+        if: failure()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: gh api -X POST "repos/$GH_REPO/actions/runs/$RUN_ID/cancel"
 
   performance:
     needs: select
