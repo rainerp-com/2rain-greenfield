@@ -58,7 +58,12 @@ export function bookingAvailabilityReadModel(
     )
       throw new Error('booking.invalidAvailabilityBinding');
     const ask = BookingAvailabilityArguments.parse(args.availability);
-    const { availability: _window, recordId: _anchor, ...scope } = args;
+    // The same company-scope arguments, without this read's own window.
+    const scope = Object.fromEntries(
+      Object.entries(args).filter(
+        ([key]) => key !== 'availability' && key !== 'recordId',
+      ),
+    );
     const anchor = row.recordId.toLowerCase();
     const requested = [
       ...new Set((ask.among ?? []).map((id) => id.toLowerCase())),

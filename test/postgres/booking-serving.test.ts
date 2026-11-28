@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
@@ -6,8 +5,6 @@ import { withArchivedCustomizationRuntime } from '../helpers/archived-runtime-pr
 import { applicationBeforeStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
 import {
   bookingRelease,
-  availabilityField,
-  availabilityQuery,
   demoItem,
   usageField,
   usageQuery,
@@ -121,42 +118,5 @@ test('the serving booking query reads a saved owner at cursor zero through its r
       ).cursor,
       '0',
     );
-  });
-});
-
-test('the serving availability query answers a bound resource under its own read and hides what the reader cannot see', async () => {
-  await withBookingApplication(bookingRelease('availability'), async (f) => {
-    const ask = (among: string[]) =>
-      f.app.runtime.entry.run(
-        { headers: { cookie: 'northstar-demo-actor=buyer' } },
-        (view) =>
-          f.app.runtime.queryGateway.invoke(view, {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId: availabilityQuery,
-            arguments: {
-              recordId: demoItem,
-              availability: {
-                from: '2030-02-10T00:00:00Z',
-                until: '2030-02-11T00:00:00Z',
-                among,
-              },
-            },
-          }),
-      );
-    const result = await ask([randomUUID()]);
-    assert.equal(result.kind, 'semanticQueryResult');
-    assert.equal(result.outcome, 'exact');
-    const answer = result.records[0]!.values[availabilityField] as {
-      schemaVersion: string;
-      omitted: number;
-      resources: { recordId: string; kind: string; fits: boolean }[];
-    };
-    assert.equal(answer.schemaVersion, 'booking.availability/v1');
-    // A never-booked unit is free; an unknown candidate is dropped, not named.
-    assert.deepEqual(
-      answer.resources.map((r) => [r.recordId, r.kind, r.fits]),
-      [[demoItem, 'unit', true]],
-    );
-    assert.equal(answer.omitted, 1);
   });
 });

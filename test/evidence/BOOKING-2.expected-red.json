@@ -9,9 +9,7 @@
       "original": "c.resource_key=d.resource_key AND c.state IN ('hold','confirmed','inUse')",
       "replacement": "c.resource_key=d.resource_key AND c.state IN ('confirmed','inUse')",
       "test": {
-        "files": [
-          "test/postgres/booking-availability.test.ts"
-        ]
+        "files": ["test/postgres/booking-availability.test.ts"]
       },
       "kills": [
         {
@@ -38,9 +36,7 @@
       "original": "AND NOT (c.state='hold' AND c.deadline<=as_of)",
       "replacement": "AND NOT (c.state='hold' AND c.deadline<as_of)",
       "test": {
-        "files": [
-          "test/postgres/booking-availability.test.ts"
-        ]
+        "files": ["test/postgres/booking-availability.test.ts"]
       },
       "kills": [
         {
@@ -57,9 +53,7 @@
       "original": "c.resource_key=d.resource_key AND c.state IN ('hold','confirmed','inUse')",
       "replacement": "c.resource_key=d.resource_key AND c.state IN ('hold','confirmed','inUse','cancelled')",
       "test": {
-        "files": [
-          "test/postgres/booking-availability.test.ts"
-        ]
+        "files": ["test/postgres/booking-availability.test.ts"]
       },
       "kills": [
         {
@@ -81,9 +75,7 @@
       "original": "    PERFORM north_star_internal.booking_require_permission(t,e,principal,company,q->>'permissionId',entity);",
       "replacement": "    PERFORM 1;",
       "test": {
-        "files": [
-          "test/postgres/booking-availability.test.ts"
-        ]
+        "files": ["test/postgres/booking-availability.test.ts"]
       },
       "kills": [
         {
@@ -100,9 +92,7 @@
       "original": "CASE WHEN c.state='inUse' AND upper(c.occupied_interval)<=as_of THEN",
       "replacement": "CASE WHEN false THEN",
       "test": {
-        "files": [
-          "test/postgres/booking-availability.test.ts"
-        ]
+        "files": ["test/postgres/booking-availability.test.ts"]
       },
       "kills": [
         {
@@ -119,9 +109,7 @@
       "original": "CASE WHEN d.kind='unit' THEN 1 ELSE coalesce(",
       "replacement": "CASE WHEN true THEN 1 ELSE coalesce(",
       "test": {
-        "files": [
-          "test/postgres/booking-availability.test.ts"
-        ]
+        "files": ["test/postgres/booking-availability.test.ts"]
       },
       "kills": [
         {
