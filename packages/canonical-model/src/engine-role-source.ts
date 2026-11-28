@@ -101,6 +101,12 @@ export function resolveEngineRoleSource(
 ): ResolvedRoleSource | undefined {
   if (def.languageVersion !== 'v6') return undefined;
   const logical = new Set((def.dateTimeFields ?? []).map((d) => d.fieldId));
+  // An ID that names both a field and a relation is ambiguous: no read.
+  if (
+    def.fields.some((f) => f.fieldId === sourceId) &&
+    def.relations.some((r) => r.relationId === sourceId)
+  )
+    return undefined;
   const field = def.fields.find(
     (f) => f.fieldId === sourceId && f.lifecycle === 'active',
   );

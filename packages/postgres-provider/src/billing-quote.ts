@@ -63,6 +63,18 @@ export function agreedQuantity(
     : undefined;
 }
 
+/** The parent a billed line's roles were read from, as a draft fences it. */
+function parentOf(parent: {
+  readonly queryId: string;
+  readonly record: { readonly recordId: string; readonly revision: number };
+}) {
+  return {
+    queryId: parent.queryId,
+    recordId: parent.record.recordId,
+    revision: parent.record.revision,
+  };
+}
+
 /** G1: the surface manifest's compiled role reads (absent: plain values). */
 export function billingRoleBindingsIn(payload: unknown) {
   if (
@@ -289,7 +301,16 @@ export function billingQuoteReadModel(
         records: [
           {
             ...base,
-            values: { ...base.values, [target]: JSON.stringify(review) },
+            // A billed line's parent is named beside the review, as in a
+            // quote, so a later draft can fence on the header it read.
+            values: {
+              ...base.values,
+              [target]: JSON.stringify(
+                read.parent
+                  ? { ...review, source: { parent: parentOf(read.parent) } }
+                  : review,
+              ),
+            },
           },
         ],
       };
@@ -312,13 +333,7 @@ export function billingQuoteReadModel(
                 sourceRevision: evidence.sourceRevision,
                 cursor: evidence.cursor,
                 basis: evidence.basis,
-                ...(read.parent && {
-                  parent: {
-                    queryId: read.parent.queryId,
-                    recordId: read.parent.record.recordId,
-                    revision: read.parent.record.revision,
-                  },
-                }),
+                ...(read.parent && { parent: parentOf(read.parent) }),
               },
               release: evidence.release,
             }),

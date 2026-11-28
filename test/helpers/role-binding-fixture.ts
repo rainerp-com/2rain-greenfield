@@ -160,6 +160,10 @@ function patched(): { authored: Authored; bindings: Permission[] } {
       ),
     );
     assert.ok(result.status === 'applied', JSON.stringify(result));
+    // A rate table proposal is a JSON document longer than the default text.
+    for (const entry of (result.authored as Authored).fields as Authored[])
+      if (String(entry.fieldId).endsWith('_billing_proposal'))
+        entry.fieldType.maximumLength = 4000;
     cached = {
       authored: result.authored as Authored,
       bindings: result.permissionBindings as Permission[],
@@ -267,6 +271,7 @@ export function bindPlan(
     a.operations.push({
       ...update,
       operationId: operation(`${local}_billing_${verb}`),
+      tier: 'o1',
       permission: ref('permissionReference', publishP),
       readBack: ref('queryReference', query(`${owner}_get`)),
       effect: {

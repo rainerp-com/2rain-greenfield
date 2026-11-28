@@ -12,6 +12,7 @@ import {
   type ResolvedRoleSource,
 } from './engine-role-source.js';
 import type { AuthoredBillingPlan } from './billing.js';
+import { canonicalZone } from './date-time-field.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
 /**
@@ -119,6 +120,8 @@ export function billingPlanRoles(
   const start = read(interval.startFieldId);
   const end = read(interval.endFieldId);
   const quantity = read(interval.quantityFieldId);
+  const logicalBound = (r: ResolvedRoleSource | undefined) =>
+    r?.kind === 'field' && r.logical;
   const instant = (r: ResolvedRoleSource | undefined) =>
     field(r)?.fieldType.kind === 'dateTimeFieldType';
   // B7: a bound record quantity is a required exact number, in the service
@@ -127,15 +130,23 @@ export function billingPlanRoles(
   if (
     interval.customerFieldId === interval.currencyFieldId ||
     interval.startFieldId === interval.endFieldId ||
+    // A line's link to its own header names the document, never a party.
     !(
       text(customer) !== undefined ||
-      (customer?.kind === 'link' && isRequiredLink(customer.relation))
+      (customer?.kind === 'link' &&
+        isRequiredLink(customer.relation) &&
+        customer.relation.ownership !== 'parentScopedChild')
     ) ||
     !attested(customer, interval.customerFieldId) ||
     text(currency)?.maximumLength !== 3 ||
     !attested(currency, interval.currencyFieldId) ||
     !instant(start) ||
     !instant(end) ||
+    // A logical bound's captured zone is a canonical IANA name, compared by
+    // spelling with the plan's: a plan zone it can never equal would refuse
+    // every quote.
+    ((logicalBound(start) || logicalBound(end)) &&
+      canonicalZone(interval.zone) !== interval.zone) ||
     (interval.quantityFieldId !== undefined &&
       (field(quantity)?.presence !== 'required' ||
         !(

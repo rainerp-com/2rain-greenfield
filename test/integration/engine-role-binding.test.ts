@@ -291,6 +291,22 @@ test('G1: the roles that would bill the wrong customer, at the wrong time or fro
       required,
     ],
     [
+      "a line's link to its own header as the customer",
+      withLineRoles({ customerFieldId: PARENT }),
+      required,
+    ],
+    [
+      'a logical date-time billed in a zone spelled other than its canonical name',
+      (() => {
+        const fixture = withoutLinePlan();
+        fixture.authored.billingPlans.find(
+          (p: Authored) => p.id === HEADER_PLAN,
+        ).bindings.agreedInterval.zone = 'US/Mountain';
+        return fixture;
+      })(),
+      required,
+    ],
+    [
       'a logical date-time as the customer',
       withLineRoles({ customerFieldId: STARTS }),
       'CANON_DATE_TIME_CONSUMER_UNSUPPORTED',
