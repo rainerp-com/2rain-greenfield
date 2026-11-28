@@ -1377,6 +1377,132 @@
           "expected": "\\+\\s+'18387'\\n\\s*-\\s+'30000'"
         }
       ]
+    },
+    {
+      "name": "billing-time-advance-floor",
+      "claim": "Advance time bills the agreed interval through the owed cycle before it elapses (E6 day 0: 210.00).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "union([...band.active, { start: anchor, end: advancedThrough }])",
+      "replacement": "union([...band.active, { start: anchor, end: anchor }])",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 time: rent billed in advance per invoice period on the agreed interval \\(E6\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 time: rent billed in advance per invoice period on the agreed interval (E6)",
+          "expected": "'0' !== '21000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-time-agreed-end-clip",
+      "claim": "The advance-time floor stops at the agreed end: the second week bills days 7-10, never the whole week (E6 day 7: 300.00).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": ".reduce((m, o) => Math.max(m, Math.min(o.fullEnd, agreedEnd)), anchor)",
+      "replacement": ".reduce((m, o) => Math.max(m, o.fullEnd), anchor)",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 time: rent billed in advance per invoice period on the agreed interval \\(E6\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 time: rent billed in advance per invoice period on the agreed interval (E6)",
+          "expected": "'42000' !== '30000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-time-keep-paid-period",
+      "claim": "keepPaidPeriod for advance time: an early return never shrinks the opened week (returned day 5: 210.00, not 150.00).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": ".reduce((m, o) => Math.max(m, Math.min(o.fullEnd, agreedEnd)), anchor)",
+      "replacement": ".reduce((m, o) => Math.max(m, Math.min(o.fullEnd, agreedEnd, serviceEnd ?? agreedEnd)), anchor)",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 time: early return, keepPaidPeriod and the overrun over service use \\(E6\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 time: early return, keepPaidPeriod and the overrun over service use (E6)",
+          "expected": "'15000' !== '21000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-time-overrun-on-top",
+      "claim": "Actual use past the agreed floor is billed on top in arrears (returned day 12: 360.00).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "union([...band.active, { start: anchor, end: advancedThrough }])",
+      "replacement": "union([{ start: anchor, end: advancedThrough }])",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 time: early return, keepPaidPeriod and the overrun over service use \\(E6\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 time: early return, keepPaidPeriod and the overrun over service use (E6)",
+          "expected": "'30000' !== '36000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-time-held-cycle-no-floor",
+      "claim": "A cycle opening after the last return adds no agreed floor, so a held early-return term on advance time is charged exactly (300.00, not 420.00).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": ".filter((o) => o.start < committedFrom)",
+      "replacement": ".filter((o) => o.start < Number.POSITIVE_INFINITY)",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 time: a minimum term charges exactly the term, and never shrinks an opened cycle \\(time analogues of 900 / 1110\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 time: a minimum term charges exactly the term, and never shrinks an opened cycle (time analogues of 900 / 1110)",
+          "expected": "'42000' !== '30000'"
+        }
+      ]
+    },
+    {
+      "name": "billing-held-from-every-band",
+      "claim": "The hold starts only once every band is returned: a band still in use is never clipped (review note 3).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "committed.length && heldFrom.every(Number.isFinite)",
+      "replacement": "committed.length && true",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2: a band still in use keeps the agreed floor for later cycles \\(review note 3\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2: a band still in use keeps the agreed floor for later cycles (review note 3)",
+          "expected": "'8710' !== '13548'"
+        }
+      ]
+    },
+    {
+      "name": "billing-advance-time-reader",
+      "claim": "Advance time takes reader 58: rung 57 refuses it by name.",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "floor: advanceTime",
+      "replacement": "floor: false",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B2 time: refusals, one commercial quantity, and the advance-time reader$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B2 time: refusals, one commercial quantity, and the advance-time reader",
+          "expected": "floor: 57"
+        }
+      ]
     }
   ]
 }
