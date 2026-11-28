@@ -154,12 +154,6 @@ jobs:
     # `quality` job id that the reachability roll-up, check-ci-results and the
     # executed-file evidence bundle name.
     timeout-minutes: ${{ needs.select.outputs.tier == 'quick' && 35 || 25 }}
-    # SPEED-2: a red here (architecture and hygiene tests fail in minutes)
-    # cancels every other job in this run, so a red costs minutes, not 30. This
-    # job stays failed and nothing here weakens a check.
-    permissions:
-      contents: read
-      actions: write
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -260,9 +254,23 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 7
-      - name: Cancel the rest of this run after a quality failure
-        if: failure()
-        continue-on-error: true
+
+  # SPEED-2: a red quality job (the architecture and hygiene tests fail in
+  # minutes) cancels every other job in this run, so a red costs minutes, not
+  # 30. A separate job does it so quality itself finishes as failed (red) and
+  # is not cancelled mid-step. Nothing is weakened: no check is skipped or
+  # relaxed, and a cancelled run never counts as a pass (promote and the
+  # reachability roll-up both require success).
+  fail-fast:
+    needs: quality
+    if: always() && needs.quality.result == 'failure'
+    name: Cancel the run after a quality failure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel this run
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
