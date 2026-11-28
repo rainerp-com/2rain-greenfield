@@ -6425,10 +6425,13 @@ async function assertExactPartitionEvidence(
   // a generic create, its price lists' 35 (each entity has one) and the counter
   // flag's search exclusion on the sales order execute: 671, 573.
   // The net 3 new stock count probes execute through generic create.
+  // DOCUMENT-POSTING's 24 journal draft scenarios (the draft and its line each
+  // have a generic create) all execute and none derives: 600 executed, 98
+  // derived, the serving plan's 698.
   assert.equal(
     evidence.results.length,
-    576,
-    'fulfillment adds 47 executed scenarios to the prior 224, Sales parity 137, purchasing parity 16, payables 72, replenishment 6, locations 5, catalog extras 17, approvals 11 (ten settings scenarios and one supplier-reference exclusion), credit control 2, price lists 35 and counter sales 1 and stock counts 3',
+    600,
+    'fulfillment adds 47 executed scenarios to the prior 224, Sales parity 137, purchasing parity 16, payables 72, replenishment 6, locations 5, catalog extras 17, approvals 11 (ten settings scenarios and one supplier-reference exclusion), credit control 2, price lists 35, counter sales 1, stock counts 3 and journal drafts 24',
   );
   assert.equal(
     derivations.length,
