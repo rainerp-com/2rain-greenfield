@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "BILLING-G8",
+  "entries": [
+    {
+      "name": "billing-meter-readings-reader",
+      "claim": "A plan that declares meter readings takes reader 64: rung 59 refuses it by name.",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "floor: meterReadings",
+      "replacement": "floor: false",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^BILLING-G8: the declaration ties each stream to one meter, refuses a period meter, and takes reader 64$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "BILLING-G8: the declaration ties each stream to one meter, refuses a period meter, and takes reader 64",
+          "expected": "\\+\\s+floor: 59\\n\\s*-\\s+floor: 64"
+        }
+      ]
+    },
+    {
+      "name": "billing-meter-swap-pending",
+      "claim": "A segment that meets two possession pieces (a swap) is never billed as one counter's use.",
+      "file": "packages/domain/src/billing/meter-readings.ts",
+      "original": "      met[0]!.end < to ||",
+      "replacement": "      false ||",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^BILLING-G8 design read: a swap, a re-pick gap and several units never bill another counter or another hire$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "BILLING-G8 design read: a swap, a re-pick gap and several units never bill another counter or another hire",
+          "expected": "\\+\\s+'3892800'"
+        }
+      ]
+    },
+    {
+      "name": "billing-meter-between-legs-pending",
+      "claim": "A segment holding between-leg time (another hire's use) leaves its period pending.",
+      "file": "packages/domain/src/billing/meter-readings.ts",
+      "original": "      met[0]!.start > from ||",
+      "replacement": "      false ||",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^BILLING-G8 design read: a swap, a re-pick gap and several units never bill another counter or another hire$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "BILLING-G8 design read: a swap, a re-pick gap and several units never bill another counter or another hire",
+          "expected": "\\+\\s+'16800'"
+        }
+      ]
+    },
+    {
+      "name": "billing-meter-cycle-boundary",
+      "claim": "A segment whose possession starts before a meter period is never attributed to it.",
+      "file": "packages/domain/src/billing/meter-readings.ts",
+      "original": "      met[0]!.start < start ||",
+      "replacement": "      false ||",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^BILLING-G8: a segment crossing a cycle boundary leaves both cycles pending, and rent still bills$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "BILLING-G8: a segment crossing a cycle boundary leaves both cycles pending, and rent still bills",
+          "expected": "\\+\\s+'61200'"
+        }
+      ]
+    },
+    {
+      "name": "billing-meter-allowance-billed-time",
+      "claim": "Beside readings the allowance follows billed time over the whole period (ruling): agreed 10 days, returned day 8, 80 h.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "covered(union(billedTime), o.start, o.fullEnd)",
+      "replacement": "covered(union(billedTime), o.start, o.end)",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^BILLING-G8 A: advance rent and a per-cycle meter on one plan, by review$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "BILLING-G8 A: advance rent and a per-cycle meter on one plan, by review",
+          "expected": "\\+\\s+'8400'\\n\\s*-\\s+'0'"
+        }
+      ]
+    },
+    {
+      "name": "billing-meter-hold-not-possession",
+      "claim": "A held interval is not possession: the return reading closes the last segment.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": ".filter((s) => s.id !== committedIntervalId(b.id))",
+      "replacement": ".filter(() => true)",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^BILLING-G8: held time earns allowance; possession alone attributes readings$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "BILLING-G8: held time earns allowance; possession alone attributes readings",
+          "expected": "-\\s+'hours',"
+        }
+      ]
+    },
+    {
+      "name": "billing-meter-one-unit",
+      "claim": "One cumulative counter refuses against several commercial units.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "coverage.bands.some((b) => b.quantity.compare(one) !== 0)",
+      "replacement": "coverage.bands.some(() => false)",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^BILLING-G8 design read: a swap, a re-pick gap and several units never bill another counter or another hire$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "BILLING-G8 design read: a swap, a re-pick gap and several units never bill another counter or another hire",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "billing-meter-cycle-end",
+      "claim": "A segment whose possession ends after a meter period's end is never attributed to it.",
+      "file": "packages/domain/src/billing/meter-readings.ts",
+      "original": "      met[0]!.end > end",
+      "replacement": "      false",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^BILLING-G8: a segment crossing a cycle boundary leaves both cycles pending, and rent still bills$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "BILLING-G8: a segment crossing a cycle boundary leaves both cycles pending, and rent still bills",
+          "expected": "\\+\\s+'22800'"
+        }
+      ]
+    }
+  ]
+}
