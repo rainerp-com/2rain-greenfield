@@ -164,7 +164,12 @@ async function world(t: TestContext) {
         return (
           await admin.query<{ r: { codeId: string } }>(
             'SELECT north_star_internal.tax_put_code($1,$2,$3,$4) AS r',
-            [scope.tenant, scope.environment, JSON.stringify(proposal), receipt],
+            [
+              scope.tenant,
+              scope.environment,
+              JSON.stringify(proposal),
+              receipt,
+            ],
           )
         ).rows[0]!.r.codeId;
       };
@@ -336,11 +341,15 @@ async function world(t: TestContext) {
             declared: '2026-06-30',
             documentDate: '2026-07-05',
           });
-          assert.equal(before.taxPointSource, 'declared');
+          assert.equal(
+            before.taxPointSource,
+            'declared',
+            'the tax point did not come from the declared field',
+          );
           assert.equal(
             taxOf(before, PST)?.tax,
             '1.41',
-            'the rate of the document date, not of the declared tax point',
+            'not the rate in force on the declared tax point',
           );
           const on = await issue({
             company: companyA,
@@ -387,13 +396,17 @@ async function world(t: TestContext) {
               },
             ],
           });
-          assert.deepEqual(taxOf(lineExempt, PST), {
-            componentId: PST,
-            taxableBase: '10.10',
-            exemptBase: '10.10',
-            unrounded: '0.7070000000',
-            tax: '0.71',
-          });
+          assert.deepEqual(
+            taxOf(lineExempt, PST),
+            {
+              componentId: PST,
+              taxableBase: '10.10',
+              exemptBase: '10.10',
+              unrounded: '0.7070000000',
+              tax: '0.71',
+            },
+            'the exempt component total differs',
+          );
           assert.equal(taxOf(lineExempt, GST)?.tax, '1.01');
           const exemptRow = lineExempt.lines.find(
             (l) => l.lineId === lines[1]!.lineId && l.componentId === PST,
@@ -499,7 +512,11 @@ async function world(t: TestContext) {
         async () => {
           const recordA = randomUUID(),
             recordB = randomUUID();
-          await issue({ company: companyA, record: recordA, lines: twoLines() });
+          await issue({
+            company: companyA,
+            record: recordA,
+            lines: twoLines(),
+          });
           await issue({
             company: companyB,
             record: recordB,
@@ -513,11 +530,12 @@ async function world(t: TestContext) {
           );
           const wide = await read(tenantReader, recordB);
           assert.equal(wide.companyId, companyB);
-          assert.equal(wide.grandTotal, '21.21');
-          await assert.rejects(
-            read(noGrant, recordA),
-            /tax\.readUnavailable/u,
+          assert.equal(
+            wide.grandTotal,
+            '21.21',
+            'company B grand total differs',
           );
+          await assert.rejects(read(noGrant, recordA), /tax\.readUnavailable/u);
           await assert.rejects(
             read(otherTenant, recordA, b),
             /tax\.readUnavailable/u,
