@@ -68,11 +68,11 @@ export function periodUsage(
     if (!met.length) continue;
     if (!clip(met, start, end).length) continue;
     // The segment between the first pickup and the last return must be
-    // possession of one piece, and that piece inside the period.
+    // possession of one piece (two pieces, as in a swap, cannot both cover
+    // it), and that piece inside the period.
     const from = Math.max(a.at, pickup),
       to = Math.min(b.at, lastReturn);
     if (
-      met.length !== 1 ||
       met[0]!.start > from ||
       met[0]!.end < to ||
       met[0]!.start < start ||
