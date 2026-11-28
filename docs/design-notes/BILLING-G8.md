@@ -10,20 +10,18 @@ Gap G8 (gap discovery, rental step 5): one plan on one enrollment rates a time c
 
 Readings become usage by one rule, in the domain, for any provider:
 
-- **Possession attributes readings.** Readings are attributed by actual possession: active coverage minus pauses and minus a declared hold (the committed interval after the last return). Neither an advance floor nor a held term is possession. The allowance is a different matter: it follows billed time (ruling below).
-- **Segments.** Consecutive readings of a stream form segments. A segment's increase is attributed to a meter period only when the possession inside the segment lies wholly inside that period and is one unbroken span. Idle time before the first possession or after the last is allowed.
-  - If a segment's possession crosses a period boundary, or includes a pause or a gap between legs, its periods are **pending**: they need a boundary reading.
-  - Possession not covered by readings (no baseline, or no reading yet after it) is also pending.
-  - A period with no possession has zero usage and needs no reading.
-- **Refusals.** A reading that decreases, two readings at one instant, or readings beside usage entries for the same stream: the quote refuses.
+- **Possession attributes readings.** Possession is each use leg minus pauses, never a held interval. Legs stay apart even where they adjoin, because a swap changes the counter. Neither an advance floor nor a held term is possession. The allowance is a different matter: it follows billed time (ruling below).
+- **Segments.** Consecutive readings of a stream form segments. A segment's increase belongs to a meter period only when the segment meets exactly one piece of possession, inside the period, with no pause or between-leg time. The only idle time a segment may hold is before the first pickup or after the last return. A segment without possession is not use and is dropped (design read findings 1 and 2).
+  - Any other segment leaves its periods **pending**: they need a boundary reading.
+  - So does possession not covered by readings (no baseline, or no reading yet after it).
+- **Refusals.** The quote refuses on:
+  - a reading that decreases, or two readings at one instant;
+  - a reading after the review instant;
+  - readings beside usage entries for the stream;
+  - readings against more than one commercial unit (finding 4).
 - **Pending is visible and blocks nothing else.** A pending period has no line. The review lists it in `pendingReadings` (component, period) and still bills time and fees. A later review rates the period once its readings exist (reviews are stateless; the occurrence id is per period, so it is never billed twice).
 
-(b) **What uses it unchanged.** Any plan with an interval or service-use source:
-- equipment rent plus engine hours (rentals);
-- a leased copier with a page count (office services);
-- a vehicle lease plus kilometres (fleet);
-- a generator on a service contract plus run hours (field service);
-- a storage unit plus kWh (logistics).
+(b) **What uses it unchanged.** Any plan with an interval or service-use source: rent plus engine hours (rentals), a leased copier's page count (office services), a vehicle lease's kilometres (fleet), a generator's run hours (field service), a storage unit's kWh (logistics).
 
 The same attribution rule serves a future reading log provider unchanged.
 
@@ -80,8 +78,8 @@ The total is 372.00. Arrears time bills 8 days, so the allowance is 64 h, the bi
 
 - **Compiler.** A meter is admitted beside an `agreedInterval` or service-use source when `meterReadings` declares its stream and unit. Each declaration is used by a meter, and its fields are distinct. Reading fields are quantity fields in the unit (scale <= 9, at most 18 integer digits). Instant fields are date-times. All of them are selected by the evidence query. Otherwise the plan refuses as `BILLING_METER_SOURCE_REQUIRED`. `meterReadings` beside `periodMeter` refuses at parse.
 - **Reader.** Rung 64 (`BILLING_METER_READINGS_READER`, reserved) for any plan that declares `meterReadings`. Older readers strict-parse the key and refuse by name. Rule 21: no preceding-binary proof; a FIRST-TENANT-OWED row is added.
-- **Calculation version.** No bump. No existing plan declares the key. The only rating change outside it is allowance proration over the advance-time floor. It is reachable only by a meter beside advance time, which no bound plan could declare before this packet. Arrears time bills its actual coverage, so its allowance is unchanged. The existing pins stay unchanged.
-- **Rule 12.** The drafter input is generated from the member schema, so the new key is drafted with no new member. No eval case is added (no live AI spend in this slice).
+- **Calculation version.** No bump. No existing plan declares the key, and billed-time allowance and possession apply only beside readings, so the usage-entry path is byte for byte unchanged (finding 5).
+- **Rule 12.** The drafter input is generated from the member schema, so no new member is needed. No eval case is added (no live AI spend).
 
 ## Tests (billing-rules, no PostgreSQL)
 
