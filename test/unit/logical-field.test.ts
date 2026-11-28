@@ -327,7 +327,7 @@ test('built-in record types and a missing currency field are named gaps; a line 
   assert.equal(added.status, 'applied', JSON.stringify(added));
   assert.ok(
     (
-      added as {
+      added as unknown as {
         authored: {
           surfaces: {
             surfaceId: string;
