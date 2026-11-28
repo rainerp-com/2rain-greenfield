@@ -39,7 +39,7 @@ Plan bytes never change, because the IDs a plan already names are resolved by de
 
 **Owed to BILLING s3b (design read finding 1).** A draft must fence on `sourceRevision` plus the parent record, never on `cursor` alone. The quote and the arrears review both name the parent so that it can.
 
-**Controls.** `test/evidence/G1-ENGINE-ROLE-BINDING.expected-red.json` holds 5 silent-harm entries: link customer, instant not wall time, zone mismatch, parent revision, and the loader's role reads. All five killed on CI in evidence run 46188801262 at f5d166c39. Four BILLING-1 controls were re-pointed at `billing-role-sources.ts`, where their checks moved. They were reproduced locally, and again in run 46184926825.
+**Controls.** `test/evidence/G1-ENGINE-ROLE-BINDING.expected-red.json` holds 6 silent-harm entries: link customer, instant not wall time, zone mismatch, parent revision, the loader's role reads, and an absent role field (added after the Mythos silent-harm review, verdict CLEAN, note a: a field the read did not return is refused, never read as null, because a null end means "no end" to an arrears plan). The first five killed on CI in evidence run 46188801262 at f5d166c39 and again at 8db5d0757 in run 46192089546. Four BILLING-1 controls were re-pointed at `billing-role-sources.ts`, where their checks moved. They were reproduced locally, and again in run 46184926825.
 
 **Rule 21(c).** No preceding-binary proof was built. There is a FIRST-TENANT-OWED.md row for it.
 

@@ -96,6 +96,23 @@
           "expected": "a manifest carrying reads the definition does not resolve"
         }
       ]
+    },
+    {
+      "name": "g1-absent-role-field",
+      "claim": "A role field the read did not return is refused, never read as null (a null end means no end to an arrears plan).",
+      "file": "packages/postgres-provider/src/engine-role-reader.ts",
+      "original": "  if (!Object.hasOwn(row.values, source.sourceId))\n    throw new EngineRoleSourceError('An engine role field is not in its read');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/integration/engine-role-binding.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/engine-role-binding.test.ts",
+          "name": "G1: a role field the read did not return is refused, never read as no end",
+          "expected": "Missing expected exception: an absent end was read as no end"
+        }
+      ]
     }
   ]
 }
