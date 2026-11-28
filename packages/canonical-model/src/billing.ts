@@ -31,6 +31,11 @@ export const BILLING_PRICING_READER = 57;
 export const BILLING_ADVANCE_TIME_READER = 59;
 // Rung 59 also admits amount discounts (slice f, same packet): rung 57
 // parses only percent discounts.
+/** Cumulative meter readings on the billed record beside an interval or
+ * service-use source (BILLING-G8): time and metered use on one plan. Rung 59
+ * refuses the key, so a plan that declares it takes its own rung. Reserved
+ * 64; renumbered at merge. */
+export const BILLING_METER_READINGS_READER = 64;
 export const BILLING_QUOTE_CAPABILITY = 'northstar.billing:capability.quote';
 export const BILLING_TERMS_CAPABILITY = 'northstar.billing:capability.terms';
 export const billingPeriods = [
@@ -265,6 +270,25 @@ export const BillingPlanSchema = z
             }),
           ])
           .optional(),
+        // BILLING-G8: cumulative readings of each meter stream, as reading
+        // and instant field pairs on the billed record (pickup, checkpoints,
+        // return). A pair with either value empty is not a reading yet.
+        meterReadings: z
+          .array(
+            z.strictObject({
+              streamId: id,
+              unit: id,
+              readings: z
+                .array(
+                  z.strictObject({ readingFieldId: id, instantFieldId: id }),
+                )
+                .min(1)
+                .max(16),
+            }),
+          )
+          .min(1)
+          .max(8)
+          .optional(),
         publishOperationId: id,
         overrideOperationId: id,
         assignmentOperationId: id,
@@ -388,6 +412,25 @@ export const BillingPlanSchema = z
       }
     }
     if (used.size !== slots.size) issue('Unused or unknown billing slots');
+    // BILLING-G8: every declared reading stream is one meter's stream and
+    // unit, and every meter beside readings has its stream declared.
+    const readings = plan.bindings?.meterReadings;
+    if (readings) {
+      const meters = plan.components.filter((c) => c.kind === 'meter');
+      const key = (s: { streamId: string; unit: string }) =>
+        JSON.stringify([s.streamId, s.unit]);
+      const declared = new Set(readings.map(key));
+      if (
+        declared.size !== readings.length ||
+        new Set(readings.map((r) => r.streamId)).size !== readings.length ||
+        readings.some((r) => !meters.some((m) => key(m) === key(r))) ||
+        meters.some((m) => !declared.has(key(m)))
+      )
+        issue('Meter readings declare each meter stream once');
+      // A periodMeter record is one cycle's readings: two meter sources.
+      if (plan.bindings?.arrearsSource?.kind === 'periodMeter')
+        issue('Meter readings replace a period meter source');
+    }
     // Calculation v5 (B2 timing, then the s3a-ii-b pricing keys). Only a
     // recurring fixed fee bills in advance; every other admitted key is rated.
     // Any v5 key requires stated timing (no implicit timing under v5).
@@ -655,6 +698,16 @@ export function hasBillingAmountDiscount(plan: unknown): boolean {
   );
 }
 
+/** Whether a plan declares meter readings on its source (BILLING-G8, the
+ * meter-readings reader). It reads the stored JSON shape. */
+export function hasBillingMeterReadings(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.bindings) &&
+    plan.bindings.meterReadings !== undefined
+  );
+}
+
 /** Whether a plan needs calculation v5: timing or a pricing key. */
 export function hasBillingV5Keys(plan: unknown): boolean {
   return hasBillingTiming(plan) || hasBillingPricing(plan);
@@ -674,6 +727,7 @@ export function billingReleaseTerms(plans: unknown) {
   const advanceTime = list.some(
     (p) => hasBillingAdvanceTime(p) || hasBillingAmountDiscount(p),
   );
+  const meterReadings = list.some(hasBillingMeterReadings);
   return {
     agreed,
     calculation: !agreed
@@ -685,19 +739,21 @@ export function billingReleaseTerms(plans: unknown) {
           : arrears
             ? BILLING_CYCLE_CALCULATION
             : BILLING_CALCULATION_VERSION,
-    floor: advanceTime
-      ? BILLING_ADVANCE_TIME_READER
-      : priced
-        ? BILLING_PRICING_READER
-        : timed
-          ? BILLING_TIMING_READER
-          : rules
-            ? BILLING_RULES_READER
-            : arrears
-              ? BILLING_ARREARS_READER
-              : agreed
-                ? BILLING_ALLOCATION_READER
-                : BILLING_READER,
+    floor: meterReadings
+      ? BILLING_METER_READINGS_READER
+      : advanceTime
+        ? BILLING_ADVANCE_TIME_READER
+        : priced
+          ? BILLING_PRICING_READER
+          : timed
+            ? BILLING_TIMING_READER
+            : rules
+              ? BILLING_RULES_READER
+              : arrears
+                ? BILLING_ARREARS_READER
+                : agreed
+                  ? BILLING_ALLOCATION_READER
+                  : BILLING_READER,
   };
 }
 
@@ -737,6 +793,7 @@ export function billingReleaseMismatch(
         BILLING_TIMING_READER,
         BILLING_PRICING_READER,
         BILLING_ADVANCE_TIME_READER,
+        BILLING_METER_READINGS_READER,
       ].includes(surfaceFloor))
   );
 }

@@ -37,6 +37,7 @@ import {
   pricingWindows,
   type Occurrence,
 } from './occurrences.js';
+import { periodUsage, readingSegments } from './meter-readings.js';
 import { committedIntervalId } from './service-use.js';
 import {
   compileRatePlan,
@@ -349,6 +350,34 @@ function calculate(
     throw new Error(
       'Billing requires complete boundary readings for one unpaused meter cycle',
     );
+  // BILLING-G8: cumulative readings replace usage entries for their stream,
+  // and a periodMeter record is a different meter source.
+  const readingStreams = new Map<string, typeof e.meterReadings & {}>();
+  if (e.meterReadings) {
+    distinct(
+      e.meterReadings.map((r) => occurrenceId(r.streamId, r.id)),
+      'meter reading',
+    );
+    e.meterReadings.sort(
+      (a, b) => order(a.streamId, b.streamId) || order(a.id, b.id),
+    );
+    for (const r of e.meterReadings) {
+      const meter = plan.components.find(
+        (c) => c.kind === 'meter' && c.streamId === r.streamId,
+      );
+      if (
+        e.periodMeter ||
+        meter?.kind !== 'meter' ||
+        meter.unit !== r.unit ||
+        e.usage.some((u) => u.streamId === r.streamId)
+      )
+        throw new Error('Billing meter readings require their own meter');
+      readingStreams.set(r.streamId, [
+        ...(readingStreams.get(r.streamId) ?? []),
+        r,
+      ]);
+    }
+  }
   const calendar = new BillingCalendar(anchor, e.zone, pinned),
     coverage = deriveCoverage(e, anchor, through);
   const windows = pricingWindows(
@@ -564,6 +593,11 @@ function calculate(
             heldThrough,
           )
       : anchor;
+  // The time the rent bills, for the meter allowance (ruling 2026-11-28:
+  // the allowance follows billed time, including an opened cycle's floor and
+  // held time, never beyond it). Arrears time bills its actual coverage.
+  const billedTime: Span[] = [];
+  let timeRated = false;
   for (const c of advanceOnly
     ? advanceTime
     : plan.components.filter((c) => c.kind === 'time')) {
@@ -583,6 +617,8 @@ function calculate(
       const active = ahead
         ? union([...band.active, { start: anchor, end: advancedThrough }])
         : band.active;
+      timeRated = true;
+      billedTime.push(...active);
       // Gross and net run side by side: the net discounts each window's
       // capped amount at that window's rate, and the enrollment floor at the
       // first positive window's rate (B13: after the minimum and the cap).
@@ -667,6 +703,46 @@ function calculate(
     }
   }
   const cycles = occurrences(calendar, plan.schedule, through, serviceEnd);
+  // Readings are attributed by possession: each use leg minus pauses, never
+  // a held interval after the last return (nothing is used while held), kept
+  // apart where legs adjoin. A usage-only service is one leg.
+  const possession: Span[] = [];
+  if (e.meterReadings) {
+    // One cumulative counter against a per-unit allowance (design read
+    // finding 4): several units refuse until an owner rules per-unit hours.
+    if (coverage.bands.some((b) => b.quantity.compare(one) !== 0))
+      throw new Error('Billing meter readings require one commercial unit');
+    const legs: { bandId?: string; span: Span }[] =
+      e.basis === 'usageOnly'
+        ? [{ span: { start: anchor, end: through } }]
+        : e.bands.flatMap((b) =>
+            b.intervals
+              .filter((s) => s.id !== committedIntervalId(b.id))
+              .map((s) => ({
+                bandId: b.id,
+                span: {
+                  start: Math.max(instant(s.start), anchor),
+                  end: Math.min(s.end ? instant(s.end) : through, through),
+                },
+              })),
+          );
+    for (const { bandId, span } of legs)
+      possession.push(
+        ...exclude(
+          [span].filter((s) => s.end > s.start),
+          union(
+            e.pauses
+              .filter((p) => !bandId || !p.bandId || p.bandId === bandId)
+              .map((p) => ({
+                start: instant(p.start),
+                end: p.end ? instant(p.end) : through,
+              })),
+          ),
+        ),
+      );
+  }
+  const pendingReadings: { componentId: string; start: string; end: string }[] =
+    [];
   // Advance horizon (B2): the agreed interval is billed whole for each opened
   // cycle, never clipped to the review instant, together with any actual use
   // through it (an overrun past the agreed end is billed on top). An early
@@ -804,6 +880,8 @@ function calculate(
     } else if (c.kind === 'meter') {
       const basis = c.allowanceBasis,
         periods = basis.kind === 'perCycle' ? cycles : windows;
+      const readings = readingStreams.get(c.streamId);
+      const points = readings && readingSegments(readings, asOf);
       const events = e.usage
         .filter((u) => u.streamId === c.streamId)
         .map((u) => {
@@ -833,9 +911,26 @@ function calculate(
           };
         });
       for (const o of periods.filter((o) => o.closed)) {
+        // Readings: the period's use, or pending until a boundary reading
+        // exists (no line; the review lists it and bills everything else).
+        const read = points && periodUsage(points, possession, o.start, o.end);
+        if (read === null) {
+          pendingReadings.push({
+            componentId: c.id,
+            start: iso(o.start),
+            end: iso(o.end),
+          });
+          continue;
+        }
         const t = terms(o.start).table;
+        // Beside readings, the allowance accrues with billed time over the
+        // whole period (ruling 2026-11-28): a cycle clipped at the return
+        // keeps the floor billed past it, and held time earns its hours. The
+        // usage-entry path keeps actual coverage, byte for byte (finding 5).
         const fraction = prorate(
-          covered(coverage.active, o.start, o.end),
+          timeRated && points
+            ? covered(union(billedTime), o.start, o.fullEnd)
+            : covered(coverage.active, o.start, o.end),
           o,
           c.allowanceProration,
         );
@@ -854,7 +949,8 @@ function calculate(
         const used = events.filter(
           (u) => u.active && o.start <= u.at && u.at < o.end,
         );
-        let usage = used.reduce((v, u) => v.plus(decimal(u.quantity)), zero);
+        let usage =
+          read ?? used.reduce((v, u) => v.plus(decimal(u.quantity)), zero);
         if (e.periodMeter) {
           if (
             iso(o.start) !== e.periodMeter.opening.at ||
@@ -928,6 +1024,7 @@ function calculate(
     algorithm,
     planDigest,
     lines,
+    ...(e.meterReadings && { pendingReadings }),
     coverage: coverage.bands.map((b) => ({
       band: b.id,
       active: b.active,

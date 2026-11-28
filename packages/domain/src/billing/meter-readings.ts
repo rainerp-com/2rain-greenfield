@@ -1,0 +1,85 @@
+import { instant, type Span } from './calendar.js';
+import { decimal, type Fraction, zero } from './fraction.js';
+
+/** One stream's cumulative readings, ordered: consecutive readings form
+ * segments, and each segment's increase belongs to at most one meter period
+ * (BILLING-G8). */
+export function readingSegments(
+  readings: readonly { at: string; reading: string }[],
+  asOf: number,
+) {
+  const points = readings
+    .map((r) => ({ at: instant(r.at), value: decimal(r.reading) }))
+    .sort((a, b) => a.at - b.at);
+  for (const [i, p] of points.entries()) {
+    if (p.at > asOf) throw new Error('Billing meter reading is not yet taken');
+    const prior = points[i - 1];
+    if (prior && prior.at === p.at)
+      throw new Error('Conflicting billing meter readings');
+    if (prior && p.value.compare(prior.value) < 0)
+      throw new Error('Billing meter reading decreased');
+  }
+  return points;
+}
+
+const clip = (spans: readonly Span[], start: number, end: number) =>
+  spans
+    .map((s) => ({
+      start: Math.max(s.start, start),
+      end: Math.min(s.end, end),
+    }))
+    .filter((s) => s.end > s.start);
+
+/** The use in one meter period [start, end), or null while it is pending a
+ * reading. `pieces` is possession: each use leg minus pauses, never a held
+ * interval, kept apart even where legs adjoin (a swap changes the counter).
+ * A segment's increase is the period's only when the segment meets exactly
+ * one piece, inside the period, and holds no pause or between-leg time: the
+ * only idle time a segment may hold is before the first pickup or after the
+ * last return (design read findings 1 and 2). A segment without possession
+ * is not use and is dropped. Any other segment is never split pro rata: its
+ * periods wait for a boundary reading. A period without possession has no
+ * use. */
+export function periodUsage(
+  points: ReturnType<typeof readingSegments>,
+  pieces: readonly Span[],
+  start: number,
+  end: number,
+): Fraction | null {
+  const inside = clip(pieces, start, end).sort((a, b) => a.start - b.start);
+  if (!inside.length) return zero;
+  const first = points[0],
+    last = points.at(-1);
+  // Possession before the baseline or after the latest reading is unread.
+  if (
+    !first ||
+    !last ||
+    inside[0]!.start < first.at ||
+    inside.at(-1)!.end > last.at
+  )
+    return null;
+  const pickup = Math.min(...pieces.map((p) => p.start)),
+    lastReturn = Math.max(...pieces.map((p) => p.end));
+  let usage = zero;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i]!,
+      b = points[i + 1]!;
+    const met = clip(pieces, a.at, b.at);
+    if (!met.length) continue;
+    if (!clip(met, start, end).length) continue;
+    // The segment between the first pickup and the last return must be
+    // possession of one piece, and that piece inside the period.
+    const from = Math.max(a.at, pickup),
+      to = Math.min(b.at, lastReturn);
+    if (
+      met.length !== 1 ||
+      met[0]!.start > from ||
+      met[0]!.end < to ||
+      met[0]!.start < start ||
+      met[0]!.end > end
+    )
+      return null;
+    usage = usage.plus(b.value.minus(a.value));
+  }
+  return usage;
+}

@@ -277,7 +277,10 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // s3a-ii-c; assigned at TRAIN-AC). A literal, because the name law keeps
     // engine names out of this generic file; request-runtime-view.test.ts pins
     // it to the constant.
-    maximumSupportedVersion: 59,
+    // 64 reads cumulative meter readings beside an interval or service-use
+    // billing source (BILLING_METER_READINGS_READER, BILLING-G8; reserved,
+    // renumbered at merge; 60-63 are other lanes' provisional rungs).
+    maximumSupportedVersion: 64,
   },
 });
 

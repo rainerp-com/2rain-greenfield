@@ -62,6 +62,20 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
       closing: z.strictObject({ at: time, reading: value }),
     })
     .optional(),
+  // BILLING-G8: cumulative readings of a meter stream beside an interval or
+  // service-use source. Absent on every earlier plan, so their bytes stay.
+  meterReadings: z
+    .array(
+      z.strictObject({
+        ...revision,
+        streamId: id,
+        unit: id,
+        at: time,
+        reading: value,
+      }),
+    )
+    .max(256)
+    .optional(),
   usage: z
     .array(
       z.strictObject({

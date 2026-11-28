@@ -191,6 +191,33 @@ const meterPlan = BillingPlanSchema.parse({
     },
   },
 });
+// BILLING-G8: day and week rent and a copy meter on one agreed interval,
+// with the meter's readings on the billed record.
+const timeMeterPlan = BillingPlanSchema.parse({
+  ...plan,
+  slots: [...plan.slots, ...meterPlan.slots],
+  components: [...plan.components, ...meterPlan.components],
+  bindings: {
+    ...plan.bindings!,
+    arrearsSource: { kind: 'agreedInterval' },
+    meterReadings: [
+      {
+        streamId: 'copies',
+        unit: meterUnit,
+        readings: [
+          {
+            readingFieldId: openingReading,
+            instantFieldId: plan.bindings!.agreedInterval!.startFieldId,
+          },
+          {
+            readingFieldId: closingReading,
+            instantFieldId: plan.bindings!.agreedInterval!.endFieldId,
+          },
+        ],
+      },
+    ],
+  },
+});
 const usageQuery = id('query.billing_usage');
 const trackedSlot = id('slot.service_equipment');
 type FixtureMode =
@@ -202,6 +229,7 @@ type FixtureMode =
   | 'booking'
   | 'evidence'
   | 'advance'
+  | 'meterReadings'
   | 'wrongSlot';
 // B2 (s3a-ii): a daily fee billed in advance over the service-use protocol,
 // ending at the actual return.
@@ -366,7 +394,7 @@ function billingFixture(
     ...source,
     selections: [
       ...source.selections,
-      ...(mode === 'arrears'
+      ...(mode === 'arrears' || mode === 'meterReadings'
         ? [openingReading, closingReading].map((field, index) => ({
             ...source.selections[0]!,
             field: ref('fieldReference', field),
@@ -387,44 +415,48 @@ function billingFixture(
     billingPlans: [
       mode === 'arrears'
         ? meterPlan
-        : mode === 'advance'
-          ? advancePlan
-          : mode === 'interval'
-            ? {
-                ...plan,
-                bindings: { ...b, arrearsSource: { kind: 'agreedInterval' } },
-              }
-            : mode === 'evidence'
+        : mode === 'meterReadings'
+          ? timeMeterPlan
+          : mode === 'advance'
+            ? advancePlan
+            : mode === 'interval'
               ? {
                   ...plan,
-                  bindings: {
-                    ...b,
-                    arrearsSource: {
-                      kind: 'evidenceQuery',
-                      queryId: usageQuery,
-                      protocol: SERVICE_USE_PROTOCOL,
-                      subjectId: trackedSlot,
-                    },
-                  },
+                  bindings: { ...b, arrearsSource: { kind: 'agreedInterval' } },
                 }
-              : booking
+              : mode === 'evidence'
                 ? {
                     ...plan,
                     bindings: {
                       ...b,
                       arrearsSource: {
-                        kind: 'bookingActuals',
+                        kind: 'evidenceQuery',
                         queryId: usageQuery,
-                        slotId:
-                          mode === 'wrongSlot' ? id('slot.other') : trackedSlot,
+                        protocol: SERVICE_USE_PROTOCOL,
+                        subjectId: trackedSlot,
                       },
                     },
                   }
-                : plan,
+                : booking
+                  ? {
+                      ...plan,
+                      bindings: {
+                        ...b,
+                        arrearsSource: {
+                          kind: 'bookingActuals',
+                          queryId: usageQuery,
+                          slotId:
+                            mode === 'wrongSlot'
+                              ? id('slot.other')
+                              : trackedSlot,
+                        },
+                      },
+                    }
+                  : plan,
     ],
     fields: [
       ...p.fields,
-      ...(mode === 'arrears'
+      ...(mode === 'arrears' || mode === 'meterReadings'
         ? [openingReading, closingReading].map((field, index) => ({
             ...notes,
             fieldId: field,
@@ -489,7 +521,7 @@ function billingFixture(
             },
           ]
         : []),
-      ...(mode === 'arrears'
+      ...(mode === 'arrears' || mode === 'meterReadings'
         ? [
             {
               ...requirement,
@@ -714,6 +746,74 @@ test('period meter bindings require distinct selected boundaries, canonical unit
       'BILLING_METER_SOURCE_REQUIRED',
     );
   }
+});
+
+test('BILLING-G8: meter readings beside an interval bind selected quantity and instant pairs on the billed record', () => {
+  const { bytes } = billingFixture('arrears');
+  const pkg = parseNormalizedApplicationPackageJson(bytes);
+  assert.ok(pkg.languageVersion === 'v6');
+  const rate = pkg.billingPlans![0]!;
+  const meter = rate.bindings!.arrearsSource;
+  assert.ok(meter?.kind === 'periodMeter');
+  const readings = (
+    pairs: [string, string][],
+    unit = meter.unit,
+  ): typeof rate => ({
+    ...rate,
+    bindings: {
+      ...rate.bindings!,
+      arrearsSource: { kind: 'agreedInterval' },
+      meterReadings: [
+        {
+          streamId: meter.streamId,
+          unit,
+          readings: pairs.map(([readingFieldId, instantFieldId]) => ({
+            readingFieldId,
+            instantFieldId,
+          })),
+        },
+      ],
+    },
+  });
+  const problem = (plan: typeof rate) =>
+    billingBindingProblem({ ...pkg, billingPlans: [plan] });
+  const out: [string, string] = [
+    meter.openingReadingFieldId,
+    meter.openingInstantFieldId,
+  ];
+  const back: [string, string] = [
+    meter.closingReadingFieldId,
+    meter.closingInstantFieldId,
+  ];
+  // A meter beside an agreed interval is admitted with its readings...
+  assert.equal(problem(readings([out, back])), undefined);
+  assert.equal(problem(readings([out])), undefined);
+  // ...and refused without them, as before.
+  assert.equal(
+    problem({
+      ...rate,
+      bindings: {
+        ...rate.bindings!,
+        arrearsSource: { kind: 'agreedInterval' },
+      },
+    }),
+    'BILLING_SOURCE_FIELDS_REQUIRED',
+  );
+  for (const [reason, plan] of [
+    ['a reused field', readings([out, [back[0], out[1]]])],
+    ['an instant as the reading', readings([[out[1], out[1]]])],
+    ['a reading as the instant', readings([[out[0], back[0]]])],
+    ['an unselected text field', readings([[notesField, out[1]]])],
+    ['another unit', readings([out], 'other')],
+    [
+      'beside a period meter',
+      {
+        ...readings([out]),
+        bindings: { ...readings([out]).bindings!, arrearsSource: meter },
+      },
+    ],
+  ] as const)
+    assert.equal(problem(plan), 'BILLING_METER_SOURCE_REQUIRED', reason);
 });
 
 test('each arrears source kind compiles at the arrears reader with the cycle calculation, and absence keeps the allocation reader', () => {
@@ -1884,6 +1984,99 @@ test('a period meter reviews the first earned cycle through its company-scoped g
     0,
     0,
     release('arrears'),
+  );
+});
+
+test('BILLING-G8: rent and metered use on one agreed interval review through the released quote query', async () => {
+  const anchor = '2025-01-01T00:00:00.000Z';
+  const end = '2025-01-09T00:00:00.000Z';
+  await withOrderEntryFixture(
+    async (f) => {
+      const values = {
+        customer_party_id: f.customer,
+        currency: 'CAD',
+        order_date: anchor,
+        requested_date: end,
+        opening_reading: '100',
+        closing_reading: '115.5',
+        billing_proposal: JSON.stringify({
+          schemaVersion: 'northstar.billing-rate-table/v1',
+          version: 'first',
+          currency: 'CAD',
+          selector: { kind: 'base' },
+          planDigest: compileRatePlan(timeMeterPlan).digest,
+          effectiveFrom: anchor,
+          values: { daily: '30', weekly: '100', rate: '1.50', included: '10' },
+        }),
+        ship_to_name: 'Service desk',
+        ship_to_street: 'Main',
+        ship_to_city: 'Calgary',
+        ship_to_region: 'AB',
+        ship_to_postal_code: 'T2P 0A1',
+        ship_to_country: 'Canada',
+      };
+      const record = await f.create('sales_order', values);
+      await publishTerms(f, record);
+      const read = async (recordId: string) =>
+        explanation(await readQuote(f, f.scope, recordId));
+      // Eight days at 30 a day or 100 a week: 130.00; 15.5 copies over the
+      // 10 included at 1.50: 8.25. Both lines on one review.
+      const review = await read(record.recordId);
+      assert.equal(review.status, 'due');
+      assert.deepEqual(
+        review.quote.lines.map(
+          (l: { componentId: string; differenceCents: string }) => [
+            l.componentId,
+            l.differenceCents,
+          ],
+        ),
+        [
+          ['time', '13000'],
+          ['overage', '825'],
+        ],
+      );
+      assert.deepEqual(review.quote.inputs.evidence.meterReadings, [
+        {
+          id: closingReading,
+          revision: String(record.revision + 1),
+          streamId: 'copies',
+          unit: meterUnit,
+          at: end,
+          reading: '115.5',
+        },
+        {
+          id: openingReading,
+          revision: String(record.revision + 1),
+          streamId: 'copies',
+          unit: meterUnit,
+          at: anchor,
+          reading: '100',
+        },
+      ]);
+      assert.deepEqual(review.quote.pendingReadings, []);
+      assert.equal(
+        replayBillingQuote(review.quote).resultDigest,
+        review.quote.resultDigest,
+      );
+      // Without the return reading the meter is pending; rent still bills.
+      const pending = await f.create('sales_order', {
+        ...values,
+        closing_reading: null,
+      });
+      await publishTerms(f, pending);
+      const partial = await read(pending.recordId);
+      assert.deepEqual(
+        partial.quote.lines.map((l: { componentId: string }) => l.componentId),
+        ['time'],
+      );
+      assert.deepEqual(partial.quote.pendingReadings, [
+        { componentId: 'overage', start: anchor, end },
+      ]);
+    },
+    'demo',
+    0,
+    0,
+    release('meterReadings'),
   );
 });
 

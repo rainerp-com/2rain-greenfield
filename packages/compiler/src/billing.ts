@@ -129,6 +129,35 @@ export function billingBindingProblem(
       if (p.components.some((c) => c.kind === 'fixed' && c.perQuantity))
         return 'BILLING_METER_SOURCE_REQUIRED';
     }
+    // BILLING-G8: cumulative readings beside an interval or service-use
+    // source, as reading and instant pairs on the billed record. A reading is
+    // an exact quantity in its stream's unit, its instant a date-time; every
+    // bound field is distinct and selected by the evidence query. The parse
+    // already ties each declared stream to exactly one meter.
+    const readings = b.meterReadings;
+    if (readings) {
+      const fields = readings.flatMap((m) =>
+        m.readings.flatMap((r) => [r.readingFieldId, r.instantFieldId]),
+      );
+      if (
+        arrears?.kind === 'periodMeter' ||
+        new Set(fields).size !== fields.length ||
+        readings.some((m) =>
+          m.readings.some((r) => {
+            const type = selectedField(source, r.readingFieldId)?.fieldType;
+            return (
+              type?.kind !== 'quantityFieldType' ||
+              type.baseUnit.targetId !== m.unit ||
+              type.scale > 9 ||
+              type.precision - type.scale > 18 ||
+              selectedField(source, r.instantFieldId)?.fieldType.kind !==
+                'dateTimeFieldType'
+            );
+          }),
+        )
+      )
+        return 'BILLING_METER_SOURCE_REQUIRED';
+    }
     const evidence = billingEvidenceQuery(arrears);
     if (evidence) {
       // Any read model that implements the declared service-use protocol can
@@ -207,6 +236,7 @@ export function billingBindingProblem(
       selectedField(source, interval.endFieldId)?.fieldType.kind !==
         'dateTimeFieldType' ||
       (arrears?.kind !== 'periodMeter' &&
+        !readings &&
         p.components.some((c) => c.kind === 'meter'))
     )
       return 'BILLING_SOURCE_FIELDS_REQUIRED';

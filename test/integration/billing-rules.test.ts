@@ -4,6 +4,7 @@ import {
   BILLING_ARREARS_READER,
   BILLING_CYCLE_CALCULATION,
   BILLING_ADVANCE_TIME_READER,
+  BILLING_METER_READINGS_READER,
   BILLING_PRICING_READER,
   BILLING_RULES_CALCULATION,
   BILLING_RULES_READER,
@@ -15,6 +16,7 @@ import {
   billingReleaseTerms,
   hasBillingAdvanceTime,
   hasBillingAmountDiscount,
+  hasBillingMeterReadings,
   hasBillingPricing,
   hasBillingRules,
   hasBillingTiming,
@@ -2776,4 +2778,584 @@ test('B13 amount: refused on time, and the reader', () => {
   assert.equal(hasBillingAmountDiscount(e3Plan()), false);
   assert.equal(billingReleaseTerms([bound]).floor, BILLING_ADVANCE_TIME_READER);
   assert.equal(billingReleaseTerms([e3Plan()]).floor, BILLING_PRICING_READER);
+});
+
+// BILLING-G8: time and metered use on one plan. CAD 30 a day, weekly
+// invoices, agreed 10 days, an hour meter at 12.00 an hour over its
+// allowance; returned on day 8 (actualEnd).
+const g8Readings = [
+  {
+    streamId: 'engine',
+    unit: 'h',
+    readingFieldId: 'out',
+    instantFieldId: 'outAt',
+  },
+  {
+    streamId: 'engine',
+    unit: 'h',
+    readingFieldId: 'mid',
+    instantFieldId: 'midAt',
+  },
+  {
+    streamId: 'engine',
+    unit: 'h',
+    readingFieldId: 'in',
+    instantFieldId: 'inAt',
+  },
+];
+function g8Plan(
+  options: {
+    timeTiming?: Timing | { when: 'arrears' };
+    allowanceBasis?: Authored;
+    source?: 'agreed' | 'use';
+    earlyReturn?: Authored;
+    meter?: boolean;
+  } = {},
+) {
+  const {
+    timeTiming = advance,
+    allowanceBasis = { kind: 'perCycle', quantity: 'incl' },
+    source = 'use',
+    meter = true,
+  } = options;
+  const planInput = e6Plan(
+    source,
+    options.earlyReturn,
+  ) as unknown as Authored & {
+    components: Authored[];
+    slots: Authored[];
+    bindings: Authored;
+  };
+  planInput.components = [
+    { ...planInput.components[0], timing: timeTiming },
+    ...(meter
+      ? [
+          {
+            id: 'hours',
+            kind: 'meter',
+            stage: 'afterCapBeforeTax',
+            taxClassification: 'untaxed',
+            streamId: 'engine',
+            unit: 'h',
+            overageRate: 'over',
+            allowanceBasis,
+          },
+        ]
+      : []),
+  ];
+  if (meter) {
+    planInput.slots = [
+      ...planInput.slots,
+      { id: 'over', kind: 'money', currency: 'CAD', scale: 2 },
+      { id: 'incl', kind: 'quantity', unit: 'h', scale: 1 },
+    ];
+    planInput.bindings.meterReadings = [
+      {
+        streamId: 'engine',
+        unit: 'h',
+        readings: g8Readings.map(({ readingFieldId, instantFieldId }) => ({
+          readingFieldId,
+          instantFieldId,
+        })),
+      },
+    ];
+  }
+  return planInput;
+}
+type G8Reading = [day: number, reading: string];
+function g8Review(
+  planInput: unknown,
+  asOf: number,
+  returned: number | null,
+  readings: G8Reading[],
+  options: {
+    periodStart?: number;
+    agreedDays?: number | null;
+    earlyReturn?: Authored;
+    values?: Record<string, string>;
+  } = {},
+) {
+  const { periodStart = 0, agreedDays = 10 } = options;
+  const earlyReturn = options.earlyReturn ?? { bill: 'actualEnd' };
+  const values = options.values ?? { d: '30', over: '12', incl: '56' };
+  const meter = (planInput as { bindings: Authored }).bindings.meterReadings;
+  return reviewArrearsCharges(
+    compileRatePlan(planInput).plan,
+    {
+      ...e1Evidence(
+        planInput,
+        e6Day(asOf),
+        agreedDays === null ? null : e6Day(agreedDays),
+        values,
+      ),
+      periodStart: e6Day(periodStart),
+      bands: [],
+      ...(meter !== undefined && {
+        meterReadings: readings.map(([at, reading], i) => ({
+          id: g8Readings[i]!.readingFieldId,
+          revision: '1',
+          streamId: 'engine',
+          unit: 'h',
+          at: e6Day(at),
+          reading,
+        })),
+      }),
+    },
+    {
+      snapshot: e1Snapshot(
+        returned === null ? null : e6Day(returned),
+        e6Day(asOf),
+      ),
+      subjectId: subject,
+      owner,
+      earlyReturn: earlyReturn as never,
+    },
+  );
+}
+const g8Allowances = (review: ReturnType<typeof reviewArrearsCharges>) => {
+  assert.equal(review.status, 'due');
+  return review.quote.lines
+    .filter((l) => l.componentId === 'hours')
+    .map((l) => {
+      const d = l.derivation[0] as { usage: string; allowance: string };
+      return [l.servicePeriodStart, d.usage, d.allowance];
+    });
+};
+
+test('BILLING-G8 A: advance rent and a per-cycle meter on one plan, by review', () => {
+  const plan = g8Plan();
+  // Day 0: rent for the first week; no meter cycle has closed.
+  assert.deepEqual(
+    reviewLines(g8Review(plan, 0, null, [[0, '1000.0']])),
+    timeLine('21000'),
+  );
+  // Day 7: rent to the agreed end (300.00); cycle one used 60 h of 56 h.
+  const day7 = g8Review(plan, 7, null, [
+    [0, '1000.0'],
+    [7, '1060.0'],
+  ]);
+  assert.deepEqual(reviewLines(day7), [
+    ['time', e1Start, '30000'],
+    ['hours', e1Start, '4800'],
+  ]);
+  // Day 8, returned: rent kept whole at 300.00. Cycle two used 15 h, and its
+  // allowance follows the billed days 7 to 10: 56 x 3/7 = 24 h (ruling
+  // 2026-11-28), so 80 h in all and no overage in cycle two. The day-7
+  // reading ends cycle one's segment and starts cycle two's: counted once.
+  const day8 = g8Review(
+    plan,
+    8,
+    8,
+    [
+      [0, '1000.0'],
+      [7, '1060.0'],
+      [8, '1075.0'],
+    ],
+    { periodStart: 7 },
+  );
+  assert.deepEqual(reviewLines(day8), [
+    ['time', e6Day(7), '30000'],
+    ['hours', e1Start, '4800'],
+    ['hours', e6Day(7), '0'],
+  ]);
+  assert.deepEqual(g8Allowances(day8), [
+    [e1Start, '60', '56'],
+    [e6Day(7), '15', '24'],
+  ]);
+  assert.ok(day8.status === 'due');
+  assert.deepEqual(day8.quote.pendingReadings, []);
+});
+
+test('BILLING-G8: a segment crossing a cycle boundary leaves both cycles pending, and rent still bills', () => {
+  const plan = g8Plan();
+  const review = g8Review(
+    plan,
+    8,
+    8,
+    [
+      [0, '1000.0'],
+      [8, '1075.0'],
+    ],
+    { periodStart: 7 },
+  );
+  assert.ok(review.status === 'due');
+  // No meter line: 75 h are never split pro rata between the two cycles.
+  assert.deepEqual(reviewLines(review), [['time', e6Day(7), '30000']]);
+  const pending = (review.quote as unknown as { pendingReadings?: unknown })
+    .pendingReadings;
+  assert.deepEqual(pending, [
+    { componentId: 'hours', start: e1Start, end: e6Day(7) },
+    { componentId: 'hours', start: e6Day(7), end: e6Day(8) },
+  ]);
+  // Before any reading after pickup, cycle one is pending too.
+  const early = g8Review(plan, 7, null, [[0, '1000.0']]);
+  assert.ok(early.status === 'due');
+  assert.deepEqual(reviewLines(early), [['time', e1Start, '30000']]);
+});
+
+test('BILLING-G8 B: arrears rent and a billed-period meter rate the window once, at the return', () => {
+  const plan = g8Plan({
+    timeTiming: { when: 'arrears' },
+    allowanceBasis: {
+      kind: 'perBilledPeriod',
+      timeComponent: 'time',
+      quantities: { day: 'incl' },
+    },
+  });
+  const values = { d: '30', over: '12', incl: '8' };
+  // Day 7: the month window is still open, so no meter line.
+  assert.deepEqual(
+    reviewLines(
+      g8Review(
+        plan,
+        7,
+        null,
+        [
+          [0, '1000.0'],
+          [7, '1060.0'],
+        ],
+        { values },
+      ),
+    ),
+    timeLine('21000'),
+  );
+  // Day 8: 8 billed days earn 64 h; 75 h used; 11 h over, 132.00. The out
+  // and in readings alone suffice: the window holds the whole service.
+  for (const readings of [
+    [
+      [0, '1000.0'],
+      [7, '1060.0'],
+      [8, '1075.0'],
+    ],
+    [
+      [0, '1000.0'],
+      [8, '1075.0'],
+    ],
+  ] as G8Reading[][])
+    assert.deepEqual(
+      reviewLines(g8Review(plan, 8, 8, readings, { periodStart: 7, values })),
+      [
+        ['time', e6Day(7), '24000'],
+        ['hours', e1Start, '13200'],
+      ],
+    );
+});
+
+test('BILLING-G8: the time line is the same with and without the meter', () => {
+  const readings: G8Reading[] = [
+    [0, '1000.0'],
+    [7, '1060.0'],
+    [8, '1075.0'],
+  ];
+  const time = (planInput: unknown) => {
+    const meter = hasBillingMeterReadings(planInput);
+    const review = g8Review(planInput, 8, 8, meter ? readings : [], {
+      periodStart: 7,
+      ...(!meter && { values: { d: '30' } }),
+    });
+    assert.ok(review.status === 'due');
+    const { componentId, exactEntitlement, derivation, servicePeriodEnd } =
+      review.quote.lines.find((l) => l.componentId === 'time')!;
+    return { componentId, exactEntitlement, derivation, servicePeriodEnd };
+  };
+  assert.deepEqual(time(g8Plan()), time(g8Plan({ meter: false })));
+});
+
+test('BILLING-G8: held time earns allowance; possession alone attributes readings', () => {
+  // Open-ended, early-return term 10 days, returned day 3 after 40 h. Rent
+  // holds to day 10 and is due at the return; cycle one's allowance follows
+  // the billed week (56 h), so 40 h is no overage. The held days are not
+  // possession, so the return reading closes the segment.
+  const term = { bill: 'actualEnd', minimumTerm: { period: 'day', count: 10 } };
+  const plan = g8Plan({ earlyReturn: term });
+  const review = g8Review(
+    plan,
+    7,
+    3,
+    [
+      [0, '1000.0'],
+      [3, '1040.0'],
+    ],
+    { agreedDays: null, earlyReturn: term },
+  );
+  assert.deepEqual(reviewLines(review), [
+    ['time', e1Start, '30000'],
+    ['hours', e1Start, '0'],
+  ]);
+  assert.deepEqual(g8Allowances(review), [[e1Start, '40', '56']]);
+});
+
+test('BILLING-G8: a pause inside a segment waits for its readings; readings refuse bad shapes', () => {
+  // On an agreed interval with a pause on days 2 to 3: one segment across
+  // the pause cannot tell when the hours ran.
+  const plan = g8Plan({ source: 'agreed' });
+  const agreed = (readings: G8Reading[]) =>
+    reviewArrearsCharges(compileRatePlan(plan).plan, {
+      ...e1Evidence(plan, e6Day(7), e6Day(10), {
+        d: '30',
+        over: '12',
+        incl: '56',
+      }),
+      pauses: [
+        {
+          id: 'p',
+          revision: '1',
+          start: e6Day(2),
+          end: e6Day(3),
+          bandId: 'band',
+        },
+      ],
+      meterReadings: readings.map(([at, reading], i) => ({
+        id: ['out', 'mid', 'in', 'x'][i]!,
+        revision: '1',
+        streamId: 'engine',
+        unit: 'h',
+        at: e6Day(at),
+        reading,
+      })),
+    });
+  const crossing = agreed([
+    [0, '1000.0'],
+    [7, '1070.0'],
+  ]);
+  assert.deepEqual(reviewLines(crossing), [['time', e1Start, '30000']]);
+  // Readings at the pause bounds: the 10 h run during the pause are not
+  // billable use, so 60 h of 70 h are. The allowance follows billed time,
+  // and advance rent bills the paused day (a pause never reduces the
+  // floor): 56 h, 4 h over, 48.00.
+  const bounded = agreed([
+    [0, '1000.0'],
+    [2, '1020.0'],
+    [3, '1030.0'],
+    [7, '1070.0'],
+  ]);
+  assert.deepEqual(reviewLines(bounded), [
+    ['time', e1Start, '30000'],
+    ['hours', e1Start, '4800'],
+  ]);
+  for (const [readings, message] of [
+    [
+      [
+        [0, '1000.0'],
+        [7, '990.0'],
+      ],
+      /meter reading decreased/,
+    ],
+    [
+      [
+        [0, '1000.0'],
+        [0, '1001.0'],
+      ],
+      /Conflicting billing meter readings/,
+    ],
+    [
+      [
+        [0, '1000.0'],
+        [9, '1080.0'],
+      ],
+      /not yet taken/,
+    ],
+  ] as [G8Reading[], RegExp][])
+    assert.throws(() => agreed(readings), message);
+  // Readings beside usage entries for the same stream refuse.
+  assert.throws(
+    () =>
+      reviewArrearsCharges(compileRatePlan(plan).plan, {
+        ...e1Evidence(plan, e6Day(7), e6Day(10), {
+          d: '30',
+          over: '12',
+          incl: '56',
+        }),
+        usage: [
+          {
+            id: 'u',
+            revision: '1',
+            streamId: 'engine',
+            unit: 'h',
+            at: e6Day(1),
+            quantity: '5',
+          },
+        ],
+        meterReadings: [
+          {
+            id: 'out',
+            revision: '1',
+            streamId: 'engine',
+            unit: 'h',
+            at: e6Day(0),
+            reading: '1',
+          },
+        ],
+      }),
+    /require their own meter/,
+  );
+});
+
+test('BILLING-G8: the declaration ties each stream to one meter, refuses a period meter, and takes reader 64', () => {
+  const plan = g8Plan();
+  assert.equal(BillingPlanSchema.safeParse(plan).success, true);
+  const issues = (planInput: unknown) =>
+    JSON.stringify(BillingPlanSchema.safeParse(planInput).error?.issues);
+  const other = structuredClone(plan) as typeof plan & {
+    bindings: { meterReadings: Authored[] };
+  };
+  other.bindings.meterReadings[0]!.unit = 'kWh';
+  assert.match(issues(other), /declare each meter stream once/);
+  const twice = structuredClone(plan) as typeof other;
+  twice.bindings.meterReadings.push(twice.bindings.meterReadings[0]!);
+  assert.match(issues(twice), /declare each meter stream once/);
+  const periodMeter = structuredClone(plan) as typeof other;
+  periodMeter.bindings.arrearsSource = {
+    kind: 'periodMeter',
+    streamId: 'engine',
+    unit: 'h',
+    openingReadingFieldId: 'a',
+    closingReadingFieldId: 'b',
+    openingInstantFieldId: 'c',
+    closingInstantFieldId: 'd',
+  };
+  assert.match(issues(periodMeter), /replace a period meter source/);
+  // A meter without a declared stream beside readings refuses as well.
+  const bare = structuredClone(plan) as typeof other;
+  bare.bindings.meterReadings[0]!.streamId = 'fuel';
+  assert.match(issues(bare), /declare each meter stream once/);
+  assert.equal(hasBillingMeterReadings(plan), true);
+  assert.equal(hasBillingMeterReadings(e6Plan('use')), false);
+  assert.deepEqual(billingReleaseTerms([plan]), {
+    agreed: true,
+    calculation: BILLING_TIMING_CALCULATION,
+    floor: BILLING_METER_READINGS_READER,
+  });
+  assert.equal(
+    billingReleaseMismatch(
+      [plan],
+      {
+        billingPlans: [plan],
+        billingCalculationVersion: BILLING_TIMING_CALCULATION,
+      },
+      BILLING_ADVANCE_TIME_READER,
+    ),
+    true,
+  );
+  assert.equal(
+    billingReleaseMismatch(
+      [plan],
+      {
+        billingPlans: [plan],
+        billingCalculationVersion: BILLING_TIMING_CALCULATION,
+      },
+      BILLING_METER_READINGS_READER,
+    ),
+    false,
+  );
+});
+
+test('BILLING-G8 design read: a swap, a re-pick gap and several units never bill another counter or another hire', () => {
+  const plan = g8Plan({ source: 'agreed' });
+  const values = { d: '30', over: '12', incl: '56' };
+  const review = (
+    intervals: { id: string; start: number; end: number }[],
+    readings: G8Reading[],
+    quantity = '1',
+  ) =>
+    reviewArrearsCharges(compileRatePlan(plan).plan, {
+      ...e1Evidence(plan, e6Day(7), e6Day(10), values),
+      bands: [
+        {
+          id: 'band',
+          quantity,
+          intervals: intervals.map((s) => ({
+            id: s.id,
+            revision: '1',
+            start: e6Day(s.start),
+            end: e6Day(s.end),
+          })),
+        },
+      ],
+      meterReadings: readings.map(([at, reading], i) => ({
+        id: 'r' + i,
+        revision: '1',
+        streamId: 'engine',
+        unit: 'h',
+        at: e6Day(at),
+        reading,
+      })),
+    });
+  const meterLines = (r: ReturnType<typeof review>) => {
+    assert.ok(r.status === 'due');
+    return {
+      lines: r.quote.lines
+        .filter((l) => l.componentId === 'hours')
+        .map((l) => l.differenceCents),
+      pending: r.quote.pendingReadings?.length ?? 0,
+    };
+  };
+  // Finding 1: unit A out at 1000.0, swapped on day 3 for unit B whose
+  // counter reads 4300.0 on day 7. Adjoining legs are two pieces: pending,
+  // never 3,300 h of use.
+  assert.deepEqual(
+    meterLines(
+      review(
+        [
+          { id: 'a', start: 0, end: 3 },
+          { id: 'b', start: 3, end: 10 },
+        ],
+        [
+          [0, '1000.0'],
+          [7, '4300.0'],
+        ],
+      ),
+    ),
+    { lines: [], pending: 1 },
+  );
+  // Finding 2: returned day 2, re-picked day 5; the segment from the day-2
+  // return reading to day 7 holds the yard's use in between: pending.
+  assert.deepEqual(
+    meterLines(
+      review(
+        [
+          { id: 'a', start: 0, end: 2 },
+          { id: 'b', start: 5, end: 10 },
+        ],
+        [
+          [0, '1000.0'],
+          [2, '1020.0'],
+          [7, '1070.0'],
+        ],
+      ),
+    ),
+    { lines: [], pending: 1 },
+  );
+  // With the re-pick reading the yard's 18 h between the legs are dropped.
+  assert.deepEqual(
+    meterLines(
+      review(
+        [
+          { id: 'a', start: 0, end: 2 },
+          { id: 'b', start: 5, end: 10 },
+        ],
+        [
+          [0, '1000.0'],
+          [2, '1020.0'],
+          [5, '1038.0'],
+          [7, '1070.0'],
+        ],
+      ),
+    ),
+    // 20 + 32 = 52 h of use within the billed week's 56 h.
+    { lines: ['0'], pending: 0 },
+  );
+  // Finding 4: one counter against several units refuses.
+  assert.throws(
+    () =>
+      review(
+        [{ id: 'a', start: 0, end: 10 }],
+        [
+          [0, '1000.0'],
+          [7, '1180.0'],
+        ],
+        '3',
+      ),
+    /require one commercial unit/,
+  );
 });

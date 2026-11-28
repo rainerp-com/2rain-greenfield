@@ -9,7 +9,9 @@ import {
   BILLING_TIMING_READER,
   BILLING_PRICING_READER,
   BILLING_ADVANCE_TIME_READER,
+  BILLING_METER_READINGS_READER,
   billingEvidenceQuery,
+  hasBillingMeterReadings,
   hasBillingRules,
   hasBillingAdvanceTime,
   hasBillingAmountDiscount,
@@ -77,17 +79,19 @@ export function billingQuoteReadModel(
     if (
       !p?.bindings ||
       (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
-        (hasBillingAdvanceTime(p) || hasBillingAmountDiscount(p)
-          ? BILLING_ADVANCE_TIME_READER
-          : hasBillingPricing(p)
-            ? BILLING_PRICING_READER
-            : hasBillingTiming(p)
-              ? BILLING_TIMING_READER
-              : hasBillingRules(p)
-                ? BILLING_RULES_READER
-                : p.bindings.arrearsSource
-                  ? BILLING_ARREARS_READER
-                  : BILLING_INTERVAL_READER) ||
+        (hasBillingMeterReadings(p)
+          ? BILLING_METER_READINGS_READER
+          : hasBillingAdvanceTime(p) || hasBillingAmountDiscount(p)
+            ? BILLING_ADVANCE_TIME_READER
+            : hasBillingPricing(p)
+              ? BILLING_PRICING_READER
+              : hasBillingTiming(p)
+                ? BILLING_TIMING_READER
+                : hasBillingRules(p)
+                  ? BILLING_RULES_READER
+                  : p.bindings.arrearsSource
+                    ? BILLING_ARREARS_READER
+                    : BILLING_INTERVAL_READER) ||
       definition.queryType !== 'get' ||
       result.records.length !== 1 ||
       !args ||
@@ -219,6 +223,9 @@ export function billingQuoteReadModel(
         },
       ],
       pauses: [],
+      ...(b.meterReadings && {
+        meterReadings: meterReadingsOf(b.meterReadings, row.values, revision),
+      }),
       usage: [],
       tables: snapshot.tables,
       assignments,
@@ -272,6 +279,34 @@ export function billingQuoteReadModel(
       ],
     };
   };
+}
+
+/** BILLING-G8: the billed record's cumulative readings. A pair with either
+ * value empty is not a reading yet; any other shape refuses. */
+function meterReadingsOf(
+  declared: NonNullable<NonNullable<BillingPlan['bindings']>['meterReadings']>,
+  values: Readonly<Record<string, ImmutableJsonValue>>,
+  revision: string,
+) {
+  return declared.flatMap((m) =>
+    m.readings.flatMap((r) => {
+      const reading = values[r.readingFieldId],
+        at = values[r.instantFieldId];
+      if (reading === null || at === null) return [];
+      if (typeof reading !== 'string' || typeof at !== 'string')
+        throw new Error('Incomplete billing meter source');
+      return [
+        {
+          id: r.readingFieldId,
+          revision,
+          streamId: m.streamId,
+          unit: m.unit,
+          at,
+          reading,
+        },
+      ];
+    }),
+  );
 }
 
 async function readArrearsCycle(
