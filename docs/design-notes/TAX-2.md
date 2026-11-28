@@ -90,8 +90,8 @@ code does not carry, a line not on the document, or a blank reason refuses
 ## 8. Authority, permissions, reads
 - s1's catalog permissions get policy bindings (`TAX_CATALOG_BINDINGS`) so a tenant
   role can be granted them, and a TS caller (`PostgresTaxCatalog`) for review, confirm
-  and the reads. New: `northstar.tax:permission.document_tax_read` on
-  `northstar.tax:capability.document_tax`.
+  and the reads. New: `northstar.tax:permission.document_tax_read` on the same
+  `northstar.tax:capability.tax_catalog` resource (s1's `tax_granted` reads one).
 - `platform.document_tax_read(entity, record)` answers only a membership that covers
   the assessment's company and holds that read grant; otherwise it refuses (never an
   empty answer). Codes stay tenant-shared; assessments are per company.
