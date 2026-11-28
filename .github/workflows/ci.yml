@@ -255,6 +255,28 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # SPEED-2: a red quality job (the architecture and hygiene tests fail in
+  # minutes) cancels every other job in this run, so a red costs minutes, not
+  # 30. A separate job does it so quality itself finishes as failed (red) and
+  # is not cancelled mid-step. Nothing is weakened: no check is skipped or
+  # relaxed, and a cancelled run never counts as a pass (promote and the
+  # reachability roll-up both require success).
+  fail-fast:
+    needs: quality
+    if: always() && needs.quality.result == 'failure'
+    name: Cancel the run after a quality failure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: gh api -X POST "repos/$GH_REPO/actions/runs/$RUN_ID/cancel"
+
   performance:
     needs: select
     if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
