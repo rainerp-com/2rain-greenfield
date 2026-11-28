@@ -723,6 +723,13 @@ test(
           ]);
         }
       },
+      // Two tenants install the whole lineage and a third verification runs a
+      // candidate, each keeping its release artifacts and write-ahead log. At
+      // lineage entry 4 (DOCUMENT-POSTING's, about 7 MB more per install) the
+      // candidate verification filled the default 256 MB volume (TRAIN-AA
+      // 46174161414; locally the server went into crash recovery on that
+      // tmpfs with no OOM kill), so this parent runs on the lineage preset.
+      LINEAGE_INSTALL_VOLUME,
     );
   },
 );

@@ -25,11 +25,11 @@ CI tier: full https://github.com/AnserBeg/2rain-greenfield/actions/runs/46154914
   but the initial one in the `not(state = S)` form (a positive form would refuse every create, purchasing's
   `editableStates`); a transition permission on the header; a get read-back on the header; the catalog carries the
   block byte-equal. Release load re-checks the block against the released catalog and storage plan.
-- **Rung.** `DOCUMENT_POSTING_OPERATION_READER = 10` (provisional 9; assigned 10 at TRAIN-AA because OPEN-ITEM-1 took 9),
-  above the open-item reader (9) and line totals (8), tops every operation floor ladder
+- **Rung.** `DOCUMENT_POSTING_OPERATION_READER = 11` (provisional 9; 10 at the dropped TRAIN-AA merge; 11 at the rejoin
+  because OPEN-ITEM-1 holds 9 and 10), above the open-item reader (10) and line totals (8), tops every operation floor ladder
   (projections, compiler, release repository, request-runtime-view service including its consumesRules and
   consumesFormula conditions) and the runtime maximum. Books carries the first bound
-  post, so every composed release moves to 10 (one lineage entry, regenerated at TRAIN-AA). The gateway's catalog parser admits the key only on
+  post, so every composed release moves to 11 (one lineage entry, regenerated from main's release at the rejoin). The gateway's catalog parser admits the key only on
   its engine's humanRequired o1 capability operation.
 - **Company ownership (G2).** `bookkeeping_draft` and `bookkeeping_draft_line`, and the line-to-draft pair, are rows
   of the pinned company-ownership lists (`packages/compiler/src/conformance.ts`, mirrored in the inventory contract).
@@ -76,7 +76,7 @@ each misbound block refused with its reason.
 - The older-reader fixture (`withoutBooks`) strips Books' journal draft with the module.
 - Tests that measure a lower feature's operation floor on the composed application strip the post
   (`test/helpers/without-document-posting.ts`): field and formula validation, line totals, booking. Two Customize
-  sandbox tests whose base is the compiled composed release now expect reader 10 (the narrowing floor 2 and the template
+  sandbox tests whose base is the compiled composed release now expect reader 11 (the narrowing floor 2 and the template
   floor 7 are still proved by their own feature tests, not on that base).
 - Re-measured: composed surfaces 124 -> 130, navigation 25 -> 26 (and the browser journey's "Books"), surface-grammar
   debt for Books 6 -> 23, page-budget surface-binding parses (+2 to +6 per page; no statement, transaction or policy
@@ -119,7 +119,7 @@ the block, owns conversion; one document makes one entry per ordinal.
   `test/compiler/document-posting.test.ts` (refused with the block, admitted with it stripped); 0077's state flip is
   in WORKFLOW-3's census (`SQL_STATE_WRITERS`, machine bookkeeping_draft_lifecycle), and the census refusal check now
   covers SQL writers' machines too.
-- FIRST-TENANT-OWED: the preceding-binary proof for rung 10 (operation-catalog); the declared company-ownership flag.
+- FIRST-TENANT-OWED: the preceding-binary proof for rung 11 (operation-catalog); the declared company-ownership flag.
 - Queued: DOCUMENT-MONEY (staged money field block), INVENTORY-POST-BIND, the platform-row account picker, a declared
   company-ownership key for first-party entities; amendment 11 (whether opening needs its own permission) before
   slice 2; number-at-issue for invoices when they adopt the block.
