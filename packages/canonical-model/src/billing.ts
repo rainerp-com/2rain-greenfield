@@ -24,6 +24,11 @@ export const BILLING_TIMING_CALCULATION = 'northstar.billing-calculation/v5';
  * percentage slots. Rung 56 admits timing only, so a plan that declares any of
  * these takes its own rung. Provisional: renumbered at merge. */
 export const BILLING_PRICING_READER = 57;
+/** Time billed in advance under calculation v5 (BILLING-1 s3a-ii-c): rung 57
+ * refuses a time component declared in advance, so a plan that declares one
+ * takes its own rung. Provisional: renumbered at merge (WORKFLOW-3 s1b and
+ * s3a-ii-b also hold provisional rungs). */
+export const BILLING_ADVANCE_TIME_READER = 58;
 export const BILLING_QUOTE_CAPABILITY = 'northstar.billing:capability.quote';
 export const BILLING_TERMS_CAPABILITY = 'northstar.billing:capability.terms';
 export const billingPeriods = [
@@ -414,23 +419,40 @@ export const BillingPlanSchema = z
             issue('An early-end rule applies only to an advance component');
           continue;
         }
-        if (c.kind === 'time') issue('Advance time billing is not admitted');
-        else if (c.occurrence.kind === 'recurring') {
-          // Suspending an advance fee during a pause would need a refund.
-          if (c.occurrence.fixedFeeDuringPause !== 'continue')
-            issue('An advance fee continues during a pause');
-          if (source === undefined || source === 'periodMeter')
-            issue('Advance billing requires an interval or service-use source');
-          // Without a declared early return, service use holds the service
-          // open to the agreed end, so cycles after a return would keep
-          // opening at the full fee (no commitment was declared). The
-          // persisted reader-45 form declares none either.
-          else if (
-            source !== 'agreedInterval' &&
-            !(arrears?.kind === 'evidenceQuery' && arrears.earlyReturn)
+        // Suspending an advance fee during a pause would need a refund.
+        if (
+          c.kind === 'fixed' &&
+          c.occurrence.kind === 'recurring' &&
+          c.occurrence.fixedFeeDuringPause !== 'continue'
+        )
+          issue('An advance fee continues during a pause');
+        if (c.kind === 'time') {
+          // Advance time is billed per invoice cycle (s3a-ii-c): it needs
+          // cycles, and an allowance earned per billed block would earn on
+          // blocks not yet elapsed.
+          if (plan.schedule.kind === 'onServiceEnd')
+            issue('Advance time requires an invoice cadence');
+          if (
+            plan.components.some(
+              (m) =>
+                m.kind === 'meter' &&
+                m.allowanceBasis.kind === 'perBilledPeriod' &&
+                m.allowanceBasis.timeComponent === c.id,
+            )
           )
-            issue('Advance on service use requires a declared early return');
+            issue('A billed-period allowance cannot name advance time');
         }
+        if (source === undefined || source === 'periodMeter')
+          issue('Advance billing requires an interval or service-use source');
+        // Without a declared early return, service use holds the service
+        // open to the agreed end, so cycles after a return would keep
+        // opening at the full rate (no commitment was declared). The
+        // persisted reader-45 form declares none either.
+        else if (
+          source !== 'agreedInterval' &&
+          !(arrears?.kind === 'evidenceQuery' && arrears.earlyReturn)
+        )
+          issue('Advance on service use requires a declared early return');
       }
     }
     // A minimum duration is priced inside one pricing window (cover.ts), so
@@ -582,6 +604,19 @@ export function hasBillingPricing(plan: unknown): boolean {
   );
 }
 
+/** Whether a plan bills a time component in advance (the advance-time
+ * reader). It reads the stored JSON shape, as hasBillingRules does. */
+export function hasBillingAdvanceTime(plan: unknown): boolean {
+  if (!isRecord(plan) || !Array.isArray(plan.components)) return false;
+  return plan.components.some(
+    (c) =>
+      isRecord(c) &&
+      c.kind === 'time' &&
+      isRecord(c.timing) &&
+      c.timing.when === 'advance',
+  );
+}
+
 /** Whether a plan needs calculation v5: timing or a pricing key. */
 export function hasBillingV5Keys(plan: unknown): boolean {
   return hasBillingTiming(plan) || hasBillingPricing(plan);
@@ -598,6 +633,7 @@ export function billingReleaseTerms(plans: unknown) {
   const rules = list.some(hasBillingRules);
   const timed = list.some(hasBillingV5Keys);
   const priced = list.some(hasBillingPricing);
+  const advanceTime = list.some(hasBillingAdvanceTime);
   return {
     agreed,
     calculation: !agreed
@@ -609,17 +645,19 @@ export function billingReleaseTerms(plans: unknown) {
           : arrears
             ? BILLING_CYCLE_CALCULATION
             : BILLING_CALCULATION_VERSION,
-    floor: priced
-      ? BILLING_PRICING_READER
-      : timed
-        ? BILLING_TIMING_READER
-        : rules
-          ? BILLING_RULES_READER
-          : arrears
-            ? BILLING_ARREARS_READER
-            : agreed
-              ? BILLING_ALLOCATION_READER
-              : BILLING_READER,
+    floor: advanceTime
+      ? BILLING_ADVANCE_TIME_READER
+      : priced
+        ? BILLING_PRICING_READER
+        : timed
+          ? BILLING_TIMING_READER
+          : rules
+            ? BILLING_RULES_READER
+            : arrears
+              ? BILLING_ARREARS_READER
+              : agreed
+                ? BILLING_ALLOCATION_READER
+                : BILLING_READER,
   };
 }
 
@@ -658,6 +696,7 @@ export function billingReleaseMismatch(
         BILLING_RULES_READER,
         BILLING_TIMING_READER,
         BILLING_PRICING_READER,
+        BILLING_ADVANCE_TIME_READER,
       ].includes(surfaceFloor))
   );
 }

@@ -1128,10 +1128,10 @@
     },
     {
       "name": "billing-timing-advance-time",
-      "claim": "Advance on a time component is refused until slice (e) rates it.",
+      "claim": "Advance time is billed per invoice cycle (s3a-ii-c): a plan with no invoice cadence refuses rather than silently billing it in arrears.",
       "file": "packages/canonical-model/src/billing.ts",
-      "original": "if (c.kind === 'time') issue('Advance time billing is not admitted');",
-      "replacement": "if (c.kind === 'time') void 'Advance time billing is not admitted';",
+      "original": "issue('Advance time requires an invoice cadence');",
+      "replacement": "void 'Advance time requires an invoice cadence';",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "^B2: timing refusals \\(unstated, suspend, prorateAndRefund, advance outside a recurring fee\\)$"
@@ -1140,7 +1140,7 @@
         {
           "file": "test/integration/billing-rules.test.ts",
           "name": "B2: timing refusals (unstated, suspend, prorateAndRefund, advance outside a recurring fee)",
-          "expected": "advance on a time component"
+          "expected": "advance time with no invoice cadence"
         }
       ]
     },

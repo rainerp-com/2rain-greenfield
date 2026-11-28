@@ -268,10 +268,12 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // assigned at TRAIN-Z).
     // 57 reads billing pricing adjustments: a fee's minimum term, percent
     // discounts and percentage components (BILLING_PRICING_READER, BILLING-1
-    // s3a-ii-b; provisional, assigned at merge). A literal, because the name
+    // s3a-ii-b; provisional, assigned at merge).
+    // 58 reads time billed in advance (BILLING_ADVANCE_TIME_READER, BILLING-1
+    // s3a-ii-c; provisional, assigned at merge). A literal, because the name
     // law keeps engine names out of this generic file;
     // request-runtime-view.test.ts pins it to the constant.
-    maximumSupportedVersion: 57,
+    maximumSupportedVersion: 58,
   },
 });
 

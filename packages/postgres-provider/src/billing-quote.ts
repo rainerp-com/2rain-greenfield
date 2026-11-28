@@ -8,8 +8,10 @@ import {
   BILLING_RULES_READER,
   BILLING_TIMING_READER,
   BILLING_PRICING_READER,
+  BILLING_ADVANCE_TIME_READER,
   billingEvidenceQuery,
   hasBillingRules,
+  hasBillingAdvanceTime,
   hasBillingPricing,
   hasBillingTiming,
   type BillingEvidenceQuery,
@@ -74,15 +76,17 @@ export function billingQuoteReadModel(
     if (
       !p?.bindings ||
       (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
-        (hasBillingPricing(p)
-          ? BILLING_PRICING_READER
-          : hasBillingTiming(p)
-            ? BILLING_TIMING_READER
-            : hasBillingRules(p)
-              ? BILLING_RULES_READER
-              : p.bindings.arrearsSource
-                ? BILLING_ARREARS_READER
-                : BILLING_INTERVAL_READER) ||
+        (hasBillingAdvanceTime(p)
+          ? BILLING_ADVANCE_TIME_READER
+          : hasBillingPricing(p)
+            ? BILLING_PRICING_READER
+            : hasBillingTiming(p)
+              ? BILLING_TIMING_READER
+              : hasBillingRules(p)
+                ? BILLING_RULES_READER
+                : p.bindings.arrearsSource
+                  ? BILLING_ARREARS_READER
+                  : BILLING_INTERVAL_READER) ||
       definition.queryType !== 'get' ||
       result.records.length !== 1 ||
       !args ||

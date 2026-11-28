@@ -32,6 +32,7 @@ import { decimal, type Fraction, integer, one, zero } from './fraction.js';
 import {
   bindingTerm,
   occurrences,
+  openedOccurrences,
   owedAdvanceOccurrences,
   pricingWindows,
   type Occurrence,
@@ -150,6 +151,12 @@ export function isAdvanceFee(c: Component): c is Extract<
     c.occurrence.kind === 'recurring' &&
     c.timing?.when === 'advance'
   );
+}
+/** s3a-ii-c: a time component declared in advance (calculation v5). */
+export function isAdvanceTime(
+  c: Component,
+): c is Extract<Component, { kind: 'time' }> {
+  return c.kind === 'time' && c.timing?.when === 'advance';
 }
 /** The newest calculation a plan's declared keys require. */
 function planCalculation<T extends CalculationVersion>(
@@ -270,7 +277,9 @@ function calculate(
   )
     throw new Error('Billing rate rules require calculation v4');
   const advance = plan.components.filter(isAdvanceFee);
-  if (advance.length && (!cycle || e.agreedEnd === undefined))
+  const advanceTime = plan.components.filter(isAdvanceTime);
+  const advancing = advance.length > 0 || advanceTime.length > 0;
+  if (advancing && (!cycle || e.agreedEnd === undefined))
     throw new Error(
       'Advance billing requires a cycle review and its agreed end',
     );
@@ -282,8 +291,8 @@ function calculate(
   if (through - anchor > 3660 * 86_400_000)
     throw new Error('Billing service exceeds the calendar horizon');
   // An advance review may owe opened cycles before any cycle has closed; its
-  // arrears prefix is then empty and only advance fees are rated.
-  const advanceOnly = advance.length > 0 && through === periodStart;
+  // arrears prefix is then empty and only advance components are rated.
+  const advanceOnly = advancing && through === periodStart;
   if (
     advanceOnly
       ? periodStart < anchor
@@ -478,12 +487,76 @@ function calculate(
     string,
     { quantity: Fraction; blocks: CoverBlock[] }[]
   >();
+  const agreedEnd =
+    e.agreedEnd === null || e.agreedEnd === undefined
+      ? Number.POSITIVE_INFINITY
+      : instant(e.agreedEnd);
+  const advanceCoverage = advance.length
+    ? union([
+        { start: anchor, end: agreedEnd },
+        ...deriveCoverage(e, anchor, Math.min(serviceEnd ?? asOf, asOf))
+          .eligible,
+      ])
+    : [];
+  // A declared early-return rule can hold the service end past the last
+  // return (its minimum term, or the agreed end): the committed interval
+  // from the return to that end. A cycle that opens after the return is owed
+  // only because of that hold, so it is rated on the committed interval
+  // alone, never on the agreed interval (ruling 2026-11-28: a minimum term is
+  // charged exactly, prorated, never more).
+  const committed = advancing
+    ? union(
+        e.bands.flatMap((b) =>
+          b.intervals
+            .filter((s) => s.id === committedIntervalId(b.id) && s.end)
+            .map((s) => ({ start: instant(s.start), end: instant(s.end!) })),
+        ),
+      )
+    : [];
+  // The hold starts once every band has been returned: a band still in use
+  // (or never held) keeps the agreed floor for every cycle (review note 3).
+  const heldFrom = e.bands.map((b) =>
+    Math.min(
+      ...b.intervals
+        .filter((s) => s.id === committedIntervalId(b.id) && s.end)
+        .map((s) => instant(s.start)),
+    ),
+  );
+  const committedFrom =
+    committed.length && heldFrom.every(Number.isFinite)
+      ? Math.max(...heldFrom)
+      : Number.POSITIVE_INFINITY;
+  // Advance time (s3a-ii-c): the agreed interval is a floor through the end
+  // of the latest owed invoice cycle (clipped to the agreed end). A cycle
+  // that opens after the last return adds no floor: its time is the
+  // committed interval, billed as it elapses, so a held term is charged
+  // exactly (ruling 2026-11-28). Actual use past the floor is billed in
+  // arrears on top (the overrun).
+  const advancedThrough =
+    advanceTime.length && plan.schedule.kind !== 'onServiceEnd'
+      ? openedOccurrences(calendar, plan.schedule, asOf, serviceEnd)
+          .filter((o) => o.start < committedFrom)
+          .reduce((m, o) => Math.max(m, Math.min(o.fullEnd, agreedEnd)), anchor)
+      : anchor;
   for (const c of advanceOnly
-    ? []
+    ? advanceTime
     : plan.components.filter((c) => c.kind === 'time')) {
     if (e.basis === 'usageOnly')
       throw new Error('Time component requires service intervals');
+    const ahead = isAdvanceTime(c) && advancedThrough > anchor;
+    // One commercial quantity carries the agreed floor; several bands would
+    // need the agreed quantity of each.
+    if (isAdvanceTime(c) && coverage.bands.length !== 1)
+      throw new Error('Advance time requires one commercial quantity');
+    const timeThrough = ahead ? Math.max(through, advancedThrough) : through;
+    const timeWindows =
+      timeThrough > through
+        ? pricingWindows(calendar, plan.pricingWindow, timeThrough, serviceEnd)
+        : windows;
     for (const band of coverage.bands) {
+      const active = ahead
+        ? union([...band.active, { start: anchor, end: advancedThrough }])
+        : band.active;
       // Gross and net run side by side: the net discounts each window's
       // capped amount at that window's rate, and the enrollment floor at the
       // first positive window's rate (B13: after the minimum and the cap).
@@ -493,8 +566,8 @@ function calculate(
         floorKept = one,
         opening: number | null = null;
       const trace = [];
-      for (const w of windows) {
-        const segments = timeline(calendar, w.day, w.next, band.active);
+      for (const w of timeWindows) {
+        const segments = timeline(calendar, w.day, w.next, active);
         if (!segments.length) continue;
         const t = terms(w.start).table,
           values = t.values;
@@ -555,7 +628,7 @@ function calculate(
         c,
         occurrenceId('time', band.id),
         periodStart,
-        through,
+        timeThrough,
         total.times(band.quantity),
         trace,
         {
@@ -570,33 +643,6 @@ function calculate(
   // cycle, never clipped to the review instant, together with any actual use
   // through it (an overrun past the agreed end is billed on top). An early
   // end never reduces an opened cycle (keepPaidPeriod).
-  const agreedEnd =
-    e.agreedEnd === null || e.agreedEnd === undefined
-      ? Number.POSITIVE_INFINITY
-      : instant(e.agreedEnd);
-  const advanceCoverage = advance.length
-    ? union([
-        { start: anchor, end: agreedEnd },
-        ...deriveCoverage(e, anchor, Math.min(serviceEnd ?? asOf, asOf))
-          .eligible,
-      ])
-    : [];
-  // A declared early-return rule can hold the service end past the last
-  // return (its minimum term, or the agreed end): the committed interval
-  // from the return to that end. A cycle that opens after the return is owed
-  // only because of that hold, so it is rated on the committed interval
-  // alone, never on the agreed interval (ruling 2026-11-28: a minimum term is
-  // charged exactly, prorated, never more).
-  const committed = advance.length
-    ? union(
-        e.bands.flatMap((b) =>
-          b.intervals
-            .filter((s) => s.id === committedIntervalId(b.id) && s.end)
-            .map((s) => ({ start: instant(s.start), end: instant(s.end!) })),
-        ),
-      )
-    : [];
-  const committedFrom = committed[0]?.start ?? Number.POSITIVE_INFINITY;
   for (const c of advanceOnly ? advance : plan.components) {
     if (c.kind === 'fixed') {
       const fee = c.occurrence;
