@@ -180,7 +180,8 @@ test('G1: a tenant-built agreement bills on its customer link and logical date-t
     true,
     'a manifest carrying reads the definition does not resolve',
   );
-  const { billingRoleSources: _dropped, ...stripped } = payload;
+  const stripped = { ...payload };
+  delete stripped.billingRoleSources;
   assert.equal(
     billingReleaseMismatch(payload.billingPlans, stripped, floor, reads),
     true,

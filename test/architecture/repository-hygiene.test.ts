@@ -118,6 +118,7 @@ const suiteDefinitions = [
       'test/integration/disclosure-tier-round-trip.test.ts',
       'test/integration/document-http.test.ts',
       'test/integration/document-pdf.test.ts',
+      'test/integration/engine-role-binding.test.ts',
       'test/integration/field-kind-round-trip.test.ts',
       'test/integration/location-runtime.test.ts',
       'test/integration/module-runtime.test.ts',
@@ -192,6 +193,7 @@ const suiteDefinitions = [
       'test/postgres/commercial-totals.test.ts',
       'test/postgres/counter-sale.test.ts',
       'test/postgres/customer-credit.test.ts',
+      'test/postgres/engine-role-binding.test.ts',
       'test/postgres/expected-receipts.test.ts',
       'test/postgres/fulfillment.test.ts',
       'test/postgres/open-items.test.ts',
@@ -330,10 +332,11 @@ const suiteDefinitions = [
     // SPEED-1: the page budget serves the composed application beside the
     // commercial workflows.
     discoveryPattern:
-      '{test/postgres/**/@(commercial-totals|expected-receipts|open-items|payables|purchase-approvals|purchase-order-ending|receiving-authorization).test.ts,test/performance/page-budget.test.ts}',
+      '{test/postgres/**/@(commercial-totals|engine-role-binding|expected-receipts|open-items|payables|purchase-approvals|purchase-order-ending|receiving-authorization).test.ts,test/performance/page-budget.test.ts}',
     expectedFiles: [
       'test/performance/page-budget.test.ts',
       'test/postgres/commercial-totals.test.ts',
+      'test/postgres/engine-role-binding.test.ts',
       'test/postgres/expected-receipts.test.ts',
       'test/postgres/open-items.test.ts',
       'test/postgres/payables.test.ts',
