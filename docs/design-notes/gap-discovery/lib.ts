@@ -42,6 +42,8 @@ export interface Step {
   patches?: unknown[];
   /** Definition-only edits (layer B), applied after every layer-A patch. */
   edit?: (authored: Json) => void;
+  /** Layer B: a probe that is reported but not kept for later steps. */
+  probeOnly?: boolean;
   /** Classification note for the report (what is not compiled at all). */
   note?: string;
 }
@@ -187,7 +189,7 @@ export function run(steps: Step[], options: { compileA?: boolean } = {}) {
       continue;
     }
     if (c.status === 'compiled') {
-      authored = candidate;
+      if (!step.probeOnly) authored = candidate;
       results.push({ id: step.id, layer: 'B', status: 'compiled' });
     } else {
       results.push({ id: step.id, layer: 'B', status: c.status, detail: summarize(c.diagnostics) });

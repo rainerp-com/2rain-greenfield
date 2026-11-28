@@ -582,7 +582,29 @@ function addUsageQuery(a: Json) {
 }
 
 /** Billing bound to the contract LINE (one enrollment per rented unit). */
-function bindBilling(a: Json, billedOn: 'line' | 'header' | 'workaround' | 'raw') {
+function bindBilling(a: Json, billedOn: 'line' | 'header' | 'workaround' | 'raw' | 'lineAll' | 'rawLink') {
+  if (billedOn === 'rawLink') {
+    bindBilling(a, 'raw');
+    a.billingPlans.find((p: Json) => p.id === 'equipment_rental').bindings.agreedInterval.customerFieldId = R('rental_contract_customer');
+    return;
+  }
+  if (billedOn === 'lineAll') {
+    // Every workaround on the LINE itself: a required text customer code, a
+    // currency and two raw instants copied onto the line, no meter.
+    bindBilling(a, 'line');
+    const plan = a.billingPlans.find((p: Json) => p.id === 'equipment_rental');
+    plan.components = plan.components.filter((c: Json) => c.kind !== 'meter');
+    plan.slots = plan.slots.filter((s: Json) => !['overrun_rate', 'allow_day', 'allow_week', 'allow_four_week'].includes(s.id));
+    const get = find(a, 'queries', 'queryId', Q('rental_contract_lines_get'));
+    const copies: [string, string][] = [['rental_contract_customer_code', 'rental_contract_lines_customer_code'], ['rental_contract_currency', 'rental_contract_lines_currency'], ['rental_contract_starts_at', 'rental_contract_lines_starts_at'], ['rental_contract_ends_at', 'rental_contract_lines_ends_at']];
+    copies.forEach(([from, to], i) => {
+      a.fields.push({ ...find(a, 'fields', 'fieldId', F(from)), fieldId: F(to), entity: ref('entityReference', LINES), orderKey: 9100 + i, label: `Line ${to.split('_').slice(-2).join(' ')}` });
+      get.selections.push({ ...get.selections[0], field: ref('fieldReference', F(to)), selectionId: `${NS}:selection.custom_rental_line_get_${i}`, orderKey: 9100 + i });
+      find(a, 'queries', 'queryId', Q('rental_billing_quote')).selections.push({ ...get.selections[0], field: ref('fieldReference', F(to)), selectionId: `${NS}:selection.custom_rental_line_quote_${i}`, orderKey: 9100 + i });
+    });
+    Object.assign(plan.bindings.agreedInterval, { customerFieldId: F('rental_contract_lines_customer_code'), currencyFieldId: F('rental_contract_lines_currency'), startFieldId: F('rental_contract_lines_starts_at'), endFieldId: F('rental_contract_lines_ends_at') });
+    return;
+  }
   if (billedOn === 'raw') {
     bindBilling(a, 'workaround');
     // Definition-only: make the two instants raw (not ADR-0087 logical fields).
@@ -745,7 +767,9 @@ export const rentalEdits: Step[] = [
   { id: 'B4', title: 'Billing plan bound to the contract LINE (agreed interval)', edit: (a) => bindBilling(a, 'line') },
   { id: 'B4h', title: 'Billing plan bound to the contract HEADER (agreed interval)', edit: (a) => bindBilling(a, 'header') },
   { id: 'B4w', title: 'Billing on the header with a TEXT customer code, date-time start/end, no meter', edit: (a) => bindBilling(a, 'workaround') },
-  { id: 'B4r', title: 'As B4w, but the instants are raw (not logical dateTime) fields', edit: (a) => bindBilling(a, 'raw') },
+  { id: 'B4r', title: 'As B4w, but the instants are raw (not logical dateTime) fields', edit: (a) => bindBilling(a, 'raw'), probeOnly: true },
+  { id: 'B4k', title: 'As B4r, but the customer is the Customer LINK (isolates the link clause)', edit: (a) => bindBilling(a, 'rawLink'), probeOnly: true },
+  { id: 'B4l', title: 'Billing on the LINE with every workaround on the line itself', edit: (a) => bindBilling(a, 'lineAll'), probeOnly: true },
   { id: 'B5', title: 'Invoice + receipt as open items (issue numbering per company, apply)', edit: addOpenItems },
   {
     id: 'B6',

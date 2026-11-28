@@ -28,5 +28,7 @@ B B4       failed  ["COMPILER_TYPE_INVALID | $.billingPlans | "]
 B B4h      failed  ["COMPILER_TYPE_INVALID | $.billingPlans | "]
 B B4w      compile-threw  ["CANON_DATE_TIME_CONSUMER_UNSUPPORTED | $.billingPlans | "]
 B B4r      compiled
+B B4k      failed  ["COMPILER_TYPE_INVALID | $.billingPlans | "]
+B B4l      compiled
 B B5       compiled
 B B6       compiled

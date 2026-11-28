@@ -10,7 +10,7 @@ for (const step of rentalEdits.filter((s) => s.id.startsWith('B4'))) {
   step.edit!(a);
   try {
     const n = normalizeApplicationPackage({ ...a, package: { ...a.package, provenance: 'firstParty' } });
-    const q = (n as Json).queries.find((x: Json) => x.queryId.endsWith('custom_rental_contract_get'));
-    console.log(step.id, '->', billingBindingProblem(n as never) ?? 'no billing problem', '| header get scope:', JSON.stringify(q?.legalEntityScope));
+    const q = (n as Json).queries.find((x: Json) => x.queryId.endsWith('custom_rental_contract_lines_get'));
+    console.log(step.id, '->', billingBindingProblem(n as never) ?? 'no billing problem', '| line get scope:', JSON.stringify(q?.legalEntityScope));
   } catch (e) { console.log(step.id, 'normalize threw', String(e).slice(0, 200)); }
 }
