@@ -59,6 +59,7 @@
     "authoredLanguage:$.billingPlans[].bindings.arrearsSource.kind",
     "authoredLanguage:$.billingPlans[].bindings.arrearsSource.protocol",
     "authoredLanguage:$.billingPlans[].bindings.evidenceFieldId.$presence",
+    "authoredLanguage:$.billingPlans[].bindings.meterReadings.$presence",
     "authoredLanguage:$.billingPlans[].components[].allowanceBasis.kind",
     "authoredLanguage:$.billingPlans[].components[].allowanceProration",
     "authoredLanguage:$.billingPlans[].components[].allowanceProration.$presence",
