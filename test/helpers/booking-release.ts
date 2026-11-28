@@ -79,7 +79,11 @@ export function bookingRelease(
     mode === 'query'
       ? [{ ...read, permissionId: usagePermission }]
       : mode === 'availability'
-        ? [steward, { ...read, permissionId: availabilityPermission }]
+        ? [
+            steward,
+            { ...read, permissionId: usagePermission },
+            { ...read, permissionId: availabilityPermission },
+          ]
         : [steward];
   const binding = {
     bindingVersion: 'booking.fulfilment/v1',
@@ -166,7 +170,7 @@ export function bookingRelease(
       mode === 'query'
         ? [...source.queries, query]
         : mode === 'availability'
-          ? [...source.queries, availability]
+          ? [...source.queries, query, availability]
           : source.queries,
     capabilityRequirements: [
       ...source.capabilityRequirements,
@@ -176,14 +180,15 @@ export function bookingRelease(
           mode === 'query' ? BOOKING_USAGE_CAPABILITY : BOOKING_CAPABILITY,
         declaredEffects: mode === 'query' ? ['read'] : ['appendFact'],
       },
+      // One release serves every Booking read, so one boot proves both.
       ...(mode === 'availability'
-        ? [
-            {
+        ? [BOOKING_USAGE_CAPABILITY, BOOKING_AVAILABILITY_CAPABILITY].map(
+            (capabilityId) => ({
               ...requirement,
-              capabilityId: BOOKING_AVAILABILITY_CAPABILITY,
+              capabilityId,
               declaredEffects: ['read'],
-            },
-          ]
+            }),
+          )
         : []),
     ],
   });

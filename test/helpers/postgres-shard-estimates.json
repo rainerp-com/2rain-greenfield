@@ -11,7 +11,7 @@
     "test/postgres/application-grants.test.ts": 11,
     "test/postgres/billing-terms.test.ts": 760,
     "test/postgres/board-policy.test.ts": 215,
-    "test/postgres/booking-availability.test.ts": 60,
+    "test/postgres/booking-availability.test.ts": 10,
     "test/postgres/booking-commitments.test.ts": 15,
     "test/postgres/booking-serving.test.ts": 201,
     "test/postgres/boot-capabilities.test.ts": 141,
