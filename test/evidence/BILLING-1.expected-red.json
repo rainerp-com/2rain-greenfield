@@ -1472,8 +1472,8 @@
       "name": "billing-held-from-every-band",
       "claim": "The hold starts only once every band is returned: a band still in use is never clipped (review note 3).",
       "file": "packages/domain/src/billing/quote.ts",
-      "original": "committed.length && heldFrom.every(Number.isFinite)",
-      "replacement": "committed.length && true",
+      "original": "committed.length && heldFrom.every(Number.isFinite)\n      ? Math.max(...heldFrom)",
+      "replacement": "committed.length\n      ? committed[0]!.start",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "^B2: a band still in use keeps the agreed floor for later cycles \\(review note 3\\)$"
