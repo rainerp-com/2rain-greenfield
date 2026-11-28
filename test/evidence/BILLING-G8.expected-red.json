@@ -145,6 +145,78 @@
           "expected": "\\+\\s+'22800'"
         }
       ]
+    },
+    {
+      "name": "billing-meter-raw-return",
+      "claim": "The last return is read from the raw legs: a review clip is not a return, so a later reading is never attributed to the clipped cycle.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "                end: s.end ? instant(s.end) : Number.POSITIVE_INFINITY,",
+      "replacement": "                end: Math.min(s.end ? instant(s.end) : through, through),",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^BILLING-G8 build review: a review clip, an edge pause, a junction reading and a stream with no reading all pend$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "BILLING-G8 build review: a review clip, an edge pause, a junction reading and a stream with no reading all pend",
+          "expected": "\\+\\s+hours: 1,"
+        }
+      ]
+    },
+    {
+      "name": "billing-meter-no-reading-pends",
+      "claim": "A declared stream with no reading pends; it never rates as zero use.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "        e.meterReadings &&\n",
+      "replacement": "        readingStreams.get(c.streamId) &&\n",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^BILLING-G8 build review: a review clip, an edge pause, a junction reading and a stream with no reading all pend$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "BILLING-G8 build review: a review clip, an edge pause, a junction reading and a stream with no reading all pend",
+          "expected": "\\+\\s+hours: 1,"
+        }
+      ]
+    },
+    {
+      "name": "billing-meter-junction",
+      "claim": "A reading on a junction between adjoining legs (a swap) is never differenced against another unit's counter.",
+      "file": "packages/domain/src/billing/meter-readings.ts",
+      "original": "      bounds.junctions.has(a.at) ||\n      bounds.junctions.has(b.at)\n",
+      "replacement": "      false\n",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^BILLING-G8 build review: a review clip, an edge pause, a junction reading and a stream with no reading all pend$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "BILLING-G8 build review: a review clip, an edge pause, a junction reading and a stream with no reading all pend",
+          "expected": "\\+\\s+hours: 1,"
+        }
+      ]
+    },
+    {
+      "name": "billing-meter-service-use-end-instant",
+      "claim": "Under service use a reading instant cannot be the agreed end field, which the return does not move.",
+      "file": "packages/compiler/src/billing.ts",
+      "original": "        (billingEvidenceQuery(arrears) !== undefined &&",
+      "replacement": "        (false &&",
+      "test": {
+        "files": ["test/postgres/billing-terms.test.ts"],
+        "namePattern": "^BILLING-G8: meter readings beside an interval bind selected quantity and instant pairs on the billed record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-terms.test.ts",
+          "name": "BILLING-G8: meter readings beside an interval bind selected quantity and instant pairs on the billed record",
+          "expected": "\\+ 'BILLING_EVIDENCE_SOURCE_REQUIRED'\\n- 'BILLING_METER_SOURCE_REQUIRED'"
+        }
+      ]
     }
   ]
 }
