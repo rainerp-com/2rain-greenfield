@@ -268,11 +268,11 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // assigned at TRAIN-Z). A literal, because the name law keeps engine
     // names out of this generic file; request-runtime-view.test.ts pins it
     // to the constant.
-    // 57 reads billing roles beyond the billed record: a customer link, a
+    // 60 reads billing roles beyond the billed record: a customer link, a
     // logical dateTime start or end, a billed line's parent
-    // (BILLING_ROLE_SOURCE_READER, G1-ENGINE-ROLE-BINDING; provisional,
-    // renumbered at merge).
-    maximumSupportedVersion: 57,
+    // (BILLING_ROLE_SOURCE_READER, G1-ENGINE-ROLE-BINDING; claimed in the
+    // number reservations; 57-59 belong to other lanes).
+    maximumSupportedVersion: 60,
   },
 });
 

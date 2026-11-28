@@ -22,10 +22,9 @@ export const BILLING_TIMING_CALCULATION = 'northstar.billing-calculation/v5';
 /** G1: a role read beyond a stored value of the billed record (a customer
  * link, a logical dateTime start or end, a billed line's parent). The plan's
  * calculation is unchanged; only the read is new, so a release that reads
- * every role as before keeps its bytes and reader. Provisional 57 (main holds
- * 56; WORKFLOW-3 s1b, BILLING s3a-ii-b and s3a-ii-c hold provisional 57/58):
- * renumbered at merge. */
-export const BILLING_ROLE_SOURCE_READER = 57;
+ * every role as before keeps its bytes and reader. Rung 60, claimed in
+ * NUMBER-RESERVATIONS.md (rungs tolerate gaps; 57-59 are other lanes'). */
+export const BILLING_ROLE_SOURCE_READER = 60;
 export const BILLING_QUOTE_CAPABILITY = 'northstar.billing:capability.quote';
 export const BILLING_TERMS_CAPABILITY = 'northstar.billing:capability.terms';
 export const billingPeriods = [
