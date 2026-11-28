@@ -2696,6 +2696,53 @@ test('B13 amount: once per occurrence after quantity, clamped at zero (E4)', () 
   assert.equal(all.discount?.discountExact, '75');
 });
 
+test('B13 amount: a meter takes an amount discount only per cycle', () => {
+  const meter = (allowanceBasis: unknown) => ({
+    schemaVersion: 'v6',
+    id: 'usage',
+    version: '1',
+    currency: 'CAD',
+    serviceUnit: 'each',
+    schedule: { kind: 'anniversary', months: 1 },
+    pricingWindow: 'day',
+    slots: [
+      { id: 'rate', kind: 'money', currency: 'CAD', scale: 2 },
+      { id: 'included', kind: 'quantity', unit: 'copy', scale: 2 },
+      { id: 'off', kind: 'money', currency: 'CAD', scale: 2 },
+    ],
+    components: [
+      {
+        id: 'overage',
+        kind: 'meter',
+        stage: 'afterCapBeforeTax',
+        taxClassification: 'untaxed',
+        streamId: 'copies',
+        unit: 'copy',
+        overageRate: 'rate',
+        allowanceBasis,
+        discount: { kind: 'amount', amount: 'off', reason: 'promo' },
+      },
+    ],
+  });
+  // perCycle: the amount comes off once per invoice cycle.
+  assert.equal(
+    BillingPlanSchema.safeParse(
+      meter({ kind: 'perCycle', quantity: 'included' }),
+    ).success,
+    true,
+  );
+  // Per pricing window, CAD 10 off over 30 day windows would take 300.00 off
+  // one monthly invoice (60.00 billed, not 350.00): refused.
+  const perWindow = BillingPlanSchema.safeParse(
+    meter({ kind: 'perPricingWindow', quantity: 'included' }),
+  );
+  assert.equal(perWindow.success, false);
+  assert.match(
+    JSON.stringify(perWindow.error?.issues),
+    /amount discount on a meter needs a perCycle allowance/,
+  );
+});
+
 test('B13 amount: refused on time, and the reader', () => {
   const time = timePlan(
     {

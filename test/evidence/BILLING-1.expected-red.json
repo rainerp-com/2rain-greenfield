@@ -1541,6 +1541,24 @@
       ]
     },
     {
+      "name": "billing-amount-discount-meter-per-cycle",
+      "claim": "An amount discount on a meter is refused unless its allowance is perCycle: per pricing window, CAD 10 off would take 300.00 off one monthly invoice.",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "if (c.kind === 'meter' && c.allowanceBasis.kind !== 'perCycle')",
+      "replacement": "if (c.kind === 'meter' && c.allowanceBasis.kind === 'none')",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^B13 amount: a meter takes an amount discount only per cycle$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "B13 amount: a meter takes an amount discount only per cycle",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
       "name": "billing-amount-discount-reader",
       "claim": "An amount discount takes reader 58: rung 57 parses percent discounts only.",
       "file": "packages/canonical-model/src/billing.ts",

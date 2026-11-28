@@ -380,6 +380,11 @@ export const BillingPlanSchema = z
         // "Once per what" is ambiguous on the cumulative time line.
         if (c.kind === 'time')
           issue('An amount discount applies to a fee or a meter, not to time');
+        // A meter's occurrence is its allowance period: per pricing window,
+        // CAD 10 off over 30 day windows would take 300.00 off a monthly
+        // invoice. Refused until the owner rules on per-window amounts.
+        if (c.kind === 'meter' && c.allowanceBasis.kind !== 'perCycle')
+          issue('An amount discount on a meter needs a perCycle allowance');
       }
     }
     if (used.size !== slots.size) issue('Unused or unknown billing slots');

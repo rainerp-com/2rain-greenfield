@@ -28,6 +28,7 @@ CI tier: pending full
    - Evidence: `amount`, `rateVersion`, gross, and discount exact and in cents.
    - E4: 75.00 - 10.00 = 65.00. With 100.00 off, a 0.00 line carries a 75.00 discount.
    - Refused on `time`. A money slot is required.
+   - Refused on a `meter` whose allowance is not `perCycle` (orchestrator ruling on the slice-f review's owner note): per pricing window, CAD 10 off over 30 day windows would take 300.00 off one monthly invoice. Per-window amounts need an owner ruling.
    - Rung 58 admits it beside advance time; rung 57 parses percent discounts only.
 
 ## Fix round (slice e Mythos review: MERGE with notes)
@@ -44,8 +45,8 @@ Pins: the E3 waiver and E1m digests were measured on the unchanged s3a-ii-b tip 
 ## Rules 16, 17
 (a) Period rent in advance suits equipment rental, storage, coworking desks, vehicle leases and room hire. (b) Any time component on an interval or service-use source can use it unchanged. (c) Narrower: one quantity band per advance time line.
 
-## Controls (rule 24; 10 new, 5 re-pointed)
-New: billing-time-advance-floor, billing-time-agreed-end-clip, billing-time-keep-paid-period, billing-time-overrun-on-top, billing-time-held-cycle-no-floor, billing-time-held-due-at-return, billing-held-from-every-band, billing-advance-time-reader, billing-amount-discount-net, billing-amount-discount-reader.
+## Controls (rule 24; 11 new, 5 re-pointed)
+New: billing-time-advance-floor, billing-time-agreed-end-clip, billing-time-keep-paid-period, billing-time-overrun-on-top, billing-time-held-cycle-no-floor, billing-time-held-due-at-return, billing-held-from-every-band, billing-advance-time-reader, billing-amount-discount-net, billing-amount-discount-reader, billing-amount-discount-meter-per-cycle.
 Re-pointed: billing-timing-advance-time, billing-advance-arrears-closed-only, billing-timing-absent-pause, billing-timing-service-use-early-return, billing-pricing-reader.
 All of them reproduced and restored with the local harness.
 
