@@ -37,6 +37,14 @@ export const BILLING_ADVANCE_TIME_READER = 59;
  * every role as before keeps its bytes and reader. Rung 60, claimed in
  * NUMBER-RESERVATIONS.md (rungs tolerate gaps; 57-59 are other lanes'). */
 export const BILLING_ROLE_SOURCE_READER = 60;
+/** BILLING-1 s3b: a plan whose charges are drafted as lines of a declared
+ * receivable document type (`bindings.drafts`). Older readers refuse it by
+ * name: they would quote it statelessly, ignoring what is already drafted.
+ * Rung 65, claimed in NUMBER-RESERVATIONS.md. */
+export const BILLING_DRAFT_READER = 65;
+/** The Generate charges operation's capability (s3b). */
+export const BILLING_GENERATE_CAPABILITY =
+  'northstar.billing:capability.generate';
 export const BILLING_QUOTE_CAPABILITY = 'northstar.billing:capability.quote';
 export const BILLING_TERMS_CAPABILITY = 'northstar.billing:capability.terms';
 export const billingPeriods = [
@@ -270,6 +278,12 @@ export const BillingPlanSchema = z
                 .optional(),
             }),
           ])
+          .optional(),
+        // s3b: Generate charges drafts this plan's due charges as lines of a
+        // declared receivable document type with lines (resolved by the
+        // compiler, never by name). Absent keeps every earlier plan's bytes.
+        drafts: z
+          .strictObject({ generateOperationId: id, documentEntityId: id })
           .optional(),
         publishOperationId: id,
         overrideOperationId: id,
@@ -661,6 +675,14 @@ export function hasBillingAmountDiscount(plan: unknown): boolean {
   );
 }
 
+/** Whether a plan's charges are drafted as document lines (s3b). It reads
+ * the stored JSON shape, as hasBillingRules does. */
+export function hasBillingDrafts(plan: unknown): boolean {
+  return (
+    isRecord(plan) && isRecord(plan.bindings) && isRecord(plan.bindings.drafts)
+  );
+}
+
 /** Whether a plan needs calculation v5: timing or a pricing key. */
 export function hasBillingV5Keys(plan: unknown): boolean {
   return hasBillingTiming(plan) || hasBillingPricing(plan);
@@ -700,6 +722,7 @@ export function billingReleaseTerms(
       Array.isArray(roleBindings) && roleBindings.length > 0
         ? BILLING_ROLE_SOURCE_READER
         : 0,
+      list.some(hasBillingDrafts) ? BILLING_DRAFT_READER : 0,
       billingPlanFloor(agreed, arrears, rules, timed, priced, advanceTime),
     ),
   };
@@ -771,6 +794,7 @@ export function billingReleaseMismatch(
         BILLING_PRICING_READER,
         BILLING_ADVANCE_TIME_READER,
         BILLING_ROLE_SOURCE_READER,
+        BILLING_DRAFT_READER,
       ].includes(surfaceFloor))
   );
 }

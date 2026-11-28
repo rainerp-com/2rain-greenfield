@@ -96,11 +96,50 @@ export function billingPlansIn(payload: unknown) {
     return [];
   return BillingPlansSchema.parse(payload.billingPlans);
 }
+/**
+ * BILLING-1 s3b: what a service has already drafted, as the review reads it:
+ * the checkpoint (the cycle the review starts at), the cents of live lines
+ * per occurrence, and every term pin earlier reviews used. Only Generate
+ * supplies it; the quote read model reviews statelessly, as before.
+ */
+export interface BillingPriorCoverage {
+  readonly periodStart: string;
+  readonly allocations: BillingQuoteEvidence['allocations'];
+  readonly termPins: NonNullable<BillingQuoteEvidence['termPins']>;
+}
+
+type ReadModelRequest = Parameters<SemanticQueryReadModelExecutor>[0];
+
+/** The quote's review of one billed record, before it is serialized. */
+export type BillingServiceReview = Awaited<
+  ReturnType<typeof billingServiceReview>
+>;
+
 export function billingQuoteReadModel(
   pool: Pool,
 ): SemanticQueryReadModelExecutor {
-  return async ({ view, definition, result, arguments: args, gateway }) => {
+  return async (request) => {
+    const { result } = request;
     if (result.outcome !== 'exact' || !result.records.length) return result;
+    const reviewed = await billingServiceReview(pool, request);
+    return reviewed.result;
+  };
+}
+
+/**
+ * The quote read model's work for one billed record, shared with Generate
+ * charges (s3b), which passes the service's prior coverage. Without `prior`
+ * the evidence, the review and the serialized result are exactly the read
+ * model's (periodStart at the anchor, no allocations, no pins).
+ */
+export async function billingServiceReview(
+  pool: Pool,
+  { view, definition, result, arguments: args, gateway }: ReadModelRequest,
+  prior?: BillingPriorCoverage,
+) {
+  {
+    if (result.outcome !== 'exact' || !result.records.length)
+      throw new Error('Unbound billing quote');
     const surface = view.projections.surface;
     const p = billingPlansIn(surface.payload).find(
       (p) => p.bindings?.quoteQueryId === definition.queryId,
@@ -282,7 +321,7 @@ export function billingQuoteReadModel(
       serviceUnit: p.serviceUnit,
       zone: fields.zone,
       anchor,
-      periodStart: anchor,
+      periodStart: prior?.periodStart ?? anchor,
       serviceEnd: end,
       asOf: snapshot.as_of.toISOString(),
       basis: 'agreed',
@@ -297,7 +336,8 @@ export function billingQuoteReadModel(
       usage: [],
       tables: snapshot.tables,
       assignments,
-      allocations: [],
+      allocations: prior?.allocations ?? [],
+      ...(prior?.termPins.length && { termPins: prior.termPins }),
     });
     const target = definition.readModel?.resultFields.explanation;
     if (!target) throw new Error('Missing quote explanation binding');
@@ -327,51 +367,75 @@ export function billingQuoteReadModel(
         arrears,
       );
       return {
-        ...result,
-        records: [
-          {
-            ...base,
-            // A billed line's parent is named beside the review, as in a
-            // quote, so a later draft can fence on the header it read.
-            values: {
-              ...base.values,
-              [target]: JSON.stringify(
-                read.parent
-                  ? { ...review, source: { parent: parentOf(read.parent) } }
-                  : review,
-              ),
+        kind: 'review' as const,
+        plan: p,
+        review,
+        evidence,
+        source: {
+          entityId: row.entityId,
+          recordId: row.recordId,
+          revision: row.revision,
+          ...(read.parent && {
+            parent: {
+              ...parentOf(read.parent),
+              entityId: read.parent.record.entityId,
             },
-          },
-        ],
+          }),
+        },
+        result: {
+          ...result,
+          records: [
+            {
+              ...base,
+              // A billed line's parent is named beside the review, as in a
+              // quote, so a later draft can fence on the header it read.
+              values: {
+                ...base.values,
+                [target]: JSON.stringify(
+                  read.parent
+                    ? { ...review, source: { parent: parentOf(read.parent) } }
+                    : review,
+                ),
+              },
+            },
+          ],
+        },
       };
     }
     const quote = quoteBillingService(p, evidence);
     return {
-      ...result,
-      records: [
-        {
-          ...base,
-          values: {
-            ...base.values,
-            [target]: JSON.stringify({
-              ...quote,
-              plan: { id: p.id, version: p.version, digest: quote.planDigest },
-              source: {
-                queryId: source.queryId,
-                recordId: row.recordId,
-                revision: row.revision,
-                sourceRevision: evidence.sourceRevision,
-                cursor: evidence.cursor,
-                basis: evidence.basis,
-                ...(read.parent && { parent: parentOf(read.parent) }),
-              },
-              release: evidence.release,
-            }),
+      kind: 'quote' as const,
+      result: {
+        ...result,
+        records: [
+          {
+            ...base,
+            values: {
+              ...base.values,
+              [target]: JSON.stringify({
+                ...quote,
+                plan: {
+                  id: p.id,
+                  version: p.version,
+                  digest: quote.planDigest,
+                },
+                source: {
+                  queryId: source.queryId,
+                  recordId: row.recordId,
+                  revision: row.revision,
+                  sourceRevision: evidence.sourceRevision,
+                  cursor: evidence.cursor,
+                  basis: evidence.basis,
+                  ...(read.parent && { parent: parentOf(read.parent) }),
+                },
+                release: evidence.release,
+              }),
+            },
           },
-        },
-      ],
+        ],
+      },
     };
-  };
+  }
 }
 
 async function readArrearsCycle(

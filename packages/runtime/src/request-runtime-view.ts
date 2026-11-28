@@ -277,10 +277,13 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // s3a-ii-c; assigned at TRAIN-AC).
     // 60 reads billing roles beyond the billed record: a customer link, a
     // logical dateTime start or end, a billed line's parent
-    // (BILLING_ROLE_SOURCE_READER, G1-ENGINE-ROLE-BINDING). A literal, because
+    // (BILLING_ROLE_SOURCE_READER, G1-ENGINE-ROLE-BINDING).
+    // 65 reads a plan whose charges are drafted as document lines
+    // (BILLING_DRAFT_READER, BILLING-1 s3b; 61-64 belong to other lanes). A
+    // literal, because
     // the name law keeps engine names out of this generic file;
     // request-runtime-view.test.ts pins it to the constant.
-    maximumSupportedVersion: 60,
+    maximumSupportedVersion: 65,
   },
 });
 
