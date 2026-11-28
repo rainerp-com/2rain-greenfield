@@ -412,16 +412,24 @@ test(
                 0,
                 "company B quoted company A's line",
               );
-              const strayLine = await line(header.recordId, {
+              // The platform already refuses a line whose company differs
+              // from its agreement's; were one written, the parent read under
+              // the line's company would find no agreement.
+              const stray = await line(header.recordId, {
                 company: companyB,
-              });
-              if (strayLine.outcome === 'succeeded')
+              }).then(
+                (result) => result,
+                (error: Error & { code?: string }) => error,
+              );
+              if (stray instanceof Error)
+                assert.equal(stray.code, 'MODULE_RELATION_VIOLATION');
+              else if (stray.outcome === 'succeeded')
                 await assert.rejects(
                   () =>
                     explained(
                       'agreement_line',
                       'agreement_lines',
-                      strayLine.readBack!.recordId,
+                      stray.readBack!.recordId,
                       companyB,
                     ),
                   "a line in company B billed from company A's agreement",
