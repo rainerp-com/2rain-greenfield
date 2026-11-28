@@ -1400,8 +1400,8 @@
       "name": "billing-time-agreed-end-clip",
       "claim": "The advance-time floor stops at the agreed end: the second week bills days 7-10, never the whole week (E6 day 7: 300.00).",
       "file": "packages/domain/src/billing/quote.ts",
-      "original": ".reduce((m, o) => Math.max(m, Math.min(o.fullEnd, agreedEnd)), anchor)",
-      "replacement": ".reduce((m, o) => Math.max(m, o.fullEnd), anchor)",
+      "original": "(m, o) => Math.max(m, Math.min(o.fullEnd, agreedEnd)),",
+      "replacement": "(m, o) => Math.max(m, o.fullEnd),",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "^B2 time: rent billed in advance per invoice period on the agreed interval \\(E6\\)$"
@@ -1418,8 +1418,8 @@
       "name": "billing-time-keep-paid-period",
       "claim": "keepPaidPeriod for advance time: an early return never shrinks the opened week (returned day 5: 210.00, not 150.00).",
       "file": "packages/domain/src/billing/quote.ts",
-      "original": ".reduce((m, o) => Math.max(m, Math.min(o.fullEnd, agreedEnd)), anchor)",
-      "replacement": ".reduce((m, o) => Math.max(m, Math.min(o.fullEnd, agreedEnd, serviceEnd ?? agreedEnd)), anchor)",
+      "original": "(m, o) => Math.max(m, Math.min(o.fullEnd, agreedEnd)),",
+      "replacement": "(m, o) =>\n              Math.max(m, Math.min(o.fullEnd, agreedEnd, serviceEnd ?? agreedEnd)),",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "^B2 time: early return, keepPaidPeriod and the overrun over service use \\(E6\\)$"
