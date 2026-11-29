@@ -1,0 +1,26 @@
+A C1     applied+compiled
+A C2     applied+compiled
+A C3     refused  {"code":"CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET","message":"northstar.app:entity.price_list is read or written as a whole by a platform capability (plan §10.6), so it cannot be customized.","status":"refused","patchIndex":2}
+A C4     refused  {"code":"CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET","message":"northstar.app:entity.price_list_assignment is read or written as a whole by a platform capability (plan §10.6), so it cannot be customized.","status":"refused","patchIndex":2}
+A C5     unsupported  {"message":"Choose a tenant record type with its own list and record page.","missingCapability":"links on this source record type","status":"unsupported","patchIndex":2}
+A C6     refused  {"code":"CUSTOMIZE_CHOICE_PLATFORM_OWNED","message":"The choices of Payment terms belong to the platform; only a choice field added by customization can gain choices.","status":"refused","patchIndex":2}
+A C7     refused  {"code":"CUSTOMIZE_CHOICE_PLATFORM_OWNED","message":"The choices of Payment terms belong to the platform; only a choice field added by customization can gain choices.","status":"refused","patchIndex":2}
+A C8     applied+compiled
+A C9     unsupported  {"message":"This record type already has a line table, or its generated line type name is in use.","missingCapability":"multiple line tables","status":"unsupported","patchIndex":3}
+A C10    applied+compiled
+A C11    applied+compiled
+A C11b   applied, compile failed  ["COMPILER_TYPE_INVALID | $.workflows | northstar.app:operation.sales_order_release"]
+A C12    invalid  {"issues":["workflow.trigger: Invalid input"],"status":"invalid"}
+A C13    unsupported  {"message":"Choose a tenant record type with its own list and record page.","missingCapability":"links on this source record type","status":"unsupported","patchIndex":5}
+A C14    applied+compiled
+A C15    refused  {"code":"CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET","message":"northstar.app:entity.sales_order_line is read or written as a whole by a platform capability (plan §10.6), so it cannot be customized.","status":"refused","patchIndex":6}
+A C16    applied, compile failed  ["COMPILER_TYPE_INVALID | $.workflows | northstar.app:machine.sales_order_lifecycle"]
+A K1     refused  {"code":"CUSTOMIZE_CHOICE_PLATFORM_OWNED","message":"The choices of Method belong to the platform; only a choice field added by customization can gain choices.","status":"refused","patchIndex":6}
+A K2     applied+compiled
+A K3     unsupported  {"message":"Choose a tenant record type with its own list and record page.","missingCapability":"links on this source record type","status":"unsupported","patchIndex":7}
+A K4     refused  {"code":"CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET","message":"northstar.app:entity.customer_payment is read or written as a whole by a platform capability (plan §10.6), so it cannot be customized.","status":"refused","patchIndex":7}
+A K5     applied+compiled
+A K6     applied+compiled
+A K7     applied, compile failed  ["COMPILER_TYPE_INVALID | $.workflows | northstar.app:operation.customer_invoice_post"]
+A K8     applied+compiled
+B CB1    failed  ["COMPILER_TYPE_INVALID | $.rollups | northstar.app:field.custom_blanket_order_released_total"]

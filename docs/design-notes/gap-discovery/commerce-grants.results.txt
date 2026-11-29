@@ -1,0 +1,21 @@
+ticket                         applied+compiled 
+sales_order_create             applied+compiled 
+sales_order_line_create        applied+compiled 
+sales_order_update             applied+compiled 
+sales_order_release            applied, compile failed ["COMPILER_TYPE_INVALID | $.workflows | northstar.app:operation.sales_order_release"]
+reservation_create             applied+compiled 
+reservation_reserve            applied, compile failed ["COMPILER_TYPE_INVALID | $.workflows | northstar.app:operation.reservation_reserve"]
+shipment_create                applied+compiled 
+shipment_line_create           applied+compiled 
+shipment_post                  applied, compile failed ["COMPILER_TYPE_INVALID | $.workflows | northstar.app:operation.shipment_post"]
+customer_invoice_create        applied+compiled 
+customer_invoice_line_create   applied+compiled 
+customer_invoice_post          applied, compile failed ["COMPILER_TYPE_INVALID | $.workflows | northstar.app:operation.customer_invoice_post"]
+customer_payment_create        applied+compiled 
+customer_payment_post          applied, compile failed ["COMPILER_TYPE_INVALID | $.workflows | northstar.app:operation.customer_payment_post"]
+purchase_order_create          applied+compiled 
+goods_receipt_post             applied, compile failed ["COMPILER_TYPE_INVALID | $.workflows | northstar.app:operation.goods_receipt_post"]
+vendor_bill_create             applied+compiled 
+vendor_bill_post               applied, compile failed ["COMPILER_TYPE_INVALID | $.workflows | northstar.app:operation.vendor_bill_post"]
+vendor_credit_create           applied+compiled 
+price_list_entry_create        applied+compiled 
