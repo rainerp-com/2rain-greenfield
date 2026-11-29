@@ -35,7 +35,7 @@ export const AUTHORING_RULES: Readonly<
   ],
   CUSTOMIZE_TARGET_NOT_CHOICE: ['addChoice targets a choice field only.'],
   CUSTOMIZE_CHOICE_PLATFORM_OWNED: [
-    'Only choice fields added by customization can gain choices; the listed choice fields are the ones that can.',
+    'The listed choice fields accept new options. For a request to extend any other platform choice field, report missingCapability "CUSTOMIZE_CHOICE_PLATFORM_OWNED".',
   ],
   CUSTOMIZE_LIST_VIEW_INVALID: [
     'A list has at most eight saved views. A saved view sorts only by sortable columns it shows and pins at most one declared value per filter field. Hiding columns must keep the columns a saved view uses.',

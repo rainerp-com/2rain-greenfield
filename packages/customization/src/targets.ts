@@ -33,6 +33,7 @@ import {
 import { formulaFieldType } from '../../canonical-model/src/formula-validation-bindings.js';
 import { resolveValidationPath } from '../../canonical-model/src/formula-validation-path.js';
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
+import { admitsTenantChoices } from './apply/shared.js';
 import { isTenantId, linkTarget, listColumnId } from './apply.js';
 import type { LiteralValidationTarget } from './validation-draft.js';
 
@@ -566,7 +567,7 @@ export function customizationTargets(definition: {
   const choiceFields = definition.fields
     .filter(
       (field) =>
-        isTenantId(String(field.fieldId)) &&
+        admitsTenantChoices(String(field.fieldId)) &&
         (field.fieldType as Json).kind === 'enumFieldType',
     )
     .map((field) => ({

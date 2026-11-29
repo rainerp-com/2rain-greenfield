@@ -1461,6 +1461,27 @@ export async function runBuildCase(
       if (!ok)
         result.reasons.push('the validation rule is not the requested one');
     }
+    if (expect.outcome === 'choice' && result.activated) {
+      const options = (targets: CustomizationTargets) =>
+        targets.choiceFields.find(
+          (field) => localOf(field.fieldId) === expect.field,
+        )?.options;
+      const prior = options(boardsBefore);
+      const current = options(await opened.service.targets());
+      result.e2e = true;
+      result.behaviour =
+        result.kinds.length === 1 &&
+        result.kinds[0] === 'addChoice' &&
+        !!prior &&
+        !prior.includes(expect.label) &&
+        !!current &&
+        current.length === prior.length + 1 &&
+        [...prior, expect.label].every((option) => current.includes(option));
+      if (!result.behaviour)
+        result.reasons.push(
+          `Expected ${expect.field} to gain the choice "${expect.label}".`,
+        );
+    }
     if (expect.outcome === 'templateBinding' && result.activated) {
       const misses = templateBindingMisses(
         expect,

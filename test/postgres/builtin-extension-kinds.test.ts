@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import test from 'node:test';
-import { promisify } from 'node:util';
 
 import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { MAX_CUSTOMIZATION_CHANGE_PATCHES } from '../../packages/customization/src/patch.js';
-import { COMPANY, worldOver, type AgentWorld } from '../agent/agent-world.js';
+import { worldOver } from '../agent/agent-world.js';
 import {
   builtins,
   extensionPatches,
 } from '../helpers/builtin-extension-kinds.js';
-import { runOrders } from '../helpers/builtin-order-journey.js';
+import {
+  reconcileOrders,
+  runOrders,
+} from '../helpers/builtin-order-journey.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 async function installExtensions(databaseUrl: string, tenantSlug: string) {
@@ -41,51 +42,6 @@ async function installExtensions(databaseUrl: string, tenantSlug: string) {
   } finally {
     await opened.close();
   }
-}
-
-async function reconcile(world: AgentWorld) {
-  const { tenantId, environmentId, principalId } = world.runtime.identity;
-  const url = new URL(world.databaseUrl);
-  url.username = 'north_star_runtime';
-  const { stdout } = await promisify(execFile)(
-    process.execPath,
-    [
-      '--import',
-      'tsx',
-      'scripts/reconcile-inventory.ts',
-      tenantId,
-      environmentId,
-      principalId,
-      COMPANY,
-    ],
-    { env: { ...process.env, DATABASE_URL: url.href } },
-  ).catch((error: unknown) => {
-    // The CLI also prints its report on exit 2 (discrepant) or 3 (indeterminate).
-    if (
-      error instanceof Error &&
-      'stdout' in error &&
-      typeof error.stdout === 'string' &&
-      error.stdout.trim()
-    )
-      return { stdout: error.stdout };
-    throw error;
-  });
-  const report = JSON.parse(stdout.trim().split('\n').at(-1)!) as {
-    outcome: string;
-    findings: unknown[];
-  };
-  // Main's source-document reconciler has no expected effects for the
-  // shipment posting family yet, so every tenant that ships (customized or
-  // not) reads indeterminate with exactly that one finding. Pin it: any other
-  // finding, or a different outcome between the tenants, is extension harm.
-  const codes = report.findings
-    .map((finding) => (finding as { code?: unknown }).code)
-    .sort();
-  assert.ok(
-    codes.every((code) => code === 'SOURCE_DOCUMENT_TYPE_UNRECOGNIZED'),
-    stdout,
-  );
-  return { outcome: report.outcome, codes };
 }
 
 test(
@@ -133,9 +89,10 @@ test(
             const observed = await runOrders(extended, true, instant);
             const control = await runOrders(uncustomized, false, instant);
             assert.deepEqual(observed, control);
-            const reconciled: Awaited<ReturnType<typeof reconcile>>[] = [];
+            const reconciled: Awaited<ReturnType<typeof reconcileOrders>>[] =
+              [];
             for (const world of [extended, uncustomized])
-              reconciled.push(await reconcile(world));
+              reconciled.push(await reconcileOrders(world));
             await t.test(
               'both tenants reconcile identically, with only the known shipment gap',
               () => {

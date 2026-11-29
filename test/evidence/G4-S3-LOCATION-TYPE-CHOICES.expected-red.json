@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "G4-S3-LOCATION-TYPE-CHOICES",
+  "entries": [
+    {
+      "name": "g4-choice-payment-terms",
+      "claim": "Engine-owned payment terms refuse tenant options.",
+      "file": "packages/customization/src/apply/shared.ts",
+      "original": "Object.freeze(['location_type'])",
+      "replacement": "Object.freeze(['location_type', 'sales_order_payment_terms'])",
+      "test": {
+        "files": ["test/unit/location-type-choices.test.ts"],
+        "namePattern": "^every other first-party choice and currency field returns the platform-owned refusal$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/location-type-choices.test.ts",
+          "name": "every other first-party choice and currency field returns the platform-owned refusal",
+          "expected": "northstar.app:field.sales_order_payment_terms"
+        }
+      ]
+    },
+    {
+      "name": "g4-choice-engine-read",
+      "claim": "A fulfillment decision that starts consuming the extensible field trips the source guard.",
+      "file": "packages/postgres-provider/src/fulfillment-read-model.ts",
+      "original": "found.values[`${ns}:field.location_status`]",
+      "replacement": "found.values[`${ns}:field.location_type`]",
+      "test": {
+        "files": ["test/unit/location-type-choices.test.ts"],
+        "namePattern": "^engines do not read a platform field that admits tenant choices$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/location-type-choices.test.ts",
+          "name": "engines do not read a platform field that admits tenant choices",
+          "expected": "fulfillment-read-model.ts refers to extensible platform field location_type"
+        }
+      ]
+    }
+  ]
+}

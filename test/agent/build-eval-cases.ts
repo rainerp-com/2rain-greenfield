@@ -69,6 +69,7 @@ export interface TypeSpec {
 /** Hand-written buckets for the free-text `missingCapability`. */
 export const CAPABILITY_BUCKETS = {
   // Word boundaries (slice 2, item 6): "pin" must not match "overlapping".
+  platformChoice: /\bCUSTOMIZE_CHOICE_PLATFORM_OWNED\b/u,
   address: /\baddress(?:es)?\b|\bmaps?\b|\bpins?\b|\bgeo/iu,
   board: /\bboards?\b|\bkanban/iu,
   booking:
@@ -102,6 +103,11 @@ export interface WorkflowCallSpec {
 }
 
 export type Expectation =
+  | {
+      readonly outcome: 'choice';
+      readonly field: string;
+      readonly label: string;
+    }
   | {
       readonly outcome: 'ratePlan';
       readonly kind: 'time' | 'meter' | 'fixed';
@@ -1519,6 +1525,22 @@ export const BUILD_CASES: readonly BuildCase[] = [
       ],
     },
   },
+  {
+    id: 'G4S3A',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'Our field repair crews carry stock on the road. Add Van to the built-in Location type choices.',
+    expect: { outcome: 'choice', field: 'location_type', label: 'Van' },
+  },
+  {
+    id: 'G4S3B',
+    split: 'test',
+    category: 'unsupported',
+    request:
+      'Add Net 90 to the existing Payment terms choices on sales orders.',
+    expect: { outcome: 'unsupported', capabilities: ['platformChoice'] },
+  },
   // CUSTOMIZE-6 slice 1 (rule 12): decimal, money (fixed and stored),
   // quantity and long text, across rentals, logistics, clinics and
   // distribution. Written by hand from the request text before any run.
@@ -2486,6 +2508,7 @@ export function templateBindingMisses(
  */
 export function scoredKinds(c: BuildCase): readonly string[] {
   const e = c.expect;
+  if (e.outcome === 'choice') return ['addChoice'];
   if (e.outcome === 'workflow') return ['saveWorkflow'];
   if (e.outcome === 'board') return ['addBoardViewRevision'];
   if (e.outcome === 'map') return ['addMapViewRevision'];
@@ -2533,7 +2556,6 @@ const noCase = (reason: string): EvalCaseException => ({
 });
 export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
   Object.freeze({
-    addChoice: noCase('No request adds an option to an existing choice field.'),
     arrangeLayout: noCase('No request orders, hides or relabels list columns.'),
     saveListView: noCase('No request saves a filtered or sorted list view.'),
     addMetricCard: noCase('No request adds a metric card to Today.'),

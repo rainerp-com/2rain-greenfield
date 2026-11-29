@@ -5,6 +5,8 @@
 import {
   type Json,
   type Outcome,
+  TENANT_LOCAL_PREFIX,
+  admitsTenantChoices,
   isTenantId,
   list,
   localOf,
@@ -29,14 +31,10 @@ export function addChoice(
       `There is no field ${enumFieldId} to add a choice to.`,
     );
   }
-  // A first-party choice list can be branched on by a platform capability --
-  // a location's inventory status decides what stock may be sold -- and no
-  // published dependency set clears one yet (plan §10.6). v1 widens only the
-  // choice lists a tenant added.
-  if (!isTenantId(enumFieldId)) {
+  if (!admitsTenantChoices(enumFieldId)) {
     return refusal(
       'CUSTOMIZE_CHOICE_PLATFORM_OWNED',
-      `The choices of ${String(field.label)} belong to the platform; only a choice field added by customization can gain choices.`,
+      `The choices of ${String(field.label)} are fixed by the platform.`,
     );
   }
   const boundary = tierBoundary(String((field.entity as Json).targetId));
@@ -61,10 +59,13 @@ export function addChoice(
     );
   }
   const fieldLocal = localOf(enumFieldId);
+  const optionPrefix = isTenantId(enumFieldId)
+    ? fieldLocal
+    : TENANT_LOCAL_PREFIX + fieldLocal;
   options.push({
     kind: 'enumOption',
     label: option.trim(),
-    optionId: `${namespaceOf(authored)}:option.${fieldLocal}_${slug(option)}`,
+    optionId: `${namespaceOf(authored)}:option.${optionPrefix}_${slug(option)}`,
     orderKey:
       Math.max(0, ...options.map((candidate) => Number(candidate.orderKey))) +
       10,

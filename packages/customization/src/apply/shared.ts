@@ -61,6 +61,17 @@ export const RECORD_RELATED_DISPLAY_LIMIT = 4;
 /** SurfaceCompositionSchema.children bounds the datasets on one record page. */
 export const LINE_TABLE_LIMIT = 12;
 
+/** Platform fields whose option IDs no engine interprets. The engine-source guard covers each entry. */
+export const EXTENSIBLE_PLATFORM_CHOICE_FIELDS: readonly string[] =
+  Object.freeze(['location_type']);
+
+export function admitsTenantChoices(fieldId: string): boolean {
+  return (
+    isTenantId(fieldId) ||
+    EXTENSIBLE_PLATFORM_CHOICE_FIELDS.includes(localOf(fieldId))
+  );
+}
+
 export function recordTypeEntityId(namespace: string, label: string): string {
   return `${namespace}:entity.${TENANT_LOCAL_PREFIX}${slug(label)}`;
 }

@@ -386,11 +386,7 @@ test('built-in extensions leave the named dependency, choice, line and link refu
         : 'built-in links to built-in targets',
     );
   }
-  for (const local of [
-    'location_type',
-    'location_status',
-    'purchase_order_payment_terms',
-  ]) {
+  for (const local of ['location_status', 'purchase_order_payment_terms']) {
     const choice = apply({
       kind: 'addChoice',
       enumField: `${NS}:field.${local}`,

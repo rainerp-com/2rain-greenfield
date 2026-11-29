@@ -179,6 +179,7 @@ export function requestType(c: BuildCase): RequestType {
   if (expect.outcome === 'unsupported') return 'refusal';
   if (expect.outcome === 'workflow') return 'workflow';
   if (
+    expect.outcome === 'choice' ||
     expect.outcome === 'board' ||
     expect.outcome === 'map' ||
     expect.outcome === 'validation' ||

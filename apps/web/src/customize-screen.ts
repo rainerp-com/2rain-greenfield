@@ -789,7 +789,7 @@ function documentFieldForm(targets: CustomizationTargets): string {
 
 function choiceForm(targets: CustomizationTargets): string {
   if (targets.choiceFields.length === 0) {
-    return '<fieldset><legend>A new choice</legend><p>Choices can be added to choice fields a customization created; there are none yet.</p></fieldset>';
+    return '<fieldset><legend>A new choice</legend><p>No choice fields are available to extend in this release.</p></fieldset>';
   }
   const options = targets.choiceFields
     .map(

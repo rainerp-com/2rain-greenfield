@@ -56,6 +56,7 @@
     "test/postgres/line-totals-derive-and-total.test.ts": 181,
     "test/postgres/line-totals-maximum-and-template.test.ts": 239,
     "test/postgres/location-runtime.test.ts": 11,
+    "test/postgres/location-type-choices.test.ts": 300,
     "test/postgres/locations.test.ts": 44,
     "test/postgres/logical-fields.test.ts": 311,
     "test/postgres/migrations.test.ts": 24,

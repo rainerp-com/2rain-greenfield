@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, NS, type AgentWorld } from '../agent/agent-world.js';
 import {
@@ -16,18 +18,15 @@ export async function runOrders(
   world: AgentWorld,
   customized: boolean,
   instant: string,
+  location = ids().calgary,
 ) {
-  const {
-    notebook: item,
-    calgary: location,
-    cascade: supplier,
-    lethbridge: customer,
-  } = ids();
+  const { notebook: item, cascade: supplier, lethbridge: customer } = ids();
   const po = await purchaseOrder(
     world,
     supplier,
     [{ item, quantity: '7', price: '3.25' }],
     false,
+    location,
   );
   const so = await salesOrder(
     world,
@@ -305,4 +304,49 @@ export async function runOrders(
     due,
     currency: posted.values[f('customer_invoice_currency')],
   };
+}
+
+export async function reconcileOrders(world: AgentWorld) {
+  const { tenantId, environmentId, principalId } = world.runtime.identity;
+  const url = new URL(world.databaseUrl);
+  url.username = 'north_star_runtime';
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      'scripts/reconcile-inventory.ts',
+      tenantId,
+      environmentId,
+      principalId,
+      COMPANY,
+    ],
+    { env: { ...process.env, DATABASE_URL: url.href } },
+  ).catch((error: unknown) => {
+    // The CLI also prints its report on exit 2 (discrepant) or 3 (indeterminate).
+    if (
+      error instanceof Error &&
+      'stdout' in error &&
+      typeof error.stdout === 'string' &&
+      error.stdout.trim()
+    )
+      return { stdout: error.stdout };
+    throw error;
+  });
+  const report = JSON.parse(stdout.trim().split('\n').at(-1)!) as {
+    outcome: string;
+    findings: unknown[];
+  };
+  // Main's source-document reconciler has no expected effects for the
+  // shipment posting family yet, so every tenant that ships (customized or
+  // not) reads indeterminate with exactly that one finding. Pin it: any other
+  // finding, or a different outcome between the tenants, is extension harm.
+  const codes = report.findings
+    .map((finding) => (finding as { code?: unknown }).code)
+    .sort();
+  assert.ok(
+    codes.every((code) => code === 'SOURCE_DOCUMENT_TYPE_UNRECOGNIZED'),
+    stdout,
+  );
+  return { outcome: report.outcome, codes };
 }
