@@ -21,6 +21,8 @@ import {
   visit,
   measuredFixture,
 } from '../helpers/measured-entry-fixture.js';
+import type { PoolClient } from 'pg';
+import { lockWaiters } from '../helpers/line-totals-suite.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import { startRuntime } from '../helpers/customization-fixture.js';
 import {
@@ -152,10 +154,94 @@ test(
             'UNIT_CONVERSION_UNAVAILABLE',
             'zero hid a missing rule',
           );
-          const identity = await world.invoke(
-            'custom_cut_ticket_create',
-            command(cut, 'cut_ticket', '0', 'EA'),
-          );
+          const active = runtime.activeReleaseId;
+          const old = (
+            await pool.query(
+              'SELECT release_id FROM platform.tenant_releases WHERE tenant_id=$1 AND environment_id=$2 AND content_hash=$3',
+              [
+                scope.runtime.tenantId,
+                scope.runtime.environmentId,
+                parsed.bootstrap.compiled.releaseRoot,
+              ],
+            )
+          ).rows[0].release_id;
+          const lockPointer = async (client: PoolClient) => {
+            await client.query('BEGIN');
+            await client.query(
+              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+              [
+                scope.runtime.tenantId,
+                scope.runtime.environmentId,
+                scope.runtime.principalId,
+              ],
+            );
+            return (
+              await client.query(
+                'SELECT release_id FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2 FOR UPDATE',
+                [scope.runtime.tenantId, scope.runtime.environmentId],
+              )
+            ).rows[0].release_id as string;
+          };
+          const move = async (client: PoolClient, from: string, to: string) => {
+            await assertNoLiveRowsUnderSwap(client, scope.runtime, from, to);
+            const changed = await client.query(
+              'UPDATE platform.active_release_pointers SET release_id=$3,fence=fence+1 WHERE tenant_id=$1 AND environment_id=$2 AND release_id=$4',
+              [scope.runtime.tenantId, scope.runtime.environmentId, to, from],
+            );
+            assert.equal(changed.rowCount, 1);
+            await client.query('COMMIT');
+          };
+          const createIdentity = () =>
+            world.invoke(
+              'custom_cut_ticket_create',
+              command(cut, 'cut_ticket', '0', 'EA'),
+            );
+          const gate = await pool.connect();
+          const holdingUnit = await pool.connect();
+          let identity;
+          try {
+            // A writer with a pinned view must lose to a committed release swap.
+            assert.equal(await lockPointer(gate), active);
+            const stale = reject(
+              createIdentity(),
+              'UNIT_CONVERSION_UNAVAILABLE',
+              'an old writer committed past the swap',
+            );
+            void stale.catch(() => {});
+            await lockWaiters(pool, 1);
+            await move(gate, active, old);
+            await stale;
+            assert.equal(await lockPointer(gate), old);
+            await move(gate, old, active);
+            // The writer's shared pointer lock outlives its blocked unit read.
+            await holdingUnit.query('BEGIN');
+            await holdingUnit.query(
+              'SELECT record_id FROM north_star_module."' +
+                physicalNameFor('table', u.entityId) +
+                '" WHERE record_id=$1 FOR UPDATE',
+              [base.recordId],
+            );
+            const saving = createIdentity();
+            void saving.catch(() => {});
+            await lockWaiters(pool, 1);
+            const rollingBack = lockPointer(gate).then((from) =>
+              move(gate, from, old),
+            );
+            void rollingBack.catch(() => {});
+            await lockWaiters(pool, 2);
+            await holdingUnit.query('COMMIT');
+            identity = await saving;
+            await reject(
+              rollingBack,
+              'UNIT_ENTRY_ROLLBACK_REFUSED',
+              'swap missed the last accepted measured write',
+            );
+          } finally {
+            await holdingUnit.query('ROLLBACK');
+            holdingUnit.release();
+            await gate.query('ROLLBACK');
+            gate.release();
+          }
           assert.equal(
             identity.readBack?.values[cut.evidence.direction],
             'identity',
@@ -322,31 +408,6 @@ test(
           });
           await rule('12', '1', false, false);
           const preferred = await rule('1', '24', true, true);
-          const overflowing = command(
-            cut,
-            'cut_ticket',
-            '5000000000000000000',
-            'BOX',
-          );
-          const beforeOverflow = await countReceipts();
-          await reject(
-            world.invoke('custom_cut_ticket_create', overflowing),
-            'UNIT_QUANTITY_OUT_OF_RANGE',
-            'a stock overflow reached storage',
-          );
-          assert.equal(
-            (
-              await pool.query(
-                'SELECT record_id FROM north_star_module."' +
-                  physicalNameFor('table', cut.entityId) +
-                  '" WHERE record_id=$1',
-                [overflowing.recordId],
-              )
-            ).rowCount,
-            0,
-          );
-          assert.equal(await countReceipts(), beforeOverflow);
-
           await reject(
             rule('24', '1', false, true),
             'UNIT_CONVERSION_AMBIGUOUS',
@@ -385,6 +446,32 @@ test(
               'UNIT_ENTRY_GROUP_INVALID',
               'base diverged from saved evidence',
             );
+            if (binding === cut) {
+              const overflowing = command(
+                cut,
+                'cut_ticket',
+                '5000000000000000000',
+                'BOX',
+              );
+              const beforeOverflow = await countReceipts();
+              await reject(
+                world.invoke('custom_cut_ticket_create', overflowing),
+                'UNIT_QUANTITY_OUT_OF_RANGE',
+                'a stock overflow reached storage',
+              );
+              assert.equal(
+                (
+                  await pool.query(
+                    'SELECT record_id FROM north_star_module."' +
+                      physicalNameFor('table', cut.entityId) +
+                      '" WHERE record_id=$1',
+                    [overflowing.recordId],
+                  )
+                ).rowCount,
+                0,
+              );
+              assert.equal(await countReceipts(), beforeOverflow);
+            }
             if (binding === visit) {
               await world.invoke('custom_ratio_update', {
                 recordId: preferred.recordId,
@@ -452,27 +539,7 @@ test(
           }
           const swap = await pool.connect();
           try {
-            await swap.query('BEGIN');
-            await swap.query(
-              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
-              [
-                scope.runtime.tenantId,
-                scope.runtime.environmentId,
-                scope.runtime.principalId,
-              ],
-            );
-            const active = (
-              await swap.query(
-                'SELECT release_id FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2 FOR UPDATE',
-                [scope.runtime.tenantId, scope.runtime.environmentId],
-              )
-            ).rows[0].release_id;
-            const old = (
-              await swap.query(
-                'SELECT release_id FROM platform.tenant_releases WHERE tenant_id=$1 AND environment_id=$2 AND release_id<>$3 ORDER BY release_id LIMIT 1',
-                [scope.runtime.tenantId, scope.runtime.environmentId, active],
-              )
-            ).rows[0].release_id;
+            assert.equal(await lockPointer(swap), active);
             await reject(
               assertNoLiveRowsUnderSwap(swap, scope.runtime, active, old),
               'UNIT_ENTRY_ROLLBACK_REFUSED',
