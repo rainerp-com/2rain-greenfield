@@ -1,7 +1,7 @@
 # X29-S2-STOCK-PROJECTION — current stock shortages
 
 CI tier: pending full
-Status — verified on the packet branch at `0928de3f860eb9ac835ecd3710780ab1f3c82917`, query reader 10, no migration. [Five file jobs passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46303757285) and [five controls reproduced red and restored green](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46303757282).
+Status — verified on the packet branch at `2a84f2ca1235935a52974841f53d55176062e821`, query reader 10, no migration. [PostgreSQL](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305354244) and [five expected-red controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305354035) passed. [Architecture and PostgreSQL](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46303757285) also passed before the test-only fixture correction.
 A bicycle assembler, a repair shop and a printer can declare their own open demand and supply and read shortages by item and location, with the readable demand lines behind each position.
 The query reads posted balances and all live holds for usable positions. V1 uses the item’s base unit and current open quantities on lines without their own holds. Allow for partial completion until quantities are updated. Before the first tenant, verify grants and read costs at representative company sizes. Standalone language coverage awaits a full-suite reachability receipt.
 Test it yourself with the linked PostgreSQL run. Its shared list shows 12 on hand, 5 reserved, 4 incoming, 15 demanded and 4 short. Omitting supply displays “not included”.
