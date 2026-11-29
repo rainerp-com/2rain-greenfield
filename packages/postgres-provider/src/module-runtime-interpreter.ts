@@ -36,7 +36,7 @@ import {
   reportIndexReady,
 } from './grouped-report.js';
 import { readGroupedSnapshotV2 } from './grouped-report-v2.js';
-import { withReadSnapshot } from './request-context.js';
+import { withJoinedReadSnapshot, withReadSnapshot } from './request-context.js';
 import {
   mapPageBinding,
   finishMapPage,
@@ -749,54 +749,51 @@ export class PostgresModuleRuntimeInterpreter
             request.definition.queryId,
           );
         const company = companies[0]!;
-        return await withReadSnapshot(
-          this.pool,
-          () =>
-            withTrustedRequestRead(
-              this.pool,
-              request.context,
-              async (client, held) => {
-                if (
-                  !held ||
-                  (isCurrentPolicyVersion(scope.policyVersion) &&
-                    currentPolicyVersionOf(held.policyVersion) !==
-                      scope.policyVersion)
-                )
-                  throw failure(
-                    'MODULE_READ_SCOPE_POLICY_CHANGED',
-                    'The stock read authorization has changed.',
-                    request.definition.queryId,
-                  );
-                const storage = await this.#loadPinnedStorageTarget(
-                  client,
-                  request,
+        return await withJoinedReadSnapshot(this.pool, () =>
+          withTrustedRequestRead(
+            this.pool,
+            request.context,
+            async (client, held) => {
+              if (
+                !held ||
+                (isCurrentPolicyVersion(scope.policyVersion) &&
+                  currentPolicyVersionOf(held.policyVersion) !==
+                    scope.policyVersion)
+              )
+                throw failure(
+                  'MODULE_READ_SCOPE_POLICY_CHANGED',
+                  'The stock read authorization has changed.',
+                  request.definition.queryId,
                 );
-                return withModuleRuntimeRole(client, async () => {
-                  if (
-                    !(await activeReportCompany(
-                      client,
-                      storage.entities,
-                      request.view.tenantId,
-                      request.view.environmentId,
-                      company,
-                    ))
-                  )
-                    throw new SemanticQueryPolicyDeniedError(
-                      request.definition.queryId,
-                      request.view,
-                    );
-                  return readStockProjection(
+              const storage = await this.#loadPinnedStorageTarget(
+                client,
+                request,
+              );
+              return withModuleRuntimeRole(client, async () => {
+                if (
+                  !(await activeReportCompany(
                     client,
-                    storage,
-                    stockRequest,
-                    projection,
+                    storage.entities,
+                    request.view.tenantId,
+                    request.view.environmentId,
                     company,
-                    renderQueryFilterPlan,
+                  ))
+                )
+                  throw new SemanticQueryPolicyDeniedError(
+                    request.definition.queryId,
+                    request.view,
                   );
-                });
-              },
-            ),
-          { retry: false },
+                return readStockProjection(
+                  client,
+                  storage,
+                  stockRequest,
+                  projection,
+                  company,
+                  renderQueryFilterPlan,
+                );
+              });
+            },
+          ),
         );
       }
       if (

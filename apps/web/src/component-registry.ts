@@ -755,13 +755,17 @@ function renderDataGrid(context: SurfaceComponentContext): string {
       context.view,
       context.surface,
     );
+    const coverage = data.result.stockCoverage;
+    const coverageNote = coverage
+      ? `<p>${escapeHtml(coverage.description)}${coverage.withheldFieldIds.length ? ' Some quantities are withheld.' : ''}</p>`
+      : '';
     const detailHref = (record: SemanticRecordDto) =>
-      detail
+      detail && !coverage
         ? surfaceHref(detail, record.recordId, record.archived, context)
         : null;
     return slotPanel(
       context,
-      `${feedbackHtml(context.feedback)}${renderDeclaredList({
+      `${feedbackHtml(context.feedback)}${coverageNote}${renderDeclaredList({
         base: declaredListBase(context),
         coverage: data.result.listCoverage,
         detailHref,

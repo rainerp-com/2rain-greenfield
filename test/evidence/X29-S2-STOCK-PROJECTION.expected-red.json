@@ -9,9 +9,7 @@
       "original": "    if (!masterCoverage || !children || !headers) {\n      global.add(l.kind);",
       "replacement": "    if (!masterCoverage || !children || !headers) {\n      void l.kind;",
       "test": {
-        "files": [
-          "test/postgres/stock-projection.test.ts"
-        ],
+        "files": ["test/postgres/stock-projection.test.ts"],
         "namePattern": "^stock projection nets engine balances and holds in the authorized company and withholds incomplete reads$"
       },
       "kills": [
@@ -29,9 +27,7 @@
       "original": "      pos.withheld.add(kind);",
       "replacement": "      void kind;",
       "test": {
-        "files": [
-          "test/postgres/stock-projection.test.ts"
-        ],
+        "files": ["test/postgres/stock-projection.test.ts"],
         "namePattern": "^stock projection nets engine balances and holds in the authorized company and withholds incomplete reads$"
       },
       "kills": [
@@ -49,9 +45,7 @@
       "original": "escapeIdentifier(entity.legalEntity.column) + ' = $3'",
       "replacement": "escapeIdentifier(entity.legalEntity.column) + ' IS NOT NULL AND $3::uuid IS NOT NULL'",
       "test": {
-        "files": [
-          "test/postgres/stock-projection.test.ts"
-        ],
+        "files": ["test/postgres/stock-projection.test.ts"],
         "namePattern": "^stock projection nets engine balances and holds in the authorized company and withholds incomplete reads$"
       },
       "kills": [
@@ -69,9 +63,7 @@
       "original": "            l.line === line &&",
       "replacement": "            false && l.line === line &&",
       "test": {
-        "files": [
-          "test/unit/stock-projection.test.ts"
-        ],
+        "files": ["test/unit/stock-projection.test.ts"],
         "namePattern": "^overlapping declarations cannot count a typed line twice$"
       },
       "kills": [
@@ -89,9 +81,7 @@
       "original": "t.onHand - t.reserved + t.incoming - t.demand",
       "replacement": "t.onHand + t.incoming - t.demand",
       "test": {
-        "files": [
-          "test/postgres/stock-projection.test.ts"
-        ],
+        "files": ["test/postgres/stock-projection.test.ts"],
         "namePattern": "^stock projection nets engine balances and holds in the authorized company and withholds incomplete reads$"
       },
       "kills": [

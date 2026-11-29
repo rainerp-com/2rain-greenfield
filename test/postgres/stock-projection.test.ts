@@ -292,6 +292,63 @@ for (const supply of [true, false]) {
             );
             await move('custom_ticket_lines_archive', bad);
             const { tenantId, environmentId } = app.runtime.identity;
+            for (const [index, input] of [
+              { open: '-1', linked: true },
+              { open: null, linked: true },
+              { open: '1', linked: false },
+            ].entries()) {
+              const malformed = await scopedCreate(
+                'custom_ticket_lines',
+                COMPANY,
+                {
+                  line_number: String(index + 3),
+                  unit: 'EA',
+                  ...(input.open !== null ? { open: input.open } : {}),
+                },
+                {
+                  parent: demand.recordId,
+                  ...(input.linked ? { part: item } : {}),
+                },
+              );
+              const affected = await query();
+              assert.ok(
+                affected.records.some(
+                  (row) =>
+                    row.withheldFieldIds?.includes(metric('demand')) &&
+                    !Object.hasOwn(row.values, metric('shortage')),
+                ),
+              );
+              if (!input.linked)
+                assert.ok(
+                  affected.stockCoverage?.withheldFieldIds.includes(
+                    metric('demand'),
+                  ),
+                );
+              await move('custom_ticket_lines_archive', malformed);
+            }
+            for (const [permission, field] of [
+              ['posted_stock_balance_read', 'onHand'],
+              ['reservation_read', 'reserved'],
+              ['reservation_balance_read', 'reserved'],
+            ] as const) {
+              const bindings = [
+                tenantId,
+                environmentId,
+                ref('permission.' + permission),
+              ];
+              const revoked = await pool.query(
+                'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL RETURNING role_id',
+                bindings,
+              );
+              assert.ok(revoked.rowCount);
+              const missing = await position();
+              assert.ok(missing.withheldFieldIds?.includes(metric(field)));
+              assert.ok(!Object.hasOwn(missing.values, metric('shortage')));
+              await pool.query(
+                'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND role_id=ANY($4::uuid[])',
+                [...bindings, revoked.rows.map((row) => row.role_id)],
+              );
+            }
             const denied = await pool.query(
               'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL',
               [

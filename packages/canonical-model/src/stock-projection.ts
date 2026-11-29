@@ -1,6 +1,6 @@
 import { stockId as id, type Declaration } from './stock-projection-schema.js';
 import { z } from 'zod';
-import engine from './stock-position-engine.json' with { type: 'json' };
+import engine from '../../domain/src/stock-position-engine.json' with { type: 'json' };
 import { canonicalize } from './canonicalize.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
 import type {

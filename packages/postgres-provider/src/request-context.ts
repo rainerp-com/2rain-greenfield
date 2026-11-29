@@ -237,6 +237,13 @@ export async function withTrustedRequestRead<T>(
   );
 }
 
+/** Reuse the page's transaction when a compound query is nested in a page read. */
+export function withJoinedReadSnapshot<T>(pool: Pool, read: () => Promise<T>) {
+  return currentReadSnapshot(pool)
+    ? read()
+    : withReadSnapshot(pool, read, { retry: false });
+}
+
 /**
  * SPEED-1: hold one read-only `REPEATABLE READ` snapshot for the reads `work`
  * makes on `pool`. It opens at the first joined read with one envelope (the

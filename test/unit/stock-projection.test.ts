@@ -7,6 +7,8 @@ import {
 import {
   bindStockProjection,
   stockCatalogMatches,
+  stockEngineRoles,
+  stockField,
   stockQueryId,
   STOCK_PROJECTION_QUERY_READER,
 } from '../../packages/canonical-model/src/stock-projection.js';
@@ -26,6 +28,59 @@ test('stock declarations compile one ordinary query and verify its source pins',
   assert.ok(bound.plan, bound.problem);
   assert.equal(bound.plan.lines.length, 2);
   assert.ok(bound.plan.lines[0]!.headerLocation);
+  // An ordinary authored list can select and display the computed shortage.
+  const example = def.surfaces.find((s) => s.list)!;
+  const engine = stockEngineRoles(ns);
+  const anchor = def.queries.find(
+    (q) => q.sourceEntity.targetId === engine.balances.entity,
+  )!;
+  def.surfaces.push({
+    kind: example.kind,
+    schemaVersion: example.schemaVersion,
+    archetype: 'list',
+    surfaceRole: 'list',
+    module: anchor.module,
+    surfaceId: ref('surface.parts_shortage'),
+    label: 'Parts shortage',
+    dataSource: { ...example.dataSource, targetId: stockQueryId(ns) },
+    slots: example.slots
+      .filter((slot) => slot.slot !== 'savedViews')
+      .map((slot, i) => ({
+        ...slot,
+        slotId: ref('slot.parts_shortage_' + String(i)),
+      })),
+    statusRoles: [],
+    list: {
+      kind: 'surfaceList',
+      schemaVersion: 'v6',
+      pageSize: 20,
+      columns: [
+        {
+          columnId: ref('list_column.parts_part'),
+          label: 'Part',
+          orderKey: 10,
+          field: engine.balances.item,
+          role: 'title',
+          priority: 0,
+          sortable: true,
+        },
+        {
+          columnId: ref('list_column.parts_shortage'),
+          label: 'Shortage',
+          orderKey: 20,
+          field: stockField(ns, 'shortage'),
+          role: 'value',
+          priority: 1,
+          sortable: false,
+        },
+      ],
+      defaultSort: [
+        { columnId: ref('list_column.parts_part'), direction: 'ascending' },
+      ],
+      views: [],
+      filters: [],
+    },
+  });
   const result = compileStock(def);
   assert.ok(
     result.status === 'compiled',
