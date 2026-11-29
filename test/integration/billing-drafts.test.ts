@@ -407,3 +407,19 @@ test('s3b fix 3: another customer starts with no pins, or refuses while an issue
   s.customer = 'account';
   assert.throws(() => s.generate(2), { code: 'billing.customerChanged' });
 });
+
+test('s3b: a return before the first week ends re-drafts the days used (the PostgreSQL scenario)', () => {
+  const p = plan();
+  const s = new Service(p, [table(p, 't1', '30')]);
+  assert.deepEqual(s.generate(3), [['D1', 0, 7, '21000']]);
+  assert.equal(s.generate(3), 'nothingDue');
+  s.revision = 2;
+  s.end = 2;
+  assert.equal(s.issue('D1'), 'openItem.lineSourceChanged');
+  assert.deepEqual(s.generate(3), [['D1', 0, 2, '6000']]);
+  assert.equal(s.issue('D1'), '6000');
+  assert.equal(s.generate(3), 'nothingDue');
+  s.void('D1');
+  assert.deepEqual(s.generate(3), [['D2', 0, 2, '6000']]);
+  assert.equal(s.generate(3), 'nothingDue');
+});

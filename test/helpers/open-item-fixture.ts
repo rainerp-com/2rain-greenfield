@@ -351,6 +351,8 @@ export interface OpenItemOptions {
   readonly requiredApplicationLink?: boolean;
   /** Keep the receipt application's name required (Customize's default). */
   readonly requiredApplicationName?: boolean;
+  /** More Customize patches after the fixture's own (BILLING-1 s3b). */
+  readonly extraPatches?: readonly unknown[];
 }
 
 /** The patched package with the open-item role given as data. */
@@ -358,8 +360,8 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
   authored: Authored;
   bindings: readonly unknown[];
 } {
-  const { authored, bindings } = patched(
-    options.requiredApplicationLink
+  const { authored, bindings } = patched([
+    ...(options.requiredApplicationLink
       ? [
           {
             kind: 'addLink',
@@ -369,8 +371,9 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
             required: true,
           },
         ]
-      : [],
-  );
+      : []),
+    ...(options.extraPatches ?? []),
+  ]);
   const prefix: Record<string, string> = {
     fee_note: 'FN',
     receipt: 'RC',
