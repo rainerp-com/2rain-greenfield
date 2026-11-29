@@ -370,7 +370,28 @@ test('G12-S2 company map and output tax', { timeout: 1_800_000 }, async (t) => {
       );
       await t.test('rent posts separate GST and PST liabilities', async () => {
         const id = await manual();
-        assert.equal(await w.issue(id, '235.20'), 'succeeded');
+        const preview = await previewPosting(pool, world, issue, id);
+        assert.deepEqual(
+          preview.legs,
+          (
+            [
+              ['1100', 'receivable', null, 'D', '23520'],
+              ['4000', 'revenue', null, 'C', '21000'],
+              ['2110', 'tax_payable', PST, 'C', '1470'],
+              ['2100', 'tax_payable', GST, 'C', '1050'],
+            ] as const
+          ).map(([code, kind, qualifier, side, amount]) => ({
+            accountId: accounts.get(COMPANY + code),
+            roleId: role(kind),
+            qualifier,
+            side,
+            amount,
+          })),
+        );
+        assert.equal(
+          await w.issue(id, '235.20', preview.postingDigest),
+          'succeeded',
+        );
         assert.deepEqual(await legs(id), [
           ['1100', null, 'D', '23520'],
           ['2100', GST, 'C', '1050'],
