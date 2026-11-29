@@ -16,6 +16,7 @@ import {
   addressColumnId,
   languageHasMaterializedStateFields,
   type NormalizedApplicationPackage,
+  type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 
 import {
@@ -646,6 +647,7 @@ export function lowerStorageTargetV1(
   materializedStateFields: boolean = languageHasMaterializedStateFields(
     packageRevision.languageVersion,
   ),
+  original: VersionedNormalizedApplicationPackage = packageRevision,
 ): StorageTargetPayloadV1 {
   const mappings: PhysicalMappingRecord[] = [];
   const previousEntities = new Map(
@@ -1479,7 +1481,7 @@ export function lowerStorageTargetV1(
   }
 
   const accountLinkTarget = compileAccountLinkTarget(
-    packageRevision,
+    original,
     entities,
     relations,
   );
@@ -1588,7 +1590,7 @@ function buildPeriodLockStorageTarget(
 // Resolve physical names once from the compiled, scoped storage plan. Only a
 // released declaration can select what an identity administrator may link.
 function compileAccountLinkTarget(
-  revision: NormalizedApplicationPackage,
+  revision: VersionedNormalizedApplicationPackage,
   entities: StorageEntityTarget[],
   relations: StorageRelationTarget[],
 ): StorageTargetPayloadV1['accountLinkTarget'] {

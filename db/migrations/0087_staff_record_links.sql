@@ -39,8 +39,7 @@ DECLARE target jsonb; eligible jsonb; related text := ''; present boolean; BEGIN
     related := format(' AND EXISTS (SELECT FROM north_star_module.%I q
       WHERE (q.tenant_id,q.environment_id)=(p.tenant_id,p.environment_id)
       AND q.%I=p.%I AND q.%I IS NULL AND to_jsonb(q) @> $4 FOR SHARE OF q)',
-      eligible->>'table',eligible->>'relation',target->>'id',eligible->>'archivedAt');
-  END IF;
+      eligible->>'table',eligible->>'relation',target->>'id',eligible->>'archivedAt'); END IF;
   EXECUTE format('SELECT true FROM north_star_module.%I p
     WHERE p.tenant_id=$1 AND p.environment_id=$2 AND p.%I=$3 AND p.%I IS NULL%s %s',
     target->>'table',target->>'id',target->>'archivedAt',related,
@@ -89,8 +88,7 @@ DECLARE t uuid := nullif(current_setting('north_star.tenant_id',true),'')::uuid;
   ELSE
     UPDATE platform.staff_record_links SET unlinked_at=clock_timestamp(),unlinked_by=actor
       WHERE (tenant_id,environment_id,principal_id,record_id)=(t,e,subject,record_key) AND unlinked_at IS NULL;
-    IF NOT FOUND THEN RAISE EXCEPTION 'staff record link refused'; END IF;
-  END IF;
+    IF NOT FOUND THEN RAISE EXCEPTION 'staff record link refused'; END IF; END IF;
 EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'staff record link refused'; END $$;
 REVOKE ALL ON FUNCTION platform.staff_change_record_link(bytea,uuid,uuid,boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.staff_change_record_link(bytea,uuid,uuid,boolean) TO north_star_identity;
@@ -107,7 +105,6 @@ DECLARE t uuid := nullif(current_setting('north_star.tenant_id',true),'')::uuid;
   SELECT l.* INTO link FROM platform.staff_record_links l
     WHERE (l.tenant_id,l.environment_id,l.principal_id)=(t,e,p) AND l.unlinked_at IS NULL FOR SHARE;
   IF FOUND AND north_star_internal.staff_record_target(t,e,link.record_id,false)=link.entity_id THEN
-    RETURN QUERY SELECT link.entity_id,link.record_id; END IF;
-END $$;
+    RETURN QUERY SELECT link.entity_id,link.record_id; END IF; END $$;
 REVOKE ALL ON FUNCTION platform.staff_linked_record() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.staff_linked_record() TO north_star_runtime;
