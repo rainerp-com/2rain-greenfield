@@ -206,29 +206,41 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
 }
 
 /** The installable compiled application for the fixture package. */
-export function billingDraftsApplication(options: BillingDraftsOptions = {}) {
-  const { bootstrap } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
-  );
+export function billingDraftsApplication(
+  options: BillingDraftsOptions = {},
+  previous?: ReturnType<typeof parseCompiledApplication>,
+) {
+  const bootstrap =
+    previous?.bootstrap ??
+    parseCompiledApplication(
+      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    ).bootstrap;
   const { authored, bindings } = billingDraftsAuthored(options);
-  const compiled = compileOpenItems(authored, bindings);
+  const compiled = compileOpenItems(
+    authored,
+    bindings,
+    previous?.application.compiled ?? bootstrap.compiled,
+  );
   assert.ok(
     compiled.status === 'compiled',
     JSON.stringify(compiled.status === 'compiled' ? [] : compiled.diagnostics),
   );
   return {
-    schemaVersion: 'northstar.web:compiled-application-release/v1',
-    application: customization.serializeRelease({
-      compiled,
-      normalizedDefinitionBytes: new TextEncoder().encode(
-        canonicalize(
-          normalizeApplicationPackage({
-            ...authored,
-            package: { ...authored.package, provenance: 'firstParty' },
-          }),
+    schemaVersion: 'northstar.web:compiled-application-release/v2',
+    applications: [
+      ...(previous?.applications.map(customization.serializeRelease) ?? []),
+      customization.serializeRelease({
+        compiled,
+        normalizedDefinitionBytes: new TextEncoder().encode(
+          canonicalize(
+            normalizeApplicationPackage({
+              ...authored,
+              package: { ...authored.package, provenance: 'firstParty' },
+            }),
+          ),
         ),
-      ),
-    }),
+      }),
+    ],
     bootstrap: customization.serializeRelease(bootstrap),
   };
 }

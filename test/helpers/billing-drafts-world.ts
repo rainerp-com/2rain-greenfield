@@ -14,7 +14,10 @@ import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabiliti
 import { BillingPlanSchema } from '../../packages/canonical-model/src/billing.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
-import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  createComposedApplicationRuntime,
+  parseCompiledApplication,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
@@ -112,6 +115,9 @@ export interface BillingDraftsWorld {
     readonly hire: { readonly recordId: string; readonly revision: number };
     readonly lines: () => Promise<readonly DraftedLine[]>;
   }>;
+  readonly activateLines: (
+    lines: NonNullable<BillingDraftsOptions['lines']>,
+  ) => Promise<void>;
   readonly generate: (recordId: string) => Promise<string>;
   readonly updateAgreement: (
     recordId: string,
@@ -141,24 +147,24 @@ export async function withBillingDraftsWorld(
     slug,
     async ({ connection, pool }) => {
       const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
-      const runtime = await createComposedApplicationRuntime({
-        capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
-        compiledApplication: billingDraftsApplication(options),
-        databaseUrl,
-        inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
-        localDemoIdentity: true,
-        migrationsDirectory,
-        providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
-        writeInvariants: INVENTORY_WRITE_INVARIANTS,
-        tenantSlug: slug,
-      });
-      try {
-        const world = worldOver(
-          runtime,
-          String(connection.database),
+      let current = billingDraftsApplication(options);
+      const boot = (compiledApplication: typeof current) =>
+        createComposedApplicationRuntime({
+          capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+          compiledApplication,
           databaseUrl,
-          slug,
-        );
+          inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
+          localDemoIdentity: true,
+          migrationsDirectory,
+          providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+          writeInvariants: INVENTORY_WRITE_INVARIANTS,
+          tenantSlug: slug,
+        });
+      let runtime = await boot(current);
+      const activeWorld = () =>
+        worldOver(runtime, String(connection.database), databaseUrl, slug);
+      try {
+        let world = activeWorld();
         const { tenant, environment } = (
           await pool.query<{ tenant: string; environment: string }>(
             `SELECT p.tenant_id AS tenant, p.environment_id AS environment
@@ -296,7 +302,20 @@ export async function withBillingDraftsWorld(
           pool,
           tenant,
           environment,
-          world,
+          get world() {
+            return world;
+          },
+          activateLines: async (lines) => {
+            const next = billingDraftsApplication(
+              { ...options, lines },
+              parseCompiledApplication(current),
+            );
+            const successor = await boot(next);
+            await runtime.close();
+            current = next;
+            runtime = successor;
+            world = activeWorld();
+          },
           physical,
           service: async (name, code) => {
             const customer = await account(name);

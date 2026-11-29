@@ -7,6 +7,7 @@ import {
   BILLING_TERMS_CAPABILITY,
   BillingListAssignmentSchema,
 } from '../../canonical-model/src/billing.js';
+import { billingPricingPlan } from '../../canonical-model/src/billing-normalization.js';
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import {
   compileRatePlan,
@@ -235,7 +236,7 @@ function termsExecutor(
                   r.definition.operationId,
                   r.idempotencyKey,
                   canonicalize(body),
-                  canonicalize(compiled.plan),
+                  canonicalize(billingPricingPlan(compiled.plan)),
                 ],
               );
             },

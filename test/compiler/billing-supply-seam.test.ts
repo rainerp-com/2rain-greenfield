@@ -19,6 +19,8 @@ import {
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { bindOpenItems } from '../../packages/canonical-model/src/open-item.js';
 import { billingBindingProblem } from '../../packages/compiler/src/billing.js';
+import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
+import { billingPlanDigest } from '../../packages/postgres-provider/src/billing-quote.js';
 import {
   suppliedLineCells,
   type OpenItemIssueBinding,
@@ -26,6 +28,7 @@ import {
 import {
   billingDraftsAuthored,
   WAIVER,
+  WEEKLY_PLAN,
   type BillingDraftsOptions,
 } from '../helpers/billing-drafts-fixture.js';
 import {
@@ -264,6 +267,39 @@ test('BILLING-SUPPLY-SEAM: supplied lines refuse each exemption default', () => 
       `a default on ${name} could exempt a supplied line at revision 1`,
     );
   }
+});
+
+test('BILLING-SUPPLY-SEAM: pricing identity survives a change to draft classifications', () => {
+  const { authored } = billingDraftsAuthored({ waiver: true });
+  const plan = authored.billingPlans.find(
+    (p: Authored) => p.id === WEEKLY_PLAN,
+  )!;
+  const withLines = (lines: BillingDraftsOptions['lines']) => ({
+    ...plan,
+    bindings: { ...plan.bindings, drafts: { ...plan.bindings.drafts, lines } },
+  });
+  // The digest this plan produced before drafts.lines entered pricing.
+  const original =
+    '71abb22b711ed9969ee8248b00f5c4981b9da472dd677e7437c5b4e0eb213175';
+  assert.equal(compileRatePlan(plan).digest, original);
+  for (const lines of [posted.lines, taxed.lines]) {
+    const classified = compileRatePlan(withLines(lines));
+    assert.equal(
+      classified.digest,
+      original,
+      'draft roles and codes must reuse the published prices',
+    );
+    assert.notEqual(
+      billingPlanDigest(classified.plan),
+      original,
+      'the charge set records the full plan that supplied its lines',
+    );
+  }
+  assert.notEqual(
+    compileRatePlan({ ...plan, schedule: { kind: 'fixedDays', days: 14 } })
+      .digest,
+    original,
+  );
 });
 
 /** The fee note's compiled issue binding in one fixture. */

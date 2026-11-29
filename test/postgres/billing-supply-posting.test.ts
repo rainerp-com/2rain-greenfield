@@ -13,7 +13,6 @@ import test from 'node:test';
 import { COMPANY } from '../agent/agent-world.js';
 import { WAIVER } from '../helpers/billing-drafts-fixture.js';
 import { withBillingDraftsWorld } from '../helpers/billing-drafts-world.js';
-import { line, NOTE_LINES } from '../helpers/open-item-fixture.js';
 
 const role = (name: string) => `northstar.ledger:role.${name}`;
 
@@ -28,7 +27,7 @@ test(
         waiver: true,
         lines: [
           { componentId: 'time', roleId: role('revenue') },
-          { componentId: WAIVER, roleId: role('other_income') },
+          { componentId: WAIVER, roleId: role('revenue') },
         ],
       },
       { daily: '30', waiver_rate: '10' },
@@ -71,44 +70,24 @@ test(
         ];
 
         await t.test(
-          'rent and the waiver are drafted under their own roles and posted to them',
-          async () => {
-            const s = await w.service('Waiver Hire');
-            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
-            const lines = await s.lines();
-            assert.deepEqual(
-              lines.map((l) => [l.amount, l.role]),
-              [
-                ['21.00', role('other_income')],
-                ['210.00', role('revenue')],
-              ],
-              'each component must carry its own declared role (damage booked as rent)',
-            );
-            await w.dateNote(lines[0]!.note);
-            assert.equal(await w.issue(lines[0]!.note, '231'), 'succeeded');
-            assert.deepEqual(
-              await journal(lines[0]!.note),
-              expected,
-              'the issue must credit revenue 210.00 and other income 21.00, never 231.00 to one role (damage booked as rent)',
-            );
-          },
-        );
-
-        await t.test(
           'a draft line whose stored role differs from the plan is re-drafted by the next Generate',
           async () => {
             const s = await w.service('Restated Hire');
             assert.equal(await w.generate(s.hire.recordId), 'succeeded');
             const before = await s.lines();
             const waiver = before.find((l) => l.amount === '21.00')!;
-            // The role an earlier release supplied, without a revision bump
-            // (as a release change leaves a drafted line).
-            const lines = w.physical(NOTE_LINES);
-            await w.pool.query(
-              `UPDATE ${lines.table} SET ${lines.column(line('item'))}=$4
-                WHERE (tenant_id, environment_id, record_id) = ($1,$2,$3)`,
-              [...scope, waiver.lineId, role('revenue')],
+            assert.deepEqual(
+              before.map((l) => [l.amount, l.role]),
+              [
+                ['21.00', role('revenue')],
+                ['210.00', role('revenue')],
+              ],
             );
+            // Activate the corrected release over the same database and rate publication.
+            await w.activateLines([
+              { componentId: 'time', roleId: role('revenue') },
+              { componentId: WAIVER, roleId: role('other_income') },
+            ]);
             assert.equal(await w.generate(s.hire.recordId), 'succeeded');
             const after = await s.lines();
             assert.deepEqual(
@@ -130,6 +109,30 @@ test(
               await journal(waiver.note),
               expected,
               'the re-drafted waiver must post to other income (damage booked as rent)',
+            );
+          },
+        );
+
+        await t.test(
+          'rent and the waiver are drafted under their own roles and posted to them',
+          async () => {
+            const s = await w.service('Waiver Hire');
+            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+            const lines = await s.lines();
+            assert.deepEqual(
+              lines.map((l) => [l.amount, l.role]),
+              [
+                ['21.00', role('other_income')],
+                ['210.00', role('revenue')],
+              ],
+              'each component must carry its own declared role (damage booked as rent)',
+            );
+            await w.dateNote(lines[0]!.note);
+            assert.equal(await w.issue(lines[0]!.note, '231'), 'succeeded');
+            assert.deepEqual(
+              await journal(lines[0]!.note),
+              expected,
+              'the issue must credit revenue 210.00 and other income 21.00, never 231.00 to one role (damage booked as rent)',
             );
           },
         );
