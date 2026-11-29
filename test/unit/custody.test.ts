@@ -22,3 +22,16 @@ test('a generic writer on the declared history is refused', () => {
   authored.operations.push(op);
   assert.ok(custodyDeclarationProblem(normalizeApplicationPackage(authored)));
 });
+
+test('a second source cannot redirect attribution in a shared custody history', () => {
+  const { authored } = custodyFixture();
+  const op = authored.operations.find((o: { operationId: string }) =>
+    o.operationId.endsWith('intake_detail_return'),
+  );
+  const event = op.custody.event;
+  [event.sourceFieldId, event.actorFieldId] = [
+    event.actorFieldId,
+    event.sourceFieldId,
+  ];
+  assert.ok(custodyDeclarationProblem(normalizeApplicationPackage(authored)));
+});

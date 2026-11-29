@@ -109,6 +109,7 @@ export function custodyDeclarationProblem(
 ): string | undefined {
   if (definition.languageVersion !== 'v6') return;
   const { entities, operations, fields, queries, relations } = definition;
+  const factMappings = new Map<string, string>();
   const get = (queryId: string) =>
     queries
       .filter((q) => 'selections' in q)
@@ -206,7 +207,24 @@ export function custodyDeclarationProblem(
       );
     };
     const { event, position } = b;
+    // All sources of one event stream must publish the same signed field
+    // through the same parent link. Otherwise a return could disappear from
+    // the issuing source's displayed total.
+    const mapping = canonicalize({
+      event,
+      position,
+      aggregateFieldId: b.aggregateFieldId,
+      maximumLines: b.maximumLines,
+    });
+    for (const id of [event.entityId, position.entityId]) {
+      if (factMappings.has(id) && factMappings.get(id) !== mapping)
+        return op.operationId;
+      factMappings.set(id, mapping);
+    }
+    const delta = field(event.entityId, event.deltaFieldId)?.fieldType;
     if (
+      delta?.kind !== 'exactDecimalFieldType' ||
+      delta.scale !== 0 ||
       !party ||
       !kind ||
       fromInput(b.obligor) !== party ||

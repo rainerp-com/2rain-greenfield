@@ -86,6 +86,23 @@
           "expected": "an unreadable operand was distinguishable from an unknown lot"
         }
       ]
+    },
+    {
+      "name": "custody-visible-fact",
+      "claim": "A custody row visible to the ordinary record query must match a consumed grant.",
+      "file": "db/migrations/0087_custody_events.sql",
+      "original": "IF expected IS NULL THEN RAISE EXCEPTION 'custody.unverifiedProjection'; END IF;",
+      "replacement": "IF expected IS NULL THEN RETURN NEW; END IF;",
+      "test": {
+        "files": ["test/postgres/custody-events.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/custody-events.test.ts",
+          "name": "event rows refuse mutation and require their own consumed grant and receipt",
+          "expected": "a fact was visible without a consumed grant"
+        }
+      ]
     }
   ]
 }

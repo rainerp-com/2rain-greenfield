@@ -312,15 +312,7 @@ export function custodyFixture() {
 }
 export function custodyApplication() {
   const { authored, bindings } = custodyFixture();
-  let compiled;
-  try {
-    compiled = compileOpenItems(authored, bindings);
-  } catch (error) {
-    throw new Error(
-      JSON.stringify((error as { diagnostics: unknown }).diagnostics),
-      { cause: error },
-    );
-  }
+  const compiled = compileOpenItems(authored, bindings);
   assert.ok(
     compiled.status === 'compiled',
     JSON.stringify(
