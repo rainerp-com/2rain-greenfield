@@ -868,12 +868,16 @@ export class PostgresModuleRuntimeInterpreter
           releaseId: request.view.release.releaseId,
         }),
         async (client) => {
+          // WRITE-FENCE-1: every fresh write holds its admitting pointer row
+          // FOR SHARE to commit, before any record lock (pointer before
+          // record); a swap's FOR UPDATE waits for it, or it refuses.
           if (request.channel === 'WORKFLOW')
             await assertWorkflowWriteFence(
               client,
               request,
               this.#workflowRunId,
             );
+          else await assertBusinessWriteFence(client, request);
           if (
             authorizedValidationReads.size &&
             this.#documentNumbers !== 'verificationSentinel' &&
@@ -3081,18 +3085,23 @@ async function assertRestorableRelations(
 }
 
 /**
- * Fresh workflow effects must commit under the exact fence and policy that
- * admitted them. The trust service returns an existing receipt before this
- * callback, so receipt recovery needs no fresh write authority.
+ * WRITE-FENCE-1 (docs/design-notes/WRITE-FENCE-1.md): a fresh business write
+ * commits only under the exact pointer, release and fence that admitted it.
+ * The pointer row is held FOR SHARE until commit, so the activation kernel's
+ * FOR UPDATE (and its live-row check) waits for this write to commit or roll
+ * back, and a write admitted before a swap that already committed refuses
+ * here by name. Lock order: pointer before policy epoch before record.
+ * Receipt replay returns before this callback, so it needs no fresh fence.
  */
-async function assertWorkflowWriteFence(
+async function assertBusinessWriteFence(
   client: PoolClient,
   request: SemanticOperationExecutionRequest,
-  runId: string | undefined,
+  code = 'MODULE_WRITE_RELEASE_MOVED',
+  message = 'The live release changed before this change was saved; retry it',
 ): Promise<void> {
   const { tenantId, environmentId } = request.context;
-  const result = await client.query<{ fence: string }>(
-    `SELECT fence FROM platform.active_release_pointers
+  const result = await client.query(
+    `SELECT 1 FROM platform.active_release_pointers
       WHERE tenant_id = $1 AND environment_id = $2
         AND pointer_id = $3 AND release_id = $4 AND fence = $5
       FOR SHARE`,
@@ -3104,12 +3113,26 @@ async function assertWorkflowWriteFence(
       request.view.pointer.fence,
     ],
   );
-  if (!result.rows[0])
-    throw failure(
-      'WORKFLOW_STALE_FENCE',
-      'Workflow write fence changed',
-      request.definition.operationId,
-    );
+  if (result.rowCount !== 1)
+    throw failure(code, message, request.definition.operationId);
+}
+
+/**
+ * Fresh workflow effects must commit under the exact fence and policy that
+ * admitted them. The trust service returns an existing receipt before this
+ * callback, so receipt recovery needs no fresh write authority.
+ */
+async function assertWorkflowWriteFence(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  runId: string | undefined,
+): Promise<void> {
+  await assertBusinessWriteFence(
+    client,
+    request,
+    'WORKFLOW_STALE_FENCE',
+    'Workflow write fence changed',
+  );
   if ((await lockedPolicyVersion(client, request)) !== request.policyVersion)
     throw failure(
       'WORKFLOW_POLICY_CHANGED',
