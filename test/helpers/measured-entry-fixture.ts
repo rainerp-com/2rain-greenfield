@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import type { QuantityEntry } from '../../packages/canonical-model/src/quantity-entry.js';
+import {
+  applyCustomizationPatches,
+  CustomizationPatchSchema,
+} from '../../packages/customization/src/index.js';
+import { withoutDocumentPosting } from './without-document-posting.js';
+import { type Authored } from './line-totals-fixture.js';
+
+const id = (kind: string, local: string) =>
+  'northstar.app:' + kind + '.custom_' + local;
+const record = (local: string) => id('entity', local);
+const field = (local: string, label: string) =>
+  id('field', local + '_' + label.toLowerCase().replaceAll(' ', '_'));
+const text = (label: string, required = false) => ({
+  label,
+  type: 'text',
+  required,
+});
+const decimal = (label: string, scale: number, required = false) => ({
+  label,
+  type: 'decimal',
+  scale,
+  required,
+});
+const unit = 'measure',
+  rule = 'ratio',
+  owner = 'specification';
+const catalogue = (local: string) => ({
+  entityId: record(local),
+  queryId: id('query', local + '_list'),
+});
+const relation = (local: string) => id('relation', local);
+function group(local: string, labels: string[]): QuantityEntry {
+  const f = (label: string) => field(local, label);
+  const [dest, entered, code, frozen] = labels as [
+    string,
+    string,
+    string,
+    string,
+  ];
+  return {
+    entityId: record(local),
+    fieldId: f(dest),
+    enteredFieldId: f(entered),
+    enteredCodeId: f(code),
+    baseCodeId: f(frozen),
+    evidence: {
+      numerator: f('Top'),
+      denominator: f('Bottom'),
+      direction: f('Orientation'),
+      sourceId: f('Origin'),
+      revision: f('Edition'),
+      ownerId: f('Subject'),
+      companyId: f('Company stamp'),
+      enteredPlaces: f('Input places'),
+      basePlaces: f('Stored places'),
+    },
+    unit: {
+      ...catalogue(unit),
+      codeId: field(unit, 'Symbol'),
+      placesId: field(unit, 'Places'),
+      labelId: field(unit, 'Caption'),
+    },
+    conversion: {
+      ...catalogue(rule),
+      fromRelationId: relation('ratio_left'),
+      toRelationId: relation('ratio_right'),
+      numeratorId: field(rule, 'Multiplier'),
+      denominatorId: field(rule, 'Divisor'),
+      ownerRelationId: relation('ratio_scope'),
+    },
+    owner: {
+      ...catalogue(owner),
+      relationId: relation(local + '_spec'),
+      baseCodeId: field(owner, 'Basis'),
+    },
+  };
+}
+const cuts = ['Length', 'Cut count', 'Cut symbol', 'Length basis'];
+const visits = ['Volume', 'Meter reading', 'Meter symbol', 'Fluid basis'];
+export const cut = group('cut_ticket', cuts),
+  visit = group('pump_visit', visits);
+export function measuredFixture() {
+  const patches: unknown[] = [];
+  const type = (label: string, shared: boolean, fields: unknown[]) =>
+    patches.push({
+      kind: 'addRecordType',
+      label,
+      companyOwnership: shared ? 'tenantShared' : 'entityOwned',
+      fields,
+    });
+  type('Measure', true, [
+    text('Symbol', true),
+    text('Caption', true),
+    { label: 'Places', type: 'number', required: true },
+  ]);
+  type('Ratio', false, [
+    text('Name'),
+    decimal('Multiplier', 0, true),
+    decimal('Divisor', 0, true),
+  ]);
+  type('Specification', false, [text('Name'), text('Basis', true)]);
+  for (const [label, cols] of [
+    ['Cut ticket', cuts],
+    ['Pump visit', visits],
+  ] as const) {
+    type(label, false, [
+      text('Name'),
+      decimal(cols[0]!, 9, true),
+      decimal(cols[1]!, 9),
+      text(cols[2]!),
+      text(cols[3]!),
+      ...[
+        'Top',
+        'Bottom',
+        'Orientation',
+        'Origin',
+        'Edition',
+        'Subject',
+        'Company stamp',
+        'Input places',
+        'Stored places',
+      ].map((s) => text(s)),
+    ]);
+  }
+  const base = withoutDocumentPosting(
+    JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')),
+  );
+  const result = applyCustomizationPatches(
+    base,
+    patches.map((p) => CustomizationPatchSchema.parse(p)),
+  );
+  assert.ok(result.status === 'applied', JSON.stringify(result));
+  const authored = result.authored as Authored;
+  const code = authored.fields.find(
+    (f: { fieldId: string }) => f.fieldId === cut.unit.codeId,
+  );
+  code.businessKey = 'tenantEnvironmentCaseInsensitiveUnique';
+  authored.createOnlyFields = [
+    {
+      schemaVersion: 'v6',
+      entityId: cut.unit.entityId,
+      fieldId: cut.unit.codeId,
+    },
+  ];
+  // These fixtures expose ordinary get/list operations. Searching a measure
+  // ledger or spec is a separate declaration.
+  const targets = new Set([
+    cut.entityId,
+    visit.entityId,
+    cut.unit.entityId,
+    cut.conversion.entityId,
+    cut.owner!.entityId,
+  ]);
+  authored.queries = authored.queries.filter(
+    (q: { sourceEntity: { targetId: string }; queryType: string }) =>
+      !(targets.has(q.sourceEntity.targetId) && q.queryType === 'search'),
+  );
+  const ref = (targetId: string) => ({
+    schemaVersion: 'v6',
+    kind: 'entityReference',
+    targetId,
+  });
+  const relate = (
+    relationId: string,
+    src: string,
+    dst: string,
+    required: boolean,
+  ) =>
+    authored.relations.push({
+      schemaVersion: 'v6',
+      kind: 'relationDefinition',
+      relationId,
+      orderKey: authored.relations.length * 10 + 10,
+      cardinality: 'manyToOne',
+      ownership: 'reference',
+      archiveBehavior: 'retainReference',
+      joinEligibility: 'query',
+      sourceEntity: ref(src),
+      targetEntity: ref(dst),
+      required,
+    });
+  const c = cut.conversion;
+  relate(c.fromRelationId, c.entityId, cut.unit.entityId, true);
+  relate(c.toRelationId, c.entityId, cut.unit.entityId, true);
+  relate(c.ownerRelationId!, c.entityId, cut.owner!.entityId, false);
+  for (const b of [cut, visit])
+    relate(b.owner!.relationId, b.entityId, b.owner!.entityId, true);
+  authored.quantityEntries = [cut, visit];
+  return { authored, bindings: result.permissionBindings };
+}

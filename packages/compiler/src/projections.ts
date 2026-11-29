@@ -1,3 +1,4 @@
+import { coupledScenarios } from './coupled-record-witness.js';
 import {
   QUANTITY_ENTRY_OPERATION_READER,
   quantityEntries,
@@ -2702,6 +2703,8 @@ function verificationPlanPayload(
       schemaVersion: VERIFICATION_SCENARIO_VERSION,
     });
   };
+  for (const scenario of coupledScenarios(packageRevision))
+    addScenario(scenario);
   for (const witness of formulaRules?.witnesses ?? []) {
     const operationId = witness.satisfying.invocation.operationId;
     const binding = formulaRules?.bindings.find(({ rule }) =>

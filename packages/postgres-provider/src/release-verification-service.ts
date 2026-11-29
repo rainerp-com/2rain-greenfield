@@ -1,3 +1,15 @@
+import {
+  coupledScenarios,
+  type ArrangedRecord,
+  type CoupledRecordWitness,
+  type WitnessInput,
+} from '../../compiler/src/coupled-record-witness.js';
+import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
+import {
+  PostgresCurrentPolicyGateway,
+  currentPolicyBindingsFromPermissions,
+} from './current-policy.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
 import {
@@ -412,6 +424,26 @@ export class PostgresReleaseVerificationService {
     return stored;
   }
 
+  #candidatePolicy(compiled: CompileSuccess): CurrentPolicyGateway {
+    if (!compiled.normalizedDefinitionBytes)
+      return new VerificationAllowPolicy();
+    const definition = parseNormalizedApplicationPackageJson(
+      compiled.normalizedDefinitionBytes,
+    );
+    if (!coupledScenarios(definition).length)
+      return new VerificationAllowPolicy();
+    return new PostgresCurrentPolicyGateway(
+      this.pool,
+      currentPolicyBindingsFromPermissions(definition.permissions),
+      parsePinnedOperationCatalog(
+        compiledProjectionPayload(
+          compiled,
+          PROJECTION_FAMILY_IDS.operationCatalog,
+        ),
+      ),
+    );
+  }
+
   async executeSemanticCandidateAndPersist(
     context: TrustedRequestContext,
     command: ExecuteReleaseVerificationCommand,
@@ -428,6 +460,8 @@ export class PostgresReleaseVerificationService {
       undefined,
       {
         documentNumbers: 'verificationSentinel',
+        validationReadPolicy: () =>
+          this.#candidatePolicy(snapshot.compiledRelease),
         writeInvariants: this.writeInvariants,
       },
     );
@@ -509,7 +543,7 @@ export class PostgresReleaseVerificationService {
       view: IssuedRequestRuntimeView,
     ) => Promise<TResult>,
   ): Promise<TResult> {
-    const policy = new VerificationAllowPolicy();
+    const policy = this.#candidatePolicy(command.compiledRelease);
     const mediation = capabilityMediationAuthority(
       this.capabilityOperationExecutorFactories,
     );
@@ -848,6 +882,33 @@ export function releaseVerificationBinding(
     );
   }
   assertFormulaScenarioCoverage(compiledRelease, plan);
+  const actual = plan.scenarios.filter((s) => s.kind === 'coupledRecord');
+  const expected = compiledRelease.normalizedDefinitionBytes
+    ? coupledScenarios(
+        parseNormalizedApplicationPackageJson(
+          compiledRelease.normalizedDefinitionBytes,
+        ),
+      )
+    : [];
+  if (
+    expected.length !== actual.length ||
+    expected.some(
+      (e) =>
+        !actual.some(
+          (s) =>
+            s.subjectId === e.subjectId &&
+            s.entityId === e.entityId &&
+            s.probePolarity === e.probePolarity &&
+            s.provider === e.provider &&
+            canonicalize(s.witness) === canonicalize(e.witness),
+        ),
+    )
+  )
+    throw failure(
+      'VERIFICATION_FIXTURE_MISSING',
+      'Missing or inconsistent record fixture',
+    );
+
   const projections = compiledRelease.bundle.releaseManifest.projections;
   const workflowReference = projections.find(
     ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.workflow,
@@ -1057,7 +1118,13 @@ export function verificationScenarioDeriver(
   const derive = (
     scenario: VerificationScenario,
   ): VerificationDerivationReason | null => {
-    if (scenario.kind === 'formulaValidation') return null;
+    if (
+      scenario.kind === 'formulaValidation' ||
+      binding.plan.scenarios.some(
+        (s) => s.kind === 'coupledRecord' && s.entityId === scenario.entityId,
+      )
+    )
+      return null;
     const finding = unconstructableByEntity.get(scenario.entityId);
     if (finding) {
       return Object.freeze({
@@ -1555,6 +1622,8 @@ class SemanticVerificationExecutor {
   readonly #relations: readonly VerificationRelationContract[];
   readonly #requiredLegalEntityScopeQueryIds: readonly string[];
   readonly #storageEntities: readonly StorageTargetPayloadV1['entities'][number][];
+  readonly #fixtures = new Map<string, CoupledRecordWitness>();
+  readonly #sharedArrangements = new Map<string, VerificationRecord>();
   readonly #systemInputValues = new Map<string, Promise<string>>();
   #ordinal = 0;
 
@@ -1612,6 +1681,11 @@ class SemanticVerificationExecutor {
         : [],
     );
     for (const scenario of plan.scenarios) {
+      if (scenario.kind === 'coupledRecord')
+        this.#fixtures.set(
+          scenario.subjectId,
+          scenario.witness as CoupledRecordWitness,
+        );
       if (scenario.kind === 'uniquenessFold')
         this.#probeableUniqueFields.add(scenario.subjectId);
       if (scenario.kind === 'formulaValidation') {
@@ -1638,6 +1712,8 @@ class SemanticVerificationExecutor {
   async execute(scenario: VerificationScenario) {
     const token = this.#token(scenario.kind);
     switch (scenario.kind) {
+      case 'coupledRecord':
+        return this.#coupledRecord(scenario, token);
       case 'declaredEvidence':
         return this.#declaredEvidence(scenario, token);
       case 'enumReject':
@@ -2402,6 +2478,188 @@ class SemanticVerificationExecutor {
     return { negativeProbe: rejected, positiveProbe: accepted };
   }
 
+  #resolveInput(
+    input: WitnessInput,
+    aliases: ReadonlyMap<string, VerificationRecord>,
+  ) {
+    const values: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(input.values)) {
+      if (typeof value !== 'object' || value === null) {
+        values[key] = value;
+        continue;
+      }
+      const record = aliases.get(value.alias);
+      if (!record || !Object.hasOwn(record.values, value.fieldId))
+        throw failure(
+          'VERIFICATION_FIXTURE_MISSING',
+          'An arranged field is unavailable',
+        );
+      values[key] = record.values[value.fieldId];
+    }
+    const relations: Record<string, string> = {};
+    for (const [key, alias] of Object.entries(input.relations)) {
+      const record = aliases.get(alias);
+      if (!record)
+        throw failure(
+          'VERIFICATION_FIXTURE_MISSING',
+          'An arranged relation is unavailable',
+        );
+      relations[key] = record.recordId;
+    }
+    return { values, relations };
+  }
+
+  async #arrange(
+    records: readonly ArrangedRecord[],
+    aliases: Map<string, VerificationRecord>,
+    token: string,
+    path: readonly string[],
+  ) {
+    for (const spec of records) {
+      const input = this.#resolveInput(spec, aliases);
+      const record =
+        (spec.shared && this.#sharedArrangements.get(spec.shared)) ||
+        (await this.#create(
+          spec.entityId,
+          token + '-' + spec.alias,
+          input.values,
+          input.relations,
+          path,
+        ));
+      aliases.set(spec.alias, record);
+      if (spec.shared) this.#sharedArrangements.set(spec.shared, record);
+    }
+  }
+
+  async #coupledRecord(scenario: VerificationScenario, token: string) {
+    const w = this.#fixtures.get(scenario.subjectId)!;
+    const aliases = new Map<string, VerificationRecord>();
+    await this.#arrange(w.prerequisites, aliases, token, []);
+    const op = this.#createOperation(scenario.entityId);
+    const input = async (spec: WitnessInput, suffix: string) => {
+      const resolved = this.#resolveInput(spec, aliases);
+      return this.#createInput(
+        scenario.entityId,
+        token + suffix,
+        resolved.values,
+        resolved.relations,
+        [],
+        op,
+        scenario.subjectId,
+        spec.omit,
+      );
+    };
+    const read = (record: VerificationRecord) =>
+      this.#invokeQuery(
+        this.#queryForEntity(
+          scenario.entityId,
+          'get',
+          returnsAnyLiveRecordById,
+        ),
+        { recordId: record.recordId },
+        record,
+      );
+    const save = async (data: Record<string, unknown>, key?: string) => {
+      const record = this.#arrangedRecord(scenario.entityId, op, data);
+      const receipt = await this.#invokeOperation(op, data, key);
+      this.#createdRecords.push(record);
+      const observed = await read(record);
+      const row = observed.records[0];
+      if (observed.outcome !== 'exact' || row?.recordId !== record.recordId)
+        throw failure(
+          'VERIFICATION_FIXTURE_MISSING',
+          'The saved record did not read back',
+        );
+      return { record, row, receipt };
+    };
+    const independent = (value: unknown) =>
+      typeof value === 'string' && /^-?\d+\.\d+$/u.test(value)
+        ? value.replace(/0+$/u, '').replace(/\.$/u, '')
+        : value;
+    const base = await save(await input(w.base, '-first'));
+    const expectedBase = this.#resolveInput(w.base, aliases).values;
+    if (
+      Object.entries(expectedBase).some(
+        ([key, v]) => independent(base.row.values[key]) !== v,
+      ) ||
+      w.base.omit?.some((key) => base.row.values[key] != null)
+    )
+      throw failure(
+        'VERIFICATION_FIXTURE_MISMATCH',
+        'Default input did not persist',
+      );
+    const refuse = async (spec: WitnessInput, code: string, suffix: string) => {
+      const data = await input(spec, suffix);
+      const record = this.#arrangedRecord(scenario.entityId, op, data);
+      const refusal = await this.#captureRejection(
+        this.#invokeOperation(op, data),
+        [code],
+      );
+      if ((await read(record)).outcome !== 'not-found')
+        throw failure(
+          'VERIFICATION_FIXTURE_MISMATCH',
+          'A refused record was saved',
+        );
+      return refusal;
+    };
+    const missing = await refuse(w.entered, w.missingCode, '-missing');
+    await this.#arrange([w.prerequisite], aliases, token, []);
+    const invalid = await refuse(w.invalid, w.invalidCode, '-invalid');
+    const data = await input(w.entered, '-accepted');
+    const key = stableUuid(token + '-retry');
+    const accepted = await save(data, key);
+    const [a, n, d] = w.product.operands.map(BigInt) as [
+      bigint,
+      bigint,
+      bigint,
+    ];
+    const expected = {
+      ...this.#resolveInput({ values: w.expected, relations: {} }, aliases)
+        .values,
+      [w.product.fieldId]: String((a * n) / d),
+    };
+    if (
+      (a * n) % d !== 0n ||
+      Object.entries(expected).some(
+        ([id, v]) => independent(accepted.row.values[id]) !== v,
+      )
+    )
+      throw failure(
+        'VERIFICATION_FIXTURE_MISMATCH',
+        'The stored result disagrees with the coupled witness',
+      );
+    const prerequisite = aliases.get(w.prerequisite.alias)!;
+    await this.#invokeEffect(prerequisite.entityId, 'archiveRecordEffect', {
+      recordId: prerequisite.recordId,
+      expectedRevision: 1,
+    });
+    const replay = await this.#invokeOperation(op, data, key);
+    if (
+      canonicalize(replay.trust) !== canonicalize(accepted.receipt.trust) ||
+      canonicalize((await read(accepted.record)).records[0]) !==
+        canonicalize(accepted.row)
+    )
+      throw failure(
+        'VERIFICATION_FIXTURE_MISMATCH',
+        'Retry changed the accepted result',
+      );
+    // Release verification retires its own facts through ordinary operations.
+    // Clear before archival so a successful probe cannot itself bar rollback.
+    await this.#invokeEffect(scenario.entityId, 'updateRecordEffect', {
+      recordId: accepted.record.recordId,
+      expectedRevision: accepted.row.revision,
+      patch: this.#resolveInput(w.clear, aliases).values,
+    });
+    return {
+      positiveProbe: {
+        base: base.row,
+        entered: accepted.row,
+        replay: replay.trust,
+      },
+      negativeProbe: [missing, invalid],
+    };
+  }
+
   async #create(
     entityId: string,
     token: string,
@@ -2578,6 +2836,8 @@ class SemanticVerificationExecutor {
     relationOverrides: Readonly<Record<string, string>> = {},
     arrangementPath: readonly string[] = [],
     operation = this.#createOperation(entityId),
+    skipFixture?: string,
+    omit: readonly string[] = [],
   ): Promise<Record<string, unknown>> {
     const cycleStart = arrangementPath.indexOf(entityId);
     if (cycleStart >= 0) {
@@ -2593,10 +2853,65 @@ class SemanticVerificationExecutor {
     const defaultFixture = this.#formulaFixtures.get(
       operation.operationId,
     )?.satisfying;
-    const inputOverrides = {
+    const omitted = new Set(omit);
+    const inputOverrides: Record<string, unknown> = {
       ...defaultFixture?.values,
       ...overrides,
     };
+    const references = { ...relationOverrides };
+    for (const [id, witness] of this.#fixtures) {
+      if (id === skipFixture) continue;
+      for (const d of witness.defaults.filter((f) => f.entityId === entityId)) {
+        const aliases = new Map<string, VerificationRecord>();
+        const pendingValues = Object.fromEntries(
+          Object.entries(d.input.values).filter(
+            ([key]) => !Object.hasOwn(overrides, key),
+          ),
+        );
+        const pendingLinks = Object.fromEntries(
+          Object.entries(d.input.relations).filter(([key]) => !references[key]),
+        );
+        if (
+          Object.keys(pendingLinks).length ||
+          Object.values(pendingValues).some((v) => v && typeof v === 'object')
+        )
+          await this.#arrange(
+            d.arrange,
+            aliases,
+            token + '-' + id,
+            nextArrangementPath,
+          );
+        const resolved = this.#resolveInput(
+          { ...d.input, values: pendingValues, relations: pendingLinks },
+          aliases,
+        );
+        for (const [key, value] of Object.entries(resolved.values)) {
+          if (
+            Object.hasOwn(defaultFixture?.values ?? {}, key) &&
+            inputOverrides[key] !== value
+          )
+            throw failure(
+              'VERIFICATION_FIXTURE_CONFLICT',
+              'Incompatible record fixtures',
+            );
+          if (!Object.hasOwn(inputOverrides, key)) inputOverrides[key] = value;
+        }
+        for (const [key, value] of Object.entries(resolved.relations)) {
+          if (references[key] && references[key] !== value)
+            throw failure(
+              'VERIFICATION_FIXTURE_CONFLICT',
+              'Incompatible relation fixtures',
+            );
+          references[key] = value;
+        }
+        for (const key of d.input.omit ?? []) omitted.add(key);
+      }
+    }
+    if ([...omitted].some((k) => Object.hasOwn(inputOverrides, k)))
+      throw failure(
+        'VERIFICATION_FIXTURE_CONFLICT',
+        'An omitted field has an override',
+      );
     const writable = operation.inputContract.fields.filter(
       (field) => field.writable,
     );
@@ -2620,18 +2935,20 @@ class SemanticVerificationExecutor {
       token,
     );
     const values = Object.fromEntries(
-      writable.map((field) => [
-        field.fieldId,
-        Object.hasOwn(inputOverrides, field.fieldId)
-          ? dateTimeFixtureValue(
-              storageEntity,
-              field.fieldId,
-              inputOverrides[field.fieldId],
-            )
-          : operands.has(field.fieldId)
-            ? operands.get(field.fieldId)
-            : verificationFieldValue(field, token, storageEntity),
-      ]),
+      writable
+        .filter((f) => !omitted.has(f.fieldId))
+        .map((field) => [
+          field.fieldId,
+          Object.hasOwn(inputOverrides, field.fieldId)
+            ? dateTimeFixtureValue(
+                storageEntity,
+                field.fieldId,
+                inputOverrides[field.fieldId],
+              )
+            : operands.has(field.fieldId)
+              ? operands.get(field.fieldId)
+              : verificationFieldValue(field, token, storageEntity),
+        ]),
     );
     const fieldOriginRelations = this.#relations.filter(
       (relation) =>
@@ -2639,7 +2956,7 @@ class SemanticVerificationExecutor {
         relation.relationColumn.origin === 'field',
     );
     const relations: Record<string, string> = Object.fromEntries(
-      Object.entries(relationOverrides).filter(([relationId]) => {
+      Object.entries(references).filter(([relationId]) => {
         const relation = this.#relations.find(
           (candidate) => candidate.relationId === relationId,
         );
@@ -2657,8 +2974,8 @@ class SemanticVerificationExecutor {
           'field-origin relation has no source storage field',
         );
       }
-      if (Object.hasOwn(relationOverrides, relation.relationId)) {
-        values[field.canonicalFieldId] = relationOverrides[relation.relationId];
+      if (Object.hasOwn(references, relation.relationId)) {
+        values[field.canonicalFieldId] = references[relation.relationId];
         continue;
       }
       if (relation.relationColumn.nullable) {
@@ -2730,7 +3047,9 @@ class SemanticVerificationExecutor {
   }
 
   #verificationWorkingCompany(token: string): Promise<string> {
-    const key = 'dateTimeWorkingCompany';
+    const key = this.#fixtures.size
+      ? 'arrangedCompany'
+      : 'dateTimeWorkingCompany';
     const existing = this.#systemInputValues.get(key);
     if (existing) return existing;
     const master = this.#storageEntities.find(
@@ -2759,7 +3078,9 @@ class SemanticVerificationExecutor {
     >,
     token: string,
   ): Promise<string> {
-    const key = `${input.argumentKey}:${input.physicalColumn}`;
+    const key = this.#fixtures.size
+      ? 'arrangedCompany'
+      : `${input.argumentKey}:${input.physicalColumn}`;
     const existing = this.#systemInputValues.get(key);
     if (existing) return existing;
     const master = this.#storageEntities.find(
@@ -2804,10 +3125,13 @@ class SemanticVerificationExecutor {
   async #invokeOperation(
     operation: VerificationOperationContract,
     input: Record<string, unknown>,
+    retryKey?: string,
   ) {
-    const key = stableUuid(
-      `verification:idempotency:${this.#token(operation.operationId)}`,
-    );
+    const key =
+      retryKey ??
+      stableUuid(
+        `verification:idempotency:${this.#token(operation.operationId)}`,
+      );
     const surface =
       operation.effect.kind === 'createRecordEffect' &&
       templateCreateSurface(this.view, operation.operationId);

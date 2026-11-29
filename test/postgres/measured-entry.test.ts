@@ -1,0 +1,71 @@
+// postgres-suite: postgres-34 (estimate 180 s)
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { ensureScope,provisionLocalDemoAuthorization,parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { loadMigrations,runMigrations } from '../../packages/postgres-provider/src/migrations.js';
+import { releasePolicyBindings } from '../../packages/postgres-provider/src/serving-gateways.js';
+import { COMPANY,worldOver } from '../agent/agent-world.js';
+import { cut,visit,measuredFixture } from '../helpers/measured-entry-fixture.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import { startRuntime } from '../helpers/customization-fixture.js';
+import { withEphemeralPostgres,LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
+
+test('Measured entries retain the exact accepted revision in two unrelated records',{timeout:900_000},async()=>{
+  const fixture=measuredFixture();
+  const application=rentalApplication(fixture.authored,fixture.bindings);
+  await withEphemeralPostgres('measured-entry',async({pool,connection})=>{
+    const client=await pool.connect();
+    try {await runMigrations(client,await loadMigrations('db/migrations'));}finally{client.release();}
+    const scope=await ensureScope(pool,'measured-entry','production');
+    const parsed=parseCompiledApplication(application);
+    const policy=releasePolicyBindings(parsed.application.normalizedDefinitionBytes,true);
+    await provisionLocalDemoAuthorization(pool,scope.runtime,policy);
+    const databaseUrl=`postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`;
+    const runtime=await startRuntime(databaseUrl,'measured-entry',{compiledApplication:application});
+    try {
+      const world=worldOver(runtime,String(connection.database));
+      const save=async(local:string,values:Record<string,string>,relations:Record<string,string>={},shared=false)=>{
+        const data={recordId:randomUUID(),values,relations,...(shared?{}:{legalEntityId:COMPANY})};
+        const outcome=await world.invoke('custom_'+local+'_create',data);
+        assert.equal(outcome.outcome,'succeeded');return outcome.readBack!;
+      };
+      const u=cut.unit,c=cut.conversion,o=cut.owner!;
+      const base=await save('measure',{[u.codeId]:'EA',[u.labelId]:'Each',[u.placesId]:'0'},{},true);
+      const box=await save('measure',{[u.codeId]:'BOX',[u.labelId]:'Box',[u.placesId]:'0'},{},true);
+      const owner=await save('specification',{'northstar.app:field.custom_specification_name':'Fitting',[o.baseCodeId]:'EA'});
+      const command=(b:typeof cut,local:string,qty:string,symbol:string)=>({recordId:randomUUID(),legalEntityId:COMPANY,
+        values:{['northstar.app:field.custom_'+local+'_name']:'Trial',[b.enteredCodeId]:symbol,[b.enteredFieldId]:qty},
+        relations:{[b.owner!.relationId]:owner.recordId}});
+      const reject=async(action:Promise<unknown>,code:string,claim:string)=>{
+        await assert.rejects(action,(e:Error&{code?:string})=>e.code===code,claim);
+      };
+      await reject(world.invoke('custom_cut_ticket_create',command(cut,'cut_ticket','0','BOX')),'UNIT_CONVERSION_UNAVAILABLE','zero hid a missing rule');
+      const rule=(n:string,d:string,reverse:boolean,specific:boolean)=>save('ratio',{
+        'northstar.app:field.custom_ratio_name':'Scale',[c.numeratorId]:n,[c.denominatorId]:d
+      },{[c.fromRelationId]:reverse?base.recordId:box.recordId,[c.toRelationId]:reverse?box.recordId:base.recordId,...(specific?{[c.ownerRelationId!]:owner.recordId}:{})});
+      await rule('12','1',false,false);
+      const preferred=await rule('1','24',true,true);
+      await reject(rule('24','1',false,true),'UNIT_CONVERSION_AMBIGUOUS','opposite live rules were admitted');
+      for(const [binding,local] of [[cut,'cut_ticket'],[visit,'pump_visit']] as const) {
+        const caller=command(binding,local,'2','BOX'),key=randomUUID();
+        const create=()=>world.invoke('custom_'+local+'_create',caller,{idempotencyKey:key});
+        const accepted=await create();
+        assert.equal(Number(accepted.readBack?.values[binding.fieldId]),48,'a company rule displaced a more specific reverse rule');
+        assert.equal(accepted.readBack?.values[binding.evidence.sourceId],preferred.recordId);
+        assert.equal(accepted.readBack?.values[binding.evidence.numerator],'24');
+        await reject(world.invoke('custom_'+local+'_update',{recordId:caller.recordId,expectedRevision:1,patch:{[binding.fieldId]:'60'}}),'UNIT_ENTRY_GROUP_INVALID','base diverged from saved evidence');
+        if(binding===visit){
+          await world.invoke('custom_ratio_update',{recordId:preferred.recordId,expectedRevision:1,patch:{[c.denominatorId]:'30'}});
+          await world.invoke('custom_ratio_archive',{recordId:preferred.recordId,expectedRevision:2});
+          const replay=await create();
+          assert.deepEqual(replay.trust,accepted.trust,'retry emitted a new receipt');
+          assert.equal(Number(replay.readBack?.values[binding.fieldId]),48,'retry used current configuration');
+          const unrelated=await world.invoke('custom_'+local+'_update',{recordId:caller.recordId,expectedRevision:1,patch:{['northstar.app:field.custom_'+local+'_name']:'Changed note'}});
+          assert.equal(Number(unrelated.readBack?.values[binding.fieldId]),48,'an unrelated patch restated quantity');
+        }
+      }
+    }finally {await runtime.close();}
+  },LINEAGE_INSTALL_VOLUME);
+});
+
