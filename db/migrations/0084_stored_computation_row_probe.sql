@@ -35,17 +35,12 @@ DECLARE
     SELECT FROM pg_catalog.pg_attribute
      WHERE attrelid = relation AND attname = archived_column
        AND attnum > 0 AND NOT attisdropped);
-  IF archived THEN
-    EXECUTE format(
-      'SELECT EXISTS (SELECT FROM north_star_module.%I
-         WHERE tenant_id = $1 AND environment_id = $2 AND %I IS NULL)',
-      table_name, archived_column) INTO held USING t, e;
-  ELSE
-    EXECUTE format(
-      'SELECT EXISTS (SELECT FROM north_star_module.%I
-         WHERE tenant_id = $1 AND environment_id = $2)',
-      table_name) INTO held USING t, e;
-  END IF;
+  EXECUTE format(
+    'SELECT EXISTS (SELECT FROM north_star_module.%I
+       WHERE tenant_id = $1 AND environment_id = $2%s)',
+    table_name,
+    CASE WHEN archived THEN format(' AND %I IS NULL', archived_column) ELSE '' END
+  ) INTO held USING t, e;
   RETURN held; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.module_table_holds_live_rows(text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.module_table_holds_live_rows(text, text)
