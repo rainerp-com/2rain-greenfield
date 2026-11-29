@@ -154,7 +154,9 @@ export const SURFACE_READER_RUNGS = rungTable({
 });
 
 /** operation-catalog reader rungs. */
+import { QUANTITY_ENTRY_OPERATION_READER } from './quantity-entry.js';
 export const OPERATION_READER_RUNGS = rungTable({
+  QUANTITY_ENTRY_OPERATION_READER,
   BOOKING_FULFILMENT_READER,
   BOOKING_OPERATION_READER,
   CROSS_FIELD_VALIDATION_OPERATION_READER,

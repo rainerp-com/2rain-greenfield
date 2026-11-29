@@ -1,3 +1,4 @@
+import { quantityEntrySchema } from './quantity-entry.js';
 import { UniqueScopeSchema } from './unique-scope.js';
 import { PopupRevisionSchema } from './popup-actions.js';
 import {
@@ -3429,6 +3430,11 @@ const v6NormalizedShape = {
   formulaRules,
   calculatedDisplayFields,
   ...lineTotals,
+  quantityEntries: z
+    .array(quantityEntrySchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...openItems,
   ...documentTaxes,
   operationRoleNarrowings,
@@ -3581,6 +3587,11 @@ const v6AuthoredShape = {
   formulaRules,
   calculatedDisplayFields,
   ...lineTotals,
+  quantityEntries: z
+    .array(quantityEntrySchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...openItems,
   ...documentTaxes,
   operationRoleNarrowings,

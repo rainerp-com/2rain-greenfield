@@ -1,4 +1,8 @@
 import {
+  quantityCatalogProblem,
+  QUANTITY_ENTRY_OPERATION_READER,
+} from '../../canonical-model/src/quantity-entry.js';
+import {
   DOCUMENT_POSTING_OPERATION_READER,
   hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
@@ -1089,6 +1093,14 @@ function definitionFromSnapshotRows(
   );
   const operationFloor =
     operation.requiredRuntimeCapability?.minimumVersion ?? 0;
+  if (
+    quantityCatalogProblem(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+    )
+  )
+    throw malformedProjection('Measured entry pins disagree with the release');
+  const measured = 'quantityEntries' in declarations.definition;
   const templates = hasRecordTemplateBinding(declarations.definition);
   const expectedBookingFloor = bookingReaderFloor(operation.payload);
   const booking = expectedBookingFloor > 0;
@@ -1122,25 +1134,27 @@ function definitionFromSnapshotRows(
     );
   if (
     // X12: a derived chain's reader tops the ladder.
-    lineTotals.chained
-      ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-      : hasOpenItemPostings(declarations.definition)
-        ? operationFloor !== OPEN_ITEM_POSTING_READER
-        : documentTaxes
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitions
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : documentPosting
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : openItems
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotals.operation
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : templates
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : booking
-                      ? operationFloor !== expectedBookingFloor
-                      : operationFloor >= BOOKING_OPERATION_READER
+    measured
+      ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
+      : lineTotals.chained
+        ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+        : hasOpenItemPostings(declarations.definition)
+          ? operationFloor !== OPEN_ITEM_POSTING_READER
+          : documentTaxes
+            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+            : lineTransitions
+              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+              : documentPosting
+                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                : openItems
+                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                  : lineTotals.operation
+                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                    : templates
+                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                      : booking
+                        ? operationFloor !== expectedBookingFloor
+                        : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
@@ -1148,6 +1162,7 @@ function definitionFromSnapshotRows(
   const consumesRules = operationConsumesRules({
     lineTransitions,
     otherFeature:
+      measured ||
       documentPosting ||
       openItems ||
       lineTotals.operation ||
@@ -1203,6 +1218,7 @@ function definitionFromSnapshotRows(
       documentPosting,
       openItems,
       otherFeature:
+        measured ||
         templates ||
         booking ||
         usage ||
@@ -1227,7 +1243,8 @@ function definitionFromSnapshotRows(
         ({ rule }) => rule,
       );
       if (
-        (!lineTransitions &&
+        (!measured &&
+          !lineTransitions &&
           !documentPosting &&
           !openItems &&
           !templates &&

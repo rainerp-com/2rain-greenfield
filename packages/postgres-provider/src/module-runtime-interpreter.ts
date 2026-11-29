@@ -1,3 +1,7 @@
+import { quantityOutputs } from '../../canonical-model/src/quantity-entry.js';
+import { prepareQuantities, type QuantityGrant } from './quantity-mutation.js';
+import { registeredQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
+import { issueLegalEntityReadScope } from '../../runtime/src/request-runtime-view.js';
 import { z } from 'zod';
 import {
   recordCreations,
@@ -846,6 +850,68 @@ export class PostgresModuleRuntimeInterpreter
       ? templateCreateSurface(request.view, request.definition.operationId)
       : undefined;
     const verifier = this.#documentNumbers === 'verificationSentinel';
+    const lines = surface?.recordTemplateBinding.body.lineEntityId;
+    const needsQuantityLock =
+      request.definition.inputContract?.quantityEntries?.length ||
+      (lines &&
+        parsePinnedOperationCatalog(
+          request.view.projections.operation.payload,
+        ).some(
+          (op) =>
+            'inputContract' in op &&
+            op.inputContract?.quantityEntries?.some(
+              (b) => b.entityId === lines,
+            ),
+        ));
+    const grant: QuantityGrant = async (queryId, company) => {
+      const query = registeredQueryFromPinnedView(request.view, queryId);
+      if (
+        !query ||
+        query.lifecycle !== 'active' ||
+        query.tier !== 'q0' ||
+        query.queryType !== 'list' ||
+        query.readModel ||
+        query.filter.kind !== 'booleanPredicate' ||
+        !query.filter.value ||
+        !this.#validationReadPolicy
+      )
+        return false;
+      const policy = await this.#validationReadPolicy(
+        request.view.release.releaseId,
+      );
+      try {
+        await issueLegalEntityReadScope(policy, request.view, [company]);
+        for (const permission of [
+          QUERY_BOUNDARY_PERMISSION_ID,
+          query.permissionId,
+        ]) {
+          const decision = await authorizeCurrentPolicy(
+            policy,
+            request.view,
+            permission,
+            {
+              arguments: { legalEntityId: company },
+              kind:
+                permission === QUERY_BOUNDARY_PERMISSION_ID
+                  ? 'semanticQueryPolicyInput'
+                  : 'registeredSemanticDependentReadPolicyInput',
+              queryId,
+              requestId: request.view.requestId,
+              schemaVersion: QUERY_POLICY_INPUT_VERSION,
+            },
+          );
+          if (
+            decision.decision !== 'ALLOW' ||
+            decision.policyVersion !== policyVersion
+          )
+            return false;
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const prepareMutation = prepareMutationOnClient.bind(null, grant);
     const args = [
       request.view.release.releaseId,
       request.view.pointer.fence,
@@ -868,6 +934,22 @@ export class PostgresModuleRuntimeInterpreter
           releaseId: request.view.release.releaseId,
         }),
         async (client) => {
+          if (needsQuantityLock) {
+            const fence = await client.query(
+              'SELECT 1 FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2 AND pointer_id=$3 AND fence=$4 FOR SHARE',
+              [
+                request.context.tenantId,
+                request.context.environmentId,
+                request.view.pointer.pointerId,
+                request.view.pointer.fence,
+              ],
+            );
+            if (
+              fence.rowCount !== 1 ||
+              (await lockedPolicyVersion(client, request)) !== policyVersion
+            )
+              throw failure('UNIT_CONVERSION_UNAVAILABLE', 'Unavailable');
+          }
           if (request.channel === 'WORKFLOW')
             await assertWorkflowWriteFence(
               client,
@@ -1099,13 +1181,13 @@ export class PostgresModuleRuntimeInterpreter
                     create as RegisteredRecordOperationDefinition,
                     seed,
                   );
-                  const derivedSeed = await deriveStoredDecimals(
+                  const derivedLine = await deriveStoredDecimals(
                     client,
                     line,
                     create as RegisteredRecordOperationDefinition,
                     seed,
                   );
-                  await prepareMutation(
+                  const derivedSeed = await prepareMutation(
                     client,
                     {
                       ...request,
@@ -1113,12 +1195,12 @@ export class PostgresModuleRuntimeInterpreter
                     },
                     currentStorage,
                     line,
-                    derivedSeed.input,
+                    derivedLine.input,
                     verifier,
                     new Set(),
                     this.#boundWriteInvariants(currentStorage),
                   );
-                  refuseDerivedOverflow(derivedSeed.overflow);
+                  refuseDerivedOverflow(derivedLine.overflow);
                   await insertRecord(
                     client,
                     currentStorage,
@@ -1170,13 +1252,13 @@ export class PostgresModuleRuntimeInterpreter
                       create as RegisteredRecordOperationDefinition,
                       seed,
                     );
-                    const derivedSeed = await deriveStoredDecimals(
+                    const derivedLine = await deriveStoredDecimals(
                       client,
                       line,
                       create as RegisteredRecordOperationDefinition,
                       seed,
                     );
-                    await prepareMutation(
+                    const derivedSeed = await prepareMutation(
                       client,
                       {
                         ...request,
@@ -1185,12 +1267,12 @@ export class PostgresModuleRuntimeInterpreter
                       },
                       currentStorage,
                       line,
-                      derivedSeed.input,
+                      derivedLine.input,
                       verifier,
                       new Set(),
                       this.#boundWriteInvariants(currentStorage),
                     );
-                    refuseDerivedOverflow(derivedSeed.overflow);
+                    refuseDerivedOverflow(derivedLine.overflow);
                     await insertRecord(
                       client,
                       currentStorage,
@@ -1575,12 +1657,17 @@ async function deriveStoredDecimals(
     | RegisteredRecordOperationDefinition
     | RegisteredTransitionOperationDefinition,
   input: MutationInput,
+  quantitiesPrepared = false,
 ): Promise<{
   readonly input: MutationInput;
   readonly overflow: string | null;
 }> {
   const derived = definition.inputContract?.derivedFields;
-  if (!derived?.length) return { input, overflow: null };
+  if (
+    !derived?.length ||
+    (definition.inputContract?.quantityEntries?.length && !quantitiesPrepared)
+  )
+    return { input, overflow: null };
   const update = definition.effect.kind === 'updateRecordEffect';
   if (!update && definition.effect.kind !== 'createRecordEffect')
     return { input, overflow: null };
@@ -1742,7 +1829,8 @@ async function readRecordCompany(
   return requiredUuid(result.rows[0].owner, 'stored company');
 }
 
-async function prepareMutation(
+async function prepareMutationOnClient(
+  grant: QuantityGrant,
   client: PoolClient,
   request: SemanticOperationExecutionRequest,
   storage: StorageTargetPayloadV1,
@@ -1753,6 +1841,49 @@ async function prepareMutation(
   writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
 ): Promise<MutationPreparation> {
   const kind = request.definition.effect.kind;
+  const entries = request.definition.inputContract?.quantityEntries;
+  let quantityOverflow: string | null = null;
+  if (entries?.length) {
+    const prior =
+      kind === 'createRecordEffect'
+        ? null
+        : await loadRawRecord(client, entity, input.recordId, true, [], true);
+    if (kind !== 'createRecordEffect' && !prior)
+      throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
+    const company =
+      input.systemInput?.value ??
+      (entity.legalEntity
+        ? await readRecordCompany(client, entity, input.recordId)
+        : null);
+    const patch = await prepareQuantities(
+      {
+        client,
+        storage,
+        entity,
+        company,
+        recordId: input.recordId,
+        relations: input.relations,
+        patch: input.patch,
+        prior: prior?.values ?? null,
+        restore: kind === 'restoreRecordEffect',
+        grant,
+        refuse: failure,
+      },
+      entries,
+      (id) =>
+        request.definition.inputContract?.fields.find((f) => f.fieldId === id)
+          ?.bounds,
+    );
+    const derived = await deriveStoredDecimals(
+      client,
+      entity,
+      request.definition,
+      { ...input, patch },
+      true,
+    );
+    input = derived.input;
+    quantityOverflow = derived.overflow;
+  }
   const formula = request.view.projections.formulaRule;
   const bindings = validationBindingsFor(request, input);
   const pinnedBusinessDate =
@@ -1778,6 +1909,7 @@ async function prepareMutation(
         pinnedBusinessDate,
         authorizedValidationReads,
       );
+    refuseDerivedOverflow(quantityOverflow);
     return {
       changes: createChanges(request.definition.inputContract, input),
       expectedRevision: null,
@@ -1850,6 +1982,7 @@ async function prepareMutation(
         input.patch,
       );
   }
+  refuseDerivedOverflow(quantityOverflow);
   const changes =
     kind === 'updateRecordEffect'
       ? updateChanges(request.definition.inputContract, prior, input.patch)
@@ -8157,7 +8290,16 @@ function validateMutationInput(
   }
   if (input.expectedRevision === null) {
     for (const field of contract.fields) {
-      if (field.required && !Object.hasOwn(input.patch, field.fieldId)) {
+      if (
+        field.required &&
+        !Object.hasOwn(input.patch, field.fieldId) &&
+        !contract.quantityEntries?.some(
+          (b) =>
+            b.fieldId === field.fieldId &&
+            input.patch[b.enteredFieldId] != null &&
+            input.patch[b.enteredCodeId] != null,
+        )
+      ) {
         throw failure(
           'MODULE_REQUIRED_FIELD_MISSING',
           'required operation input field is missing',
@@ -8796,6 +8938,11 @@ function fieldClassification(
       (candidate) => candidate.fieldId === fieldId,
     ) ??
     contract?.derivedFields?.find((candidate) => candidate.fieldId === fieldId);
+  if (
+    !field &&
+    contract?.quantityEntries?.some((b) => quantityOutputs(b).includes(fieldId))
+  )
+    return 'INTERNAL';
   if (!field) {
     throw failure(
       'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',

@@ -1,4 +1,9 @@
 import {
+  QUANTITY_ENTRY_OPERATION_READER,
+  quantityEntries,
+  invalidQuantityEntry,
+} from '../../canonical-model/src/quantity-entry.js';
+import {
   DATE_TIME_COMPONENTS,
   dateTimeComponentId,
   addressColumnId,
@@ -587,6 +592,19 @@ function compileApplicationInternal(
   }
 
   // ADR-0094: derived stored decimals, rollups and create-only fields.
+  const invalidQuantity = invalidQuantityEntry(packageRevision);
+  if (invalidQuantity)
+    return failure(
+      [
+        compilerDiagnostic(
+          'COMPILER_TYPE_INVALID',
+          'typeCheck',
+          '$.quantityEntries',
+          invalidQuantity,
+        ),
+      ],
+      maximumDiagnostics,
+    );
   const lineTotals = bindLineTotals(packageRevision);
   if (lineTotals.status === 'refused') {
     const diagnostic = compilerDiagnostic(
@@ -2492,29 +2510,31 @@ function verifyCompleteness(
     // posting reader (G12), then the document-tax reader (TAX-2), then the
     // line-transition reader (LINE-ROWS-1), then the document-posting reader
     // (DOCUMENT-POSTING), then the open-item reader (OPEN-ITEM-1).
-    (lineTotalsReaderFloors(packageRevision)?.chained
-      ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-      : hasOpenItemPostings(packageRevision)
-        ? operationFloor !== OPEN_ITEM_POSTING_READER
-        : declaresDocumentTaxes(packageRevision)
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitionGuards(packageRevision).size > 0
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : hasDocumentPosting(packageRevision)
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : declaresOpenItems(packageRevision)
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotalsRaiseOperationFloor(packageRevision)
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : hasRecordTemplateBinding(packageRevision)
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : hasBookingOperations(packageRevision)
-                      ? operationFloor !== bookingReaderFloor(packageRevision)
-                      : declaredRules &&
-                        operationFloor !==
-                          requiredFormulaValidationOperationReader(
-                            declaredRules,
-                          )) ||
+    (quantityEntries(packageRevision).length
+      ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
+      : lineTotalsReaderFloors(packageRevision)?.chained
+        ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+        : hasOpenItemPostings(packageRevision)
+          ? operationFloor !== OPEN_ITEM_POSTING_READER
+          : declaresDocumentTaxes(packageRevision)
+            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+            : lineTransitionGuards(packageRevision).size > 0
+              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+              : hasDocumentPosting(packageRevision)
+                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                : declaresOpenItems(packageRevision)
+                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                  : lineTotalsRaiseOperationFloor(packageRevision)
+                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                    : hasRecordTemplateBinding(packageRevision)
+                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                      : hasBookingOperations(packageRevision)
+                        ? operationFloor !== bookingReaderFloor(packageRevision)
+                        : declaredRules &&
+                          operationFloor !==
+                            requiredFormulaValidationOperationReader(
+                              declaredRules,
+                            )) ||
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
     // X12: the derived-total reader tops the query ladder.

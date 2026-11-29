@@ -1,0 +1,303 @@
+import type { PoolClient } from 'pg';
+import {
+  quantityOutputs,
+  type QuantityEntry,
+} from '../../canonical-model/src/quantity-entry.js';
+import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
+import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
+import { exactUnitQuantity, positiveFactor } from './exact-unit-quantity.js';
+
+type Entity = StorageTargetPayloadV1['entities'][number];
+type Values = Readonly<Record<string, ImmutableJsonValue>>;
+type Refuse = (code: string, message: string) => Error;
+export type QuantityGrant = (
+  queryId: string,
+  company: string,
+) => Promise<boolean>;
+interface Context {
+  client: PoolClient;
+  storage: StorageTargetPayloadV1;
+  entity: Entity;
+  recordId: string;
+  relations: Readonly<Record<string, string>>;
+  company: string | null;
+  patch: Values;
+  prior: Values | null;
+  restore: boolean;
+  grant: QuantityGrant;
+  refuse: Refuse;
+}
+function quote(id: string) {
+  if (!/^[a-z_][a-z0-9_]{0,62}$/u.test(id))
+    throw new Error('Invalid storage identifier');
+  return '"' + id + '"';
+}
+function table(entity: Entity) {
+  return 'north_star_module.' + quote(entity.physicalTableName);
+}
+function field(entity: Entity, id: string) {
+  const column = entity.columns.find((c) => c.canonicalFieldId === id);
+  if (!column) throw new Error('Missing bound storage field');
+  return quote(column.physicalName);
+}
+function link(ctx: Context, entity: Entity, id: string) {
+  const relation = ctx.storage.relations.find(
+    (r) => r.sourceEntityId === entity.entityId && r.relationId === id,
+  );
+  if (!relation) throw new Error('Missing bound relation');
+  return quote(relation.relationColumn.physicalName);
+}
+function scoped(entity: Entity) {
+  return `tenant_id=north_star_internal.trusted_tenant_id() AND environment_id=north_star_internal.trusted_environment_id()${entity.legalEntity ? ' AND ' + quote(entity.legalEntity.column) + '=$1::uuid' : ''}`;
+}
+function active(entity: Entity) {
+  return (
+    scoped(entity) +
+    ' AND ' +
+    quote(entity.archive.archivedAtColumn) +
+    ' IS NULL'
+  );
+}
+function unavailable(ctx: Context): never {
+  throw ctx.refuse('UNIT_CONVERSION_UNAVAILABLE', 'Unavailable');
+}
+
+async function requireGrants(ctx: Context, b: QuantityEntry, rules: boolean) {
+  const queries = [
+    b.unit.queryId,
+    ...(rules ? [b.conversion.queryId] : []),
+    ...(b.owner ? [b.owner.queryId] : []),
+  ];
+  for (const id of queries)
+    if (!ctx.company || !(await ctx.grant(id, ctx.company))) unavailable(ctx);
+}
+
+function storageEntity(ctx: Context, id: string) {
+  const entity = ctx.storage.entities.find((e) => e.entityId === id);
+  if (!entity) throw new Error('Missing bound storage entity');
+  return entity;
+}
+function validPlaces(value: unknown): value is string {
+  return typeof value === 'string' && /^(?:[0-9]|1[0-8])$/u.test(value);
+}
+
+/** Setup and restore serialize competing directions before testing the live unordered pair. */
+async function checkRule(ctx: Context, b: QuantityEntry, values: Values) {
+  await requireGrants(ctx, b, true);
+  if (
+    !positiveFactor(values[b.conversion.numeratorId]) ||
+    !positiveFactor(values[b.conversion.denominatorId])
+  )
+    unavailable(ctx);
+  const c = b.conversion,
+    rule = ctx.entity,
+    unit = storageEntity(ctx, b.unit.entityId);
+  const from = link(ctx, rule, c.fromRelationId),
+    to = link(ctx, rule, c.toRelationId);
+  const owner = c.ownerRelationId ? link(ctx, rule, c.ownerRelationId) : null;
+  await ctx.client.query(
+    'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
+    [JSON.stringify([rule.entityId, ctx.company])],
+  );
+  const candidate = ctx.prior
+    ? `SELECT ${from} AS f, ${to} AS t, ${owner ?? 'NULL::uuid'} AS o FROM ${table(rule)} WHERE ${scoped(rule)} AND ${quote(rule.recordIdentity.column)}=$2`
+    : 'SELECT $3::uuid AS f,$4::uuid AS t,$5::uuid AS o';
+  const ownerEntity = b.owner && storageEntity(ctx, b.owner.entityId);
+  const checkOwner = ownerEntity
+    ? `AND (o IS NULL OR EXISTS(SELECT 1 FROM ${table(ownerEntity)} WHERE ${active(ownerEntity)} AND ${quote(ownerEntity.recordIdentity.column)}=o FOR SHARE))`
+    : '';
+  const result = await ctx.client.query<{
+    usable: boolean;
+    duplicate: boolean;
+  }>(
+    `WITH candidate AS (${candidate})
+    SELECT f<>t AND (SELECT count(*) FROM (SELECT 1 FROM ${table(unit)}
+      WHERE ${active(unit)} AND ${quote(unit.recordIdentity.column)} IN (f,t) FOR SHARE) locked)=2 ${checkOwner} AS usable,
+      EXISTS(SELECT 1 FROM ${table(rule)} WHERE ${active(rule)} AND ${quote(rule.recordIdentity.column)}<>$2
+        AND ((${from}=f AND ${to}=t) OR (${from}=t AND ${to}=f)) AND ${owner ?? 'NULL::uuid'} IS NOT DISTINCT FROM o) AS duplicate FROM candidate`,
+    [
+      ctx.company,
+      ctx.recordId,
+      ...(ctx.prior
+        ? []
+        : [
+            ctx.relations[c.fromRelationId],
+            ctx.relations[c.toRelationId],
+            c.ownerRelationId
+              ? (ctx.relations[c.ownerRelationId] ?? null)
+              : null,
+          ]),
+    ],
+  );
+  if (!result.rows[0]?.usable) unavailable(ctx);
+  if (result.rows[0].duplicate)
+    throw ctx.refuse('UNIT_CONVERSION_AMBIGUOUS', 'Conflicting conversion');
+}
+
+interface Resolved {
+  base: string;
+  entered: string;
+  base_places: string;
+  entered_places: string;
+  owner_id: string | null;
+  rule_id: string | null;
+  revision: string | null;
+  n: string | null;
+  d: string | null;
+  reverse: boolean | null;
+  contenders: string;
+}
+/** Resolve on the mutation connection. Every catalogue row supplying a value is held through commit. */
+async function resolve(
+  ctx: Context,
+  b: QuantityEntry,
+  enteredCode: string | null,
+) {
+  const units = storageEntity(ctx, b.unit.entityId),
+    rules = storageEntity(ctx, b.conversion.entityId);
+  const o = b.owner && storageEntity(ctx, b.owner.entityId);
+  const ownerLink = b.owner && link(ctx, ctx.entity, b.owner.relationId);
+  const ownerId = b.owner && ctx.relations[b.owner.relationId];
+  const owner =
+    o && b.owner
+      ? `SELECT ${quote(o.recordIdentity.column)} AS owner_id, ${field(o, b.owner.baseCodeId)} AS base FROM ${table(o)}
+    WHERE ${active(o)} AND ${quote(o.recordIdentity.column)}=coalesce($4::uuid,(SELECT ${ownerLink} FROM ${table(ctx.entity)} WHERE ${scoped(ctx.entity)} AND ${quote(ctx.entity.recordIdentity.column)}=$5::uuid)) FOR SHARE`
+      : 'SELECT NULL::uuid AS owner_id,$3::text AS base';
+  const u = b.unit,
+    c = b.conversion;
+  const from = link(ctx, rules, c.fromRelationId),
+    to = link(ctx, rules, c.toRelationId);
+  const ownerCol = c.ownerRelationId
+    ? link(ctx, rules, c.ownerRelationId)
+    : 'NULL::uuid';
+  const { rows } = await ctx.client.query<Resolved>(
+    `WITH owner_row AS MATERIALIZED (${owner}),
+    units AS MATERIALIZED (SELECT ${quote(units.recordIdentity.column)} AS id,${field(units, u.codeId)} AS code,${field(units, u.placesId)}::text AS places FROM ${table(units)}
+      WHERE ${active(units)} AND ${field(units, u.codeId)} COLLATE "C" IN ((SELECT base FROM owner_row),$2::text) FOR SHARE),
+    pair AS (SELECT a.id AS a,z.id AS z,a.code AS entered,z.code AS base,a.places AS entered_places,z.places AS base_places,o.owner_id
+      FROM owner_row o JOIN units z ON z.code COLLATE "C"=o.base AND ($3::text IS NULL OR z.code COLLATE "C"=$3)
+      JOIN units a ON a.code COLLATE "C"=coalesce($2::text,o.base)),
+    candidates AS MATERIALIZED (SELECT ${quote(rules.recordIdentity.column)} AS rule_id,${quote(rules.optimisticRevision.column)}::text AS revision,
+      ${field(rules, c.numeratorId)}::text AS n,${field(rules, c.denominatorId)}::text AS d,${from}=p.z AS reverse,
+      (CASE WHEN ${ownerCol} IS NULL THEN 2 ELSE 0 END + CASE WHEN ${from}=p.a THEN 0 ELSE 1 END) AS rank
+      FROM ${table(rules)} r CROSS JOIN pair p WHERE ${active(rules)} AND a<>z
+      AND (${ownerCol} IS NULL OR ${ownerCol}=p.owner_id)
+      AND ((${from}=p.a AND ${to}=p.z) OR (${from}=p.z AND ${to}=p.a)) FOR SHARE OF r),
+    winners AS (SELECT *,count(*) OVER () AS contenders FROM candidates WHERE rank=(SELECT min(rank) FROM candidates))
+    SELECT p.*,w.rule_id,w.revision,w.n,w.d,w.reverse,coalesce(w.contenders,0)::text AS contenders FROM pair p LEFT JOIN winners w ON true LIMIT 1`,
+    [
+      ctx.company,
+      enteredCode,
+      b.fixed?.code ?? null,
+      ...(o ? [ownerId ?? null, ctx.recordId] : []),
+    ],
+  );
+  const row = rows[0];
+  if (!row || !validPlaces(row.base_places) || !validPlaces(row.entered_places))
+    unavailable(ctx);
+  if (row.entered !== row.base && !row.rule_id) unavailable(ctx);
+  if (Number(row.contenders) > 1)
+    throw ctx.refuse('UNIT_CONVERSION_AMBIGUOUS', 'Conflicting conversion');
+  return row;
+}
+
+export async function prepareQuantities(
+  ctx: Context,
+  entries: readonly QuantityEntry[],
+  bounds: (
+    id: string,
+  ) => { precision: number | null; scale: number | null } | undefined,
+): Promise<Values> {
+  const patch = { ...ctx.patch },
+    values = { ...ctx.prior, ...ctx.patch };
+  const seen = new Set<string>();
+  for (const b of entries) {
+    if (b.unit.entityId === ctx.entity.entityId) {
+      if (!validPlaces(values[b.unit.placesId])) unavailable(ctx);
+      continue;
+    }
+    if (b.conversion.entityId === ctx.entity.entityId) {
+      const key = JSON.stringify(b.conversion);
+      if (!seen.has(key)) await checkRule(ctx, b, values);
+      seen.add(key);
+      continue;
+    }
+    if (b.entityId !== ctx.entity.entityId || ctx.restore) continue;
+    const has = (id: string) => Object.hasOwn(ctx.patch, id);
+    const amount = has(b.enteredFieldId),
+      code = has(b.enteredCodeId),
+      base = has(b.fieldId);
+    if (!amount && !code && !base) continue;
+    const clear =
+      amount &&
+      code &&
+      patch[b.enteredFieldId] === null &&
+      patch[b.enteredCodeId] === null &&
+      base;
+    if (
+      amount !== code ||
+      (!clear &&
+        amount &&
+        (base ||
+          typeof patch[b.enteredCodeId] !== 'string' ||
+          typeof patch[b.enteredFieldId] !== 'string')) ||
+      (base && !clear && ctx.prior?.[b.enteredCodeId] != null)
+    )
+      throw ctx.refuse(
+        'UNIT_ENTRY_GROUP_INVALID',
+        'Supply the complete measured quantity',
+      );
+    if (clear) for (const id of quantityOutputs(b)) patch[id] = null;
+    const paired = amount && !clear;
+    if (!paired && patch[b.fieldId] === null) continue;
+    await requireGrants(ctx, b, paired);
+    const row = await resolve(
+      ctx,
+      b,
+      paired ? String(patch[b.enteredCodeId]) : null,
+    );
+    const identity = row.entered === row.base;
+    const n = identity ? '1' : row.reverse ? row.d : row.n;
+    const d = identity ? '1' : row.reverse ? row.n : row.d;
+    const limit = bounds(b.fieldId);
+    if (!limit || limit.precision === null || limit.scale === null)
+      unavailable(ctx);
+    const result = exactUnitQuantity(
+      patch[paired ? b.enteredFieldId : b.fieldId],
+      n,
+      d,
+      {
+        precision: limit.precision,
+        scale: limit.scale,
+        enteredPlaces: Number(row.entered_places),
+        basePlaces: Number(row.base_places),
+      },
+    );
+    if ('refusal' in result)
+      throw ctx.refuse(
+        result.refusal,
+        result.refusal === 'UNIT_CONVERSION_UNAVAILABLE'
+          ? 'Unavailable'
+          : 'Quantity cannot be stored exactly',
+      );
+    patch[b.fieldId] = result.base;
+    patch[b.baseCodeId] = row.base;
+    if (paired)
+      Object.assign(patch, {
+        [b.evidence.numerator]: n,
+        [b.evidence.denominator]: d,
+        [b.evidence.direction]: identity
+          ? 'identity'
+          : row.reverse
+            ? 'reverse'
+            : 'direct',
+        [b.evidence.sourceId]: row.rule_id,
+        [b.evidence.revision]: row.revision,
+        [b.evidence.ownerId]: row.owner_id,
+        [b.evidence.companyId]: ctx.company,
+        [b.evidence.enteredPlaces]: row.entered_places,
+        [b.evidence.basePlaces]: row.base_places,
+      });
+  }
+  return patch;
+}
