@@ -1021,12 +1021,7 @@ export class PostgresInventoryPostingService {
       return unavailable();
     const family = this.#familyFor('document_stock');
     const derive = (entity: string, source: string) =>
-      deriveInventoryPostingCompanionId({
-        capabilityId: family.capabilityId,
-        familyId: family.familyId + '|' + binding.header.entityId,
-        companionFamilyId: entity,
-        sourceRecordId: source,
-      });
+      documentStockCompanionId(binding, entity, source);
     const transactionId = derive(
       this.#binding.transaction.entityId,
       request.recordId,
@@ -3338,6 +3333,19 @@ function validateTransferCommand(
       transactionLineId: line.transactionLineId.toLowerCase(),
     })),
   };
+}
+
+export function documentStockCompanionId(
+  binding: DocumentStockBinding,
+  entity: string,
+  source: string,
+) {
+  return deriveInventoryPostingCompanionId({
+    capabilityId: binding.block.engine,
+    familyId: 'document_stock|' + binding.header.entityId,
+    companionFamilyId: entity,
+    sourceRecordId: source,
+  });
 }
 
 /**

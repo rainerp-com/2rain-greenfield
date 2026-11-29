@@ -29,6 +29,7 @@ import {
 } from './document-stock.js';
 import {
   PostgresInventoryPostingService,
+  documentStockCompanionId,
   INVENTORY_POSTING_CAPABILITY_ID,
   INVENTORY_POSTING_CAPABILITY_VERSION,
 } from './inventory-posting-service.js';
@@ -177,36 +178,53 @@ export class DocumentStockExecutor {
     );
     if (image.state !== binding.block.state.from || !image.lines.length)
       return stale();
+    const reviewCost = async () => {
+      const route = this.storage.documentStock;
+      if (!route || !('members' in route)) return unavailable();
+      const transactionField = route.members.transaction.field;
+      const entity = this.storage.entities.find((e) =>
+        e.columns.some((c) => c.canonicalFieldId === transactionField),
+      );
+      if (!entity) return unavailable();
+      const sourceId = documentStockCompanionId(
+        binding,
+        entity.entityId,
+        request.recordId,
+      );
+      const recordedAt = this.service.currentInstant();
+      const proposed = image.lines.map((l) => ({
+        id: l.id,
+        item: l.itemId,
+        unit: l.unitId,
+        quantity: binding.original ? l.quantity : '-' + l.quantity,
+        effectiveAt: image.effectiveAt,
+        recordedAt,
+        sourceType: 'documentStock',
+        sourceId,
+        sourceLine: l.id,
+        role: binding.block.effect,
+        reversal: l.originalMovementId ?? null,
+      }));
+      return withTrustedRequestTransaction(
+        this.service.pool,
+        request.context,
+        (client) =>
+          withModuleRuntimeRole(client, () =>
+            readStockCosts(
+              client,
+              this.storage,
+              request.context,
+              binding,
+              request.company,
+              proposed,
+              request.view.release.releaseId,
+            ),
+          ),
+      );
+    };
     const valued =
       binding.block.costing === 'movingAverage'
-        ? await withTrustedRequestTransaction(
-            this.service.pool,
-            request.context,
-            (client) =>
-              withModuleRuntimeRole(client, () =>
-                readStockCosts(
-                  client,
-                  this.storage,
-                  request.context,
-                  binding,
-                  request.company,
-                  image.lines.map((l) => ({
-                    id: l.id,
-                    item: l.itemId,
-                    unit: l.unitId,
-                    quantity: binding.original ? l.quantity : '-' + l.quantity,
-                    effectiveAt: image.effectiveAt,
-                    recordedAt: this.service.currentInstant(),
-                    sourceType: 'documentStock',
-                    sourceId: request.recordId,
-                    sourceLine: l.id,
-                    role: binding.block.effect,
-                    reversal: l.originalMovementId ?? null,
-                  })),
-                  request.view.release.releaseId,
-                ),
-              ),
-          )
+        ? await reviewCost()
         : undefined;
     return {
       input: {

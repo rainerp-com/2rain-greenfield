@@ -107,15 +107,45 @@ test(
             const certificate = await review(pending.id);
             // Advance an input revision without changing the figures. Only the
             // comparison with the reviewed basis distinguishes the two snapshots.
-            await pool.query(
-              `UPDATE ${table(ns + 'entity.purchase_order')} SET revision=revision+1 WHERE record_id=$1`,
-              [order],
-            );
-            await assert.rejects(
-              post(certificate),
-              { code: 'INVENTORY_DOCUMENT_REVIEW_CHANGED' },
-              'changed cost digest spent the reviewed grant',
-            );
+            const blocker = await pool.connect();
+            try {
+              await blocker.query('BEGIN');
+              const locked = await blocker.query<{ pid: number }>(
+                `SELECT pg_backend_pid() AS pid FROM ${table(ns + 'entity.item')} WHERE record_id=$1 FOR NO KEY UPDATE`,
+                [item],
+              );
+              const result = post(certificate).then(
+                () => null,
+                (error: unknown) => error,
+              );
+              const deadline = performance.now() + 15_000;
+              for (;;) {
+                const wait = await pool.query(
+                  'SELECT FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)) AND query LIKE $2',
+                  [locked.rows[0]!.pid, '%FOR NO KEY UPDATE%'],
+                );
+                if (wait.rowCount) break;
+                assert.ok(
+                  performance.now() < deadline,
+                  'posting did not reach the item lock',
+                );
+                await new Promise((resolve) => setTimeout(resolve, 10));
+              }
+              await blocker.query(
+                `UPDATE ${table(ns + 'entity.purchase_order')} SET revision=revision+1 WHERE record_id=$1`,
+                [order],
+              );
+              await blocker.query('COMMIT');
+              const error = await result;
+              assert.equal(
+                (error as { code?: string } | null)?.code,
+                'INVENTORY_DOCUMENT_REVIEW_CHANGED',
+                'changed cost digest spent the reviewed grant',
+              );
+            } finally {
+              await blocker.query('ROLLBACK');
+              blocker.release();
+            }
             assert.equal(
               (
                 await pool.query(

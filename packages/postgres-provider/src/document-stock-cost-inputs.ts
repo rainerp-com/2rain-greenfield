@@ -14,6 +14,7 @@ import {
   type LandedBillLine,
 } from './inventory-landed-cost.js';
 import {
+  compareCostMovements,
   exact,
   type CostMovement,
   type ReceiptCost,
@@ -193,7 +194,7 @@ export async function readStockCosts(
         };
       });
     const result = allocateLandedCharges(
-      history.filter((m) => m.effectiveAt <= proposed[0]!.effectiveAt),
+      history.filter((m) => compareCostMovements(m, proposed[0]!) < 0),
       receipts,
       sources,
       bills,
