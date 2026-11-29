@@ -1427,7 +1427,12 @@ export class PostgresInventoryPostingService {
         );
         if (documentImage.references !== r.image.references)
           return unavailable();
-        if (documentImage.digest !== r.image.digest || canonicalize(documentImage.lines)!==canonicalize(r.image.lines) || documentImage.effectiveAt!==r.image.effectiveAt) return stale();
+        if (
+          documentImage.digest !== r.image.digest ||
+          canonicalize(documentImage.lines) !== canonicalize(r.image.lines) ||
+          documentImage.effectiveAt !== r.image.effectiveAt
+        )
+          return stale();
         await resetModuleRole(client);
       }
       if (receipt) {
@@ -9601,7 +9606,9 @@ async function persistAcceptedEvidence(
         : isStockCountPosting(posting)
           ? 'reviewed'
           : 'draft',
-      posting.postingRole === 'issue' ? posting.binding.block.state.to : 'posted',
+      posting.postingRole === 'issue'
+        ? posting.binding.block.state.to
+        : 'posted',
     ),
     businessChange('recordedAt', null, result.recordedAt),
     businessChange(

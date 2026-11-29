@@ -1,3 +1,20 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import {
+  compileApplicationRelease,
+  expectedActiveReleaseFrom,
+  MODULE_COMPILER_PROFILE,
+  PROJECTION_FAMILY_IDS,
+  type StorageTargetPayloadV1,
+} from '../../packages/compiler/src/index.js';
+import { serializeRelease } from '../../packages/customization/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  compilerInput,
+  normalizedBytes,
+  projectionPayload,
+} from '../compiler/helpers.js';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
 import type { Authored } from './open-item-fixture.js';
 
@@ -80,4 +97,62 @@ export function stockIssueFixture(
     },
   });
   return { app, block, operation };
+}
+
+/** The installable fixture keeps the same policy bindings as the renamed document. */
+export function stockIssueApplication() {
+  const name = 'custom_material_slip';
+  const { app, block, operation } = stockIssueFixture(name);
+  // One declared cost object can be another record of the header's own type.
+  app.relations.find(
+    (r: Authored) => r.relationId === block.roles.costObject,
+  ).targetEntity.targetId = block.header.entity;
+  const bootstrap = parseCompiledApplication(
+    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  ).bootstrap;
+  app.package.provenance = 'firstParty';
+  const bytes = normalizedBytes(app);
+  const input = compilerInput(
+    bytes,
+    expectedActiveReleaseFrom(bootstrap.compiled),
+  );
+  const acknowledgement = readUnboundPermissionAcknowledgementFor(
+    'apps/web/release/app.authored.json',
+    app.package.packageId,
+  );
+  const result = compileApplicationRelease(
+    {
+      ...input,
+      profile: {
+        ...MODULE_COMPILER_PROFILE,
+        languageVersion: input.profile.languageVersion,
+        normalizationProfileVersion: input.profile.normalizationProfileVersion,
+      },
+    },
+    JSON.parse(
+      JSON.stringify(acknowledgement).replaceAll('bookkeeping_draft', name),
+    ),
+  );
+  assert.ok(
+    result.status === 'compiled',
+    JSON.stringify(result.status === 'compiled' ? [] : result.diagnostics),
+  );
+  const storage = projectionPayload<StorageTargetPayloadV1>(
+    result,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  );
+  return {
+    name,
+    operation,
+    block,
+    storage,
+    application: {
+      schemaVersion: 'northstar.web:compiled-application-release/v1',
+      application: serializeRelease({
+        compiled: result,
+        normalizedDefinitionBytes: bytes,
+      }),
+      bootstrap: serializeRelease(bootstrap),
+    },
+  };
 }

@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "X9-S1B-KERNEL",
+  "entries": [
+    {
+      "name": "x9-terminal-source",
+      "claim": "Even a different operation, revision and companion cannot claim an issued document again.",
+      "file": "db/migrations/0090_document_stock_issue.sql",
+      "original": "CREATE UNIQUE INDEX inventory_document_terminal_source",
+      "replacement": "CREATE INDEX inventory_document_terminal_source",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "the terminal source key survives a new operation and revision",
+          "expected": "a terminal source was claimed twice"
+        }
+      ]
+    },
+    {
+      "name": "x9-locked-cost-company",
+      "claim": "The kernel resolves the bound cost object in the stored company under the header lock.",
+      "file": "packages/postgres-provider/src/document-stock.ts",
+      "original": "e.legalEntity ? 'AND '",
+      "replacement": "e.legalEntity && alias !== 'c' ? 'AND '",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "a foreign cost object and an unknown object have identical refusals",
+          "expected": "locked cost object escaped its stored company"
+        }
+      ]
+    },
+    {
+      "name": "x9-location-read",
+      "claim": "An inaccessible location with existing stock cannot appear on the review.",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "original": "        const row = await get(query, id);",
+      "replacement": "        if (type.entityId===b.location.target.entityId) continue;\n        const row = await get(query, id);",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an inaccessible location is indistinguishable from an absent one",
+          "expected": "unreadable location was revealed"
+        }
+      ]
+    },
+    {
+      "name": "x9-grant",
+      "claim": "The kernel requires a matching durable human confirmation.",
+      "file": "db/migrations/0090_document_stock_issue.sql",
+      "original": "IF NOT FOUND THEN RAISE EXCEPTION 'inventory.documentApprovalRequired'; END IF;\nEND $$;",
+      "replacement": "IF NOT FOUND THEN RETURN; END IF;\nEND $$;",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "the kernel locks only the matching grant and cannot spend it twice",
+          "expected": "a missing durable grant was accepted"
+        }
+      ]
+    },
+    {
+      "name": "x9-negative",
+      "claim": "Reject policy prevents an issue beyond the serialized available quantity.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "const negativeStockFlag = await enforceNegativeStock(",
+      "replacement": "const negativeStockFlag = posting.postingRole === 'issue' ? false : await enforceNegativeStock(",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "negative stock rolls the entire document back",
+          "expected": "an uncovered issue committed"
+        }
+      ]
+    },
+    {
+      "name": "x9-complete-replay",
+      "claim": "Both original-key and natural replays require the complete immutable fact set.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "  if (!row?.ok)\n    throw postingError(\n      'INVENTORY_DOCUMENT_FACT_INCOMPLETE'",
+      "replacement": "  if (row === undefined)\n    throw postingError(\n      'INVENTORY_DOCUMENT_FACT_INCOMPLETE'",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "a missing fact refuses stored and natural replay",
+          "expected": "replay returned without its movement fact"
+        }
+      ]
+    }
+  ]
+}

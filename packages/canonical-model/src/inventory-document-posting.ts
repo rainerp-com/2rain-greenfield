@@ -10,7 +10,12 @@ export const STOCK_ISSUE_OPERATION_READER = 18;
 export function declaresStockIssue(operation: object): boolean {
   if (!('documentPosting' in operation)) return false;
   const block = operation.documentPosting;
-  return !!block && typeof block === 'object' && 'bindingVersion' in block && block.bindingVersion === STOCK_ISSUE_BINDING_VERSION;
+  return (
+    !!block &&
+    typeof block === 'object' &&
+    'bindingVersion' in block &&
+    block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
+  );
 }
 
 export type LegacyInventoryRoute =

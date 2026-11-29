@@ -1244,7 +1244,7 @@ function operationCatalogPayload(
                 ? storageByEntity.get(operation.effect.entity.targetId)
                 : undefined,
               compilerSemanticProfileVersion,
-              (declaresStockIssue(operation)) ||
+              declaresStockIssue(operation) ||
                 'booking' in operation ||
                 openItems.operations.has(operation.operationId) ||
                 (operation.effect.kind === 'registeredCapabilityEffect' &&

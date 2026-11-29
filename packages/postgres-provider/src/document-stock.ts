@@ -78,12 +78,25 @@ export function documentStockBinding(
     unit: column(line, block.roles.unit),
   };
 }
-interface BoundLink { rel: Relation; target: Entity }
+interface BoundLink {
+  rel: Relation;
+  target: Entity;
+}
 export interface DocumentStockBinding {
-  block: Extract<DocumentPostingBinding,{bindingVersion:'documentStock/v1'}>;
-  header:Entity; line:Entity; parent:Relation;
-  item:BoundLink; location:BoundLink; cost:BoundLink;
-  state:string; effective:string; quantity:string; unit:string;
+  block: Extract<
+    DocumentPostingBinding,
+    { bindingVersion: 'documentStock/v1' }
+  >;
+  header: Entity;
+  line: Entity;
+  parent: Relation;
+  item: BoundLink;
+  location: BoundLink;
+  cost: BoundLink;
+  state: string;
+  effective: string;
+  quantity: string;
+  unit: string;
 }
 export interface DocumentStockLine {
   id: string;

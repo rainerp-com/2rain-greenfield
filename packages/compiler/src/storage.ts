@@ -642,9 +642,8 @@ export function lowerStorageTargetV1(
   );
   // Only a release declaring the engine route needs its provider-written
   // companion type and movement role. Existing releases retain their storage.
-  const stockIssue = packageRevision.operations.some(
-    (operation) =>
-      declaresStockIssue(operation),
+  const stockIssue = packageRevision.operations.some((operation) =>
+    declaresStockIssue(operation),
   );
   const storageFields = stockIssue
     ? packageRevision.fields.map((field) => {
