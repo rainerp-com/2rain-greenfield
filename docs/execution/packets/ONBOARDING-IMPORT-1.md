@@ -1,8 +1,9 @@
 # ONBOARDING-IMPORT-1 · scalar record import
 
 A clerk can use the existing interactive create. S1a supplies the shared writer transaction for the CSV Task planned in S1b.
-Executable tip `0a37437abc149f15c6c39563a95af3e1fba568f5` · base `eada00ce1` · migration 0087 · reader floors unchanged.
-The [interactive create and transaction visibility](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305644949) passed on `257fcb5c3`. The [final files run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46306597426) passed the unit file and failed both PostgreSQL files. [Five controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46306597603) failed to establish a green restored suite. [CI-9 snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46306597604) failed before applying SQL. Both PostgreSQL files and CI-9 report `expected 0087, found 0088_record_writer_attempts.sql`. The lead assigned 0087 on this branch after that run. Local build typecheck, touched ESLint, Prettier and the unit file passed.
+Executable tip `b5f2428c5e494b74218597dcdcd57772c791973b` · base `eada00ce1` · migration 0087 · reader floors unchanged.
+On the executable tip, [77 files-mode tests passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307328849), [five controls killed and restored](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307332638), and [CI-9 generated both snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307336593). Only the base schema snapshot differed. The tenant completeness manifest includes the transaction marker. Local build typecheck, touched ESLint, Prettier and the unit file passed.
+Earlier runs: [initial press checkpoint, green](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305644949). The migration gap stopped [files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46306597426), [controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46306597603) and [snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46306597604). At 7b8a03073, the migration loader refused standalone PL/pgSQL block delimiters in [files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307197654), [controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307201547) and [snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307205492).
 
 **Rule 17.** A server can rehearse or commit a sequence of declared record operations under one issued request. Fabrication, rental and repair, and distribution use the same press, transactional read-back and grant fence. The host currently joins trust and interpreter calls. The import gateway and declaration-based admission of capability executors belong to S1b.
 
@@ -22,7 +23,7 @@ The [interactive create and transaction visibility](https://github.com/rainerp-c
 
 ## Checklist
 
-S1 checklist sign-off is blocked. The grant fence is implemented and awaits a PostgreSQL run on a contiguous migration stream.
+S1a checklist: pass. End-to-end import claims remain open in S1b.
 - 1. The joined client is bound to the exact issued request and pool. The two-company import lookup and foreign/unknown response comparison remain in S1b.
 - 2. S1a adds no released declaration or reader rung. S1b must use a declared context-joining executor.
 - 3–4. S1a delegates values to the existing press. Date-time, absent inputs and zero need S1b parser evidence.
@@ -33,7 +34,7 @@ S1 checklist sign-off is blocked. The grant fence is implemented and awaits a Po
 
 ## Test it yourself
 
-Read the PostgreSQL checkpoint with `gh run view 46305644949 --log`. The press test reads one uncommitted record on the host connection, observes zero receipts outside it, then reads zero records after rollback. Interactive create and replay leave one receipt.
+Read the PostgreSQL checkpoint with `gh run view 46307328849 --log`. The press test reads one uncommitted record on the host connection, observes zero receipts outside it, then reads zero records after rollback. Interactive create and replay leave one receipt.
 
 Use this CSV for S1b acceptance.
 
