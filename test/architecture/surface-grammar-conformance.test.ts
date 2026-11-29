@@ -1657,14 +1657,23 @@ function ledgerStyleRules(): StyleRule[] {
     resolve(process.cwd(), LEDGER_STYLES_PATH),
     'utf8',
   );
-  const compactAt = source.indexOf(COMPACT_BLOCK);
-  assert.ok(compactAt > 0, 'the compact projection block not found');
-  let depth = 1;
-  let compactEnd = compactAt + COMPACT_BLOCK.length;
-  for (; compactEnd < source.length && depth > 0; compactEnd += 1) {
-    if (source[compactEnd] === '{') depth += 1;
-    if (source[compactEnd] === '}') depth -= 1;
+  // The stylesheet may open the compact query more than once (the shell, then
+  // Customize); a rule is compact when it sits inside any of those blocks.
+  const compactRanges: (readonly [number, number])[] = [];
+  for (
+    let compactAt = source.indexOf(COMPACT_BLOCK);
+    compactAt >= 0;
+    compactAt = source.indexOf(COMPACT_BLOCK, compactAt + 1)
+  ) {
+    let depth = 1;
+    let compactEnd = compactAt + COMPACT_BLOCK.length;
+    for (; compactEnd < source.length && depth > 0; compactEnd += 1) {
+      if (source[compactEnd] === '{') depth += 1;
+      if (source[compactEnd] === '}') depth -= 1;
+    }
+    compactRanges.push([compactAt, compactEnd]);
   }
+  assert.ok(compactRanges.length > 0, 'the compact projection block not found');
   const rules: StyleRule[] = [];
   for (const match of source
     .replaceAll(/\/\*[\s\S]*?\*\//gu, (comment) => ' '.repeat(comment.length))
@@ -1673,7 +1682,9 @@ function ledgerStyleRules(): StyleRule[] {
       selectors: match[1]!.split(',').map((s) => s.trim()),
       body: match[2]!,
       index: match.index,
-      compact: match.index > compactAt && match.index < compactEnd,
+      compact: compactRanges.some(
+        ([start, end]) => match.index > start && match.index < end,
+      ),
     });
   return rules;
 }
