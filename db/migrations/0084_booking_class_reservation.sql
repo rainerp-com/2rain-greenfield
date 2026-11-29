@@ -85,17 +85,20 @@ ALTER TABLE platform.booking_commitments DROP CONSTRAINT booking_commitments_res
 -- that same class lock. Existing conflicts can always be shortened or released.
 CREATE FUNCTION north_star_internal.booking_guard_fixed_unit() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
-DECLARE decision timestamptz; proposed tstzrange; BEGIN
-  -- Confirming a hold extends it past its deadline: it must clear any outage recorded since.
-  IF TG_OP='UPDATE' AND OLD.resource_key=NEW.resource_key AND OLD.occupied_interval @> NEW.occupied_interval
-    AND OLD.state IN ('hold','confirmed','inUse') AND (NEW.state<>'inUse' OR OLD.state='inUse')
-    AND NOT (OLD.state='hold' AND NEW.state='confirmed') THEN RETURN NEW; END IF;
+DECLARE decision timestamptz; proposed tstzrange; unchanged boolean; BEGIN
+  unchanged:=TG_OP='UPDATE' AND OLD.resource_key=NEW.resource_key AND OLD.occupied_interval @> NEW.occupied_interval
+    AND OLD.state IN ('hold','confirmed','inUse') AND (NEW.state<>'inUse' OR OLD.state='inUse');
+  -- Confirming a hold extends it past its deadline: it must clear any outage recorded
+  -- since. The hold already owns its interval, so nothing else is rechecked for it.
+  IF unchanged AND NOT (OLD.state='hold' AND NEW.state='confirmed') THEN RETURN NEW; END IF;
   SELECT greatest(north_star_internal.booking_now(),d.decision_floor) INTO decision FROM platform.booking_resources d
     WHERE d.resource_key=NEW.resource_key;
   proposed:=NEW.occupied_interval*tstzrange(decision,NULL,'[)');
   IF EXISTS (SELECT FROM platform.booking_commitments c WHERE c.resource_key=NEW.resource_key AND c.booking_id<>NEW.booking_id
-    AND c.binding->>'operation'='recordOutage' AND c.state IN ('confirmed','inUse') AND c.occupied_interval && proposed)
+    AND c.binding->>'operation'='recordOutage' AND c.state IN ('confirmed','inUse') AND (c.occupied_interval && proposed
+      OR (c.state='inUse' AND upper(c.occupied_interval)<=decision AND tstzrange(lower(c.occupied_interval),NULL,'[)') && proposed)))
     THEN RAISE EXCEPTION 'booking.unitOutage'; END IF;
+  IF unchanged THEN RETURN NEW; END IF;
   IF NEW.parent_id IS NOT NULL AND NOT isempty(proposed) AND EXISTS (SELECT FROM platform.booking_commitments c
     WHERE c.resource_key=NEW.resource_key AND c.booking_id<>NEW.booking_id AND c.state='inUse' AND upper(c.occupied_interval)<=decision)
     THEN RAISE EXCEPTION 'booking.classUnitTaken'; END IF;
@@ -1319,7 +1322,7 @@ DECLARE
           WHERE booking_id=affected.booking_id AND revision=affected.revision;
         IF NOT FOUND THEN RAISE EXCEPTION 'booking.staleRevision'; END IF; END LOOP;
       parents:=ARRAY(SELECT x FROM unnest(parents) x WHERE NOT (x=ANY(denied)) ORDER BY x);
-      SELECT coalesce(sum(value::integer),0) INTO denied_short FROM jsonb_each_text(missing) WHERE key::uuid=ANY(denied);
+      SELECT coalesce(sum(m.value::integer),0) INTO denied_short FROM jsonb_each_text(missing) m WHERE m.key::uuid=ANY(denied);
       missing:=missing-ARRAY(SELECT x::text FROM unnest(denied) x);
       INSERT INTO platform.booking_class_assignments SELECT t,e,p.parent_id,c.revision,p.booking_id,p.resource_key,'released',input->>'reason',decision
         FROM platform.booking_commitments p JOIN platform.booking_commitments c ON c.booking_id=p.parent_id WHERE p.booking_id=ANY(pins);
@@ -1331,7 +1334,8 @@ DECLARE
       result:=north_star_internal.booking_record_set(t,e,ARRAY[fact.booking_id]||parents,fact.booking_id,r,actor,action,key,input,decision,decision,
         jsonb_build_object('releasedPlaces',cardinality(pins),'shortPlaces',(SELECT coalesce(sum(value::integer),0) FROM jsonb_each_text(missing)),
           'conflictPlaces',denied_short+(SELECT count(*) FROM platform.booking_commitments p WHERE p.resource_key=unit_diary.resource_key
-            AND p.parent_id IS NOT NULL AND p.state IN ('hold','confirmed','inUse') AND p.occupied_interval && term.occupied),
+            AND p.parent_id IS NOT NULL AND p.state IN ('hold','confirmed','inUse') AND (p.occupied_interval && term.occupied
+              OR (p.state='inUse' AND upper(p.occupied_interval)<=decision AND tstzrange(lower(p.occupied_interval),NULL,'[)') && term.occupied))),
           'limit',NOT now_answer.exact));
       RETURN result; END CASE;
   EXCEPTION WHEN exclusion_violation THEN
