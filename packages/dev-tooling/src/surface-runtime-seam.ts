@@ -655,6 +655,8 @@ function scanForBypass(
   ]);
   const allowedSurfaceConsumers = new Set<string>([
     paths.controlSemantics,
+    // Shared field formatting reads compiled metadata without rendering a slot.
+    'apps/web/src/field-value-format.ts',
     paths.surfaceComposition,
     paths.surfaceLauncher,
     paths.mapView,

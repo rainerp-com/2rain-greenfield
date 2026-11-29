@@ -14,7 +14,7 @@ import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../../packages/runtime/src/se
 import type { CompiledSurfaceDefinition } from './surface-contract.js';
 import type { SurfaceRuntimeGateways } from './surface-runtime.js';
 import { surfaceHref } from './component-registry.js';
-import { displayFieldValue } from './surface-composition.js';
+import { displayFieldValue } from './field-value-format.js';
 import { escapeHtml as h } from './html.js';
 
 function localUrl(p: URLSearchParams) {

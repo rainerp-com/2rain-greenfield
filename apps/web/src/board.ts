@@ -5,7 +5,7 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import { renderViewTabs, surfaceHref } from './component-registry.js';
-import { displayFieldValue } from './surface-composition.js';
+import { displayFieldValue } from './field-value-format.js';
 import type { BoardMove, SurfaceBoard } from '@north-star/canonical-model';
 import type {
   ImmutableJsonValue,

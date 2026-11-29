@@ -244,7 +244,7 @@
     {
       "name": "line-header-suffix-ignored",
       "claim": "A line amount shows the currency its header stores, never its own row's.",
-      "file": "apps/web/src/surface-composition.ts",
+      "file": "apps/web/src/field-value-format.ts",
       "original": "  const stored = (logical.currency.via ? header : record)?.values[",
       "replacement": "  const stored = (logical.currency.via ? record : record)?.values[",
       "test": {
