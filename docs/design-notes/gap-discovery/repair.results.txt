@@ -1,0 +1,40 @@
+A S1a      applied+compiled
+A S1b      unsupported  {"message":"Add these fields to your own record types for now.","missingCapability":"decimal, money, quantity, currency and long-text fields on built-in record types","status":"unsupported","patchIndex":1}
+A S2a      applied+compiled
+A S2b      applied+compiled
+A S2c      applied+compiled
+A S2d      applied+compiled
+A S2e      unsupported  {"message":"Choose a tenant record type with its own list and record page.","missingCapability":"links on this source record type","status":"unsupported","patchIndex":5}
+A S3a      applied+compiled
+A S3a2     unsupported  {"message":"This record type already has a line table, or its generated line type name is in use.","missingCapability":"multiple line tables","status":"unsupported","patchIndex":6}
+A S3a3     applied+compiled
+A S3b      apply-threw  "TypeError: Cannot read properties of undefined (reading 'columns')"
+A S3c      applied+compiled
+A S4a      applied+compiled
+A S4b      applied+compiled
+A S4b2     applied+compiled
+A S4c      unsupported  {"message":"Add these fields to your own record types for now.","missingCapability":"decimal, money, quantity, currency and long-text fields on built-in record types","status":"unsupported","patchIndex":11}
+A S4d      unsupported  {"message":"Choose a tenant record type with its own list and record page.","missingCapability":"links on this source record type","status":"unsupported","patchIndex":11}
+A S5a      applied+compiled
+A S5b      unsupported  {"message":"Choose a tenant record type with its own list and record page.","missingCapability":"links on this source record type","status":"unsupported","patchIndex":12}
+A S5c      applied, compile failed  ["COMPILER_TYPE_INVALID | $.workflows | northstar.inventory:fact.transaction_state"]
+A S6a      unsupported  {"message":"Choose a tenant record type with its own list and record page.","missingCapability":"links on this source record type","status":"unsupported","patchIndex":12}
+A S6b      applied+compiled
+A S7a      applied+compiled
+A S7b      applied, compile threw  ["CANON_VALIDATION_BINDING_UNSUPPORTED | $.formulaRules[0] | Compare a supported field on this record with a typed value."]
+A S8a      applied+compiled
+A S8b      invalid  {"issues":["workflow.trigger: Invalid input"],"status":"invalid"}
+A S8c      invalid  {"issues":["workflow.trigger: Invalid input"],"status":"invalid"}
+A S9a      applied+compiled
+A S9b      applied+compiled
+A S9c      applied+compiled
+B B1       compiled
+B B2       compile-threw  ["CANON_SCHEMA_INVALID | $.rollups[2] | "]
+B B3       compile-threw  ["CANON_DATE_TIME_CONSUMER_UNSUPPORTED | $.derivedDecimals | "]
+B B4       failed  ["COMPILER_TYPE_INVALID | $.rollups | northstar.app:field.custom_work_order_actual_hours"]
+B B5       compile-threw  ["CANON_KIND_UNSUPPORTED | $.derivedDecimals[2].expression.right.kind | "]
+B B6w      failed  ["COMPILER_TYPE_INVALID | $.operations | northstar.app:operation.custom_warranty_claim_action_reject"]
+B B6       compiled
+B B7       failed  ["COMPILER_TYPE_INVALID | $.workflows | northstar.app:machine.custom_work_order"]
+B B7b      failed  ["COMPILER_DOCUMENT_POSTING_INVALID | $.operations.documentPosting | northstar.app:operation.custom_work_order_action_complete"]
+B B8       failed  ["COMPILER_DOCUMENT_POSTING_INVALID | $.operations.documentPosting | northstar.app:operation.custom_parts_request_action_issue"]
