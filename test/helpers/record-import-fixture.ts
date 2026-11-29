@@ -57,6 +57,37 @@ export function importApplication() {
   );
   if (applied.status !== 'applied') throw new Error('invalid import fixture');
   const authored = applied.authored;
+  const code = field(customer, 'customer_code');
+  const name = field(customer, 'trading_name');
+  const operand = (fieldId: string) => ({
+    kind: 'field',
+    schemaVersion: 'v6',
+    fieldId,
+    select: 'value',
+  });
+  authored.formulaRules = [
+    ...((authored.formulaRules as unknown[] | undefined) ?? []),
+    {
+      kind: 'validationRule',
+      schemaVersion: 'v6',
+      ruleId: ns + 'validation.customer_name_differs_from_code',
+      targetId: ns + 'entity.' + customer,
+      boundOperationIds: [ns + 'operation.' + customer + '_create'],
+      trigger: { kind: 'afterDefaultsOrChangedFields', schemaVersion: 'v6' },
+      absence: { kind: 'validationThreeValued', schemaVersion: 'v6' },
+      effect: 'refuse',
+      existingRecords: 'grandfather',
+      message: 'Enter a name different from the code.',
+      fieldAnchors: [name],
+      predicate: {
+        kind: 'comparison',
+        schemaVersion: 'v6',
+        operator: 'notEqual',
+        left: operand(name),
+        right: operand(code),
+      },
+    },
+  ];
   const surfaces = authored.surfaces as {
     surfaceId: string;
     slots: { content: unknown }[];

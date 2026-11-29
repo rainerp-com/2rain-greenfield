@@ -87,6 +87,60 @@
           "expected": "rehearsal missed the deferred writer refusal"
         }
       ]
+    },
+    {
+      "name": "import-source-reservation",
+      "claim": "A second job over identical keyless rows adds no records.",
+      "file": "db/migrations/0088_record_import_jobs.sql",
+      "original": "CONSTRAINT record_import_source_reservation UNIQUE(tenant_id,environment_id,company_id,declaration_id,mode,artifact_sha256,mapping_hash,first_row,last_row)",
+      "replacement": "CONSTRAINT record_import_source_reservation UNIQUE(tenant_id,environment_id,company_id,declaration_id,mode,artifact_sha256,mapping_hash,first_row,last_row,job_id)",
+      "test": {
+        "files": ["test/postgres/record-import.test.ts"],
+        "namePattern": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-import.test.ts",
+          "name": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows",
+          "expected": "keyless re-upload saved six records"
+        }
+      ]
+    },
+    {
+      "name": "import-stored-company",
+      "claim": "The serving role can read saved jobs only in its authorized working company.",
+      "file": "db/migrations/0088_record_import_jobs.sql",
+      "original": "nullif(current_setting('north_star.import_company',true),'')::uuid)",
+      "replacement": "c)",
+      "test": {
+        "files": ["test/postgres/record-import.test.ts"],
+        "namePattern": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-import.test.ts",
+          "name": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows",
+          "expected": "another working company exposed a saved import job"
+        }
+      ]
+    },
+    {
+      "name": "import-cross-field-validation",
+      "claim": "A row receives the same cross-field refusal as an interactive create.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "const bindings = validationBindingsFor(request, input);",
+      "replacement": "const bindings = request.channel === 'IMPORT' ? [] : validationBindingsFor(request, input);",
+      "test": {
+        "files": ["test/postgres/record-import.test.ts"],
+        "namePattern": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-import.test.ts",
+          "name": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows",
+          "expected": "import skipped the interactive cross-field validation"
+        }
+      ]
     }
   ]
 }

@@ -1,9 +1,14 @@
 // postgres-suite: postgres-13 (estimate 60 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { RecordImportRefusal } from '../../packages/runtime/src/record-import.js';
 import { PostgresModuleRuntimeInterpreter } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
-import { COMPANY } from '../agent/agent-world.js';
+import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -12,6 +17,7 @@ import {
   customer,
   field,
   importApplication,
+  keyless,
   taskId,
 } from '../helpers/record-import-fixture.js';
 
@@ -53,25 +59,44 @@ test(
           compiledApplication: importApplication(),
           documentDemoScanner: true,
         });
+        const runtimePool = new pg.Pool({
+          ...c,
+          user: 'north_star_runtime',
+          max: 1,
+        });
         try {
+          const world = worldOver(
+            app.runtime,
+            'record-import',
+            databaseUrl,
+            'import-fixture',
+          );
           const service = app.runtime.recordImports!;
           const id = taskId(customer);
-          const submit = (form: Record<string, string>) =>
+          const submit = (
+            form: Record<string, string>,
+            target = id,
+            company: string = COMPANY,
+          ) =>
             app.runtime.entry.run(
               { headers: { cookie: 'northstar-demo-actor=manager' } },
               (view) =>
                 service.submit(
                   view,
-                  id,
-                  COMPANY,
+                  target,
+                  company,
                   form,
                   app.runtime.operationMediation.issueInvocation(view, 'UI'),
                 ),
             );
-          const read = (jobId: string) =>
+          const read = (
+            jobId: string,
+            target = id,
+            company: string = COMPANY,
+          ) =>
             app.runtime.entry.run(
               { headers: { cookie: 'northstar-demo-actor=manager' } },
-              (view) => service.read(view, id, COMPANY, jobId),
+              (view) => service.read(view, target, company, jobId),
             );
           const file =
             'Customer Code,Trading Name\r\nC-001,"Apex, West"\r\nc-001,Apex Service\r\nC-003,North Works\r\n';
@@ -184,7 +209,155 @@ test(
             ).rowCount,
             1,
           );
+          // An unrelated keyless type has no natural key to catch a replay.
+          const delivery = taskId(keyless);
+          const artifact = Buffer.from(
+            'Description\nFirst\nSecond\nThird\n',
+          ).toString('base64');
+          const reviewDelivery = async () => {
+            const { jobId } = await submit(
+              { importAction: 'upload', artifact },
+              delivery,
+            );
+            await submit(
+              {
+                importAction: 'rehearse',
+                jobId,
+                revision: '1',
+                'column-1': field(keyless, 'description'),
+              },
+              delivery,
+            );
+            const review = await read(jobId, delivery);
+            assert.ok(
+              review.stage === 'review' && review.terms,
+              JSON.stringify(review),
+            );
+            return { jobId, form: confirmation(review.terms) };
+          };
+          const first = await reviewDelivery();
+          await submit(first.form, delivery);
+          const firstReceipt = await read(first.jobId, delivery);
+          assert.ok(firstReceipt.stage === 'committed');
+          const repeated = await reviewDelivery();
+          const duplicate = await submit(repeated.form, delivery).catch(
+            (error: unknown) => error,
+          );
+          const delivered = await world.list(
+            NS + ':query.' + keyless + '_list',
+          );
+          assert.equal(
+            delivered.length,
+            3,
+            'keyless re-upload saved six records',
+          );
+          assert.ok(duplicate instanceof RecordImportRefusal);
+          assert.equal(duplicate.code, 'import.alreadyCommitted');
+          assert.equal(duplicate.receiptId, firstReceipt.receiptId);
+
+          const invalid = { customer_code: 'X-7', trading_name: 'X-7' };
+          await assert.rejects(world.create(customer, invalid), {
+            code: 'MODULE_VALIDATION_REFUSED',
+          });
+          const bad = await submit({
+            importAction: 'upload',
+            artifact: Buffer.from(
+              'Customer Code,Trading Name\nX-7,X-7',
+            ).toString('base64'),
+          });
+          await submit({
+            importAction: 'rehearse',
+            ...bad,
+            revision: '1',
+            'column-1': field(customer, 'customer_code'),
+            'column-2': field(customer, 'trading_name'),
+          });
+          const checked = await read(bad.jobId);
+          assert.ok(checked.stage === 'review');
+          assert.equal(
+            checked.rows[0]?.code,
+            'MODULE_VALIDATION_REFUSED',
+            'import skipped the interactive cross-field validation',
+          );
+          assert.deepEqual(checked.rows[0]?.fieldAnchors, [
+            field(customer, 'trading_name'),
+          ]);
+          assert.equal(checked.terms, null);
+
+          const south = randomUUID();
+          assert.equal(
+            (
+              await world.invoke('legal_entity_create', {
+                recordId: south,
+                values: {
+                  [NS + ':field.legal_entity_code']: 'SOUTH',
+                  [NS + ':field.legal_entity_name']: 'South',
+                  [NS + ':field.legal_entity_is_default']: false,
+                  [NS + ':field.legal_entity_status']:
+                    NS + ':option.legal_entity_status_active',
+                },
+              })
+            ).outcome,
+            'succeeded',
+          );
+          const foreign = await submit(
+            { importAction: 'upload', artifact },
+            delivery,
+            south,
+          );
+          // Direct serving-role read isolates the stored-company predicate from
+          // the Task's explicit filter. This manager currently has both grants.
+          await app.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            (view) =>
+              withTrustedRequestTransaction(
+                runtimePool,
+                trustedContextForRequestRuntimeView(view),
+                async (client) => {
+                  await client.query(
+                    "SELECT set_config('north_star.import_company',$1,true)",
+                    [COMPANY],
+                  );
+                  const jobs = await client.query(
+                    'SELECT job_id FROM platform.record_import_jobs WHERE job_id=ANY($1::uuid[])',
+                    [[first.jobId, foreign.jobId]],
+                  );
+                  assert.deepEqual(
+                    jobs.rows,
+                    [{ job_id: first.jobId }],
+                    'another working company exposed a saved import job',
+                  );
+                },
+              ),
+          );
+          const { tenantId, environmentId } = world.runtime.identity;
+          const narrowed = await pool.query(
+            'UPDATE platform.current_policy_memberships SET legal_entity_id=$3 WHERE (tenant_id,environment_id)=($1,$2) AND legal_entity_id IS NULL AND revoked_at IS NULL',
+            [tenantId, environmentId, COMPANY],
+          );
+          assert.ok(narrowed.rowCount);
+          const publicRefusal = async (job: string, company: string) => {
+            const error = await read(job, delivery, company).catch(
+              (cause: unknown) => cause,
+            );
+            assert.ok(error instanceof RecordImportRefusal);
+            return Buffer.from(
+              JSON.stringify({
+                code: error.code,
+                message: error.message,
+                receiptId: error.receiptId,
+              }),
+            );
+          };
+          assert.ok((await read(first.jobId, delivery)).stage === 'committed');
+          const unknown = await publicRefusal(randomUUID(), COMPANY);
+          assert.deepEqual(
+            await publicRefusal(foreign.jobId, COMPANY),
+            unknown,
+          );
+          assert.deepEqual(await publicRefusal(foreign.jobId, south), unknown);
         } finally {
+          await runtimePool.end();
           await app.close();
         }
       },
