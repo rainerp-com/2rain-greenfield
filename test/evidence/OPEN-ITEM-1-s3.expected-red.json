@@ -82,7 +82,7 @@
         {
           "file": "test/unit/open-item-customize.test.ts",
           "name": "a validation rule on a core-written figure is refused (fix F2)",
-          "expected": "a validation rule on a core-written figure was accepted (it never fires)"
+          "expected": "a validation rule on a core-written figure was accepted \\(it never fires\\)"
         }
       ]
     },
