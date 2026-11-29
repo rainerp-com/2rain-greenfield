@@ -347,7 +347,7 @@ export interface SemanticQueryExecutor {
   /**
    * G13 fix round 2 (B3): the gateway hands its query policy narrowing to its
    * executor when it is built, so a write's rule read of a total consults the
-   * SAME narrowing source the get withholds its totals under; no separate
+   * SAME narrowing the get withholds its totals under; no separate
    * setting can stay unset.
    */
   observeQueryPolicyNarrowing?(narrowing: QueryPolicyNarrowingGateway): void;
