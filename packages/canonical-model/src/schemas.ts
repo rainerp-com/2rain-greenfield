@@ -39,6 +39,7 @@ import { calculatedDisplayFieldSchema } from './calculated-display-schema.js';
 import { formulaValidationRuleSchema } from './formula-validation-schema.js';
 import { lineTotalsSchemas } from './line-totals-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
+import { documentTaxSchemas } from './document-tax-schema.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
 
 const nodeVersion = z.enum(SUPPORTED_LANGUAGE_VERSIONS);
@@ -3182,6 +3183,8 @@ const lineTotals = lineTotalsSchemas(
 
 // OPEN-ITEM-1: the open-item role and its application type.
 const openItems = openItemSchemas(CanonicalIdSchema);
+// TAX-2: document tax on a type with an issuing role.
+const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
 
 const formulaRules = z
   .array(FormulaValidationRuleDefinitionSchema)
@@ -3405,6 +3408,7 @@ const v6NormalizedShape = {
   calculatedDisplayFields,
   ...lineTotals,
   ...openItems,
+  ...documentTaxes,
   operationRoleNarrowings,
   queries: z.array(normalizedV6QueryDefinition),
   languageVersion: v6NodeVersion,
@@ -3556,6 +3560,7 @@ const v6AuthoredShape = {
   calculatedDisplayFields,
   ...lineTotals,
   ...openItems,
+  ...documentTaxes,
   operationRoleNarrowings,
   queries: z.array(authoredV6QueryDefinition),
   languageVersion: v6NodeVersion,

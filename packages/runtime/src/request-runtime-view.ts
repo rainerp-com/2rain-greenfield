@@ -1,5 +1,5 @@
 import { ROLLUP_QUERY_READER } from '../../canonical-model/src/line-totals.js';
-import { DOCUMENT_POSTING_OPERATION_READER } from '../../canonical-model/src/document-posting.js';
+import { DOCUMENT_TAX_OPERATION_READER } from '../../canonical-model/src/document-tax.js';
 import { CONNECTOR_FAMILY } from '@north-star/canonical-model';
 import {
   assertTrustedRequestContext,
@@ -190,8 +190,9 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // and a totalled relation's maximum and header lock (ADR-0094); 9 an
     // operation's open-item binding (OPEN-ITEM-1); 10 its void, unapply and
     // ledger bindings (OPEN-ITEM-1 s2); 11 reads the document-posting binding
-    // (DOCUMENT-POSTING).
-    maximumSupportedVersion: DOCUMENT_POSTING_OPERATION_READER,
+    // (DOCUMENT-POSTING); 14 an issue binding's tax block (TAX-2; 12 and 13
+    // are other packets' numbers, gaps tolerated).
+    maximumSupportedVersion: DOCUMENT_TAX_OPERATION_READER,
   },
   [REQUEST_RUNTIME_FORMULA_RULE_FAMILY]: {
     capabilityId: 'northstar.runtime:capability.formula-rule',

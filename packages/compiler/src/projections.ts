@@ -1,5 +1,9 @@
 import { lowerDeclaredReports } from './declared-reports.js';
 import {
+  DOCUMENT_TAX_OPERATION_READER,
+  declaresDocumentTaxes,
+} from '../../canonical-model/src/document-tax.js';
+import {
   DOCUMENT_POSTING_OPERATION_READER,
   hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
@@ -370,27 +374,30 @@ export function lowerBaseProjectionPayloads(
   const lineTotals = lineTotalsOf(verificationPackageRevision);
   // DOCUMENT-POSTING: the document-posting reader tops the ladder, then the
   // open-item reader (OPEN-ITEM-1).
-  const operationFloor = hasDocumentPosting(verificationPackageRevision)
-    ? DOCUMENT_POSTING_OPERATION_READER
-    : declaresOpenItems(verificationPackageRevision)
-      ? OPEN_ITEM_OPERATION_READER
-      : lineTotals.derived.size ||
-          lineTotals.createOnly.size ||
-          lineTotals.totalled.size ||
-          zeroComparesStoredMoney(verificationPackageRevision)
-        ? LINE_TOTALS_OPERATION_READER
-        : hasRecordTemplateBinding(verificationPackageRevision)
-          ? RECORD_TEMPLATE_OPERATION_READER
-          : hasBookingOperations(verificationPackageRevision)
-            ? bookingReaderFloor(verificationPackageRevision)
-            : formulaRules
-              ? requiredFormulaValidationOperationReader(
-                  formulaRules.bindings.map(({ rule }) => rule),
-                )
-              : 'operationRoleNarrowings' in verificationPackageRevision &&
-                  verificationPackageRevision.operationRoleNarrowings
-                ? 2
-                : 1;
+  // TAX-2: the document-tax reader tops it (an issue's tax block).
+  const operationFloor = declaresDocumentTaxes(verificationPackageRevision)
+    ? DOCUMENT_TAX_OPERATION_READER
+    : hasDocumentPosting(verificationPackageRevision)
+      ? DOCUMENT_POSTING_OPERATION_READER
+      : declaresOpenItems(verificationPackageRevision)
+        ? OPEN_ITEM_OPERATION_READER
+        : lineTotals.derived.size ||
+            lineTotals.createOnly.size ||
+            lineTotals.totalled.size ||
+            zeroComparesStoredMoney(verificationPackageRevision)
+          ? LINE_TOTALS_OPERATION_READER
+          : hasRecordTemplateBinding(verificationPackageRevision)
+            ? RECORD_TEMPLATE_OPERATION_READER
+            : hasBookingOperations(verificationPackageRevision)
+              ? bookingReaderFloor(verificationPackageRevision)
+              : formulaRules
+                ? requiredFormulaValidationOperationReader(
+                    formulaRules.bindings.map(({ rule }) => rule),
+                  )
+                : 'operationRoleNarrowings' in verificationPackageRevision &&
+                    verificationPackageRevision.operationRoleNarrowings
+                  ? 2
+                  : 1;
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,

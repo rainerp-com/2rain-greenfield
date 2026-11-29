@@ -3,6 +3,10 @@ import {
   hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
 import {
+  DOCUMENT_TAX_OPERATION_READER,
+  hasDocumentTaxes,
+} from '../../canonical-model/src/document-tax.js';
+import {
   lineTotalsReaderFloors,
   LINE_TOTALS_OPERATION_READER,
   ROLLUP_QUERY_READER,
@@ -1089,18 +1093,22 @@ function definitionFromSnapshotRows(
   // DOCUMENT-POSTING: the document-posting reader tops the ladder, then the
   // open-item reader (OPEN-ITEM-1).
   const documentPosting = hasDocumentPosting(operation.payload);
+  // TAX-2: the document-tax reader tops it.
+  const documentTaxes = hasDocumentTaxes(declarations.definition);
   if (
-    documentPosting
-      ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-      : openItems
-        ? operationFloor !== OPEN_ITEM_OPERATION_READER
-        : lineTotals.operation
-          ? operationFloor !== LINE_TOTALS_OPERATION_READER
-          : templates
-            ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-            : booking
-              ? operationFloor !== expectedBookingFloor
-              : operationFloor >= BOOKING_OPERATION_READER
+    documentTaxes
+      ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+      : documentPosting
+        ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+        : openItems
+          ? operationFloor !== OPEN_ITEM_OPERATION_READER
+          : lineTotals.operation
+            ? operationFloor !== LINE_TOTALS_OPERATION_READER
+            : templates
+              ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+              : booking
+                ? operationFloor !== expectedBookingFloor
+                : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
