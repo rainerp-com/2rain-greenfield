@@ -1,4 +1,4 @@
-import { quantityEntrySchema } from './quantity-entry.js';
+import { quantityEntrySchema } from './quantity-entry-schema.js';
 import { UniqueScopeSchema } from './unique-scope.js';
 import { PopupRevisionSchema } from './popup-actions.js';
 import {
