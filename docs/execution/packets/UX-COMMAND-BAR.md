@@ -1,8 +1,9 @@
 # UX-COMMAND-BAR
 
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46297698853
+(Full on e80d49e66, after the two-parent merge of main f980c37c2 with the goldens regenerated; this record commit only changes the record.)
 
-- **Status** Built and pushed on the packet branch at executable tip `bd1ce5b08dd330dc02d70e104eebda1baeb2736e`.
+- **Status** READY; accepted by the lane-U lead. Tip: `HEAD` of `packet/UX-COMMAND-BAR`. Merge note: ledger-styles had one block where this packet and UX-LIST-CARDS each deleted different lines; both deletions kept.
 - **Blocks** Any record with a lifecycle can offer its applicable next transition as the one primary action, with up to two others visible.
 - **Businesses served** Rentals, field service jobs, logistics shipments and fabrication jobs.
 - **Scope** Shared record rendering and advisory permission previews. Declared next lists win. An empty list uses pinned operation ID order because the compiled effect omits the authored transition order key.
