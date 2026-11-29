@@ -167,7 +167,7 @@
       "name": "x4-anchor-write-causation",
       "claim": "A date's source and causation are the write that set it: the latest value-changing document counts only when the value it wrote is the value stored, so an older document never makes a valid reminder self-caused (X4-check 2; fix round 3 re-points this at the value match).",
       "file": "db/migrations/0084_scheduled_field_registrations.sql",
-      "original": "    WHEN column_type = 'date' THEN (written->>'value')::date = anchor::date",
+      "original": "    WHEN column_type = 'date' THEN v.value::date = anchor::date",
       "replacement": "    WHEN column_type = 'date' THEN true",
       "test": {
         "files": ["test/postgres/workflow-scheduled-field.test.ts"]
@@ -308,6 +308,23 @@
           "expected": "a refusal that could not be recorded aborted the claim"
         }
       ]
+    },
+    {
+      "name": "x4-datetime-object-anchor",
+      "claim": "Fix round 4 (X4-check3): a declared (ADR-0087) date-time field's change document records the whole SavedDateTime object; its instant is compared with the stored anchor, so a clerk's date-time write is identified (source, entry time, trigger principal), never taken for an engine write.",
+      "file": "db/migrations/0084_scheduled_field_registrations.sql",
+      "original": "                   WHEN 'object' THEN CASE WHEN jsonb_typeof(written->'value'->'instant') = 'string'",
+      "replacement": "                   WHEN 'object' THEN CASE WHEN false",
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "a declared date-time anchor written by a clerk is the clerk’s write: its document is the source and it is judged past when entered past",
+          "expected": "a clerk’s date-time write was taken for an engine write"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      }
     }
   ]
 }

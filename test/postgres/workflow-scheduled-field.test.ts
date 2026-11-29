@@ -1262,6 +1262,173 @@ test(
             },
           );
 
+          await t.test(
+            'a declared date-time anchor written by a clerk is the clerk’s write: its document is the source and it is judged past when entered past',
+            async () => {
+              // ADR-0087: the generic writer records the whole SavedDateTime
+              // object as the change value; its instant is the anchor.
+              await activate({
+                kind: 'addRecordType',
+                label: 'Callout',
+                companyOwnership: 'entityOwned',
+                fields: [{ label: 'Name', type: 'text' }],
+              });
+              const callout = local('entity.custom_callout');
+              const calloutName = local('field.custom_callout_name');
+              const calloutAt = local('field.custom_callout_visit_at');
+              await activate({
+                kind: 'addDateTimeField',
+                schemaVersion: 'northstar.date-time-field/v1',
+                target: { kind: 'tenantRecordType', recordTypeId: callout },
+                fieldId: calloutAt,
+                label: 'Visit at',
+                required: false,
+                zoneSource: { kind: 'perRecordIana', version: 'v1' },
+              });
+              const REMINDER = 'callout-reminder';
+              const reminder = ScheduledOnFieldTriggerSchema.parse({
+                kind: 'scheduledOnField',
+                triggerVersion: 'v1',
+                recordTypeId: callout,
+                fieldId: calloutAt,
+                fieldContract: {
+                  logicalType: 'dateTime',
+                  zoneSource: 'perRecordIana',
+                },
+                offset: { direction: 'before', amount: 1, unit: 'hours' },
+              });
+              const reminderGrants = { queries: [], operations: [] };
+              const reminderSdk = generateWorkflowSdk(
+                await gateways.loadView(operator),
+                reminderGrants,
+                undefined,
+                undefined,
+                reminder,
+              );
+              const reminderBody = 'void event.recordId;';
+              const reminderDigest = await withTrustedRequestTransaction(
+                runtimePool,
+                operator,
+                (client) =>
+                  storeWorkflowBundle(client, operator, {
+                    body: reminderBody,
+                    executable: compileWorkflowBody(reminderBody, reminderSdk)
+                      .executable,
+                    authoredBy: operator.principalId,
+                    fixtures: [],
+                  }),
+              );
+              await activate(
+                {
+                  kind: 'saveWorkflow',
+                  workflow: {
+                    schemaVersion: 'v6',
+                    workflowId: REMINDER,
+                    trigger: reminder,
+                    bodyDigest: reminderDigest,
+                    grants: reminderGrants,
+                  },
+                },
+                '',
+              );
+              const enter = async (name: string, at: Date) => {
+                const recordId = randomUUID();
+                const result = await world.invoke('custom_callout_create', {
+                  recordId,
+                  legalEntityId: COMPANY,
+                  values: {
+                    [calloutName]: name,
+                    [calloutAt]: {
+                      schemaVersion: 'northstar.date-time-value/v1',
+                      civil: at.toISOString().slice(0, 16),
+                      zone: 'Etc/UTC',
+                    },
+                  },
+                } as Parameters<typeof world.invoke>[1]);
+                assert.equal(
+                  result.outcome,
+                  'succeeded',
+                  JSON.stringify(result),
+                );
+                return recordId;
+              };
+              const reminderOf = async (recordId: string) =>
+                (
+                  await pool.query<{
+                    status: string;
+                    reason: string | null;
+                    source: string;
+                    source_change_document_id: string | null;
+                  }>(
+                    `SELECT status, reason, source, source_change_document_id
+                       FROM platform.workflow_date_registrations
+                      WHERE tenant_id = $1 AND workflow_id = $2 AND record_id = $3`,
+                    [tenantId, REMINDER, recordId],
+                  )
+                ).rows.map(
+                  (r) =>
+                    `${r.reason ? `${r.status}/${r.reason}` : r.status} ${r.source}${r.source_change_document_id ? ' +doc' : ''}`,
+                );
+              // Ahead of the worker's clock (+70 days): due at +79 days 23h.
+              const ahead = await enter(
+                'Ahead',
+                new Date(Date.now() + 80 * DAY),
+              );
+              // Entered already past: typed two hours ago.
+              const behind = await enter(
+                'Behind',
+                new Date(Date.now() - 2 * 3_600_000),
+              );
+              await consumer.claim(scope);
+              assert.deepEqual(
+                await reminderOf(ahead),
+                ['armed change document +doc'],
+                'a clerk’s date-time write was taken for an engine write',
+              );
+              assert.deepEqual(
+                await reminderOf(behind),
+                ['past/already-past change document +doc'],
+                'a date-time entered already past was armed',
+              );
+              const [written] = await documents(ahead);
+              assert.equal(
+                (
+                  await pool.query<{ source_change_document_id: string }>(
+                    `SELECT source_change_document_id FROM platform.workflow_date_registrations
+                      WHERE tenant_id = $1 AND workflow_id = $2 AND record_id = $3`,
+                    [tenantId, REMINDER, ahead],
+                  )
+                ).rows[0]!.source_change_document_id,
+                written!.change_document_id,
+                'the source is the clerk’s change document',
+              );
+              clock = new Date(Date.now() + 81 * DAY);
+              await consumer.claim(scope);
+              assert.deepEqual(
+                (
+                  await pool.query<{
+                    event_id: string | null;
+                    trigger_principal_id: string;
+                  }>(
+                    `SELECT event_id, trigger_principal_id FROM platform.workflow_instances
+                      WHERE tenant_id = $1 AND workflow_id = $2 AND trigger_record_id = $3`,
+                    [tenantId, REMINDER, ahead],
+                  )
+                ).rows,
+                [
+                  {
+                    event_id: written!.domain_event_id,
+                    trigger_principal_id: written!.execution_principal_id,
+                  },
+                ],
+                'a clerk’s date-time reminder started under the workflow principal',
+              );
+              assert.deepEqual(await reminderOf(behind), [
+                'past/already-past change document +doc',
+              ]);
+            },
+          );
+
           // ---- The firing guards, one check per subtest ----
           clock = new Date(Date.now() + 51 * DAY);
           const probe = await schedule(COMPANY, 'Probe', day(60));

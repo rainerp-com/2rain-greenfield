@@ -276,18 +276,26 @@ REVOKE ALL ON FUNCTION north_star_internal.workflow_audit_field_id(text) FROM PU
 -- Fix round 3 (R3): the value a change document wrote is the stored anchor,
 -- compared in the column's own type (so a rounded or differently written
 -- instant still matches). A cleared, redacted or unparsable value never does.
+-- Fix round 4: a declared (ADR-0087) date-time field records the whole
+-- SavedDateTime object as the written value; its 'instant' is compared. An
+-- undeclared instant field records a JSON string, compared as written.
 CREATE FUNCTION north_star_internal.workflow_wrote_anchor(written jsonb, column_type text, anchor text)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE
     WHEN written->>'state' IS DISTINCT FROM 'VALUE' OR written->>'representation' IS DISTINCT FROM 'VALUE'
-      OR jsonb_typeof(written->'value') IS DISTINCT FROM 'string' OR anchor IS NULL
+      OR v.value IS NULL OR anchor IS NULL
       OR column_type NOT IN ('date', 'timestamp(0) with time zone', 'timestamp(3) with time zone')
-      OR NOT pg_input_is_valid(anchor, column_type) OR NOT pg_input_is_valid(written->>'value', column_type)
+      OR NOT pg_input_is_valid(anchor, column_type) OR NOT pg_input_is_valid(v.value, column_type)
       THEN false
-    WHEN column_type = 'date' THEN (written->>'value')::date = anchor::date
+    WHEN column_type = 'date' THEN v.value::date = anchor::date
     WHEN column_type = 'timestamp(0) with time zone'
-      THEN (written->>'value')::timestamp(0) with time zone = anchor::timestamptz
-    ELSE (written->>'value')::timestamp(3) with time zone = anchor::timestamptz END
+      THEN v.value::timestamp(0) with time zone = anchor::timestamptz
+    ELSE v.value::timestamp(3) with time zone = anchor::timestamptz END
+    FROM (SELECT CASE jsonb_typeof(written->'value')
+                   WHEN 'string' THEN written->>'value'
+                   WHEN 'object' THEN CASE WHEN jsonb_typeof(written->'value'->'instant') = 'string'
+                                           THEN written->'value'->>'instant' END
+                 END AS value) AS v
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.workflow_wrote_anchor(jsonb, text, text) FROM PUBLIC;
 
