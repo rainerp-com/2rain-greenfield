@@ -1473,6 +1473,26 @@ test('B2: timing refusals (unstated, suspend, prorateAndRefund, advance outside 
   );
 });
 
+test('Billing ruling 11: an arrears fee refuses earlyEnd', () => {
+  const plan = advancePlan({
+    components: [feeComponent('rent', 'rent', { when: 'arrears' })],
+  });
+  assert.doesNotThrow(() => compileRatePlan(plan));
+  assert.throws(
+    () =>
+      compileRatePlan({
+        ...plan,
+        components: [
+          feeComponent('rent', 'rent', {
+            when: 'arrears',
+            earlyEnd: 'keepPaidPeriod',
+          }),
+        ],
+      }),
+    /early-end rule applies only to an advance component/,
+  );
+});
+
 test('B2: advance on service use requires a declared early return', () => {
   // Without one, service use holds the service open to the agreed end, so
   // an advance fee would keep opening whole cycles after the return (agreed
@@ -2696,6 +2716,38 @@ test('B13 amount: once per occurrence after quantity, clamped at zero (E4)', () 
   assert.equal(all.differenceCents, '0');
   assert.equal(all.discount?.discountCents, '7500');
   assert.equal(all.discount?.discountExact, '75');
+});
+
+test('Billing ruling 1: discounts leave one net line and no negative lines', () => {
+  const plan = amountSeats();
+  // Five seats at CAD 15, with CAD 10 or CAD 100 off the CAD 75 fee.
+  for (const [off, netCents, discountCents] of [
+    ['10', '6500', '1000'],
+    ['100', '0', '7500'],
+  ] as const) {
+    const quote = quoteBillingService(
+      plan,
+      evidence(plan, 31, { fee: '15', off }, '5'),
+    );
+    assert.deepEqual(
+      quote.lines.map((line) => ({
+        component: line.componentId,
+        entitlementCents: line.entitlementCents,
+        differenceCents: line.differenceCents,
+        grossCents: line.discount?.grossCents,
+        discountCents: line.discount?.discountCents,
+      })),
+      [
+        {
+          component: 'fee',
+          entitlementCents: netCents,
+          differenceCents: netCents,
+          grossCents: '7500',
+          discountCents,
+        },
+      ],
+    );
+  }
 });
 
 test('B13 amount: a meter takes an amount discount only per cycle', () => {
