@@ -556,33 +556,34 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
     }
     const role = (name: string) => `northstar.ledger:role.${name}`;
     const postingItems = options.posting === true ? ITEMS : options.posting;
-    authored.openItemPostings = postingItems.map((local) => ({
-      id: `${NS}:posting.custom_${local}`,
-      version: 1,
-      openItemEntityId: entity(local),
-      counterRole:
-        options.tax === 'payable' && local !== 'receipt'
-          ? {
-              lineRoleFieldId:
-                local === 'fee_note' ? line('item') : creditLine('item'),
-              defaultRoleId: role('expense'),
-              allowedRoleIds: [role('expense'), role('other_expense')],
-            }
-          : local === 'fee_note'
+    if (postingItems.length)
+      authored.openItemPostings = postingItems.map((local) => ({
+        id: `${NS}:posting.custom_${local}`,
+        version: 1,
+        openItemEntityId: entity(local),
+        counterRole:
+          options.tax === 'payable' && local !== 'receipt'
             ? {
-                lineRoleFieldId: line('item'),
-                defaultRoleId: role('revenue'),
-                allowedRoleIds: [role('other_income'), role('revenue')],
+                lineRoleFieldId:
+                  local === 'fee_note' ? line('item') : creditLine('item'),
+                defaultRoleId: role('expense'),
+                allowedRoleIds: [role('expense'), role('other_expense')],
               }
-            : {
-                defaultRoleId: role(
-                  local === 'receipt' ? 'undeposited_funds' : 'revenue',
-                ),
-                allowedRoleIds: [
-                  role(local === 'receipt' ? 'undeposited_funds' : 'revenue'),
-                ],
-              },
-    }));
+            : local === 'fee_note'
+              ? {
+                  lineRoleFieldId: line('item'),
+                  defaultRoleId: role('revenue'),
+                  allowedRoleIds: [role('other_income'), role('revenue')],
+                }
+              : {
+                  defaultRoleId: role(
+                    local === 'receipt' ? 'undeposited_funds' : 'revenue',
+                  ),
+                  allowedRoleIds: [
+                    role(local === 'receipt' ? 'undeposited_funds' : 'revenue'),
+                  ],
+                },
+      }));
   }
   return { authored, bindings };
 }

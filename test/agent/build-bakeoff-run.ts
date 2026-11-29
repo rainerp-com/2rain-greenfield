@@ -16,6 +16,7 @@
  * stratified 12; `--cases` runs any set. The run stops starting calls once
  * the shared meter reaches the cap.
  */
+import { issueEvalApplication } from './build-eval.js';
 import {
   appendFile,
   mkdir,
@@ -452,7 +453,10 @@ async function main(): Promise<void> {
             );
             lines = lines.then(() => appendFile(record, `${line}\n`));
           };
-          const world = await worlds.fresh(`bake-${candidate.name}-${c.id}`);
+          const world = await worlds.fresh(
+            `bake-${candidate.name}-${c.id}`,
+            issueEvalApplication(c),
+          );
           try {
             const result = await runBuildCase(world, c, {
               provider: () =>

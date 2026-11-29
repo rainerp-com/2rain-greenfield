@@ -350,6 +350,26 @@ function applyRefusal(
         observed: { fieldId: collision.fieldId, label: collision.label },
       };
   }
+  if (patch.kind === 'declareOpenItemPosting') {
+    const entity = ids.get(patch.entity);
+    const collision =
+      patch.shape?.lineEntityId &&
+      (target.fields as Member[]).find(
+        (f) =>
+          (f.entity as Member)?.targetId === patch.shape?.lineEntityId &&
+          f.label === 'Posting role',
+      );
+    return {
+      code: collision
+        ? 'FIELD_COLLISION'
+        : entity
+          ? 'INCOMPATIBLE_TYPE'
+          : 'RETIRED_TARGET',
+      subject: collision ? String(collision.fieldId) : patch.entity,
+      expected: patch.shape,
+      observed: outcome.message,
+    };
+  }
   // TAX-2: a destination field occupying one of the generated tax fields.
   if (patch.kind === 'declareDocumentTax') {
     const collision = (target.fields as Member[]).find(

@@ -94,6 +94,7 @@ export interface PlanForApproval {
      */
     readonly operationLabel: string | null;
     readonly fieldKinds?: Readonly<Record<string, string>>;
+    readonly review?: Pick<OperationReview, 'columns' | 'rows'>;
     readonly effect: string;
     readonly target: string;
     /** The target's number or name as the host read it at planning. */
@@ -1731,18 +1732,16 @@ export class OperationsAgentSession {
                 referenceTargets.has(fieldId) ? 'reference' : fieldKind,
               ]),
           ),
+          ...(step.issue
+            ? {
+                review: {
+                  columns: step.issue.review.columns,
+                  rows: step.issue.review.rows,
+                },
+              }
+            : {}),
           effect: step.issue
-            ? [
-                step.issue.review.summary,
-                ...step.issue.review.rows.map((row) =>
-                  row
-                    .map((cell, i) =>
-                      cell ? step.issue!.review.columns[i] + ' ' + cell : '',
-                    )
-                    .filter(Boolean)
-                    .join(', '),
-                ),
-              ].join(' · ')
+            ? step.issue.review.summary
             : (step.templateRequest ? step.templateRequest.label + ' · ' : '') +
               businessEffect(
                 words,

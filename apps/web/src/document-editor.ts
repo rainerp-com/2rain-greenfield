@@ -1,4 +1,3 @@
-import { isOpenItemIssue } from '../../../packages/canonical-model/src/open-item.js';
 import { addressFromForm } from './address-field.js';
 import { renderLayoutSection } from './component-registry.js';
 import { randomUUID } from 'node:crypto';
@@ -3044,19 +3043,6 @@ async function editorResponse(
     // create's own first field (or first problem) has it.
     const focus = paused ? null : buffer.focus;
     buffer.focus = null;
-    const postingRoleFields = new Map<string, readonly string[]>();
-    for (const operation of parsePinnedOperationCatalog(
-      view.projections.operation.payload,
-    )) {
-      const issue = 'openItem' in operation ? operation.openItem : undefined;
-      if (!isOpenItemIssue(issue)) continue;
-      const roles = issue.item.posting?.counterRole;
-      if (
-        roles?.lineRoleFieldId &&
-        issue.item.lines?.relationId === definition.parentRelationId
-      )
-        postingRoleFields.set(roles.lineRoleFieldId, roles.allowedRoleIds);
-    }
     const control = async (
       surfaceId: string,
       draft: DraftRow,
@@ -3074,9 +3060,6 @@ async function editorResponse(
         accessibleName,
         focus,
       );
-      const roles = postingRoleFields.get(field.fieldId);
-      if (roles && !base.frozen)
-        return `<select form="draft-editor-form" id="${h(controlId(draft.id, field.fieldId))}" aria-label="${h(accessibleName ?? field.label)}" name="${h(inputName(draft, field.fieldId))}"><option value="">Choose a role</option>${roles.map((role) => `<option value="${h(role)}"${draft.values[field.fieldId] === role ? ' selected' : ''}>${h(role.split('.').at(-1)!.replaceAll('_', ' '))}</option>`).join('')}</select>`;
       if (field.reference?.getQueryId) {
         // Results are shown only as read in this request, under its authority.
         const key = referenceKey(draft.id, field.fieldId);

@@ -361,6 +361,7 @@ export interface SemanticOperationExecutor {
 }
 
 /** Presentation values and grant arguments are produced by one governed read. */
+const reviewedGrant = Symbol('server-prepared review');
 export interface OperationReview {
   readonly input: Record<string, ImmutableJsonValue>;
   readonly summary: string;
@@ -527,6 +528,7 @@ export class SemanticOperationMediationAuthority {
     view: IssuedRequestRuntimeView,
     operationId: string,
     input: ImmutableJsonValue,
+    reviewed?: typeof reviewedGrant,
   ): string {
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
@@ -543,7 +545,7 @@ export class SemanticOperationMediationAuthority {
     }
     const binding = operationTargetBinding(input);
     const claims: ConfirmationGrantClaims = Object.freeze({
-      ...(requiresIssueReview(view, operationId) && isRecord(input)
+      ...(reviewed === reviewedGrant && isRecord(input)
         ? { reviewedInput: input as Record<string, ImmutableJsonValue> }
         : {}),
       grantId:
@@ -840,17 +842,6 @@ export class SemanticOperationGateway {
     this.#capabilityExecutors = registrations;
   }
 
-  /**
-   * Whether current policy would let this principal START each named
-   * operation, asked without executing anything: no input is parsed, no record
-   * is read or written, no evidence is recorded and no grant is minted. The
-   * boundary and per-operation permissions `invoke` checks are evaluated
-   * against an eligibility-only decision input that carries the company scope,
-   * if any. `eligible` is not authority -- `invoke` decides again against the
-   * submitted input, so a later revocation is still refused there. A missing,
-   * retired or confirmation-gated operation is `ineligible`; a policy failure
-   * throws, and a caller must then withhold the claim rather than assume.
-   */
   async prepareIssueConfirmation(
     view: IssuedRequestRuntimeView,
     operationId: string,
@@ -892,10 +883,22 @@ export class SemanticOperationGateway {
         view,
         operationId,
         review.input,
+        reviewedGrant,
       ),
     };
   }
 
+  /**
+   * Whether current policy would let this principal START each named
+   * operation, asked without executing anything: no input is parsed, no record
+   * is read or written, no evidence is recorded and no grant is minted. The
+   * boundary and per-operation permissions `invoke` checks are evaluated
+   * against an eligibility-only decision input that carries the company scope,
+   * if any. `eligible` is not authority -- `invoke` decides again against the
+   * submitted input, so a later revocation is still refused there. A missing,
+   * retired or confirmation-gated operation is `ineligible`; a policy failure
+   * throws, and a caller must then withhold the claim rather than assume.
+   */
   async previewEligibility(
     view: IssuedRequestRuntimeView,
     operationIds: readonly string[],

@@ -17,6 +17,7 @@
  * Writes `docs/execution/evidence/<date>-build-eval-<stamp>/`: one JSONL
  * transcript per request, `results.json` and `summary.md`.
  */
+import { issueEvalApplication } from './build-eval.js';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
@@ -309,7 +310,10 @@ async function main(): Promise<void> {
         say(
           `${c.id} (${c.split}, ${c.category}) attempt ${String(attempt)} at load ${idle.load.toFixed(1)}: ${c.request}`,
         );
-        const world = await worlds.fresh(`build-${c.id}`);
+        const world = await worlds.fresh(
+          `build-${c.id}`,
+          issueEvalApplication(c),
+        );
         try {
           const recorded = replays
             ? await recordedTurns(replays, c.id)

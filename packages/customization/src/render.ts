@@ -1,3 +1,4 @@
+import { postingRoleLabel } from './open-item-posting.js';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import type {
   BillingPlan,
@@ -70,6 +71,17 @@ export interface DiffDefinition extends LayoutDefinition {
   }[];
   readonly billingPlans?: readonly BillingPlan[];
   /** TAX-2: document tax declarations (declareDocumentTax). */
+  readonly openItemPostings?:
+    | readonly {
+        id: string;
+        openItemEntityId: string;
+        counterRole: {
+          defaultRoleId: string;
+          allowedRoleIds: readonly string[];
+          lineRoleFieldId?: string | undefined;
+        };
+      }[]
+    | undefined;
   readonly documentTaxes?: readonly {
     readonly entityId: string;
     readonly lineTaxCodeFieldId: string;
@@ -222,6 +234,21 @@ export function renderReleaseDiff(input: {
       definition.fields.find((field) => field.fieldId === fieldId)?.label ??
         fieldId,
     );
+  for (const rule of to.openItemPostings ?? []) {
+    if (from.openItemPostings?.some((old) => old.id === rule.id)) continue;
+    const roles = rule.counterRole;
+    const other = roles.allowedRoleIds
+      .filter((r) => r !== roles.defaultRoleId)
+      .map(postingRoleLabel);
+    lines.push(
+      `${entityLabel(to, rule.openItemEntityId)} posts to ${postingRoleLabel(roles.defaultRoleId)}.${roles.lineRoleFieldId ? ' Each line chooses its role and may instead use ' + other.join(', ') + '.' : ' Every amount uses this role.'}`,
+    );
+  }
+  for (const rule of from.openItemPostings ?? [])
+    if (!to.openItemPostings?.some((next) => next.id === rule.id))
+      lines.push(
+        `Retires the posting to ${postingRoleLabel(rule.counterRole.defaultRoleId)} for ${entityLabel(from, rule.openItemEntityId)}.`,
+      );
   for (const tax of to.documentTaxes ?? []) {
     if (from.documentTaxes?.some((t) => t.entityId === tax.entityId)) continue;
     const name = (fieldId: string) => `“${fieldLabel(to, fieldId)}”`;

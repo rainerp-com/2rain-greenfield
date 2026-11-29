@@ -59,6 +59,7 @@ const suiteDefinitions = [
       'test/unit/date-time-field.test.ts',
       'test/unit/dev-environment.test.ts',
       'test/unit/document-tax-customize.test.ts',
+      'test/unit/open-item-posting-customize.test.ts',
       'test/unit/field-validation.test.ts',
       'test/unit/fixture-process.test.ts',
       'test/unit/formula-validation.test.ts',

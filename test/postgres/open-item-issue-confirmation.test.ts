@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { Client } from 'pg';
 import { submitSurfaceRuntimeIntent } from '../../apps/web/src/surface-runtime.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { ISSUE_NOTE, NOTE } from '../helpers/open-item-fixture.js';
@@ -133,19 +132,48 @@ test('the Issue task binds exactly the four displayed legs and reopens review af
       await map('2110', 'tax_payable', 'ca-bc.pst', 2);
       const { manual, legs } = issueDraftFixture(w);
       const id = await manual();
-      const original = Client.prototype.query;
-      let previews = 0,
-        taxReads = 0;
-      t.mock.method(
-        Client.prototype,
-        'query',
-        function (this: Client, ...args: Parameters<typeof original>) {
-          const sql = String(args[0]);
-          if (sql.includes('SELECT platform.open_item_issue_posting_review('))
-            previews++;
-          if (sql.includes('SELECT platform.document_tax_preview(')) taxReads++;
-          return Reflect.apply(original, this, args);
-        },
+      await t.test('a door without review cannot grant Issue', async () => {
+        await w.world.runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          async (view) => {
+            assert.throws(
+              () =>
+                w.world.runtime.operationMediation.issueOrdinaryGrant(
+                  view,
+                  ISSUE_NOTE,
+                  { recordId: id, expectedRevision: 1 },
+                ),
+              /server-issued confirmation grant/u,
+              'ordinary door minted an issue grant',
+            );
+          },
+        );
+      });
+      // Count calls in PostgreSQL itself, including any made on another pooled connection.
+      await w.pool.query('CREATE SEQUENCE public.review_calls');
+      const { definition } = (
+        await w.pool.query<{ definition: string }>(
+          "SELECT pg_get_functiondef('platform.open_item_post_preview(uuid,text,uuid,uuid)'::regprocedure) AS definition",
+        )
+      ).rows[0]!;
+      assert.match(definition, /\bBEGIN\b/u);
+      await w.pool.query(
+        definition.replace(
+          /\bBEGIN\b/u,
+          "BEGIN PERFORM nextval('public.review_calls');",
+        ),
+      );
+      const previews = async () =>
+        Number(
+          (
+            await w.pool.query(
+              'SELECT CASE WHEN is_called THEN last_value ELSE 0 END AS n FROM public.review_calls',
+            )
+          ).rows[0].n,
+        );
+      // No tax-reader grant is necessary to post a taxed document.
+      await w.pool.query(
+        'REVOKE EXECUTE ON FUNCTION platform.document_tax_preview(uuid,text,text,text,date,date,integer,jsonb,jsonb) FROM north_star_runtime',
       );
       const forged = {
         postingDigest: '0'.repeat(64),
@@ -155,7 +183,7 @@ test('the Issue task binds exactly the four displayed legs and reopens review af
       const page = await task(w, id, forged);
       assert.match(page.html, /Total CAD 235\.20/u, page.html.slice(0, 1500));
       assert.equal(
-        previews,
+        await previews(),
         1,
         'an issue grant must use exactly one posting preview',
       );
@@ -175,7 +203,11 @@ test('the Issue task binds exactly the four displayed legs and reopens review af
         changed.html.slice(0, 1500),
       );
       assert.deepEqual(await legs(id), [], 'a stale click posted');
-      assert.equal(previews, 2, 'a refused click prepares one replacement');
+      assert.equal(
+        await previews(),
+        2,
+        'a refused click prepares one replacement',
+      );
       const newRows = table(changed.html);
       assert.deepEqual(
         newRows,
@@ -186,8 +218,11 @@ test('the Issue task binds exactly the four displayed legs and reopens review af
       const fresh = confirmation(changed.html);
       assert.notEqual(old.confirmationGrant, fresh.confirmationGrant);
       await task(w, id, { ...fresh, ...forged });
-      assert.equal(previews, 2, 'confirmation fetched a replacement digest');
-      assert.equal(taxReads, 0, 'a posting also previewed tax');
+      assert.equal(
+        await previews(),
+        2,
+        'confirmation fetched a replacement digest',
+      );
       assert.deepEqual(
         await legs(id),
         newRows
@@ -248,6 +283,12 @@ test('the Issue task binds exactly the four displayed legs and reopens review af
       await w.pool.query(
         'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES($1,$2,gen_random_uuid(),$3,$4,$5)',
         [w.tenant, w.environment, issuer, scoped, COMPANY],
+      );
+      const owned = await manual();
+      assert.match(
+        (await task(w, owned)).html,
+        /Total CAD 235\.20/u,
+        'a scoped issuer cannot see the owned draft',
       );
       const denied = await task(w, foreign, {}, second);
       assert.doesNotMatch(

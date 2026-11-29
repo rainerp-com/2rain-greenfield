@@ -225,6 +225,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.postingTargets?.length
+      ? [
+          'Posting targets and their allowed counter roles:',
+          ...targets.postingTargets.map(
+            (t) =>
+              `- ${t.entityId} — ${t.label}, ${t.lined ? 'lines' : 'entered amount'}: ${t.roleIds.join(', ')}`,
+          ),
+        ]
+      : []),
     ...(targets.documentTaxTargets?.length
       ? [
           'Taxable document types (declareDocumentTax):',

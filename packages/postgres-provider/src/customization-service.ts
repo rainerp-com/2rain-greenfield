@@ -1699,6 +1699,16 @@ export class PostgresCustomizationService {
     const active = await this.#active(context);
     const change = parsed.patch;
     if (
+      (change.kind === 'changeSet' ? change.patches : [change]).some(
+        (m) => m.kind === 'declareOpenItemPosting' && m.shape,
+      )
+    )
+      return {
+        status: 'invalid',
+        message: 'The server binds the posting target.',
+        issues: ['shape is a recorded choice.'],
+      };
+    if (
       change.kind === 'addPopupActionRevision' &&
       change.target.kind !== 'workflowStart' &&
       !(
@@ -1756,9 +1766,14 @@ export class PostgresCustomizationService {
           message: 'Choose an active role to restrict.',
         });
     }
-    const patch = preparePatchForRecording(parsed.patch);
     await this.#assertCurrentBase(context, active);
     const reproduced = await this.#reproduce(context, active);
+    const patch = preparePatchForRecording(
+      parsed.patch,
+      parseNormalizedApplicationPackageJson(
+        reproduced.candidate.normalizedDefinitionBytes,
+      ),
+    );
     const compiled = await this.#compile(
       [...(await this.#readPatches(context, active.chain)), patch],
       await this.#loadRelease(context, active.baseReleaseId),
@@ -3525,6 +3540,7 @@ function parseUpgradeRecord(row: UpgradeRow): UpgradeRecord | null {
  */
 export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_CHOICE_PLATFORM_OWNED',
+  'CUSTOMIZE_POSTING_CONFLICT',
   'CUSTOMIZE_DUPLICATE_LABEL',
   'CUSTOMIZE_RECORD_TYPE_EXISTS',
   'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET',
