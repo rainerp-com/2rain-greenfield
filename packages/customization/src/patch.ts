@@ -354,6 +354,28 @@ export const AddDateTimeFieldSchema = z.strictObject({
   zoneSource: DateTimeZoneSourceSchema,
 });
 
+// TAX-2: declare document tax on a document type that already carries an
+// issuing role with lines (an open item). The member adds the fields the tax
+// block names, by IDs generated from the entity and fixed labels, and appends
+// the `documentTaxes` entry; the platform assesses tax at issue.
+export const DeclareDocumentTaxSchema = z.strictObject({
+  kind: z.literal('declareDocumentTax'),
+  schemaVersion: z.literal('v6'),
+  entity: canonicalId.describe('A listed taxable document type, by its ID.'),
+  taxPoint: z
+    .boolean()
+    .optional()
+    .describe(
+      'Add an optional "Tax point" date on the document: the date tax is assessed at, else the document date. Required for a credit-side document, which carries the original document\'s date.',
+    ),
+  lineExemptions: z
+    .boolean()
+    .optional()
+    .describe(
+      'Add optional "Exemption reason" and "Exempt components" text fields on each line.',
+    ),
+});
+
 // Price publication and source attachment have separate authority. This
 // authored member carries structural choices only.
 const rateStructure = z
@@ -396,6 +418,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   addLineTable,
   declareLifecycle,
   extendLifecycle,
+  DeclareDocumentTaxSchema,
   arrangeLayout,
   saveListView,
   DocumentTemplateRevisionSchema.extend({
@@ -535,6 +558,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addLineTable',
   'declareLifecycle',
   'extendLifecycle',
+  'declareDocumentTax',
   'arrangeLayout',
   'addLayoutRevision',
   'addMapViewRevision',

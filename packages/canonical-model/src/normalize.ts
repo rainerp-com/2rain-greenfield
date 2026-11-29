@@ -378,6 +378,13 @@ export function normalizeApplicationPackage(
           (left, right) => compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // TAX-2: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.documentTaxes && {
+        documentTaxes: [...authored.documentTaxes].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
     ...(roleNarrowings && {
       operationRoleNarrowings: [...roleNarrowings].sort((left, right) => {
         const a = `${left.operationId}/${left.roleKey}`;

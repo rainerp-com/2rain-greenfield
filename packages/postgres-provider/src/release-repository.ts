@@ -3,6 +3,10 @@ import {
   LINE_TOTALS_OPERATION_READER,
   ROLLUP_QUERY_READER,
 } from '../../canonical-model/src/line-totals.js';
+import {
+  DOCUMENT_TAX_OPERATION_READER,
+  hasDocumentTaxes,
+} from '../../canonical-model/src/document-tax.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import {
   declaresOpenItems,
@@ -1354,26 +1358,28 @@ function verifyFormulaProjectionReference(
     );
   if (
     references.length !== Number(Boolean(declaring)) ||
-    // LINE-ROWS-1: the line-transition reader tops the ladder, then the
-    // document-posting reader (DOCUMENT-POSTING).
-    (lineTransitionGuards(
-      parseNormalizedApplicationPackageJson(revision.desiredState),
-    ).size > 0
-      ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-      : hasDocumentPosting(normalized)
-        ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-        : openItems
-          ? operationFloor !== OPEN_ITEM_OPERATION_READER
-          : lineTotals.operation
-            ? operationFloor !== LINE_TOTALS_OPERATION_READER
-            : hasRecordTemplateBinding(normalized)
-              ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-              : hasBookingOperations(normalized)
-                ? operationFloor !== bookingReaderFloor(normalized)
-                : rules.length
-                  ? operationFloor !==
-                    requiredFormulaValidationOperationReader(rules)
-                  : operationFloor >= LITERAL_VALIDATION_OPERATION_READER) ||
+    // TAX-2: the document-tax reader tops the ladder, then the line-transition
+    // reader (LINE-ROWS-1), then the document-posting reader (DOCUMENT-POSTING).
+    (hasDocumentTaxes(normalized)
+      ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+      : lineTransitionGuards(
+            parseNormalizedApplicationPackageJson(revision.desiredState),
+          ).size > 0
+        ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+        : hasDocumentPosting(normalized)
+          ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+          : openItems
+            ? operationFloor !== OPEN_ITEM_OPERATION_READER
+            : lineTotals.operation
+              ? operationFloor !== LINE_TOTALS_OPERATION_READER
+              : hasRecordTemplateBinding(normalized)
+                ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                : hasBookingOperations(normalized)
+                  ? operationFloor !== bookingReaderFloor(normalized)
+                  : rules.length
+                    ? operationFloor !==
+                      requiredFormulaValidationOperationReader(rules)
+                    : operationFloor >= LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     (hasBookingAvailability(normalized)
       ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER

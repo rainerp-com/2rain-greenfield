@@ -14,6 +14,10 @@ import {
   type OpenItemTypeBinding,
 } from '../../canonical-model/src/open-item.js';
 import {
+  lineExemptions,
+  type LineExemption,
+} from '../../canonical-model/src/document-tax.js';
+import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
@@ -129,6 +133,14 @@ function decimal(value: bigint, scale: number): string {
   const whole = digits.slice(0, digits.length - scale);
   const fraction = digits.slice(digits.length - scale);
   return `${negative ? '-' : ''}${whole}${scale > 0 ? `.${fraction}` : ''}`;
+}
+
+/** A line as the tax assessment takes it (TAX-2). */
+interface TaxLine {
+  readonly lineId: string;
+  readonly code: string;
+  readonly base: string;
+  readonly exemptions: readonly LineExemption[];
 }
 
 /** The physical names of one item type in the active storage target. */
@@ -570,7 +582,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             : binding.bindingVersion === 'openItem.apply/v1'
               ? await this.#apply(client, request, prepared, binding)
               : binding.bindingVersion === 'openItem.void/v1'
-                ? await this.#void(client, request, prepared, binding)
+                ? await this.#void(client, request, prepared, binding, grant)
                 : await this.#unapply(client, request, prepared, binding);
         const metadata = {
           legalEntityId: {
@@ -827,6 +839,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<Applied> {
     const item = this.#storage.item(binding.item);
     const { scale, states } = binding.item;
+    const tax = binding.tax;
     const stateColumn = item.column(binding.item.stateFieldId);
     // Header lock first; a line writer takes the header FOR SHARE before its
     // line (the parent guard), so the line set is frozen from here on, and
@@ -844,13 +857,25 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       if (row[unquote(stateColumn)] !== states.draft)
         return refused('openItem.notDraft');
       let total: bigint;
+      let taxLines: TaxLine[] = [];
       if (item.lines) {
+        const lineEntity = this.#storage.entity(binding.item.lines!.entityId);
+        const lineText = (fieldId: string | undefined) =>
+          fieldId === undefined
+            ? 'NULL'
+            : `${this.#storage.column(lineEntity, fieldId)}::text`;
         const lines = await client.query<{
           record_id: string;
           revision: string;
           amount: string | null;
+          tax_code: string | null;
+          exemption_reason: string | null;
+          exempt_components: string | null;
         }>(
-          `SELECT record_id::text, revision::text, ${item.lines.amount}::text AS amount
+          `SELECT record_id::text, revision::text, ${item.lines.amount}::text AS amount,
+                  ${tax ? lineText(tax.lineTaxCodeFieldId) : 'NULL'} AS tax_code,
+                  ${lineText(tax?.lineExemptionReasonFieldId)} AS exemption_reason,
+                  ${lineText(tax?.lineExemptComponentsFieldId)} AS exempt_components
              FROM ${item.lines.table}
             WHERE tenant_id=$1 AND environment_id=$2 AND ${item.lines.parent}=$3
               AND archived_at IS NULL
@@ -878,6 +903,25 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           if (amount < 0n) return refused('openItem.lineNegative');
           total += amount;
         }
+        // TAX-2: every line names its code from its STORED field; a blank
+        // code refuses by name and is never taxed as nothing.
+        if (tax)
+          taxLines = lines.rows.map((line) => {
+            const code = (line.tax_code ?? '').trim();
+            if (code === '') return refused('openItem.lineTaxCodeMissing');
+            const exemption = lineExemptions(
+              line.record_id,
+              line.exemption_reason,
+              line.exempt_components,
+            );
+            if (!exemption.ok) return refused('openItem.taxExemptionInvalid');
+            return {
+              lineId: line.record_id,
+              code,
+              base: decimal(units(line.amount, scale)!, scale),
+              exemptions: exemption.exemptions,
+            };
+          });
       } else {
         const amount = units(
           row[unquote(item.column(binding.item.amountFieldId!))] ?? null,
@@ -887,11 +931,81 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         if (amount < 0n) return refused('openItem.amountNegative');
         total = amount;
       }
-      // The figure the person previewed is the figure that is frozen.
-      if (units(prepared.arguments.total, scale) !== total)
+      // The figure the person previewed is the figure that is frozen; for a
+      // taxed type it is the grand total, checked once it is assessed.
+      if (!tax && units(prepared.arguments.total, scale) !== total)
         return refused('openItem.totalChanged');
-      return { row, total };
+      // The dates and currency the assessment reads, from the STORED row
+      // under the header lock, as text (never a client-side date).
+      const stored = tax
+        ? (
+            await client.query<{
+              document_date: string | null;
+              tax_point: string | null;
+              currency: string | null;
+            }>(
+              `SELECT ${item.column(tax.documentDateFieldId)}::text AS document_date,
+                      ${tax.taxPointFieldId ? `${item.column(tax.taxPointFieldId)}::text` : 'NULL'} AS tax_point,
+                      ${item.column(binding.item.currencyFieldId)}::text AS currency
+                 FROM ${item.table}
+                WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+              [
+                request.context.tenantId,
+                request.context.environmentId,
+                prepared.recordId,
+              ],
+            )
+          ).rows[0]
+        : undefined;
+      return { row, total, stored, taxLines };
     });
+    // TAX-2: assessed after the line-set check and before the counter, as
+    // the issue's own confirmed grant (the open-item guard refuses any
+    // other), from the stored lines, company, dates and currency.
+    let taxTotal = 0n;
+    let grand = header.total;
+    if (tax) {
+      const assessed = await client.query<{
+        assessment: { subtotal: string; taxTotal: string; grandTotal: string };
+      }>(
+        'SELECT platform.open_item_assess_tax($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) AS assessment',
+        [
+          grant,
+          prepared.company,
+          binding.item.entityId,
+          prepared.recordId,
+          tax.direction,
+          tax.effect,
+          header.stored?.currency ?? null,
+          header.stored?.tax_point ?? null,
+          header.stored?.document_date ?? null,
+          scale,
+          JSON.stringify(
+            header.taxLines.map(({ lineId, code, base }) => ({
+              lineId,
+              code,
+              base,
+            })),
+          ),
+          JSON.stringify(header.taxLines.flatMap((line) => line.exemptions)),
+        ],
+      );
+      const assessment = assessed.rows[0]?.assessment;
+      const subtotal = units(assessment?.subtotal ?? null, scale);
+      const taxed = units(assessment?.taxTotal ?? null, scale);
+      const total = units(assessment?.grandTotal ?? null, scale);
+      if (
+        subtotal !== header.total ||
+        taxed === null ||
+        total === null ||
+        total !== header.total + taxed
+      )
+        throw new Error('the tax assessment disagrees with the stored lines');
+      taxTotal = taxed;
+      grand = total;
+      if (units(prepared.arguments.total, scale) !== grand)
+        return refused('openItem.totalChanged');
+    }
     // Counter last: the number, drawn for this confirmed issue only.
     const numbered = await client.query<{ number: string }>(
       'SELECT platform.open_item_allocate_number($1,$2,$3,$4,$5,$6,$7) AS number',
@@ -907,12 +1021,16 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     );
     const number = numbered.rows[0]?.number;
     if (typeof number !== 'string') return refused('openItem.numberUnbound');
-    const total = decimal(header.total, scale);
+    const subtotal = decimal(header.total, scale);
+    const total = decimal(grand, scale);
     const zero = decimal(0n, scale);
-    const state = header.total === 0n ? states.settled : states.open;
+    const state = grand === 0n ? states.settled : states.open;
     const figures: readonly (readonly [string, string])[] = [
       [binding.item.numberFieldId, number],
-      [binding.item.subtotalFieldId, total],
+      [binding.item.subtotalFieldId, subtotal],
+      ...(tax
+        ? [[tax.taxTotalFieldId, decimal(taxTotal, scale)] as const]
+        : []),
       [binding.item.totalFieldId, total],
       [binding.item.appliedFieldId, zero],
       [binding.item.balanceFieldId, total],
@@ -1142,10 +1260,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     request: Execution,
     prepared: Prepared,
     binding: Bound<'openItem.void/v1'>,
+    grant: string,
   ): Promise<Applied> {
     const item = this.#storage.item(binding.item);
     const { scale, states } = binding.item;
-    return withModuleRuntimeRole(client, async () => {
+    const applied = await withModuleRuntimeRole(client, async () => {
       const counterparty = await this.#counterparty(
         client,
         request,
@@ -1218,6 +1337,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         metadata: { number: String(number) },
       };
     });
+    // TAX-2 (E9): a voided document's tax assessment, if it has one, is
+    // marked withdrawn under this void's own confirmed grant. It keeps its
+    // number and is never reissued, so the assessment stays as evidence.
+    await client.query('SELECT platform.open_item_withdraw_tax($1,$2,$3)', [
+      grant,
+      binding.item.entityId,
+      prepared.recordId,
+    ]);
+    return applied;
   }
 
   /**
