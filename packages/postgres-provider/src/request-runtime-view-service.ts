@@ -1230,7 +1230,10 @@ function definitionFromSnapshotRows(
           !booking &&
           !lineTotals.operation &&
           Boolean(rules.length) !== consumesRules) ||
+        // X3: a guarded release's floor is the transition-guard reader,
+        // which claims every validation reader below it.
         (consumesRules &&
+          !transitionGuards &&
           operationFloor !== requiredFormulaValidationOperationReader(rules))
       )
         throw new Error('operation floor does not match bound operands');

@@ -435,3 +435,22 @@ test('X3 A11: a definition with a guard needs the transition-guard reader', () =
     false,
   );
 });
+
+test('X3 A11: a guarded release consumes its rules at the transition-guard reader, whatever rides along', async () => {
+  const { operationConsumesRules } =
+    await import('../../packages/postgres-provider/src/request-runtime-view-service.js');
+  const guarded = {
+    transitionGuards: true,
+    lineTransitions: true,
+    otherFeature: true,
+  };
+  assert.equal(
+    operationConsumesRules({ ...guarded, operationFloor: 16 }),
+    true,
+  );
+  assert.equal(
+    operationConsumesRules({ ...guarded, operationFloor: 15 }),
+    false,
+    'an older operation reader never decides a guard',
+  );
+});
