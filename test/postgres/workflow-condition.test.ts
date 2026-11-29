@@ -741,7 +741,11 @@ test(
               await update('custom_machine', lift, { [nextService]: '900' });
               await readMeter(lift, 950);
               await poll();
-              assert.deepEqual(await edges(lift), ['0@2', '1@4']);
+              assert.deepEqual(
+                await edges(lift),
+                ['0@2', '1@4'],
+                'a documented edge between polls was not replayed',
+              );
               const documents = Object.fromEntries(
                 (
                   await pool.query<{

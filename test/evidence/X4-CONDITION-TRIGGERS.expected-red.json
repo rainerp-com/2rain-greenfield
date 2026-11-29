@@ -46,6 +46,16 @@
           "file": "test/postgres/workflow-condition.test.ts",
           "name": "activation never fires a burst for records already true",
           "expected": "a record documented before activation was left with an unproven baseline"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "attribution is frozen per occurrence at its edge revision",
+          "expected": "a documented edge between polls was not replayed"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "the commit locks the state, then the record, and declines a record that moved after the page",
+          "expected": "the next poll replays from the cursor"
         }
       ]
     },
