@@ -398,11 +398,84 @@ export function bindLiteralValidation(
     };
   }
 
+  const bound = bindValidationPredicate(
+    rule.predicate,
+    rule.targetId,
+    revision,
+  );
+  if (bound.status === 'refused') return bound;
+  const { dependencies, contextDependencies, paths } = bound;
+  if (
+    new Set(rule.fieldAnchors).size !== rule.fieldAnchors.length ||
+    rule.fieldAnchors.some((fieldId) => !dependencies.has(fieldId))
+  ) {
+    return {
+      status: 'refused',
+      message: 'Anchor the message to a field that the rule checks.',
+    };
+  }
+
+  return {
+    status: 'bound',
+    binding: {
+      rule,
+      bindingPosition: 'validation',
+      phase: 'transaction',
+      purity: 'deterministic',
+      target: 'transactionBoundServer',
+      resultType: 'threeValuedBoolean',
+      positionProfile: VALIDATION_POSITION_PROFILE,
+      kernelVersion: VALIDATION_KERNEL_VERSION,
+      writeSet: 'changedValues',
+      allowedSinks: ['operationRefusal'],
+      explanation: 'configuredMessageAndFieldAnchors',
+      watchedFields: Object.fromEntries(
+        [...dependencies].sort(([left], [right]) =>
+          left < right ? -1 : left > right ? 1 : 0,
+        ),
+      ),
+      contextDependencies: [...contextDependencies].sort(),
+      ...(paths.size
+        ? {
+            paths: [...paths]
+              .sort(([left], [right]) =>
+                left < right ? -1 : left > right ? 1 : 0,
+              )
+              .map(([, path]) => path),
+            watchedRelationIds: [
+              ...new Set(
+                [...paths.values()].map(({ relationId }) => relationId),
+              ),
+            ].sort(),
+          }
+        : {}),
+    },
+  };
+}
+
+/**
+ * The typing of one v6 predicate over a record type's own fields (and one
+ * declared relation's), shared by validation rules and the conditionOnRecord
+ * workflow trigger (X4-CONDITION-TRIGGERS): the same refusals, the same watched
+ * fields, the same context dependencies.
+ */
+export function bindValidationPredicate(
+  predicate: ValidationPredicate,
+  targetId: string,
+  revision: Pick<Revision, 'entities' | 'fields' | 'relations' | 'queries'>,
+):
+  | { readonly status: 'refused'; readonly message: string }
+  | {
+      readonly status: 'bound';
+      readonly dependencies: ReadonlyMap<string, FormulaValidationFieldType>;
+      readonly contextDependencies: ReadonlySet<string>;
+      readonly paths: ReadonlyMap<string, BoundValidationPath>;
+    } {
   const fields = new Map<string, Field>(
     revision.fields
       .filter(
         (field) =>
-          field.entity.targetId === rule.targetId &&
+          field.entity.targetId === targetId &&
           field.lifecycle === 'active' &&
           (field.classification === 'public' ||
             field.classification === 'internal'),
@@ -489,11 +562,7 @@ export function bindLiteralValidation(
             : 'Compare fields with the same type, currency and unit.';
         }
         if (operand.kind === 'path') {
-          const resolved = resolveValidationPath(
-            operand,
-            rule.targetId,
-            revision,
-          );
+          const resolved = resolveValidationPath(operand, targetId, revision);
           const right = resolved && formulaFieldType(resolved.field, revision);
           if (!resolved || !right || !sameType(left, right))
             return 'Choose a visible field of the same type, currency and unit through one declared relation.';
@@ -523,52 +592,7 @@ export function bindLiteralValidation(
       }
     }
   };
-  const refusal = check(rule.predicate);
+  const refusal = check(predicate);
   if (refusal) return { status: 'refused', message: refusal };
-  if (
-    new Set(rule.fieldAnchors).size !== rule.fieldAnchors.length ||
-    rule.fieldAnchors.some((fieldId) => !dependencies.has(fieldId))
-  ) {
-    return {
-      status: 'refused',
-      message: 'Anchor the message to a field that the rule checks.',
-    };
-  }
-
-  return {
-    status: 'bound',
-    binding: {
-      rule,
-      bindingPosition: 'validation',
-      phase: 'transaction',
-      purity: 'deterministic',
-      target: 'transactionBoundServer',
-      resultType: 'threeValuedBoolean',
-      positionProfile: VALIDATION_POSITION_PROFILE,
-      kernelVersion: VALIDATION_KERNEL_VERSION,
-      writeSet: 'changedValues',
-      allowedSinks: ['operationRefusal'],
-      explanation: 'configuredMessageAndFieldAnchors',
-      watchedFields: Object.fromEntries(
-        [...dependencies].sort(([left], [right]) =>
-          left < right ? -1 : left > right ? 1 : 0,
-        ),
-      ),
-      contextDependencies: [...contextDependencies].sort(),
-      ...(paths.size
-        ? {
-            paths: [...paths]
-              .sort(([left], [right]) =>
-                left < right ? -1 : left > right ? 1 : 0,
-              )
-              .map(([, path]) => path),
-            watchedRelationIds: [
-              ...new Set(
-                [...paths.values()].map(({ relationId }) => relationId),
-              ),
-            ].sort(),
-          }
-        : {}),
-    },
-  };
+  return { status: 'bound', dependencies, contextDependencies, paths };
 }

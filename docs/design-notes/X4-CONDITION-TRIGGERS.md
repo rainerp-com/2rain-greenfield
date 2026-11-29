@@ -91,4 +91,5 @@ revision won the lock, nothing is written and the next poll replays from the unc
 - The page is a keyset-paged (64) scan of subscribed types per poll, as X4-date's (the O2 change hint replaces it, owed).
   Replay reads documents by X4-date's `(tenant, env, record_type, record_id, revision)` index, only for changed rows.
 - Narrow: own-row fields only (kernel stock balances, relation paths, aggregates and time operands are named gaps);
+  a condition nests at most 3 deep (`not`/`all`/`any` around `required`/`comparison`); no date-time or address operand;
   exactly-once for undocumented hidden edges; provenance through executor side-writes; same-id two-company attribution.

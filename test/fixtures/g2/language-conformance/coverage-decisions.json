@@ -1144,6 +1144,7 @@
     "authoredLanguage:$.workflows[].trigger.kind",
     "authoredLanguage:$.workflows[].trigger.offset.direction",
     "authoredLanguage:$.workflows[].trigger.offset.unit",
+    "authoredLanguage:$.workflows[].trigger.rearm",
     "authoredLanguage:$.workflows[].trigger.triggerVersion",
     "authoredLanguage:$relationGraph.lineageLength",
     "authoredLanguage:$relationGraph.topology",

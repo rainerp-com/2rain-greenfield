@@ -45,6 +45,7 @@ import {
 } from './constants.js';
 import { calculatedDisplayFieldSchema } from './calculated-display-schema.js';
 import { formulaValidationRuleSchema } from './formula-validation-schema.js';
+import type { ValidationPredicate } from './formula-validation.js';
 import { lineTotalsSchemas } from './line-totals-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
@@ -3398,12 +3399,67 @@ export const ScheduledOnFieldTriggerSchema = z
       fieldContract.zoneSource === 'companyBusinessCalendar',
     "a date field's day is the owning company's business day",
   );
+/**
+ * ADR-0073 A1 condition member (X4-CONDITION-TRIGGERS): a workflow starts
+ * when `condition`, a v6 validation predicate over the record's own stored
+ * fields (field vs literal or field vs field), turns from not-true to true in
+ * a committed write. `once` starts at most one run per record; with
+ * `eachTimeTurnsTrue` each later committed not-true -> true step starts one
+ * more. Admission (compiler workflows.ts) types the predicate with the
+ * validation compiler and refuses relation paths, the business date and any
+ * operand whose truth can change without a row revision.
+ */
+const [conditionRequiredSchema, conditionComparisonSchema] = (
+  FormulaValidationRuleDefinitionSchema.shape.predicate as unknown as {
+    readonly options: readonly [
+      z.ZodObject<z.ZodRawShape>,
+      z.ZodObject<z.ZodRawShape>,
+      ...z.ZodType[],
+    ];
+  }
+).options;
+/** A condition nests at most this deep (v1; the drafter's tool states it). */
+export const CONDITION_PREDICATE_DEPTH = 3;
+/**
+ * The validation language's own `required` and `comparison` nodes, composed
+ * with `not`, `all` and `any` at most CONDITION_PREDICATE_DEPTH deep, so the
+ * member's schema (and the drafting tool generated from it) stays small.
+ */
+function conditionPredicateSchema(
+  depth: number,
+): z.ZodType<ValidationPredicate> {
+  if (depth === CONDITION_PREDICATE_DEPTH)
+    return z.discriminatedUnion('kind', [
+      conditionRequiredSchema,
+      conditionComparisonSchema,
+    ]) as unknown as z.ZodType<ValidationPredicate>;
+  const child = conditionPredicateSchema(depth + 1);
+  const schemaVersion = z.literal('v6');
+  const terms = z.array(child).min(1).max(8);
+  return z.discriminatedUnion('kind', [
+    conditionRequiredSchema,
+    conditionComparisonSchema,
+    z.strictObject({ kind: z.literal('not'), schemaVersion, term: child }),
+    z.strictObject({ kind: z.literal('all'), schemaVersion, terms }),
+    z.strictObject({ kind: z.literal('any'), schemaVersion, terms }),
+  ]) as unknown as z.ZodType<ValidationPredicate>;
+}
+/** The condition member's predicate (one instance: generators may name it). */
+export const ConditionPredicateSchema = conditionPredicateSchema(1);
+export const ConditionOnRecordTriggerSchema = z.strictObject({
+  kind: z.literal('conditionOnRecord'),
+  triggerVersion: z.literal('v1'),
+  recordTypeId: CanonicalIdSchema,
+  condition: ConditionPredicateSchema,
+  rearm: z.enum(['once', 'eachTimeTurnsTrue']),
+});
 export const WORKFLOW_TRIGGER_MEMBERS = Object.freeze({
   goodsReceiptPosted: z.literal('goodsReceiptPosted'),
   recordCreated: RecordCreatedTriggerSchema,
   recordTransitioned: RecordTransitionedTriggerSchema,
   engineFactChanged: EngineFactChangedTriggerSchema,
   scheduledOnField: ScheduledOnFieldTriggerSchema,
+  conditionOnRecord: ConditionOnRecordTriggerSchema,
 });
 export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.goodsReceiptPosted,
@@ -3411,6 +3467,7 @@ export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.recordTransitioned,
   WORKFLOW_TRIGGER_MEMBERS.engineFactChanged,
   WORKFLOW_TRIGGER_MEMBERS.scheduledOnField,
+  WORKFLOW_TRIGGER_MEMBERS.conditionOnRecord,
 ]);
 export type WorkflowTrigger = z.infer<typeof WorkflowTriggerSchema>;
 export type WorkflowTriggerMember = keyof typeof WORKFLOW_TRIGGER_MEMBERS;
