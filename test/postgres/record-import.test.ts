@@ -505,6 +505,34 @@ test(
             unknown,
           );
           assert.deepEqual(await publicRefusal(foreign.jobId, south), unknown);
+          const postRows = async (company: string) => {
+            const file = new FormData();
+            file.set('importAction', 'upload');
+            file.set(
+              'artifact',
+              new Blob(['Description,Destination\nScoped row,Depot'], {
+                type: 'text/csv',
+              }),
+              'rows.csv',
+            );
+            const response = await fetch(taskUrl(keyless, company), {
+              method: 'POST',
+              headers: browserHeaders,
+              body: file,
+              redirect: 'manual',
+            });
+            assert.equal(response.status, 404);
+            return [response.status, Buffer.from(await response.arrayBuffer())];
+          };
+          const jobCount = async () =>
+            (
+              await pool.query(
+                'SELECT count(*) FROM platform.record_import_jobs',
+              )
+            ).rows[0].count;
+          const jobsBefore = await jobCount();
+          assert.deepEqual(await postRows(south), await postRows(randomUUID()));
+          assert.equal(await jobCount(), jobsBefore);
           // Claim eleven attempts in a single statement's civil minute, through
           // the scheduler. Even an otherwise idle actor cannot get the eleventh.
           await app.runtime.entry.run({ headers: browserHeaders }, (view) =>

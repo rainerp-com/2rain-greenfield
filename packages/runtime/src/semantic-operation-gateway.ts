@@ -1,3 +1,4 @@
+import { scalarCreateProvisional } from '../../canonical-model/src/record-import.js';
 import {
   parseCompiledDerivedFields,
   parseCompiledTotalledRelations,
@@ -83,6 +84,7 @@ export interface SemanticOperationRequestEnvelope {
 }
 
 interface RegisteredOperationDefinitionBase {
+  readonly importProvisional?: readonly (readonly string[])[];
   readonly confirmation: 'humanRequired' | 'none';
   readonly excludedRoleKeys?: readonly string[];
   readonly infrastructure?: {
@@ -1579,6 +1581,9 @@ export function assertPinnedOperationDefinition(
     value,
     [
       ...expectedKeys,
+      ...(Object.hasOwn(value, 'importProvisional')
+        ? ['importProvisional']
+        : []),
       ...(hasInfrastructure ? ['infrastructure'] : []),
       ...(hasInputContract ? ['inputContract'] : []),
       ...(hasLabel ? ['label'] : []),
@@ -1833,6 +1838,21 @@ export function assertPinnedOperationDefinition(
       value.effect.kind as PinnedOperationEffectKind,
       invalid,
     );
+  }
+  if (Object.hasOwn(value, 'importProvisional')) {
+    const input = value.inputContract;
+    if (!input || effectKind !== 'createRecordEffect')
+      throw invalid(
+        'Only a released scalar Create may declare provisional import results',
+      );
+    assertOperationInputContract(input);
+    if (
+      JSON.stringify(value.importProvisional) !==
+      JSON.stringify(scalarCreateProvisional(input.assignedFields))
+    )
+      throw invalid(
+        'Provisional import fields disagree with the writer contract',
+      );
   }
 }
 

@@ -2535,7 +2535,6 @@ export const RecordImportDeclarationSchema = z.strictObject({
     .max(64),
 });
 export const ReleasedRecordImportSchema = RecordImportDeclarationSchema.extend({
-  provisional: z.array(z.array(z.string().min(1)).min(2).max(3)),
   label: LabelSchema,
   ownership: z.enum(['entityOwned', 'tenantShared']),
   fields: z

@@ -65,6 +65,7 @@ interface Target {
   company: string;
   scope: LegalEntityReadScope;
   declaration: ReleasedRecordImport;
+  provisional: readonly (readonly string[])[];
   readBackQueryId: string;
 }
 interface Job {
@@ -155,6 +156,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     if (
       create?.effect.kind !== 'createRecordEffect' ||
       create.lifecycle !== 'active' ||
+      !create.importProvisional ||
       typeof surface.dataSourceQueryId !== 'string'
     )
       throw missing();
@@ -187,6 +189,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
         scope,
         readBackQueryId: create.readBackQueryId,
         declaration: parsed.data,
+        provisional: create.importProvisional,
       };
     } catch (error) {
       if (error instanceof LegalEntityReadScopePolicyDeniedError)
@@ -663,7 +666,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
         artifact: job.original_bytes,
         recordIds: job.record_ids,
         firstRow: job.first_row,
-        provisional: target.declaration.provisional,
+        provisional: target.provisional,
       },
     );
     if (

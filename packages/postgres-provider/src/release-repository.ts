@@ -4,6 +4,7 @@ import {
   RECORD_IMPORT_QUERY_READER,
   RECORD_IMPORT_OPERATION_READER,
   releaseRecordImports,
+  scalarCreateProvisional,
   RECORD_IMPORT_SURFACE_READER,
 } from '../../canonical-model/src/record-import.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
@@ -1041,7 +1042,14 @@ function verifyCompiledRelease(
           'booking operations disagree with the released declarations',
         );
       }
-      if (Object.hasOwn(catalog, 'recordImportCapabilities') !== hasImports)
+      if (
+        Object.hasOwn(catalog, 'recordImportCapabilities') !== hasImports ||
+        (!hasImports &&
+          Array.isArray(catalog.operations) &&
+          catalog.operations.some(
+            (o) => isRecord(o) && Object.hasOwn(o, 'importProvisional'),
+          ))
+      )
         throw integrity(
           'IMPORT_DECLARATION_MISMATCH',
           'Import catalog membership disagrees with the declaration.',
@@ -1357,6 +1365,21 @@ function verifyCompiledRelease(
           throw integrity(
             'IMPORT_DECLARATION_MISMATCH',
             'Registered import capabilities disagree with the declared Task.',
+          );
+      }
+      const writers = new Set([...expected.values()].map((d) => d.operationId));
+      for (const o of operations) {
+        if (
+          writers.has(o.operationId)
+            ? canonicalize(o.importProvisional ?? null) !==
+              canonicalize(
+                scalarCreateProvisional(o.inputContract?.assignedFields),
+              )
+            : Object.hasOwn(o, 'importProvisional')
+        )
+          throw integrity(
+            'IMPORT_DECLARATION_MISMATCH',
+            'Provisional result paths disagree with the released Create.',
           );
       }
       const actual = surfaces

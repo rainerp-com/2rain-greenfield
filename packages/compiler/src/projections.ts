@@ -1,5 +1,6 @@
 import {
   releaseRecordImports,
+  scalarCreateProvisional,
   recordImportCapabilities,
   RECORD_IMPORT_OPERATION_READER,
   RECORD_IMPORT_QUERY_READER,
@@ -598,6 +599,7 @@ export function lowerBaseProjectionPayloads(
     }
   }
   if (imports.size) {
+    const writers = new Set([...imports.values()].map((d) => d.operationId));
     for (const [family, id, floor] of [
       ['query', PROJECTION_FAMILY_IDS.queryCatalog, RECORD_IMPORT_QUERY_READER],
       [
@@ -609,6 +611,20 @@ export function lowerBaseProjectionPayloads(
       const catalog = plans.find((p) => p.familyId === id)!;
       catalog.payload = {
         ...(catalog.payload as object),
+        ...(family === 'operation'
+          ? {
+              operations: operationCatalog.operations.map((o) =>
+                writers.has(o.operationId)
+                  ? {
+                      ...o,
+                      importProvisional: scalarCreateProvisional(
+                        o.inputContract?.assignedFields,
+                      ),
+                    }
+                  : o,
+              ),
+            }
+          : {}),
         recordImportCapabilities: recordImportCapabilities(
           imports.keys(),
           family,

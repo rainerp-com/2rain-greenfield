@@ -5,6 +5,7 @@ import {
   RECORD_IMPORT_COMPONENT,
   ReleasedRecordImportSchema,
 } from '../../packages/canonical-model/src/schemas.js';
+import { assertPinnedOperationDefinition } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import { renderRecordImportSlot } from '../../apps/web/src/component-registry.js';
 import {
@@ -186,6 +187,9 @@ test('the installable release binds both tenant-declared company types', async (
   const manifest = projectionPayload<{
     surfaces: { surfaceId: string; recordImport?: unknown }[];
   }>(release.application.compiled, PROJECTION_FAMILY_IDS.surfaceManifest);
+  const { operations } = projectionPayload<{
+    operations: { operationId: string; importProvisional?: string[][] }[];
+  }>(release.application.compiled, PROJECTION_FAMILY_IDS.operationCatalog);
   for (const local of [customer, keyless]) {
     const target = ReleasedRecordImportSchema.parse(
       manifest.surfaces.find((s) => s.surfaceId === taskId(local))
@@ -193,6 +197,20 @@ test('the installable release binds both tenant-declared company types', async (
     );
     assert.equal(target.ownership, 'entityOwned');
     assert.ok(target.fields.length);
+    const create = operations.find((o) => o.operationId === target.operationId);
+    assert.ok(create?.importProvisional?.length);
+    assert.doesNotThrow(() => assertPinnedOperationDefinition(create));
+    assert.throws(
+      () =>
+        assertPinnedOperationDefinition({
+          ...create,
+          importProvisional: [
+            ...create.importProvisional!,
+            ['readBack', 'values', target.fields[0]!.fieldId],
+          ],
+        }),
+      /Provisional import fields disagree/,
+    );
   }
 });
 

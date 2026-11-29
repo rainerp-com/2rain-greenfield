@@ -45,6 +45,22 @@ export function recordImportCapabilities(
   );
 }
 
+/** The scalar Create writer declares its generated trust identities and
+ * assigned fields. Every other result or read-back field participates. */
+export function scalarCreateProvisional(
+  assigned: readonly { fieldId: string }[] = [],
+) {
+  return [
+    ...['changeDocumentId', 'domainEventId', 'invocationId', 'outboxId'].map(
+      (id) => ['trust', id],
+    ),
+    ...assigned.flatMap(({ fieldId }) => [
+      ['readBack', 'values', fieldId],
+      ['readBack', 'displayValues', fieldId],
+    ]),
+  ];
+}
+
 interface CreateContract {
   operationId: string;
   inputContract?: {
@@ -153,20 +169,6 @@ export function releaseRecordImports(
     imports.set(surface.surfaceId, {
       ...declaration,
       fields,
-      // Create produces these trust identities on every fresh invocation.
-      // Only its declared assigned fields are provisional in the governed Get.
-      provisional: [
-        ...[
-          'changeDocumentId',
-          'domainEventId',
-          'invocationId',
-          'outboxId',
-        ].map((id) => ['trust', id]),
-        ...(contract!.assignedFields ?? []).flatMap(({ fieldId }) => [
-          ['readBack', 'values', fieldId],
-          ['readBack', 'displayValues', fieldId],
-        ]),
-      ],
       label: entity!.label,
       ownership: contract!.systemInput ? 'entityOwned' : 'tenantShared',
     });
