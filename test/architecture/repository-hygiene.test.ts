@@ -42,6 +42,7 @@ const suiteDefinitions = [
       'test/unit/customization-ai-draft-slice2.test.ts',
       'test/unit/customization-ai-draft.test.ts',
       'test/unit/customization-board.test.ts',
+      'test/unit/customization-display-limits.test.ts',
       'test/unit/customization-map.test.ts',
       'test/unit/customization-upgrade.test.ts',
       'test/unit/customization.test.ts',
