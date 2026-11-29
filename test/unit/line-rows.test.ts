@@ -711,3 +711,49 @@ test('an extension that would rename, collide or overflow is refused, typed', ()
     'editing a declared lifecycle',
   );
 });
+
+test('a field added to a line table that has its own lifecycle keeps the line list status column and compiles', () => {
+  // The PostgreSQL suite's change set: a line lifecycle, then a line
+  // date-time (with the table, and later). The line list selects the derived
+  // state field, which is no stored field; declaring that list's columns once
+  // crashed the drafter (TypeError reading fieldId).
+  const later = {
+    kind: 'addField',
+    entity: TASKS,
+    field: { label: 'Notes', type: 'text' },
+  };
+  for (const chain of [
+    [
+      change(
+        asset(),
+        job(),
+        tasks,
+        assetLink,
+        jobLifecycle,
+        taskLifecycle,
+        lineStarts,
+      ),
+    ],
+    [change(asset(), job(), tasks, jobLifecycle, taskLifecycle), patch(later)],
+  ]) {
+    const definition = apply(...chain);
+    const listing = (definition.surfaces as Json[]).find(
+      (surface) => surface.surfaceId === `${NS}:surface.custom_job_lines_list`,
+    )!.list;
+    assert.ok(
+      listing.columns.some(
+        (column: Json) =>
+          column.field ===
+            `${NS}:derived_state_field.machine.custom_job_lines` &&
+          column.role === 'status',
+      ),
+      JSON.stringify(listing.columns),
+    );
+    const compiled = compileApplied(definition) as Json;
+    assert.equal(
+      compiled.status,
+      'compiled',
+      JSON.stringify(compiled.diagnostics?.slice(0, 3)),
+    );
+  }
+});

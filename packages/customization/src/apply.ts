@@ -2865,9 +2865,29 @@ function addField(
           .filter((selection) => (selection.field as Json).targetId !== fieldId)
           .map((selection, index) => {
             const id = (selection.field as Json).targetId;
-            const sibling = siblings.find((f) => f.fieldId === id)!;
+            const sibling = siblings.find((f) => f.fieldId === id);
+            // LINE-ROWS-1: a line table's list selects its lifecycle's
+            // derived state field, which is no stored field: its status.
+            if (
+              !sibling &&
+              id ===
+                `${namespace}:derived_state_field.machine.${entityLocal}` &&
+              list(authored, 'stateMachines').some(
+                (machine) => (machine.entity as Json).targetId === entityId,
+              )
+            )
+              return {
+                columnId: `${namespace}:list_column.${entityLocal}_list_status`,
+                field: id,
+                label: 'Status',
+                orderKey: (index + 1) * 10,
+                priority: index,
+                role: 'status',
+                sortable: true,
+                statusRoles: [],
+              };
             return {
-              ...listColumn(namespace, entityLocal, sibling, index),
+              ...listColumn(namespace, entityLocal, sibling!, index),
               role: index === 0 ? 'title' : 'value',
             };
           });
