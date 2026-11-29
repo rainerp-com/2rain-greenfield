@@ -108,6 +108,23 @@
       ]
     },
     {
+      "name": "report-gl-fiscal-opening",
+      "claim": "An ordinary income or expense opening excludes activity before the fiscal year of the range start.",
+      "file": "db/migrations/0087_ledger_report_reads.sql",
+      "original": "day<since_day AND (NOT flow OR basis='earnings' OR day>=opening_fiscal)",
+      "replacement": "day<since_day",
+      "test": {
+        "files": ["test/postgres/ledger-report-reads.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-report-reads.test.ts",
+          "name": "previous fiscal earnings come only from completed pre-fiscal months",
+          "expected": "GL revenue opening carried prior fiscal earnings"
+        }
+      ]
+    },
+    {
       "name": "report-one-snapshot",
       "claim": "Every report operand sees the original statement snapshot.",
       "file": "db/migrations/0087_ledger_report_reads.sql",

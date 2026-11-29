@@ -320,7 +320,20 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
               const drill = tb.tables[0]!.rows[0]!.drill!;
               assert.equal(drill.queryId, ns + 'query.bookkeeping_gl_detail');
               const gl = await gateway(true, drill.parameters);
+              assert.ok(
+                gl.notes.some((n) =>
+                  n.startsWith(
+                    'Inventory period lock detail · Closed through ',
+                  ),
+                ),
+              );
+              assert.ok(gl.notes.includes('Posting coverage unavailable'));
+              assert.equal(
+                gl.tables[1]!.columns[12],
+                'Running balance (entry order)',
+              );
               assert.deepEqual(gl.tables[0]!.rows[0]!.cells.slice(3), [
+                'All prior activity',
                 '0.00',
                 '105.00',
                 '0.00',
@@ -357,6 +370,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                 pageSize: 1,
               });
               assert.deepEqual(range.tables[0]!.rows[0]!.cells.slice(3), [
+                'All prior activity',
                 '1.00',
                 '112.00',
                 '0.00',
@@ -393,6 +407,44 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                   ['', '0', '3000'],
                 ],
                 'prior earnings or partial month was lost',
+              );
+              const window = {
+                currency: 'EUR',
+                asOf: '2026-10-15',
+                from: '2026-10-15',
+              };
+              const gl = await gateway(true, { ...window, account: revenue });
+              assert.deepEqual(
+                gl.tables[0]!.rows[0]!.cells.slice(3),
+                ['Fiscal year to date', '0.00', '0.00', '5.00', '-5.00'],
+                'GL revenue opening carried prior fiscal earnings',
+              );
+              assert.equal(gl.tables[1]!.rows[0]!.cells[12], '-5.00');
+              const spanning = await gateway(true, {
+                ...window,
+                from: '2026-03-13',
+                account: revenue,
+              });
+              assert.deepEqual(spanning.tables[0]!.rows[0]!.cells.slice(4), [
+                '-30.00',
+                '0.00',
+                '5.00',
+                '-35.00',
+              ]);
+              const fiscal = { ...window, from: '2026-04-01', basis: 'fiscal' };
+              const flows = await gateway(true, fiscal);
+              assert.deepEqual(
+                flows.tables[0]!.rows.map((r) => r.cells[1]),
+                ['4000'],
+              );
+              assert.deepEqual(
+                flows.tables[1]!.rows.map((r) => r.cells[4]),
+                ['4000'],
+              );
+              const asset = await gateway(true, { ...fiscal, account: cash });
+              assert.deepEqual(
+                asset.tables.map((t) => t.rows),
+                [[], []],
               );
             },
           );

@@ -76,6 +76,7 @@ const line = account.extend({
   running: amount,
 });
 const period = account.extend({
+  class: z.string(),
   opening: amount,
   debits: amount,
   credits: amount,
@@ -123,6 +124,34 @@ export function formatJournalAmount(value: string, exponent: number): string {
 }
 
 type Read = Parameters<SemanticQueryReadModelExecutor>[0];
+
+function periodBoundaryLabel(
+  manifest: ImmutableJsonValue,
+  queryId?: string,
+  fieldId?: string,
+) {
+  if (
+    queryId &&
+    fieldId &&
+    manifest &&
+    typeof manifest === 'object' &&
+    'surfaces' in manifest &&
+    Array.isArray(manifest.surfaces)
+  ) {
+    const record = manifest.surfaces.find(
+      (s) =>
+        s?.dataSourceQueryId === queryId &&
+        s.archetype === 'record' &&
+        s.lifecycle === 'active',
+    );
+    const fields = record?.composition?.fields;
+    const field =
+      Array.isArray(fields) && fields.find((f) => f?.field === fieldId);
+    if (typeof record?.label === 'string' && typeof field?.label === 'string')
+      return record.label + ' · ' + field.label;
+  }
+  return 'Related period closed through';
+}
 async function sourceReference(
   req: Read,
   company: string,
@@ -441,8 +470,14 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
         'Company ' + company,
         'Books start ' + meta.booksStart,
         'Accounting closed through ' + (meta.closedThrough ?? 'open'),
-        'Inventory closed through ' + relatedBoundary,
-        'Posting coverage unavailable · Posted through not shown until S2',
+        periodBoundaryLabel(
+          view.projections.surface.payload,
+          boundaryQuery,
+          dependency?.selections[0]?.fieldId,
+        ) +
+          ' ' +
+          relatedBoundary,
+        'Posting coverage unavailable',
         'Read ' +
           readInstant +
           ' · ' +
@@ -514,9 +549,8 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
               'Currency',
               'Account',
               'Name',
-              ask.basis === 'fiscal'
-                ? 'Opening fiscal YTD'
-                : 'Brought forward before ' + meta.from,
+              'Opening basis before ' + meta.from,
+              'Opening balance',
               'Period debits',
               'Period credits',
               'Closing balance',
@@ -526,6 +560,10 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
                 r.currency_code,
                 r.code,
                 r.label,
+                ask.basis !== 'earnings' &&
+                ['income', 'expense'].includes(r.class)
+                  ? 'Fiscal year to date'
+                  : 'All prior activity',
                 ...[r.opening, r.debits, r.credits, r.closing].map((v) =>
                   formatJournalAmount(v, r.minor_unit),
                 ),
@@ -547,7 +585,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
               'Source reference',
               'Debit',
               'Credit',
-              'Running balance',
+              'Running balance (entry order)',
               'Entry ID',
               'Account ID',
             ],

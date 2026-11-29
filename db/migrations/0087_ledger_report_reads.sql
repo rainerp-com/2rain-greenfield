@@ -57,7 +57,7 @@ CREATE FUNCTION platform.ledger_report_page(company uuid, released uuid, pinned_
   basis text, seek jsonb, page_size integer)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  cal record; fiscal date; pivot_day date; whole_until date; edge_end date; books date; closed date;
+  cal record; fiscal date; opening_fiscal date; pivot_day date; whole_until date; edge_end date; books date; closed date;
   counter bigint; answer jsonb; meta jsonb; today date; BEGIN
   IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE THEN RETURN NULL; END IF;
   SELECT c.books_start, c.closed_through, n.last_number INTO books, closed, counter
@@ -76,6 +76,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
      basis NOT IN ('ordinary','fiscal','earnings') OR (NOT detail AND basis <> 'ordinary') OR
      (basis='fiscal' AND since_day<>fiscal) THEN RETURN NULL; END IF;
   IF unit IS NOT NULL AND NOT EXISTS (SELECT FROM platform.ledger_currencies WHERE currency_code=unit) THEN RETURN NULL; END IF;
+  IF detail THEN
+    opening_fiscal := make_date(extract(year FROM since_day)::integer - (extract(month FROM since_day)<cal.fiscal_month)::integer,cal.fiscal_month,1);
+  END IF;
   IF wanted_account IS NOT NULL AND NOT EXISTS (SELECT FROM platform.ledger_accounts a
     WHERE (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(t,e,company,wanted_account)) THEN RETURN NULL; END IF;
   -- A complete month is eligible only when its last day precedes the pivot.
@@ -131,10 +134,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       CASE WHEN NOT detail AND flow AND day<fiscal THEN '' ELSE account_code END AS code,
       CASE WHEN NOT detail AND flow AND day<fiscal THEN 'Prior years’ earnings' ELSE label END AS label,
       CASE WHEN NOT detail AND flow AND day<fiscal THEN 'equity' ELSE role_class END AS class,
-      sum(CASE WHEN day<since_day THEN dr-cr ELSE 0 END) AS opening,
+      sum(CASE WHEN day<since_day AND (NOT flow OR basis='earnings' OR day>=opening_fiscal) THEN dr-cr ELSE 0 END) AS opening,
       sum(CASE WHEN detail AND day<since_day THEN 0 ELSE dr END) AS debits,
       sum(CASE WHEN detail AND day<since_day THEN 0 ELSE cr END) AS credits
-    FROM classified WHERE basis<>'earnings' OR flow
+    FROM classified WHERE basis='ordinary' OR flow
     GROUP BY 1,2,3,4,5,6 LIMIT 501
   ), balances AS (
     SELECT *,greatest(debits-credits,0) AS dr,greatest(credits-debits,0) AS cr FROM grouped
@@ -176,7 +179,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT CASE WHEN NOT budget.ok OR (SELECT count(*) FROM grouped)>500 THEN '{"kind":"narrow"}'::jsonb ELSE
     jsonb_build_object('kind','page','meta',meta,'rows',coalesce(CASE WHEN detail THEN (SELECT jsonb_agg(body ORDER BY currency_code COLLATE "C",entry_number::bigint,line_number) FROM safe_lines)
       ELSE (SELECT jsonb_agg(to_jsonb(p) ORDER BY currency_code COLLATE "C",account_id IS NULL,code COLLATE "C",account_id) FROM tb_page p) END,'[]'),
-      'summary',coalesce(CASE WHEN detail THEN (SELECT jsonb_agg(jsonb_build_object('currency_code',currency_code,'minor_unit',minor_unit,'account_id',account_id,'code',code,'label',label,
+      'summary',coalesce(CASE WHEN detail THEN (SELECT jsonb_agg(jsonb_build_object('currency_code',currency_code,'minor_unit',minor_unit,'account_id',account_id,'code',code,'label',label,'class',class,
       'opening',opening::text,'debits',debits::text,'credits',credits::text,'closing',(opening+debits-credits)::text) ORDER BY currency_code COLLATE "C",code COLLATE "C",account_id) FROM grouped)
       ELSE (SELECT jsonb_agg(to_jsonb(p) ORDER BY currency_code COLLATE "C") FROM totals p) END,'[]'),
       'chartVersion',encode(sha256(convert_to(jsonb_build_array(
