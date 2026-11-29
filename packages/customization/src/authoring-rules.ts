@@ -78,7 +78,7 @@ export const COMPILER_AUTHORING_RULES: readonly string[] = Object.freeze([
   'Lifecycles and line tables go only on tenant record types (ones created by customization); a line table may have its own lifecycle. A record type has at most one line table and one lifecycle; a declared lifecycle only grows, with extendLifecycle adding states and actions, never renaming or removing one.',
   'A link from a line table is added in the change set that creates the line table; a line carries at most four links, and its date-time fields are added with addDateTimeField on the line record type.',
   'A line table includes a text field that names a row.',
-  'A link to the same record type must be optional. A record page shows at most four links.',
+  'A link to the same record type must be optional. A record type holds any number of links; a list shows its first 16 columns, a record page its first 48 entries and four related records by default; the rest stay stored and are reached through Arrange and the form.',
   'An Address field goes on a record type with a record page; a map placement names an Address field and an existing section of that record page.',
   'arrangeLayout with upFront names added fields of one listed form; order, hide and relabel arrange list columns only. Today has at most eight metric cards.',
   'declareDocumentTax names a listed taxable document type; a credit-side one sets taxPoint true, since a credit reverses at the rate of the original document.',

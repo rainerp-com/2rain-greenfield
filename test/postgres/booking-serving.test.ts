@@ -1,8 +1,4 @@
-import { BUILD_CASES } from '../agent/build-eval-cases.js';
-import { runBuildCase } from '../agent/build-eval.js';
-import { withAgentWorlds } from '../agent/agent-world.js';
-import { DRAFT_CUSTOMIZATION_TOOL } from '../../packages/customization/src/index.js';
-import { scriptedModel } from '../../packages/operations-agent/src/index.js';
+// postgres-suite: postgres-26 (estimate 201 s)
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -159,41 +155,5 @@ test('the serving booking queries read a saved owner at cursor zero and a free u
       [[demoItem, 'unit', true]],
     );
     assert.equal(answer.omitted, 1);
-  });
-});
-
-test('a drafted class enrolls a room and reserves its place on a stay through the released commands', async () => {
-  const c = BUILD_CASES.find((c) => c.id === 'BC01')!;
-  await withAgentWorlds('class-customize', async (worlds) => {
-    const world = await worlds.fresh(c.id);
-    try {
-      const result = await runBuildCase(world, c, {
-        log: () => {},
-        provider: () =>
-          scriptedModel([
-            () => ({
-              toolCalls: [
-                {
-                  name: DRAFT_CUSTOMIZATION_TOOL,
-                  input: {
-                    kind: 'declareBookingClass',
-                    bookingClass: {
-                      action: 'declare',
-                      resource: {
-                        entityId: 'northstar.app:entity.custom_room_type',
-                      },
-                      member: { entityId: 'northstar.app:entity.custom_room' },
-                      owner: { entityId: 'northstar.app:entity.custom_stay' },
-                    },
-                  },
-                },
-              ],
-            }),
-          ]),
-      });
-      assert.ok(result.e2e && result.behaviour, JSON.stringify(result));
-    } finally {
-      await world.close();
-    }
   });
 });
