@@ -33,7 +33,11 @@ import {
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
 import { quoteBillingService } from '../../domain/src/billing/quote.js';
-import { canonicalize } from '../../canonical-model/src/canonicalize.js';
+import {
+  canonicalize,
+  canonicalizeAndHash,
+} from '../../canonical-model/src/canonicalize.js';
+import { billingPricingPlan } from '../../canonical-model/src/billing-normalization.js';
 import { compileRatePlan } from '../../domain/src/billing/terms.js';
 import {
   type ImmutableJsonValue,
@@ -100,7 +104,7 @@ export function billingPlansIn(payload: unknown) {
 }
 /** A plan's compiled digest (s3b: a charge set records it). */
 export function billingPlanDigest(plan: BillingPlansItem) {
-  return compileRatePlan(plan).digest;
+  return canonicalizeAndHash(compileRatePlan(plan).plan).contentHash;
 }
 type BillingPlansItem = ReturnType<typeof billingPlansIn>[number];
 
@@ -306,7 +310,7 @@ export async function billingServiceReview(
         }>('SELECT * FROM platform.billing_quote_terms($1,$2,$3,$4)', [
           view.release.releaseId,
           company,
-          canonicalize(plan),
+          canonicalize(billingPricingPlan(plan)),
           customerId,
         ]);
         return result.rows[0]!;

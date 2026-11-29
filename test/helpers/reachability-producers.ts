@@ -92,6 +92,7 @@ export const reachabilityProducers = [
   ]),
   nodeProducer('compiler', 'quality', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
+    'test/compiler/billing-supply-seam.test.ts',
     'test/compiler/booking-commitments.test.ts',
     'test/compiler/compiler-semantic-profile.test.ts',
     'test/compiler/determinism.test.ts',

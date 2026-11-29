@@ -587,11 +587,14 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
 export function compileOpenItems(
   authored: Authored,
   bindings: readonly unknown[],
+  predecessor?: Parameters<typeof expectedActiveReleaseFrom>[0],
 ): CompileResult {
   const authoredPath = resolve('apps/web/release/app.authored.json');
-  const { bootstrap } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
-  );
+  const parent =
+    predecessor ??
+    parseCompiledApplication(
+      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    ).bootstrap.compiled;
   const normalized = normalizeApplicationPackage({
     ...authored,
     package: { ...authored.package, provenance: 'firstParty' },
@@ -604,7 +607,7 @@ export function compileOpenItems(
     {
       kind: 'compilerInput',
       dependencies: [],
-      expectedActiveRelease: expectedActiveReleaseFrom(bootstrap.compiled),
+      expectedActiveRelease: expectedActiveReleaseFrom(parent),
       limits: { ...DEFAULT_COMPILER_LIMITS },
       normalizedDefinitionBytes: new TextEncoder().encode(
         canonicalize(normalized),

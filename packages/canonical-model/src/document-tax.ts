@@ -35,6 +35,9 @@ export const DOCUMENT_TAX_OPERATION_READER = 14;
 export const DOCUMENT_TAX_BINDING_VERSION = 'documentTax/v1' as const;
 /** The largest money scale the tax catalog computes at (0081: scale 0-6). */
 export const DOCUMENT_TAX_MAXIMUM_SCALE = 6;
+/** The tax catalog's code grammar (0072_tax_catalog.sql's CHECK). A
+ * supplier checks a code it writes against it, exactly, never trimmed. */
+export const TAX_CODE_PATTERN = /^[A-Z0-9][A-Z0-9_-]{0,31}$/u;
 
 export {
   documentTaxSchemas,
