@@ -334,8 +334,8 @@
       "name": "ledger-books-not-started",
       "claim": "No entry posts while books start is unset.",
       "file": "db/migrations/0080_ledger_open_item_post.sql",
-      "original": "IF period.books_start IS NULL THEN",
-      "replacement": "IF false AND period.books_start IS NULL THEN",
+      "original": "IF period.books_start IS NULL THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;",
+      "replacement": "IF false THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;",
       "test": {
         "files": ["test/postgres/ledger-journal-core.test.ts"]
       },

@@ -318,6 +318,11 @@ test(
                   'DROP TRIGGER g12_other_company ON platform.open_item_post_dispositions',
                 );
               }
+              await ok(doc.issue('5'));
+              assert.deepEqual(
+                (await journal(doc.recordId)).map((line) => line.company),
+                [second, second],
+              );
             },
           );
           await t.test(
