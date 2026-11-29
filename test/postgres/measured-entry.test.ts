@@ -35,7 +35,18 @@ test(
   { timeout: 900_000 },
   async () => {
     const fixture = measuredFixture();
-    const application = rentalApplication(fixture.authored, fixture.bindings);
+    const baseOnly = measuredFixture(true);
+    const ancestor = rentalApplication(baseOnly.authored, baseOnly.bindings);
+    const head = rentalApplication(
+      fixture.authored,
+      fixture.bindings,
+      parseCompiledApplication(ancestor).application.compiled,
+    );
+    const application = {
+      schemaVersion: 'northstar.web:compiled-application-release/v2',
+      bootstrap: ancestor.bootstrap,
+      applications: [ancestor.application, head.application],
+    };
     await withEphemeralPostgres(
       'measured-entry',
       async ({ pool, connection }) => {
@@ -161,7 +172,7 @@ test(
               [
                 scope.runtime.tenantId,
                 scope.runtime.environmentId,
-                parsed.bootstrap.compiled.releaseRoot,
+                parsed.applications[0]!.compiled.releaseRoot,
               ],
             )
           ).rows[0].release_id;

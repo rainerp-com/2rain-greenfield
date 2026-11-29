@@ -22,7 +22,16 @@ test('Two independently named record groups compile executed coupled witnesses',
     package: { ...authored.package, provenance: 'firstParty' },
   });
   assert.equal(invalidQuantityEntry(normalized), undefined);
-  const result = compileRental(authored, bindings);
+  const history = measuredFixture(true);
+  const before = compileRental(history.authored, history.bindings);
+  assert.ok(before.status === 'compiled', JSON.stringify(before.diagnostics));
+  assert.equal(
+    releaseVerificationBinding(before).plan.scenarios.some(
+      (s) => s.kind === 'coupledRecord',
+    ),
+    false,
+  );
+  const result = compileRental(authored, bindings, before);
   assert.ok(result.status === 'compiled', JSON.stringify(result.diagnostics));
   const payloads = result.bundle.artifacts
     .filter((a) => a.artifactKind === 'projectionChunk')

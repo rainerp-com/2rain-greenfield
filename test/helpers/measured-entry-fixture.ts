@@ -82,7 +82,7 @@ const cuts = ['Length', 'Cut count', 'Cut symbol', 'Length basis'];
 const visits = ['Volume', 'Meter reading', 'Meter symbol', 'Fluid basis'];
 export const cut = group('cut_ticket', cuts),
   visit = group('pump_visit', visits);
-export function measuredFixture() {
+export function measuredFixture(baseOnlyHistory = false) {
   const patches: unknown[] = [];
   const type = (label: string, shared: boolean, fields: unknown[]) =>
     patches.push({
@@ -109,20 +109,24 @@ export function measuredFixture() {
     type(label, false, [
       text('Name'),
       decimal(cols[0]!, 9, true),
-      decimal(cols[1]!, 9),
-      text(cols[2]!),
-      text(cols[3]!),
-      ...[
-        'Top',
-        'Bottom',
-        'Orientation',
-        'Origin',
-        'Edition',
-        'Subject',
-        'Company stamp',
-        'Input places',
-        'Stored places',
-      ].map((s) => text(s)),
+      ...(baseOnlyHistory
+        ? []
+        : [
+            decimal(cols[1]!, 9),
+            text(cols[2]!),
+            text(cols[3]!),
+            ...[
+              'Top',
+              'Bottom',
+              'Orientation',
+              'Origin',
+              'Edition',
+              'Subject',
+              'Company stamp',
+              'Input places',
+              'Stored places',
+            ].map((s) => text(s)),
+          ]),
     ]);
   }
   const base = withoutDocumentPosting(
@@ -180,6 +184,6 @@ export function measuredFixture() {
   relate(c.ownerRelationId!, c.entityId, cut.owner!.entityId, false);
   for (const b of [cut, visit])
     relate(b.owner!.relationId, b.entityId, b.owner!.entityId, true);
-  authored.quantityEntries = [cut, visit];
+  if (!baseOnlyHistory) authored.quantityEntries = [cut, visit];
   return { authored, bindings: result.permissionBindings };
 }
