@@ -87,6 +87,7 @@ import {
   OPEN_ITEM_OPERATION_READER,
   OPEN_ITEM_POSTING_READER,
 } from './open-item.js';
+import { PROGRESS_OPERATION_READER } from './progress.js';
 import { POPUP_READER } from './popup-actions.js';
 import { OPTIONAL_DEPENDENCY_QUERY_READER } from './read-model-dependencies.js';
 import {
@@ -168,6 +169,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   LITERAL_VALIDATION_OPERATION_READER,
   OPEN_ITEM_OPERATION_READER,
   OPEN_ITEM_POSTING_READER,
+  PROGRESS_OPERATION_READER,
   RECORD_TEMPLATE_OPERATION_READER,
 });
 

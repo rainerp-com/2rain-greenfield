@@ -17,6 +17,7 @@ import {
   OPEN_ITEM_CAPABILITIES,
   OpenItemOperationBinding,
 } from '../../canonical-model/src/open-item.js';
+import { ProgressOperation } from '../../canonical-model/src/progress.js';
 import { authorizedDateTimeWorkingCompany } from './date-time-working-company.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
 import {
@@ -85,6 +86,7 @@ export interface SemanticOperationRequestEnvelope {
 }
 
 interface RegisteredOperationDefinitionBase {
+  readonly progress?: ProgressOperation;
   readonly confirmation: 'humanRequired' | 'none';
   readonly excludedRoleKeys?: readonly string[];
   readonly infrastructure?: {
@@ -1565,6 +1567,7 @@ export function assertPinnedOperationDefinition(
       ...(hasInfrastructure ? ['infrastructure'] : []),
       ...(hasInputContract ? ['inputContract'] : []),
       ...(hasLabel ? ['label'] : []),
+      ...(Object.hasOwn(value, 'progress') ? ['progress'] : []),
       ...(Object.hasOwn(value, 'booking') ? ['booking'] : []),
       ...(Object.hasOwn(value, 'openItem') ? ['openItem'] : []),
       ...(Object.hasOwn(value, 'parentStates') ? ['parentStates'] : []),
@@ -1626,6 +1629,18 @@ export function assertPinnedOperationDefinition(
       throw invalid(
         'booking operation requires a released binding and the declared approval',
       );
+  }
+  if (Object.hasOwn(value, 'progress')) {
+    const parsed = ProgressOperation.safeParse(value.progress);
+    if (
+      !parsed.success ||
+      (parsed.data.action === 'floor'
+        ? !['updateRecordEffect', 'archiveRecordEffect'].includes(
+            String(value.effect.kind),
+          )
+        : value.effect.kind !== 'transitionStateEffect')
+    )
+      throw invalid('Progress requires its declared write operation.');
   }
   // OPEN-ITEM-1: an open-item operation carries exactly its binding, and a
   // binding rides only the person-confirmed core operation it was compiled for.
