@@ -38,6 +38,8 @@ import {
   CONNECTOR_PAYLOAD,
   BOOKING_OPERATION_READER,
   BOOKING_USAGE_QUERY_READER,
+  BOOKING_AVAILABILITY_QUERY_READER,
+  hasBookingAvailability,
   hasBookingUsage,
   bookingReaderFloor,
 } from '@north-star/canonical-model';
@@ -1121,13 +1123,15 @@ function definitionFromSnapshotRows(
   const optionalDependencies = declaresOptionalReadModelDependency(
     isRecord(query.payload) ? query.payload.queries : undefined,
   );
-  const featureFloor = lineTotals.query
-    ? ROLLUP_QUERY_READER
-    : optionalDependencies
-      ? OPTIONAL_DEPENDENCY_QUERY_READER
-      : usage
-        ? BOOKING_USAGE_QUERY_READER
-        : 0;
+  const featureFloor = hasBookingAvailability(query.payload)
+    ? BOOKING_AVAILABILITY_QUERY_READER
+    : lineTotals.query
+      ? ROLLUP_QUERY_READER
+      : optionalDependencies
+        ? OPTIONAL_DEPENDENCY_QUERY_READER
+        : usage
+          ? BOOKING_USAGE_QUERY_READER
+          : 0;
   if (
     featureFloor
       ? queryFloor !== featureFloor

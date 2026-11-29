@@ -235,6 +235,7 @@ const suiteDefinitions = [
       'test/postgres/application-grants.test.ts',
       'test/postgres/billing-terms.test.ts',
       'test/postgres/board-policy.test.ts',
+      'test/postgres/booking-availability.test.ts',
       'test/postgres/booking-commitments.test.ts',
       'test/postgres/booking-serving.test.ts',
       'test/postgres/boot-capabilities.test.ts',

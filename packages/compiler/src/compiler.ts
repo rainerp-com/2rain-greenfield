@@ -9,6 +9,8 @@ import { compileDateTimeFields } from './date-time.js';
 import { compileLogicalFields } from './logical-fields.js';
 import {
   BOOKING_USAGE_QUERY_READER,
+  BOOKING_AVAILABILITY_QUERY_READER,
+  hasBookingAvailability,
   hasBookingUsage,
   bookingReaderFloor,
   bookingDeclarationProblem,
@@ -1757,6 +1759,9 @@ function decorateV3ProjectionPlans(
                   hasBookingUsage(packageRevision)
                     ? BOOKING_USAGE_QUERY_READER
                     : 0,
+                  hasBookingAvailability(packageRevision)
+                    ? BOOKING_AVAILABILITY_QUERY_READER
+                    : 0,
                   hasOptionalDependencies
                     ? OPTIONAL_DEPENDENCY_QUERY_READER
                     : 0,
@@ -2477,15 +2482,18 @@ function verifyCompleteness(
                   requiredFormulaValidationOperationReader(declaredRules)) ||
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
-    (lineTotalsOf(packageRevision).rollups.size > 0
-      ? queryFloor !== ROLLUP_QUERY_READER
-      : hasBookingUsage(packageRevision) ||
-          declaresOptionalReadModelDependency(packageRevision.queries)
-        ? queryFloor !==
-          (declaresOptionalReadModelDependency(packageRevision.queries)
-            ? OPTIONAL_DEPENDENCY_QUERY_READER
-            : BOOKING_USAGE_QUERY_READER)
-        : declaredDisplays && queryFloor !== CALCULATED_DISPLAY_QUERY_READER) ||
+    (hasBookingAvailability(packageRevision)
+      ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
+      : lineTotalsOf(packageRevision).rollups.size > 0
+        ? queryFloor !== ROLLUP_QUERY_READER
+        : hasBookingUsage(packageRevision) ||
+            declaresOptionalReadModelDependency(packageRevision.queries)
+          ? queryFloor !==
+            (declaresOptionalReadModelDependency(packageRevision.queries)
+              ? OPTIONAL_DEPENDENCY_QUERY_READER
+              : BOOKING_USAGE_QUERY_READER)
+          : declaredDisplays &&
+            queryFloor !== CALCULATED_DISPLAY_QUERY_READER) ||
     ((declaredRules || declaredDisplays) &&
       (ruleReference?.instanceId !==
         `${packageRevision.package.namespace}:projection.formula-rule` ||

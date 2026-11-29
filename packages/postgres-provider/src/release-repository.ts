@@ -55,6 +55,8 @@ import {
 } from './board-admission.js';
 import {
   BOOKING_USAGE_QUERY_READER,
+  BOOKING_AVAILABILITY_QUERY_READER,
+  hasBookingAvailability,
   hasBookingUsage,
   bookingReaderFloor,
   bookingCatalogTerms,
@@ -1338,17 +1340,19 @@ function verifyFormulaProjectionReference(
                   requiredFormulaValidationOperationReader(rules)
                 : operationFloor >= LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
-    (lineTotals.query
-      ? queryFloor !== ROLLUP_QUERY_READER
-      : declaresOptionalReadModelDependency(
-            isRecord(normalized) ? normalized.queries : undefined,
-          )
-        ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
-        : hasBookingUsage(normalized)
-          ? queryFloor !== BOOKING_USAGE_QUERY_READER
-          : displays.length
-            ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
-            : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
+    (hasBookingAvailability(normalized)
+      ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
+      : lineTotals.query
+        ? queryFloor !== ROLLUP_QUERY_READER
+        : declaresOptionalReadModelDependency(
+              isRecord(normalized) ? normalized.queries : undefined,
+            )
+          ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
+          : hasBookingUsage(normalized)
+            ? queryFloor !== BOOKING_USAGE_QUERY_READER
+            : displays.length
+              ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
+              : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
     (declaring &&
       (reference?.instanceId !==
         `${declaring.package.namespace}:projection.formula-rule` ||

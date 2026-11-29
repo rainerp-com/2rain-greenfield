@@ -1,4 +1,4 @@
-import { ROLLUP_QUERY_READER } from '../../canonical-model/src/line-totals.js';
+import { BOOKING_AVAILABILITY_QUERY_READER } from '../../canonical-model/src/booking.js';
 import { DOCUMENT_POSTING_OPERATION_READER } from '../../canonical-model/src/document-posting.js';
 import { CONNECTOR_FAMILY } from '@north-star/canonical-model';
 import {
@@ -201,8 +201,8 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     capabilityId: 'northstar.runtime:capability.query-catalog',
     // 2 read models, 3 list sums, 4 calculated displays, 5 booking owner
     // usage, 6 optional read-model dependencies, 7 a get's on-read rollups
-    // (ADR-0094).
-    maximumSupportedVersion: ROLLUP_QUERY_READER,
+    // (ADR-0094), 8 booking availability (BOOKING-2).
+    maximumSupportedVersion: BOOKING_AVAILABILITY_QUERY_READER,
   },
   [REQUEST_RUNTIME_PROJECTION_FAMILIES.surface]: {
     capabilityId: 'northstar.runtime:capability.surface-manifest',
