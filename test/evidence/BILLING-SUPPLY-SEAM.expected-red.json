@@ -16,6 +16,11 @@
           "file": "test/postgres/billing-supply-posting.test.ts",
           "name": "rent and the waiver are drafted under their own roles and posted to them",
           "expected": "each component must carry its own declared role \\(damage booked as rent\\)"
+        },
+        {
+          "file": "test/postgres/billing-supply-posting.test.ts",
+          "name": "a draft line whose stored role differs from the plan is re-drafted by the next Generate",
+          "expected": "a line whose stored role no longer matches the plan must be re-drafted"
         }
       ]
     },
@@ -104,6 +109,11 @@
           "file": "test/postgres/billing-supply-tax.test.ts",
           "name": "each component is drafted with its own code, and issue taxes it",
           "expected": "each component must carry its own declared code"
+        },
+        {
+          "file": "test/postgres/billing-supply-tax.test.ts",
+          "name": "a retyped code field fences the draft, and the refresh carries the new code",
+          "expected": "(a line whose code source was retyped must never issue under the old code|the refresh must draft the code the billed record now stores)"
         }
       ]
     }
