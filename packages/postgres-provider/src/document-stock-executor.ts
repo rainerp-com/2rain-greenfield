@@ -19,6 +19,7 @@ import type { PostgresCapabilityOperationExecutorContext } from './capability-op
 import {
   approvalRequired,
   documentStockBinding,
+  DocumentReferenceChanged,
   readDocumentStock,
   stale,
   unavailable,
@@ -64,6 +65,19 @@ export class DocumentStockExecutor {
     return documentStockBinding(this.storage, def);
   }
   async #discover(
+    request: ReadRequest,
+    b: DocumentStockBinding,
+    company: string,
+    record: string,
+  ) {
+    try {
+      return await this.#readReferences(request, b, company, record);
+    } catch (error) {
+      if (!(error instanceof DocumentReferenceChanged)) throw error;
+      return this.#readReferences(request, b, company, record);
+    }
+  }
+  async #readReferences(
     request: ReadRequest,
     b: DocumentStockBinding,
     company: string,
@@ -133,7 +147,8 @@ export class DocumentStockExecutor {
           idOfQuery && registeredQueryFromPinnedView(view, idOfQuery);
         if (!query || !revision) return unavailable();
         const row = await get(query, id);
-        if (row.revision !== Number(revision)) return unavailable();
+        if (row.revision !== Number(revision))
+          throw new DocumentReferenceChanged();
         references.set(key, Number(revision));
       }
     }
@@ -272,24 +287,36 @@ export class DocumentStockExecutor {
       },
       { currentInstant: this.service.currentInstant },
     );
-    const posted = await kernel.postDocumentIssue(context, actor, {
-      image: p.image,
-      operationId: definition.operationId,
-      recordId: p.record,
-      expectedRevision: p.revision,
-      company: p.company,
-      grantId,
-      humanId: human,
-      releaseId: view.release.releaseId,
-      fence: view.pointer.fence,
-      policyVersion: view.entryPolicyVersion,
-      idempotencyKey,
-      channel,
-      authorization: {
-        decision: 'ALLOW',
-        policyVersion: request.policyVersion,
-        evaluatorVersion: request.policyEvaluatorVersion,
-      },
+    const post = (image: DocumentStockImage) =>
+      kernel.postDocumentIssue(context, actor, {
+        image,
+        operationId: definition.operationId,
+        recordId: p.record,
+        expectedRevision: p.revision,
+        company: p.company,
+        grantId,
+        humanId: human,
+        releaseId: view.release.releaseId,
+        fence: view.pointer.fence,
+        policyVersion: view.entryPolicyVersion,
+        idempotencyKey,
+        channel,
+        authorization: {
+          decision: 'ALLOW',
+          policyVersion: request.policyVersion,
+          evaluatorVersion: request.policyEvaluatorVersion,
+        },
+      });
+    const posted = await post(p.image).catch(async (error: unknown) => {
+      if (!(error instanceof DocumentReferenceChanged)) throw error;
+      const { image } = await this.#discover(
+        request,
+        p.binding,
+        p.company,
+        p.record,
+      );
+      if (image.digest !== p.image.digest) return stale();
+      return post(image);
     });
     let readBack = null;
     try {

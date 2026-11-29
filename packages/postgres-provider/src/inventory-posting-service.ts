@@ -7,6 +7,7 @@ import {
   unavailable,
   type DocumentStockBinding,
   type DocumentStockImage,
+  DocumentReferenceChanged,
 } from './document-stock.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import { setTrustedIdentity } from './request-context.js';
@@ -1449,7 +1450,7 @@ export class PostgresInventoryPostingService {
           !receipt,
         );
         if (documentImage.references !== r.image.references)
-          return unavailable();
+          throw new DocumentReferenceChanged();
         if (
           documentImage.digest !== r.image.digest ||
           canonicalize(documentImage.lines) !== canonicalize(r.image.lines) ||

@@ -42,34 +42,7 @@ test(
           migrationsDirectory,
           localDemoIdentity: true,
           inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
-          capabilityOperationExecutorFactories:
-            CAPABILITY_EXECUTOR_FACTORIES.map((factory) =>
-              factory.capabilityId !== f.block.engine
-                ? factory
-                : {
-                    ...factory,
-                    create(context) {
-                      const executor = factory.create(context);
-                      return {
-                        ...executor,
-                        async execute(request) {
-                          try {
-                            return await executor.execute(request);
-                          } catch (error) {
-                            // The public gateway redacts untyped errors. Keep the provider's
-                            // original diagnostic in the disposable fixture's test output.
-                            t.diagnostic(
-                              String(
-                                error instanceof Error ? error.stack : error,
-                              ),
-                            );
-                            throw error;
-                          }
-                        },
-                      };
-                    },
-                  },
-            ),
+          capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
           providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
           writeInvariants: INVENTORY_WRITE_INVARIANTS,
         });
@@ -163,11 +136,12 @@ test(
           const draft = async (
             qty: string,
             second?: { quantity: string; cost: string },
+            selfCost = false,
           ) => {
             const id = await createHeader(),
               line = randomUUID();
             const rows = [
-              { id: line, quantity: qty, cost },
+              { id: line, quantity: qty, cost: selfCost ? id : cost },
               ...(second ? [{ id: randomUUID(), ...second }] : []),
             ];
             for (const [index, row] of rows.entries()) {
@@ -239,7 +213,7 @@ test(
                 [f.operation.operationId],
               )
             ).rows[0];
-          const d = await draft('2'),
+          const d = await draft('2', undefined, true),
             ready = await review(d.id),
             key = randomUUID();
           await t.test(
@@ -296,7 +270,7 @@ test(
                 'SELECT * FROM platform.inventory_movement_facts',
               );
               assert.equal(fact?.quantity_delta, '-2.000000000000000000');
-              assert.equal(fact?.cost_object_record_id, cost);
+              assert.equal(fact?.cost_object_record_id, d.id);
               assert.equal(fact?.source_line_id, d.line);
               const movement = f.storage.entities.find((e) => e.factStorage)!;
               const columns = movement.factStorage!.fieldColumns;

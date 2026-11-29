@@ -18,6 +18,13 @@ export function unavailable(): never {
     'Unavailable',
   );
 }
+/** A target changed between the authorized get and the locked read. The
+ * executor can repeat discovery once under current policy after rollback. */
+export class DocumentReferenceChanged extends InventoryPostingError {
+  constructor() {
+    super('INVENTORY_DOCUMENT_UNAVAILABLE', 'Unavailable');
+  }
+}
 export function stale(): never {
   throw new InventoryPostingError(
     'INVENTORY_DOCUMENT_REVIEW_CHANGED',
