@@ -247,6 +247,25 @@ test('BILLING-SUPPLY-SEAM: the compiler refuses a drafted line that would leave 
   assert.equal(problem(posted), undefined, 'the posting plan must compile');
 });
 
+test('BILLING-SUPPLY-SEAM: supplied lines refuse each exemption default', () => {
+  for (const [name, value] of [
+    ['exemption_reason', 'Resale'],
+    ['exempt_components', 'ca.gst'],
+  ] as const) {
+    assert.equal(
+      problem(taxed, (authored) => {
+        const field = authored.fields.find(
+          (f: Authored) => f.fieldId === line(name),
+        )!;
+        field.defaultSemantics = 'declaredDefault';
+        field.defaultValue = { kind: 'textValue', schemaVersion: 'v6', value };
+      }),
+      refusal('a supplied line classification has no default'),
+      `a default on ${name} could exempt a supplied line at revision 1`,
+    );
+  }
+});
+
 /** The fee note's compiled issue binding in one fixture. */
 function issueOf(options: BillingDraftsOptions): OpenItemIssueBinding {
   const { authored } = billingDraftsAuthored(options);

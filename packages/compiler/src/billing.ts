@@ -440,7 +440,12 @@ function draftLinesProblem(
     def.fields.find(
       (f) => f.fieldId === fieldId && f.entity.targetId === lineEntityId,
     );
-  for (const fieldId of [roleFieldId, codeFieldId])
+  for (const fieldId of [
+    roleFieldId,
+    codeFieldId,
+    tax?.lineExemptionReasonFieldId,
+    tax?.lineExemptComponentsFieldId,
+  ])
     if (fieldId !== undefined) {
       const field = lineField(fieldId);
       if (field && 'defaultValue' in field && field.defaultValue !== undefined)
