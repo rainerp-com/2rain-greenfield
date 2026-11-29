@@ -342,6 +342,32 @@ test(
             'a conversion crossed companies',
           );
           assert.equal(await unavailable('UNKNOWN'), refused);
+          const foreign = await ensureScope(
+            pool,
+            'measured-other',
+            'production',
+          );
+          const unitTable = physicalNameFor('table', u.entityId);
+          const columns = [u.codeId, u.placesId, u.labelId].map(
+            (id) => '"' + physicalNameFor('column', id) + '"',
+          );
+          await pool.query(
+            'INSERT INTO north_star_module."' +
+              unitTable +
+              '" (tenant_id,environment_id,record_id,' +
+              columns.join(',') +
+              ') VALUES ($1,$2,$3,$4,$5,$6)',
+            [
+              foreign.runtime.tenantId,
+              foreign.runtime.environmentId,
+              randomUUID(),
+              'FOREIGN-UNIT',
+              '0',
+              'Foreign',
+            ],
+          );
+          assert.equal(await unavailable('FOREIGN-UNIT'), refused);
+
           assert.equal(await unavailable('EA', foreignOwner), refused);
           assert.equal(await unavailable('EA', randomUUID()), refused);
           const unused = await save(
@@ -377,7 +403,9 @@ test(
           const trial = command(cut, 'cut_ticket', '1', 'BOX');
           const pre = await countReceipts();
           await reject(
-            world.invoke('custom_cut_ticket_create', trial),
+            world.invoke('custom_cut_ticket_create', trial, {
+              channel: 'AGENT',
+            }),
             'UNIT_CONVERSION_NOT_EXACT',
             'a recurring quantity was accepted',
           );
@@ -400,8 +428,27 @@ test(
           const exact = await world.invoke(
             'custom_cut_ticket_create',
             command(cut, 'cut_ticket', '3', 'BOX'),
+            { channel: 'AGENT' },
           );
           assert.equal(Number(exact.readBack?.values[cut.fieldId]), 1);
+          const edit = (q: string) =>
+            world.invoke(
+              'custom_cut_ticket_update',
+              {
+                recordId: identity.readBack!.recordId,
+                expectedRevision: 1,
+                patch: { [cut.enteredFieldId]: q, [cut.enteredCodeId]: 'BOX' },
+              },
+              { channel: 'AGENT' },
+            );
+          await reject(
+            edit('1'),
+            'UNIT_CONVERSION_NOT_EXACT',
+            'an inexact patch was accepted',
+          );
+          const edited = await edit('6');
+          assert.equal(Number(edited.readBack?.values[cut.fieldId]), 2);
+
           await world.invoke('custom_ratio_archive', {
             recordId: third.recordId,
             expectedRevision: 1,
@@ -571,6 +618,28 @@ test(
             refused,
             'a hidden conversion was used',
           );
+          await pool.query(
+            'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3',
+            [
+              scope.runtime.tenantId,
+              scope.runtime.environmentId,
+              'northstar.app:permission.custom_ratio_read',
+            ],
+          );
+          await pool.query(
+            'UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp() WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3',
+            [
+              scope.runtime.tenantId,
+              scope.runtime.environmentId,
+              'northstar.app:permission.custom_measure_read',
+            ],
+          );
+          assert.equal(
+            await unavailable('EA'),
+            refused,
+            'a hidden unit was used',
+          );
+          assert.equal(await unavailable('UNKNOWN'), refused);
         } finally {
           await runtime.close();
         }
