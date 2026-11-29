@@ -451,7 +451,9 @@ test(
               () => {
                 assert.deepEqual(reconciled[0], reconciled[1]);
                 assert.equal(reconciled[0]?.outcome, 'indeterminate');
-                assert.ok((reconciled[0]?.codes.length ?? 0) > 0);
+                assert.deepEqual(reconciled[0]?.codes, [
+                  'SOURCE_DOCUMENT_TYPE_UNRECOGNIZED',
+                ]);
               },
             );
           } finally {
