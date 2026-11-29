@@ -1,3 +1,4 @@
+import { readCalendarSelection } from '../../../packages/runtime/src/calendar-read.js';
 import {
   formatRecordZone,
   SavedDateTimeSchema,
@@ -5,33 +6,22 @@ import {
 import {
   calendarEntry,
   calendarWindow,
-  type CalendarPeriod,
 } from '../../../packages/runtime/src/calendar-window.js';
-import {
-  SEMANTIC_QUERY_REQUEST_VERSION,
-  type SemanticRecordDto,
-} from '../../../packages/runtime/src/semantic-query-gateway.js';
+import { type SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import type {
   RequestRuntimeView,
   ImmutableJsonValue,
 } from '@north-star/runtime/request-runtime-view';
-import type {
-  CompiledSurfaceDefinition,
-  CompiledSurfaceDataBinding,
-} from './surface-contract.js';
+import type { CompiledSurfaceDefinition } from './surface-contract.js';
 import type { SurfaceRuntimeGateways } from './surface-runtime.js';
 import { surfaceHref } from './component-registry.js';
-import {
-  declaredViewFilters,
-  readDeclaredListState,
-} from './list-declaration.js';
+import { readDeclaredListState } from './list-declaration.js';
 import { escapeHtml as h } from './html.js';
 
 export async function calendarSlots(
   view: RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
   surfaces: readonly CompiledSurfaceDefinition[],
-  binding: CompiledSurfaceDataBinding,
   url: URL,
   scope: Readonly<Record<string, ImmutableJsonValue>>,
   company: string | null,
@@ -48,44 +38,17 @@ export async function calendarSlots(
   if (!owner?.list || !record)
     throw new Error('Calendar collection unavailable.');
   const listState = readDeclaredListState(owner.list, url);
-  const saved = owner.list.views.find(
-    (v) => v.viewId === url.searchParams.get('view'),
-  );
-  if (saved && (saved.before || saved.open || saved.band || saved.supply))
-    throw new Error('This saved view requires its List.');
-  const period = (url.searchParams.get('period') ?? 'month') as CalendarPeriod;
-  const date = url.searchParams.get('date'),
-    cursor = url.searchParams.get('entries');
   const q = gateways.queryGateway;
-  if (
-    owner.dataSourceQueryId !== body.listQuery.queryId &&
-    (await q.previewEligibility(view, owner.dataSourceQueryId, company)) !==
-      'eligible'
-  )
-    throw new Error('Collection unavailable.');
-  const result = await q.invoke(view, {
-    queryId: body.listQuery.queryId,
-    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-    arguments: {
-      ...scope,
-      calendarPage: {
-        surfaceId: surface.surfaceId,
-        revisionId: calendar.revisionId,
-        company,
-        period,
-        ...(date !== null ? { date } : {}),
-        ...(cursor ? { cursor } : {}),
-        filters: [...declaredViewFilters(owner.list, listState, saved)],
-      },
-    },
-  });
-  const coverage = result.calendarCoverage;
-  if (
-    result.outcome !== 'exact' ||
-    !coverage ||
-    coverage.revisionId !== calendar.revisionId
-  )
-    throw new Error('Calendar coverage unavailable.');
+  const { period, coverage, records } = await readCalendarSelection(
+    view,
+    q,
+    surface.surfaceId,
+    calendar,
+    { list: owner.list, dataSourceQueryId: owner.dataSourceQueryId },
+    url.searchParams,
+    scope,
+    company,
+  );
   const w = calendarWindow(
     period,
     coverage.date,
@@ -112,7 +75,7 @@ export async function calendarSlots(
     .join('');
   const nav = `<nav aria-label="Calendar period">${['day', 'week', 'month', 'unscheduled', 'diagnostics'].map((p) => link(p === 'diagnostics' ? 'Interval diagnostics' : p[0]!.toUpperCase() + p.slice(1), { period: p, date: w.date })).join(' ')}</nav><nav aria-label="Date navigation">${link('Previous', { date: w.previous })} ${link('Today', { date: null })} ${link('Next', { date: w.next })}<form method="get">${hidden}<input type="hidden" name="period" value="${h(period)}"><label>Go to date <input type="date" required name="date" value="${h(w.date)}"></label><button>Go</button></form></nav>`;
   const source = body.sources[0];
-  const rows = result.records.map((r) => calendarEntry(r, source, w));
+  const rows = records.map((r) => calendarEntry(r, source, w));
   const clock = new Intl.DateTimeFormat('en-CA', {
     timeZone: w.zone,
     year: 'numeric',
@@ -193,9 +156,10 @@ export async function calendarSlots(
     : `<div class="calendar-grid" data-period="${period}">${w.dates
         .map((day) => {
           const entries = rows.filter((e) => e.day === day);
+          const spanning = rows.some((e) => e.day < day && e.lastDay >= day);
           const incomplete =
             coverage.incompleteFrom && day >= coverage.incompleteFrom;
-          return `<section class="calendar-day" data-empty="${!entries.length && !incomplete}"><h3><time datetime="${day}">${day}</time></h3>${entries.length ? '<ul>' + entries.map(card).join('') + '</ul>' : ''}${incomplete ? link('Not fully loaded · Open day', { period: 'day', date: day }) : ''}</section>`;
+          return `<section class="calendar-day" data-empty="${!entries.length && !incomplete}"><h3><time datetime="${day}">${day}</time></h3>${spanning ? '<span class="calendar-spanning">' + link('Continuing entries · Open day', { period: 'day', date: day }) + '</span>' : ''}${entries.length ? '<ul>' + entries.map(card).join('') + '</ul>' : ''}${incomplete ? link('Not fully loaded · Open day', { period: 'day', date: day }) : ''}</section>`;
         })
         .join('')}</div>`;
   const message = coverage.restart

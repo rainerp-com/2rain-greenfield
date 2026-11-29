@@ -53,6 +53,8 @@ export function calendarBindingsProblem(
       return 'Malformed Calendar definition.';
     const { body } = parsed.data;
     if (
+      row(surface.workspace).membership !== 'contextual' ||
+      row(surface.workspace).ownerSurfaceId !== body.listSurfaceId ||
       surface.dataSourceQueryId !== body.listQuery.queryId ||
       rows(surface.slots)
         .map((s) => s.slot)
@@ -82,6 +84,8 @@ export function calendarBindingsProblem(
           body.listQuery.queryId) ||
       list.lifecycle !== 'active' ||
       record?.lifecycle !== 'active' ||
+      listQuery?.lifecycle !== 'active' ||
+      getQuery?.lifecycle !== 'active' ||
       listQuery?.tier !== body.listQuery.tier ||
       (row(listQuery?.legalEntityScope).cardinality ?? 'none') !==
         body.listQuery.companyScope ||
@@ -98,6 +102,34 @@ export function calendarBindingsProblem(
       ].every((id) => selected.has(id))
     )
       return 'The Calendar record, columns or query bindings differ from the release.';
+    const manifestFields = rows(surface.fields);
+    const types = [
+      body.title,
+      ...body.facts,
+      ...points.map((p) => ({
+        fieldId: p.fieldId,
+        fieldType:
+          p.granularity === 'date' ? 'dateFieldType' : 'dateTimeFieldType',
+      })),
+    ];
+    if (
+      types.some(
+        (f) =>
+          !manifestFields.some(
+            (c) => c.fieldId === f.fieldId && c.kind === f.fieldType,
+          ),
+      )
+    )
+      return 'Calendar field contracts differ from the surface manifest.';
+    if (
+      points.some(
+        (p) =>
+          row(manifestFields.find((f) => f.fieldId === p.fieldId)?.temporal)
+            .timezoneSemantics !==
+          (p.granularity === 'date' ? 'calendarDate' : 'utcInstant'),
+      )
+    )
+      return 'Calendar endpoint granularity differs from the surface manifest.';
     const bindings = rows(row(queries).dateTimeBindings);
     for (const point of points) {
       const binding = bindings.find((d) => d.fieldId === point.fieldId);

@@ -356,7 +356,11 @@ export async function renderCustomizeScreen(
             )
           : failure('Report source unavailable.');
       }
-      const calendar = url.searchParams.get('calendar');
+      const calendar =
+        url.searchParams.get('calendar') ??
+        (url.searchParams.get('viewType') === 'calendar'
+          ? url.searchParams.get('viewList')
+          : null);
       if (calendar) {
         const target = (await loadTargets()).calendars?.find(
           (b) => b.frame.listSurfaceId === calendar,
@@ -370,7 +374,11 @@ export async function renderCustomizeScreen(
           calendarEditor(target, previous) + backLink(),
         );
       }
-      const board = url.searchParams.get('board');
+      const board =
+        url.searchParams.get('board') ??
+        (url.searchParams.get('viewType') === 'board'
+          ? url.searchParams.get('viewList')
+          : null);
       if (board) {
         const target = (await loadTargets()).boards?.find(
           (b) => b.frame.listSurfaceId === board,
@@ -412,6 +420,18 @@ export async function renderCustomizeScreen(
     }
     switch (submission.action) {
       case 'draft':
+        if (submission.kind === 'addCalendarViewRevision') {
+          const targets = (await loadTargets()).calendars ?? [];
+          const revision = calendarSubmission(targets, submission);
+          const target = targets.find(
+            (t) => t.frame.listSurfaceId === revision.body.listSurfaceId,
+          )!;
+          return drafted(
+            await service.draft(revision, 'visualBuilder'),
+            calendarPreview(target, revision),
+          );
+        }
+
         return drafted(
           await service.draft(
             submission.kind === 'addMapViewRevision'
@@ -443,42 +463,35 @@ export async function renderCustomizeScreen(
                               ({ entityId }) => entityId === submission.entity,
                             ),
                           )
-                        : submission.kind === 'addCalendarViewRevision'
-                          ? calendarSubmission(
-                              (await loadTargets()).calendars ?? [],
+                        : submission.kind === 'addBoardViewRevision'
+                          ? boardSubmission(
+                              (await loadTargets()).boards ?? [],
                               submission,
                             )
-                          : submission.kind === 'addBoardViewRevision'
-                            ? boardSubmission(
-                                (await loadTargets()).boards ?? [],
+                          : submission.kind === 'addLayoutRevision'
+                            ? layoutSubmission(
+                                (await loadTargets()).layouts ?? [],
                                 submission,
                               )
-                            : submission.kind === 'addLayoutRevision'
-                              ? layoutSubmission(
-                                  (await loadTargets()).layouts ?? [],
-                                  submission,
-                                )
-                              : patchFromForm(
-                                  submission,
-                                  submission.kind === 'addValidation'
-                                    ? (
-                                        await loadTargets()
-                                      ).validationTargets?.find(
-                                        ({ entityId }) =>
-                                          entityId === submission.entity,
-                                      )
-                                    : undefined,
-                                  submission.kind ===
-                                    'addCalculatedDisplayField'
-                                    ? (
-                                        await loadTargets()
-                                      ).calculatedDisplayTargets?.find(
-                                        ({ recordSurfaceId }) =>
-                                          recordSurfaceId ===
-                                          submission.surface,
-                                      )
-                                    : undefined,
-                                ),
+                            : patchFromForm(
+                                submission,
+                                submission.kind === 'addValidation'
+                                  ? (
+                                      await loadTargets()
+                                    ).validationTargets?.find(
+                                      ({ entityId }) =>
+                                        entityId === submission.entity,
+                                    )
+                                  : undefined,
+                                submission.kind === 'addCalculatedDisplayField'
+                                  ? (
+                                      await loadTargets()
+                                    ).calculatedDisplayTargets?.find(
+                                      ({ recordSurfaceId }) =>
+                                        recordSurfaceId === submission.surface,
+                                    )
+                                  : undefined,
+                              ),
             'visualBuilder',
             undefined,
             actor,
@@ -687,12 +700,7 @@ function overviewGroups(
       content: [
         arrangePicker(targets),
         savedViewPicker(targets),
-        targets.boards?.length
-          ? `<form method="get"><fieldset class="panel"><legend>Add view</legend><input type="hidden" name="customize" value=""><label>Record type <select name="board">${targets.boards.map((t) => `<option value="${escapeHtml(t.frame.listSurfaceId)}">${escapeHtml(t.listLabel)}</option>`).join('')}</select></label> <button class="primary-action">Add Board view</button></fieldset></form>`
-          : '',
-        targets.calendars?.length
-          ? `<form method="get"><fieldset class="panel"><legend>Add Calendar view</legend><input type="hidden" name="customize" value=""><label>Record type <select name="calendar">${targets.calendars.map((t) => `<option value="${escapeHtml(t.frame.listSurfaceId)}">${escapeHtml(t.listLabel)}</option>`).join('')}</select></label> <button class="primary-action">Add Calendar view</button></fieldset></form>`
-          : '',
+        collectionViewPicker(targets),
         mapLinks ? `<div class="panel">${mapLinks}</div>` : '',
       ].join(''),
     },
@@ -1481,6 +1489,7 @@ export function patchFromForm(
 function renderDraft(
   page: RenderPage,
   outcome: DraftOutcome,
+  preview = '',
 ): CustomizeScreenResponse {
   if (outcome.status !== 'drafted') {
     return page(
@@ -1501,7 +1510,7 @@ function renderDraft(
   }
   return page(
     'Review the change',
-    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${diffBlock(outcome.renderedDiff)}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
+    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${diffBlock(outcome.renderedDiff)}${preview}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
     `data-customize-result="drafted" data-patch-id="${escapeHtml(outcome.patchId)}"`,
   );
 }
@@ -1720,6 +1729,36 @@ function bindingFromForm(
     contextId: form.contextId || null,
     fields,
   });
+}
+function collectionViewPicker(targets: CustomizationTargets) {
+  const boards = targets.boards ?? [],
+    calendars = targets.calendars ?? [];
+  const lists = new Map(
+    [...boards, ...calendars].map((t) => [t.frame.listSurfaceId, t.listLabel]),
+  );
+  if (!lists.size) return '';
+  return `<form method="get"><fieldset class="panel"><legend>Add view</legend><input type="hidden" name="customize" value=""><label>Record type <select name="viewList">${[...lists].map(([id, label]) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join('')}</select></label> ${boards.length ? '<button class="primary-action" name="viewType" value="board">Add Board view</button>' : ''} ${calendars.length ? '<button class="primary-action" name="viewType" value="calendar">Add Calendar view</button>' : ''}</fieldset></form>`;
+}
+function calendarPreview(
+  target: CalendarTarget,
+  revision: ReturnType<typeof draftCalendarRevision>,
+) {
+  if (revision.lifecycle === 'retired') return '';
+  const {
+    axis,
+    title,
+    sources: [source],
+    facts,
+  } = revision.body;
+  const label = (id: string) =>
+    target.points.find((p) => p.point.fieldId === id)?.label ??
+    target.facts.find((f) => f.fieldId === id)?.label ??
+    id;
+  const from = source.kind === 'pair' ? source.start : source;
+  const range =
+    label(from.fieldId) +
+    (source.kind === 'pair' ? ' – ' + label(source.end.fieldId) : '');
+  return `<section class="panel" aria-label="Calendar entry preview"><h2>Entry preview</h2><strong>${escapeHtml(target.titleLabel ?? title.fieldId)}</strong><p>${from.granularity === 'date' ? 'All day' : 'Timed'} · ${escapeHtml(range)} · ${escapeHtml(axis.kind === 'iana' ? axis.zone : 'Working company business calendar')}</p>${facts.map((f) => '<span>' + escapeHtml(label(f.fieldId)) + '</span>').join(' · ')}</section>`;
 }
 function calendarEditor(
   target: CalendarTarget,

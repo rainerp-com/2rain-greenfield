@@ -765,7 +765,6 @@ async function renderSurfaceRuntimeWithDataInContext(
         view,
         selection.selected,
         selection.surfaces,
-        binding,
         url,
         legalEntityScopeArguments(binding, url),
         reportCompany ?? null,

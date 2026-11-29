@@ -49,6 +49,7 @@ interface CalendarView {
 export interface CalendarTarget {
   frame: Omit<CalendarBody, 'version' | 'sources' | 'axis' | 'facts'>;
   listLabel: string;
+  titleLabel?: string;
   points: { point: Exclude<CalendarSource, { kind: 'pair' }>; label: string }[];
   facts: { fieldId: string; fieldType: string; label: string }[];
   defaultFacts: string[];
@@ -75,7 +76,16 @@ function calendarOffer(
   });
   if (!points.length) return null;
   const { frame, listLabel, facts, defaultFacts } = offer;
-  return { frame, listLabel, facts, defaultFacts, points };
+  return {
+    frame,
+    listLabel,
+    titleLabel:
+      offer.list.columns.find((c) => c.field === frame.title.fieldId)?.label ??
+      frame.title.fieldId,
+    facts,
+    defaultFacts,
+    points,
+  };
 }
 export function calendarTargets(model: CalendarModel): CalendarTarget[] {
   return model.surfaces.flatMap((list) => {

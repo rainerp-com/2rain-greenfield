@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   BoardBodySchema,
   collectionBindingConflicts,
+  companyScopeOf,
   type BoardSource,
 } from './board.js';
 import { canonicalizeAndHash, canonicalize } from './canonicalize.js';
@@ -140,6 +141,18 @@ export function calendarBindingConflicts(
     })),
   ];
   const out = collectionBindingConflicts(model, body, fields);
+  for (const field of fields) {
+    const declared = model.fields?.find((f) => f.fieldId === field.fieldId);
+    const owner = (declared?.entity as { targetId?: string } | undefined)
+      ?.targetId;
+    if (declared && owner !== body.entityId)
+      out.push({
+        code: 'INCOMPATIBLE_TYPE',
+        subject: field.fieldId,
+        expected: body.entityId,
+        observed: owner ?? null,
+      });
+  }
   for (const expected of points) {
     const observed = calendarPoint(model, expected.fieldId);
     if (
@@ -154,6 +167,33 @@ export function calendarBindingConflicts(
       });
   }
   const query = model.queries.find((q) => q.queryId === body.listQuery.queryId);
+  const owner = model.surfaces.find((s) => s.surfaceId === body.listSurfaceId);
+  const ownerId = (owner?.dataSource as { targetId?: string } | undefined)
+    ?.targetId;
+  if (query && ownerId && ownerId !== body.listQuery.queryId) {
+    const companion = model.queries.find((q) => q.queryId === ownerId);
+    if (!companion || companion.lifecycle === 'retired')
+      out.push({
+        code: 'RETIRED_TARGET',
+        subject: ownerId,
+        expected: ownerId,
+        observed: null,
+      });
+    else if (
+      companyScopeOf(companion) !== companyScopeOf(query) ||
+      ['sourceEntity', 'permission', 'filter'].some(
+        (key) =>
+          canonicalize(companion[key] ?? null) !==
+          canonicalize(query[key] ?? null),
+      )
+    )
+      out.push({
+        code: 'INCOMPATIBLE_TYPE',
+        subject: ownerId,
+        expected: body.listQuery.queryId,
+        observed: ownerId,
+      });
+  }
   const parameter = (
     query?.legalEntityScope as
       { operand?: { parameterId?: string } } | undefined

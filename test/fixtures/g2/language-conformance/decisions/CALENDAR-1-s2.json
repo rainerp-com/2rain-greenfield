@@ -1,0 +1,24 @@
+{
+  "packet": "CALENDAR-1-s2",
+  "rationale": {
+    "unobserved": "Calendar source, axis, fact and revision contracts are exercised by tenant Calendar releases and the first-party Location fixture.",
+    "observedOutsideRelationScope": "First-party releases omit the optional Calendar member."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].calendar.$presence",
+    "authoredLanguage:$.surfaces[].calendar.body.axis.kind",
+    "authoredLanguage:$.surfaces[].calendar.body.listQuery.companyScope",
+    "authoredLanguage:$.surfaces[].calendar.body.listQuery.tier",
+    "authoredLanguage:$.surfaces[].calendar.body.sources[].boundaryRule",
+    "authoredLanguage:$.surfaces[].calendar.body.sources[].end.granularity",
+    "authoredLanguage:$.surfaces[].calendar.body.sources[].endConvention",
+    "authoredLanguage:$.surfaces[].calendar.body.sources[].expectedContract.logicalType",
+    "authoredLanguage:$.surfaces[].calendar.body.sources[].expectedContract.zoneSource.kind",
+    "authoredLanguage:$.surfaces[].calendar.body.sources[].expectedContract.zoneSource.version",
+    "authoredLanguage:$.surfaces[].calendar.body.sources[].granularity",
+    "authoredLanguage:$.surfaces[].calendar.body.sources[].kind",
+    "authoredLanguage:$.surfaces[].calendar.body.sources[].start.granularity",
+    "authoredLanguage:$.surfaces[].calendar.body.version",
+    "authoredLanguage:$.surfaces[].calendar.predecessor"
+  ]
+}

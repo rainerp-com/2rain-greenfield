@@ -19,7 +19,8 @@ import {
   archivedRuntimeRead,
   assertArchivedTenantEnvelope,
 } from '../helpers/archived-customization-runtime.js';
-import { worldOver } from '../agent/agent-world.js';
+import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
+import { COMPANY, worldOver } from '../agent/agent-world.js';
 const tenantSlug = 'calendar-view';
 test(
   'a tenant absence Calendar spans and pages within the served budget and admits only its reader',
@@ -144,6 +145,20 @@ test(
             assert.match(html, /Long absence/u);
             return { html, work };
           };
+          const assistant = new OperationsAgentSession({
+            runtime: app.runtime,
+            immediateEdits: [],
+            companyId: COMPANY,
+            personHeaders: { cookie: 'northstar-demo-actor=manager' },
+            approve: () => Promise.resolve(false),
+          });
+          const context = await assistant.turnContext({
+            surfaceId: rev.surfaceId,
+            search: url.search + '&period=day',
+          });
+          assert.match(context, /Toronto leave/u);
+          assert.match(context, /America\/Vancouver/u);
+          assert.doesNotMatch(context, /Unscheduled leave|Incomplete leave/u);
           const sparse = await measure();
           for (let i = 0; i < 100; i++)
             await create('Other leave ' + i, '2026-03-09', '2026-03-09');

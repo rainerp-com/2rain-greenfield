@@ -1,3 +1,5 @@
+import { readCalendarSelection } from '../../runtime/src/calendar-read.js';
+import type { SurfaceCalendar, SurfaceList } from '@north-star/canonical-model';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
 import {
   availablePopups,
@@ -140,6 +142,7 @@ export interface TouchedRecord {
 
 /** The page the person is on, as the browser reports it: a claim, not a fact. */
 export interface AgentScreen {
+  readonly search?: string;
   readonly surfaceId: string;
   readonly recordId?: string | null;
 }
@@ -497,6 +500,69 @@ export class OperationsAgentSession {
       const lines = [`Context (JSON): ${JSON.stringify(facts)}`];
       const named = screen ? screenFacts(view, screen) : null;
       if (named) lines.push(named.text);
+      if (named?.calendar && screen) {
+        const { calendar, owner } = named.calendar;
+        const query = pinnedCatalog(view).query(
+          calendar.body.listQuery.queryId,
+        );
+        if (query) {
+          const company = this.#options.companyId;
+          const read = await readCalendarSelection(
+            view,
+            this.#options.runtime.queryGateway,
+            screen.surfaceId,
+            calendar,
+            owner,
+            new URLSearchParams(screen.search),
+            query.legalEntityScope
+              ? {
+                  [query.legalEntityScope.operand.parameterId]:
+                    calendar.body.listQuery.companyScope === 'nonEmptySet'
+                      ? [company]
+                      : company,
+                }
+              : {},
+
+            company,
+          ).catch(() => null);
+          if (!read) lines.push('The Calendar window is unavailable.');
+          else {
+            const { coverage, records, period, filters } = read;
+            const source = calendar.body.sources[0];
+            const fields = [
+              calendar.body.title.fieldId,
+              ...calendar.body.facts.map((f) => f.fieldId),
+              ...(source.kind === 'pair'
+                ? [source.start.fieldId, source.end.fieldId]
+                : [source.fieldId]),
+            ];
+            lines.push(
+              asData(
+                'record-data',
+                JSON.stringify({
+                  period,
+                  zone: coverage.zone,
+                  dates: coverage.dates,
+                  filters,
+                  source,
+                  readInstant: coverage.readInstant,
+                  restart: coverage.restart,
+                  partial: coverage.partial,
+                  incompleteFrom: coverage.incompleteFrom,
+                  more: !!coverage.nextPage,
+                  entries: records.map((r) => ({
+                    recordId: r.recordId,
+                    values: Object.fromEntries(
+                      fields.map((f) => [f, r.values[f]]),
+                    ),
+                  })),
+                  actions: [],
+                }),
+              ),
+            );
+          }
+        }
+      }
       if (named?.recordId && named.getQueryId) {
         // Read fresh, as the person, through the same gateway the page uses:
         // the browser's record id is a claim, the read is the fact.
@@ -2486,6 +2552,10 @@ function screenFacts(
   screen: AgentScreen,
 ): {
   text: string;
+  calendar?: {
+    calendar: SurfaceCalendar;
+    owner: { list: SurfaceList; dataSourceQueryId: string };
+  };
   popupActions?: unknown;
   recordId: string | null;
   entityId: string;
@@ -2497,6 +2567,9 @@ function screenFacts(
         surfaces?: readonly {
           surfaceId: string;
           label?: string;
+          lifecycle?: string;
+          calendar?: SurfaceCalendar;
+          list?: SurfaceList;
           archetype?: string;
           popupActions?: unknown;
           dataSourceQueryId?: string;
@@ -2528,7 +2601,27 @@ function screenFacts(
     uuidPattern.test(screen.recordId)
       ? screen.recordId.toLowerCase()
       : null;
+  const calendar =
+    surface.lifecycle === 'active' ? surface.calendar : undefined;
+  const owner = calendar
+    ? surfaces.find(
+        (s) =>
+          s.lifecycle === 'active' &&
+          s.surfaceId === calendar.body.listSurfaceId,
+      )
+    : undefined;
   return {
+    ...(calendar && owner?.list && owner.dataSourceQueryId
+      ? {
+          calendar: {
+            calendar,
+            owner: {
+              list: owner.list,
+              dataSourceQueryId: owner.dataSourceQueryId,
+            },
+          },
+        }
+      : {}),
     ...(surface.popupActions ? { popupActions: surface.popupActions } : {}),
     text: `Screen: the person is on "${surface.label ?? localName(surface.surfaceId)}" (${surface.archetype ?? 'page'}${entity ? `, ${localName(entity)}` : ''}).`,
     recordId: record,
