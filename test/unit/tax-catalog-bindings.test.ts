@@ -10,7 +10,7 @@ import {
 
 // TAX-2: the policy bindings name exactly the permissions the catalog and
 // document-tax SQL check, on the one resource the SQL's tax_granted reads.
-const sql = ['0072_tax_catalog.sql', '0079_document_tax.sql']
+const sql = ['0072_tax_catalog.sql', '0080_document_tax.sql']
   .map((name) => readFileSync(`db/migrations/${name}`, 'utf8'))
   .join('\n');
 

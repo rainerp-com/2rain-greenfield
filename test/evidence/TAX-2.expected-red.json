@@ -5,7 +5,7 @@
     {
       "name": "tax2-round-once",
       "claim": "Tax is rounded once per component per document, never per line.",
-      "file": "db/migrations/0079_document_tax.sql",
+      "file": "db/migrations/0080_document_tax.sql",
       "original": "'unrounded', CASE WHEN r.scope IS NULL THEN r.base * r.rate_percent * 0.01 ELSE 0 END)",
       "replacement": "'unrounded', CASE WHEN r.scope IS NULL THEN round(r.base * r.rate_percent * 0.01, doc_scale) ELSE 0 END)",
       "test": {
@@ -37,7 +37,7 @@
     {
       "name": "tax2-declared-first",
       "claim": "A declared tax point wins over the document date.",
-      "file": "db/migrations/0079_document_tax.sql",
+      "file": "db/migrations/0080_document_tax.sql",
       "original": "IF declared_point IS NOT NULL THEN point := declared_point;",
       "replacement": "IF false THEN point := declared_point;",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "tax2-rate-at-point",
       "claim": "Each line takes its code version in force on the tax point.",
-      "file": "db/migrations/0079_document_tax.sql",
+      "file": "db/migrations/0080_document_tax.sql",
       "original": "(t, e, l.code_id) AND w.effective_from <= point\n        ORDER BY",
       "replacement": "(t, e, l.code_id)\n        ORDER BY",
       "test": {
@@ -81,7 +81,7 @@
     {
       "name": "tax2-exemption-unmatched",
       "claim": "An exemption that matches no line component refuses instead of leaving the line taxed.",
-      "file": "db/migrations/0079_document_tax.sql",
+      "file": "db/migrations/0080_document_tax.sql",
       "original": "IF unmatched > 0 THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -98,7 +98,7 @@
     {
       "name": "tax2-read-company",
       "claim": "A document assessment is read only through a membership covering its company.",
-      "file": "db/migrations/0079_document_tax.sql",
+      "file": "db/migrations/0080_document_tax.sql",
       "original": "'northstar.tax:permission.document_tax_read', 'company')",
       "replacement": "'northstar.tax:permission.document_tax_read', 'any')",
       "test": {
@@ -115,7 +115,7 @@
     {
       "name": "tax2-grant-this-xact",
       "claim": "Only an issue grant consumed in this transaction may assess.",
-      "file": "db/migrations/0079_document_tax.sql",
+      "file": "db/migrations/0080_document_tax.sql",
       "original": "IF NOT FOUND OR g.consumed_xact IS DISTINCT FROM pg_current_xact_id()\n     OR g.capability_id",
       "replacement": "IF NOT FOUND\n     OR g.capability_id",
       "test": {
@@ -132,7 +132,7 @@
     {
       "name": "tax2-grant-record",
       "claim": "The issue grant must be for the assessed record.",
-      "file": "db/migrations/0079_document_tax.sql",
+      "file": "db/migrations/0080_document_tax.sql",
       "original": "\n     OR g.input->>'recordId' IS DISTINCT FROM record::text THEN",
       "replacement": " THEN",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "tax2-code-share-lock",
       "claim": "An assessment share-locks each code so a back-dated version cannot commit beside it.",
-      "file": "db/migrations/0079_document_tax.sql",
+      "file": "db/migrations/0080_document_tax.sql",
       "original": "ORDER BY c.code_id FOR SHARE LOOP",
       "replacement": "ORDER BY c.code_id LOOP",
       "test": {
