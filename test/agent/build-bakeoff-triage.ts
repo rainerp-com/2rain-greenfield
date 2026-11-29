@@ -166,13 +166,16 @@ function staticBehaviour(c: BuildCase, patch: CustomizationPatch): string[] {
           reasons.push(`${spec.names[0]!}: starts in ${String(life.initial)}`);
       }
     }
-    if (spec.lines) {
+    for (const table of spec.lineTables ?? (spec.lines ? [spec.lines] : [])) {
       const lines = list.find(
-        (m) => m.kind === 'addLineTable' && m.entity === entity,
+        (m) =>
+          m.kind === 'addLineTable' &&
+          m.entity === entity &&
+          (!table.names || matches(table.names, String(m.label))),
       );
       if (!lines) reasons.push(`${spec.names[0]!}: no line table`);
       else
-        for (const want of spec.lines.fields)
+        for (const want of table.fields)
           if (
             !(lines.fields as { label: string }[]).some((f) =>
               matches(want.names, f.label),

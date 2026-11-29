@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "TAX-TOTAL-RULE-1",
+  "entries": [
+    {
+      "name": "tax-total-rule-refused",
+      "claim": "A validation rule on a taxed document's core-written tax total is refused at bind; accepted, it binds to create and update only and never refuses the invoice the core taxes at issue (a cap the owner believes exists that does not).",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "original": "  const written = new Set(\n    [...protectedFields.values()].flatMap((set) => [...set]),\n  );",
+      "replacement": "  const written = new Set(\n    [...protectedFields.values()]\n      .flatMap((set) => [...set])\n      .filter((id) => ![...taxes.taxes.values()].some((t) => t.taxTotalFieldId === id)),\n  );",
+      "test": {
+        "files": ["test/unit/open-item-customize.test.ts"],
+        "namePattern": "^TAX-TOTAL-RULE-1: a validation rule on a taxed document"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-customize.test.ts",
+          "name": "TAX-TOTAL-RULE-1: a validation rule on a taxed document’s tax total is refused (it never fires)",
+          "expected": "a rule on the tax total was accepted: an invoice issues with 0.00 of tax and the rule never refuses"
+        }
+      ]
+    }
+  ]
+}
