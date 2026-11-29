@@ -177,7 +177,17 @@ export async function readDocumentStock(
     )
   )
     return unavailable();
-  const lines = rows.map(({ witnesses: _w, ...line }) => line);
+  const lines = rows.map(
+    ({ id, revision, itemId, locationId, costId, unitId, quantity }) => ({
+      id,
+      revision,
+      itemId,
+      locationId,
+      costId,
+      unitId,
+      quantity,
+    }),
+  );
   const digest = createHash('sha256')
     .update(
       canonicalize({

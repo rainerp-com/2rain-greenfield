@@ -42,7 +42,34 @@ test(
           migrationsDirectory,
           localDemoIdentity: true,
           inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
-          capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+          capabilityOperationExecutorFactories:
+            CAPABILITY_EXECUTOR_FACTORIES.map((factory) =>
+              factory.capabilityId !== f.block.engine
+                ? factory
+                : {
+                    ...factory,
+                    create(context) {
+                      const executor = factory.create(context);
+                      return {
+                        ...executor,
+                        async execute(request) {
+                          try {
+                            return await executor.execute(request);
+                          } catch (error) {
+                            // The public gateway redacts untyped errors. Keep the provider's
+                            // original diagnostic in the disposable fixture's test output.
+                            t.diagnostic(
+                              String(
+                                error instanceof Error ? error.stack : error,
+                              ),
+                            );
+                            throw error;
+                          }
+                        },
+                      };
+                    },
+                  },
+            ),
           providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
           writeInvariants: INVENTORY_WRITE_INVARIANTS,
         });

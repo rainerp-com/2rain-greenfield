@@ -112,7 +112,11 @@ export class DocumentStockExecutor {
           readDocumentStock(client, request.context, b, company, record, false),
         ),
     );
-    if (visible.revision !== image.revision) return stale();
+    if (
+      visible.revision !== image.revision &&
+      (await get(header, record)).revision !== image.revision
+    )
+      return stale();
     const catalog = this.service.projection(
       PROJECTION_FAMILY_IDS.queryCatalog,
     ).payload;

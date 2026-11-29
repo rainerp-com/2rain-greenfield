@@ -1811,8 +1811,8 @@ export class PostgresInventoryPostingService {
         if (posting.postingRole !== 'issue')
           await client.query('RELEASE SAVEPOINT inventory_posting_write');
       } catch (error) {
-        if (posting.postingRole === 'issue' || postgresCode(error) !== '23505')
-          throw error;
+        if (posting.postingRole === 'issue') throw error;
+        if (postgresCode(error) !== '23505') throw error;
         await client.query('ROLLBACK TO SAVEPOINT inventory_posting_write');
         const racedReplay = await findNaturalReplay(
           client,
@@ -4009,6 +4009,7 @@ function enforceReasonAndApproval(
   actor: ResolvedActorAttribution,
   posting: ParsedPosting,
 ): void {
+  if (posting.postingRole === 'issue') return; // The declared effect requires its own human approval on every issue.
   const { command } = posting;
   const postingRole =
     posting.postingRole === 'receipt' || posting.postingRole === 'shipment'
@@ -4016,11 +4017,7 @@ function enforceReasonAndApproval(
         ? 'adjustment'
         : 'correction'
       : posting.postingRole;
-  if (posting.postingRole === 'issue') return; // The declared effect requires its own human approval on every issue.
-  const reason =
-    configuration.reasonRequirements[
-      postingRole as keyof typeof configuration.reasonRequirements
-    ];
+  const reason = configuration.reasonRequirements[postingRole];
   if (
     command.reason.code.trim().length === 0 ||
     (reason === 'codeAndNarrative' &&
@@ -4035,10 +4032,7 @@ function enforceReasonAndApproval(
           : 'INVENTORY_COUNT_REASON_REQUIRED';
     throw postingError(code, `${postingRole} requires ${reason}`);
   }
-  const threshold =
-    configuration.approvalThresholds[
-      postingRole as keyof typeof configuration.approvalThresholds
-    ];
+  const threshold = configuration.approvalThresholds[postingRole];
   if (threshold === null) return;
   const scaledThreshold = decimalToScaled(threshold, 'approval threshold');
   const exceeds =
