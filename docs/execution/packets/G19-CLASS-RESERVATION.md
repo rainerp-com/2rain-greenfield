@@ -1,6 +1,6 @@
 # G19-CLASS-RESERVATION — reserve places now and name their units later
 
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46286796172
 
 - Slice 1 changes Critical migration `0088_booking_class_reservation.sql` and uses operation reader 16. One unit belongs to one class at a time.
 - A class promises a whole-window witness for each serviceable place. On moves, only previously short places of the same claim may be waived. Bounded search reports `booking.classSearchLimit`.
