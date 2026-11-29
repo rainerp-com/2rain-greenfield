@@ -28,7 +28,7 @@ import {
 test(
   'two declared record types expose the outstanding unit beside its dated events',
   { timeout: 1_800_000 },
-  async () => {
+  async (t) => {
     await withEphemeralPostgres(
       'custody-binding',
       async ({ connection, pool }) => {
@@ -46,6 +46,7 @@ test(
           tenantSlug,
         });
         try {
+          t.diagnostic('installed the custody release');
           const world = worldOver(
             runtime,
             String(connection.database),
@@ -107,6 +108,7 @@ test(
               idempotencyKey: key,
             });
             assert.equal(issued.outcome, 'succeeded', JSON.stringify(issued));
+            t.diagnostic('issued ' + source.name);
             const replay = await world.invoke(local + '_issue', request, {
               idempotencyKey: key,
             });
