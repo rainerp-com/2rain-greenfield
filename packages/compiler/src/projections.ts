@@ -20,7 +20,9 @@ import {
   bindOpenItems,
   declaresOpenItems,
   hasOpenItemPostings,
-  OPEN_ITEM_POSTING_READER,
+  hasAccountMapOperation,
+  LEDGER_MAP_PUT_CAPABILITY,
+  MAPPED_POSTING_READER,
   OPEN_ITEM_OPERATION_READER,
   type BoundOpenItems,
 } from '../../canonical-model/src/open-item.js';
@@ -384,34 +386,36 @@ export function lowerBaseProjectionPayloads(
   // reader (TAX-2, an issue's tax block), then the line-transition reader
   // (LINE-ROWS-1), then the document-posting reader (DOCUMENT-POSTING), then
   // the open-item reader (OPEN-ITEM-1).
-  const operationFloor = hasOpenItemPostings(verificationPackageRevision)
-    ? OPEN_ITEM_POSTING_READER
-    : declaresDocumentTaxes(verificationPackageRevision)
-      ? DOCUMENT_TAX_OPERATION_READER
-      : lineTransitionGuards(verificationPackageRevision).size > 0
-        ? LINE_TRANSITION_OPERATION_READER
-        : hasDocumentPosting(verificationPackageRevision)
-          ? DOCUMENT_POSTING_OPERATION_READER
-          : declaresOpenItems(verificationPackageRevision)
-            ? OPEN_ITEM_OPERATION_READER
-            : lineTotals.derived.size ||
-                lineTotals.createOnly.size ||
-                lineTotals.totalled.size ||
-                zeroComparesStoredMoney(verificationPackageRevision)
-              ? LINE_TOTALS_OPERATION_READER
-              : hasRecordTemplateBinding(verificationPackageRevision)
-                ? RECORD_TEMPLATE_OPERATION_READER
-                : hasBookingOperations(verificationPackageRevision)
-                  ? bookingReaderFloor(verificationPackageRevision)
-                  : formulaRules
-                    ? requiredFormulaValidationOperationReader(
-                        formulaRules.bindings.map(({ rule }) => rule),
-                      )
-                    : 'operationRoleNarrowings' in
-                          verificationPackageRevision &&
-                        verificationPackageRevision.operationRoleNarrowings
-                      ? 2
-                      : 1;
+  const operationFloor =
+    hasAccountMapOperation(verificationPackageRevision) ||
+    hasOpenItemPostings(verificationPackageRevision)
+      ? MAPPED_POSTING_READER
+      : declaresDocumentTaxes(verificationPackageRevision)
+        ? DOCUMENT_TAX_OPERATION_READER
+        : lineTransitionGuards(verificationPackageRevision).size > 0
+          ? LINE_TRANSITION_OPERATION_READER
+          : hasDocumentPosting(verificationPackageRevision)
+            ? DOCUMENT_POSTING_OPERATION_READER
+            : declaresOpenItems(verificationPackageRevision)
+              ? OPEN_ITEM_OPERATION_READER
+              : lineTotals.derived.size ||
+                  lineTotals.createOnly.size ||
+                  lineTotals.totalled.size ||
+                  zeroComparesStoredMoney(verificationPackageRevision)
+                ? LINE_TOTALS_OPERATION_READER
+                : hasRecordTemplateBinding(verificationPackageRevision)
+                  ? RECORD_TEMPLATE_OPERATION_READER
+                  : hasBookingOperations(verificationPackageRevision)
+                    ? bookingReaderFloor(verificationPackageRevision)
+                    : formulaRules
+                      ? requiredFormulaValidationOperationReader(
+                          formulaRules.bindings.map(({ rule }) => rule),
+                        )
+                      : 'operationRoleNarrowings' in
+                            verificationPackageRevision &&
+                          verificationPackageRevision.operationRoleNarrowings
+                        ? 2
+                        : 1;
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
@@ -1245,6 +1249,7 @@ function operationCatalogPayload(
               compilerSemanticProfileVersion,
               'booking' in operation ||
                 openItems.operations.has(operation.operationId) ||
+                (operation.effect.kind === 'registeredCapabilityEffect' && operation.effect.capability.targetId === LEDGER_MAP_PUT_CAPABILITY) ||
                 argumentOperations.has(operation.operationId),
               templateOperations.has(operation.operationId),
               'entity' in operation.effect

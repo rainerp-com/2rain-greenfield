@@ -38,7 +38,7 @@ import {
   NOTE_LINES_PARENT,
 } from './open-item-fixture.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
-import { CUSTOMER, STARTS, ZONE, field } from './role-binding-fixture.js';
+import { CUSTOMER, ENDS, STARTS, ZONE, field } from './role-binding-fixture.js';
 
 const NS = 'northstar.app:';
 export const DAY = 86_400_000;
@@ -97,6 +97,28 @@ export interface DraftedLine {
   readonly code: string | null;
 }
 
+export async function previewPosting(
+  pool: Pool, world: ReturnType<typeof worldOver>, operation: string, recordId: string, company = COMPANY,
+) {
+  return world.runtime.entry.run({ headers: { cookie: 'northstar-demo-actor=manager' } }, async (view) => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+        [view.tenantId,view.environmentId,view.principalId]);
+      await client.query('SET LOCAL ROLE north_star_runtime');
+      const result = await client.query<{plan: {postingDigest: string; legs: {accountId: string;roleId:string;qualifier:string|null;side:string;amount:string}[]}}>(
+        'SELECT platform.open_item_post_preview($1,$2,$3,$4) AS plan',
+        [view.release.releaseId, NS+'operation.'+operation,recordId,company]);
+      await client.query('COMMIT');
+      return result.rows[0]!.plan;
+    } catch(error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally { client.release(); }
+  });
+}
+
 export interface BillingDraftsWorld {
   readonly pool: Pool;
   readonly tenant: string;
@@ -124,8 +146,8 @@ export interface BillingDraftsWorld {
     patch: Record<string, ImmutableJsonValue>,
   ) => Promise<void>;
   /** The header's document date, which supply never writes (days ago). */
-  readonly dateNote: (noteId: string, daysAgo?: number) => Promise<void>;
-  readonly issue: (noteId: string, total: string) => Promise<string>;
+  readonly dateNote: (noteId: string, daysAgo?: number | string) => Promise<void>;
+  readonly issue: (noteId: string, total: string, postingDigest?: string | null) => Promise<string>;
 }
 
 /**
@@ -270,7 +292,8 @@ export async function withBillingDraftsWorld(
                 [field('agreement_name')]: 'Hire',
                 [field('agreement_currency')]: 'CAD',
                 [CODE_FIELD]: o.code ?? 'UNUSED',
-                [STARTS]: civil(-3),
+                [STARTS]: civil(options.posting ? -10 : -3),
+                ...(options.posting && { [ENDS]: civil(-3) }),
                 ...(o.proposal !== undefined && {
                   [field('agreement_billing_proposal')]: JSON.stringify(
                     o.proposal,
@@ -347,20 +370,21 @@ export async function withBillingDraftsWorld(
                 recordId: noteId,
                 expectedRevision: await revisionOf(notes.table, noteId),
                 patch: {
-                  [note('document_date')]: new Date(Date.now() - daysAgo * DAY)
-                    .toISOString()
-                    .slice(0, 10),
+                  [note('document_date')]: typeof daysAgo === 'string' ? daysAgo : new Date(Date.now() - daysAgo * DAY).toISOString().slice(0, 10),
                 },
               }),
             );
           },
-          issue: async (noteId, total) =>
+          issue: async (noteId, total, postingDigest) =>
             outcome(
               world.invoke('custom_fee_note_action_issue', {
                 recordId: noteId,
                 expectedRevision: await revisionOf(notes.table, noteId),
                 arguments: {
                   total,
+                  ...(options.posting && postingDigest !== null && {
+                    postingDigest: postingDigest ?? (await previewPosting(pool, world, 'custom_fee_note_action_issue', noteId)).postingDigest,
+                  }),
                   lineSetDigest: openItemLineSetDigest(await liveLines(noteId)),
                 },
               }),

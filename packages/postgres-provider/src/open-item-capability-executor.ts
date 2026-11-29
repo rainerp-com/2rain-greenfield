@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 
 import {
+  isOpenItemIssue,
   OPEN_ITEM_APPLY_CAPABILITY,
   OPEN_ITEM_EVENT_SCHEMA_VERSION,
   OPEN_ITEM_ISSUE_CAPABILITY,
@@ -266,7 +267,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const scope = request.readBackDefinition.legalEntityScope;
     if (
       !binding ||
-      binding.bindingVersion !== VERSION[this.kind] ||
+      (this.kind === 'issue'
+        ? !isOpenItemIssue(binding)
+        : binding.bindingVersion !== VERSION[this.kind]) ||
       request.definition.effect.capability.targetId !== this.capabilityId ||
       request.readBackDefinition.queryType !== 'get' ||
       !scope ||
@@ -307,12 +310,18 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         return refused('openItem.duplicateLine');
       source = binding.source;
       readBackEntityId = binding.application.entityId;
-    } else if (binding.bindingVersion === 'openItem.issue/v1') {
+    } else if (isOpenItemIssue(binding)) {
       const lines = binding.item.lines !== undefined;
       if (
         Object.keys(args).some(
           (key) =>
-            !['total', ...(lines ? ['lineSetDigest'] : [])].includes(key),
+            ![
+              'total',
+              ...(lines ? ['lineSetDigest'] : []),
+              ...(binding.bindingVersion === 'openItem.issue/v2'
+                ? ['postingDigest']
+                : []),
+            ].includes(key),
         ) ||
         typeof args.total !== 'string' ||
         !AMOUNT.test(args.total) ||
@@ -524,8 +533,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     );
     const binding = prepared.binding;
     const recordType =
-      binding.bindingVersion === 'openItem.issue/v1' ||
-      binding.bindingVersion === 'openItem.void/v1'
+      isOpenItemIssue(binding) || binding.bindingVersion === 'openItem.void/v1'
         ? binding.item.entityId
         : binding.source.entityId;
     const trust = await new PostgresTrustService(
@@ -578,16 +586,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           request.policyVersion
         )
           return refused('openItem.policyChanged');
-        const applied =
-          binding.bindingVersion === 'openItem.issue/v1'
-            ? await this.#issue(client, request, prepared, binding, grant)
-            : binding.bindingVersion === 'openItem.apply/v1'
-              ? await this.#apply(client, request, prepared, binding)
-              : binding.bindingVersion === 'openItem.void/v1'
-                ? await this.#void(client, request, prepared, binding, grant)
-                : await this.#unapply(client, request, prepared, binding);
+        const applied = isOpenItemIssue(binding)
+          ? await this.#issue(client, request, prepared, binding, grant)
+          : binding.bindingVersion === 'openItem.apply/v1'
+            ? await this.#apply(client, request, prepared, binding)
+            : binding.bindingVersion === 'openItem.void/v1'
+              ? await this.#void(client, request, prepared, binding, grant)
+              : await this.#unapply(client, request, prepared, binding);
         if (
-          binding.bindingVersion === 'openItem.issue/v1' ||
+          isOpenItemIssue(binding) ||
           binding.bindingVersion === 'openItem.void/v1'
         ) {
           await client.query('SELECT platform.open_item_post($1,$2,$3,$4)', [
@@ -847,7 +854,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     client: PoolClient,
     request: Execution,
     prepared: Prepared,
-    binding: Bound<'openItem.issue/v1'>,
+    binding: OpenItemIssueBinding,
     grant: string,
   ): Promise<Applied> {
     const item = this.#storage.item(binding.item);
@@ -1686,7 +1693,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
  */
 export type OpenItemIssueBinding = Extract<
   OpenItemOperationBinding,
-  { bindingVersion: 'openItem.issue/v1' }
+  { bindingVersion: 'openItem.issue/v1' | 'openItem.issue/v2' }
 >;
 
 export interface SuppliedLine {

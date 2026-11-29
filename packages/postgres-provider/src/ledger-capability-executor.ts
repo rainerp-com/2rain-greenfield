@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { LEDGER_MAP_PUT_CAPABILITY } from '../../canonical-model/src/open-item.js';
 
 import {
   SEMANTIC_OPERATION_RESULT_VERSION,
@@ -108,9 +109,15 @@ const ACCOUNT_PUT: LedgerAction = Object.freeze({
 });
 
 const MAP_PUT: LedgerAction = Object.freeze({
-  capabilityId: 'northstar.ledger:capability.ledger_map_put',
+  capabilityId: LEDGER_MAP_PUT_CAPABILITY,
   apply: 'platform.ledger_apply_map_put',
-  argumentKeys: Object.freeze(['roleId', 'qualifier', 'currency', 'accountId', 'expectedVersion']),
+  argumentKeys: Object.freeze([
+    'roleId',
+    'qualifier',
+    'currency',
+    'accountId',
+    'expectedVersion',
+  ]),
   engineGrants: Object.freeze([LEDGER_BOOKS_CONFIGURE_GRANT]),
   target: 'company',
 });

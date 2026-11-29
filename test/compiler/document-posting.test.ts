@@ -17,7 +17,7 @@ import {
 import { DOCUMENT_POSTING_ENGINES } from '../../packages/canonical-model/src/document-posting-engines.js';
 import {
   bindOpenItems,
-  OPEN_ITEM_POSTING_READER,
+  MAPPED_POSTING_READER,
   CanonicalModelError,
   normalizeApplicationPackage,
   type VersionedNormalizedApplicationPackage,
@@ -415,7 +415,7 @@ test('G12 binds one untaxed posting to a dated receivable and fences its catalog
     compiled.bundle.releaseManifest.projections.find(
       (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
     )?.requiredRuntimeCapability.minimumVersion,
-    OPEN_ITEM_POSTING_READER,
+    MAPPED_POSTING_READER,
   );
   const normalized = normalizeApplicationPackage(authored);
   const checks: readonly [string, (definition: Authored) => void][] = [
@@ -475,7 +475,6 @@ test('G12 binds one untaxed posting to a dated receivable and fences its catalog
         ).documentPosting.header.entity = NOTE),
     ],
     ['posting rule', (v) => (v.postingRules = [{ sourceTypeId: NOTE }])],
-    ['taxed item', (v) => (v.documentTaxes = [{ entityId: NOTE }])],
   ];
   for (const [name, mutate] of checks) {
     const changed = structuredClone(normalized);

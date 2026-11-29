@@ -12,6 +12,7 @@ import { OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres
 import { PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/purchase-order-approval-executor.js';
 import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { previewPosting } from '../helpers/billing-drafts-world.js';
 import { migrationsDirectory } from '../helpers/customization-fixture.js';
 import {
   openItemApplication,
@@ -167,7 +168,7 @@ test(
             const key = randomUUID();
             return {
               recordId,
-              issue: (total: string) =>
+              issue: async (total: string) =>
                 world.invoke(
                   `custom_${kind}_action_issue`,
                   {
@@ -175,6 +176,7 @@ test(
                     expectedRevision: 1,
                     arguments: {
                       total,
+                      postingDigest: (await previewPosting(pool,world,`custom_${kind}_action_issue`,recordId,company)).postingDigest,
                       ...(kind !== 'receipt' && {
                         lineSetDigest: openItemLineSetDigest(ids),
                       }),
