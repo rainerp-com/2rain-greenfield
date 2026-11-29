@@ -5,7 +5,7 @@
     {
       "name": "line-address-foreign-digest",
       "claim": "Company B cannot reuse a geocode from company A.",
-      "file": "db/migrations/0084_address_line_pin_reuse.sql",
+      "file": "db/migrations/0087_address_line_pin_reuse.sql",
       "original": "   WHERE (g.tenant_id,g.environment_id,g.company_id,g.installation_id,g.source_digest) =\n         (job.tenant_id,job.environment_id,job.company_id,job.installation_id,job.source_digest)\n     AND g.state='ready'",
       "replacement": "   WHERE (g.tenant_id,g.environment_id,g.source_digest) = (job.tenant_id,job.environment_id,job.source_digest)\n     AND g.state='ready'",
       "test": {
