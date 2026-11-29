@@ -20,6 +20,7 @@ import { withEphemeralPostgres } from '../helpers/postgres.js';
 const RESOURCE = 'northstar.tax:capability.tax_catalog';
 const permission = (name: string) => `northstar.tax:permission.${name}`;
 const ISSUE = 'northstar.openitem:capability.open_item_issue';
+const VOID = 'northstar.openitem:capability.open_item_void';
 const ENTITY = 'example.billing:entity.fee_note';
 const GST = 'ca.gst';
 const PST = 'ca-bc.pst';
@@ -30,7 +31,7 @@ interface Scope {
 }
 interface Line {
   lineId: string;
-  codeId: string;
+  code: string | null;
   base: string;
 }
 interface Exemption {
@@ -42,6 +43,10 @@ interface Exemption {
 interface Assessment {
   companyId: string;
   direction: string;
+  effect: string;
+  currency: string;
+  withdrawn: boolean;
+  documentLines: { lineId: string; codeVersion: number; base: string }[];
   taxPoint: string;
   taxPointSource: string;
   subtotal: string;
@@ -53,6 +58,9 @@ interface Assessment {
     exemptBase: string;
     unrounded: string;
     tax: string;
+    recoverable: string;
+    registrationId: string | null;
+    jurisdictionId: string;
   }[];
   lines: {
     lineId: string;
@@ -72,7 +80,11 @@ interface Issue {
   lines: Line[];
   exemptions?: Exemption[];
   direction?: 'output' | 'input';
+  effect?: 'charge' | 'credit';
+  currency?: string;
+  entity?: string;
   grant?: 'consumed' | 'none' | 'otherTransaction';
+  grantKey?: string;
 }
 
 const component = (
@@ -177,13 +189,13 @@ async function world(t: TestContext) {
         component(GST, 'ca', '5', '100'),
         component(PST, 'ca-bc', '7', '0'),
       ];
-      const gstPst = await putCode(a, {
+      await putCode(a, {
         code: 'TEST-GST-PST',
         label: 'GST + PST (fixture)',
         active: true,
         version: { effectiveFrom: '2026-01-01', components: both },
       });
-      const gstOnly = await putCode(a, {
+      await putCode(a, {
         code: 'TEST-GST',
         label: 'GST (fixture)',
         active: true,
@@ -192,18 +204,60 @@ async function world(t: TestContext) {
           components: [component(GST, 'ca', '5', '100')],
         },
       });
-      const inactive = await putCode(a, {
+      await putCode(a, {
         code: 'TEST-OFF',
         label: 'Inactive (fixture)',
         active: false,
         version: { effectiveFrom: '2026-01-01', components: both },
       });
-      const otherTenantCode = await putCode(b, {
-        code: 'TEST-GST-PST',
-        label: 'GST + PST (tenant B)',
+      // T6: a code whose version has no components (zero-rated, fixture).
+      await putCode(a, {
+        code: 'TEST-ZERO',
+        label: 'Zero-rated (fixture)',
+        active: true,
+        version: { effectiveFrom: '2026-01-01', components: [] },
+      });
+      // A partly recoverable input component (fixture): half of it.
+      await putCode(a, {
+        code: 'TEST-GST-HALF',
+        label: 'GST, half recoverable (fixture)',
+        active: true,
+        version: {
+          effectiveFrom: '2026-01-01',
+          components: [component(GST, 'ca', '5', '50')],
+        },
+      });
+      // A code only tenant B has: in tenant A it is not a code.
+      await putCode(b, {
+        code: 'TEST-B-ONLY',
+        label: 'Tenant B (fixture)',
         active: true,
         version: { effectiveFrom: '2026-01-01', components: both },
       });
+      // Registrations (E12): company A in both jurisdictions; company B in
+      // the federal one only.
+      const register = async (
+        company: string,
+        jurisdictionId: string,
+        from = '2026-01-01',
+      ) => {
+        const receipt = randomUUID();
+        await admin.query(
+          `INSERT INTO platform.tax_catalog_receipts(tenant_id,environment_id,receipt_id,principal_id,action,digest,details)
+           VALUES ($1,$2,$3,$4,'putRegistration',repeat('c',64),'{}')`,
+          [a.tenant, a.environment, receipt, issuer],
+        );
+        const id = randomUUID();
+        await admin.query(
+          `INSERT INTO platform.tax_registrations(tenant_id,environment_id,registration_id,company_id,jurisdiction_id,
+             registration_number,effective_from,receipt_id) VALUES ($1,$2,$3,$4,$5,'RT-0001',$6,$7)`,
+          [a.tenant, a.environment, id, company, jurisdictionId, from, receipt],
+        );
+        return id;
+      };
+      const gstA = await register(companyA, 'ca');
+      await register(companyA, 'ca-bc');
+      await register(companyB, 'ca');
 
       const as = async <T>(
         principal: string,
@@ -222,47 +276,65 @@ async function world(t: TestContext) {
           client.release();
         }
       };
+      /** Seeds a consumed grant for the runtime transaction `xact`. */
+      const seedGrant = async (
+        scope: Scope,
+        grant: string,
+        capability: string,
+        record: string,
+        xact: string | null,
+      ) =>
+        admin.query(
+          `INSERT INTO platform.open_item_approval_grants(tenant_id,environment_id,grant_id,capability_id,
+             principal_id,human_id,release_id,fence,operation_id,request_key,input,channel,consumed_at,
+             invocation_id,consumed_xact)
+           VALUES ($1,$2,$3,$4,$5,$5,gen_random_uuid(),1,'example.billing:operation.fee_note_issue',
+             gen_random_uuid(),$6,'staff',clock_timestamp(),gen_random_uuid(),
+             CASE WHEN $7::text IS NULL THEN pg_current_xact_id() ELSE $7::xid8 END)`,
+          [
+            scope.tenant,
+            scope.environment,
+            grant,
+            capability,
+            issuer,
+            JSON.stringify({ recordId: record }),
+            xact,
+          ],
+        );
+      const xactOf = async (client: PoolClient) =>
+        (
+          await client.query<{ x: string }>(
+            'SELECT pg_current_xact_id()::text AS x',
+          )
+        ).rows[0]!.x;
       /** An issue transaction: its grant consumed here, then the assessment, then COMMIT. */
       const issue = (spec: Issue, scope: Scope = a): Promise<Assessment> =>
         as(
           issuer,
           async (client) => {
             const record = spec.record ?? randomUUID();
-            const grant = randomUUID();
+            const grant = spec.grantKey ?? randomUUID();
             await client.query('BEGIN');
-            const xact = (
-              await client.query<{ x: string }>(
-                'SELECT pg_current_xact_id()::text AS x',
-              )
-            ).rows[0]!.x;
-            if (spec.grant !== 'none')
-              await admin.query(
-                `INSERT INTO platform.open_item_approval_grants(tenant_id,environment_id,grant_id,capability_id,
-                   principal_id,human_id,release_id,fence,operation_id,request_key,input,channel,consumed_at,
-                   invocation_id,consumed_xact)
-                 VALUES ($1,$2,$3,$4,$5,$5,gen_random_uuid(),1,'example.billing:operation.fee_note_issue',
-                   gen_random_uuid(),$6,'staff',clock_timestamp(),gen_random_uuid(),
-                   CASE WHEN $8 THEN $7::xid8 ELSE pg_current_xact_id() END)`,
-                [
-                  scope.tenant,
-                  scope.environment,
-                  grant,
-                  ISSUE,
-                  issuer,
-                  JSON.stringify({ recordId: spec.grantRecord ?? record }),
-                  xact,
-                  spec.grant !== 'otherTransaction',
-                ],
+            const xact = await xactOf(client);
+            if (spec.grant !== 'none' && spec.grantKey === undefined)
+              await seedGrant(
+                scope,
+                grant,
+                ISSUE,
+                spec.grantRecord ?? record,
+                spec.grant === 'otherTransaction' ? null : xact,
               );
             const result = (
               await client.query<{ r: Assessment }>(
-                'SELECT platform.open_item_assess_tax($1,$2,$3,$4,$5,$6,$7,2,$8,$9) AS r',
+                'SELECT platform.open_item_assess_tax($1,$2,$3,$4,$5,$6,$7,$8,$9,2,$10,$11) AS r',
                 [
                   grant,
                   spec.company,
-                  ENTITY,
+                  spec.entity ?? ENTITY,
                   record,
                   spec.direction ?? 'output',
+                  spec.effect ?? 'charge',
+                  spec.currency ?? 'CAD',
                   spec.declared ?? null,
                   spec.documentDate === undefined
                     ? '2026-03-15'
@@ -277,6 +349,21 @@ async function world(t: TestContext) {
           },
           scope,
         );
+      /** A void transaction: its grant consumed here, then the withdrawal. */
+      const withdraw = (record: string, capability = VOID) =>
+        as(issuer, async (client) => {
+          const grant = randomUUID();
+          await client.query('BEGIN');
+          await seedGrant(a, grant, capability, record, await xactOf(client));
+          const result = (
+            await client.query<{ r: boolean }>(
+              'SELECT platform.open_item_withdraw_tax($1,$2,$3) AS r',
+              [grant, ENTITY, record],
+            )
+          ).rows[0]!.r;
+          await client.query('COMMIT');
+          return result;
+        });
       const read = (principal: string, record: string, scope: Scope = a) =>
         as(
           principal,
@@ -289,12 +376,22 @@ async function world(t: TestContext) {
             ).rows[0]!.r,
           scope,
         );
-      const twoLines = (code = gstPst): Line[] => [
-        { lineId: randomUUID(), codeId: code, base: '10.10' },
-        { lineId: randomUUID(), codeId: code, base: '10.10' },
+      const twoLines = (code = 'TEST-GST-PST'): Line[] => [
+        { lineId: randomUUID(), code, base: '10.10' },
+        { lineId: randomUUID(), code, base: '10.10' },
       ];
       const taxOf = (assessment: Assessment, id: string) =>
         assessment.components.find((c) => c.componentId === id);
+      const putVersion = (code: string, effectiveFrom: string, rate: string) =>
+        putCode(a, {
+          code,
+          label: `${code} (fixture)`,
+          active: true,
+          version: {
+            effectiveFrom,
+            components: [component(GST, 'ca', rate, '100')],
+          },
+        });
 
       await t.test(
         'totals are computed at issue, rounded once per component per document',
@@ -311,11 +408,24 @@ async function world(t: TestContext) {
           );
           assert.equal(Number(taxOf(result, PST)?.unrounded), 1.414);
           assert.equal(result.taxTotal, '2.42');
+          // E5: the total is the sum of the component rows, the one value.
+          assert.equal(
+            result.components
+              .reduce((sum, c) => sum + Math.round(Number(c.tax) * 100), 0)
+              .toString(),
+            '242',
+            'the tax total is not the sum of its component rows',
+          );
           assert.equal(result.grandTotal, '22.62');
           assert.equal(result.taxPoint, '2026-03-15');
           assert.equal(result.taxPointSource, 'documentDate');
           assert.equal(result.companyId, companyA);
           assert.equal(result.lines.length, 4);
+          // Output tax recovers nothing; the registration is the evidence.
+          assert.equal(taxOf(result, GST)?.recoverable, '0.00');
+          assert.equal(taxOf(result, GST)?.registrationId, gstA);
+          assert.equal(result.effect, 'charge');
+          assert.equal(result.currency, 'CAD');
         },
       );
 
@@ -376,6 +486,7 @@ async function world(t: TestContext) {
               declared: '2025-12-31',
             }),
             /tax\.noVersionInForce/u,
+            'a document before its code has a version was assessed',
           );
         },
       );
@@ -396,15 +507,10 @@ async function world(t: TestContext) {
               },
             ],
           });
+          const pst = taxOf(lineExempt, PST);
           assert.deepEqual(
-            taxOf(lineExempt, PST),
-            {
-              componentId: PST,
-              taxableBase: '10.10',
-              exemptBase: '10.10',
-              unrounded: '0.7070000000',
-              tax: '0.71',
-            },
+            [pst?.taxableBase, pst?.exemptBase, pst?.unrounded, pst?.tax],
+            ['10.10', '10.10', '0.7070000000', '0.71'],
             'the exempt component total differs',
           );
           assert.equal(taxOf(lineExempt, GST)?.tax, '1.01');
@@ -423,6 +529,15 @@ async function world(t: TestContext) {
           });
           assert.equal(taxOf(party, PST)?.tax, '0.00', 'an exempt party taxed');
           assert.equal(party.grandTotal, '21.21');
+          // An exempt component is charged by a company not registered for it.
+          const unregistered = await issue({
+            company: companyB,
+            lines: twoLines(),
+            exemptions: [
+              { componentId: PST, scope: 'party', reason: 'Exempt body E-9' },
+            ],
+          });
+          assert.equal(taxOf(unregistered, PST)?.registrationId, null);
           await assert.rejects(
             issue({
               company: companyA,
@@ -432,6 +547,7 @@ async function world(t: TestContext) {
               ],
             }),
             /tax\.exemptionUnmatched/u,
+            'a mistyped exemption fell through to taxed',
           );
           await assert.rejects(
             issue({
@@ -473,6 +589,7 @@ async function world(t: TestContext) {
               grant: 'otherTransaction',
             }),
             /openItem\.taxUnbound/u,
+            'a grant consumed in another transaction was assessed',
           );
           await assert.rejects(
             issue({
@@ -488,21 +605,255 @@ async function world(t: TestContext) {
             issue({ company: companyA, record, lines: twoLines() }),
             /document_tax_once/u,
           );
+          // E2: one issue is assessed once, whatever entity it is named under.
           await assert.rejects(
-            issue({ company: companyA, lines: twoLines(inactive) }),
+            as(issuer, async (client) => {
+              const grant = randomUUID(),
+                twice = randomUUID();
+              await client.query('BEGIN');
+              await seedGrant(a, grant, ISSUE, twice, await xactOf(client));
+              for (const entity of [ENTITY, 'example.billing:entity.other'])
+                await client.query(
+                  'SELECT platform.open_item_assess_tax($1,$2,$3,$4,$5,$6,$7,$8,$9,2,$10,$11)',
+                  [
+                    grant,
+                    companyA,
+                    entity,
+                    twice,
+                    'output',
+                    'charge',
+                    'CAD',
+                    null,
+                    '2026-03-15',
+                    JSON.stringify(twoLines()),
+                    '[]',
+                  ],
+                );
+            }),
+            /document_tax_once_per_issue/u,
+            'one issue was assessed twice under two entity IDs',
+          );
+          await assert.rejects(
+            issue({ company: companyA, lines: twoLines('TEST-OFF') }),
             /tax\.codeInactive/u,
           );
           // A code of another tenant is not a code here.
           await assert.rejects(
-            issue({ company: companyA, lines: twoLines(otherTenantCode) }),
+            issue({ company: companyA, lines: twoLines('TEST-B-ONLY') }),
             /tax\.codeUnavailable/u,
+          );
+          await assert.rejects(
+            issue({ company: companyA, lines: twoLines(null as never) }),
+            /tax\.lineCodeMissing/u,
+            'a line with no code was assessed as untaxed',
           );
           await assert.rejects(
             issue({
               company: companyA,
-              lines: [{ lineId: randomUUID(), codeId: gstOnly, base: '1.005' }],
+              lines: [
+                { lineId: randomUUID(), code: 'TEST-GST', base: '1.005' },
+              ],
             }),
             /tax\.assessmentInvalid/u,
+          );
+          await assert.rejects(
+            issue({
+              company: companyA,
+              lines: [
+                { lineId: randomUUID(), code: 'TEST-GST', base: '-1.00' },
+              ],
+            }),
+            /tax\.assessmentInvalid/u,
+          );
+          // E6: one line spelled twice is one line, refused as a duplicate.
+          const line = randomUUID();
+          await assert.rejects(
+            issue({
+              company: companyA,
+              lines: [
+                { lineId: line, code: 'TEST-GST', base: '1.00' },
+                { lineId: line.toUpperCase(), code: 'TEST-GST', base: '1.00' },
+              ],
+            }),
+            /tax\.assessmentInvalid/u,
+            'a line spelled in two cases was assessed twice',
+          );
+        },
+      );
+
+      await t.test(
+        'every line keeps its code, including a code with no components',
+        async () => {
+          const zero = {
+            lineId: randomUUID(),
+            code: 'TEST-ZERO',
+            base: '5.00',
+          };
+          const result = await issue({
+            company: companyA,
+            lines: [zero, ...twoLines('TEST-GST')],
+          });
+          assert.equal(result.subtotal, '25.20');
+          assert.equal(result.taxTotal, '1.01', 'the tax total differs');
+          assert.equal(result.documentLines.length, 3);
+          assert.ok(
+            result.documentLines.some(
+              (l) => l.lineId === zero.lineId && l.base === '5.00',
+            ),
+            'a zero-component line left no row',
+          );
+        },
+      );
+
+      await t.test(
+        'a credit carries its own effect and the original tax point, in its currency',
+        async () => {
+          const credit = await issue({
+            company: companyA,
+            lines: twoLines(),
+            effect: 'credit',
+            currency: 'USD',
+            declared: '2026-03-15',
+          });
+          assert.equal(credit.effect, 'credit', 'a credit stored as a charge');
+          assert.equal(credit.currency, 'USD', 'the currency was not stored');
+          assert.equal(credit.taxTotal, '2.42', 'the credit tax total differs');
+          await assert.rejects(
+            issue({ company: companyA, lines: twoLines(), effect: 'credit' }),
+            /tax\.taxPointMissing/u,
+            'a credit with no declared tax point took its own date',
+          );
+          await assert.rejects(
+            issue({ company: companyA, lines: twoLines(), currency: 'cad' }),
+            /tax\.assessmentInvalid/u,
+          );
+        },
+      );
+
+      await t.test(
+        'input tax recovers its share once, and nothing without a registration',
+        async () => {
+          const bill = await issue({
+            company: companyA,
+            lines: twoLines('TEST-GST-HALF'),
+            direction: 'input',
+          });
+          // 2 x 0.505 = 1.01; half of each, 0.2525, would round to 0.25 per
+          // line (0.50); once per component: 0.505 -> 0.51.
+          assert.equal(taxOf(bill, GST)?.tax, '1.01', 'the input tax differs');
+          assert.equal(
+            taxOf(bill, GST)?.recoverable,
+            '0.51',
+            'the recoverable share was not rounded once per component',
+          );
+          const full = await issue({
+            company: companyA,
+            lines: twoLines(),
+            direction: 'input',
+          });
+          assert.equal(taxOf(full, GST)?.recoverable, '1.01');
+          assert.equal(taxOf(full, PST)?.recoverable, '0.00');
+          // Company B is not registered in ca-bc: PST is input tax it bears
+          // and recovers nothing; its GST it recovers.
+          const other = await issue({
+            company: companyB,
+            lines: twoLines(),
+            direction: 'input',
+          });
+          assert.equal(taxOf(other, GST)?.recoverable, '1.01');
+          const unregistered = await issue({
+            company: randomUUID(),
+            lines: twoLines('TEST-GST'),
+            direction: 'input',
+          });
+          assert.equal(
+            taxOf(unregistered, GST)?.recoverable,
+            '0.00',
+            'an unregistered company recovered input tax',
+          );
+          await assert.rejects(
+            issue({ company: companyB, lines: twoLines() }),
+            /tax\.companyNotRegistered/u,
+            'output tax charged by a company not registered for it',
+          );
+        },
+      );
+
+      await t.test(
+        'a void marks the assessment withdrawn, and a version may not start on or before a live tax point',
+        async () => {
+          await putVersion('TEST-E8', '2026-01-01', '5');
+          const record = randomUUID();
+          await issue({
+            company: companyA,
+            record,
+            lines: twoLines('TEST-E8'),
+            declared: '2026-08-01',
+          });
+          await assert.rejects(
+            putVersion('TEST-E8', '2026-07-15', '6'),
+            /tax\.versionBeforeAssessed/u,
+            'a version started before a live assessment it would contradict',
+          );
+          await assert.rejects(
+            withdraw(record, ISSUE),
+            /openItem\.taxUnbound/u,
+          );
+          assert.equal(await withdraw(record), true);
+          assert.equal(
+            (await read(tenantReader, record)).withdrawn,
+            true,
+            'a voided document was not marked withdrawn',
+          );
+          assert.equal(await withdraw(randomUUID()), false);
+          await putVersion('TEST-E8', '2026-07-15', '6');
+        },
+      );
+
+      await t.test(
+        'the preview computes the same figures and stores nothing',
+        async () => {
+          const preview = await as(
+            readerA,
+            async (client) =>
+              (
+                await client.query<{ r: Assessment }>(
+                  'SELECT platform.document_tax_preview($1,$2,$3,$4,$5,$6,2,$7,$8) AS r',
+                  [
+                    companyA,
+                    'output',
+                    'charge',
+                    'CAD',
+                    null,
+                    '2026-03-15',
+                    JSON.stringify(twoLines()),
+                    '[]',
+                  ],
+                )
+              ).rows[0]!.r,
+          );
+          assert.equal(
+            preview.grandTotal,
+            '22.62',
+            'the preview grand total differs',
+          );
+          await assert.rejects(
+            as(readerA, (client) =>
+              client.query(
+                'SELECT platform.document_tax_preview($1,$2,$3,$4,$5,$6,2,$7,$8)',
+                [
+                  companyB,
+                  'output',
+                  'charge',
+                  'CAD',
+                  null,
+                  '2026-03-15',
+                  JSON.stringify(twoLines('TEST-GST')),
+                  '[]',
+                ],
+              ),
+            ),
+            /tax\.readUnavailable/u,
           );
         },
       );
@@ -520,7 +871,7 @@ async function world(t: TestContext) {
           await issue({
             company: companyB,
             record: recordB,
-            lines: twoLines(gstOnly),
+            lines: twoLines('TEST-GST'),
           });
           assert.equal((await read(readerA, recordA)).companyId, companyA);
           await assert.rejects(
@@ -557,38 +908,20 @@ async function world(t: TestContext) {
             const record = randomUUID(),
               grant = randomUUID();
             await client.query('BEGIN');
-            const xact = (
-              await client.query<{ x: string }>(
-                'SELECT pg_current_xact_id()::text AS x',
-              )
-            ).rows[0]!.x;
-            await admin.query(
-              `INSERT INTO platform.open_item_approval_grants(tenant_id,environment_id,grant_id,capability_id,
-                 principal_id,human_id,release_id,fence,operation_id,request_key,input,channel,consumed_at,
-                 invocation_id,consumed_xact)
-               VALUES ($1,$2,$3,$4,$5,$5,gen_random_uuid(),1,'example.billing:operation.fee_note_issue',
-                 gen_random_uuid(),$6,'staff',clock_timestamp(),gen_random_uuid(),$7::xid8)`,
-              [
-                a.tenant,
-                a.environment,
-                grant,
-                ISSUE,
-                issuer,
-                JSON.stringify({ recordId: record }),
-                xact,
-              ],
-            );
+            await seedGrant(a, grant, ISSUE, record, await xactOf(client));
             await client.query(
-              'SELECT platform.open_item_assess_tax($1,$2,$3,$4,$5,$6,$7,2,$8,$9)',
+              'SELECT platform.open_item_assess_tax($1,$2,$3,$4,$5,$6,$7,$8,$9,2,$10,$11)',
               [
                 grant,
                 companyA,
                 ENTITY,
                 record,
                 'output',
+                'charge',
+                'CAD',
                 '2026-08-01',
                 null,
-                JSON.stringify(twoLines(gstOnly)),
+                JSON.stringify(twoLines('TEST-GST')),
                 '[]',
               ],
             );
@@ -631,12 +964,32 @@ async function world(t: TestContext) {
       );
 
       await t.test(
+        'a starter component keeps the starter jurisdiction in every tenant',
+        async () => {
+          await assert.rejects(
+            putCode(a, {
+              code: 'TEST-WRONG-JURISDICTION',
+              label: 'Wrong (fixture)',
+              active: true,
+              version: {
+                effectiveFrom: '2026-01-01',
+                components: [component('ca-sk.pst', 'ca-bc', '6', '0')],
+              },
+            }),
+            /tax\.componentJurisdiction/u,
+          );
+        },
+      );
+
+      await t.test(
         'the evidence is append-only and no runtime role holds a table privilege',
         async () => {
           for (const table of [
             'document_tax_assessments',
+            'document_tax_lines',
             'document_tax_line_components',
             'document_tax_component_totals',
+            'document_tax_withdrawals',
           ]) {
             await admin.query('BEGIN');
             await assert.rejects(
@@ -656,12 +1009,17 @@ async function world(t: TestContext) {
             );
             assert.equal(rls.rows[0]!.f, true, table);
           }
-          const internal = await admin.query<{ x: boolean }>(
-            `SELECT has_function_privilege('north_star_runtime',
-               'north_star_internal.tax_assess_document(uuid,text,uuid,uuid,text,date,date,integer,jsonb,jsonb)',
-               'EXECUTE') AS x`,
-          );
-          assert.equal(internal.rows[0]!.x, false);
+          for (const routine of [
+            'north_star_internal.tax_assess_document(uuid,text,uuid,uuid,text,text,text,date,date,integer,jsonb,jsonb)',
+            'north_star_internal.tax_compute_document(uuid,text,text,text,date,date,integer,jsonb,jsonb)',
+            'north_star_internal.tax_withdraw_document(text,uuid,uuid)',
+          ]) {
+            const internal = await admin.query<{ x: boolean }>(
+              `SELECT has_function_privilege('north_star_runtime', $1, 'EXECUTE') AS x`,
+              [routine],
+            );
+            assert.equal(internal.rows[0]!.x, false, routine);
+          }
         },
       );
     } finally {
@@ -671,4 +1029,4 @@ async function world(t: TestContext) {
   });
 }
 
-test('TAX-2 document tax (skeleton)', world);
+test('TAX-2 document tax (SQL seam)', world);

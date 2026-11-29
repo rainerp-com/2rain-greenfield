@@ -1003,6 +1003,18 @@
       "table": "document_tax_line_components",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "document_tax_lines",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "document_tax_withdrawals",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
     }
   ]
 }

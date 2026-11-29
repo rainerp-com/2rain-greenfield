@@ -6,8 +6,8 @@
       "name": "tax2-round-once",
       "claim": "Tax is rounded once per component per document, never per line.",
       "file": "db/migrations/0080_document_tax.sql",
-      "original": "'unrounded', CASE WHEN r.scope IS NULL THEN r.base * r.rate_percent * 0.01 ELSE 0 END)",
-      "replacement": "'unrounded', CASE WHEN r.scope IS NULL THEN round(r.base * r.rate_percent * 0.01, doc_scale) ELSE 0 END)",
+      "original": "(CASE WHEN r.scope IS NULL THEN r.base * r.rate_percent * 0.01 ELSE 0 END)",
+      "replacement": "(CASE WHEN r.scope IS NULL THEN round(r.base * r.rate_percent * 0.01, doc_scale) ELSE 0 END)",
       "test": {
         "files": ["test/postgres/document-tax.test.ts"]
       },
@@ -29,6 +29,26 @@
         },
         {
           "file": "test/postgres/document-tax.test.ts",
+          "name": "every line keeps its code, including a code with no components",
+          "expected": "the tax total differs"
+        },
+        {
+          "file": "test/postgres/document-tax.test.ts",
+          "name": "a credit carries its own effect and the original tax point, in its currency",
+          "expected": "the credit tax total differs"
+        },
+        {
+          "file": "test/postgres/document-tax.test.ts",
+          "name": "input tax recovers its share once, and nothing without a registration",
+          "expected": "the input tax differs"
+        },
+        {
+          "file": "test/postgres/document-tax.test.ts",
+          "name": "the preview computes the same figures and stores nothing",
+          "expected": "the preview grand total differs"
+        },
+        {
+          "file": "test/postgres/document-tax.test.ts",
           "name": "two companies: a company-scoped reader sees only its company, another tenant nothing",
           "expected": "company B grand total differs"
         }
@@ -36,7 +56,7 @@
     },
     {
       "name": "tax2-declared-first",
-      "claim": "A declared tax point wins over the document date.",
+      "claim": "The tax point is the declared date when one is set, before the document date.",
       "file": "db/migrations/0080_document_tax.sql",
       "original": "IF declared_point IS NOT NULL THEN point := declared_point;",
       "replacement": "IF false THEN point := declared_point;",
@@ -51,6 +71,11 @@
         },
         {
           "file": "test/postgres/document-tax.test.ts",
+          "name": "a void marks the assessment withdrawn, and a version may not start on or before a live tax point",
+          "expected": "a version started before a live assessment it would contradict"
+        },
+        {
+          "file": "test/postgres/document-tax.test.ts",
           "name": "an assessment holds each code so a back-dated version waits for it",
           "expected": "tax\\.taxPointMissing"
         }
@@ -58,10 +83,10 @@
     },
     {
       "name": "tax2-rate-at-point",
-      "claim": "Each line takes its code version in force on the tax point.",
+      "claim": "Each line takes the version of its code in force on the tax point.",
       "file": "db/migrations/0080_document_tax.sql",
-      "original": "(t, e, l.code_id) AND w.effective_from <= point\n        ORDER BY",
-      "replacement": "(t, e, l.code_id)\n        ORDER BY",
+      "original": "(t, e, c.code_id) AND w.effective_from <= point\n      ORDER BY",
+      "replacement": "(t, e, c.code_id)\n      ORDER BY",
       "test": {
         "files": ["test/postgres/document-tax.test.ts"]
       },
@@ -75,15 +100,25 @@
           "file": "test/postgres/document-tax.test.ts",
           "name": "an exempt line or party carries no tax for that component and keeps its reason",
           "expected": "the exempt component total differs"
+        },
+        {
+          "file": "test/postgres/document-tax.test.ts",
+          "name": "a credit carries its own effect and the original tax point, in its currency",
+          "expected": "the credit tax total differs"
+        },
+        {
+          "file": "test/postgres/document-tax.test.ts",
+          "name": "the preview computes the same figures and stores nothing",
+          "expected": "the preview grand total differs"
         }
       ]
     },
     {
       "name": "tax2-exemption-unmatched",
-      "claim": "An exemption that matches no line component refuses instead of leaving the line taxed.",
+      "claim": "An exemption that matches no line component refuses; it never falls through to taxed.",
       "file": "db/migrations/0080_document_tax.sql",
-      "original": "IF unmatched > 0 THEN",
-      "replacement": "IF false THEN",
+      "original": "RAISE EXCEPTION 'tax.exemptionUnmatched'",
+      "replacement": "RAISE NOTICE 'tax.exemptionUnmatched'",
       "test": {
         "files": ["test/postgres/document-tax.test.ts"]
       },
@@ -91,16 +126,16 @@
         {
           "file": "test/postgres/document-tax.test.ts",
           "name": "an exempt line or party carries no tax for that component and keeps its reason",
-          "expected": "Missing expected rejection"
+          "expected": "a mistyped exemption fell through to taxed"
         }
       ]
     },
     {
       "name": "tax2-read-company",
-      "claim": "A document assessment is read only through a membership covering its company.",
+      "claim": "A company-scoped reader reads only its own company's assessments.",
       "file": "db/migrations/0080_document_tax.sql",
-      "original": "'northstar.tax:permission.document_tax_read', 'company')",
-      "replacement": "'northstar.tax:permission.document_tax_read', 'any')",
+      "original": "a.company_id, 'northstar.tax:permission.document_tax_read', 'company')",
+      "replacement": "a.company_id, 'northstar.tax:permission.document_tax_read', 'any')",
       "test": {
         "files": ["test/postgres/document-tax.test.ts"]
       },
@@ -114,10 +149,10 @@
     },
     {
       "name": "tax2-grant-this-xact",
-      "claim": "Only an issue grant consumed in this transaction may assess.",
+      "claim": "Only an issue grant consumed in this transaction assesses tax.",
       "file": "db/migrations/0080_document_tax.sql",
-      "original": "IF NOT FOUND OR g.consumed_xact IS DISTINCT FROM pg_current_xact_id()\n     OR g.capability_id",
-      "replacement": "IF NOT FOUND\n     OR g.capability_id",
+      "original": "IF NOT FOUND OR g.consumed_xact IS DISTINCT FROM pg_current_xact_id()\n     OR g.capability_id <> 'northstar.openitem:capability.open_item_issue'",
+      "replacement": "IF NOT FOUND\n     OR g.capability_id <> 'northstar.openitem:capability.open_item_issue'",
       "test": {
         "files": ["test/postgres/document-tax.test.ts"]
       },
@@ -125,33 +160,16 @@
         {
           "file": "test/postgres/document-tax.test.ts",
           "name": "only an issue confirmed in this transaction for this record is assessed, once",
-          "expected": "Missing expected rejection"
-        }
-      ]
-    },
-    {
-      "name": "tax2-grant-record",
-      "claim": "The issue grant must be for the assessed record.",
-      "file": "db/migrations/0080_document_tax.sql",
-      "original": "\n     OR g.input->>'recordId' IS DISTINCT FROM record::text THEN",
-      "replacement": " THEN",
-      "test": {
-        "files": ["test/postgres/document-tax.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/document-tax.test.ts",
-          "name": "only an issue confirmed in this transaction for this record is assessed, once",
-          "expected": "Missing expected rejection"
+          "expected": "a grant consumed in another transaction was assessed"
         }
       ]
     },
     {
       "name": "tax2-code-share-lock",
-      "claim": "An assessment share-locks each code so a back-dated version cannot commit beside it.",
+      "claim": "An assessment holds each code it reads, so a version cannot commit beside it.",
       "file": "db/migrations/0080_document_tax.sql",
-      "original": "ORDER BY c.code_id FOR SHARE LOOP",
-      "replacement": "ORDER BY c.code_id LOOP",
+      "original": "ORDER BY c.code_id FOR SHARE;",
+      "replacement": "ORDER BY c.code_id;",
       "test": {
         "files": ["test/postgres/document-tax.test.ts"]
       },
@@ -160,6 +178,57 @@
           "file": "test/postgres/document-tax.test.ts",
           "name": "an assessment holds each code so a back-dated version waits for it",
           "expected": "a back-dated version committed beside an assessment that read the old rate"
+        }
+      ]
+    },
+    {
+      "name": "tax2-credit-effect",
+      "claim": "A credit is stored as a credit, never as a charge.",
+      "file": "db/migrations/0080_document_tax.sql",
+      "original": "requested_direction, requested_effect, currency,\n      (figures",
+      "replacement": "requested_direction, 'charge', currency,\n      (figures",
+      "test": {
+        "files": ["test/postgres/document-tax.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tax.test.ts",
+          "name": "a credit carries its own effect and the original tax point, in its currency",
+          "expected": "a credit stored as a charge"
+        }
+      ]
+    },
+    {
+      "name": "tax2-unregistered-recovers-zero",
+      "claim": "A company with no registration in the jurisdiction on the tax point recovers no input tax.",
+      "file": "db/migrations/0080_document_tax.sql",
+      "original": "WHEN requested_direction = 'input' AND reg.registration_id IS NOT NULL",
+      "replacement": "WHEN requested_direction = 'input'",
+      "test": {
+        "files": ["test/postgres/document-tax.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tax.test.ts",
+          "name": "input tax recovers its share once, and nothing without a registration",
+          "expected": "an unregistered company recovered input tax"
+        }
+      ]
+    },
+    {
+      "name": "tax2-version-before-assessed",
+      "claim": "A version cannot start on or before the tax point of a live assessment of its code.",
+      "file": "db/migrations/0080_document_tax.sql",
+      "original": "AND a.tax_point >= NEW.effective_from",
+      "replacement": "AND false",
+      "test": {
+        "files": ["test/postgres/document-tax.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tax.test.ts",
+          "name": "a void marks the assessment withdrawn, and a version may not start on or before a live tax point",
+          "expected": "a version started before a live assessment it would contradict"
         }
       ]
     }
