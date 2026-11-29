@@ -14,15 +14,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 
-import {
-  planMigrationRenumber,
-  renumberMigrations,
-} from '../../scripts/renumber-migrations.mjs';
+import { planMigrationRenumber } from '../../scripts/renumber-migrations.mjs';
 import {
   familyOf,
   FAMILY_EXCEPTIONS,
   planRungRenumber,
-  renumberRungs,
   RUNG_DIRECTORY,
   RUNTIME_FILE,
 } from '../../scripts/renumber-rungs.mjs';
@@ -35,11 +31,16 @@ const ON = JSON.stringify({
 const MIGRATIONS = resolve('scripts/renumber-migrations.mjs');
 const RUNGS = resolve('scripts/renumber-rungs.mjs');
 
-function tree(t: { after: (fn: () => void) => void }, files: Record<string, string>) {
+function tree(
+  t: { after: (fn: () => void) => void },
+  files: Record<string, string>,
+) {
   const root = mkdtempSync(join(tmpdir(), 'renumber-'));
   t.after(() => rmSync(root, { force: true, recursive: true }));
   const run = (...args: string[]) => {
-    const result = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' });
+    const result = spawnSync('git', ['-C', root, ...args], {
+      encoding: 'utf8',
+    });
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trim();
   };
@@ -108,7 +109,10 @@ test('BUILD-MODE-2 migrations: a collision is renamed after main and every exact
   const fixture = migrationCollision(t);
   const check = fixture.cli(MIGRATIONS, '--check');
   assert.equal(check.status, 1, check.stderr);
-  assert.match(check.stdout, /owed: db\/migrations\/0003_packet\.sql -> 0004_packet\.sql/u);
+  assert.match(
+    check.stdout,
+    /owed: db\/migrations\/0003_packet\.sql -> 0004_packet\.sql/u,
+  );
   assert.equal(fixture.run('status', '--porcelain'), '', '--check wrote');
 
   const result = fixture.cli(MIGRATIONS);
@@ -131,7 +135,10 @@ test('BUILD-MODE-2 migrations: a collision is renamed after main and every exact
   assert.equal(fixture.read('docs/ledger.md'), 'landed 0003_main_side\n');
   // A bare number is listed, not rewritten; a hex digest is not a number.
   assert.match(census, /see migration 0003 for/u);
-  assert.match(result.stdout, /check by hand: test\/architecture\/census\.test\.ts:2/u);
+  assert.match(
+    result.stdout,
+    /check by hand: test\/architecture\/census\.test\.ts:2/u,
+  );
   assert.doesNotMatch(result.stdout, /census\.test\.ts:3/u);
   assert.match(result.stdout, /regenerate db\/schema\.snapshot\.json/u);
 
@@ -144,9 +151,21 @@ test('BUILD-MODE-2 migrations: a collision is renamed after main and every exact
 test('BUILD-MODE-2 migrations: refuses to rename, edit or drop a migration that reached main', (t) => {
   const fixture = migrationCollision(t);
   for (const [entries, reason] of [
-    [{ 'db/migrations/0002_b.sql': sql('edited') }, /differs from main: .*append-only/u],
-    [{ 'db/migrations/0002_b.sql': null, 'db/migrations/0002_renamed.sql': sql('b') }, /0002_b\.sql is on main but not in this tree/u],
-    [{ 'db/migrations/0006_main_side.sql': sql('dup') }, /reuses the description/u],
+    [
+      { 'db/migrations/0002_b.sql': sql('edited') },
+      /differs from main: .*append-only/u,
+    ],
+    [
+      {
+        'db/migrations/0002_b.sql': null,
+        'db/migrations/0002_renamed.sql': sql('b'),
+      },
+      /0002_b\.sql is on main but not in this tree/u,
+    ],
+    [
+      { 'db/migrations/0006_main_side.sql': sql('dup') },
+      /reuses the description/u,
+    ],
   ] as const) {
     fixture.run('reset', '-q', '--hard');
     fixture.run('clean', '-qfd');
@@ -155,7 +174,11 @@ test('BUILD-MODE-2 migrations: refuses to rename, edit or drop a migration that 
     const result = fixture.cli(MIGRATIONS);
     assert.equal(result.status, 3, result.stdout);
     assert.match(result.stderr, reason);
-    assert.equal(fixture.run('status', '--porcelain'), before, 'a refusal wrote');
+    assert.equal(
+      fixture.run('status', '--porcelain'),
+      before,
+      'a refusal wrote',
+    );
   }
   // A packet that has not merged main yet is told to merge first.
   fixture.run('reset', '-q', '--hard', 'HEAD^1');
@@ -170,12 +193,17 @@ const runtime = (surface: number) =>
   `export const T = {\n  [REQUEST_RUNTIME_PROJECTION_FAMILIES.surface]: {\n    capabilityId: 'x',\n    // ${String(surface)} reads the last thing.\n    maximumSupportedVersion: ${String(surface)},\n  },\n};\n`;
 
 /** main claimed surface 61 and operation 12 while the packet claimed the same. */
-function rungCollision(t: { after: (fn: () => void) => void }, packetRaisesRuntime = true) {
+function rungCollision(
+  t: { after: (fn: () => void) => void },
+  packetRaisesRuntime = true,
+) {
   const fixture = tree(t, {
     [`${RUNG_DIRECTORY}/billing.ts`]: rungFile(
       'export const BILLING_READER = 30;\nexport const OLD_OPERATION_READER = 11;\nexport const BOOKING_FULFILMENT_READER = 6;\nexport const SOME_QUERY_READER = 7;',
     ),
-    [`${RUNG_DIRECTORY}/surface.ts`]: rungFile('export const BOARD_READER = 60;'),
+    [`${RUNG_DIRECTORY}/surface.ts`]: rungFile(
+      'export const BOARD_READER = 60;',
+    ),
     [RUNTIME_FILE]: runtime(60),
   });
   fixture.run('checkout', '-qb', 'packet');
@@ -215,13 +243,19 @@ test('BUILD-MODE-2 rungs: a collision moves after main, per family, sharing kept
   assert.match(packet, /PACKET_ALIAS_READER = 62;/u);
   assert.match(packet, /PACKET_OPERATION_READER = 13;/u);
   assert.match(packet, /PACKET_REUSE_READER = BOARD_READER;/u);
-  assert.match(fixture.read(`${RUNG_DIRECTORY}/main.ts`), /MAIN_FEATURE_READER = 61;/u);
+  assert.match(
+    fixture.read(`${RUNG_DIRECTORY}/main.ts`),
+    /MAIN_FEATURE_READER = 61;/u,
+  );
   assert.match(
     fixture.read('test/evidence/PACKET.expected-red.json'),
     /PACKET_FEATURE_READER = 62;/u,
   );
   assert.match(fixture.read(RUNTIME_FILE), /maximumSupportedVersion: 62,/u);
-  assert.match(result.stdout, /check by hand: .*packet\.ts:1 may name an old rung/u);
+  assert.match(
+    result.stdout,
+    /check by hand: .*packet\.ts:1 may name an old rung/u,
+  );
   assert.match(result.stdout, /runtime's operation maximum/u);
 
   const again = fixture.cli(RUNGS, '--check');
@@ -232,18 +266,48 @@ test('BUILD-MODE-2 rungs: the runtime maximum never rises for a rung the packet 
   const fixture = rungCollision(t, false);
   const result = fixture.cli(RUNGS);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(fixture.read(`${RUNG_DIRECTORY}/packet.ts`), /PACKET_FEATURE_READER = 62;/u);
+  assert.match(
+    fixture.read(`${RUNG_DIRECTORY}/packet.ts`),
+    /PACKET_FEATURE_READER = 62;/u,
+  );
   assert.match(fixture.read(RUNTIME_FILE), /maximumSupportedVersion: 61,/u);
-  assert.match(result.stdout, /check by hand: the runtime's surface maximum is 61/u);
+  assert.match(
+    result.stdout,
+    /check by hand: the runtime's surface maximum is 61/u,
+  );
 });
 
 test('BUILD-MODE-2 rungs: refuses a renumbered base rung, a removed one and a name without its family', (t) => {
   const fixture = rungCollision(t);
   for (const [entries, reason] of [
-    [{ [`${RUNG_DIRECTORY}/surface.ts`]: rungFile('export const BOARD_READER = 59;') }, /BOARD_READER is 60 on main and 59 here/u],
-    [{ [`${RUNG_DIRECTORY}/surface.ts`]: rungFile('// gone') }, /BOARD_READER .* is on main but not in this tree/u],
-    [{ [`${RUNG_DIRECTORY}/odd.ts`]: rungFile('export const ODD_FULFILMENT_READER = 12;') }, /ODD_FULFILMENT_READER = 12 does not name its family/u],
-    [{ [`${RUNG_DIRECTORY}/twice.ts`]: rungFile('export const BOARD_READER = 60;') }, /BOARD_READER is declared twice/u],
+    [
+      {
+        [`${RUNG_DIRECTORY}/surface.ts`]: rungFile(
+          'export const BOARD_READER = 59;',
+        ),
+      },
+      /BOARD_READER is 60 on main and 59 here/u,
+    ],
+    [
+      { [`${RUNG_DIRECTORY}/surface.ts`]: rungFile('// gone') },
+      /BOARD_READER .* is on main but not in this tree/u,
+    ],
+    [
+      {
+        [`${RUNG_DIRECTORY}/odd.ts`]: rungFile(
+          'export const ODD_FULFILMENT_READER = 12;',
+        ),
+      },
+      /ODD_FULFILMENT_READER = 12 does not name its family/u,
+    ],
+    [
+      {
+        [`${RUNG_DIRECTORY}/twice.ts`]: rungFile(
+          'export const BOARD_READER = 60;',
+        ),
+      },
+      /BOARD_READER is declared twice/u,
+    ],
   ] as const) {
     fixture.run('reset', '-q', '--hard');
     fixture.run('clean', '-qfd');
@@ -252,7 +316,11 @@ test('BUILD-MODE-2 rungs: refuses a renumbered base rung, a removed one and a na
     const result = fixture.cli(RUNGS);
     assert.equal(result.status, 3, result.stdout);
     assert.match(result.stderr, reason);
-    assert.equal(fixture.run('status', '--porcelain'), before, 'a refusal wrote');
+    assert.equal(
+      fixture.run('status', '--porcelain'),
+      before,
+      'a refusal wrote',
+    );
   }
 });
 
@@ -280,9 +348,16 @@ test('BUILD-MODE-2 strict mode: both scripts refuse before reading or writing, e
         env: { ...process.env, NORTH_STAR_BUILD_MODE: '', ...env },
       });
       assert.equal(result.status, 2, `${how}: ${result.stdout}`);
-      assert.match(result.stderr, /strict mode .*renumber by hand\. Nothing was read or written\./u);
+      assert.match(
+        result.stderr,
+        /strict mode .*renumber by hand\. Nothing was read or written\./u,
+      );
     }
-    assert.equal(fixture.run('status', '--porcelain'), before, `${how}: strict wrote`);
+    assert.equal(
+      fixture.run('status', '--porcelain'),
+      before,
+      `${how}: strict wrote`,
+    );
   }
   // A tree without build-mode.json is strict too.
   fixture.write({ 'build-mode.json': null });
@@ -300,8 +375,16 @@ test('BUILD-MODE-2 rungs: every rung on this tree has a family, and the ladder n
   assert.deepEqual(plan.moves, []);
   for (const [name, { value }] of plan.ladder.rungs) {
     const family = familyOf(name, value, plan.ladder);
-    assert.ok(['agent', 'operation', 'query', 'surface'].includes(family), name);
+    assert.ok(
+      ['agent', 'operation', 'query', 'surface'].includes(family),
+      name,
+    );
   }
-  assert.deepEqual(Object.keys(FAMILY_EXCEPTIONS), ['BOOKING_FULFILMENT_READER']);
-  assert.ok(plan.ladder.literal !== undefined, 'the runtime surface maximum was not found');
+  assert.deepEqual(Object.keys(FAMILY_EXCEPTIONS), [
+    'BOOKING_FULFILMENT_READER',
+  ]);
+  assert.ok(
+    plan.ladder.literal !== undefined,
+    'the runtime surface maximum was not found',
+  );
 });

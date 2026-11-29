@@ -111,7 +111,9 @@ export function familyOf(name, value, base) {
   if (base === undefined) return 'surface';
   const others = Math.max(
     0,
-    ...['operation', 'query', 'agent'].map((family) => base.top.get(family) ?? 0),
+    ...['operation', 'query', 'agent'].map(
+      (family) => base.top.get(family) ?? 0,
+    ),
   );
   if (value > others && value >= base.surfaceMinimum) return 'surface';
   throw new RenumberRefusal(
@@ -170,9 +172,13 @@ export function planRungRenumber({ root, base }) {
       (a, b) => a - b,
     );
     if (values[0] > top) continue;
-    const mapping = new Map(values.map((value, index) => [value, top + 1 + index]));
+    const mapping = new Map(
+      values.map((value, index) => [value, top + 1 + index]),
+    );
     mappings.set(family, mapping);
-    for (const rung of fresh.sort((a, b) => a.value - b.value || (a.name < b.name ? -1 : 1))) {
+    for (const rung of fresh.sort(
+      (a, b) => a.value - b.value || (a.name < b.name ? -1 : 1),
+    )) {
       moves.push({ ...rung, family, to: mapping.get(rung.value) });
     }
   }
@@ -183,7 +189,8 @@ export function renumberRungs({ root, base, branch, check = false }) {
   const plan = planRungRenumber({ root, base });
   const lines = [];
   const owed = plan.moves.length > 0;
-  if (!owed) lines.push(`renumber-rungs: every new rung already follows ${base}`);
+  if (!owed)
+    lines.push(`renumber-rungs: every new rung already follows ${base}`);
   for (const move of plan.moves) {
     lines.push(
       `${check ? 'owed' : 'moved'}: ${move.name} (${move.family}, ${move.file}) ${String(move.value)} -> ${String(move.to)}`,
@@ -235,13 +242,21 @@ export function renumberRungs({ root, base, branch, check = false }) {
   for (const name of [...new Set(written)]) lines.push(`rewrote ${name}`);
 
   const old = [...new Set(plan.moves.map(({ value }) => value))];
-  const number = new RegExp(`(?<![0-9A-Za-z.])(${old.join('|')})(?![0-9A-Za-z])`, 'u');
-  const context = /rung|reader|floor|minimumVersion|maximumSupportedVersion|^\s*\/\/\s*\d+\s/iu;
+  const number = new RegExp(
+    `(?<![0-9A-Za-z.])(${old.join('|')})(?![0-9A-Za-z])`,
+    'u',
+  );
+  const context =
+    /rung|reader|floor|minimumVersion|maximumSupportedVersion|^\s*\/\/\s*\d+\s/iu;
   for (const name of changedFiles(root, base)) {
     const text = readText(root, name);
     if (text === undefined) continue;
     text.split('\n').forEach((line, index) => {
-      if (number.test(line) && context.test(line) && !/^export const /u.test(line)) {
+      if (
+        number.test(line) &&
+        context.test(line) &&
+        !/^export const /u.test(line)
+      ) {
         lines.push(
           `check by hand: ${name}:${String(index + 1)} may name an old rung: ${line.trim().slice(0, 120)}`,
         );
@@ -258,7 +273,9 @@ export function renumberRungs({ root, base, branch, check = false }) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  process.exitCode = runCli('renumber-rungs', process.argv.slice(2), (options) =>
-    renumberRungs(options),
+  process.exitCode = runCli(
+    'renumber-rungs',
+    process.argv.slice(2),
+    (options) => renumberRungs(options),
   );
 }

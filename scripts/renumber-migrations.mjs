@@ -117,7 +117,9 @@ export function renumberMigrations({ root, base, check = false }) {
     );
   }
   for (const { from, to } of plan.renames) {
-    lines.push(`${check ? 'owed' : 'renamed'}: ${MIGRATION_DIRECTORY}/${from} -> ${to}`);
+    lines.push(
+      `${check ? 'owed' : 'renamed'}: ${MIGRATION_DIRECTORY}/${from} -> ${to}`,
+    );
   }
   if (check || !owed) return { lines, owed, plan };
 

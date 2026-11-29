@@ -6,8 +6,10 @@
 // only while build-mode switch `mergeTimeRenumbering` is on. In strict mode they
 // refuse before reading or writing anything: renumbering is by hand, as before.
 import { spawnSync } from 'node:child_process';
+import console from 'node:console';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import process from 'node:process';
 
 import { buildModeSwitch } from './build-mode.mjs';
 
@@ -44,9 +46,13 @@ export function renumberingAllowed(root, env = process.env) {
  */
 export function branchTip(root) {
   const merging =
-    spawnSync('git', ['-C', root, 'rev-parse', '--verify', '--quiet', 'MERGE_HEAD'], {
-      encoding: 'utf8',
-    }).status === 0;
+    spawnSync(
+      'git',
+      ['-C', root, 'rev-parse', '--verify', '--quiet', 'MERGE_HEAD'],
+      {
+        encoding: 'utf8',
+      },
+    ).status === 0;
   if (merging) return git(root, 'rev-parse', 'HEAD').trim();
   const parents = git(root, 'rev-list', '--parents', '-n', '1', 'HEAD')
     .trim()
@@ -106,9 +112,14 @@ export function readText(root, name) {
 export function rewriteExact(root, files, replacements, boundary) {
   const keys = [...replacements.keys()].sort((a, b) => b.length - a.length);
   if (keys.length === 0) return [];
-  const escaped = keys.map((key) => key.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'));
+  const escaped = keys.map((key) =>
+    key.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'),
+  );
   const pattern = boundary
-    ? new RegExp(`${boundary.before}(${escaped.join('|')})${boundary.after}`, 'gu')
+    ? new RegExp(
+        `${boundary.before}(${escaped.join('|')})${boundary.after}`,
+        'gu',
+      )
     : new RegExp(`(${escaped.join('|')})`, 'gu');
   const written = [];
   for (const name of files) {
@@ -159,13 +170,21 @@ export function runCli(label, argv, run) {
     return EXIT.strict;
   }
   try {
-    git(options.root, 'rev-parse', '--verify', '--quiet', `${options.base}^{commit}`);
+    git(
+      options.root,
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      `${options.base}^{commit}`,
+    );
     const report = run(options);
     for (const line of report.lines) console.log(line);
     return options.check && report.owed ? EXIT.owed : EXIT.ok;
   } catch (error) {
     if (error instanceof RenumberRefusal) {
-      console.error(`${label}: REFUSED — ${error.message}. Nothing was written.`);
+      console.error(
+        `${label}: REFUSED — ${error.message}. Nothing was written.`,
+      );
       return EXIT.refused;
     }
     throw error;
