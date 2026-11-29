@@ -988,14 +988,8 @@ export function bindLineTotals(
     ...coreWritten.keys(),
   ]);
   const resolvedReads = new Set<string>();
-  for (const declaration of v6.resolvedValues ?? []) {
-    const {
-      entityId,
-      schemaVersion: _version,
-      tiers,
-      referenceQueryId,
-      ...binding
-    } = declaration;
+  for (const binding of v6.resolvedValues ?? []) {
+    const { entityId, tiers, referenceQueryId } = binding;
     const invalid = (message: string) =>
       refuse('$.resolvedValues', binding.fieldId, message);
     const source = (id: string, kind: 'list' | 'get') =>
@@ -1182,19 +1176,38 @@ export function bindLineTotals(
       );
     resolvedReads.add(binding.referenceFieldId);
     resolvedReads.add(tiers.rows.quantityFieldId);
-    const { queryId: _rowQuery, ...rows } = tiers.rows;
-    const { queryId: _assignmentQuery, ...assigned } = tiers.tables.assignment;
     const entries = resolved.get(entityId) ?? [];
     entries.push({
-      ...binding,
+      fieldId: binding.fieldId,
+      parentRelationId: binding.parentRelationId,
+      referenceFieldId: binding.referenceFieldId,
       referenceEntityId: referenceId,
+      sourceByHeader: binding.sourceByHeader,
+      basis: binding.basis,
+      basisFieldId: binding.basisFieldId,
+      actorFieldId: binding.actorFieldId,
+      sourceRowFieldId: binding.sourceRowFieldId,
+      referenceValueFieldId: binding.referenceValueFieldId,
+      tableFieldId: binding.tableFieldId,
       tables: {
         entityId: tableId,
         rankFieldId: tiers.tables.rankFieldId,
         match,
-        assignment: { ...assigned, entityId: assignmentId },
+        assignment: {
+          entityId: assignmentId,
+          fieldId: tiers.tables.assignment.fieldId,
+          headerFieldId: tiers.tables.assignment.headerFieldId,
+          relationId: tiers.tables.assignment.relationId,
+        },
       },
-      rows: { ...rows, entityId: rowId },
+      rows: {
+        entityId: rowId,
+        relationId: tiers.rows.relationId,
+        referenceFieldId: tiers.rows.referenceFieldId,
+        minimumFieldId: tiers.rows.minimumFieldId,
+        quantityFieldId: tiers.rows.quantityFieldId,
+        valueFieldId: tiers.rows.valueFieldId,
+      },
     });
     resolved.set(entityId, entries);
   }

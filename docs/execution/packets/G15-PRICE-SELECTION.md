@@ -1,6 +1,5 @@
 # G15 price selection, slice 1
-STOPPED at executable `832683a8657ffb9842adfa8f2a6195f36c45210b`. Case 8 requires a worker write for which the release verifier issues no dispatch proof. Hold this branch out of integration.
-Evidence: `compileWorkflowUnattendedOperations` returned `{}` with the Sales line create explicitly granted on the base and candidate releases. The worker requires that proof at dispatch. TypeScript and application compilation passed. ESLint found three unused destructuring bindings. CI files and controls have no runs.
+In progress on the packet branch. Lead accepted revised case 8: a Sales line grant earns no unattended dispatch proof, and every admitted writer resolves prices inside the generic record effect. Workflow authorization stays at its existing boundary.
 Block: any stored decimal can resolve from ranked tables in scope and retain its source, reference value, basis and override actor for distribution orders, rental rates or field-service labour.
 Narrow: Sales uses existing quantity breaks and currency labels. Review focus is scoped reads, forged evidence and override preservation. Before first tenant prove predecessor refusal for operation reader 17 and activation with existing rows.
 Checklist: incomplete. The saved basis display, PostgreSQL cases, declaration unit tests and expected-red controls are unfinished.

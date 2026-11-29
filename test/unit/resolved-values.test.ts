@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  bindLineTotals,
+  compiledResolvedValuesSchema,
+  RESOLVED_VALUE_OPERATION_READER,
+} from '../../packages/canonical-model/src/line-totals.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { governedProjection } from '../helpers/governed-storage-target.js';
+
+const authored = JSON.parse(
+  readFileSync('apps/web/release/app.authored.json', 'utf8'),
+);
+const line = 'northstar.app:entity.sales_order_line';
+const bind = (source: unknown) =>
+  bindLineTotals(normalizeApplicationPackage(source));
+
+test('G15 binds editor sources to storage IDs and pins them only on the declaring record writes', async () => {
+  const bound = bind(authored);
+  assert.ok(bound.status === 'bound');
+  const rules = bound.binding.resolved.get(line);
+  assert.ok(compiledResolvedValuesSchema.safeParse(rules).success);
+  assert.doesNotMatch(JSON.stringify(rules), /queryId|:query\./iu);
+  const catalog = parsePinnedOperationCatalog(
+    (await governedProjection(PROJECTION_FAMILY_IDS.operationCatalog)).payload,
+  );
+  const writers = catalog.filter(
+    (op) => 'inputContract' in op && op.inputContract?.resolvedValues,
+  );
+  assert.deepEqual(
+    writers.map((op) => op.operationId).sort(),
+    ['create', 'update'].map(
+      (verb) => 'northstar.app:operation.sales_order_line_' + verb,
+    ),
+  );
+  for (const op of writers) {
+    assert.ok('inputContract' in op);
+    assert.deepEqual(op.inputContract?.resolvedValues, rules);
+    assert.equal(
+      op.inputContract?.fields.find((f) => f.fieldId === rules![0]!.fieldId)
+        ?.required,
+      false,
+    );
+  }
+  const { application } = parseCompiledApplication(
+    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  );
+  assert.equal(
+    application.compiled.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+    )?.requiredRuntimeCapability.minimumVersion,
+    RESOLVED_VALUE_OPERATION_READER,
+  );
+  const absent = { ...authored };
+  delete absent.resolvedValues;
+  const legacy = bind(absent);
+  assert.ok(legacy.status === 'bound' && legacy.binding.resolved.size === 0);
+});
+
+test('G15 refuses mismatched source ownership, filtered queries, inferred evidence and incompatible decimals', () => {
+  for (const [change, message] of [
+    ['relation', /must belong/],
+    ['query', /stored row queries/],
+    ['writer', /one writer/],
+    ['basis', /distinct basis/],
+    ['amount', /compatible stored types/],
+    ['input', /independent/],
+  ] as const) {
+    const source = structuredClone(authored);
+    const rule = source.resolvedValues[0];
+    switch (change) {
+      case 'relation':
+        rule.tiers.rows.relationId = rule.tiers.tables.assignment.relationId;
+        break;
+      case 'query':
+        source.queries.find(
+          (q: { queryId: string }) => q.queryId === rule.tiers.rows.queryId,
+        ).filter = {
+          kind: 'booleanPredicate',
+          schemaVersion: 'v6',
+          value: false,
+        };
+        break;
+      case 'writer':
+        rule.actorFieldId = rule.basisFieldId;
+        break;
+      case 'basis':
+        rule.basis.fallback = rule.basis.ranked;
+        break;
+      case 'amount':
+        rule.referenceValueFieldId = rule.referenceFieldId;
+        break;
+      case 'input':
+        rule.tiers.rows.quantityFieldId = rule.fieldId;
+        break;
+    }
+    const result = bind(source);
+    assert.ok(result.status === 'refused', change);
+    assert.match(result.message, message, change);
+  }
+});

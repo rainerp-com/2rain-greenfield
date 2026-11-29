@@ -1738,6 +1738,16 @@ async function readResolvedValue(
   };
 }
 
+function resolvedEvidenceFields(rule: CompiledResolvedValue) {
+  return [
+    rule.basisFieldId,
+    rule.actorFieldId,
+    rule.referenceValueFieldId,
+    rule.tableFieldId,
+    rule.sourceRowFieldId,
+  ];
+}
+
 async function resolveStoredValues(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -1762,17 +1772,13 @@ async function resolveStoredValues(
       ? await readRecordCompany(client, entity, input.recordId)
       : (input.systemInput?.value ?? null);
   for (const rule of rules) {
-    // Evidence comes only from this write or the locked row.
-    for (const id of [
-      rule.basisFieldId,
-      rule.actorFieldId,
-      rule.referenceValueFieldId,
-      rule.tableFieldId,
-      rule.sourceRowFieldId,
-    ])
-      delete patch[id];
-    const supplied = patch[rule.fieldId];
     const old = prior?.values;
+    // A patch containing only evidence still has a valid projected image.
+    for (const id of resolvedEvidenceFields(rule)) {
+      if (old && Object.hasOwn(patch, id)) patch[id] = old[id] ?? null;
+      else delete patch[id];
+    }
+    const supplied = patch[rule.fieldId];
     const changedPrice =
       supplied != null && !sameDecimal(supplied, old?.[rule.fieldId]);
     const changedInput =
@@ -1787,8 +1793,10 @@ async function resolveStoredValues(
       (old[rule.basisFieldId] === rule.basis.override ||
         (!changedInput && old[rule.basisFieldId] != null))
     ) {
-      if (!changedPrice) delete patch[rule.fieldId];
-      else if (
+      if (!changedPrice) {
+        if (Object.hasOwn(patch, rule.fieldId))
+          patch[rule.fieldId] = old[rule.fieldId] ?? null;
+      } else if (
         old[rule.basisFieldId] === rule.basis.override ||
         !sameDecimal(supplied, old[rule.referenceValueFieldId])
       ) {
@@ -8395,17 +8403,12 @@ function validateMutationInput(
   input: MutationInput,
   surface?: unknown,
 ): MutationInput {
+  const evidence = new Set(
+    contract.resolvedValues?.flatMap(resolvedEvidenceFields),
+  );
   if (contract.resolvedValues?.length) {
     const patch = { ...input.patch };
     for (const rule of contract.resolvedValues) {
-      for (const id of [
-        rule.basisFieldId,
-        rule.actorFieldId,
-        rule.referenceValueFieldId,
-        rule.tableFieldId,
-        rule.sourceRowFieldId,
-      ])
-        delete patch[id];
       const value = patch[rule.fieldId];
       if (typeof value === 'string' && /^-?(?:0|[1-9]\d*)\.\d+$/u.test(value))
         patch[rule.fieldId] = value
@@ -8427,6 +8430,7 @@ function validateMutationInput(
   );
   const writable = new Set(contract.writableFieldIds);
   for (const [fieldId, value] of Object.entries(input.patch)) {
+    if (evidence.has(fieldId)) continue;
     const field = fields.get(fieldId);
     if (!field || !writable.has(fieldId) || !field.writable) {
       throw failure(

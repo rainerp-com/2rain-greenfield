@@ -3191,6 +3191,25 @@ async function editorResponse(
       )
         ? ' data-cell-kind="number"'
         : '';
+    const lineCreateId = operationFor(
+      view,
+      surfaceFor(surfaces, definition.lineFormSurfaceId),
+      'create',
+    ).operationId;
+    const lineCreate = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).find((operation) => operation.operationId === lineCreateId);
+    const resolved =
+      lineCreate && 'inputContract' in lineCreate
+        ? (lineCreate.inputContract?.resolvedValues ?? [])
+        : [];
+    const savedBasis = (line: DraftRow, fieldId: string) => {
+      const rule = resolved.find((entry) => entry.fieldId === fieldId);
+      const basis = rule && line.record?.values[rule.basisFieldId];
+      return typeof basis === 'string'
+        ? `<small class="draft-line__fixed" data-saved-basis>Saved basis: ${h(basis)}</small>`
+        : '';
+    };
     const lineRows = await Promise.all(
       buffer.lines.map(async (line, index) => {
         const number = index + 1;
@@ -3204,14 +3223,14 @@ async function editorResponse(
             html:
               line.record && lineRelationIds.has(field.fieldId)
                 ? `<span class="draft-line__fixed" aria-label="${h(`Line ${number} ${field.label.toLowerCase()}`)}">${h(line.record.relationLabels?.[field.fieldId]?.label ?? '—')}</span>`
-                : await control(
+                : (await control(
                     definition.lineFormSurfaceId,
                     line,
                     field,
                     index * 100 + position,
                     frozen,
                     `Line ${number} ${field.label.toLowerCase()}`,
-                  ),
+                  )) + savedBasis(line, field.fieldId),
           })),
         );
         const cells = rendered
