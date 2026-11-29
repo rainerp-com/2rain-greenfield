@@ -248,13 +248,6 @@ test(
           const covered = await update(current, { [o('hour_limit')]: '5' });
           assert.equal(covered.outcome, 'succeeded', JSON.stringify(covered));
           current = covered.readBack!;
-          // B1: moving only the window's end (the start, to 03-04: 9 h in
-          // the window) runs the rule, though the limit is unchanged.
-          assert.match(
-            await outcome(update(current, { [o('start')]: '2026-03-04' })),
-            /MODULE_VALIDATION_REFUSED/u,
-            "moving the window's end alone did not run the rule",
-          );
           // Moving the start moves the window the rule reads: from 03-04 the
           // window is 02-25..03-03, holding the 7 h and 2 h visits (9 h).
           assert.match(
@@ -266,6 +259,14 @@ test(
             ),
             /MODULE_VALIDATION_REFUSED/u,
             'the rule read the window as stored, not as the write leaves it',
+          );
+          // B1 (after the check above, so each mutation reds on its own
+          // assertion): moving only the window's end (the start, to 03-04: 9 h in
+          // the window) runs the rule, though the limit is unchanged.
+          assert.match(
+            await outcome(update(current, { [o('start')]: '2026-03-04' })),
+            /MODULE_VALIDATION_REFUSED/u,
+            "moving the window's end alone did not run the rule",
           );
           const moved = await update(current, {
             [o('start')]: '2026-03-04',
