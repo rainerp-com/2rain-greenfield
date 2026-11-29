@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "packet": "BILLING-1-s3b",
+  "entries": [
+    {
+      "name": "s3b-rereview-last-cycle",
+      "claim": "Past the last cycle, a voided period is reviewed again and billed, never lost (design read fix 1).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "  if (last && checkpoint < last.end) return evidence.periodStart;",
+      "replacement": "  return evidence.periodStart;",
+      "test": {
+        "files": ["test/integration/billing-drafts.test.ts"],
+        "namePattern": "^s3b fix 1 and finding 8: a voided week after the last cycle is billed again, under its own period$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-drafts.test.ts",
+          "name": "s3b fix 1 and finding 8: a voided week after the last cycle is billed again, under its own period",
+          "expected": "a voided week after the last cycle must be billed again, under its own period (lost period)"
+        }
+      ]
+    },
+    {
+      "name": "s3b-issued-counts",
+      "claim": "An issued charge keeps counting when its source moves, so it is never drafted again.",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "    if (!line.issued && (line.edited || !sameFence(line.fence, current)))",
+      "replacement": "    if (line.edited || !sameFence(line.fence, current))",
+      "test": {
+        "files": ["test/integration/billing-drafts.test.ts"],
+        "namePattern": "^s3b fix 1: a return corrected after the last cycle is reviewed, the excess refused$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-drafts.test.ts",
+          "name": "s3b fix 1: a return corrected after the last cycle is reviewed, the excess refused",
+          "expected": "an issued charge must keep counting after its source moves (double billing)"
+        }
+      ]
+    },
+    {
+      "name": "s3b-fence-cursor",
+      "claim": "A service-use change (its own cursor) makes a draft line stale though the billed record did not move (fix 2).",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "    a.cursor === b.cursor &&",
+      "replacement": "",
+      "test": {
+        "files": ["test/integration/billing-drafts.test.ts"],
+        "namePattern": "^s3b fix 2: a service-use change fences the draft without a record revision$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-drafts.test.ts",
+          "name": "s3b fix 2: a service-use change fences the draft without a record revision",
+          "expected": "a draft must not issue after its service use moved (fence bypass)"
+        }
+      ]
+    },
+    {
+      "name": "s3b-pins-customer",
+      "claim": "Pins chosen for one customer are never carried to another (fix 3).",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "  const termPins = sameCustomer ? coverage.termPins : [];",
+      "replacement": "  const termPins = coverage.termPins;",
+      "test": {
+        "files": ["test/integration/billing-drafts.test.ts"],
+        "namePattern": "^s3b fix 3: another customer starts with no pins, or refuses while an issued line is live$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-drafts.test.ts",
+          "name": "s3b fix 3: another customer starts with no pins, or refuses while an issued line is live",
+          "expected": "another customer must never be priced at the pins chosen for the first (wrong price)"
+        }
+      ]
+    },
+    {
+      "name": "s3b-draft-reuse-counterparty",
+      "claim": "An open draft is reused only for its own counterparty (fix 4).",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "      d.counterpartyId === review.counterpartyId &&",
+      "replacement": "",
+      "test": {
+        "files": ["test/integration/billing-drafts.test.ts"],
+        "namePattern": "^s3b fix 3: another customer starts with no pins, or refuses while an issued line is live$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-drafts.test.ts",
+          "name": "s3b fix 3: another customer starts with no pins, or refuses while an issued line is live",
+          "expected": "another customer's charges must never join the first customer's draft (wrong customer)"
+        }
+      ]
+    },
+    {
+      "name": "s3b-issue-fence",
+      "claim": "A draft whose supplied line's source moved is never issued (the core's issue fence).",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "    const changed = (): never => refused('openItem.lineSourceChanged');",
+      "replacement": "    const changed = (): void => undefined;",
+      "test": {
+        "files": ["test/postgres/billing-drafts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-drafts.test.ts",
+          "name": "a source edit fences the draft until Generate refreshes it",
+          "expected": "a draft whose source moved must never be issued (fence bypass)"
+        }
+      ]
+    },
+    {
+      "name": "s3b-void-release",
+      "claim": "A void releases the item's supplied lines, so the period is billed again.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        'SELECT platform.open_item_mark_supplied($1,$2,NULL)',",
+      "replacement": "        'SELECT $1::uuid, $2::uuid',",
+      "test": {
+        "files": ["test/postgres/billing-drafts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-drafts.test.ts",
+          "name": "a void bills the period again, and only once",
+          "expected": "a voided period must be billed again (lost period)"
+        }
+      ]
+    }
+  ]
+}

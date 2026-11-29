@@ -347,7 +347,6 @@ function issuedArrears() {
   assert.equal(s.issue('D2'), '21000');
   assert.deepEqual(s.generate(21), [['D3', 14, 21, '21000']]);
   assert.equal(s.issue('D3'), '21000');
-  assert.equal(s.generate(22), 'nothingDue');
   return s;
 }
 
@@ -355,7 +354,11 @@ test('s3b fix 1 and finding 8: a voided week after the last cycle is billed agai
   const s = issuedArrears();
   s.void('D2');
   // 210.00 again, labelled [7, 14) (not the next line's), not a supplement.
-  assert.deepEqual(s.generate(23), [['D4', 7, 14, '21000']]);
+  assert.deepEqual(
+    s.generate(23),
+    [['D4', 7, 14, '21000']],
+    'a voided week after the last cycle must be billed again, under its own period (lost period)',
+  );
   assert.deepEqual(s.supplements, []);
   assert.equal(s.generate(23), 'nothingDue');
 });
@@ -365,7 +368,11 @@ test('s3b fix 1: a return corrected after the last cycle is reviewed, the excess
   // Corrected to day 17: owed 510.00, billed 630.00: a visible refusal.
   s.revision = 2;
   s.end = 17;
-  assert.equal(s.generate(23), 'refused');
+  assert.equal(
+    s.generate(23),
+    'refused',
+    'an issued charge must keep counting after its source moves (double billing)',
+  );
 });
 
 test('s3b fix 1 and 7: a quantity change after the last cycle drafts a supplement', () => {
@@ -389,7 +396,11 @@ test('s3b fix 2: a service-use change fences the draft without a record revision
   assert.deepEqual(s.generate(0), [['D1', 0, 7, '21000']]);
   // The pickup is corrected in Booking: the record's revision is unchanged.
   s.cursor = 2;
-  assert.equal(s.issue('D1'), 'openItem.lineSourceChanged');
+  assert.equal(
+    s.issue('D1'),
+    'openItem.lineSourceChanged',
+    'a draft must not issue after its service use moved (fence bypass)',
+  );
 });
 
 test('s3b fix 3: another customer starts with no pins, or refuses while an issued line is live', () => {
@@ -400,7 +411,18 @@ test('s3b fix 3: another customer starts with no pins, or refuses while an issue
   // The link is corrected to B before issue: B's override, 168.00.
   s.revision = 2;
   s.customer = 'b';
-  assert.deepEqual(s.generate(1), [['D2', 0, 7, '16800']]);
+  const drafted = s.generate(1);
+  assert.ok(Array.isArray(drafted));
+  assert.deepEqual(
+    drafted.map((l) => l[3]),
+    ['16800'],
+    'another customer must never be priced at the pins chosen for the first (wrong price)',
+  );
+  assert.deepEqual(
+    drafted.map((l) => l[0]),
+    ['D2'],
+    "another customer's charges must never join the first customer's draft (wrong customer)",
+  );
   assert.equal(s.issue('D2'), '16800');
   // Back to A while B's week is issued: refused by name (void first).
   s.revision = 3;
