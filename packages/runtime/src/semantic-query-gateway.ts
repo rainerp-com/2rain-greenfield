@@ -1,3 +1,4 @@
+import type { CalendarCoverage } from './calendar-window.js';
 import {
   parseCompiledDerivedTotals,
   parseCompiledRollups,
@@ -168,7 +169,7 @@ export interface SemanticQueryResultEnvelope {
       provenance: string;
     }[];
   };
-  readonly calendarCoverage?: import('./calendar-window.js').CalendarCoverage;
+  readonly calendarCoverage?: CalendarCoverage;
   readonly boardCoverage?: {
     readonly revisionId: string;
     readonly scanLimitReached: boolean;

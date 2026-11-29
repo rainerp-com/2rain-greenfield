@@ -747,7 +747,7 @@ export class PostgresModuleRuntimeInterpreter
       ) {
         const req = request as SemanticQueryExecutionRequest;
         const { input, view } = calendarBinding(req);
-        return await withTrustedRequestRead(
+        const loaded = await withTrustedRequestRead(
           this.pool,
           req.context,
           async (client, snapshot) => {
@@ -775,19 +775,42 @@ export class PostgresModuleRuntimeInterpreter
                 );
               ({ zone, boundary } = calendar.rows[0]);
             }
-            return withModuleRuntimeRole(client, () =>
+            if (snapshot) return { storage, zone, boundary };
+            return {
+              result: await withModuleRuntimeRole(client, () =>
+                readCalendarPage(
+                  client,
+                  storage,
+                  req,
+                  null,
+                  input,
+                  view,
+                  zone,
+                  boundary,
+                ),
+              ),
+            };
+          },
+        );
+        if ('result' in loaded) return loaded.result;
+        return withTrustedRequestRead(
+          this.pool,
+          req.context,
+          async (client, snapshot) => {
+            const read = () =>
               readCalendarPage(
                 client,
-                storage,
+                loaded.storage,
                 req,
                 snapshot,
                 input,
                 view,
-                zone,
-                boundary,
-              ),
-            );
+                loaded.zone,
+                loaded.boundary,
+              );
+            return snapshot ? read() : withModuleRuntimeRole(client, read);
           },
+          MODULE_RUNTIME_READ_ROLE,
         );
       }
       if (
