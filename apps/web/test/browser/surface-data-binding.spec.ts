@@ -573,6 +573,33 @@ test('the string wire is normalised before the real provider parser admits it', 
   );
 });
 
+test('UX-FORM-QUIET: the record form Save is the primary action and, on a phone, a sticky bottom bar', async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.goto(
+    `${fieldKindUrl}/?surface=${encodeURIComponent(`${FIXTURE_IDS.namespace}:surface.master_form`)}`,
+  );
+  const save = page.getByRole('button', { name: 'Save' });
+  await expect(save).toHaveClass(/primary-action/u);
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Details' }),
+  ).toBeVisible();
+  await expect(page.getByText(/is blank|Leave unchanged/u)).toHaveCount(0);
+  for (const scroll of [0, 10_000]) {
+    await page.evaluate((y) => window.scrollTo(0, y), scroll);
+    const box = await save.boundingBox();
+    assert.ok(box, 'Save has a box');
+    // Thumb-reachable at the bottom edge, full width, at least 44 px tall.
+    assert.ok(
+      box.y + box.height <= 640 && box.y + box.height >= 560,
+      JSON.stringify(box),
+    );
+    assert.ok(box.height >= 44 && box.width >= 300, JSON.stringify(box));
+  }
+});
+
 test('a create sets a boolean and omits a blank optional date', async ({
   page,
 }) => {
