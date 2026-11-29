@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import process from 'node:process';
 
 const here = import.meta.dirname;
 const src = resolve(here, '../../packages/postgres-provider/src');
@@ -68,5 +68,5 @@ execFileSync('cc', [
   '-fPIC',
   '-o',
   join(out, 'guard.so'),
-  fileURLToPath(new URL('guard.c', import.meta.url)),
+  join(here, 'guard.c'),
 ]);

@@ -2,12 +2,14 @@ import { Socket } from 'node:net';
 import { createInterface } from 'node:readline';
 import { parentPort, workerData } from 'node:worker_threads';
 
+import type * as Evaluator from './workflow-isolate-worker.js';
 import type { WorkflowStepInput } from './workflow-isolate-worker.js';
 
 // Both the source entry and the installed JS-only jail resolve their own engine.
 const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
-const { evaluateWorkflowStep }: typeof import('./workflow-isolate-worker.js') =
-  await import(`./workflow-isolate-worker.${extension}`);
+const { evaluateWorkflowStep }: typeof Evaluator = await import(
+  `./workflow-isolate-worker.${extension}`
+);
 
 if (parentPort) {
   const port = parentPort;
