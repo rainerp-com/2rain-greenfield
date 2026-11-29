@@ -686,61 +686,27 @@ function renderBoardSlot(context: SurfaceComponentContext) {
     surfaceSlotRegistry['board:' + context.slot.slot]?.className ?? '',
   );
 }
-/**
- * What a List's record type offers, read from the compiled surfaces and their
- * bindings: the form that can start a record, and whether records can be
- * archived. A control is shown only when the thing it opens exists.
- */
-function offeredIntent(
-  context: SurfaceComponentContext,
-  surface: CompiledSurfaceDefinition,
-  intent: SurfaceOperationIntent,
-): boolean {
-  if (
-    !surfaceSupportsRuntimeIntent(
-      context.view,
-      surface,
-      context.surfaces ?? [],
-      intent,
-    )
-  )
-    return false;
-  try {
-    return readCompiledSurfaceDataBinding(
-      context.view,
-      surface,
-    ).operations.some((operation) => operation.intent === intent);
-  } catch {
-    return false;
-  }
-}
-
-/**
- * A List that reads the entity's records beside the entity's own List -- a
- * valuation, a stock position -- is a read-only view of them: creating and
- * archiving belong to the List the entity's record pages hang from.
- */
-function listIsRecordTypesOwn(context: SurfaceComponentContext): boolean {
-  const own = relatedSurface(context, 'list');
-  return own === undefined || own.surfaceId === context.surface.surfaceId;
-}
-
 function listCreateLink(
   context: SurfaceComponentContext,
 ): { readonly href: string; readonly label: string } | null {
-  if (!listIsRecordTypesOwn(context)) return null;
+  if (!operationForIntent(context, 'create')) return null;
+  const own = relatedSurface(context, 'list');
+  if (own && own.surfaceId !== context.surface.surfaceId) return null;
   const form = relatedSurface(context, 'form');
-  if (!form || !offeredIntent(context, form, 'create')) return null;
+  if (
+    !form ||
+    !surfaceSupportsRuntimeIntent(
+      context.view,
+      form,
+      context.surfaces ?? [],
+      'create',
+    )
+  )
+    return null;
   return {
     href: surfaceHref(form, undefined, false, context),
-    label: entityLabel(context.surface),
+    label: entityLabel(form),
   };
-}
-
-function listArchivable(context: SurfaceComponentContext): boolean {
-  if (!listIsRecordTypesOwn(context)) return false;
-  const record = relatedSurface(context, 'record');
-  return record ? offeredIntent(context, record, 'archive') : false;
 }
 
 function renderListTitle(context: SurfaceComponentContext): string {
@@ -754,13 +720,10 @@ function renderListTitle(context: SurfaceComponentContext): string {
       'surface-title-slot',
     );
   const create = listCreateLink(context);
-  const shownArchived =
-    context.data?.status === 'READY' &&
-    context.data.result?.listCoverage?.includeArchived === true;
+  // List and search queries can include archived rows even when this page
+  // has no archive action of its own (for example, Inventory value).
   const archiveToggle =
-    listArchivable(context) || shownArchived
-      ? renderArchiveToggle(context)
-      : '';
+    context.surface.surfaceRole === 'list' ? renderArchiveToggle(context) : '';
   return slotPanel(
     context,
     `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
@@ -775,6 +738,68 @@ function declaredListBase(context: SurfaceComponentContext): URLSearchParams {
   });
   appendLegalEntitySelection(parameters, context.surface, context);
   return parameters;
+}
+
+function viewIsUnfiltered(view: SurfaceList['views'][number]): boolean {
+  return (
+    view.filters.length === 0 &&
+    !view.open &&
+    !view.before &&
+    !view.band &&
+    !view.supply
+  );
+}
+
+function allRecordsHref(base: URLSearchParams, list?: SurfaceList): string {
+  const parameters = new URLSearchParams(base);
+  if (list?.views.length)
+    parameters.set(
+      'view',
+      orderedViews(list).find(viewIsUnfiltered)?.viewId ?? 'all',
+    );
+  return `/?${parameters}`;
+}
+
+/** A worklist with only filtered tabs leads back to its record type's list. */
+function unfilteredListHref(
+  context: SurfaceComponentContext,
+): string | undefined {
+  const current = context.surface;
+  let target = current;
+  if (
+    readCompiledSurfaceDataBinding(context.view, current).query.queryType ===
+    'search'
+  ) {
+    // A search-only query requires text. Clearing it must open a list query.
+    const list = findRelatedSurface(
+      context.view,
+      current,
+      (context.surfaces ?? []).filter(
+        (surface) =>
+          !surface.report &&
+          registeredSemanticQueryFromPinnedView(
+            context.view,
+            surface.dataSourceQueryId,
+          )?.queryType === 'list',
+      ),
+      'list',
+    );
+    if (!list) return undefined;
+    target = list;
+  } else if (
+    current.list?.views.length &&
+    !current.list.views.some(viewIsUnfiltered)
+  ) {
+    target = relatedSurface(context, 'list') ?? current;
+  }
+  const includeArchived =
+    context.data?.status === 'READY'
+      ? context.data.result?.listCoverage?.includeArchived === true
+      : context.queryParameterValues?.archived === 'yes';
+  return allRecordsHref(
+    listParameters(target, '', includeArchived, context),
+    target.list,
+  );
 }
 
 function renderSavedViews(context: SurfaceComponentContext): string {
@@ -826,6 +851,9 @@ function renderDataGrid(context: SurfaceComponentContext): string {
       context,
       `${feedbackHtml(context.feedback)}${renderDeclaredList({
         base: declaredListBase(context),
+        ...(data.result.listCoverage.totalCount === 0 && {
+          unfilteredHref: unfilteredListHref(context),
+        }),
         coverage: data.result.listCoverage,
         detailHref,
         exportLimit:
@@ -884,7 +912,9 @@ function renderDataGrid(context: SurfaceComponentContext): string {
   const records = data.status === 'READY' ? data.records : [];
   const html =
     data.status === 'EMPTY'
-      ? emptyDataPanel(listCreateLink(context))
+      ? context.queryParameterValues?.q
+        ? `<section class="panel data-empty" data-data-state="empty">${narrowedListBody(unfilteredListHref(context))}</section>`
+        : emptyDataPanel(listCreateLink(context))
       : renderListSurfaceContent(
           context.surface,
           records,
@@ -1239,7 +1269,9 @@ function renderArchiveToggle(context: SurfaceComponentContext): string {
     context.data?.status === 'READY'
       ? context.data.result?.listCoverage
       : undefined;
-  const includeArchived = coverage?.includeArchived ?? false;
+  const includeArchived =
+    coverage?.includeArchived ??
+    context.queryParameterValues?.archived === 'yes';
   const declared =
     context.data?.status === 'READY' ? context.data.declaredList : undefined;
   if (declared) {
@@ -1250,9 +1282,8 @@ function renderArchiveToggle(context: SurfaceComponentContext): string {
     surface: context.surface.surfaceId,
   });
   appendLegalEntitySelection(parameters, context.surface, context);
-  if ((coverage?.search ?? '').length > 0) {
-    parameters.set('q', coverage?.search ?? '');
-  }
+  const search = coverage?.search ?? context.queryParameterValues?.q;
+  if (search) parameters.set('q', search);
   if (!includeArchived) parameters.set('archived', 'yes');
   return `<a class="secondary-action" data-archive-view="${includeArchived ? 'shown' : 'hidden'}" href="/?${escapeHtml(parameters.toString())}">${includeArchived ? 'Hide archived' : 'Show archived'}</a>`;
 }
@@ -1632,7 +1663,7 @@ function renderSections(context: SurfaceComponentContext): string {
       slotPanel(
         context,
         record
-          ? `${data.status === 'READY' && data.receivingNavigation ? renderReceivingNavigation(data.receivingNavigation) : ''}${layout ? layout.sections.map((section) => renderLayoutDetailSection(context, section, record, undefined, maps?.[section.id])).join('') : `<section class="panel data-panel" data-data-state="exact"><details class="record-section-group" open><summary><h2>Details</h2></summary><dl class="record-fields">${context.surface.fieldIds.map((fieldId) => `<div data-field-id="${escapeHtml(fieldId)}"><dt>${escapeHtml(labels.get(fieldId) ?? fieldLabel(fieldId, surfaceEntityId(context)))}</dt><dd>${recordFieldValue(context, record, fieldId)}</dd></div>`).join('')}</dl></details></section>`}`
+          ? `${data.status === 'READY' && data.receivingNavigation ? renderReceivingNavigation(data.receivingNavigation) : ''}${layout ? layout.sections.map((section) => renderLayoutDetailSection(context, section, record, undefined, maps?.[section.id])).join('') : `<section class="panel data-panel" data-data-state="exact"><details class="record-section-group" open><summary><h2>Details</h2></summary><dl class="record-fields">${context.surface.fieldIds.map((fieldId) => `<div data-field-id="${escapeHtml(fieldId)}"><dt>${escapeHtml(labels.get(fieldId) ?? fieldLabel(fieldId, surfaceEntityId(context), context.surface))}</dt><dd>${recordFieldValue(context, record, fieldId)}</dd></div>`).join('')}</dl></details></section>`}`
           : dataDiagnostic('QUERY_NOT_FOUND'),
         'sections-slot',
       ) + documents
@@ -1860,6 +1891,7 @@ function renderListSurfaceContent(
       sourceEntityId,
       detail,
       linkContext,
+      create,
     );
   }
   if (records.length === 0) {
@@ -1868,10 +1900,10 @@ function renderListSurfaceContent(
   const selectable = hasNamedSlot(surface, 'bulkActions');
   const formId = bulkSelectionFormId(surface);
   const recordLabel = entityLabel(surface);
-  return `<section class="panel data-panel" data-data-state="exact"><div class="panel__heading"><div><h2>${escapeHtml(recordLabel)}</h2></div><span class="status-pill">${records.length} visible</span></div><div class="data-table-wrap" data-list-rendering="responsive-single"><table><thead><tr>${selectable ? '<th scope="col">Select</th>' : ''}<th scope="col">${escapeHtml(recordLabel)}</th>${surface.fieldIds.map((fieldId) => `<th scope="col">${escapeHtml(fieldLabel(fieldId, sourceEntityId))}</th>`).join('')}<th scope="col">Status</th></tr></thead><tbody>${records
+  return `<section class="panel data-panel" data-data-state="exact"><div class="panel__heading"><div><h2>${escapeHtml(recordLabel)}</h2></div><span class="status-pill">${records.length} visible</span></div><div class="data-table-wrap" data-list-rendering="responsive-single"><table><thead><tr>${selectable ? '<th scope="col">Select</th>' : ''}<th scope="col">${escapeHtml(recordLabel)}</th>${surface.fieldIds.map((fieldId) => `<th scope="col">${escapeHtml(fieldLabel(fieldId, sourceEntityId, surface))}</th>`).join('')}<th scope="col">Status</th></tr></thead><tbody>${records
     .map((record) => {
       const title = listRecordTitle(surface, record, linkContext);
-      return `<tr data-compact-card="true" data-record-id="${escapeHtml(record.recordId)}">${selectable ? selectionCell(formId, record, recordLabel, title) : ''}<td data-column-label="${escapeHtml(recordLabel)}" data-column-priority="0">${detail ? `<a class="record-link" href="${escapeHtml(surfaceHref(detail, record.recordId, record.archived, linkContext))}" aria-label="Open ${escapeHtml(recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title)}</td>${surface.fieldIds.map((fieldId, index) => `<td data-column-label="${escapeHtml(fieldLabel(fieldId, sourceEntityId))}" data-column-priority="${String(index + 1)}" data-field-id="${escapeHtml(fieldId)}">${renderValue(record.values[fieldId])}</td>`).join('')}<td data-column-label="Status" data-column-priority="${String(surface.fieldIds.length + 1)}">${record.archived ? 'Archived' : 'Active'}</td></tr>`;
+      return `<tr data-compact-card="true" data-record-id="${escapeHtml(record.recordId)}">${selectable ? selectionCell(formId, record, recordLabel, title) : ''}<td data-column-label="${escapeHtml(recordLabel)}" data-column-priority="0">${detail ? `<a class="record-link" href="${escapeHtml(surfaceHref(detail, record.recordId, record.archived, linkContext))}" aria-label="Open ${escapeHtml(recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title)}</td>${surface.fieldIds.map((fieldId, index) => `<td data-column-label="${escapeHtml(fieldLabel(fieldId, sourceEntityId, surface))}" data-column-priority="${String(index + 1)}" data-field-id="${escapeHtml(fieldId)}">${renderValue(record.values[fieldId])}</td>`).join('')}<td data-column-label="Status" data-column-priority="${String(surface.fieldIds.length + 1)}">${record.archived ? 'Archived' : 'Active'}</td></tr>`;
     })
     .join('')}</tbody></table></div></section>`;
 }
@@ -1882,6 +1914,7 @@ function renderSharedListSurface(
   sourceEntityId: string,
   detail?: CompiledSurfaceDefinition,
   linkContext?: Pick<SurfaceComponentContext, 'legalEntitySelection' | 'view'>,
+  create?: DeclaredListRenderInput['createLink'],
 ): string {
   const view = sharedListView(result);
   const firstVisible =
@@ -1905,13 +1938,19 @@ function renderSharedListSurface(
   const selectable = hasNamedSlot(surface, 'bulkActions');
   const formId = bulkSelectionFormId(surface);
   const recordLabel = entityLabel(surface);
+  const allRows = surfaceHref(
+    surface,
+    undefined,
+    view.listCoverage.includeArchived,
+    linkContext,
+  );
   const body =
     view.rows.length === 0
-      ? `<div class="data-empty" data-data-state="empty" data-list-zero-input="true"><h3>No records yet</h3><p>This search has zero visible records for the current tenant, environment, and principal.</p></div>`
-      : `<div class="data-table-wrap" data-list-rendering="responsive-single"><table><thead><tr>${selectable ? '<th scope="col">Select</th>' : ''}<th scope="col">${escapeHtml(recordLabel)}</th>${columns.map((column) => `<th scope="col">${escapeHtml(fieldLabel(column.columnId, sourceEntityId))}</th>`).join('')}<th scope="col">Status</th></tr></thead><tbody>${view.rows
+      ? `<div class="data-empty" data-data-state="empty" data-list-zero-input="true">${view.listCoverage.totalCount > 0 ? `<h3>No records on this page.</h3><a href="${escapeHtml(allRows)}">Show all records</a>` : view.listCoverage.search ? narrowedListBody(allRows) : emptyListBody(create)}</div>`
+      : `<div class="data-table-wrap" data-list-rendering="responsive-single"><table><thead><tr>${selectable ? '<th scope="col">Select</th>' : ''}<th scope="col">${escapeHtml(recordLabel)}</th>${columns.map((column) => `<th scope="col">${escapeHtml(fieldLabel(column.columnId, sourceEntityId, surface))}</th>`).join('')}<th scope="col">Status</th></tr></thead><tbody>${view.rows
           .map((row) => {
             const title = listRecordTitle(surface, row.record, linkContext);
-            return `<tr data-compact-card="true" data-record-id="${escapeHtml(row.record.recordId)}">${selectable ? selectionCell(formId, row.record, recordLabel, title) : ''}<td data-column-label="${escapeHtml(recordLabel)}" data-column-priority="0">${detail ? `<a class="record-link" href="${escapeHtml(surfaceHref(detail, row.record.recordId, row.archived, linkContext))}" aria-label="Open ${escapeHtml(recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title)}</td>${columns.map((column, index) => `<td data-column-label="${escapeHtml(fieldLabel(column.columnId, sourceEntityId))}" data-column-priority="${String(index + 1)}" ${column.kind === 'relation' ? 'data-relation-id' : 'data-field-id'}="${escapeHtml(column.columnId)}">${renderValue(row.cells[column.columnId])}</td>`).join('')}<td data-column-label="Status" data-column-priority="${String(columns.length + 1)}"><span class="status-pill" data-status-role="${row.archived ? 'attention' : 'success'}">${row.archived ? 'Archived' : 'Active'}</span></td></tr>`;
+            return `<tr data-compact-card="true" data-record-id="${escapeHtml(row.record.recordId)}">${selectable ? selectionCell(formId, row.record, recordLabel, title) : ''}<td data-column-label="${escapeHtml(recordLabel)}" data-column-priority="0">${detail ? `<a class="record-link" href="${escapeHtml(surfaceHref(detail, row.record.recordId, row.archived, linkContext))}" aria-label="Open ${escapeHtml(recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title)}</td>${columns.map((column, index) => `<td data-column-label="${escapeHtml(fieldLabel(column.columnId, sourceEntityId, surface))}" data-column-priority="${String(index + 1)}" ${column.kind === 'relation' ? 'data-relation-id' : 'data-field-id'}="${escapeHtml(column.columnId)}">${renderValue(row.cells[column.columnId])}</td>`).join('')}<td data-column-label="Status" data-column-priority="${String(columns.length + 1)}"><span class="status-pill" data-status-role="${row.archived ? 'attention' : 'success'}">${row.archived ? 'Archived' : 'Active'}</span></td></tr>`;
           })
           .join('')}</tbody></table></div>`;
   const search = renderListSearch(surface, view.listCoverage, linkContext);
@@ -2085,14 +2124,28 @@ function dataDiagnostic(
   return diagnostic({ code });
 }
 
-function fieldLabel(fieldId: string, entityId = ''): string {
+function fieldLabel(
+  fieldId: string,
+  entityId: string,
+  surface?: CompiledSurfaceDefinition,
+): string {
+  const column = surface?.list?.columns.find(
+    (entry) => entry.field === fieldId,
+  );
+  if (column) return column.label;
   const local = fieldId.slice(fieldId.lastIndexOf('.') + 1);
   const entityPrefix = entityId.slice(entityId.lastIndexOf('.') + 1);
   const withoutEntity =
     entityPrefix.length > 0 && local.startsWith(`${entityPrefix}_`)
       ? local.slice(entityPrefix.length + 1)
       : local;
-  return identifierLabel(withoutEntity.replace(/_id$/u, ''));
+  const declared = surface?.fields?.find((field) => field.fieldId === fieldId);
+  const money =
+    declared?.kind === 'moneyFieldType' ||
+    declared?.logical?.logicalType === 'money' ||
+    declared?.logical?.logicalType === 'currencyCode' ||
+    declared?.logical?.currency !== undefined;
+  return identifierLabel(withoutEntity.replace(/_id$/u, ''), money);
 }
 
 const BUSINESS_ACRONYMS: Readonly<Record<string, string>> = Object.freeze({
@@ -2104,7 +2157,7 @@ const BUSINESS_ACRONYMS: Readonly<Record<string, string>> = Object.freeze({
   url: 'URL',
 });
 
-function identifierLabel(value: string): string {
+function identifierLabel(value: string, currencyField: boolean): string {
   const words = value
     .trim()
     .replaceAll(/[^A-Za-z0-9]+/g, ' ')
@@ -2116,7 +2169,7 @@ function identifierLabel(value: string): string {
   // not as a lower-case word.
   const last = words.at(-1)!;
   const suffix =
-    words.length > 1 && isCurrencyCodeWord(last)
+    currencyField && words.length > 1 && isCurrencyCodeWord(last)
       ? ` (${last.toUpperCase()})`
       : '';
   if (suffix) words.pop();
@@ -2133,24 +2186,12 @@ function identifierLabel(value: string): string {
   );
 }
 
-/** Three-letter words that are ISO currency codes but ordinary words first. */
-const CURRENCY_CODE_WORDS_THAT_ARE_WORDS: ReadonlySet<string> = new Set([
-  'all',
-  'lak',
-  'mop',
-  'pen',
-  'sos',
-  'top',
-  'try',
-]);
 let currencyCodeWords: ReadonlySet<string> | undefined;
 function isCurrencyCodeWord(word: string): boolean {
   currencyCodeWords ??= new Set(
     Intl.supportedValuesOf('currency').map((code) => code.toLowerCase()),
   );
-  return (
-    currencyCodeWords.has(word) && !CURRENCY_CODE_WORDS_THAT_ARE_WORDS.has(word)
-  );
+  return currencyCodeWords.has(word);
 }
 
 function slotPanel(
@@ -2180,6 +2221,17 @@ function emptyCreateLink(create: {
   readonly label: string;
 }): string {
   return `<a class="primary-action" data-empty-create href="${escapeHtml(create.href)}">New ${escapeHtml(create.label.toLowerCase())}</a>`;
+}
+
+function narrowedListBody(unfilteredHref: string | undefined): string {
+  const next = unfilteredHref
+    ? `<a href="${escapeHtml(unfilteredHref)}">Show all records</a>`
+    : 'Try another search.';
+  return `<h3>No records match this view.</h3><p>${next}</p>`;
+}
+
+function emptyListBody(create: DeclaredListRenderInput['createLink']): string {
+  return `<h3>No records yet</h3>${create ? `<p>Start the first one now.</p>${emptyCreateLink(create)}` : ''}`;
 }
 
 function emptyDataPanel(
@@ -2465,6 +2517,11 @@ function renderFormFields(
   const presentation = new Map(
     (surface.form?.fields ?? []).map((field) => [String(field.fieldId), field]),
   );
+  const recordLabels = new Map(
+    relatedSurface(context, 'record')
+      ?.composition?.fields.filter((column) => column.format === 'money')
+      .map((column) => [String(column.field), column.label]),
+  );
   const validation =
     context.feedback && 'validation' in context.feedback
       ? context.feedback.validation
@@ -2505,7 +2562,8 @@ function renderFormFields(
       const label =
         labels.get(fieldId) ??
         declared?.label ??
-        fieldLabel(fieldId, surfaceEntityId(context));
+        recordLabels.get(fieldId) ??
+        fieldLabel(fieldId, surfaceEntityId(context), context.surface);
       const value =
         validation && Object.hasOwn(validation.proposedValues, fieldId)
           ? validation.proposedValues[fieldId]
@@ -3137,6 +3195,7 @@ function declaredStatusRole(
 
 export interface DeclaredListRenderInput {
   readonly base: URLSearchParams;
+  readonly unfilteredHref?: string | undefined;
   /** UI-CUSTOM-1: the surface's declared tones and sizing. */
   readonly presentation?: CompiledPresentation;
   readonly coverage: SharedListCoverage;
@@ -3269,10 +3328,9 @@ function tonePill(applied: AppliedTone): string {
 export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const { list, state, coverage, base } = input;
   const columns = orderedColumns(list, state.viewId);
+  const activeView = list.views.find((view) => view.viewId === state.viewId);
   const fixed = new Map(
-    list.views
-      .find((view) => view.viewId === state.viewId)
-      ?.filters.map((filter) => [filter.field, filter.value]),
+    activeView?.filters.map((filter) => [filter.field, filter.value]),
   );
   const filters = orderedFilters(list);
   const adjustableFilters = filters.filter(
@@ -3487,9 +3545,13 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       return `<tr data-compact-card="true"${rowTone} data-record-id="${escapeHtml(record.recordId)}">${input.selectionCell ? input.selectionCell(record, title) : ''}${cells}${actionCell(record, title)}</tr>`;
     })
     .join('');
+  const emptyViewHref =
+    narrowed || (activeView && !viewIsUnfiltered(activeView))
+      ? (input.unfilteredHref ?? allRecordsHref(base, list))
+      : null;
   const empty =
     coverage.totalCount === 0
-      ? `<div class="data-empty" data-data-state="empty" data-list-empty="${narrowed ? 'narrowed' : 'view'}"><h3>${narrowed ? `No ${escapeHtml(input.recordLabel.toLowerCase())} match` : `No ${escapeHtml(input.recordLabel.toLowerCase())} here yet`}</h3><p>${narrowed ? `Nothing in this view matches the search or filters. <a href="${escapeHtml(clearHref)}">Clear them</a> to see every record in the view.` : input.createLink ? 'Nothing has been saved here yet. Start the first one now.' : 'Nothing has been saved here yet.'}</p>${!narrowed && input.createLink ? emptyCreateLink(input.createLink) : ''}</div>`
+      ? `<div class="data-empty" data-data-state="empty" data-list-empty="${emptyViewHref ? 'narrowed' : 'view'}">${emptyViewHref ? narrowedListBody(emptyViewHref) : emptyListBody(input.createLink)}</div>`
       : '';
   const pageLink = (target: number, text: string, rel?: string) =>
     `<a class="list-page-link" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: target }).toString()}`)}"${rel ? ` rel="${rel}"` : ''}>${text}</a>`;

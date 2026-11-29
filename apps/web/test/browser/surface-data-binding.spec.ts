@@ -1401,7 +1401,7 @@ test('a provider refusal cannot be manufactured into browser success', async ({
   await expectCompleteMessage(page, {
     code: 'OPERATION_REFUSED',
     fullText:
-      'SOMETHING WENT WRONG Operation refused The provider refused this operation for a reason this application cannot yet present in plain language. Give the refusal code to an administrator before trying this operation again. MODULE_REQUIRED_FIELD_MISSING Reference: OPERATION_REFUSED',
+      'SOMETHING WENT WRONG Operation refused The provider refused this operation for a reason this application cannot yet present in plain language. Give the refusal code to an administrator before trying this operation again. Reference: MODULE_REQUIRED_FIELD_MISSING',
     subject: 'MODULE_REQUIRED_FIELD_MISSING',
   });
   assert.deepEqual(executor.providerVerdicts.slice(before), [

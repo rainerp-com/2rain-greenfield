@@ -1,14 +1,43 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { SurfaceList } from '@north-star/canonical-model';
+import { readDeclaredListState } from '../../apps/web/src/list-declaration.js';
 
-import { renderDeclaredList } from '../../apps/web/src/component-registry.js';
+import {
+  renderDeclaredList,
+  renderSurfaceDataComponent,
+} from '../../apps/web/src/component-registry.js';
 
 const render = (
   createLink: { href: string; label: string } | null,
-  narrowed: boolean,
-) =>
-  renderDeclaredList({
-    base: new URLSearchParams(),
+  query = '',
+) => {
+  const base = new URLSearchParams({ surface: 'orders', company: 'chosen' });
+  const list = {
+    columns: [],
+    defaultSort: [],
+    filters: [
+      {
+        filterId: 'state',
+        field: 'state',
+        label: 'State',
+        orderKey: 1,
+        options: [{ value: 'new', label: 'New' }],
+      },
+    ],
+    views: [
+      {
+        viewId: 'late',
+        label: 'Late',
+        orderKey: 1,
+        filters: [],
+        before: { field: 'date', anchor: 'startOfTodayUtc' },
+      },
+      { viewId: 'all-orders', label: 'All', orderKey: 2, filters: [] },
+    ],
+  } as unknown as SurfaceList;
+  return renderDeclaredList({
+    base,
     coverage: {
       schemaVersion: 'v1',
       totalCount: 0,
@@ -19,7 +48,7 @@ const render = (
     createLink,
     detailHref: () => null,
     exportLimit: null,
-    list: { columns: [], filters: [], sorts: [], views: [] } as never,
+    list,
     now: new Date('2026-11-22T12:00:00Z'),
     present: () => '',
     progressWithheld: null,
@@ -28,21 +57,17 @@ const render = (
     records: [],
     rowActionHref: () => null,
     selectionCell: null,
-    state: {
-      filterValues: {},
-      includeArchived: false,
-      page: 1,
-      search: narrowed ? 'zzz' : '',
-      sort: [],
-      sortIsExplicit: false,
-      viewId: null,
-    },
+    state: readDeclaredListState(
+      list,
+      new URL('https://example.test/?' + query),
+    ),
   });
+};
 
 test('UX-EMPTY-WORDING: an empty list carries its own New link only when creation is offered', () => {
   const offered = render(
     { href: '/?surface=form', label: 'Work order' },
-    false,
+    'view=all-orders',
   );
   assert.match(
     offered,
@@ -50,15 +75,70 @@ test('UX-EMPTY-WORDING: an empty list carries its own New link only when creatio
   );
   assert.doesNotMatch(offered, /Records appear here as soon as/u);
   // Not offered to this person: the text alone, no way forward invented.
-  const withheld = render(null, false);
+  const withheld = render(null, 'view=all-orders');
   assert.match(withheld, /data-list-empty="view"/u);
   assert.doesNotMatch(withheld, /data-empty-create/u);
-  // A narrowed view keeps "Clear them", never a New link.
-  const narrowed = render(
-    { href: '/?surface=form', label: 'Work order' },
-    true,
-  );
-  assert.match(narrowed, /data-list-empty="narrowed"/u);
-  assert.match(narrowed, /Clear them<\/a>/u);
-  assert.doesNotMatch(narrowed, /data-empty-create/u);
+});
+
+test('a saved view, filter or search links back to all orders in the same company', () => {
+  for (const query of [
+    '',
+    'view=late',
+    'view=all-orders&q=zzz',
+    'view=all-orders&state=new',
+  ]) {
+    const narrowed = render(
+      { href: '/?surface=form', label: 'Work order' },
+      query,
+    );
+    assert.match(narrowed, /data-list-empty="narrowed"/u);
+    assert.match(narrowed, /No records match this view\./u);
+    assert.match(
+      narrowed,
+      /href="\/\?surface=orders&amp;company=chosen&amp;view=all-orders">Show all records<\/a>/u,
+    );
+    assert.doesNotMatch(
+      narrowed,
+      /data-empty-create|first one|has been saved/u,
+    );
+  }
+});
+
+test('only declared money fields format a currency suffix in generated field labels', () => {
+  const entityId = 'example:entity.item';
+  const cost = 'example:field.item_cost_per_cup';
+  const price = 'example:field.item_price_cad';
+  const html = renderSurfaceDataComponent({
+    data: {
+      status: 'READY',
+      records: [
+        {
+          entityId,
+          recordId: 'example',
+          revision: 1,
+          archived: false,
+          values: { [cost]: '2', [price]: '12' },
+        },
+      ],
+    },
+    surface: {
+      archetype: 'list',
+      dataSourceQueryId: 'example:query.items',
+      fieldIds: [cost, price],
+      fields: [
+        { fieldId: cost, kind: 'exactDecimalFieldType', required: false },
+        { fieldId: price, kind: 'moneyFieldType', required: false },
+      ],
+      label: 'Items',
+      lifecycle: 'active',
+      slots: [],
+      statusRoles: [],
+      surfaceId: 'example:surface.items',
+      surfaceRole: 'list',
+    },
+    feedback: null,
+    operations: [],
+  });
+  assert.match(html, /<th scope="col">Cost per cup<\/th>/u);
+  assert.match(html, /<th scope="col">Price \(CAD\)<\/th>/u);
 });

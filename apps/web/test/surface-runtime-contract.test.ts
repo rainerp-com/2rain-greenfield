@@ -83,7 +83,10 @@ import {
   withheldProgressQuery,
   withheldSupplyQuery,
 } from '../src/list-declaration.js';
-import { renderSurfaceRuntime } from '../src/surface-runtime.js';
+import {
+  renderSurfaceRuntime,
+  taskRecoveryNotice,
+} from '../src/surface-runtime.js';
 import {
   INTENT_RENDERED_ARITY,
   readCompiledSurfaceManifest,
@@ -298,6 +301,18 @@ test('app-server runtime refusal boundary red: a provider loader import is refus
   );
 });
 
+test('the standalone task recovery page identifies an uncertain commit beside the retry action', () => {
+  const response = taskRecoveryNotice('/?surface=task', {
+    taskToken: 'retry-token',
+  });
+  assert.equal(response.statusCode, 409);
+  assert.match(
+    response.html,
+    /data-message-reference>Reference: COMPOSITION_UNCERTAIN<\/p>/u,
+  );
+  assert.match(response.html, /name="taskStage" value="retry"/u);
+});
+
 test('every typed runtime-view refusal crosses the HTTP boundary with its code', async () => {
   assert.deepEqual(PROVIDER_CODES_MISSING_FROM_RUNTIME, {});
   assert.deepEqual(RUNTIME_CODES_MISSING_FROM_PROVIDER, {});
@@ -359,7 +374,10 @@ test('every typed runtime-view refusal crosses the HTTP boundary with its code',
       );
       assert.match(
         html,
-        new RegExp(`<code data-message-subject>${code}</code>`, 'u'),
+        new RegExp(
+          `data-message-reference>Reference: <code data-message-subject>${code}</code></p>`,
+          'u',
+        ),
         code,
       );
       assert.match(

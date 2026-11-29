@@ -131,6 +131,7 @@ import {
   type CompiledSurfaceDataBinding,
   type CompiledSurfaceDefinition,
   type CompiledSurfaceInputField,
+  type CompiledSurfaceOperationBinding,
   type EntityRelationAuthority,
   type SurfaceOperationIntent,
 } from './surface-contract.js';
@@ -445,6 +446,7 @@ async function renderSurfaceRuntimeWithDataInContext(
     binding.operations,
     gateways.operationGateway,
     legalEntitySelection,
+    selection.selected.surfaceRole === 'list' && !selection.selected.report,
   );
   const queryParameterValues = queryParameterValuesForSurface(binding, url);
   const pageContext = await loadWorkspaceContextBar(
@@ -1118,14 +1120,17 @@ async function offeredSurfaceOperations(
   operations: CompiledSurfaceDataBinding['operations'],
   gateway: SemanticOperationGateway,
   legalEntitySelection: readonly string[],
+  previewListCreate = false,
 ): Promise<CompiledSurfaceDataBinding['operations']> {
-  if (!operations.some((operation) => operation.roleRestricted))
-    return operations;
+  const needsPreview = (operation: CompiledSurfaceOperationBinding) =>
+    operation.roleRestricted ||
+    (previewListCreate && operation.intent === 'create');
+  if (!operations.some(needsPreview)) return operations;
   const company =
     legalEntitySelection.length === 1 ? legalEntitySelection[0]! : null;
   const decisions = await Promise.all(
     operations.map(async (operation) => {
-      if (!operation.roleRestricted) return operation;
+      if (!needsPreview(operation)) return operation;
       try {
         return (await gateway.previewTaskEligibility(
           view,
@@ -2559,6 +2564,14 @@ function queryParameterValuesForSurface(
   binding: CompiledSurfaceDataBinding,
   url: URL,
 ): Readonly<Record<string, string>> {
+  if (
+    binding.query.queryType === 'search' ||
+    binding.query.queryType === 'list'
+  )
+    return {
+      q: url.searchParams.get('q') ?? '',
+      archived: url.searchParams.get('archived') ?? '',
+    };
   if (binding.query.queryType !== 'aggregate') return Object.freeze({});
   return Object.freeze(
     Object.fromEntries(
@@ -3500,7 +3513,7 @@ export function taskRecoveryNotice(
     typeof submission[name] === 'string'
       ? `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(submission[name])}">`
       : '';
-  const content = `${messageBody(ref, 'Task', 'h1')}<form method="post" action="${escapeHtml(url.pathname + url.search)}">${keep('taskToken')}${keep('compositionAction')}<button name="taskStage" value="retry">Retry same request</button></form>`;
+  const content = `${messageBody(ref, 'Task', 'h1', !fragment)}<form method="post" action="${escapeHtml(url.pathname + url.search)}">${keep('taskToken')}${keep('compositionAction')}<button name="taskStage" value="retry">Retry same request</button></form>`;
   return Object.freeze({
     html: fragment
       ? surfaceContent(
