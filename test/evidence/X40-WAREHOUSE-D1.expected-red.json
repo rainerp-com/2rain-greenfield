@@ -73,6 +73,24 @@
           "expected": "an unbound input withholds the projection"
         }
       ]
+    },
+    {
+      "name": "authorize-every-active-company",
+      "claim": "A successful move replay still requires authority for every active company.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "for (const company of companies.length ? companies : [null])",
+      "replacement": "for (const company of companies.length ? companies.slice(0, 1) : [null])",
+      "test": {
+        "files": ["test/postgres/locations.test.ts"],
+        "namePattern": "^rooted stock reconciles after a move and isolates companies on the same shelf$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/locations.test.ts",
+          "name": "rooted stock reconciles after a move and isolates companies on the same shelf",
+          "expected": "a replay checks current authority for every active company"
+        }
+      ]
     }
   ]
 }

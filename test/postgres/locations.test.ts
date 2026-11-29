@@ -698,10 +698,80 @@ test(
       };
       const originalKey = randomUUID();
       const moved = await move(a, east, originalKey);
-      await move(b, east);
+      const contained = await move(b, east);
       await receive(f, east.recordId, '2');
       await receive(f, a.recordId, '7');
       await receive(f, b.recordId, '3');
+      const now = new Date().toISOString();
+      const order = await f.create('sales_order', {
+        customer_party_id: f.customer,
+        order_date: now,
+        requested_date: now,
+        currency: 'CAD',
+        notes: null,
+        ship_to_name: 'Receiving',
+        ship_to_street: '100 Industrial Way',
+        ship_to_city: 'Calgary',
+        ship_to_region: 'AB',
+        ship_to_postal_code: 'T2P 0A1',
+        ship_to_country: 'Canada',
+      });
+      const line = await f.create(
+        'sales_order_line',
+        {
+          item_id: f.item,
+          line_number: '1',
+          ordered_quantity: '3',
+          unit_id: 'EA',
+          unit_price: '12.5',
+        },
+        { order: order.recordId },
+      );
+      assert.equal(
+        (
+          await f.invoke('sales_order_release', {
+            recordId: order.recordId,
+            expectedRevision: order.revision,
+          })
+        ).outcome,
+        'succeeded',
+      );
+      const hold = await f.create(
+        'reservation',
+        {
+          item_id: f.item,
+          location_id: a.recordId,
+          number: 'RSV-TREE',
+          quantity: '3',
+          reason: 'Customer collection',
+          state: option('reservation_state_draft'),
+          unit_id: 'EA',
+        },
+        { order_line: line.recordId },
+      );
+      assert.equal(
+        (
+          await f.invoke('reservation_reserve', {
+            recordId: hold.recordId,
+            expectedRevision: hold.revision,
+          })
+        ).outcome,
+        'succeeded',
+      );
+      assert.equal(
+        (
+          await f.invoke('location_update', {
+            recordId: b.recordId,
+            expectedRevision: contained.revision,
+            patch: {
+              [ns + ':field.location_status']: status('quarantine'),
+              [ns + ':field.location_status_reason']: 'Inspection',
+              [ns + ':field.location_status_changed_at']: now,
+            },
+          })
+        ).outcome,
+        'succeeded',
+      );
       const figures = async (root?: string, company = f.scope) => {
         const response = await read(
           url(f, 'item_stock_list', {
@@ -722,12 +792,21 @@ test(
       );
       assert.equal(await amount(west.recordId), '0');
       assert.equal(await amount(), '22');
+      const movementEntity = (await governedStorageTarget()).entities.find(
+        (e) => e.entityId === ns + ':entity.inventory_movement',
+      )!;
       const movement = async () =>
         (
-          await stored(f, 'inventory_movement', {
-            quantity: 'inventory_movement_quantity_delta',
-          })
-        ).sort((x, y) => x.record_id!.localeCompare(y.record_id!));
+          await f.pool.query(
+            'SELECT to_jsonb(m) AS movement FROM ' +
+              fulfillmentTable(movementEntity) +
+              ' AS m WHERE tenant_id=$1 AND environment_id=$2 ORDER BY record_id',
+            [
+              f.app.runtime.identity.tenantId,
+              f.app.runtime.identity.environmentId,
+            ],
+          )
+        ).rows;
       const original = await movement();
       await move(moved, west);
       assert.deepEqual(await movement(), original);
@@ -740,7 +819,15 @@ test(
           units(await amount(f.location)),
       );
       const stock = await figures(west.recordId);
-      assert.equal(stock.Unit, 'EA');
+      assert.deepEqual(
+        [stock.Unit, stock.Usable, stock.Reserved, stock.Available],
+        ['EA', '7', '3', '4'],
+      );
+      const remainder = await figures(east.recordId);
+      assert.deepEqual(
+        [remainder.Usable, remainder.Reserved, remainder.Available],
+        ['2', '0', '2'],
+      );
       assert.deepEqual(
         [stock.Incoming, stock.Projected],
         ['—', '—'],
@@ -807,6 +894,23 @@ test(
       const target = (await governedStorageTarget()).entities.find(
         (e) => e.entityId === ns + ':entity.location',
       )!;
+      // Reproduce a legacy archived descendant with a posted contribution.
+      const archived =
+        'UPDATE ' +
+        fulfillmentTable(target) +
+        ' SET archived_at=transaction_timestamp() WHERE record_id=$1';
+      await f.pool.query(archived, [b.recordId]);
+      assert.equal(
+        (await figures(east.recordId))['On hand'],
+        '—',
+        'archived contributors withhold subtree totals',
+      );
+      await f.pool.query(
+        'UPDATE ' +
+          fulfillmentTable(target) +
+          ' SET archived_at=NULL WHERE record_id=$1',
+        [b.recordId],
+      );
       const foreign = randomUUID();
       await copyRelationFixtureRow(
         f.pool,
@@ -843,10 +947,16 @@ test(
         undefined,
         'posted_stock_balance_read',
       );
+      const firstCompany = (
+        await stored(f, 'legal_entity', { status: 'legal_entity_status' })
+      )
+        .filter((r) => r.status === option('legal_entity_status_active'))
+        .map((r) => r.record_id!)
+        .sort()[0]!;
       const narrowed = await f.pool.query(
         'UPDATE platform.current_policy_memberships SET legal_entity_id=$1 WHERE tenant_id=$2 AND environment_id=$3 AND legal_entity_id IS NULL AND revoked_at IS NULL',
         [
-          f.scope,
+          firstCompany,
           f.app.runtime.identity.tenantId,
           f.app.runtime.identity.environmentId,
         ],

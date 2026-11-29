@@ -101,7 +101,15 @@ export async function completeAncestorChain(
         FROM chain JOIN ${table} node ON node.${id} = chain.next
        WHERE node.tenant_id = north_star_internal.trusted_tenant_id() AND node.environment_id = north_star_internal.trusted_environment_id()
          AND node.${archived} IS NULL AND NOT node.${id} = ANY(chain.visited) AND cardinality(chain.visited) < $3
-    ) SELECT EXISTS(SELECT FROM chain WHERE next IS NULL) AS complete`,
+    ), descendants(id, visited) AS (
+      SELECT $1::uuid, ARRAY[$1::uuid]
+      UNION ALL
+      SELECT node.${id}, d.visited || node.${id}
+        FROM descendants d JOIN ${table} node ON node.${edge} = d.id
+       WHERE node.tenant_id = north_star_internal.trusted_tenant_id() AND node.environment_id = north_star_internal.trusted_environment_id()
+         AND NOT node.${id} = ANY(d.visited) AND cardinality(d.visited) <= $3
+    ) SELECT EXISTS(SELECT FROM chain WHERE next IS NULL AND
+        cardinality(visited) - 1 + (SELECT max(cardinality(visited)) FROM descendants) <= $3) AS complete`,
     [child, target, MAXIMUM_RELATION_DEPTH],
   );
   return result.rows[0]?.complete === true;

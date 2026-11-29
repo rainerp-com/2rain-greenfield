@@ -1195,6 +1195,37 @@ export function lowerStorageTargetV1(
   const entityById = new Map(
     entities.map((entity) => [entity.entityId, entity]),
   );
+  for (const op of packageRevision.operations) {
+    if (
+      op.effect.kind === 'moveRelationEffect' &&
+      entityById.get(op.effect.entity.targetId)?.legalEntity
+    )
+      throw new Error(
+        'A movable relation requires a shared storage identity: ' +
+          op.effect.relationId,
+      );
+  }
+  for (const query of packageRevision.queries) {
+    if (!('subtreeFigures' in query) || !query.subtreeFigures) continue;
+    const declared = query.subtreeFigures;
+    const queryEntity = (id: string) =>
+      entityById.get(
+        packageRevision.queries.find((q) => q.queryId === id)?.sourceEntity
+          .targetId ?? '',
+      );
+    if (
+      queryEntity(declared.queryId)?.legalEntity ||
+      declared.sources.some(
+        (source) =>
+          !queryEntity(source.queryId)?.legalEntity ||
+          (source.related && !queryEntity(source.related.queryId)?.legalEntity),
+      )
+    )
+      throw new Error(
+        'Subtree figures require a shared dimension and company-owned facts: ' +
+          query.queryId,
+      );
+  }
   const authoredEntitiesById = new Map(
     packageRevision.entities.map((entity) => [entity.entityId, entity]),
   );

@@ -59,18 +59,17 @@ export function validateSubtreeFigures(
     const tree = q.subtreeFigures;
     const query = (id: string) =>
       model.queries.find((dep) => dep.queryId === id);
-    const requires = (id: string, fields: string[], scoped: boolean) => {
+    const requireScopedList = (id: string, fields: string[]) => {
       const dep = query(id);
       if (
         !dep ||
         dep.queryType !== 'list' ||
         dep.tier !== 'q0' ||
         dep.lifecycle !== 'active' ||
-        (scoped &&
-          !(
-            'legalEntityScope' in dep &&
-            dep.legalEntityScope?.cardinality === 'exactlyOne'
-          )) ||
+        !(
+          'legalEntityScope' in dep &&
+          dep.legalEntityScope?.cardinality === 'exactlyOne'
+        ) ||
         !fields.every(
           (field) =>
             dep.selections.some((s) => s.field.targetId === field) &&
@@ -84,8 +83,8 @@ export function validateSubtreeFigures(
       )
         refuse(id);
     };
-    requires(q.queryId, [tree.unitFieldId], true);
-    requires(tree.queryId, [tree.labelFieldId], true);
+    requireScopedList(q.queryId, [tree.unitFieldId]);
+    requireScopedList(tree.queryId, [tree.labelFieldId]);
     const node = query(tree.queryId);
     const edge = model.relations.find((r) => r.relationId === tree.relationId);
     if (
@@ -95,8 +94,9 @@ export function validateSubtreeFigures(
     )
       refuse(q.queryId);
     for (const s of tree.sources) {
-      requires(s.queryId, [s.nodeFieldId, s.unitFieldId], true);
-      if (s.related) requires(s.related.queryId, [s.related.unitFieldId], true);
+      requireScopedList(s.queryId, [s.nodeFieldId, s.unitFieldId]);
+      if (s.related)
+        requireScopedList(s.related.queryId, [s.related.unitFieldId]);
     }
   }
 }
