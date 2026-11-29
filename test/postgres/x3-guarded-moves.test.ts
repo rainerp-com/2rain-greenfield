@@ -309,26 +309,39 @@ test(
                 500,
                 'Signed',
               );
-              const tables = await pool.query<{
-                job_table: string;
-                link_column: string;
-                account_table: string;
-              }>(
-                `SELECT src.relname AS job_table, tgt.relname AS account_table,
-                        a.attname AS link_column
+              // Physical names are compiled, so find each table by a row it
+              // holds, then the job's link column by its FK to the account.
+              const tableOf = async (recordId: string) => {
+                const candidates = await pool.query<{ table_name: string }>(
+                  `SELECT table_name FROM information_schema.columns
+                    WHERE table_schema = 'north_star_module' AND column_name = 'record_id'`,
+                );
+                const found: string[] = [];
+                for (const { table_name } of candidates.rows) {
+                  const hit = await pool.query(
+                    `SELECT 1 FROM ONLY north_star_module."${table_name}" WHERE record_id::text = $1`,
+                    [recordId],
+                  );
+                  if (hit.rowCount) found.push(table_name);
+                }
+                assert.equal(found.length, 1, JSON.stringify(found));
+                return found[0]!;
+              };
+              const job_table = await tableOf(crossed.recordId);
+              const account_table = await tableOf(homeAccount);
+              const links = await pool.query<{ link_column: string }>(
+                `SELECT a.attname AS link_column
                    FROM pg_constraint c
-                   JOIN pg_class src ON src.oid = c.conrelid
-                   JOIN pg_class tgt ON tgt.oid = c.confrelid
-                   JOIN pg_namespace n ON n.oid = src.relnamespace
                    JOIN LATERAL unnest(c.conkey) AS k(attnum) ON true
                    JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-                  WHERE c.contype = 'f' AND n.nspname = 'north_star_module'
-                    AND src.relname LIKE '%custom_job%'
-                    AND tgt.relname LIKE '%custom_account%'
+                  WHERE c.contype = 'f'
+                    AND c.conrelid = ('north_star_module."' || $1 || '"')::regclass
+                    AND c.confrelid = ('north_star_module."' || $2 || '"')::regclass
                     AND a.attname NOT IN ('tenant_id', 'environment_id', 'legal_entity_id')`,
+                [job_table, account_table],
               );
-              assert.equal(tables.rowCount, 1, JSON.stringify(tables.rows));
-              const { job_table, link_column, account_table } = tables.rows[0]!;
+              assert.equal(links.rowCount, 1, JSON.stringify(links.rows));
+              const { link_column } = links.rows[0]!;
               const client = await pool.connect();
               try {
                 await client.query('SET session_replication_role = replica');
