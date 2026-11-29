@@ -1,6 +1,5 @@
 import {
   DATE_MATHS_OPERATION_READER,
-  DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
 } from '../../canonical-model/src/line-totals.js';
 import { CONNECTOR_FAMILY } from '@north-star/canonical-model';
