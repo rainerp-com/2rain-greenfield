@@ -65,8 +65,8 @@
       "name": "booking-class-archive-member",
       "claim": "F2: a current class member, pinned or not, cannot be archived out from under the class's promises.",
       "file": "db/migrations/0084_booking_class_reservation.sql",
-      "original": "    THEN RAISE EXCEPTION 'booking.classMemberActive'; END IF; END $$;",
-      "replacement": "    AND false THEN RAISE EXCEPTION 'booking.classMemberActive'; END IF; END $$;",
+      "original": "    THEN RAISE EXCEPTION 'booking.classMemberActive'; END IF;",
+      "replacement": "    AND false THEN RAISE EXCEPTION 'booking.classMemberActive'; END IF;",
       "test": {
         "files": ["test/postgres/booking-class-reservation.test.ts"]
       },
