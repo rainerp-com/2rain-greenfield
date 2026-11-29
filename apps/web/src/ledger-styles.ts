@@ -240,7 +240,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
 .view-tabs{grid-column:1/-1;min-width:0}
 .view-tabs ul{display:inline-flex;width:max-content;max-width:100%;margin:0;padding:0;list-style:none;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);overflow-x:auto;scrollbar-width:thin}
 .view-tabs li+li{border-left:1px solid var(--rule-2)}
-.view-tabs li>a.list-view:focus-visible{outline-offset:-2px}
+.view-tabs li>a.list-view:focus-visible{outline:2px solid var(--focus-ring-surface);outline-offset:-2px}
 .list-view{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:44px;min-height:44px;padding:0 11px;color:var(--ink-2);font-size:12px;font-weight:500;text-decoration:none;white-space:nowrap}
 .list-view:hover{background:var(--sunk);text-decoration:none}
 .list-view:is([aria-current=page],[aria-current=true]){background:var(--sunk);color:var(--ink);font-weight:600}
