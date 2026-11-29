@@ -1,7 +1,7 @@
 # LEDGER-REPORTS-1 · S1 · Read the posted books
 
 An accountant opens a trial balance on the company record and drills into the dated journal lines behind an account. Each currency ties independently.
-X36, Critical for money and company isolation. Branch `packet/LEDGER-REPORTS-1-s1`. The original implementation is `a53f1f220`. The S1 fix-round executable tip is `9e564acfc`, including the CI-generated schema at `8bb6abcd1`. Original evidence follows. [Files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307022559) · [Controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307026492) · [Snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46306726308).
+X36, Critical for money and company isolation. Branch `packet/LEDGER-REPORTS-1-s1`. The original implementation is `a53f1f220`. The S1 fix-round executable tip is `e1d705369`, including the CI-generated schema at `8bb6abcd1`. Original evidence follows. [Files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307022559) · [Controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307026492) · [Snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46306726308).
 
 **Rule 17.** A released record query can offer a bounded table over another authorized source, with civil-date, unit and owner filters and a signed continuation. Fabrication job accounts, rental and repair accounts, and distributor accounts use the same read unchanged. S1 specializes the accounting arithmetic and keeps currency partitions separate.
 
@@ -36,7 +36,7 @@ CI tier: pending full
 - Note 5 → S2, recorded in `c20b08228`. When adding “Posted through”, use the instant of the page’s held snapshot for “Read”. The S1 statement timestamp can be later than that snapshot.
 - Note 6 → `eb3299838`. Main ends at 0086. Both renumber checks passed. Only the release hash changed in the regenerated SECTION-BLOCKS goldens.
 - [Initial CI-9](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46310576098) refused the SQL block layout. `7de342c6e` corrected it. [Ledger files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311950709) and [CI-9](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311902959) passed. `8bb6abcd1` records the changed migration snapshot. The fresh-tenant snapshot matched.
-- `370aa2a11` carries the published CONTROL-ROT-2 gate and its seven target corrections because merged main predates them. The [files run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46320409094) then identified three tax controls still pointing at 0072. `9e564acfc` takes their reviewed 0085 targets and the suite registration from `1976fbe92`. The gate covers 335 classified targets and 15 named exceptions.
+- `370aa2a11` carries the published CONTROL-ROT-2 gate and its seven target corrections because merged main predates them. The [files run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46320409094) then identified three tax controls still pointing at 0072. `9e564acfc` takes their reviewed 0085 targets and the suite registration from `1976fbe92`. The gate passed on 335 classified targets and 15 named exceptions. The [suite check](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46320648921) found two S1 unit inventory omissions, corrected by `78b7a9e79` and `e1d705369`.
 
 **Silent-harm controls**
 
@@ -64,7 +64,7 @@ Alongside the fiscal-opening control, `report-company-grant` removes the journal
 
 ```record-claim
 {
-  "schemaVersion":"northstar.record-claim/v1","packet":"LEDGER-REPORTS-1","base":"52cef7342d9c5ef1c5c6fbcc7ae8550939d7d6b4","head":"9e564acfcb3a4905d137cd2186a5011257b3be02",
+  "schemaVersion":"northstar.record-claim/v1","packet":"LEDGER-REPORTS-1","base":"52cef7342d9c5ef1c5c6fbcc7ae8550939d7d6b4","head":"e1d7053692ade79cb4c9b8e4042ffcf787c3ce1b",
   "changedPaths":[
     "apps/web/release/app.authored.json","apps/web/release/app.compiled.json","apps/web/release/current-policy-bindings.json","apps/web/src/component-registry.ts",
     "apps/web/src/record-inquiries.ts","apps/web/src/surface-runtime.ts","db/migrations/0087_ledger_report_reads.sql","db/schema.snapshot.json",
@@ -73,7 +73,7 @@ Alongside the fiscal-opening control, `report-company-grant` removes the journal
     "packages/postgres-provider/src/composed-application-runtime.ts","packages/postgres-provider/src/ledger-report-read-model.ts","packages/postgres-provider/src/release-repository.ts","packages/postgres-provider/src/request-context.ts",
     "packages/postgres-provider/src/request-runtime-view-service.ts","packages/postgres-provider/src/serving-gateways.ts","packages/runtime/src/declared-report.ts","packages/runtime/src/record-inquiry.ts",
     "test/architecture/engines.manifest.json","test/architecture/expected-red-live-target.test.ts","test/architecture/ledger-journal-core.test.ts","test/architecture/repository-hygiene.test.ts","test/evidence/LEDGER-REPORTS-1-s1.expected-red.json","test/postgres/ledger-report-reads.test.ts",
-    "test/evidence/TAX-EVIDENCE-1-s1.expected-red.json","test/evidence/WORKFLOW-1.expected-red.json","test/evidence/WORKFLOW-3-s1.expected-red.json","test/evidence/pur-2b.expected-red.json","test/fixtures/section-blocks-s1/golden-renders.json","test/unit/ledger-report.test.ts"
+    "test/evidence/TAX-EVIDENCE-1-s1.expected-red.json","test/evidence/WORKFLOW-1.expected-red.json","test/evidence/WORKFLOW-3-s1.expected-red.json","test/evidence/pur-2b.expected-red.json","test/fixtures/section-blocks-s1/golden-renders.json","test/helpers/reachability-producers.ts","test/unit/ledger-report.test.ts"
   ],
   "symbols":[{"path":"packages/postgres-provider/src/ledger-report-read-model.ts","name":"reportReadRegistration"},{"path":"apps/web/src/record-inquiries.ts","name":"recordInquirySection"}]
 }
