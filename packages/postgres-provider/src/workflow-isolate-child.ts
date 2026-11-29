@@ -44,7 +44,7 @@ export function runTenantWorkflowChild(
     throw new Error('Workflow guest requires a provisioned tenant');
   const status = readFileSync('/proc/self/status', 'utf8');
   if (
-    process.getuid?.() === 0 ||
+    !/^Uid:\s+([1-9]\d*)\s+\1\s+\1\s+\1$/m.test(status) ||
     !['CapInh', 'CapPrm', 'CapEff', 'CapAmb'].every((key) =>
       new RegExp('^' + key + ':\\s+0+$', 'm').test(status),
     )
@@ -129,7 +129,12 @@ export async function superviseWorkflowChild(
               checkIdentity(message);
               identity = message;
               ipc.end(JSON.stringify(step) + '\n');
-            } else if (identity && !cancel && message?.kind === 'ready') {
+            } else if (
+              identity &&
+              !cancel &&
+              outcome === undefined &&
+              message?.kind === 'ready'
+            ) {
               clearTimeout(startup);
               cancel = watchdog(() => reject(new WorkflowWatchdogExpired()));
             } else if (
@@ -140,6 +145,7 @@ export async function superviseWorkflowChild(
             ) {
               outcome = message.outcome;
               cancel();
+              cancel = undefined;
               // A completed evaluation can still fail during guest teardown.
               startup = setTimeout(
                 () => reject(new WorkflowWatchdogExpired()),

@@ -51,8 +51,9 @@ test('the installed launcher separates tenant accounts, files and processes', as
     ]);
     sudo('install', '-d', '-m', '0755', root, '/usr/local/libexec');
     cleanup.push(() => sudo('rm', '-rf', '--', root));
-    sudo('cp', '-r', join(temp, 'guest/.'), root);
+    sudo('cp', '-r', join(temp, 'guest') + '/.', root);
     sudo('chmod', '-R', 'go-w', root);
+    assert.ok(existsSync(join(root, 'worker.mjs')));
     sudo(
       'install',
       '-m',

@@ -91,6 +91,8 @@ export const reachabilityProducers = [
     'test/unit/reminder-deadline.test.ts',
     'test/unit/surface-presentation.test.ts',
     'test/unit/workflow-triggers.test.ts',
+    'test/unit/workflow-isolate-child.test.ts',
+    'test/unit/workflow-isolate-uid.test.ts',
     'test/unit/tax-catalog-bindings.test.ts',
     'test/unit/customization-two-stage-draft.test.ts',
     'test/unit/unique-scope.test.ts',
