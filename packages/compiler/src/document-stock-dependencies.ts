@@ -63,8 +63,11 @@ function costReads(revision: VersionedNormalizedApplicationPackage) {
       'readModel' in q &&
       q.readModel?.binding === inputs.binding,
   );
-  return Object.values(inputs.sources).map(({ family }) => {
+  return Object.values(inputs.sources).map(({ family, fields }) => {
     const entityId = revision.package.namespace + ':entity.' + family;
+    const operands = Object.values(fields).map(
+      (field) => revision.package.namespace + ':field.' + family + '_' + field,
+    );
     const ref =
       model && 'readModel' in model
         ? model.readModel?.queries[family]
@@ -77,6 +80,9 @@ function costReads(revision: VersionedNormalizedApplicationPackage) {
           q.sourceEntity.targetId === entityId &&
           q.lifecycle === 'active' &&
           q.queryType === 'list' &&
+          operands.every((id) =>
+            q.selections.some((s) => s.field.targetId === id),
+          ) &&
           !('readModel' in q && q.readModel) &&
           'legalEntityScope' in q &&
           q.legalEntityScope?.cardinality === 'exactlyOne' &&

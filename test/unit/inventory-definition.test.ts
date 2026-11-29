@@ -798,3 +798,22 @@ test('valued issue and return require the next operation reader and the pinned c
     );
   }
 });
+
+test('a valued declaration refuses a cost operand withheld by its dependency query', () => {
+  const { app, block } = stockIssueFixture();
+  block.bindingVersion = 'documentStock/v3';
+  block.costing = 'movingAverage';
+  const source = app.queries.find(
+    (q: Authored) =>
+      q.queryId === 'northstar.app:query.goods_receipt_line_list',
+  );
+  const unitCost = 'northstar.app:field.goods_receipt_line_unit_cost';
+  const visible = source.selections.filter(
+    (s: Authored) => s.field.targetId !== unitCost,
+  );
+  assert.equal(visible.length, source.selections.length - 1);
+  source.selections = visible;
+  const result = compileApplication(compilerInput(normalizedBytes(app)));
+  assert.equal(result.status, 'failed');
+  assert.ok(result.diagnostics.some((d) => d.rule === 'dependencies'));
+});
