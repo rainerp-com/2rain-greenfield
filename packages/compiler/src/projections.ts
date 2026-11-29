@@ -1,5 +1,6 @@
 import {
   hasLineFills,
+  lineFillOperations,
   LINE_FILL_OPERATION_READER,
 } from '../../canonical-model/src/line-fill.js';
 import { lowerDeclaredReports } from './declared-reports.js';
@@ -2295,10 +2296,18 @@ function agentDiscoveryPayload(
   return {
     kind: 'agentDiscoveryPayload',
     ...(confirmationRequiredFor.length ? { confirmationRequiredFor } : {}),
-    operations: packageRevision.operations.map((operation) => ({
-      operationId: operation.operationId,
-      readBackQueryId: operation.readBack.targetId,
-    })),
+    operations: [
+      ...packageRevision.operations.map((operation) => ({
+        operationId: operation.operationId,
+        readBackQueryId: operation.readBack.targetId,
+      })),
+      ...lineFillOperations(original).map(
+        ({ operationId, readBackQueryId }) => ({
+          operationId,
+          readBackQueryId,
+        }),
+      ),
+    ],
     queries: packageRevision.queries.map((query) => ({
       fieldIds: [
         ...query.selections.map((selection) => selection.field.targetId),

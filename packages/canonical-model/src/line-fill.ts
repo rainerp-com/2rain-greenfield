@@ -134,11 +134,19 @@ function bind(pkg: Pkg, fill: LineFill) {
     if (
       op.lifecycle === 'active' &&
       post?.header.entity === fill.targetEntity &&
-      post.lines.relation === fill.targetLines &&
       fill.allowedStates.some((s) => s !== machine.initialState.targetId)
     )
       refuse('frozenState');
   }
+  if (
+    pkg.openItems?.some(
+      (item) =>
+        item.entityId === fill.targetEntity &&
+        item.lines?.relationId === fill.targetLines &&
+        fill.allowedStates.some((state) => state !== item.states.draft),
+    )
+  )
+    refuse('frozenState');
   const money = new Set<string>(
     pkg.entities.flatMap((e) =>
       (e.reportSource?.amounts ?? []).map((a) => a.fieldId),
@@ -255,7 +263,23 @@ function bind(pkg: Pkg, fill: LineFill) {
         (entity !== fill.targetEntity ||
           q.queryId === update.readBack.targetId),
     );
-    if (!query) refuse('missingRead');
+    const requiredFields = [
+      ...(entity === fill.targetEntity ? [fill.scale.targetQuantityField] : []),
+      ...(entity === sourceEntity && fill.scale.sourceBatchField
+        ? [fill.scale.sourceBatchField]
+        : []),
+      ...(entity === sourceLineEntity
+        ? fill.map.filter((p) => field(p.from, entity)).map((p) => p.from)
+        : []),
+    ];
+    if (
+      !query ||
+      !('selections' in query) ||
+      !requiredFields.every((id) =>
+        query.selections.some((s) => s.field.targetId === id),
+      )
+    )
+      refuse('missingRead');
     return { entity, query: query.queryId };
   });
   const binding = LineFillBinding.parse({

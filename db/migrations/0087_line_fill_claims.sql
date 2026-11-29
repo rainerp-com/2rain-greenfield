@@ -14,22 +14,19 @@ REVOKE ALL ON platform.line_fill_claims FROM PUBLIC, north_star_runtime, north_s
 -- also be an actual creation under that same transaction, action and company.
 CREATE FUNCTION north_star_internal.seal_line_fill() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE f jsonb := NEW.mutation_result->'lineFill'; inserted integer;
-BEGIN
+DECLARE f jsonb := NEW.mutation_result->'lineFill'; inserted integer; BEGIN
   INSERT INTO platform.line_fill_claims
   SELECT NEW.tenant_id, NEW.environment_id, c.company_id, f->>'targetEntity',
          (f->>'targetId')::uuid, NEW.action_id, c.record_type, c.record_id, NEW.release_id
     FROM platform.record_creation_occurrences c
    WHERE c.tenant_id = NEW.tenant_id AND c.environment_id = NEW.environment_id
-     AND c.writer_xid = pg_current_xact_id() AND c.action_id = NEW.action_id
+     AND c.kind = 'created' AND c.writer_xid = pg_current_xact_id() AND c.action_id = NEW.action_id
      AND c.record_type = f->>'lineEntity' AND c.company_id = (f->>'company')::uuid
      AND c.record_id IN (SELECT value::uuid FROM jsonb_array_elements_text(f->'lines'));
   GET DIAGNOSTICS inserted = ROW_COUNT;
   IF inserted IS DISTINCT FROM jsonb_array_length(f->'lines') THEN
-    RAISE EXCEPTION 'lineFill.claimMismatch';
-  END IF;
-  RETURN NEW;
-END $$;
+    RAISE EXCEPTION 'lineFill.claimMismatch'; END IF;
+  RETURN NEW; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.seal_line_fill() FROM PUBLIC;
 CREATE TRIGGER seal_line_fill AFTER INSERT ON platform.semantic_operation_receipts
   FOR EACH ROW WHEN (NEW.mutation_result ? 'lineFill')

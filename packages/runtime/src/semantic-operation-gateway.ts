@@ -998,7 +998,12 @@ export class SemanticOperationGateway {
             queryId: q.queryId,
             requestId: view.requestId,
             schemaVersion: 'northstar.semantic-query-policy-input/v1',
-            arguments: { legalEntityId: company },
+            arguments: {
+              legalEntityId: company,
+              ...(q.legalEntityScope && {
+                [q.legalEntityScope.operand.parameterId]: company,
+              }),
+            },
           };
           await allow(QUERY_BOUNDARY_PERMISSION_ID, {
             ...input,

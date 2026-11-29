@@ -1036,11 +1036,18 @@ export class PostgresModuleRuntimeInterpreter
           }
           const entity = requiredEntity(scope.storage, binding.targetEntity);
           const revision = quoted(entity.optimisticRevision.column);
-          await client.query(
+          const updated = await client.query(
             `UPDATE north_star_module.${quoted(entity.physicalTableName)} SET ${revision}=${revision}+1
             WHERE tenant_id=north_star_internal.trusted_tenant_id() AND environment_id=north_star_internal.trusted_environment_id()
             AND ${quoted(entity.legalEntity!.column)}=$1 AND ${quoted(entity.recordIdentity.column)}=$2`,
             [scope.company, recordId],
+          );
+          if (updated.rowCount !== 1)
+            throw new LineFillRefusal('lineFill.stalePreview');
+          const readBack = toDto(
+            entity,
+            { ...scope.header, revision: scope.header.revision + 1 },
+            request.readBack.selections,
           );
           const lineFill = {
             company: scope.company,
@@ -1083,20 +1090,29 @@ export class PostgresModuleRuntimeInterpreter
             },
             this.#workflowRunId ?? null,
           );
-          return { command, mutationResult: { lineFill } };
+          return { command, mutationResult: { lineFill, readBack } };
         });
       },
       undefined,
       async (client) => {
         scope = await this.#openLineFill(client, request);
       },
+      (_client, stored) =>
+        Promise.resolve({
+          ...stored,
+          readBack: toDto(
+            requiredEntity(scope.storage, binding.targetEntity),
+            scope.header,
+            request.readBack.selections,
+          ),
+        }),
     );
     return {
       kind: 'semanticOperationResult',
       operationId: binding.id,
       outcome: 'succeeded',
       schemaVersion: SEMANTIC_OPERATION_RESULT_VERSION,
-      readBack: null,
+      readBack: receipt.mutationResult.readBack,
       capabilityResult: receipt.mutationResult.lineFill,
       unsupportedReason: null,
       trust: {

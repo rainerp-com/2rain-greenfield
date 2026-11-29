@@ -6,13 +6,7 @@ import { escapeIdentifier } from 'pg';
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { COMPANY, worldOver, type DemoActor } from '../agent/agent-world.js';
 import { equipment, startRuntime } from '../helpers/customization-fixture.js';
-import {
-  fillFixture,
-  fill,
-  field,
-  relation,
-  id,
-} from '../helpers/line-fill-fixture.js';
+import { fillFixture, fill, field, id } from '../helpers/line-fill-fixture.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import { tableHolding } from '../helpers/line-totals-suite.js';
 import {

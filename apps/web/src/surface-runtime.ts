@@ -1722,7 +1722,7 @@ async function submitSurfaceRuntimeIntentInContext(
     const fill = recordFills(view, binding.query.sourceEntityId).find(
       (f) => f.id === submission.lineFill,
     );
-    if (!fill || !recordId || selection.selected.surfaceRole !== 'detail')
+    if (!fill || !recordId || selection.selected.surfaceRole !== 'record')
       return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
     try {
       if (submission.confirmationGrant) {
@@ -2475,7 +2475,7 @@ function renderSelectedSurface(
     }),
   );
   const record =
-    data.status === 'READY' && selected.surfaceRole === 'detail'
+    data.status === 'READY' && selected.surfaceRole === 'record'
       ? data.records[0]
       : null;
   const fills =
