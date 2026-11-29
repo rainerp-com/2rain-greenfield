@@ -235,6 +235,7 @@ export function custodyFixture() {
     for (const action of ['issue', 'return', 'forfeit'] as const) {
       const binding: CustodyBinding = {
         bindingVersion: 'custody/v1',
+        parentLock: 'forNoKeyUpdate',
         action,
         direction: x.direction,
         recordQueryId: query(x.name),

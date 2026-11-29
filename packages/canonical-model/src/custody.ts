@@ -48,9 +48,33 @@ export const CustodyBinding = z.strictObject({
     lotFieldId: id,
   }),
   aggregateFieldId: id,
+  parentLock: z.literal('forNoKeyUpdate'),
   maximumLines: z.int().min(2).max(100000),
 });
 export type CustodyBinding = z.infer<typeof CustodyBinding>;
+
+/** The completed writer contract consumed by aggregate admission. */
+export function declaredAggregateWrite(
+  operation: Extract<
+    VersionedNormalizedApplicationPackage,
+    { languageVersion: 'v6' }
+  >['operations'][number],
+) {
+  const binding = operation.custody;
+  if (
+    !binding ||
+    binding.parentLock !== 'forNoKeyUpdate' ||
+    operation.effect.kind !== 'registeredCapabilityEffect' ||
+    operation.effect.capability.targetId !== CUSTODY_CAPABILITY
+  )
+    return undefined;
+  return {
+    parentEntityId: binding.position.entityId,
+    childEntityId: binding.event.entityId,
+    relationId: binding.event.positionRelationId,
+    maximumLines: binding.maximumLines,
+  };
+}
 
 const record = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);

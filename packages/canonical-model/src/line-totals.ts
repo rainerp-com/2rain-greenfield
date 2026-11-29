@@ -1,3 +1,4 @@
+import { directlyWrittenEntityIds } from './filtered-aggregates.js';
 import {
   displayArithmeticType,
   type DisplayDecimalType,
@@ -1205,6 +1206,13 @@ export function bindLineTotals(
         'A total sums the lines of one declared parent-scoped relation of its record type.',
       );
     const lineEntityId = relation.sourceEntity.targetId;
+    if (directlyWrittenEntityIds(v6, declaration).has(lineEntityId)) {
+      return refuse(
+        path,
+        id,
+        'A total cannot count records the server writes without enforcing its parent lock and line maximum.',
+      );
+    }
     const lineEntity = entities.get(lineEntityId);
     if (!lineEntity || lineEntity.lifecycle !== 'active')
       return refuse(
