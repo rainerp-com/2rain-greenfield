@@ -95,6 +95,7 @@ import {
 import { REVERSIBILITY_AGENT_READER } from './reversibility.js';
 import { PRESENTATION_READER } from './surface-presentation-schema.js';
 import { LINE_CREATE_VALUES_SURFACE_FLOOR } from './surface-workspace.js';
+import { UNIQUE_SCOPE_SURFACE_READER } from './unique-scope.js';
 import {
   ENGINE_FACT_TRIGGER_READER,
   RECORD_CREATED_TRIGGER_READER,
@@ -148,6 +149,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   REPORT_ANALYSIS_READER,
   REPORT_MEASURE_READER,
   REPORT_SOURCE_READER,
+  UNIQUE_SCOPE_SURFACE_READER,
   WORKFLOW_SURFACE_FLOOR,
 });
 

@@ -199,6 +199,7 @@
     "authoredLanguage:$.entities[].storage.schemaVersion",
     "authoredLanguage:$.fields[].businessKey",
     "authoredLanguage:$.fields[].businessKey.$presence",
+    "authoredLanguage:$.fields[].businessKey.scope",
     "authoredLanguage:$.fields[].classification",
     "authoredLanguage:$.fields[].collation",
     "authoredLanguage:$.fields[].collation.$presence",

@@ -60,6 +60,9 @@ import {
   MAP_VIEW_READER,
   BOARD_READER,
   COMPANY_ACCESS_INDEX_READER,
+  UNIQUE_SCOPE_SURFACE_READER,
+  uniqueScope,
+  foldsUniqueText,
   REPORT_SOURCE_READER,
   boardPresentation,
   type BoardSource,
@@ -496,7 +499,11 @@ export function lowerBaseProjectionPayloads(
       PROJECTION_FAMILY_IDS.verificationPlan,
       namespace,
       packageScope,
-      verificationPlanPayload(verificationPackageRevision, formulaRules),
+      verificationPlanPayload(
+        verificationPackageRevision,
+        formulaRules,
+        previousStorageTarget,
+      ),
     ),
   ];
   if (isModuleV1) {
@@ -1510,7 +1517,12 @@ function surfaceManifestPayload(
         child.columns.some((column) => relationIds.has(column.field)),
       ),
     );
+  const uniqueFields = original.fields.flatMap((field) => {
+    const scope = uniqueScope(field.businessKey);
+    return scope ? [{ fieldId: field.fieldId, label: field.label, scope }] : [];
+  });
   const surfaceFloor = Math.max(
+    uniqueFields.length ? UNIQUE_SCOPE_SURFACE_READER : 0,
     lineRelations ? LINE_RELATION_READER : 0,
     // LINE-ROWS-1 (G6): a progression of more than eight lifecycle steps.
     [...compositions.values()].some(
@@ -1568,6 +1580,7 @@ function surfaceManifestPayload(
   return {
     payload: {
       kind: 'surfaceManifestPayload',
+      ...(uniqueFields.length ? { uniqueFields } : {}),
       ...(navigation ? { navigation } : {}),
       schemaVersion: payloadSchemaVersion,
       surfaces: packageRevision.surfaces.map((surface) => {
@@ -2661,6 +2674,7 @@ function agentFigureLabels(figures: SurfaceListFigures) {
 function verificationPlanPayload(
   packageRevision: VersionedNormalizedApplicationPackage,
   formulaRules: FormulaRulePayload | null,
+  previousStorageTarget: StorageTargetPayloadV1 | null,
 ): unknown {
   const scenarios: Array<Record<string, unknown>> = [];
   const addScenario = (scenario: Record<string, unknown>) => {
@@ -2785,11 +2799,30 @@ function verificationPlanPayload(
         subjectId: field.fieldId,
       });
     }
-    if (field.businessKey === 'tenantEnvironmentCaseInsensitiveUnique') {
+    // On a populated table the approved attempt builds and verifies the new
+    // index after admission. Probe its enforcement on subsequent releases;
+    // indexes on same-plan tables are already present during admission.
+    const scope = uniqueScope(field.businessKey);
+    const existingTable = scope
+      ? previousStorageTarget?.entities.find(
+          (e) => e.entityId === field.entity.targetId,
+        )
+      : undefined;
+    if (
+      existingTable &&
+      !existingTable.columns.some((c) => c.canonicalFieldId === field.fieldId)
+    )
+      continue;
+    const fold = foldsUniqueText(field);
+    if (fold || (scope && field.fieldType.kind === 'integerFieldType')) {
       addScenario({
         entityId: field.entity.targetId,
-        kind: 'uniquenessFold',
-        nfkcPolicy: 'preserveCompatibilityDistinctions',
+        ...(fold
+          ? {
+              kind: 'uniquenessFold',
+              nfkcPolicy: 'preserveCompatibilityDistinctions',
+            }
+          : { kind: 'uniquenessExact' }),
         probePolarity: 'positiveAndNegative',
         provider: 'realPostgresql',
         subjectId: field.fieldId,
@@ -2975,10 +3008,9 @@ function operationInputContract(
               : [],
           fieldId: field.fieldId,
           fieldKind: field.fieldType.kind,
-          normalization:
-            field.businessKey === 'tenantEnvironmentCaseInsensitiveUnique'
-              ? 'unicodeCaseFoldNoCompatibilityNormalization'
-              : 'none',
+          normalization: foldsUniqueText(field)
+            ? 'unicodeCaseFoldNoCompatibilityNormalization'
+            : 'none',
           required: field.presence === 'required',
           temporal:
             field.fieldType.kind === 'dateFieldType'

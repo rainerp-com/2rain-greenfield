@@ -90,6 +90,7 @@ import { createHash } from 'node:crypto';
 import {
   CANONICALIZATION_PROFILE_VERSION,
   COMPANY_ACCESS_INDEX_READER,
+  UNIQUE_SCOPE_SURFACE_READER,
   REPORT_SOURCE_READER,
   CONTENT_HASH_ALGORITHM,
   CONTENT_HASH_DOMAIN,
@@ -686,6 +687,21 @@ function verifyCompiledRelease(
     );
   const surfaceFloor =
     surfaceReference?.requiredRuntimeCapability.minimumVersion ?? 0;
+  const hasScopedKey =
+    isRecord(layoutDefinition) &&
+    Array.isArray(layoutDefinition.fields) &&
+    layoutDefinition.fields.some(
+      (f: unknown) => isRecord(f) && isRecord(f.businessKey),
+    );
+  if (
+    hasScopedKey
+      ? surfaceFloor < UNIQUE_SCOPE_SURFACE_READER
+      : surfaceFloor === UNIQUE_SCOPE_SURFACE_READER
+  )
+    throw integrity(
+      'UNIQUE_SCOPE_READER_MISMATCH',
+      'The scoped unique field declaration and surface reader floor disagree.',
+    );
   if (
     (indexedType && surfaceFloor < COMPANY_ACCESS_INDEX_READER) ||
     (!indexedType && surfaceFloor === COMPANY_ACCESS_INDEX_READER)

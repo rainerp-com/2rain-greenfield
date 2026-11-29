@@ -12,7 +12,11 @@ import {
   longTextFields,
   recordComposition,
 } from './editor.js';
-import { declareLogicalFields, fieldDefinition } from './field-definition.js';
+import {
+  declareLogicalFields,
+  fieldDefinition,
+  uniqueFieldProblem,
+} from './field-definition.js';
 import { addRecordOperations } from './record-type.js';
 import {
   type Json,
@@ -74,6 +78,12 @@ export function addLineTable(
       'This record type already has a line table, or its generated line type name is in use.',
     );
 
+  const problem = uniqueFieldProblem(
+    patch.fields,
+    parent.companyOwnership,
+    true,
+  );
+  if (problem) return problem;
   const nameIndex = patch.fields.findIndex((field) => field.type === 'text');
   if (nameIndex < 0)
     return unsupported(

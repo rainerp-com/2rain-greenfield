@@ -90,6 +90,7 @@ const suiteDefinitions = [
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
       'test/unit/tax-catalog-bindings.test.ts',
+      'test/unit/unique-scope.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
       'test/unit/workflow-triggers.test.ts',
       'test/unit/workspace-contract.test.ts',
