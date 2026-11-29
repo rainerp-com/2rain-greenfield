@@ -13,6 +13,7 @@ import {
   renderCompositionChildren,
   renderCompositionFields,
 } from '../../apps/web/src/surface-composition.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   custodyApplication,
@@ -30,7 +31,7 @@ test(
   async () => {
     await withEphemeralPostgres(
       'custody-binding',
-      async ({ connection }) => {
+      async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
         const tenantSlug = 'custody-binding';
         const runtime = await createComposedApplicationRuntime({
@@ -171,6 +172,81 @@ test(
                 );
               },
             );
+            if (source.name === 'dispatch') {
+              const operationId =
+                'northstar.app:operation.custom_dispatch_issue';
+              const keys: string[] = [];
+              const refused = {
+                code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+                message: 'custody.unavailable',
+              };
+              await runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+                async (view) => {
+                  for (const channel of [
+                    'UI',
+                    'AGENT',
+                    'WORKFLOW',
+                    'IMPORT',
+                  ] as const) {
+                    const idempotencyKey = randomUUID();
+                    keys.push(idempotencyKey);
+                    const forged = {
+                      ...request,
+                      arguments: {
+                        ...request.arguments,
+                        actorId: randomUUID(),
+                      },
+                    };
+                    const confirmationGrant =
+                      runtime.operationMediation.issueConfirmationGrant(
+                        view,
+                        operationId,
+                        forged,
+                      );
+                    await assert.rejects(
+                      runtime.operationGateway.invoke(
+                        view,
+                        {
+                          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                          operationId,
+                          input: forged,
+                          confirmationGrant,
+                          idempotencyKey,
+                        },
+                        runtime.operationMediation.issueInvocation(
+                          view,
+                          channel,
+                        ),
+                      ),
+                      refused,
+                    );
+                  }
+                },
+              );
+              const other = randomUUID();
+              for (const recordId of [request.recordId, randomUUID()]) {
+                const key = randomUUID();
+                keys.push(key);
+                await assert.rejects(
+                  world.invoke(
+                    local + '_issue',
+                    {
+                      ...request,
+                      recordId,
+                      arguments: { ...request.arguments, companyId: other },
+                    },
+                    { idempotencyKey: key },
+                  ),
+                  refused,
+                );
+              }
+              const receipts = await pool.query(
+                'SELECT 1 FROM platform.semantic_operation_receipts WHERE idempotency_key=ANY($1::uuid[])',
+                [keys],
+              );
+              assert.equal(receipts.rowCount, 0);
+            }
             const events = (await history()).map((row) => ({
               action: row.values[field('handback_action')],
               date: row.values[field('handback_occurred')],
