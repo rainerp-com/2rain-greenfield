@@ -369,6 +369,41 @@ export function zeroComparesStoredMoney(
   return revision.formulaRules.some((rule) => visit(rule.predicate));
 }
 
+/**
+ * X7: a revision's validations compare two logical date-times. An older
+ * reader reads them as text and refuses every ordered comparison, so the
+ * operation floor rises to the date-maths reader.
+ */
+export function comparesDateTimes(
+  revision: VersionedNormalizedApplicationPackage,
+): boolean {
+  if (revision.languageVersion !== 'v6' || !revision.formulaRules) return false;
+  const dateTimes = new Set(
+    (
+      (revision as { dateTimeFields?: readonly { fieldId: string }[] })
+        .dateTimeFields ?? []
+    ).map(({ fieldId }) => fieldId),
+  );
+  if (!dateTimes.size) return false;
+  const visit = (predicate: ValidationPredicate): boolean => {
+    switch (predicate.kind) {
+      case 'all':
+      case 'any':
+        return predicate.terms.some(visit);
+      case 'not':
+        return visit(predicate.term);
+      case 'required':
+        return false;
+      case 'comparison':
+        return (
+          predicate.left.kind === 'field' &&
+          dateTimes.has(predicate.left.fieldId)
+        );
+    }
+  };
+  return revision.formulaRules.some((rule) => visit(rule.predicate));
+}
+
 function sameType(
   left: FormulaValidationFieldType,
   right: ValidationScalar | FormulaValidationFieldType,
@@ -779,8 +814,24 @@ export function bindLiteralValidation(
         }
         if (guard) return guardComparison(predicate);
         const left = fieldType(predicate.left);
-        if (!left || left.kind === 'address' || left.kind === 'dateTime')
+        if (!left || left.kind === 'address')
           return 'Compare a supported field on this record with a typed value.';
+        // X7: a date-time compares with another date-time field of this
+        // record, by instant. No literal, no business date, no conversion.
+        if (left.kind === 'dateTime') {
+          const right = predicate.right;
+          if (
+            predicate.left.kind !== 'field' ||
+            predicate.left.select !== 'value' ||
+            right.kind !== 'field' ||
+            right.select !== 'value' ||
+            right.fieldId === BUSINESS_DATE_FIELD_ID
+          )
+            return 'Compare a date-time with another date-time field of this record.';
+          return fieldType(right)?.kind === 'dateTime'
+            ? null
+            : 'Compare a date-time with another date-time field of this record; a date and a date-time are never converted.';
+        }
         if (
           predicate.operator !== 'equal' &&
           predicate.operator !== 'notEqual' &&

@@ -77,6 +77,7 @@ import {
   bindLineTotals,
   lineTotalsReaderFloors,
   readsRollups,
+  DATE_MATHS_OPERATION_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
@@ -2500,34 +2501,37 @@ function verifyCompleteness(
     // (LINE-ROWS-1), then the document-posting reader (DOCUMENT-POSTING), then
     // the open-item reader (OPEN-ITEM-1).
     // G19: a booking class tops the ladder, then X3's transition-guard reader.
-    (hasBookingClasses(packageRevision)
-      ? operationFloor !== BOOKING_CLASS_OPERATION_READER
-      : hasTransitionGuards(packageRevision)
-        ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
-        : lineTotalsReaderFloors(packageRevision)?.chained
-          ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-          : hasOpenItemPostings(packageRevision)
-            ? operationFloor !== OPEN_ITEM_POSTING_READER
-            : declaresDocumentTaxes(packageRevision)
-              ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-              : lineTransitionGuards(packageRevision).size > 0
-                ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-                : hasDocumentPosting(packageRevision)
-                  ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-                  : declaresOpenItems(packageRevision)
-                    ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                    : lineTotalsRaiseOperationFloor(packageRevision)
-                      ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                      : hasRecordTemplateBinding(packageRevision)
-                        ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                        : hasBookingOperations(packageRevision)
-                          ? operationFloor !==
-                            bookingReaderFloor(packageRevision)
-                          : declaredRules &&
-                            operationFloor !==
-                              requiredFormulaValidationOperationReader(
-                                declaredRules,
-                              )) ||
+    // X7: date maths tops the ladder, then G19's booking-class reader.
+    (lineTotalsReaderFloors(packageRevision)?.dateMaths
+      ? operationFloor !== DATE_MATHS_OPERATION_READER
+      : hasBookingClasses(packageRevision)
+        ? operationFloor !== BOOKING_CLASS_OPERATION_READER
+        : hasTransitionGuards(packageRevision)
+          ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
+          : lineTotalsReaderFloors(packageRevision)?.chained
+            ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+            : hasOpenItemPostings(packageRevision)
+              ? operationFloor !== OPEN_ITEM_POSTING_READER
+              : declaresDocumentTaxes(packageRevision)
+                ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+                : lineTransitionGuards(packageRevision).size > 0
+                  ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+                  : hasDocumentPosting(packageRevision)
+                    ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                    : declaresOpenItems(packageRevision)
+                      ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                      : lineTotalsRaiseOperationFloor(packageRevision)
+                        ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                        : hasRecordTemplateBinding(packageRevision)
+                          ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                          : hasBookingOperations(packageRevision)
+                            ? operationFloor !==
+                              bookingReaderFloor(packageRevision)
+                            : declaredRules &&
+                              operationFloor !==
+                                requiredFormulaValidationOperationReader(
+                                  declaredRules,
+                                )) ||
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
     // X12: the derived-total reader tops the query ladder.

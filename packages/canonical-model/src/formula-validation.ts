@@ -20,6 +20,12 @@ export type ValidationScalar =
   | { readonly kind: 'boolean'; readonly value: boolean }
   | { readonly kind: 'integer'; readonly value: string }
   | { readonly kind: 'date'; readonly value: string }
+  /**
+   * X7: a logical date-time, read as its stored UTC instant
+   * (`YYYY-MM-DDTHH:MM:SS.mmmZ`), or as a typed civil entry in one zone
+   * (`YYYY-MM-DDTHH:MM`, a compiler witness). Never authored as a literal.
+   */
+  | { readonly kind: 'dateTime'; readonly value: string }
   | {
       readonly kind: 'decimal';
       readonly value: string;
@@ -88,6 +94,9 @@ const failedComparison: ValidationRefusal = {
 };
 
 type Ordering = -1 | 0 | 1;
+
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
+const TYPED_CIVIL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/u;
 
 function compareOrdered<T extends string | bigint>(
   left: T,
@@ -200,6 +209,15 @@ function compareScalars(
   }
   if (left.kind === 'date' && right.kind === 'date') {
     if (![left.value, right.value].every(validCalendarDate)) return null;
+    return compareOrdered(left.value, right.value);
+  }
+  // X7: two instants compare as instants; both spellings are fixed-width, so
+  // their text order is their time order. Two spellings never mix.
+  if (left.kind === 'dateTime' && right.kind === 'dateTime') {
+    const spelling = [INSTANT, TYPED_CIVIL].find((pattern) =>
+      pattern.test(left.value),
+    );
+    if (!spelling || !spelling.test(right.value)) return null;
     return compareOrdered(left.value, right.value);
   }
   if (operator === 'equal' || operator === 'notEqual') {

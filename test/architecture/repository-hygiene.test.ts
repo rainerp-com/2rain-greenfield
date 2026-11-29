@@ -57,6 +57,8 @@ const suiteDefinitions = [
       'test/unit/customization-upgrade.test.ts',
       'test/unit/customization.test.ts',
       'test/unit/customize-screen.test.ts',
+      'test/unit/date-maths-member.test.ts',
+      'test/unit/date-maths.test.ts',
       'test/unit/date-time-field.test.ts',
       'test/unit/derived-chains.test.ts',
       'test/unit/derived-value-member.test.ts',
