@@ -73,6 +73,24 @@
           "expected": "class offer counted an ineligible member"
         }
       ]
+    },
+    {
+      "name": "booking-eligibility-class-lock",
+      "claim": "An anonymous class hold must see a qualifying member edit that already holds its row lock.",
+      "file": "db/migrations/0086_booking_resource_eligibility.sql",
+      "original": "RETURN plans||coalesce(extra,'[]'::jsonb);",
+      "replacement": "RETURN plans;",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^eligibility locks unnamed member attributes during class admission$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "eligibility locks unnamed member attributes during class admission",
+          "expected": "class admission bypassed the unnamed member lock"
+        }
+      ]
     }
   ]
 }

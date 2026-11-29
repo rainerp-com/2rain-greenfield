@@ -333,7 +333,7 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp S
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
   principal uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid;
   base jsonb; rules jsonb; b jsonb; condition_binding jsonb; storage jsonb; entity text; item jsonb; offers jsonb:='[]';
-  rid uuid; company uuid; work_company uuid; cls uuid; as_of timestamptz; win tstzrange:=tstzrange(from_time,until_time,'[)');
+  rid uuid; company uuid; work_company uuid; cls uuid; as_of timestamptz; offer_window tstzrange;
   blocked uuid[]; allowed uuid[]; total record; cuts timestamptz[]; i integer; part record; segments jsonb; least_free integer; BEGIN
   base:=north_star_internal.booking_availability(r,fence_number,qid,ids,from_time,until_time,wanted);
   SELECT q->>'sourceEntityId' INTO STRICT entity FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'queryCatalogPayload')->'queries') q
@@ -351,7 +351,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   work_company:=north_star_internal.booking_endpoint(t,e,storage,b->>'ownerEntity',work,false);
   PERFORM north_star_internal.booking_require_permission(t,e,principal,work_company,b->>'ownerReadPermission',b->>'ownerEntity');
   condition_binding:=north_star_internal.booking_eligibility_rule(rules,b);
-  as_of:=(base->>'asOf')::timestamptz;
+  as_of:=(base->>'asOf')::timestamptz; offer_window:=tstzrange(from_time,until_time,'[)');
   FOR item IN SELECT value FROM jsonb_array_elements(base->'resources') LOOP
     rid:=(item->>'recordId')::uuid;
     IF item->>'kind' IS NOT NULL AND item->>'kind'<>b->>'kind' THEN CONTINUE; END IF;
@@ -369,13 +369,13 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       SELECT resource_key INTO STRICT cls FROM platform.booking_resources WHERE (tenant_id,environment_id,entity_id,record_id)=(t,e,entity,rid);
       blocked:=north_star_internal.booking_blocked_members(t,e,r,ARRAY[cls]);
       allowed:=north_star_internal.booking_eligible_members(t,e,r,storage,b,work,work_company,cls);
-      SELECT * INTO total FROM north_star_internal.booking_work_capacity(cls,as_of,win,blocked,allowed,work_company);
+      SELECT * INTO total FROM north_star_internal.booking_work_capacity(cls,as_of,offer_window,blocked,allowed,work_company);
       SELECT ARRAY(SELECT DISTINCT at FROM (
         SELECT from_time AS at UNION ALL SELECT until_time UNION ALL
         SELECT unnest(ARRAY[lower(o.win),upper(o.win)]) FROM north_star_internal.booking_unit_occupancy(
-          ARRAY(SELECT unit_key FROM platform.booking_class_members WHERE class_key=cls),as_of) o WHERE o.win && win
+          ARRAY(SELECT unit_key FROM platform.booking_class_members WHERE class_key=cls),as_of) o WHERE o.win && offer_window
         UNION ALL SELECT unnest(ARRAY[lower(x.win),upper(x.win)]) FROM north_star_internal.booking_class_demand(cls,as_of) x
-          WHERE x.places>0 AND x.win && win) changes WHERE at BETWEEN from_time AND until_time ORDER BY at LIMIT 258) INTO cuts;
+          WHERE x.places>0 AND x.win && offer_window) changes WHERE at BETWEEN from_time AND until_time ORDER BY at LIMIT 258) INTO cuts;
       IF cardinality(cuts)>257 THEN RAISE EXCEPTION 'booking.availabilityLimit'; END IF;
       segments:='[]'; least_free:=NULL;
       FOR i IN 1..cardinality(cuts)-1 LOOP
@@ -386,9 +386,10 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
           segments:=jsonb_set(segments,'{-1,end}',to_jsonb(cuts[i+1]));
         ELSE segments:=segments||jsonb_build_array(jsonb_build_object('start',cuts[i],'end',cuts[i+1],'free',part.available::text)); END IF;
         total.limited:=total.limited OR part.limited; END LOOP;
+      total.limited:=total.limited OR (item->>'limit')::boolean;
       IF (item->>'blocked')::boolean OR (item->>'conflict')::boolean OR total.limited THEN total.available:=0; END IF;
       item:=item||jsonb_build_object('available',total.available::text,'fits',total.available>=coalesce(wanted,1),
-        'limit',total.limited OR (item->>'limit')::boolean,'rotating',least_free>total.available,'freeUnits',segments); END IF;
+        'limit',total.limited,'rotating',least_free>total.available,'freeUnits',segments); END IF;
     offers:=offers||jsonb_build_array(item); END LOOP;
   RETURN jsonb_set(base,'{resources}',offers);
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END $$;

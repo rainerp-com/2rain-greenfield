@@ -70,6 +70,8 @@ interface Entry {
   freeUnits?: { start: string; end: string; free: string }[];
 }
 
+const classEligibilityWait =
+  'eligibility locks unnamed member attributes during class admission';
 const namedEligibility =
   'eligibility rechecks a waiting hold against the committed candidate';
 const scopedEligibility =
@@ -354,7 +356,10 @@ const run = async (only: string): Promise<void> => {
          WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)`,
           [tenant, environment, resource(unit), state],
         );
-      const waitForBlock = async (pid: number) => {
+      const waitForBlock = async (
+        pid: number,
+        message = 'the writer never reached the expected lock',
+      ) => {
         let waiting = false;
         const deadline = performance.now() + 10000;
         while (!waiting && performance.now() < deadline) {
@@ -366,7 +371,7 @@ const run = async (only: string): Promise<void> => {
           ).rows[0]!.waiting;
           if (!waiting) await new Promise((resolve) => setTimeout(resolve, 10));
         }
-        assert.ok(waiting, 'the writer never reached the expected lock');
+        assert.ok(waiting, message);
       };
       const offer = async (n: number, kind: string, units: number[]) =>
         (
@@ -387,6 +392,29 @@ const run = async (only: string): Promise<void> => {
           'UPDATE north_star_module.test_booking_resources SET offered_value=$2 WHERE record_id=$1',
           [resource(unit), value],
         );
+      if (only === classEligibilityWait) {
+        await enroll(20, 1);
+        const pid = (
+          await left.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+        ).rows[0]!.pid;
+        await admin.query('BEGIN');
+        let pending: Promise<Result> | undefined;
+        try {
+          await offered(1, 'west');
+          pending = apply('hold', hold(2, 20, '09:00-11:00'));
+          void pending.catch(() => undefined);
+          await waitForBlock(
+            pid,
+            'class admission bypassed the unnamed member lock',
+          );
+          await admin.query('COMMIT');
+        } finally {
+          await admin.query('ROLLBACK');
+          await pending;
+        }
+        assert.equal((await pending).refused, 'booking.classCapacityTaken');
+        return;
+      }
       if (only === namedEligibility) {
         const pid = (
           await left.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
@@ -1671,6 +1699,7 @@ const run = async (only: string): Promise<void> => {
 };
 
 for (const name of [
+  classEligibilityWait,
   namedEligibility,
   scopedEligibility,
   relatedEligibility,
