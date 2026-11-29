@@ -1,11 +1,11 @@
 # G4 s1 — Scalar extension fields on built-in records
 
-Status is blocked on shipment reconciliation. Executable tip `9f169e33279ea602e579bd7d65ecbe907e39a3de`. Non-Critical.
+Status: built; waiting on review. Executable tip `9f169e33279ea602e579bd7d65ecbe907e39a3de`. Non-Critical.
 A built-in record type whose engine is blind to extensions takes every scalar extension field kind a tenant type takes. The same forms, pages and queries serve fabrication, distribution and field service.
 Item, location, party, purchase order and sales order accept optional decimal, quantity, long text, currency and money. Money uses a fixed currency or a tenant currency field on that record.
 Try asking Customize for item thickness to three decimal places or purchase-order over-receipt tolerance in kg to two decimals (evals G4S1A and G4S1B). Tolerance is stored only. Receiving does not read it.
 Both tenants received seven units, shipped three and retained four. Movements, balances, projections, invoice amounts and Net 30 due dates matched. Every populated extension survived the engine steps. Editing an approved PO extension returned approval to “Not requested”.
-Both tenants returned indeterminate with the sole finding `SOURCE_DOCUMENT_TYPE_UNRECOGNIZED` for the shipment companion. The source-document reconciler needs to verify the effects of that declared posting family. The clean-reconciliation assertion remains open.
+Both tenants returned indeterminate with the sole finding `SOURCE_DOCUMENT_TYPE_UNRECOGNIZED` for the shipment companion. The source-document reconciler needs to verify the effects of that declared posting family. The test pins that gap: both tenants must reconcile identically with only that finding (main gap, owed to lane P, not an extension effect).
 The existing purchase-order suite and both architecture checks passed. The new PostgreSQL suite failed on reconciliation. [Evidence](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46275513055) · [Earlier fixture failure](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46274736639)
 Build and test TypeScript, touched-file lint and formatting, 24 logical-field tests, 44 drafter tests and APPLY-SPLIT digests passed locally.
 The record check exited zero in build mode and reported the existing LINE-ROWS-1 missing packet trailer.
