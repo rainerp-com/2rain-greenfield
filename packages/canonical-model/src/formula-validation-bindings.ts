@@ -8,6 +8,17 @@ import {
   type ValidationScalar,
 } from './formula-validation.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
+import {
+  aggregateChildFieldIds,
+  aggregateDeclaration,
+  aggregateReadQuery,
+  aggregateShape,
+  aggregateValueOverNoChildren,
+  bindAggregateFilter,
+  bindAggregateWindow,
+  type CompiledAggregateFilter,
+  type CompiledAggregateWindow,
+} from './filtered-aggregates.js';
 
 export const BUSINESS_DATE_FIELD_ID = 'northstar.runtime:field.business_date';
 export const VALIDATION_KERNEL_VERSION = 'northstar.formula-validation/v1';
@@ -40,6 +51,28 @@ export interface BoundValidationPath {
   readonly readPermissionId: string;
 }
 
+/**
+ * G13: an aggregate of the rule's own record (a total) read as an operand,
+ * with everything the write path needs to compute it in the write: where its
+ * children are, what it computes, its filter and window, and the query whose
+ * grant (in the record's company) decides whether it is readable at all.
+ */
+export interface BoundValidationAggregate {
+  readonly fieldId: string;
+  readonly valueType: FormulaValidationFieldType;
+  readonly childEntityId: string;
+  readonly relationId: string;
+  readonly source: 'lines' | 'link';
+  readonly operator: 'sum' | 'count' | 'min' | 'max';
+  readonly aggregandFieldId?: string;
+  readonly precision: number;
+  readonly scale: number;
+  readonly filter?: CompiledAggregateFilter;
+  readonly window?: CompiledAggregateWindow;
+  readonly readQueryId: string;
+  readonly readPermissionId: string;
+}
+
 export interface BoundFormulaValidation {
   readonly rule: FormulaValidationRule;
   readonly bindingPosition: 'validation';
@@ -55,6 +88,8 @@ export interface BoundFormulaValidation {
   readonly watchedFields: Readonly<Record<string, FormulaValidationFieldType>>;
   readonly watchedRelationIds?: readonly string[];
   readonly paths?: readonly BoundValidationPath[];
+  /** G13: the totals of the record the rule reads (never watched). */
+  readonly aggregates?: readonly BoundValidationAggregate[];
   readonly contextDependencies: readonly string[];
 }
 
@@ -394,6 +429,178 @@ function sameType(
   );
 }
 
+type AggregateRevision = Pick<
+  Revision,
+  'entities' | 'fields' | 'operations' | 'relations' | 'queries'
+>;
+
+/**
+ * G13: a field operand that names a total of the rule's own record, bound
+ * for a validation; `null` when the ID names no total, a message when the
+ * total cannot be read by a rule. A rule reads a total computed in the
+ * write, so its window runs between REQUIRED dates of the record (a
+ * date-time window is read only on a page), and a total whose amounts store
+ * their currency per record has no single currency to compare in.
+ */
+export function bindValidationAggregate(
+  revision: AggregateRevision,
+  entityId: string,
+  fieldId: string,
+): BoundValidationAggregate | string | null {
+  const declaration = aggregateDeclaration(
+    revision as Revision,
+    entityId,
+    fieldId,
+  );
+  if (!declaration) return null;
+  const shape = aggregateShape(revision, declaration);
+  if ('status' in shape) return shape.message;
+  const fieldsOf = (owner: string) =>
+    new Map<string, Field>(
+      revision.fields
+        .filter(
+          (field) =>
+            field.entity.targetId === owner &&
+            field.lifecycle === 'active' &&
+            (field.classification === 'public' ||
+              field.classification === 'internal'),
+        )
+        .map((field) => [field.fieldId, field]),
+    );
+  const childFields = fieldsOf(shape.childEntityId);
+  const dateTimeIds = new Set(
+    (
+      (revision as { dateTimeFields?: readonly { fieldId: string }[] })
+        .dateTimeFields ?? []
+    ).map((entry) => entry.fieldId),
+  );
+  let valueType: FormulaValidationFieldType;
+  let precision: number;
+  let scale = 0;
+  if (shape.operator === 'count') {
+    valueType = { kind: 'integer' };
+    precision = String(declaration.maximumLines).length;
+  } else {
+    const aggregand =
+      declaration.aggregandFieldId === undefined
+        ? undefined
+        : childFields.get(declaration.aggregandFieldId);
+    const type = aggregand && formulaFieldType(aggregand, revision as Revision);
+    if (!type || type.kind !== 'decimal')
+      return 'A rule reads a total of numbers or money in one currency.';
+    precision = Math.min(
+      38,
+      shape.operator === 'sum'
+        ? type.precision + String(declaration.maximumLines).length
+        : type.precision,
+    );
+    scale = type.scale;
+    valueType = { ...type, precision };
+  }
+  let filter: CompiledAggregateFilter | undefined;
+  if (declaration.filter) {
+    const bound = bindAggregateFilter(
+      declaration.filter,
+      childFields,
+      dateTimeIds,
+      (field) => formulaFieldType(field, revision as Revision),
+    );
+    if (bound.status === 'refused') return bound.message;
+    filter = bound.filter;
+  }
+  let window: CompiledAggregateWindow | undefined;
+  if (declaration.window) {
+    const recordFields = fieldsOf(entityId);
+    const bound = bindAggregateWindow(
+      declaration.window,
+      childFields,
+      recordFields,
+      dateTimeIds,
+    );
+    if (bound.status === 'refused') return bound.message;
+    window = bound.window;
+    if (
+      window.valueType !== 'date' ||
+      [window.from, window.to].some(
+        (end) =>
+          end !== undefined &&
+          recordFields.get(end.fieldId)?.presence !== 'required',
+      )
+    )
+      return 'A rule reads a total whose window runs between required dates of this record.';
+  }
+  const reader = aggregateReadQuery(
+    revision,
+    shape.childEntityId,
+    aggregateChildFieldIds(declaration),
+  );
+  if ('status' in reader) return reader.message;
+  return Object.freeze({
+    fieldId,
+    valueType,
+    childEntityId: shape.childEntityId,
+    relationId: declaration.relationId,
+    source: shape.source,
+    operator: shape.operator,
+    ...(declaration.aggregandFieldId !== undefined && shape.operator !== 'count'
+      ? { aggregandFieldId: declaration.aggregandFieldId }
+      : {}),
+    precision,
+    scale,
+    ...(filter ? { filter } : {}),
+    ...(window ? { window } : {}),
+    readQueryId: reader.queryId,
+    readPermissionId: reader.permission.targetId,
+  });
+}
+
+/** The value a bound aggregate takes over no children, as a scalar. */
+export function aggregateScalarOverNoChildren(
+  aggregate: BoundValidationAggregate,
+): ValidationScalar | null {
+  if (aggregateValueOverNoChildren(aggregate.operator) === 'absent')
+    return null;
+  return aggregate.valueType.kind === 'decimal'
+    ? { ...aggregate.valueType, value: '0' }
+    : { kind: 'integer', value: '0' };
+}
+
+/**
+ * G13: a revision's validations read a total. An older operation reader
+ * would read the total's ID as an unwatched field and refuse every write as
+ * unreadable, so the operation floor rises to the aggregate reader.
+ */
+export function validatesAggregates(
+  revision: VersionedNormalizedApplicationPackage,
+): boolean {
+  if (revision.languageVersion !== 'v6' || !revision.formulaRules) return false;
+  const v6 = revision as Revision;
+  const visit = (predicate: ValidationPredicate, targetId: string): boolean => {
+    switch (predicate.kind) {
+      case 'all':
+      case 'any':
+        return predicate.terms.some((term) => visit(term, targetId));
+      case 'not':
+        return visit(predicate.term, targetId);
+      case 'required':
+        return (
+          predicate.operand.kind === 'field' &&
+          aggregateDeclaration(v6, targetId, predicate.operand.fieldId) !==
+            undefined
+        );
+      case 'comparison':
+        return [predicate.left, predicate.right].some(
+          (operand) =>
+            operand.kind === 'field' &&
+            aggregateDeclaration(v6, targetId, operand.fieldId) !== undefined,
+        );
+    }
+  };
+  return revision.formulaRules.some((rule) =>
+    visit(rule.predicate, rule.targetId),
+  );
+}
+
 export function bindLiteralValidation(
   rule: FormulaValidationRule,
   revision: Pick<
@@ -454,10 +661,25 @@ export function bindLiteralValidation(
   const dependencies = new Map<string, FormulaValidationFieldType>();
   const contextDependencies = new Set<string>();
   const paths = new Map<string, BoundValidationPath>();
+  const aggregates = new Map<string, BoundValidationAggregate>();
+  let aggregateRefusal: string | null = null;
   const fieldType = (
     operand: ValidationOperand,
   ): FormulaValidationFieldType | null => {
     if (operand.kind !== 'field') return null;
+    // G13: a total of this record, computed in the write; never watched.
+    const aggregate = fields.has(operand.fieldId)
+      ? null
+      : bindValidationAggregate(revision, rule.targetId, operand.fieldId);
+    if (typeof aggregate === 'string') {
+      aggregateRefusal ??= aggregate;
+      return null;
+    }
+    if (aggregate) {
+      if (operand.select !== 'value') return null;
+      aggregates.set(aggregate.fieldId, aggregate);
+      return aggregate.valueType;
+    }
     const field = fields.get(operand.fieldId);
     const type =
       field &&
@@ -575,7 +797,16 @@ export function bindLiteralValidation(
     }
   };
   const refusal = check(rule.predicate);
-  if (refusal) return { status: 'refused', message: refusal };
+  if (refusal)
+    return { status: 'refused', message: aggregateRefusal ?? refusal };
+  // G13: a rule over totals alone would run on create only (a total is never
+  // in a patch), so it also checks a field of the record it can watch.
+  if (aggregates.size && dependencies.size === 0)
+    return {
+      status: 'refused',
+      message:
+        'A rule that reads a total also checks a field of this record, so it runs when that field changes.',
+    };
   if (
     new Set(rule.fieldAnchors).size !== rule.fieldAnchors.length ||
     rule.fieldAnchors.some((fieldId) => !dependencies.has(fieldId))
@@ -606,6 +837,15 @@ export function bindLiteralValidation(
         ),
       ),
       contextDependencies: [...contextDependencies].sort(),
+      ...(aggregates.size
+        ? {
+            aggregates: [...aggregates]
+              .sort(([left], [right]) =>
+                left < right ? -1 : left > right ? 1 : 0,
+              )
+              .map(([, aggregate]) => aggregate),
+          }
+        : {}),
       ...(paths.size
         ? {
             paths: [...paths]

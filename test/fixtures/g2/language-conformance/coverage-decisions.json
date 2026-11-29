@@ -1345,6 +1345,17 @@
     "authoredLanguage:$.derivedDecimals[].expression.to.right.kind",
     "authoredLanguage:$.derivedDecimals[].expression.to.right.unit",
     "authoredLanguage:$.derivedDecimals[].expression.to.unit",
-    "authoredLanguage:$.derivedDecimals[].expression.unit"
+    "authoredLanguage:$.derivedDecimals[].expression.unit",
+    "authoredLanguage:$.rollups[].aggregandFieldId.$presence",
+    "authoredLanguage:$.rollups[].filter.$presence",
+    "authoredLanguage:$.rollups[].window.$presence",
+    "authoredLanguage:$.rollups[].window.from.$presence",
+    "authoredLanguage:$.rollups[].window.from.inclusive",
+    "authoredLanguage:$.rollups[].window.from.shift.$presence",
+    "authoredLanguage:$.rollups[].window.from.shift.unit",
+    "authoredLanguage:$.rollups[].window.to.$presence",
+    "authoredLanguage:$.rollups[].window.to.inclusive",
+    "authoredLanguage:$.rollups[].window.to.shift.$presence",
+    "authoredLanguage:$.rollups[].window.to.shift.unit"
   ]
 }

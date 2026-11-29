@@ -22,6 +22,45 @@ const watchedField = z.discriminatedUnion('kind', [
     .refine(({ precision, scale }) => scale <= precision),
 ]);
 
+// G13: one end of an aggregate's window, and the aggregate a rule reads.
+const windowBound = z.strictObject({
+  fieldId: z.string(),
+  shift: z
+    .strictObject({
+      unit: z.enum(['days', 'hours', 'minutes']),
+      amount: z.int(),
+    })
+    .optional(),
+  inclusive: z.boolean(),
+});
+const validationAggregate = z.strictObject({
+  fieldId: z.string(),
+  valueType: watchedField,
+  childEntityId: z.string(),
+  relationId: z.string(),
+  source: z.enum(['lines', 'link']),
+  operator: z.enum(['sum', 'count', 'min', 'max']),
+  aggregandFieldId: z.string().optional(),
+  precision: z.int().min(1).max(38),
+  scale: z.int().min(0).max(36),
+  filter: z
+    .strictObject({
+      predicate: FormulaValidationRuleDefinitionSchema.shape.predicate,
+      fields: z.record(z.string(), watchedField),
+    })
+    .optional(),
+  window: z
+    .strictObject({
+      fieldId: z.string(),
+      valueType: z.enum(['date', 'dateTime']),
+      from: windowBound.optional(),
+      to: windowBound.optional(),
+    })
+    .optional(),
+  readQueryId: z.string(),
+  readPermissionId: z.string(),
+});
+
 const validationBinding = z.object({
   rule: FormulaValidationRuleDefinitionSchema,
   bindingPosition: z.literal('validation'),
@@ -50,6 +89,7 @@ const validationBinding = z.object({
     )
     .min(1)
     .optional(),
+  aggregates: z.array(validationAggregate).min(1).optional(),
   contextDependencies: z.array(z.string()),
 });
 
@@ -69,12 +109,41 @@ export function parseFormulaValidationBindings(
   payload: unknown,
 ): readonly BoundFormulaValidation[] {
   return (validationProjection.parse(payload).bindings ?? []).map(
-    ({ watchedRelationIds, paths, ...binding }) => ({
+    ({ watchedRelationIds, paths, aggregates, ...binding }) => ({
       ...binding,
       ...(watchedRelationIds ? { watchedRelationIds } : {}),
       ...(paths ? { paths } : {}),
+      ...(aggregates
+        ? {
+            aggregates: aggregates.map(
+              ({ aggregandFieldId, filter, window, ...aggregate }) => ({
+                ...aggregate,
+                ...(aggregandFieldId !== undefined ? { aggregandFieldId } : {}),
+                ...(filter ? { filter } : {}),
+                ...(window
+                  ? {
+                      window: {
+                        fieldId: window.fieldId,
+                        valueType: window.valueType,
+                        ...(window.from ? { from: bound(window.from) } : {}),
+                        ...(window.to ? { to: bound(window.to) } : {}),
+                      },
+                    }
+                  : {}),
+              }),
+            ),
+          }
+        : {}),
     }),
   );
+}
+
+function bound(end: z.infer<typeof windowBound>) {
+  return {
+    fieldId: end.fieldId,
+    ...(end.shift ? { shift: end.shift } : {}),
+    inclusive: end.inclusive,
+  };
 }
 
 export function formulaVerificationBusinessDate(payload: unknown): string {

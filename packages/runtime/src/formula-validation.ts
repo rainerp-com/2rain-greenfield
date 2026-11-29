@@ -21,6 +21,11 @@ interface ValidationMutation {
   readonly previousRelationKeys?: Readonly<Record<string, string | null>>;
   readonly relationKeys?: Readonly<Record<string, string | null>>;
   readonly pathValues?: Readonly<Record<string, RawValues | null>>;
+  /**
+   * G13: each total a rule reads, as computed in the write: a decimal text,
+   * `null` when absent, and missing when the writer may not read it.
+   */
+  readonly aggregateValues?: Readonly<Record<string, string | null>>;
 }
 
 interface RuleRefusal {
@@ -140,6 +145,21 @@ export function observeValidationRefusals(
         return related
           ? readField(related, path.fieldId, path.fieldType)
           : unreadable;
+      }
+      // G13: a total of this record, never partial: unreadable when the
+      // write could not read every child it counts.
+      const aggregate = binding.aggregates?.find(
+        (candidate) => candidate.fieldId === operand.fieldId,
+      );
+      if (aggregate) {
+        if (operand.select !== 'value') return malformed;
+        if (!Object.hasOwn(mutation.aggregateValues ?? {}, aggregate.fieldId))
+          return unreadable;
+        return readField(
+          mutation.aggregateValues ?? {},
+          aggregate.fieldId,
+          aggregate.valueType,
+        );
       }
       if (operand.fieldId === BUSINESS_DATE_FIELD_ID) {
         return mutation.businessDate === null

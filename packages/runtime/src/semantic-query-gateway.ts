@@ -1,6 +1,7 @@
 import {
   parseCompiledDerivedTotals,
   parseCompiledRollups,
+  rollupChildFieldIds,
   type CompiledDerivedTotal,
   type CompiledRollup,
 } from '../../canonical-model/src/line-totals.js';
@@ -1347,7 +1348,8 @@ async function authorizeRollups(
       view,
       rollup.lineQueryId,
       {
-        fieldIds: new Set([rollup.aggregandFieldId]),
+        // G13: the aggregand, filter and window fields of the children.
+        fieldIds: rollupChildFieldIds(rollup),
         relationIds: new Set([rollup.relationId]),
         label: false,
       },

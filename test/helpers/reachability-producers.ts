@@ -69,6 +69,8 @@ export const reachabilityProducers = [
     'test/unit/derived-value-member.test.ts',
     'test/unit/date-maths.test.ts',
     'test/unit/date-maths-member.test.ts',
+    'test/unit/filtered-aggregates.test.ts',
+    'test/unit/filtered-aggregates-member.test.ts',
     'test/unit/location-definition.test.ts',
     'test/unit/logical-field.test.ts',
     'test/unit/merge-queue.test.ts',

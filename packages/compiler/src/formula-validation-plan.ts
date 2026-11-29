@@ -105,6 +105,8 @@ export function compileLiteralFormulaRules(
     }
     for (const path of result.binding.paths ?? [])
       permissionIds.add(path.readPermissionId);
+    for (const aggregate of result.binding.aggregates ?? [])
+      permissionIds.add(aggregate.readPermissionId);
     const fieldClassifications = Object.fromEntries(
       Object.keys(result.binding.watchedFields).map((fieldId) => [
         fieldId,
