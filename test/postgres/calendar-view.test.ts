@@ -95,7 +95,7 @@ test(
           const changes = draftCalendarRevision(location, 'Location changes', {
             startFieldId: changedAt,
             axis,
-            factFieldIds: [],
+            factFieldIds: ['northstar.app:field.location_name'],
           });
           const patch = await draft({
             kind: 'changeSet',
@@ -173,8 +173,13 @@ test(
             target.searchParams.set('date', date);
             target.searchParams.set('period', 'day');
             const response = await fetch(target);
-            assert.equal(response.status, 200);
-            return response.text();
+            const html = await response.text();
+            assert.equal(response.status, 200, html.slice(-1500));
+            const entries = html.indexOf(
+              'data-platform-slot="calendar:calendarEntries"',
+            );
+            assert.ok(entries >= 0, html.slice(-1500));
+            return html.slice(entries);
           };
           for (const [code, instant] of [
             ['PRE', '2026-03-08T09:59:00.000Z'],
@@ -208,7 +213,9 @@ test(
             assert.equal(updated.outcome, 'succeeded', JSON.stringify(updated));
           }
           const depots = await served(changes.surfaceId, '2026-03-08');
+          assert.match(depots, /DST-PRE/u);
           assert.match(depots, /Depot PRE/u);
+          assert.match(depots, /DST-POST/u);
           assert.match(depots, /Depot POST/u);
           assert.match(depots, /01:59:00 (?:GMT|UTC)[−-]8/u);
           assert.match(depots, /03:01:00 (?:GMT|UTC)[−-]7/u);
@@ -291,6 +298,14 @@ test(
           assert.ok(more);
           assert.match(full.html, /Not fully loaded/u);
           const second = await read('month', more[1]!.replaceAll('&amp;', '&'));
+          assert.ok(second.work);
+          assert.ok(
+            second.work.transactions <= 2 &&
+              second.work.statements <= 40 &&
+              second.work.authorization <= 3 &&
+              second.work.repeats === 0,
+            JSON.stringify(second.work),
+          );
           assert.match(second.html, /Other leave/u);
           assert.doesNotMatch(
             second.html,
