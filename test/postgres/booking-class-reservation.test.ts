@@ -449,10 +449,10 @@ test('booking class reservation', async (t) => {
       await t.test(
         'admission closes the component over places and reports rotating segments',
         async () => {
-          for (const unit of [51, 52])
+          for (const unit of [53, 54])
             assert.ok(!(await member('addMember', 50, unit)).refused);
-          await ok('hold', hold(30, 51, '09:00-10:00'), 'unit');
-          await ok('hold', hold(32, 52, '12:00-13:00'), 'unit');
+          await ok('hold', hold(30, 53, '09:00-10:00'), 'unit');
+          await ok('hold', hold(32, 54, '12:00-13:00'), 'unit');
           await ok('hold', hold(34, 50, '09:00-11:00'));
           await ok('hold', hold(36, 50, '10:00-12:00'));
           // Every instant 11-13 shows at most two of two taken, yet no unit serves 11-13.

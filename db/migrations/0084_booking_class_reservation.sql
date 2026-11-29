@@ -926,7 +926,7 @@ DECLARE own platform.booking_owner_cursors; f platform.booking_commitments; lead
 CREATE FUNCTION north_star_internal.booking_apply_class(t uuid,e uuid,r uuid,fence_number bigint,op jsonb,key uuid,input jsonb,actor jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
 DECLARE
-  binding jsonb:=op->'booking'; command text:=binding->>'operation'; action text:=op->>'operationId';
+  class_binding jsonb:=op->'booking'; command text:=class_binding->>'operation'; action text:=op->>'operationId';
   principal uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid;
   storage jsonb:=north_star_internal.booking_projection(t,e,r,'storageTargetPayload');
   member_binding jsonb; owner_id uuid:=(input->>'recordId')::uuid; class_record uuid;
@@ -941,19 +941,19 @@ DECLARE
   places integer; parents uuid[]; latest integer; change text; result jsonb; receipt uuid:=gen_random_uuid(); BEGIN
   PERFORM north_star_internal.booking_require_isolation();
   IF command IS NULL OR command NOT IN ('assignUnit','releaseUnit','addMember','removeMember','recordOutage')
-    OR binding->>'kind' IS DISTINCT FROM 'class' OR binding->>'memberEntity' IS NULL OR binding->>'memberReadPermission' IS NULL
-    OR (command IN ('addMember','removeMember') AND binding->>'ownerEntity' IS DISTINCT FROM binding->>'resourceEntity')
+    OR class_binding->>'kind' IS DISTINCT FROM 'class' OR class_binding->>'memberEntity' IS NULL OR class_binding->>'memberReadPermission' IS NULL
+    OR (command IN ('addMember','removeMember') AND class_binding->>'ownerEntity' IS DISTINCT FROM class_binding->>'resourceEntity')
     THEN RAISE EXCEPTION 'booking.unsupportedBinding'; END IF;
-  member_binding:=jsonb_build_object('resourceEntity',binding->>'memberEntity','kind','unit','unit',binding->>'unit','scale',0);
+  member_binding:=jsonb_build_object('resourceEntity',class_binding->>'memberEntity','kind','unit','unit',class_binding->>'unit','scale',0);
   -- Discovery reads identities only; everything is rechecked under the locks below.
   IF command IN ('assignUnit','releaseUnit') THEN
     SELECT dc.record_id INTO STRICT class_record FROM platform.booking_commitments f
       JOIN platform.booking_resources dc USING (tenant_id,environment_id,resource_key)
       JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
       WHERE (f.tenant_id,f.environment_id,f.booking_id)=(t,e,(input->>'bookingId')::uuid) AND f.kind='class'
-        AND (o.entity_id,o.record_id,f.slot_id,dc.entity_id)=(binding->>'ownerEntity',owner_id,binding->>'slotId',binding->>'resourceEntity');
+        AND (o.entity_id,o.record_id,f.slot_id,dc.entity_id)=(class_binding->>'ownerEntity',owner_id,class_binding->>'slotId',class_binding->>'resourceEntity');
   ELSIF command IN ('addMember','removeMember') THEN class_record:=owner_id; END IF;
-  IF class_record IS NOT NULL THEN class_diary:=north_star_internal.booking_register_resource(t,e,storage,binding,class_record); END IF;
+  IF class_record IS NOT NULL THEN class_diary:=north_star_internal.booking_register_resource(t,e,storage,class_binding,class_record); END IF;
   -- F3: a unit chosen for the caller is picked before any lock, then locked with its class
   -- in one ascending statement and rechecked. The class row is never held while waiting on it.
   IF command='assignUnit' AND unit_record IS NULL THEN
@@ -969,23 +969,23 @@ DECLARE
   IF cardinality(keys)=0 THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
   endpoint_keys:=keys; keys:=north_star_internal.booking_lock_diaries(keys);
   PERFORM pg_advisory_xact_lock(hashtextextended(t::text||e::text||key::text,0));
-  PERFORM north_star_internal.booking_lock_resource_endpoints(t,e,storage,binding->>'ownerEntity',owner_id,endpoint_keys);
-  owner_company:=north_star_internal.booking_endpoint(t,e,storage,binding->>'ownerEntity',owner_id,false);
+  PERFORM north_star_internal.booking_lock_resource_endpoints(t,e,storage,class_binding->>'ownerEntity',owner_id,endpoint_keys);
+  owner_company:=north_star_internal.booking_endpoint(t,e,storage,class_binding->>'ownerEntity',owner_id,false);
   policy_version:=platform.lock_current_policy_epoch(t,e)::text;
   IF actor->>'policyVersion' IS DISTINCT FROM 'northstar.current-policy/'||policy_version THEN RAISE EXCEPTION 'booking.stalePolicy'; END IF;
-  PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,op->>'permissionId',binding->>'ownerEntity',coalesce(op->'excludedRoleKeys','[]'));
-  PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,binding->>'ownerReadPermission',binding->>'ownerEntity');
+  PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,op->>'permissionId',class_binding->>'ownerEntity',coalesce(op->'excludedRoleKeys','[]'));
+  PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,class_binding->>'ownerReadPermission',class_binding->>'ownerEntity');
   -- Each endpoint in its own stored company. A claim or an outage may use a unit that is
   -- shared or the owner's (F5); a class may hold shared units and its own company's units.
   FOR d IN SELECT * FROM platform.booking_resources WHERE resource_key=ANY(endpoint_keys) ORDER BY resource_key LOOP
     company:=north_star_internal.booking_endpoint(t,e,storage,d.entity_id,d.record_id,false);
     IF company IS DISTINCT FROM d.company_id OR (d.kind,d.unit,d.quantity_scale) IS DISTINCT FROM
-      (CASE WHEN d.resource_key=class_diary.resource_key THEN 'class' ELSE 'unit' END,binding->>'unit',0)
+      (CASE WHEN d.resource_key=class_diary.resource_key THEN 'class' ELSE 'unit' END,class_binding->>'unit',0)
       OR (company IS NOT NULL AND company IS DISTINCT FROM owner_company
         AND NOT (command IN ('addMember','removeMember') AND owner_company IS NULL))
       THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
     PERFORM north_star_internal.booking_require_permission(t,e,principal,company,
-      CASE WHEN d.resource_key=class_diary.resource_key THEN binding->>'resourceReadPermission' ELSE binding->>'memberReadPermission' END,d.entity_id); END LOOP;
+      CASE WHEN d.resource_key=class_diary.resource_key THEN class_binding->>'resourceReadPermission' ELSE class_binding->>'memberReadPermission' END,d.entity_id); END LOOP;
   SELECT g.* INTO approval FROM platform.booking_approval_grants g WHERE g.grant_id=(actor->>'approvalGrantId')::uuid
     AND (g.tenant_id,g.environment_id,g.principal_id,g.release_id,g.fence,g.operation_id,g.request_key,g.input,g.channel)=
       (t,e,principal,r,fence_number,action,key,booking_apply_class.input,actor->>'channel') FOR UPDATE;
@@ -998,14 +998,14 @@ DECLARE
     RETURN prior_receipt.result; END IF;
   IF approval.consumed THEN RAISE EXCEPTION 'booking.approvalSpent'; END IF;
   UPDATE platform.booking_approval_grants SET consumed=true WHERE grant_id=approval.grant_id;
-  SELECT value->>'physicalTableName' INTO STRICT owner_table FROM jsonb_array_elements(storage->'entities') WHERE value->>'entityId'=binding->>'ownerEntity';
+  SELECT value->>'physicalTableName' INTO STRICT owner_table FROM jsonb_array_elements(storage->'entities') WHERE value->>'entityId'=class_binding->>'ownerEntity';
   EXECUTE format('SELECT revision FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3',owner_table)
     INTO STRICT owner_revision USING t,e,owner_id;
   IF owner_revision IS DISTINCT FROM (input->>'expectedOwnerRevision')::bigint THEN RAISE EXCEPTION 'booking.staleOwnerRevision'; END IF;
   IF command NOT IN ('addMember','removeMember') THEN
     INSERT INTO platform.booking_owner_cursors (tenant_id,environment_id,entity_id,company_id,record_id)
-      VALUES (t,e,binding->>'ownerEntity',owner_company,owner_id) ON CONFLICT DO NOTHING;
-    SELECT * INTO STRICT owner_row FROM platform.booking_owner_cursors WHERE (tenant_id,environment_id,entity_id,record_id)=(t,e,binding->>'ownerEntity',owner_id); END IF;
+      VALUES (t,e,class_binding->>'ownerEntity',owner_company,owner_id) ON CONFLICT DO NOTHING;
+    SELECT * INTO STRICT owner_row FROM platform.booking_owner_cursors WHERE (tenant_id,environment_id,entity_id,record_id)=(t,e,class_binding->>'ownerEntity',owner_id); END IF;
   -- Q4: an outage takes the cursors of every owner with a live place on the unit, capped.
   IF command='recordOutage' AND (SELECT count(*) FROM platform.booking_commitments p WHERE p.resource_key=unit_diary.resource_key
     AND p.parent_id IS NOT NULL AND p.state IN ('hold','confirmed'))>64 THEN RAISE EXCEPTION 'booking.lockSetLimit'; END IF;
@@ -1112,8 +1112,8 @@ DECLARE
       UPDATE platform.booking_commitments SET revision=revision+1 WHERE (tenant_id,environment_id)=(t,e) AND booking_id=ANY(parents);
       INSERT INTO platform.booking_commitments (tenant_id,environment_id,owner_key,slot_id,resource_key,kind,assigned_unit_key,
         fulfilment_mode,binding,calendar,entered_interval,agreed_interval,occupied_interval,quantity,unit,state,deadline,revision)
-        VALUES (t,e,owner_row.owner_key,binding->>'slotId',unit_diary.resource_key,'unit',unit_diary.resource_key,
-          binding->>'fulfilmentMode',binding,calendar,input->'interval',term.agreed,term.occupied,1,unit_diary.unit,'confirmed',
+        VALUES (t,e,owner_row.owner_key,class_binding->>'slotId',unit_diary.resource_key,'unit',unit_diary.resource_key,
+          class_binding->>'fulfilmentMode',class_binding,calendar,input->'interval',term.agreed,term.occupied,1,unit_diary.unit,'confirmed',
           upper(term.occupied),1) RETURNING * INTO STRICT fact;
       -- F4: the outage always records. A released place the class cannot re-home is marked
       -- short; it leaves the promise set until an assignment re-admits it.
