@@ -33,6 +33,7 @@ export type CurrencyPartition =
 
 export interface GroupedRow {
   readonly keys: readonly GroupKey[];
+  readonly keyLabels?: readonly (string | null)[];
   readonly partition: CurrencyPartition;
   readonly cells: readonly GroupedCell[];
 }

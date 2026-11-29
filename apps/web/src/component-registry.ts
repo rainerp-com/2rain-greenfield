@@ -3879,7 +3879,7 @@ export function groupedReportHtml(
             ? i === 0
               ? 'All groups'
               : ''
-            : displayGroupKey(report, i, r.keys[i] ?? null),
+            : displayGroupKey(report, i, r.keys[i] ?? null, r.keyLabels?.[i]),
         ),
       )
       .join('') +

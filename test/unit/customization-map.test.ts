@@ -43,12 +43,19 @@ import { replayCustomizationPatches } from '../../packages/customization/src/upg
 const base = JSON.parse(
   readFileSync('apps/web/release/app.authored.json', 'utf8'),
 );
+const link = 'northstar.app:relation.custom_stop_truck';
 const entity = 'northstar.app:entity.custom_stop',
   address = 'northstar.app:field.custom_stop_address';
 const chain = [
   CustomizationPatchSchema.parse({
     kind: 'changeSet',
     patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Truck',
+        companyOwnership: 'entityOwned',
+        fields: [{ type: 'text', label: 'Name', required: true }],
+      },
       {
         kind: 'addRecordType',
         label: 'Stop',
@@ -58,6 +65,12 @@ const chain = [
           { type: 'choice', label: 'Route', options: ['North', 'South'] },
           { type: 'number', label: 'Sequence' },
         ],
+      },
+      {
+        kind: 'addLink',
+        entity,
+        label: 'Truck',
+        target: 'northstar.app:entity.custom_truck',
       },
       {
         kind: 'addAddressField',
@@ -161,8 +174,9 @@ test('drafter advertises the Map schema and emits the same selected contracts as
       JSON.stringify(target.frame.listSurfaceId),
     ),
   );
-  for (const direction of ['asc', 'desc'] as const) {
-    const input = { ...choice, direction };
+  assert.match(description, /to-one Link/u);
+  assert.ok(draftingSystemPrompt(targets).includes(link));
+  for (const input of [choice, { ...choice, groupFieldId: link }]) {
     const expected = draftMapRevision(target, input);
     const model = {
       modelId: 'map-test',
@@ -185,6 +199,38 @@ test('drafter advertises the Map schema and emits the same selected contracts as
     );
     assert.equal(result.patch.resultDigest, expected.resultDigest);
   }
+  const invalid = { ...choice, groupFieldId: choice.orderFieldId };
+  assert.throws(
+    () => draftMapRevision(target, invalid),
+    /Unavailable Map field/u,
+  );
+});
+
+test('a Map pins the link and governed title IDs and refuses a changed binding', () => {
+  const { model, target, choice } = offered();
+  const revision = draftMapRevision(target, { ...choice, groupFieldId: link });
+  assert.deepEqual(revision.body.group, {
+    fieldId: link,
+    fieldType: 'relation',
+    queryId: 'northstar.app:query.custom_truck_list',
+    titleFieldId: 'northstar.app:field.custom_truck_name',
+  });
+  assert.deepEqual(mapBindingConflicts(model, revision.body), []);
+  const rebound = {
+    ...model,
+    relations: model.relations.map((r) =>
+      r.relationId === link
+        ? { ...r, targetEntity: { ...r.targetEntity, targetId: entity } }
+        : r,
+    ),
+  };
+  assert.ok(mapBindingConflicts(rebound, revision.body).length);
+  assert.ok(
+    mapBindingConflicts({ ...model, relations: [] }, revision.body).some(
+      (problem) =>
+        problem.code === 'RETIRED_TARGET' && problem.subject === link,
+    ),
+  );
 });
 
 test('route filter labels come from the Map collection when the Record omits the group', async () => {
@@ -316,8 +362,9 @@ test('overflow displays the governed page size', async () => {
 
 test('a label-only upgrade compiles active and retired Map choices', async () => {
   const { target, choice } = offered();
-  const active = draftMapRevision(target, choice);
-  const retired = draftMapRevision(target, choice, active, true);
+  const binding = { ...choice, groupFieldId: link };
+  const active = draftMapRevision(target, binding);
+  const retired = draftMapRevision(target, binding, active, true);
   const authoring = applied(chain);
   const relabelled = structuredClone(authoring);
   const field = (
