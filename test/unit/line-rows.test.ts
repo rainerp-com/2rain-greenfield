@@ -805,7 +805,7 @@ test('named line tables compile, arrange and replay independently of the documen
   const members = (entity: string) => {
     const local = entity.split(':entity.')[1]!;
     const surface = `${NS}:surface.${local}_list`;
-    return change(
+    return [
       { ...taskLifecycle, entity },
       {
         kind: 'extendLifecycle',
@@ -862,11 +862,11 @@ test('named line tables compile, arrange and replay independently of the documen
         target: { kind: 'tenantRecordType', recordTypeId: entity },
         fieldId: `${NS}:field.${local}_starts_at`,
       },
-    );
+    ].map(patch);
   };
   const followup = [
-    members(TASKS),
-    members(partsId),
+    ...members(TASKS),
+    ...members(partsId),
     patch({
       kind: 'arrangeLayout',
       surface: NS + ':surface.custom_job_list',
