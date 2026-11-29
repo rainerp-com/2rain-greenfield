@@ -330,7 +330,11 @@ async function requireAlignment(page: Page, screen: Screen): Promise<void> {
       near(
         'search and first column',
         rect('.list-controls input[type=search]').left,
-        cards ? firstCell.getBoundingClientRect().left : ink(firstCell).left,
+        // A card's own edge lines up with the search box (UX-LIST-CARDS):
+        // its content sits inside the card's padding.
+        cards
+          ? firstCell.closest('tr')!.getBoundingClientRect().left
+          : ink(firstCell).left,
       );
     }
     if (['po', 'so', 'new-po', 'record', 'receive'].includes(screen)) {
