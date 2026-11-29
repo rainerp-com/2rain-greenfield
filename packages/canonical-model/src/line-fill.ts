@@ -210,6 +210,7 @@ function bind(pkg: Pkg, fill: LineFill) {
     if (
       to.numbering ||
       to.fieldType.kind === 'moneyFieldType' ||
+      to.fieldType.kind === 'addressFieldType' ||
       money.has(from.fieldId) ||
       pkg.dateTimeFields?.some(
         (d) => d.fieldId === pair.from || d.fieldId === pair.to,

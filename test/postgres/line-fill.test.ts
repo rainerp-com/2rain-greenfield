@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { escapeIdentifier } from 'pg';
+import {
+  renderSurfaceRuntimeWithData,
+  submitSurfaceRuntimeIntent,
+} from '../../apps/web/src/surface-runtime.js';
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { COMPANY, worldOver, type DemoActor } from '../agent/agent-world.js';
 import { equipment, startRuntime } from '../helpers/customization-fixture.js';
@@ -53,7 +57,7 @@ test(
                 release: view.release.releaseId,
               }),
             );
-          const pattern = async (company = COMPANY) => {
+          const pattern = async (company: string = COMPANY) => {
             const result = await world.invoke('custom_pattern_create', {
               recordId: randomUUID(),
               legalEntityId: company,
@@ -208,6 +212,42 @@ test(
           });
           await assert.rejects(preview(frozen), {
             code: 'lineFill.stateRefused',
+          });
+
+          const uiTarget = await sheet(source);
+          const pageUrl =
+            '/?' +
+            new URLSearchParams({
+              surface: id('surface', 'sheet_detail'),
+              record: uiTarget,
+              [id('parameter', 'sheet_get_legal_entity_scope')]: COMPANY,
+            });
+          const page = await runtime.entry.run(cookie('manager'), (view) =>
+            renderSurfaceRuntimeWithData(view, pageUrl, runtime),
+          );
+          assert.equal(page.statusCode, 200);
+          assert.ok(
+            page.html.includes('name="lineFill"'),
+            'draft record offers the fill',
+          );
+          const post = (input: Record<string, string>) =>
+            runtime.entry.run(cookie('manager'), (view) =>
+              submitSurfaceRuntimeIntent(view, pageUrl, input, runtime),
+            );
+          const review = await post({ lineFill: fill.id });
+          assert.equal(review.statusCode, 200);
+          assert.ok(review.html.includes('>5.63</td>'));
+          const confirmedForm = Object.fromEntries(
+            Array.from(
+              review.html.matchAll(
+                /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
+              ),
+              (m) => [m[1]!, m[2]!],
+            ),
+          );
+          assert.equal((await post(confirmedForm)).statusCode, 303);
+          await assert.rejects(preview(uiTarget), {
+            code: 'lineFill.targetNotEmpty',
           });
 
           const other = randomUUID();

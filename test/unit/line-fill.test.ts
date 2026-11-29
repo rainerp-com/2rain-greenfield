@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
-import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  normalizeApplicationPackage,
+  VersionedAuthoredApplicationPackageSchema,
+} from '../../packages/canonical-model/src/index.js';
 import {
   lineFillOperations,
   scaledLineValue,
   LINE_FILL_OPERATION_READER,
 } from '../../packages/canonical-model/src/line-fill.js';
+import { CanonicalIdSchema } from '../../packages/canonical-model/src/schemas.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
 import { fillFixture, field, fill, id } from '../helpers/line-fill-fixture.js';
@@ -63,8 +67,9 @@ test('omitting lineFills reproduces every committed application lineage byte', (
 });
 test('line fill refuses wrong owners, scaled text, incompatible links, monetary, tax, total, derived and frozen targets', () => {
   const { authored } = fillFixture();
-  const normalized = normalizeApplicationPackage(authored);
-  assert.ok(normalized.languageVersion === 'v6');
+  const definition = VersionedAuthoredApplicationPackageSchema.parse(authored);
+  assert.ok(definition.languageVersion === 'v6');
+  const normalized = normalizeApplicationPackage(definition);
   const rejected = (
     change: (pkg: typeof normalized, entry: typeof fill) => void,
     why: RegExp,
@@ -81,6 +86,23 @@ test('line fill refuses wrong owners, scaled text, incompatible links, monetary,
   }, /incompatibleField/u);
   rejected((_, f) => {
     f.map[0]!.from = f.sourceLink;
+  }, /incompatibleLink/u);
+  rejected((pkg, f) => {
+    const link = pkg.relations.find((r) => r.relationId === f.sourceLink)!;
+    const sourceLine = pkg.relations.find(
+      (r) => r.relationId === f.sourceLines,
+    )!;
+    const targetLine = pkg.relations.find(
+      (r) => r.relationId === f.targetLines,
+    )!;
+    const [a, b] = [structuredClone(link), structuredClone(link)] as const;
+    a.relationId = CanonicalIdSchema.parse(id('relation', 'source_reference'));
+    b.relationId = CanonicalIdSchema.parse(id('relation', 'target_reference'));
+    a.sourceEntity = sourceLine.sourceEntity;
+    b.sourceEntity = targetLine.sourceEntity;
+    b.targetEntity = targetLine.targetEntity;
+    pkg.relations.push(a, b);
+    f.map[0] = { from: a.relationId, to: b.relationId, scaled: false };
   }, /incompatibleLink/u);
   rejected((pkg, f) => {
     pkg.fields.find((x) => x.fieldId === f.map[2]!.to)!.fieldType = {
