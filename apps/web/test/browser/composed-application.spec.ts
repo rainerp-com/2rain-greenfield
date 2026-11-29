@@ -1170,7 +1170,20 @@ async function inventoryNavigationJourney(
 
   await page.setViewportSize({ height: 844, width: 390 });
   await expect(responsiveList).toHaveCount(1);
-  await expect(firstResponsiveRow).toHaveCSS('display', 'grid');
+  await expect(firstResponsiveRow).toHaveCSS('display', 'flex');
+  const titleLink = firstResponsiveRow.locator(
+    'td[data-cell-role="title"] .record-link',
+  );
+  const selector = firstResponsiveRow.locator('.record-selector');
+  const titleBox = (await titleLink.boundingBox())!;
+  const selectBox = (await selector.boundingBox())!;
+  for (const box of [titleBox, selectBox]) {
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+  }
+  expect(selectBox.x + selectBox.width).toBeLessThanOrEqual(titleBox.x);
+  expect(selectBox.y).toBeLessThan(titleBox.y + titleBox.height);
+  expect(titleBox.y).toBeLessThan(selectBox.y + selectBox.height);
   // LOOK-1 (owner ruling): at phone width the sidebar is a drawer behind the
   // menu button; opened, it shows at most five top-level entries, each group
   // a disclosure.
@@ -1761,9 +1774,8 @@ async function scopedInventoryJourney(
   //
   // The grammar's placement is asserted with them: destructive actions live
   // behind the overflow and are never a lone exposed control.
-  await page.locator('.composition-record-actions > summary').click();
   const lifecycleOverflow = page.locator(
-    '[data-platform-slot="record:commandBar"] details.action-overflow',
+    '[data-platform-slot="record:commandBar"] details.composition-record-actions',
   );
   const transactionArchive = page.getByRole('button', { name: 'Archive' });
   await expect(lifecycleOverflow).toBeVisible();
@@ -2372,7 +2384,6 @@ async function postingRouteDraftJourney(
   )}&record=${encodeURIComponent(browserRouteTransactionId)}`;
   await expectRoutePostingEffect(page, baseUrl, 0, '5');
   await page.goto(detailUrl);
-  await page.locator('.composition-record-actions > summary').click();
   const edit = page.getByRole('link', { name: 'Edit', exact: true });
   await expect(edit).toHaveCount(1);
   const editHref = await edit.getAttribute('href');
@@ -2420,7 +2431,6 @@ async function postingRouteJourney(page: Page, baseUrl: string): Promise<void> {
   )}&record=${encodeURIComponent(browserRouteTransactionLineId)}`;
   await page.goto(detailUrl);
   await expectInventoryRecordRevision(page, browserRouteTransactionId, '1');
-  await page.locator('.composition-record-actions > summary').click();
   const edit = page.getByRole('link', { name: 'Edit', exact: true });
   await expect(edit).toHaveCount(1);
   const editHref = await edit.getAttribute('href');
@@ -2735,25 +2745,18 @@ async function partyLifecycleJourney(
   ).toHaveText('Usable');
   await expect(keyFactsSlot).toContainText('Revision');
   await expect(technical('Activity')).toHaveText('Active');
-  const locationActions = page.locator(
-    '[data-platform-slot="record:commandBar"] details.composition-record-actions',
-  );
-  await locationActions.locator(':scope > summary').click();
+  const commandBar = page.locator('[data-platform-slot="record:commandBar"]');
   await expect(
-    locationActions.getByRole('link', { name: 'Edit', exact: true }),
+    commandBar.getByRole('link', { name: 'Edit', exact: true }),
   ).toBeVisible();
   const archive = page.getByRole('button', { name: 'Archive' });
   await expect(archive).toBeHidden();
-  await locationActions.locator('details.action-overflow > summary').click();
+  const more = commandBar.getByLabel('More record actions', { exact: true });
+  await more.click();
   await expect(archive).toBeVisible();
 
-  // The party's own commands sit under its Record actions.
   await page.goto(partyUrl);
-  const recordActions = page.locator(
-    '[data-platform-slot="record:commandBar"] details.composition-record-actions',
-  );
-  await recordActions.locator(':scope > summary').click();
-  await recordActions.getByRole('link', { name: 'Edit', exact: true }).click();
+  await commandBar.getByRole('link', { name: 'Edit', exact: true }).click();
   await expect(
     page.getByRole('heading', { level: 1, name: 'Edit Party' }),
   ).toBeVisible();
@@ -2765,8 +2768,7 @@ async function partyLifecycleJourney(
 
   const detailUrl = `${surfaceUrl(baseUrl, 'party_detail')}&record=${encodeURIComponent(createdRecordId ?? '')}`;
   await page.goto(detailUrl);
-  await recordActions.locator(':scope > summary').click();
-  await recordActions.locator('details.action-overflow > summary').click();
+  await more.click();
   await page.getByRole('button', { name: 'Archive' }).click();
   await expect(
     page.getByRole('heading', { name: 'Confirm Archive' }),
@@ -2832,8 +2834,7 @@ async function partyLifecycleJourney(
   await expect(page).toHaveURL(/(?:\?|&)archived=yes(?:&|$)/);
   await expect(technical('Activity')).toHaveText('Archived');
   await expect(technical('Revision')).toHaveText('3');
-  await recordActions.locator(':scope > summary').click();
-  await recordActions.locator('details.action-overflow > summary').click();
+  await more.click();
   await page.getByRole('button', { name: 'Restore' }).click();
   await expect(page.getByRole('status')).toContainText('Restore complete');
 

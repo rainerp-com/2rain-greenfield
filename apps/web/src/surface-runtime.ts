@@ -34,6 +34,7 @@ import {
   submitCompositionAction,
   displayFieldValue,
   renderCompositionPrintDocument,
+  renderCompositionChildren,
   taskTransportError,
   DECIMAL_KINDS,
   canonicalDecimal,
@@ -88,6 +89,7 @@ import {
 
 import {
   FORM_EMPTY_INTENT_PREFIX,
+  entityLabel,
   recordWorkspaceOwners,
   renderRegisteredSurfaceComponent,
   groupedReportHtml,
@@ -308,6 +310,79 @@ export function renderSurfaceRuntime(
   );
 }
 
+async function documentEditorPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  url: URL,
+  scope: string | null,
+  gateways: SurfaceRuntimeGateways,
+  submission: SurfaceRuntimeSubmission | null = null,
+): ReturnType<typeof documentEditor> {
+  const page = await documentEditor(
+    view,
+    surface,
+    surfaces,
+    url,
+    scope,
+    gateways,
+    submission,
+  );
+  if (
+    !page?.slots ||
+    !surface.slots.some((slot) => slot.slot === 'childTables')
+  )
+    return page;
+  const editor = surface.documentEditor!;
+  const recordSurface = surfaces.find(
+    (s) => s.surfaceId === editor.recordSurfaceId,
+  );
+  const composition = recordSurface?.composition;
+  if (!recordSurface || !composition) return page;
+  // Bind the read-only lists to the record page's declared relations. Only
+  // the editor's primary grid participates in its buffered save.
+  const children = composition.children
+    .filter(
+      (child) =>
+        child.parent?.ownership === 'parentScopedChild' &&
+        child.parent.value.source === 'record' &&
+        child.parent.value.field === 'recordId' &&
+        child.parent.relationId !== editor.parentRelationId,
+    )
+    .map((child) => ({
+      ...child,
+      presentation: {
+        compact: 'scrollTable' as const,
+        selection: 'none' as const,
+      },
+    }));
+  if (!children.length) return page;
+  let childTables: string;
+  if (page.record) {
+    const related = {
+      ...recordSurface,
+      composition: { ...composition, fields: [], actions: [], children },
+    };
+    const data = await loadSurfaceComposition(
+      view,
+      related,
+      page.record,
+      url.href,
+      scope,
+      gateways,
+    );
+    childTables = renderCompositionChildren(data, related, view);
+  } else {
+    childTables = children
+      .map(
+        (child) =>
+          `<section class="panel"><h2>${escapeHtml(child.label)}</h2><p>Save the record to view related rows.</p></section>`,
+      )
+      .join('');
+  }
+  return { ...page, slots: { ...page.slots, childTables } };
+}
+
 /** Loads live DTOs through the semantic read gateway for one pinned surface. */
 export async function renderSurfaceRuntimeWithData(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -442,6 +517,7 @@ async function renderSurfaceRuntimeWithDataInContext(
   const offeredOperations = await offeredSurfaceOperations(
     view,
     binding.operations,
+    selection.selected,
     gateways.operationGateway,
     legalEntitySelection,
   );
@@ -528,7 +604,7 @@ async function renderSurfaceRuntimeWithDataInContext(
   ) {
     let editor: Awaited<ReturnType<typeof documentEditor>>;
     try {
-      editor = await documentEditor(
+      editor = await documentEditorPage(
         view,
         selection.selected,
         selection.surfaces,
@@ -1112,19 +1188,27 @@ async function renderSurfaceRuntimeWithDataInContext(
   );
 }
 
-async function offeredSurfaceOperations(
+export async function offeredSurfaceOperations(
   view: RuntimeViewContract.RequestRuntimeView,
   operations: CompiledSurfaceDataBinding['operations'],
-  gateway: SemanticOperationGateway,
+  surface: CompiledSurfaceDefinition,
+  gateway: Pick<SemanticOperationGateway, 'previewTaskEligibility'>,
   legalEntitySelection: readonly string[],
 ): Promise<CompiledSurfaceDataBinding['operations']> {
-  if (!operations.some((operation) => operation.roleRestricted))
-    return operations;
+  const presentation = surface.composition?.presentation;
+  const previewTransitions =
+    surface.surfaceRole === 'record' &&
+    (presentation?.progression ||
+      presentation?.recordActions === 'progressive');
+  const needsPreview = (
+    operation: CompiledSurfaceDataBinding['operations'][number],
+  ) => operation.roleRestricted || (previewTransitions && operation.transition);
+  if (!operations.some(needsPreview)) return operations;
   const company =
     legalEntitySelection.length === 1 ? legalEntitySelection[0]! : null;
   const decisions = await Promise.all(
     operations.map(async (operation) => {
-      if (!operation.roleRestricted) return operation;
+      if (!needsPreview(operation)) return operation;
       try {
         return (await gateway.previewTaskEligibility(
           view,
@@ -1706,6 +1790,7 @@ async function submitSurfaceRuntimeIntentInContext(
   const offeredOperations = await offeredSurfaceOperations(
     view,
     binding.operations,
+    selection.selected,
     gateways.operationGateway,
     legalEntitySelectionForSurface(
       binding,
@@ -1839,7 +1924,7 @@ async function submitSurfaceRuntimeIntentInContext(
     )
       return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
     try {
-      const editor = await documentEditor(
+      const editor = await documentEditorPage(
         view,
         selection.selected,
         selection.surfaces,
@@ -3406,7 +3491,7 @@ function renderConfirmationTransition(
     )
     .join('');
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">Operation preview</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Review this ${escapeHtml(surface.label)} operation before it is executed.</p>${operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button type="submit">Confirm ${escapeHtml(operation.label)}</button></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">Cancel</a></form></main></body></html>`,
     statusCode: 200,
   });
 }
