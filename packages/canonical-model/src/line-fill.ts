@@ -60,6 +60,11 @@ type Pkg = Extract<
   { languageVersion: 'v6' }
 >;
 type Field = Pkg['fields'][number];
+function baseUnit(field: Field) {
+  return field.fieldType.kind === 'quantityFieldType'
+    ? field.fieldType.baseUnit.targetId
+    : null;
+}
 function exact(field: Field | undefined) {
   return (
     field &&
@@ -170,14 +175,20 @@ function bind(pkg: Pkg, fill: LineFill) {
       i.lines?.amountFieldId ?? '',
     ]),
   ]);
-  const operand = (id: string, owner: string) =>
-    exact(field(id, owner)) && !money.has(id);
+  const scaleUnit = (id: string, owner: string) => {
+    const operand = field(id, owner);
+    if (!operand || !exact(operand) || money.has(id)) refuse('invalidScale');
+    return baseUnit(operand);
+  };
+  const targetUnit = scaleUnit(
+    fill.scale.targetQuantityField,
+    fill.targetEntity,
+  );
   if (
-    !operand(fill.scale.targetQuantityField, fill.targetEntity) ||
-    (fill.scale.sourceBatchField &&
-      !operand(fill.scale.sourceBatchField, sourceEntity))
+    fill.scale.sourceBatchField &&
+    targetUnit !== scaleUnit(fill.scale.sourceBatchField, sourceEntity)
   )
-    refuse('invalidScale');
+    refuse('incompatibleUnit');
   const readEntities = new Set([
     fill.targetEntity,
     sourceEntity,
@@ -224,15 +235,7 @@ function bind(pkg: Pkg, fill: LineFill) {
       b = to.fieldType;
     if (pair.scaled ? !exact(from) || !exact(to) : a.kind !== b.kind)
       refuse('incompatibleField');
-    if (
-      (a.kind === 'quantityFieldType' || b.kind === 'quantityFieldType') &&
-      !(
-        a.kind === 'quantityFieldType' &&
-        b.kind === 'quantityFieldType' &&
-        a.baseUnit.targetId === b.baseUnit.targetId
-      )
-    )
-      refuse('incompatibleUnit');
+    if (baseUnit(from) !== baseUnit(to)) refuse('incompatibleUnit');
     if (
       !pair.scaled &&
       !exact(from) &&

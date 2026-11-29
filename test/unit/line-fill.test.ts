@@ -41,6 +41,30 @@ test('line fill refuses a nonzero result rounded to zero', () => {
     'a nonzero component disappeared',
   );
 });
+test('line fill requires compatible units on the two scale operands', () => {
+  for (const units of [
+    { target: 'each', batch: 'dozen' },
+    { target: 'each' },
+    { batch: 'dozen' },
+  ]) {
+    const { authored, bindings } = fillFixture(false, units);
+    const result = compileRental(authored, bindings);
+    assert.ok(
+      result.status !== 'compiled',
+      'incompatible scale operands compiled',
+    );
+    assert.ok(
+      result.diagnostics.some((d) => d.rule === 'lineFill.incompatibleUnit'),
+    );
+  }
+  const { authored, bindings } = fillFixture(false, {
+    target: 'each',
+    batch: 'each',
+  });
+  assert.equal(compileRental(authored, bindings).status, 'compiled');
+  delete authored.lineFills[0].scale.sourceBatchField;
+  assert.equal(compileRental(authored, bindings).status, 'compiled');
+});
 test('line fill compiles on company and tenant shared sources and preserves absent bytes', () => {
   for (const shared of [false, true]) {
     const { authored, bindings } = fillFixture(shared);

@@ -838,7 +838,12 @@ export class PostgresModuleRuntimeInterpreter
       async (client) => {
         const scope = await this.#openLineFill(client, request);
         return withModuleRuntimeRole(client, async () => {
-          await assertLineFillEmpty(client, request, scope);
+          await assertLineFillEmpty(
+            client,
+            scope,
+            request.binding,
+            request.recordId,
+          );
           return readLineFillPreview(client, request, scope);
         });
       },
@@ -969,7 +974,12 @@ export class PostgresModuleRuntimeInterpreter
         if (channel === 'WORKFLOW')
           await assertWorkflowWriteFence(client, writer, this.#workflowRunId);
         return withModuleRuntimeRole(client, async () => {
-          await assertLineFillEmpty(client, request, scope);
+          await assertLineFillEmpty(
+            client,
+            scope,
+            request.binding,
+            request.recordId,
+          );
           const preview = await readLineFillPreview(
             client,
             request,
@@ -1551,6 +1561,7 @@ export class PostgresModuleRuntimeInterpreter
                 mutationResult,
               });
             } catch (error) {
+              if (error instanceof LineFillRefusal) throw error;
               throw translateModuleProviderError(
                 error,
                 currentStorage,
@@ -1822,17 +1833,24 @@ async function fillRecords(
 
 async function assertLineFillEmpty(
   client: PoolClient,
-  request: LineFillRequest,
-  scope: LineFillScope,
+  scope: Pick<LineFillScope, 'storage' | 'company'>,
+  fill: { targetEntity: string; id: string },
+  targetId: string,
+  restoringInvocation: string | null = null,
 ) {
+  // A restore changes its line without updating the header. A transaction-wide
+  // snapshot could still see the line as archived after waiting for that header.
+  const isolation = await client.query<{ transaction_isolation: string }>(
+    'SHOW transaction_isolation',
+  );
+  if (isolation.rows[0]?.transaction_isolation !== 'read committed')
+    throw new LineFillRefusal('lineFill.requiresReadCommitted');
   const claims = await client.query<{ line_entity: string; ids: string[] }>(
-    'SELECT line_entity,array_agg(line_id) AS ids FROM north_star_internal.line_fill_claims($1,$2,$3,$4) GROUP BY line_entity',
-    [
-      scope.company,
-      request.binding.targetEntity,
-      request.recordId,
-      request.binding.id,
-    ],
+    `SELECT line_entity, array_agg(line_id) AS ids
+       FROM north_star_internal.line_fill_claims($1,$2,$3,$4)
+      WHERE invocation_id IS DISTINCT FROM $5::uuid
+      GROUP BY line_entity`,
+    [scope.company, fill.targetEntity, targetId, fill.id, restoringInvocation],
   );
   for (const claim of claims.rows) {
     const entity = scope.storage.entities.find(
@@ -1848,6 +1866,51 @@ async function assertLineFillEmpty(
     );
     if (live.rowCount) throw new LineFillRefusal('lineFill.targetNotEmpty');
   }
+}
+
+async function assertRestorableLineFill(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  lineId: string,
+) {
+  if (!entity.legalEntity) return;
+  const company = await readRecordCompany(client, entity, lineId);
+  const {
+    rows: [claim],
+  } = await client.query<{
+    target_entity: string;
+    target_id: string;
+    fill_id: string;
+    invocation_id: string;
+  }>('SELECT * FROM north_star_internal.line_fill_generation($1,$2,$3)', [
+    company,
+    entity.entityId,
+    lineId,
+  ]);
+  if (!claim) return;
+  const header = storage.entities.find(
+    (e) => e.entityId === claim.target_entity,
+  );
+  if (!header?.legalEntity)
+    throw new LineFillRefusal('lineFill.targetNotEmpty');
+  // Serialize with fills and with restores of a different archived generation.
+  // Read live claims in a separate statement after acquiring the header lock.
+  const locked = await client.query(
+    `SELECT 1 FROM north_star_module.${quoted(header.physicalTableName)}
+      WHERE tenant_id=north_star_internal.trusted_tenant_id() AND environment_id=north_star_internal.trusted_environment_id()
+        AND ${quoted(header.legalEntity.column)}=$1 AND ${quoted(header.recordIdentity.column)}=$2
+      FOR NO KEY UPDATE`,
+    [company, claim.target_id],
+  );
+  if (!locked.rowCount) throw new LineFillRefusal('lineFill.targetNotEmpty');
+  await assertLineFillEmpty(
+    client,
+    { storage, company },
+    { targetEntity: claim.target_entity, id: claim.fill_id },
+    claim.target_id,
+    claim.invocation_id,
+  );
 }
 
 async function readLineFillPreview(
@@ -2331,6 +2394,8 @@ async function prepareMutation(
   // Prior image, for every effect that consumes an existing record. This is
   // what stops a mutation of already-terminal evidence.
   requirePrecondition(request.definition.precondition, prior.values, 'prior');
+  if (kind === 'restoreRecordEffect' && prior.archivedAt !== null)
+    await assertRestorableLineFill(client, storage, entity, input.recordId);
   if (kind === 'updateRecordEffect') {
     // Projected image, a SEPARATE obligation. Without it an update could move
     // a record INTO the guarded state -- the prior image passes, and the row

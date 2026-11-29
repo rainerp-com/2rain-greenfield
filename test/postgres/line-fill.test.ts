@@ -82,18 +82,19 @@ test(
           };
           const source = await pattern(),
             target = await sheet(source);
-          const sourceLine = (
-            await world.invoke('custom_pattern_lines_create', {
+          const createSourceLine = (number: number) =>
+            world.invoke('custom_pattern_lines_create', {
               recordId: randomUUID(),
               legalEntityId: COMPANY,
               values: {
                 [field('pattern_lines_note')]: 'Strip',
                 [field('pattern_lines_amount')]: '2.5',
-                [field('pattern_lines_line_number')]: '1',
+                [field('pattern_lines_line_number')]: String(number),
               },
               relations: { [fill.sourceLines]: source },
-            })
-          ).readBack!;
+            });
+          const sourceLine = (await createSourceLine(1)).readBack!;
+          for (const number of [2, 3, 4]) await createSourceLine(number);
           const first = await preview(target);
           assert.equal(
             first.rows[0]?.values[field('sheet_lines_amount')],
@@ -138,7 +139,7 @@ test(
           );
           const generated = (receipt.capabilityResult as { lines: string[] })
             .lines;
-          assert.equal(generated.length, 1);
+          assert.equal(generated.length, 4);
           const line = (
             await world.invoke('custom_sheet_lines_update', {
               recordId: generated[0]!,
@@ -147,6 +148,25 @@ test(
             })
           ).readBack!;
           assert.equal(line.values[field('sheet_lines_amount')], '5.63');
+          await world.invoke('custom_sheet_update', {
+            recordId: target,
+            expectedRevision: confirmed.input.expectedRevision + 1,
+            patch: { [field('sheet_ordered')]: '18' },
+          });
+          for (const recordId of generated)
+            await world.invoke('custom_sheet_lines_archive', {
+              recordId,
+              expectedRevision: recordId === line.recordId ? line.revision : 1,
+            });
+          const refill = await preview(target);
+          assert.equal(
+            refill.rows[0]?.values[field('sheet_lines_amount')],
+            '11.25',
+          );
+          const second = await world.invoke('custom_sheet_fill', refill.input);
+          const regenerated = (second.capabilityResult as { lines: string[] })
+            .lines;
+          assert.equal(regenerated.length, 4);
           // A second real activation retains the data and recompiles the same fill.
           const clerkA = await who('manager'),
             clerkB = await who('buyer');
@@ -187,24 +207,46 @@ test(
             }),
             { code: 'lineFill.targetNotEmpty' },
           );
+          await assert.rejects(
+            world.invoke(
+              'custom_sheet_lines_restore',
+              {
+                recordId: line.recordId,
+                expectedRevision: line.revision + 1,
+              },
+              { actor: 'buyer', channel: 'AGENT' },
+            ),
+            new LineFillRefusal('lineFill.targetNotEmpty'),
+            'an archived line from an earlier fill was restored beside a live generation',
+          );
+          const currentLine = regenerated[0]!;
           await world.invoke('custom_sheet_lines_archive', {
-            recordId: line.recordId,
-            expectedRevision: line.revision,
+            recordId: currentLine,
+            expectedRevision: 1,
           });
-          const refill = await preview(target, 'buyer');
+          const restored = await world.invoke('custom_sheet_lines_restore', {
+            recordId: currentLine,
+            expectedRevision: 2,
+          });
           assert.equal(
-            (
-              await world.invoke('custom_sheet_fill', refill.input, {
-                actor: 'buyer',
-              })
-            ).outcome,
-            'succeeded',
+            restored.readBack!.values[field('sheet_lines_amount')],
+            '11.25',
+          );
+          const lineTable = await tableHolding(pool, currentLine);
+          const live = await pool.query<{ record_id: string }>(
+            `SELECT record_id FROM north_star_module.${escapeIdentifier(lineTable)}
+               WHERE record_id = ANY($1::uuid[]) AND archived_at IS NULL`,
+            [[...generated, ...regenerated]],
+          );
+          assert.deepEqual(
+            live.rows.map((r) => r.record_id).sort(),
+            [...regenerated].sort(),
           );
           const count = await pool.query(
             'SELECT count(*)::int AS n FROM platform.line_fill_claims WHERE target_id=$1',
             [target],
           );
-          assert.equal(count.rows[0].n, 2);
+          assert.equal(count.rows[0].n, 8);
           const frozen = await sheet(source);
           await world.invoke('custom_sheet_action_close', {
             recordId: frozen,
@@ -340,7 +382,7 @@ test(
           await pointAt(archived);
           assert.equal(await refusal(), missing);
           await pointAt(source);
-          assert.equal((await preview(probe)).rows.length, 1);
+          assert.equal((await preview(probe)).rows.length, 4);
           const revoked = await pool.query(
             'DELETE FROM platform.current_policy_permission_grants WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3',
             [tenantId, environmentId, id('permission', 'pattern_read')],

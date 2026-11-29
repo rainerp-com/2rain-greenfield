@@ -40,14 +40,26 @@ export const fill = {
   ],
   allowedStates: [id('state', 'sheet_draft')],
 };
-export function fillFixture(shared = false) {
-  const record = (label: string, qty: string, ownership: string) => ({
+export function fillFixture(
+  shared = false,
+  units: { target?: string; batch?: string } = {},
+) {
+  const record = (
+    label: string,
+    qty: string,
+    ownership: string,
+    unit?: string,
+  ) => ({
     kind: 'addRecordType',
     label,
     companyOwnership: ownership,
     fields: [
       { label: 'Name', type: 'text', required: true },
-      { label: qty, type: 'decimal', scale: 2 },
+      {
+        label: qty,
+        scale: 2,
+        ...(unit ? { type: 'quantity', unit } : { type: 'decimal' }),
+      },
     ],
   });
   const lines = (entity: string) => ({
@@ -60,9 +72,14 @@ export function fillFixture(shared = false) {
     ],
   });
   const patches = [
-    record('Pattern', 'Batch', shared ? 'tenantShared' : 'entityOwned'),
+    record(
+      'Pattern',
+      'Batch',
+      shared ? 'tenantShared' : 'entityOwned',
+      units.batch,
+    ),
     lines('pattern'),
-    record('Sheet', 'Ordered', 'entityOwned'),
+    record('Sheet', 'Ordered', 'entityOwned', units.target),
     {
       kind: 'addLink',
       entity: fill.targetEntity,
