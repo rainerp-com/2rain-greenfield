@@ -392,7 +392,7 @@ export class PostgresModuleStorageMaterializer {
       );
 
       for (const element of transition.elements) {
-        await registerElement(client, command, element);
+        await registerElement(client, command, element, target.target);
       }
       for (const element of prepared) {
         await applyDdlElement(client, target.target, element);
@@ -5713,6 +5713,7 @@ async function registerElement(
   client: PoolClient,
   command: PrepareModuleStorageTransitionCommand,
   element: StorageTransitionElement,
+  candidate: StorageTargetPayloadV1,
 ): Promise<void> {
   const shape = hash(
     HASH_DOMAINS.storageTransitionElement,
@@ -5738,6 +5739,13 @@ async function registerElement(
     [element.elementId],
   );
   if (result.rows[0]?.shape_fingerprint !== shape) {
+    // An FK element can acquire different target-table dependencies across releases.
+    // Report a conflicting live relation shape even when registration detects it first.
+    if (element.kind === 'addForeignKey') {
+      mergeExpectedRelations(
+        await loadAccountedLiveTargets(client, command.context, [candidate]),
+      );
+    }
     throw failure(
       'ELEMENT_SHAPE_CONFLICT',
       `element identity ${element.elementId} has conflicting bytes`,
