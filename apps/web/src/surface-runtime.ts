@@ -34,6 +34,7 @@ import {
   submitCompositionAction,
   displayFieldValue,
   renderCompositionPrintDocument,
+  renderCompositionChildren,
   taskTransportError,
   DECIMAL_KINDS,
   canonicalDecimal,
@@ -308,6 +309,79 @@ export function renderSurfaceRuntime(
   );
 }
 
+async function documentEditorPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  url: URL,
+  scope: string | null,
+  gateways: SurfaceRuntimeGateways,
+  submission: SurfaceRuntimeSubmission | null = null,
+): ReturnType<typeof documentEditor> {
+  const page = await documentEditor(
+    view,
+    surface,
+    surfaces,
+    url,
+    scope,
+    gateways,
+    submission,
+  );
+  if (
+    !page?.slots ||
+    !surface.slots.some((slot) => slot.slot === 'childTables')
+  )
+    return page;
+  const editor = surface.documentEditor!;
+  const recordSurface = surfaces.find(
+    (s) => s.surfaceId === editor.recordSurfaceId,
+  );
+  const composition = recordSurface?.composition;
+  if (!recordSurface || !composition) return page;
+  // Bind the read-only lists to the record page's declared relations. Only
+  // the editor's primary grid participates in its buffered save.
+  const children = composition.children
+    .filter(
+      (child) =>
+        child.parent?.ownership === 'parentScopedChild' &&
+        child.parent.value.source === 'record' &&
+        child.parent.value.field === 'recordId' &&
+        child.parent.relationId !== editor.parentRelationId,
+    )
+    .map((child) => ({
+      ...child,
+      presentation: {
+        compact: 'scrollTable' as const,
+        selection: 'none' as const,
+      },
+    }));
+  if (!children.length) return page;
+  let childTables: string;
+  if (page.record) {
+    const related = {
+      ...recordSurface,
+      composition: { ...composition, fields: [], actions: [], children },
+    };
+    const data = await loadSurfaceComposition(
+      view,
+      related,
+      page.record,
+      url.href,
+      scope,
+      gateways,
+    );
+    childTables = renderCompositionChildren(data, related, view);
+  } else {
+    childTables = children
+      .map(
+        (child) =>
+          `<section class="panel"><h2>${escapeHtml(child.label)}</h2><p>Save the record to view related rows.</p></section>`,
+      )
+      .join('');
+  }
+  return { ...page, slots: { ...page.slots, childTables } };
+}
+
 /** Loads live DTOs through the semantic read gateway for one pinned surface. */
 export async function renderSurfaceRuntimeWithData(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -528,7 +602,7 @@ async function renderSurfaceRuntimeWithDataInContext(
   ) {
     let editor: Awaited<ReturnType<typeof documentEditor>>;
     try {
-      editor = await documentEditor(
+      editor = await documentEditorPage(
         view,
         selection.selected,
         selection.surfaces,
@@ -1839,7 +1913,7 @@ async function submitSurfaceRuntimeIntentInContext(
     )
       return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
     try {
-      const editor = await documentEditor(
+      const editor = await documentEditorPage(
         view,
         selection.selected,
         selection.surfaces,
