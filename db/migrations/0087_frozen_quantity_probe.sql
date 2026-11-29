@@ -6,8 +6,7 @@ SET search_path = pg_catalog, pg_temp SET row_security = off AS $$
 DECLARE
   t uuid := north_star_internal.trusted_tenant_id();
   e uuid := north_star_internal.trusted_environment_id();
-  tab text; col text; held boolean;
-BEGIN
+  tab text; col text; held boolean; BEGIN
   IF t IS NULL OR e IS NULL OR nullif(current_setting('north_star.principal_id',true),'') IS NULL THEN
     RAISE EXCEPTION 'module.trustedScopeRequired';
   END IF;
