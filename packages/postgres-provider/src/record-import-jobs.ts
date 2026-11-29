@@ -1,3 +1,7 @@
+import {
+  attestImportDecision,
+  requireImportReview,
+} from './record-import-decision.js';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import {
@@ -21,6 +25,7 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
+  type TrustedSemanticOperationInvocation,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
@@ -63,6 +68,8 @@ interface Job {
   original_bytes: Buffer;
   mapping: (string | null)[] | null;
   latest_attempt: string | null;
+  attempt_mode: string | null;
+  receipt_terms: ImportReviewTerms | null;
   outcome: string | null;
   findings: RehearsalRow[] | null;
   review_terms: ImportReviewTerms | null;
@@ -77,6 +84,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
   constructor(
     private readonly pool: Pool,
     private readonly scannerPool: Pool,
+    private readonly approvalPool: Pool,
     private readonly scanner: DocumentScanner,
     private readonly operations: SemanticOperationGateway,
     private readonly queries: SemanticQueryGateway,
@@ -190,7 +198,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     if (!uuid.test(id)) throw missing();
     const result = await c.query<Job>(
       `SELECT j.job_id,j.revision,j.first_row,j.record_ids,j.mapping,j.latest_attempt,
-      f.original_bytes,f.artifact_sha256,a.outcome,a.findings,a.review_terms,r.receipt_id,r.row_links
+      f.original_bytes,f.artifact_sha256,a.outcome,a.mode AS attempt_mode,a.findings,a.review_terms,r.receipt_id,r.row_links,r.terms AS receipt_terms
       FROM platform.record_import_jobs j JOIN platform.record_import_artifacts f USING(tenant_id,environment_id,company_id,principal_id,artifact_id)
       LEFT JOIN platform.record_import_attempts a ON (a.tenant_id,a.environment_id,a.attempt_id)=(j.tenant_id,j.environment_id,j.latest_attempt)
       LEFT JOIN platform.record_import_receipts r ON (r.tenant_id,r.environment_id,r.job_id)=(j.tenant_id,j.environment_id,j.job_id)
@@ -261,7 +269,11 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     id: string,
     company: string,
     form: Readonly<Record<string, string>>,
+    invocation: TrustedSemanticOperationInvocation,
   ) {
+    this.mediation.assertInvocation(view, invocation);
+    if (invocation.channel !== 'UI')
+      throw new RecordImportRefusal('import.humanDecisionRequired');
     const target = await this.target(view, id, company);
     try {
       if (form.importAction === 'upload')
@@ -344,6 +356,78 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     );
     if (!fence.rows[0]?.ok) throw changed();
     return this.job(c, view, target, jobId);
+  }
+
+  private async approve(
+    view: View,
+    target: Target,
+    invocation: TrustedSemanticOperationInvocation,
+    terms: ImportReviewTerms,
+  ) {
+    return this.scoped(view, target, async (c) => {
+      const current = await this.job(c, view, target, terms.jobId);
+      if (current.receipt_id) {
+        requireImportReview(terms, current.receipt_terms);
+        return { committed: true as const };
+      }
+      if (!current.latest_attempt) throw changed();
+      const job = await this.lockedJob(
+        c,
+        view,
+        target,
+        terms.jobId,
+        current.latest_attempt,
+      );
+      requireImportReview(terms, job.review_terms);
+      if (job.attempt_mode === 'commit' && job.outcome === 'running')
+        return { committed: false as const, attempt: job.latest_attempt! };
+      if (job.attempt_mode !== 'rehearsal' || job.outcome !== 'reviewed')
+        throw changed();
+      const attempt = await attestImportDecision(
+        this.approvalPool,
+        this.mediation,
+        view,
+        invocation,
+        target.company,
+        job.latest_attempt!,
+        terms,
+      );
+      const claim = await c.query<{ status: string }>(
+        "SELECT platform.claim_record_import_attempt($1,$2,$3,'commit',$4) AS status",
+        [job.job_id, job.revision, attempt, JSON.stringify(job.mapping)],
+      );
+      if (claim.rows[0]?.status !== 'running') throw changed();
+      await c.query(
+        'UPDATE platform.record_import_attempts SET review_terms=$2,findings=$3 WHERE attempt_id=$1',
+        [attempt, JSON.stringify(terms), JSON.stringify(job.findings)],
+      );
+      return { committed: false as const, attempt };
+    });
+  }
+
+  private async reviewedWrites(
+    c: PoolClient,
+    view: View,
+    target: Target,
+    terms: ImportReviewTerms,
+    attempt: string,
+  ) {
+    const job = await this.lockedJob(c, view, target, terms.jobId, attempt);
+    if (job.receipt_id) {
+      requireImportReview(terms, job.receipt_terms);
+      return null;
+    }
+    if (job.attempt_mode !== 'commit' || job.outcome !== 'running')
+      throw changed();
+    requireImportReview(terms, job.review_terms);
+    const result = await this.evaluate(c, 'commit', view, target, job, attempt);
+    if (!result.commitInput)
+      throw new RecordImportRefusal(
+        result.rows.find((r) => r.outcome === 'refused')?.code ??
+          'import.jobRefused',
+      );
+    requireImportReview(terms, result.commitInput);
+    return result;
   }
 
   private async rehearse(

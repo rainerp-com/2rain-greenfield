@@ -519,6 +519,7 @@ export async function createComposedApplicationRuntime(
           ? new PostgresRecordImportGateway(
               runtimePool,
               scannerPool,
+              approvalPool,
               scanner,
               operationGateway,
               queryGateway,

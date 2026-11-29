@@ -35,7 +35,14 @@ test(
           const submit = (form: Record<string, string>) =>
             app.runtime.entry.run(
               { headers: { cookie: 'northstar-demo-actor=manager' } },
-              (view) => service.submit(view, id, COMPANY, form),
+              (view) =>
+                service.submit(
+                  view,
+                  id,
+                  COMPANY,
+                  form,
+                  app.runtime.operationMediation.issueInvocation(view, 'UI'),
+                ),
             );
           const read = (jobId: string) =>
             app.runtime.entry.run(

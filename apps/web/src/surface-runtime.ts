@@ -1766,6 +1766,7 @@ async function submitSurfaceRuntimeIntentInContext(
         selection.selected.surfaceId,
         company,
         submission,
+        gateways.operationMediation.issueInvocation(view, 'UI'),
       );
       url.searchParams.set('importJob', result.jobId);
       return { statusCode: 303, html: '', location: url.pathname + url.search };

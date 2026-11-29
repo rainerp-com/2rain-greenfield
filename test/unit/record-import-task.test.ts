@@ -164,3 +164,44 @@ test('the installable release binds both tenant-declared company types', async (
     assert.ok(target.fields.length);
   }
 });
+
+test('a human confirmation binds all six typed terms, including every row result', async () => {
+  const { submittedImportTerms, requireImportReview } =
+    await import('../../packages/postgres-provider/src/record-import-decision.js');
+  const form = {
+    importAction: 'confirm',
+    jobId: 'a1000000-0000-4000-8000-000000000001',
+    revision: '2',
+    rowCount: '3',
+    artifactSha256: 'a'.repeat(64),
+    mappingHash: 'b'.repeat(64),
+    rehearsalResultDigest: 'c'.repeat(64),
+  };
+  const accepted = submittedImportTerms(form);
+  requireImportReview(accepted, accepted);
+  for (const [key, value] of Object.entries({
+    jobId: 'a1000000-0000-4000-8000-000000000002',
+    revision: '3',
+    rowCount: '4',
+    artifactSha256: '0'.repeat(64),
+    mappingHash: '0'.repeat(64),
+    rehearsalResultDigest: '0'.repeat(64),
+  })) {
+    assert.throws(
+      () =>
+        requireImportReview(
+          submittedImportTerms({ ...form, [key]: value }),
+          accepted,
+        ),
+      /import.reviewChanged/,
+    );
+  }
+  assert.throws(
+    () => submittedImportTerms({ ...form, revision: '02' }),
+    /import.reviewChanged/,
+  );
+  assert.throws(
+    () => requireImportReview(accepted, null),
+    /import.reviewChanged/,
+  );
+});

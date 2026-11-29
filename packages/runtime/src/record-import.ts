@@ -1,3 +1,4 @@
+import type { TrustedSemanticOperationInvocation } from './semantic-operation-gateway.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
 
 export interface ImportReviewTerms {
@@ -52,6 +53,7 @@ export interface RecordImportGateway {
     declarationId: string,
     company: string,
     form: Readonly<Record<string, string>>,
+    invocation: TrustedSemanticOperationInvocation,
   ): Promise<{ jobId: string }>;
 }
 
