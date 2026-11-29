@@ -1150,7 +1150,12 @@ function definitionFromSnapshotRows(
   const consumesFormula =
     consumesRules ||
     consumesDisplays ||
+    // Above the rule rungs (open items, line totals, templates, booking,
+    // document posting) the operation floor no longer says whether rules are
+    // declared, so the formula projection's own declaration does: an
+    // open-item release with a validation rule consumes it (OPEN-ITEM-1 s3).
     ((documentPosting ||
+      openItems ||
       templates ||
       booking ||
       usage ||
@@ -1175,6 +1180,7 @@ function definitionFromSnapshotRows(
       );
       if (
         (!documentPosting &&
+          !openItems &&
           !templates &&
           !booking &&
           !lineTotals.operation &&

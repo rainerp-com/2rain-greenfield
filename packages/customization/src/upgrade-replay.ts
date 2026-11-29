@@ -32,6 +32,7 @@ import {
   type BoardCheck,
 } from './board-revision.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
+import { OPEN_ITEM_ROLE_DECLARED } from './open-item-role.js';
 import {
   UPGRADE_PATCH_KINDS,
   type EditLocation,
@@ -368,6 +369,21 @@ function applyRefusal(
         observed: { fieldId: collision.fieldId, label: collision.label },
       };
   }
+  // OPEN-ITEM-1 s3: the destination already declares the role of the type
+  // (a collision), or lacks a field, state or action the role names.
+  if (
+    patch.kind === 'declareOpenItem' ||
+    patch.kind === 'declareOpenItemApplication'
+  )
+    return {
+      code:
+        outcome.message === OPEN_ITEM_ROLE_DECLARED
+          ? 'ID_COLLISION'
+          : 'RETIRED_TARGET',
+      subject: patch.entity,
+      expected: { kind: patch.kind, entity: patch.entity },
+      observed: outcome.message,
+    };
   if (patch.kind === 'narrowPermission' || patch.kind === 'unNarrowPermission')
     return {
       code:

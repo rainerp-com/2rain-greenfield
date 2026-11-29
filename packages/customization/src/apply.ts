@@ -15,6 +15,10 @@ import { type PopupRevision } from '../../canonical-model/src/popup-actions.js';
 import type { ReplayOrigin } from './upgrade-diagnostics.js';
 import { applyReportRevision, supersededReports } from './report-revision.js';
 import { applyMeasureRevision } from './measure-revision.js';
+import {
+  applyDeclareOpenItem,
+  applyDeclareOpenItemApplication,
+} from './open-item-role.js';
 import type { ReportCatalogSource } from '../../canonical-model/src/declared-report.js';
 import {
   applyBoardRevision,
@@ -95,7 +99,8 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_REPORT_CONFLICT'
   | 'CUSTOMIZE_LAYOUT_CONFLICT'
   | 'CUSTOMIZE_POPUP_CONFLICT'
-  | 'CUSTOMIZE_PRESENTATION_CONFLICT';
+  | 'CUSTOMIZE_PRESENTATION_CONFLICT'
+  | 'CUSTOMIZE_OPEN_ITEM_CONFLICT';
 
 export interface CustomizationRefusal {
   readonly code: CustomizationRefusalCode;
@@ -595,6 +600,14 @@ export function applyOne(
       return saveListView(authored, patch);
     case 'addMetricCard':
       return addMetricCard(authored, patch);
+    case 'declareOpenItem': {
+      const problem = applyDeclareOpenItem(authored, patch);
+      return problem ? refusal('CUSTOMIZE_OPEN_ITEM_CONFLICT', problem) : null;
+    }
+    case 'declareOpenItemApplication': {
+      const problem = applyDeclareOpenItemApplication(authored, patch);
+      return problem ? refusal('CUSTOMIZE_OPEN_ITEM_CONFLICT', problem) : null;
+    }
     case 'addDocumentTemplateRevision':
     case 'retireDocumentTemplate':
       return applyDocumentTemplate(authored, patch);

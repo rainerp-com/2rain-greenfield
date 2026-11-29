@@ -1818,6 +1818,154 @@ export const MAP_FOLLOWUP_CASES: readonly BuildCase[] = [
   },
 ];
 
+/**
+ * OPEN-ITEM-1 slice 3: a follow-up that gives built record types the
+ * open-item role (rule 12). The base builds a counterparty, a debit document
+ * with lines, a credit document with an entered amount and an application
+ * type linking them, as Customize does; the request declares the role.
+ */
+const openItemBase = (
+  party: string,
+  debit: string,
+  credit: string,
+  application: string,
+) => {
+  const money = {
+    type: 'money',
+    currency: { kind: 'stored', fieldLabel: 'Currency' },
+  };
+  const figures = ['Subtotal', 'Total', 'Applied', 'Balance'].map((label) => ({
+    label,
+    ...money,
+  }));
+  const entity = (label: string) =>
+    `${NS}:entity.custom_${label.toLowerCase().replace(/ /gu, '_')}`;
+  const lifecycle = (label: string) => ({
+    kind: 'declareLifecycle',
+    entity: entity(label),
+    initial: 'Draft',
+    states: [
+      { label: 'Draft' },
+      { label: 'Open' },
+      { label: 'Partially settled' },
+      { label: 'Settled' },
+      { label: 'Void' },
+    ],
+    transitions: [
+      { label: 'Issue', from: 'Draft', to: 'Open' },
+      { label: 'Void', from: 'Open', to: 'Void' },
+    ],
+  });
+  const document = (label: string, extra: readonly unknown[]) => ({
+    kind: 'addRecordType',
+    label,
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Currency', type: 'currency', required: true },
+      { label: 'Number', type: 'text' },
+      ...extra,
+      ...figures,
+    ],
+  });
+  const link = (from: string, to: string) => ({
+    kind: 'addLink',
+    entity: entity(from),
+    label: to,
+    target: entity(to),
+    required: true,
+  });
+  return [
+    {
+      kind: 'changeSet',
+      patches: [
+        {
+          kind: 'addRecordType',
+          label: party,
+          companyOwnership: 'tenantShared',
+          fields: [{ label: 'Name', type: 'text', required: true }],
+        },
+        document(debit, [{ label: 'Document date', type: 'date' }]),
+        lifecycle(debit),
+        {
+          kind: 'addLineTable',
+          entity: entity(debit),
+          label: 'Lines',
+          fields: [
+            { label: 'Item', type: 'text' },
+            { label: 'Amount', ...money },
+          ],
+        },
+        link(debit, party),
+        document(credit, [{ label: 'Amount', ...money }]),
+        lifecycle(credit),
+        link(credit, party),
+        {
+          kind: 'addRecordType',
+          label: application,
+          companyOwnership: 'entityOwned',
+          fields: [
+            { label: 'Name', type: 'text' },
+            { label: 'Amount', type: 'decimal', scale: 2 },
+          ],
+        },
+        link(application, credit),
+        link(application, debit),
+      ],
+    },
+  ];
+};
+const openItemKinds = ['declareOpenItem', 'declareOpenItemApplication'];
+export const OPEN_ITEM_CASES: readonly BuildCase[] = [
+  {
+    id: 'O01',
+    split: 'dev',
+    category: 'follow-up',
+    base: openItemBase('Client', 'Invoice', 'Payment', 'Payment application'),
+    request:
+      'Make invoices real receivables: an invoice is issued from draft with the next INV number of its company, totals its lines, and client payments (PAY numbers) are applied to invoices until they are paid.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['changeSet', ...openItemKinds],
+      requiredKinds: openItemKinds,
+      types: [
+        { names: ['invoice'], existing: 'custom_invoice', fields: [] },
+        { names: ['payment'], existing: 'custom_payment', fields: [] },
+      ],
+    },
+  },
+  {
+    id: 'O02',
+    split: 'test',
+    category: 'follow-up',
+    base: openItemBase(
+      'Supplier',
+      'Supplier bill',
+      'Bill payment',
+      'Bill payment application',
+    ),
+    request:
+      'Supplier bills are what we owe: number them BILL per company when entered, and let a bill payment pay off one or more bills.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['changeSet', ...openItemKinds],
+      requiredKinds: openItemKinds,
+      types: [
+        {
+          names: ['supplier bill', 'bill'],
+          existing: 'custom_supplier_bill',
+          fields: [],
+        },
+        {
+          names: ['bill payment', 'payment'],
+          existing: 'custom_bill_payment',
+          fields: [],
+        },
+      ],
+    },
+  },
+];
+
 const followUpBase = (
   parent: string,
   child: string,
@@ -2238,6 +2386,18 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       owner: 'PLANNER-1 slice 2',
       reason:
         'P01-P02 are written (MAP_FOLLOWUP_CASES) but not yet in BUILD_CASES.',
+    },
+    declareOpenItem: {
+      since: '2026-11-29',
+      owner: 'OPEN-ITEM-1 slice 4',
+      reason:
+        'O01-O02 are written (OPEN_ITEM_CASES) but not yet in BUILD_CASES; they need a capped live run.',
+    },
+    declareOpenItemApplication: {
+      since: '2026-11-29',
+      owner: 'OPEN-ITEM-1 slice 4',
+      reason:
+        'O01-O02 are written (OPEN_ITEM_CASES) but not yet in BUILD_CASES; they need a capped live run.',
     },
     addRecordTemplateBindingRevision: {
       since: '2026-11-22',

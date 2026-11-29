@@ -239,6 +239,138 @@ export const patches = [
   },
 ];
 
+/**
+ * OPEN-ITEM-1 slice 3: the same role declared from inside the app, by the
+ * Customize members `declareOpenItem` and `declareOpenItemApplication`
+ * (no edit of the authored package). It compiles to exactly what the
+ * hand-declared role below compiles to (test/unit/open-item-customize.test.ts).
+ */
+const prefixes: Record<string, string> = {
+  fee_note: 'FN',
+  receipt: 'RC',
+  credit_note: 'CN',
+};
+export const declareItem = (
+  local: string,
+  side: 'debit' | 'credit',
+  amount:
+    | { lines: { relation: string; amountField: string } }
+    | { amountField: string },
+  direction: 'receivable' | 'payable' = 'receivable',
+) => ({
+  kind: 'declareOpenItem',
+  entity: entity(local),
+  direction,
+  side,
+  counterparty: relation(`${local}_account`),
+  currencyField: field(`${local}_currency`),
+  numberField: field(`${local}_number`),
+  subtotalField: field(`${local}_subtotal`),
+  totalField: field(`${local}_total`),
+  appliedField: field(`${local}_applied`),
+  balanceField: field(`${local}_balance`),
+  ...amount,
+  states: {
+    draft: state(`${local}_draft`),
+    open: state(`${local}_open`),
+    partiallySettled: state(`${local}_partially_settled`),
+    settled: state(`${local}_settled`),
+    void: state(`${local}_void`),
+  },
+  issue: `${NS}:transition.custom_${local}_issue`,
+  void: `${NS}:transition.custom_${local}_void`,
+  numbering: { prefix: prefixes[local] ?? 'DOC' },
+});
+export const declareApplication = (local: string, source: string) => ({
+  kind: 'declareOpenItemApplication',
+  entity: entity(local),
+  source: relation(`${local}_${source}`),
+  target: relation(`${local}_fee_note`),
+  amountField: field(`${local}_amount`),
+});
+export const rolePatches = [
+  declareItem('fee_note', 'debit', {
+    lines: { relation: NOTE_LINES_PARENT, amountField: line('amount') },
+  }),
+  declareItem('receipt', 'credit', { amountField: receipt('amount') }),
+  declareItem('credit_note', 'credit', {
+    lines: {
+      relation: CREDIT_LINES_PARENT,
+      amountField: creditLine('amount'),
+    },
+  }),
+  declareApplication('receipt_application', 'receipt'),
+  declareApplication('credit_application', 'credit_note'),
+];
+
+/**
+ * A validation rule on the fee note (Customize's addValidation): a release
+ * declaring open items AND formula rules, which the request runtime view
+ * refused before slice 3 (its rule-consumption flag excluded open items).
+ */
+export const REFUSED_NOTE_NAME = 'Refused visit';
+const v = 'v6';
+export const noteValidation = {
+  kind: 'addValidation',
+  rule: {
+    kind: 'validationRule',
+    schemaVersion: v,
+    ruleId: `${NS}:rule.custom_fee_note_name_allowed`,
+    targetId: NOTE,
+    boundOperationIds: [
+      operation('fee_note_create'),
+      operation('fee_note_update'),
+    ],
+    trigger: { schemaVersion: v, kind: 'afterDefaultsOrChangedFields' },
+    absence: { schemaVersion: v, kind: 'validationThreeValued' },
+    effect: 'refuse',
+    existingRecords: 'grandfather',
+    message: 'This name is not allowed on a fee note.',
+    fieldAnchors: [note('name')],
+    predicate: {
+      schemaVersion: v,
+      kind: 'not',
+      term: {
+        schemaVersion: v,
+        kind: 'comparison',
+        operator: 'equal',
+        left: {
+          schemaVersion: v,
+          kind: 'field',
+          fieldId: note('name'),
+          select: 'value',
+        },
+        right: {
+          schemaVersion: v,
+          kind: 'literal',
+          scalar: { kind: 'text', value: REFUSED_NOTE_NAME },
+        },
+      },
+    },
+  },
+};
+
+/** The patched package with the role declared by the Customize members. */
+export function openItemCustomized(extra: readonly unknown[] = []): {
+  authored: Authored;
+  bindings: readonly unknown[];
+} {
+  const base = JSON.parse(
+    readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+  ) as Record<string, unknown>;
+  const result = customization.applyCustomizationPatches(
+    base,
+    [...patches, ...rolePatches, ...extra].map((patch) =>
+      customization.CustomizationPatchSchema.parse(patch),
+    ),
+  );
+  assert.ok(result.status === 'applied', JSON.stringify(result));
+  return {
+    authored: result.authored as Authored,
+    bindings: result.permissionBindings,
+  };
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Authored = Record<string, any>;
 
@@ -351,6 +483,11 @@ export interface OpenItemOptions {
   readonly requiredApplicationLink?: boolean;
   /** Keep the receipt application's name required (Customize's default). */
   readonly requiredApplicationName?: boolean;
+  /**
+   * Declare the role with the Customize members instead (slice 3), with
+   * these further patches after them; the options above do not apply.
+   */
+  readonly customize?: readonly unknown[];
 }
 
 /** The patched package with the open-item role given as data. */
@@ -549,7 +686,9 @@ export function openItemApplication(options: OpenItemOptions = {}) {
   const { bootstrap } = parseCompiledApplication(
     JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
   );
-  const { authored, bindings } = openItemAuthored(options);
+  const { authored, bindings } = options.customize
+    ? openItemCustomized(options.customize)
+    : openItemAuthored(options);
   const compiled = compileOpenItems(authored, bindings);
   assert.ok(
     compiled.status === 'compiled',

@@ -1,0 +1,420 @@
+/**
+ * OPEN-ITEM-1 slice 3: the open-item role declared from inside the app by
+ * the Customize members `declareOpenItem` and `declareOpenItemApplication`.
+ * Each assertion message names the check whose removal reds it (rule 8;
+ * test/evidence/OPEN-ITEM-1-s3.expected-red.json).
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  DRAFT_CUSTOMIZATION_TOOL,
+  DRAFTING_TOOL,
+  applyCustomizationPatches,
+  customizationTargets,
+  draftPatchFromRequest,
+  parseCustomizationPatch,
+  type CustomizationPatch,
+  type DraftingConversationEntry,
+  type DraftingModel,
+} from '../../packages/customization/src/index.js';
+import { OPEN_ITEM_CASES } from '../agent/build-eval-cases.js';
+import {
+  compileOpenItems,
+  declareApplication,
+  declareItem,
+  line,
+  NOTE_LINES_PARENT,
+  openItemAuthored,
+  openItemCustomized,
+  patches,
+  receipt,
+  rolePatches,
+  type Authored,
+} from '../helpers/open-item-fixture.js';
+
+const NS = 'northstar.app';
+const base = JSON.parse(
+  readFileSync('apps/web/release/app.authored.json', 'utf8'),
+) as Record<string, unknown>;
+const parse = (input: unknown): CustomizationPatch => {
+  const parsed = parseCustomizationPatch(input);
+  assert.ok(parsed.status === 'parsed', JSON.stringify(parsed));
+  return parsed.patch;
+};
+const apply = (chain: readonly unknown[], from = base) =>
+  applyCustomizationPatches(from, chain.map(parse));
+const compiled = (authored: Authored, bindings: readonly unknown[]) => {
+  const result = compileOpenItems(authored, bindings);
+  assert.ok(
+    result.status === 'compiled',
+    JSON.stringify(result.status === 'compiled' ? [] : result.diagnostics),
+  );
+  return result;
+};
+/** Every compiled artifact of a release, decoded. */
+const artifacts = (release: { stagedArtifacts: unknown }) =>
+  (release.stagedArtifacts as { canonicalBytes: Uint8Array }[])
+    .map(({ canonicalBytes }) => new TextDecoder().decode(canonicalBytes))
+    .join('\n');
+const refusal = (chain: readonly unknown[], from = base) => {
+  const result = apply(chain, from);
+  assert.equal(result.status, 'refused', JSON.stringify(result));
+  return result as { code: string; message: string };
+};
+
+test('the Customize members compile to exactly the hand-declared role', () => {
+  const hand = openItemAuthored();
+  const member = openItemCustomized();
+  const left = compiled(hand.authored, hand.bindings);
+  const right = compiled(member.authored, member.bindings);
+  assert.ok(left.normalizedDefinitionBytes && right.normalizedDefinitionBytes);
+  assert.deepEqual(
+    Buffer.from(right.normalizedDefinitionBytes),
+    Buffer.from(left.normalizedDefinitionBytes),
+    'the member-declared package normalizes differently from the hand-declared one',
+  );
+  assert.equal(
+    right.releaseRoot,
+    left.releaseRoot,
+    'the member-declared release differs from the hand-declared one',
+  );
+  // Declared from inside the app: a tenant-authored revision.
+  assert.equal(member.authored.package.provenance, 'tenantAuthored');
+});
+
+test('a payable document declared in the app compiles payable on every binding', () => {
+  const payable = [
+    declareItem(
+      'fee_note',
+      'debit',
+      { lines: { relation: NOTE_LINES_PARENT, amountField: line('amount') } },
+      'payable',
+    ),
+    declareItem(
+      'receipt',
+      'credit',
+      { amountField: receipt('amount') },
+      'payable',
+    ),
+    declareApplication('receipt_application', 'receipt'),
+  ];
+  const result = apply([...patches, ...payable]);
+  assert.ok(result.status === 'applied', JSON.stringify(result));
+  const normalized = normalizeApplicationPackage(
+    result.authored as never,
+  ) as unknown as {
+    openItems: { entityId: string; direction: string; side: string }[];
+  };
+  assert.deepEqual(
+    normalized.openItems.map(({ direction, side }) => [direction, side]),
+    [
+      ['payable', 'debit'],
+      ['payable', 'credit'],
+    ],
+    'a payable document was declared receivable: it would settle in the wrong subledger',
+  );
+  const release = compiled(
+    result.authored as Authored,
+    result.permissionBindings,
+  );
+  const bytes = artifacts(release);
+  assert.ok(bytes.includes('"direction":"payable"'), 'no compiled binding');
+  assert.ok(
+    bytes.includes('"direction":"payable"') &&
+      !bytes.includes('"direction":"receivable"'),
+    'a compiled open-item binding is not payable',
+  );
+});
+
+test('a declared role is fixed: a second declaration, or a numbered field, is refused', () => {
+  const second = refusal([
+    ...patches,
+    ...rolePatches,
+    { ...rolePatches[0], numbering: { prefix: 'XX' }, direction: 'payable' },
+  ]);
+  assert.equal(second.code, 'CUSTOMIZE_OPEN_ITEM_CONFLICT');
+  assert.match(
+    second.message,
+    /direction, side and number series are fixed/u,
+    'a published role was re-declared with another series and direction',
+  );
+  // A number field that already counts in a series is never re-pointed.
+  const built = apply(patches);
+  assert.ok(built.status === 'applied');
+  const numbered = structuredClone(built.authored) as Authored;
+  const field = numbered.fields.find(
+    (entry: Authored) => entry.fieldId === receipt('number'),
+  );
+  field.numbering = {
+    kind: 'documentSequence',
+    sequenceId: `${NS}:sequence.custom_receipt_series`,
+    prefix: 'RC',
+    minimumDigits: 6,
+    start: 1,
+  };
+  const repointed = applyCustomizationPatches(numbered, [
+    parse(declareItem('receipt', 'credit', { amountField: receipt('amount') })),
+  ]);
+  assert.equal(
+    repointed.status,
+    'refused',
+    'a number field already in a series was re-pointed to the issue series',
+  );
+  assert.match(
+    (repointed as { message: string }).message,
+    /already counts in a number series/u,
+  );
+});
+
+test('the item member makes the currency create-only and the figures core-written', () => {
+  const { authored } = openItemCustomized();
+  for (const local of ['fee_note', 'receipt', 'credit_note'])
+    assert.ok(
+      authored.createOnlyFields.some(
+        (entry: Authored) =>
+          entry.fieldId === `${NS}:field.custom_${local}_currency`,
+      ),
+      `${local}: the currency can change after the document is created`,
+    );
+  const number = authored.fields.find(
+    (entry: Authored) => entry.fieldId === `${NS}:field.custom_fee_note_number`,
+  );
+  assert.deepEqual(number.numbering.assignOn, {
+    transitionId: `${NS}:transition.custom_fee_note_issue`,
+  });
+  assert.equal(number.numbering.scope, 'legalEntity');
+});
+
+test('unsafe declarations are refused, typed', () => {
+  const role = (patch: Record<string, unknown>) =>
+    refusal([...patches, ...rolePatches.slice(0, 1), patch]);
+  // An application across directions: a payable never settles a receivable.
+  const crossed = refusal([
+    ...patches,
+    rolePatches[0],
+    declareItem(
+      'receipt',
+      'credit',
+      { amountField: receipt('amount') },
+      'payable',
+    ),
+    declareApplication('receipt_application', 'receipt'),
+  ]);
+  assert.equal(crossed.code, 'CUSTOMIZE_OPEN_ITEM_CONFLICT');
+  assert.match(crossed.message, /payable never settles a receivable/u);
+  // Its source must be a declared credit-side item.
+  assert.match(
+    role(declareApplication('receipt_application', 'receipt')).message,
+    /credit-side open item declared earlier/u,
+  );
+  // Both a line table and an entered amount.
+  assert.match(
+    refusal([
+      ...patches,
+      {
+        ...rolePatches[0],
+        amountField: `${NS}:field.custom_fee_note_total`,
+      },
+    ]).message,
+    /not both/u,
+  );
+  // A state of another lifecycle.
+  assert.match(
+    refusal([
+      ...patches,
+      {
+        ...rolePatches[0],
+        states: {
+          ...(rolePatches[0] as { states: Record<string, string> }).states,
+          void: `${NS}:state.custom_receipt_void`,
+        },
+      },
+    ]).message,
+    /not a state of this record type/u,
+  );
+  // A record type it did not build.
+  assert.match(
+    refusal([{ ...rolePatches[0], entity: `${NS}:entity.sales_order` }])
+      .message,
+    /record type you built/u,
+  );
+});
+
+// ------------------------------------------------------- the AI drafter
+
+interface Seen {
+  conversation: readonly DraftingConversationEntry[];
+}
+function scripted(
+  inputs: readonly unknown[],
+  seen: Seen[] = [],
+): DraftingModel {
+  let index = 0;
+  return {
+    modelId: 'scripted',
+    next(request) {
+      seen.push({ conversation: [...request.conversation] });
+      const input = inputs[index];
+      index += 1;
+      if (index > inputs.length) throw new Error('scripted model exhausted');
+      return Promise.resolve({
+        text: '',
+        toolCalls: [
+          {
+            id: `call-${String(index)}`,
+            input,
+            name: DRAFT_CUSTOMIZATION_TOOL,
+          },
+        ],
+      });
+    },
+  };
+}
+
+const o01 = OPEN_ITEM_CASES.find((c) => c.id === 'O01')!;
+const o01Base = (() => {
+  const result = apply(o01.base as unknown[]);
+  assert.ok(result.status === 'applied', JSON.stringify(result));
+  return result.authored;
+})();
+const invoice = (local: string) => `${NS}:field.custom_invoice_${local}`;
+const payment = (local: string) => `${NS}:field.custom_payment_${local}`;
+const roleOf = (prefix: string, local: string) => ({
+  states: {
+    draft: `${NS}:state.custom_${local}_draft`,
+    open: `${NS}:state.custom_${local}_open`,
+    partiallySettled: `${NS}:state.custom_${local}_partially_settled`,
+    settled: `${NS}:state.custom_${local}_settled`,
+    void: `${NS}:state.custom_${local}_void`,
+  },
+  issue: `${NS}:transition.custom_${local}_issue`,
+  void: `${NS}:transition.custom_${local}_void`,
+  numbering: { prefix },
+});
+/** What a model answering O01 drafts: the role on the base's own IDs. */
+const o01Answer = {
+  kind: 'changeSet',
+  patches: [
+    {
+      kind: 'declareOpenItem',
+      entity: `${NS}:entity.custom_invoice`,
+      direction: 'receivable',
+      side: 'debit',
+      counterparty: `${NS}:relation.custom_invoice_client`,
+      currencyField: invoice('currency'),
+      numberField: invoice('number'),
+      documentDateField: invoice('document_date'),
+      subtotalField: invoice('subtotal'),
+      totalField: invoice('total'),
+      appliedField: invoice('applied'),
+      balanceField: invoice('balance'),
+      lines: {
+        relation: `${NS}:relation.custom_invoice_lines_parent`,
+        amountField: `${NS}:field.custom_invoice_lines_amount`,
+      },
+      ...roleOf('INV', 'invoice'),
+    },
+    {
+      kind: 'declareOpenItem',
+      entity: `${NS}:entity.custom_payment`,
+      direction: 'receivable',
+      side: 'credit',
+      counterparty: `${NS}:relation.custom_payment_client`,
+      currencyField: payment('currency'),
+      numberField: payment('number'),
+      subtotalField: payment('subtotal'),
+      totalField: payment('total'),
+      appliedField: payment('applied'),
+      balanceField: payment('balance'),
+      amountField: payment('amount'),
+      ...roleOf('PAY', 'payment'),
+    },
+    {
+      kind: 'declareOpenItemApplication',
+      entity: `${NS}:entity.custom_payment_application`,
+      source: `${NS}:relation.custom_payment_application_payment`,
+      target: `${NS}:relation.custom_payment_application_invoice`,
+      amountField: `${NS}:field.custom_payment_application_amount`,
+    },
+  ],
+};
+const targets = customizationTargets(
+  normalizeApplicationPackage(o01Base as never) as never,
+);
+
+test('the drafter is told both members and drafts O01 into a release that compiles', async () => {
+  assert.ok(DRAFTING_TOOL.description.includes('- declareOpenItem {kind, '));
+  assert.ok(
+    DRAFTING_TOOL.description.includes('- declareOpenItemApplication {kind, '),
+  );
+  const outcome = await draftPatchFromRequest(
+    scripted([o01Answer]),
+    o01.request,
+    targets,
+    { definition: o01Base },
+  );
+  assert.equal(outcome.status, 'parsed', JSON.stringify(outcome));
+  const drafted = (outcome as { patch: CustomizationPatch }).patch;
+  const result = applyCustomizationPatches(o01Base, [drafted]);
+  assert.ok(result.status === 'applied', JSON.stringify(result));
+  const release = compiled(
+    result.authored as Authored,
+    result.permissionBindings,
+  );
+  assert.ok(artifacts(release).includes('"prefix":"INV"'));
+});
+
+test('a drafted role the member refuses goes back with its rule and is repaired', async () => {
+  const seen: Seen[] = [];
+  const wrong = structuredClone(o01Answer);
+  // A guessed state ID: the invoice's lifecycle has no "Paid" state.
+  (wrong.patches[0] as { states: Record<string, string> }).states.settled =
+    `${NS}:state.custom_invoice_paid`;
+  const outcome = await draftPatchFromRequest(
+    scripted([wrong, o01Answer], seen),
+    o01.request,
+    targets,
+    {
+      definition: o01Base,
+      check: (draft) => {
+        assert.ok(draft.status === 'parsed');
+        const result = applyCustomizationPatches(o01Base, [draft.patch]);
+        return Promise.resolve(
+          result.status === 'applied'
+            ? { status: 'accepted' as const, value: 'drafted' }
+            : {
+                status: 'repair' as const,
+                diagnostics: [
+                  `${String((result as { code?: string }).code)}: ${result.message}`,
+                ],
+                value: 'refused',
+              },
+        );
+      },
+    },
+  );
+  assert.deepEqual(outcome, {
+    status: 'checked',
+    value: 'drafted',
+    repairs: 1,
+  });
+  const feedback = seen.at(-1)?.conversation.at(-1);
+  assert.ok(feedback?.role === 'tool');
+  assert.match(
+    feedback.results[0]!.content,
+    /CUSTOMIZE_OPEN_ITEM_CONFLICT: The state .*custom_invoice_paid/u,
+  );
+});
+
+test('the O02 eval base applies and a payable answer on it compiles', () => {
+  const o02 = OPEN_ITEM_CASES.find((c) => c.id === 'O02')!;
+  const built = apply(o02.base as unknown[]);
+  assert.ok(built.status === 'applied', JSON.stringify(built));
+  const relations = (built.authored.relations as Authored[])
+    .map((r) => String(r.relationId))
+    .filter((id) => id.includes('custom_bill_payment_application'));
+  assert.equal(relations.length, 2, JSON.stringify(relations));
+});
