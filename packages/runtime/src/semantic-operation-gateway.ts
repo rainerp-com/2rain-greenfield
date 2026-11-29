@@ -362,8 +362,8 @@ export interface SemanticOperationExecutor {
 /** Exact-ID registration for capability-backed O1 execution. */
 export interface RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
-  /** The executor and its authorization/read-back join the importing host's
-   * transaction. Only the installed executor can declare this property. */
+  /** The installed executor opts in only when all of its effects and reads
+   * join the importing host's writer context. */
   readonly joinsRecordWriterContext?: true;
   /** A binary publication is available only inside its issued staging call. */
   resolveStagedOperation?(
@@ -732,7 +732,7 @@ export class ImportTargetUnavailableError extends Error {
   override readonly name = 'ImportTargetUnavailableError';
 
   constructor() {
-    super('The target operation cannot run in the import transaction.');
+    super('The target operation is unavailable for import.');
   }
 }
 
