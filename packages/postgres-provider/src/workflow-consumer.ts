@@ -560,13 +560,11 @@ interface DateAnchorRow {
   readonly anchor_in_range: boolean;
   readonly archived: boolean;
   readonly record_revision: string;
-  /** The revision of the write that set the anchor (X4-check 2). */
+  /** The revision of the write that set the anchor (fix round 3, R3). */
   readonly anchor_revision: string;
   /**
-   * When the stored anchor changed (X4-check 1), as the page decided it: the
-   * document's time, the registration's persisted time, or for an engine
-   * write the last time the previous state was read. NULL only for a record
-   * never read before with no document: the activation capture bounds it.
+   * When the identified write that changed the anchor committed (fix round
+   * 3, R1): the source document's time; NULL for an engine write.
    */
   readonly entered_at: Date | null;
   readonly source_change_document_id: string | null;
@@ -576,6 +574,8 @@ interface DateAnchorRow {
   readonly day_boundary: string | null;
   readonly calendar_id: string | null;
   readonly calendar_version: number | null;
+  /** The first derivation under this activation's schedule (R1). */
+  readonly backfill: boolean;
 }
 
 /**
@@ -704,10 +704,20 @@ async function claimDateRegistrations(
               row,
               'derive.refused',
             );
-          } catch {
-            // Not even the refusal could be stored: the original error
-            // propagates (the claim rolls back; the next poll retries).
-            throw error;
+          } catch (recording) {
+            // Fix round 3 (R5): not even the refusal could be stored. The row
+            // rolls back to its savepoint again and stays retry-eligible; the
+            // healthy rows are kept and both errors surface after commit.
+            await client.query('ROLLBACK TO SAVEPOINT date_registration');
+            deferred.push(
+              dateRowDeferred(
+                'derive',
+                workflowId,
+                row.record_id,
+                recording,
+                error,
+              ),
+            );
           }
         }
       }
@@ -743,7 +753,11 @@ function sqlState(error: unknown): string | undefined {
     : undefined;
 }
 
-/** One date row an operational failure deferred (it is retried next poll). */
+/**
+ * One date row an operational failure deferred (it is retried next poll).
+ * When storing a value refusal itself failed (fix round 3, R5), `sqlState` is
+ * that failure's and `refusalSqlState` the refused value's; `cause` holds both.
+ */
 export class WorkflowDateRowDeferred extends Error {
   constructor(
     readonly phase: 'derive' | 'fire',
@@ -751,9 +765,14 @@ export class WorkflowDateRowDeferred extends Error {
     readonly subjectId: string,
     readonly sqlState: string | undefined,
     cause: unknown,
+    readonly refusalSqlState: string | undefined = undefined,
   ) {
     super(
-      `workflow date ${phase} deferred for ${workflowId} ${subjectId}: SQLSTATE ${sqlState ?? 'none'}`,
+      `workflow date ${phase} deferred for ${workflowId} ${subjectId}: SQLSTATE ${sqlState ?? 'none'}${
+        refusalSqlState === undefined
+          ? ''
+          : ` recording refusal ${refusalSqlState}`
+      }`,
       { cause },
     );
     this.name = 'WorkflowDateRowDeferred';
@@ -782,20 +801,32 @@ function dateRowDeferred(
   workflowId: string,
   subjectId: string,
   error: unknown,
+  refused?: unknown,
 ): WorkflowDateRowDeferred {
-  const row = new WorkflowDateRowDeferred(
-    phase,
-    workflowId,
-    subjectId,
-    sqlState(error),
-    error,
-  );
+  const row =
+    refused === undefined
+      ? new WorkflowDateRowDeferred(
+          phase,
+          workflowId,
+          subjectId,
+          sqlState(error),
+          error,
+        )
+      : new WorkflowDateRowDeferred(
+          phase,
+          workflowId,
+          subjectId,
+          sqlState(error),
+          new AggregateError([refused, error], 'recording a refusal failed'),
+          sqlState(refused),
+        );
   // Surfaced with its SQLSTATE and ids only (never the value or the message).
   console.error('WORKFLOW_DATE_ROW_DEFERRED', {
     phase,
     workflowId,
     subjectId,
     sqlState: row.sqlState ?? null,
+    refusalSqlState: row.refusalSqlState ?? null,
   });
   return row;
 }
@@ -821,9 +852,9 @@ async function upsertDateRegistration(
   refusal: string | null,
 ): Promise<void> {
   const scopeKeys = [scope.tenant_id, scope.environment_id];
-  // X4-check 1: the past-date rule is judged against when the stored anchor
-  // changed (the page's decision), never the poll that first saw it.
-  const enteredAt = row.entered_at ?? watermark.captured_at;
+  // Fix round 3 (R1): the past-date rule is judged against the identified
+  // write that changed the anchor; with none, the registration arms.
+  const enteredAt = row.entered_at;
   const derived: ScheduleDerivation =
     refusal !== null
       ? { status: 'invalid', reason: refusal }
@@ -838,6 +869,7 @@ async function upsertDateRegistration(
             dayBoundary: row.day_boundary,
             enteredAt,
             activatedAt: watermark.captured_at,
+            backfill: row.backfill,
           });
   const source = row.source_change_document_id
     ? 'change document'
@@ -852,9 +884,9 @@ async function upsertDateRegistration(
            status, reason, anchor, archived, record_revision, schedule_digest, anchor_at, due_at,
            time_zone, day_boundary, calendar_id, calendar_version, tzdb_version, boundary_rule,
            entered_at, source_change_document_id, source, cause_workflow_id, cause_depth,
-           release_id, fence, derived_at, anchor_revision, observed_at
+           release_id, fence, derived_at, anchor_revision
          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-                   $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $29)
+                   $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)
          ON CONFLICT (tenant_id, environment_id, company_id, workflow_id, record_id, field_id, anchor_generation)
          DO UPDATE SET status = EXCLUDED.status, reason = EXCLUDED.reason, anchor = EXCLUDED.anchor,
            archived = EXCLUDED.archived, record_revision = EXCLUDED.record_revision,
@@ -863,7 +895,7 @@ async function upsertDateRegistration(
            calendar_id = EXCLUDED.calendar_id, calendar_version = EXCLUDED.calendar_version,
            tzdb_version = EXCLUDED.tzdb_version, boundary_rule = EXCLUDED.boundary_rule,
            entered_at = EXCLUDED.entered_at, anchor_revision = EXCLUDED.anchor_revision,
-           observed_at = EXCLUDED.observed_at, source_change_document_id = EXCLUDED.source_change_document_id,
+           source_change_document_id = EXCLUDED.source_change_document_id,
            source = EXCLUDED.source,
            cause_workflow_id = EXCLUDED.cause_workflow_id, cause_depth = EXCLUDED.cause_depth,
            release_id = EXCLUDED.release_id, fence = EXCLUDED.fence, derived_at = EXCLUDED.derived_at
@@ -929,8 +961,12 @@ async function fireDateRegistrations(
     company_id: string;
     cause_workflow_id: string | null;
     cause_depth: number | null;
+    late: boolean;
   }>(
-    `SELECT registration_id, workflow_id, record_type, record_id, company_id, cause_workflow_id, cause_depth
+    `SELECT registration_id, workflow_id, record_type, record_id, company_id, cause_workflow_id, cause_depth,
+            -- Fix round 3 (R1): armed only after its instant had passed, and
+            -- not because the identified write itself came after it.
+            due_at < derived_at AND (entered_at IS NULL OR entered_at < due_at) AS late
        FROM platform.workflow_date_registrations
       WHERE tenant_id = $1 AND environment_id = $2 AND status = 'armed' AND due_at <= $3
         AND (workflow_id || ' ' || field_id || ' ' || schedule_digest) = ANY($4::text[])
@@ -972,8 +1008,18 @@ async function fireDateRegistrations(
                 AND status = 'armed'`,
             [...scopeKeys, registration.registration_id, now],
           );
-        } catch {
-          throw error;
+        } catch (recording) {
+          // Fix round 3 (R5): as in derivation, both errors are surfaced.
+          await client.query('ROLLBACK TO SAVEPOINT date_firing');
+          deferred.push(
+            dateRowDeferred(
+              'fire',
+              registration.workflow_id,
+              registration.registration_id,
+              recording,
+              error,
+            ),
+          );
         }
       } else {
         deferred.push(
@@ -1005,6 +1051,8 @@ async function fireDateRegistration(
     readonly company_id: string;
     readonly cause_workflow_id: string | null;
     readonly cause_depth: number | null;
+    /** Armed after its instant had passed (R1): marked on the registration. */
+    readonly late: boolean;
   },
 ): Promise<number> {
   const scopeKeys = [scope.tenant_id, scope.environment_id];
@@ -1031,7 +1079,12 @@ async function fireDateRegistration(
     `UPDATE platform.workflow_date_registrations
           SET status = 'fired', reason = $4, fired_at = $5
         WHERE tenant_id = $1 AND environment_id = $2 AND registration_id = $3`,
-    [...scopeKeys, registration.registration_id, skip ?? 'started', now],
+    [
+      ...scopeKeys,
+      registration.registration_id,
+      `${skip ?? 'started'}${registration.late ? '.late' : ''}`,
+      now,
+    ],
   );
   if (skip) {
     await client.query(

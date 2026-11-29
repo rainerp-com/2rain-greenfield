@@ -849,11 +849,14 @@ test(
                   'invalid/anchor.out-of-range engine write',
                 [`${far} ${COMPANY}`]:
                   'invalid/anchor.out-of-range engine write',
-                [`${healthy} ${COMPANY}`]: 'fired/started change document +doc',
+                // Armed only after its instant passed (R1): late, not skipped.
+                [`${healthy} ${COMPANY}`]:
+                  'fired/started.late change document +doc',
               });
               assert.equal(recovered, 1);
               assert.deepEqual(afterRecovery, {
-                [`${refused} ${COMPANY}`]: 'fired/started change document +doc',
+                [`${refused} ${COMPANY}`]:
+                  'fired/started.late change document +doc',
                 [`${far} ${COMPANY}`]: 'closed/no-value engine write',
               });
             },
@@ -861,7 +864,7 @@ test(
 
           // ---- Fix round 2 (X4-check) ----
           await t.test(
-            'an engine-written date is judged by when it changed, never by a late poll',
+            'a lagging worker fires an engine-written date late, never skips it',
             async () => {
               // Read with no date at +51 days; an engine then sets a date
               // whose instant and day both pass before the next poll (+56).
@@ -873,7 +876,7 @@ test(
               await consumer.claim(scope);
               assert.deepEqual(
                 await sources([moved]),
-                { [`${moved} ${COMPANY}`]: 'fired/started engine write' },
+                { [`${moved} ${COMPANY}`]: 'fired/started.late engine write' },
                 'a late poll lost an engine-written reminder',
               );
             },
@@ -970,7 +973,8 @@ test(
               );
               assert.equal(retried, 1, 'the retried reminder fires');
               assert.deepEqual(await sources([locked]), {
-                [`${locked} ${COMPANY}`]: 'fired/started change document +doc',
+                [`${locked} ${COMPANY}`]:
+                  'fired/started.late change document +doc',
               });
             },
           );
@@ -994,6 +998,261 @@ test(
                 { [`${calendar} ${COMPANY}`]: 'armed change document +doc' },
                 'a corrected calendar never revisited an invalid registration',
               );
+            },
+          );
+
+          // ---- Fix round 3 (X4-check 2, lead rulings R1-R5) ----
+          const documents = async (recordId: string) =>
+            (
+              await pool.query<{
+                change_document_id: string;
+                domain_event_id: string;
+                execution_principal_id: string;
+                recorded_at: Date;
+              }>(
+                `SELECT change_document_id, domain_event_id, execution_principal_id, recorded_at
+                   FROM platform.trust_business_change_documents
+                  WHERE tenant_id = $1 AND record_id = $2 ORDER BY revision`,
+                [tenantId, recordId],
+              )
+            ).rows;
+          const registered = async (recordId: string) =>
+            (
+              await pool.query<{
+                status: string;
+                source_change_document_id: string | null;
+                entered_at: Date | null;
+              }>(
+                `SELECT status, source_change_document_id, entered_at
+                   FROM platform.workflow_date_registrations
+                  WHERE tenant_id = $1 AND workflow_id = $2 AND record_id = $3`,
+                [tenantId, WORKFLOW, recordId],
+              )
+            ).rows[0];
+          const startedBy = async (recordId: string) =>
+            (
+              await pool.query<{
+                event_id: string | null;
+                trigger_principal_id: string;
+              }>(
+                `SELECT event_id, trigger_principal_id FROM platform.workflow_instances
+                  WHERE tenant_id = $1 AND workflow_id = $2 AND trigger_record_id = $3`,
+                [tenantId, WORKFLOW, recordId],
+              )
+            ).rows;
+          const waiting = async (condition: string) => {
+            for (let attempt = 0; attempt < 400; attempt += 1) {
+              const n = (
+                await pool.query<{ n: number }>(
+                  `SELECT count(*)::int AS n FROM pg_stat_activity
+                    WHERE datname = current_database() AND ${condition}`,
+                )
+              ).rows[0]!.n;
+              if (n > 0) return;
+              await new Promise((resolve) => setTimeout(resolve, 25));
+            }
+            throw new Error(`never waited: ${condition}`);
+          };
+          await t.test(
+            'R5: a refusal that cannot itself be recorded rolls back again and surfaces both errors; the claim keeps its healthy rows',
+            async () => {
+              const unrecordable = await schedule(
+                COMPANY,
+                'Unrecordable',
+                day(90),
+              );
+              const steady = await schedule(COMPANY, 'Steady', day(59));
+              await pool.query(
+                `CREATE FUNCTION platform.x4_probe_refusal() RETURNS trigger LANGUAGE plpgsql AS $$
+                 BEGIN
+                   IF NEW.record_id = '${unrecordable}'::uuid THEN
+                     IF NEW.status = 'invalid' THEN
+                       RAISE EXCEPTION 'probe: lock not available' USING ERRCODE = '55P03';
+                     END IF;
+                     RAISE EXCEPTION 'probe: value refused' USING ERRCODE = '22023';
+                   END IF;
+                   RETURN NEW;
+                 END $$`,
+              );
+              await pool.query(
+                `CREATE TRIGGER x4_probe_refusal BEFORE INSERT OR UPDATE ON platform.workflow_date_registrations
+                   FOR EACH ROW EXECUTE FUNCTION platform.x4_probe_refusal()`,
+              );
+              let surfaced: unknown = null;
+              try {
+                clock = new Date(Date.now() + 58 * DAY);
+                await consumer.claim(scope);
+              } catch (cause) {
+                surfaced = cause;
+              } finally {
+                await pool.query(
+                  'DROP TRIGGER x4_probe_refusal ON platform.workflow_date_registrations',
+                );
+                await pool.query('DROP FUNCTION platform.x4_probe_refusal()');
+              }
+              const kept = await sources([steady]);
+              const missing = await registered(unrecordable);
+              await consumer.claim(scope);
+              assert.ok(
+                surfaced instanceof WorkflowDateRowsDeferred,
+                'a refusal that could not be recorded aborted the claim',
+              );
+              assert.deepEqual(
+                surfaced.rows.map((row) => [
+                  row.phase,
+                  row.subjectId,
+                  row.sqlState,
+                  row.refusalSqlState,
+                ]),
+                [['derive', unrecordable, '55P03', '22023']],
+                'both errors were not surfaced',
+              );
+              assert.equal(surfaced.started, 1);
+              assert.deepEqual(kept, {
+                [`${steady} ${COMPANY}`]:
+                  'fired/started.late change document +doc',
+              });
+              assert.equal(
+                missing,
+                undefined,
+                'the refused row stays retry-eligible',
+              );
+              assert.deepEqual(await sources([unrecordable]), {
+                [`${unrecordable} ${COMPANY}`]: 'armed change document +doc',
+              });
+            },
+          );
+          await t.test(
+            'R1: an engine-set date followed by an unrelated clerk edit before the poll still fires, marked late',
+            async () => {
+              const engineSet = await undated('Engine set');
+              await engineSets(engineSet, day(60));
+              const edited = await world.invoke('custom_job_update', {
+                recordId: engineSet,
+                expectedRevision: 2,
+                patch: { [jobName]: 'Engine set, renamed' },
+              });
+              assert.equal(edited.outcome, 'succeeded', JSON.stringify(edited));
+              // The instant (+57) and the date (+60) both passed before this poll.
+              clock = new Date(Date.now() + 61 * DAY);
+              assert.equal(await consumer.claim(scope), 1);
+              assert.deepEqual(
+                await sources([engineSet]),
+                {
+                  [`${engineSet} ${COMPANY}`]:
+                    'fired/started.late engine write',
+                },
+                'a lagging worker skipped an engine-written reminder',
+              );
+            },
+          );
+          await t.test(
+            'R2: a same-value resave does not turn an armed reminder past',
+            async () => {
+              const resaved = await schedule(COMPANY, 'Resaved', day(75));
+              await consumer.claim(scope);
+              const before = await registered(resaved);
+              const [created] = await documents(resaved);
+              assert.equal(before?.status, 'armed');
+              assert.equal(
+                before?.source_change_document_id,
+                created!.change_document_id,
+              );
+              // The generic writer names the field in its patch, unchanged.
+              await reschedule(resaved, day(75));
+              await consumer.claim(scope);
+              assert.deepEqual(
+                await registered(resaved),
+                before,
+                'a same-value resave re-decided an armed reminder',
+              );
+            },
+          );
+          await t.test(
+            'R3: an engine write that changes no date keeps the clerk’s attribution',
+            async () => {
+              const kept = await schedule(COMPANY, 'Kept', day(66));
+              // An engine changes only other state before the first poll.
+              await pool.query(
+                `UPDATE ${table} SET revision = revision + 1
+                  WHERE tenant_id = $1 AND ${quote(store.identity_column)} = $2`,
+                [tenantId, kept],
+              );
+              await consumer.claim(scope);
+              assert.deepEqual(
+                await sources([kept]),
+                { [`${kept} ${COMPANY}`]: 'armed change document +doc' },
+                'an unrelated engine write discarded the clerk’s attribution',
+              );
+              clock = new Date(Date.now() + 64 * DAY);
+              assert.equal(await consumer.claim(scope), 1);
+              const [created] = await documents(kept);
+              assert.deepEqual(await startedBy(kept), [
+                {
+                  event_id: created!.domain_event_id,
+                  trigger_principal_id: created!.execution_principal_id,
+                },
+              ]);
+            },
+          );
+          await t.test(
+            'R4: a clear-and-restore race uses the restored write’s principal',
+            async () => {
+              const raced = await schedule(COMPANY, 'Raced', day(72));
+              await consumer.claim(scope);
+              const armedFrom = await registrationOf(raced);
+              // An engine clears the date; the clerk's restore then holds the
+              // record's row lock while the firing waits on it.
+              await engineSets(raced, null);
+              revisions.set(raced, 2);
+              const holder = await pool.connect();
+              let restore: Promise<void> | undefined;
+              let firing: Promise<number> | undefined;
+              try {
+                await holder.query('SELECT pg_advisory_lock(84084)');
+                await pool.query(
+                  `CREATE FUNCTION platform.x4_probe_hold() RETURNS trigger LANGUAGE plpgsql AS $$
+                   BEGIN PERFORM pg_advisory_xact_lock(84084); RETURN NEW; END $$`,
+                );
+                await pool.query(
+                  `CREATE TRIGGER x4_probe_hold AFTER UPDATE ON ${table}
+                     FOR EACH ROW WHEN (NEW.${quote(store.identity_column)} = '${raced}'::uuid)
+                     EXECUTE FUNCTION platform.x4_probe_hold()`,
+                );
+                restore = reschedule(raced, day(72));
+                await waiting(`wait_event = 'advisory'`);
+                firing = fires(armedFrom);
+                await waiting(
+                  `wait_event_type = 'Lock' AND wait_event <> 'advisory' AND query LIKE '%workflow_date_occurrence%'`,
+                );
+              } finally {
+                await holder.query('SELECT pg_advisory_unlock(84084)');
+                holder.release();
+              }
+              await restore;
+              const firedOnStale = await firing;
+              await pool.query(`DROP TRIGGER x4_probe_hold ON ${table}`);
+              await pool.query('DROP FUNCTION platform.x4_probe_hold()');
+              assert.equal(
+                firedOnStale,
+                0,
+                'a firing that waited on the restoring write used the earlier write',
+              );
+              await consumer.claim(scope);
+              clock = new Date(Date.now() + 70 * DAY);
+              assert.equal(await consumer.claim(scope), 1);
+              const written = await documents(raced);
+              const restoring = written[written.length - 1]!;
+              assert.notEqual(
+                restoring.change_document_id,
+                written[0]!.change_document_id,
+              );
+              assert.deepEqual(await startedBy(raced), [
+                {
+                  event_id: restoring.domain_event_id,
+                  trigger_principal_id: restoring.execution_principal_id,
+                },
+              ]);
             },
           );
 
@@ -1039,12 +1298,12 @@ test(
                  status, reason, anchor, archived, record_revision, schedule_digest, anchor_at, due_at,
                  time_zone, day_boundary, calendar_id, calendar_version, tzdb_version, boundary_rule,
                  entered_at, source_change_document_id, source, cause_workflow_id, cause_depth,
-                 release_id, fence, derived_at, anchor_revision, observed_at)
+                 release_id, fence, derived_at, anchor_revision)
                SELECT tenant_id, environment_id, $2, workflow_id, record_type, record_id, field_id,
                  status, reason, anchor, archived, record_revision, schedule_digest, anchor_at, due_at,
                  time_zone, day_boundary, calendar_id, calendar_version, tzdb_version, boundary_rule,
                  entered_at, source_change_document_id, source, cause_workflow_id, cause_depth,
-                 release_id, fence, derived_at, anchor_revision, observed_at
+                 release_id, fence, derived_at, anchor_revision
                  FROM platform.workflow_date_registrations WHERE registration_id = $1`,
                 [probeRegistration, otherCompany],
               );

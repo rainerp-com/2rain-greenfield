@@ -1416,8 +1416,9 @@ test('a date anchor moves by civil days and fires at the business-day boundary i
 test('dates already past start nothing, an anchor still ahead fires at once, archive and clearing close', () => {
   const derive = (
     anchor: string | null,
-    enteredAt: string,
+    enteredAt: string | null,
     archived = false,
+    backfill = false,
   ) => {
     const derived = deriveScheduleRegistration({
       anchor,
@@ -1426,8 +1427,9 @@ test('dates already past start nothing, an anchor still ahead fires at once, arc
       offset: threeDaysBefore.offset,
       zone: 'Etc/UTC',
       dayBoundary: '00:00:00',
-      enteredAt: new Date(enteredAt),
+      enteredAt: enteredAt === null ? null : new Date(enteredAt),
       activatedAt: new Date('2027-03-01T00:00:00.000Z'),
+      backfill,
     });
     return 'reason' in derived
       ? `${derived.status}/${derived.reason}`
@@ -1453,6 +1455,21 @@ test('dates already past start nothing, an anchor still ahead fires at once, arc
     'closed/archived',
   );
   assert.equal(derive(null, '2027-03-10T00:00:00Z'), 'closed/no-value');
+  // Fix round 3 (R1): with no identified write (an engine's), a date whose
+  // instant has passed arms and fires late, never skipped for a lagging
+  // worker; the activation backfill alone keeps the activation rule.
+  assert.equal(
+    derive('2027-03-05', null),
+    'armed',
+    'an unidentified write was judged already past',
+  );
+  assert.equal(derive('2027-02-20', null), 'armed');
+  assert.equal(
+    derive('2027-02-20', null, false, true),
+    'past/pre-activation',
+    'activation never fires a burst for a date already past',
+  );
+  assert.equal(derive('2027-03-20', null, false, true), 'armed');
 });
 
 test('a per-record-zone date-time moves by elapsed time only in v1', () => {
@@ -1509,6 +1526,7 @@ test('a stored value with no representable instant is invalid by name, never a t
       dayBoundary: '00:00:00',
       enteredAt: new Date('2027-03-02T00:00:00.000Z'),
       activatedAt: new Date('2027-03-01T00:00:00.000Z'),
+      backfill: false,
     });
     return 'reason' in derived
       ? `${derived.status}/${derived.reason}`

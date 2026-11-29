@@ -20,19 +20,26 @@
 --    key, trigger scope, approval worklist and staff Retry unchanged: one
 --    occurrence per registration, so exactly one run per record per field.
 --
--- Attribution (fix rounds F1/N1 and X4-check 2): the source of a scheduled
--- occurrence is the write that set the stored anchor: the latest SUCCEEDED
--- change document of the record, in its own company (change documents carry
--- no company, so a document is attributed only while no other company stores
--- a record with that id), that names the field, provided every later revision
--- of the record is also a write a document names. Its principal is the
--- trigger principal and its causation bounds loops. Any other anchor (an
--- engine wrote it, or a write no document names followed the last one that
--- did) still arms: the run is attributed to the workflow's own automation
--- principal, with source 'engine write', no source event and no causation.
--- The anchor write and the time the anchor changed are persisted when the
--- page first sees them, and only a moved anchor or a newer write naming the
--- field re-decides them; the firing definer re-checks that write under lock.
+-- Attribution (fix rounds F1/N1, X4-check 2 and fix round 3): the source of
+-- a scheduled occurrence is the write that set the stored anchor
+-- (`workflow_anchor_write`): the latest SUCCEEDED change document of the
+-- record, in its own company (change documents carry no company, so a
+-- document is attributed only while no other company stores a record with
+-- that id), whose change for the field moved its value (R2: a resave of the
+-- same value is no change), provided the value it wrote is the value stored.
+-- Unrelated later writes, documented or an engine's, never discard it (R3).
+-- Its principal is the trigger principal and its causation bounds loops. Any
+-- other anchor (an engine wrote it) still arms: the run is attributed to the
+-- workflow's own automation principal, with source 'engine write', no source
+-- event and no causation. The firing definer locks the record, then re-reads
+-- the anchor's write in its own statement (R4).
+--
+-- Past dates (fix round 3, R1): a lagging worker never silently skips a
+-- reminder. A registration is 'past' ('already-past') only when the write
+-- that changed the value is positively identified and committed after the
+-- due instant; the activation rule ('pre-activation') is unchanged. Every
+-- other registration arms and fires, late if its instant has passed, and a
+-- late firing is marked ('started.late' and the like) on the registration.
 
 -- The activation capture time, against which "pre-activation" is judged.
 ALTER TABLE platform.workflow_activation_watermarks
@@ -147,16 +154,14 @@ CREATE TABLE platform.workflow_date_registrations (
   calendar_version integer,
   tzdb_version text NOT NULL,
   boundary_rule text NOT NULL,
-  -- X4-check 1: when the stored anchor changed, decided once when the page
-  -- first sees it: the document's time, or for an engine write the last time
-  -- the previous state was read (or the record's latest document), never the
-  -- poll that first saw it. The past-date rule is judged against it.
-  entered_at timestamptz NOT NULL,
-  -- X4-check 2: the record revision of the write that set the anchor (the
-  -- document's revision, or the revision an engine write was first seen at).
+  -- Fix round 3 (R1): when the identified write that changed the anchor
+  -- committed (the source document's time); NULL for an engine write, whose
+  -- time is never guessed: it arms.
+  entered_at timestamptz,
+  -- R3: the record revision of the write that set the anchor (the source
+  -- document's revision, or the revision an engine write was seen at); it is
+  -- kept across unrelated later writes.
   anchor_revision bigint NOT NULL,
-  -- When the page last read the stored row (a lower bound for the next change).
-  observed_at timestamptz NOT NULL,
   source_change_document_id uuid,
   source text NOT NULL CHECK (source IN ('change document', 'engine write')),
   cause_workflow_id text,
@@ -177,7 +182,8 @@ CREATE TABLE platform.workflow_date_registrations (
     status NOT IN ('armed', 'fired')
     OR (anchor IS NOT NULL AND due_at IS NOT NULL AND NOT archived)),
   CONSTRAINT workflow_date_registrations_source CHECK (
-    (source = 'change document') = (source_change_document_id IS NOT NULL)),
+    (source = 'change document') = (source_change_document_id IS NOT NULL)
+    AND (source = 'change document') = (entered_at IS NOT NULL)),
   CONSTRAINT workflow_date_registrations_fired CHECK ((status = 'fired') = (fired_at IS NOT NULL)),
   CONSTRAINT workflow_date_registrations_reason CHECK ((status = 'armed') = (reason IS NULL)),
   FOREIGN KEY (tenant_id, environment_id, release_id)
@@ -258,22 +264,68 @@ ALTER TABLE platform.workflow_instances
     event_id IS NOT NULL OR creation_occurrence_id IS NOT NULL);
 
 -- The field id a change document names a field by (auditFieldId in the
--- generic writer): a write names the anchor field when its changes do.
-CREATE FUNCTION north_star_internal.workflow_change_names_field(field text)
-RETURNS jsonb LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog, pg_temp AS $$
-  SELECT jsonb_build_array(jsonb_build_object('fieldId',
-    CASE WHEN length(regexp_replace(field, '[^A-Za-z0-9_.-]', '.', 'g')) <= 120
-           THEN regexp_replace(field, '[^A-Za-z0-9_.-]', '.', 'g')
-         ELSE 'field.' || encode(sha256(convert_to(field, 'UTF8')), 'hex') END))
+-- generic writer).
+CREATE FUNCTION north_star_internal.workflow_audit_field_id(field text)
+RETURNS text LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN length(regexp_replace(field, '[^A-Za-z0-9_.-]', '.', 'g')) <= 120
+                THEN regexp_replace(field, '[^A-Za-z0-9_.-]', '.', 'g')
+              ELSE 'field.' || encode(sha256(convert_to(field, 'UTF8')), 'hex') END
 $$;
-REVOKE ALL ON FUNCTION north_star_internal.workflow_change_names_field(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.workflow_audit_field_id(text) FROM PUBLIC;
+
+-- Fix round 3 (R3): the value a change document wrote is the stored anchor,
+-- compared in the column's own type (so a rounded or differently written
+-- instant still matches). A cleared, redacted or unparsable value never does.
+CREATE FUNCTION north_star_internal.workflow_wrote_anchor(written jsonb, column_type text, anchor text)
+RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE
+    WHEN written->>'state' IS DISTINCT FROM 'VALUE' OR written->>'representation' IS DISTINCT FROM 'VALUE'
+      OR jsonb_typeof(written->'value') IS DISTINCT FROM 'string' OR anchor IS NULL
+      OR column_type NOT IN ('date', 'timestamp(0) with time zone', 'timestamp(3) with time zone')
+      OR NOT pg_input_is_valid(anchor, column_type) OR NOT pg_input_is_valid(written->>'value', column_type)
+      THEN false
+    WHEN column_type = 'date' THEN (written->>'value')::date = anchor::date
+    WHEN column_type = 'timestamp(0) with time zone'
+      THEN (written->>'value')::timestamp(0) with time zone = anchor::timestamptz
+    ELSE (written->>'value')::timestamp(3) with time zone = anchor::timestamptz END
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.workflow_wrote_anchor(jsonb, text, text) FROM PUBLIC;
+
+-- Fix round 3 (R2, R3): the write that set a record's stored anchor. The
+-- latest SUCCEEDED change document of the record (at or below `upto`) whose
+-- change for the field moved its value (a resave of the same value is no
+-- change), and only when the value it wrote is the value stored: an
+-- unrelated later write, documented or an engine's, never discards it, and a
+-- later undocumented write that moved the value leaves no anchor write (an
+-- engine write). Company attribution is the caller's (N1).
+CREATE FUNCTION north_star_internal.workflow_anchor_write(
+  t uuid, e uuid, kind text, record text, upto bigint, field text, column_type text, anchor text)
+RETURNS TABLE (change_document_id uuid, revision bigint, recorded_at timestamptz, invocation_id uuid)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT w.change_document_id, w.revision, w.recorded_at, w.invocation_id
+    FROM (SELECT c.change_document_id, c.revision, c.recorded_at, c.invocation_id, moved.written
+            FROM platform.trust_business_change_documents AS c
+            CROSS JOIN LATERAL (
+              SELECT change->'newState' AS written
+                FROM jsonb_array_elements(c.changes) AS change
+               WHERE change->>'fieldId' = north_star_internal.workflow_audit_field_id(field)
+                 AND change->'newState' IS DISTINCT FROM change->'oldState'
+               LIMIT 1) AS moved
+           WHERE (c.tenant_id, c.environment_id, c.record_type, c.record_id) = (t, e, kind, record)
+             AND c.invocation_outcome = 'SUCCEEDED' AND c.revision <= upto
+           ORDER BY c.revision DESC, c.recorded_at DESC, c.change_document_id
+           LIMIT 1) AS w
+   WHERE north_star_internal.workflow_wrote_anchor(w.written, column_type, anchor)
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.workflow_anchor_write(uuid, uuid, text, text, bigint, text, text, text)
+  FROM PUBLIC;
 
 -- The active, verified scheduledOnField definition of one workflow, and the
 -- stored column its anchor is read from. NULL when the active release does
 -- not declare it (removed, never approved, or another member).
 CREATE FUNCTION north_star_internal.workflow_date_source(t uuid, e uuid, workflow text)
 RETURNS TABLE (release_id uuid, record_type text, field_id text, physical_table text,
-  identity_column text, anchor_sql text)
+  identity_column text, column_type text, anchor_sql text)
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE d platform.workflow_definitions; spec jsonb; column_spec jsonb; BEGIN
   SELECT definition.* INTO d
@@ -299,7 +351,7 @@ DECLARE d platform.workflow_definitions; spec jsonb; column_spec jsonb; BEGIN
    WHERE value->>'canonicalFieldId' = d.field_id;
   IF column_spec IS NULL THEN RETURN; END IF;
   RETURN QUERY SELECT d.release_id, d.record_type, d.field_id, spec->>'physicalTableName',
-    coalesce(spec->'recordIdentity'->>'column', 'record_id'),
+    coalesce(spec->'recordIdentity'->>'column', 'record_id'), column_spec->>'postgresqlType',
     -- X4-check 4: the native value is range-checked before it is formatted
     -- (to_char overflows past year 294276 and drops the era of a BC value).
     -- Outside years 1-9999 the anchor is 'out-of-range:' and an overflow-free
@@ -322,17 +374,19 @@ REVOKE ALL ON FUNCTION north_star_internal.workflow_date_source(uuid, uuid, text
 -- Phase 1: the records of one active scheduledOnField workflow whose stored
 -- value, archive state, anchor write or schedule differs from their
 -- registration, or that have none, in record order, bounded. For each: the
--- stored anchor (and whether it is in range), the write that set it and when
--- the anchor changed (decided anew only when the anchor moved or a newer
--- write names the field, otherwise the registration's own), that write's
--- causing workflow run, and the owning company's business calendar now.
--- Tenant and environment come only from the worker's scope.
+-- stored anchor (and whether it is in range), the write that set it
+-- (`workflow_anchor_write`, recomputed from the stored row on every page, so
+-- nothing about it is guessed from when the page ran), when that write
+-- committed, its causing workflow run, whether this is the registration's
+-- first derivation under this activation's schedule (the activation rule),
+-- and the owning company's business calendar now. Tenant and environment
+-- come only from the worker's scope.
 CREATE FUNCTION platform.workflow_date_anchor_page(workflow text, schedule_digest text, page_size integer)
 RETURNS TABLE (record_id uuid, company_id uuid, anchor text, anchor_in_range boolean, archived boolean,
   record_revision bigint, anchor_revision bigint, entered_at timestamptz, source_change_document_id uuid,
   cause_workflow_id text, cause_depth integer,
   time_zone text, day_boundary time without time zone, calendar_id uuid, calendar_version integer,
-  registration_id uuid)
+  registration_id uuid, backfill boolean)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   t uuid := nullif(current_setting('north_star.tenant_id', true), '')::uuid;
@@ -344,19 +398,11 @@ DECLARE
   IF NOT FOUND OR source.anchor_sql IS NULL THEN RETURN; END IF;
   RETURN QUERY EXECUTE format(
     'SELECT r.%1$I, r.legal_entity_id, a.anchor, a.anchor IS NULL OR a.anchor NOT LIKE ''out-of-range:%%'',
-            r.archived_at IS NOT NULL, r.revision,
-            CASE WHEN NOT pick.decided THEN g.anchor_revision
-                 WHEN pick.documented THEN named.revision ELSE r.revision END,
-            CASE WHEN NOT pick.decided THEN g.entered_at
-                 WHEN pick.documented THEN named.recorded_at
-                 ELSE greatest(g.observed_at, known.recorded_at) END,
-            CASE WHEN NOT pick.decided THEN g.source_change_document_id
-                 WHEN pick.documented THEN named.change_document_id END,
-            CASE WHEN NOT pick.decided THEN g.cause_workflow_id
-                 WHEN pick.documented THEN cause.workflow_id END,
-            CASE WHEN NOT pick.decided THEN g.cause_depth
-                 WHEN pick.documented THEN cause.causation_depth END,
-            cal.time_zone, cal.business_day_boundary, cal.calendar_id, cal.version, g.registration_id
+            r.archived_at IS NOT NULL, r.revision, coalesce(w.revision, r.revision), w.recorded_at,
+            w.change_document_id, cause.workflow_id, cause.causation_depth,
+            cal.time_zone, cal.business_day_boundary, cal.calendar_id, cal.version, g.registration_id,
+            g.registration_id IS NULL OR g.schedule_digest <> $6
+              OR (g.status = ''closed'' AND g.reason = ''trigger-removed'')
        FROM north_star_module.%2$I AS r
        CROSS JOIN LATERAL (SELECT %3$s AS anchor) AS a
        -- Change documents are attributed to this company only while no other
@@ -368,39 +414,11 @@ DECLARE
        LEFT JOIN platform.workflow_date_registrations AS g
          ON (g.tenant_id, g.environment_id, g.company_id, g.workflow_id, g.record_id, g.field_id, g.anchor_generation) =
             (r.tenant_id, r.environment_id, r.legal_entity_id, $3, r.%1$I, $4, 0)
-       -- The latest write naming the field since the registered anchor write.
-       LEFT JOIN LATERAL (
-         SELECT c.change_document_id, c.recorded_at, c.invocation_id, c.revision
-           FROM platform.trust_business_change_documents AS c
-          WHERE (c.tenant_id, c.environment_id, c.record_type, c.record_id) =
-                (r.tenant_id, r.environment_id, $5, r.%1$I::text)
-            AND company.own AND c.invocation_outcome = ''SUCCEEDED''
-            AND c.revision <= r.revision AND c.revision > coalesce(g.anchor_revision, 0)
-            AND c.changes @> north_star_internal.workflow_change_names_field($4)
-          ORDER BY c.revision DESC, c.recorded_at DESC, c.change_document_id LIMIT 1) AS named ON true
-       -- Every revision after it is a write a document names (none an engine''s).
-       LEFT JOIN LATERAL (
-         SELECT count(DISTINCT c.revision) = r.revision - named.revision AS complete
-           FROM platform.trust_business_change_documents AS c
-          WHERE (c.tenant_id, c.environment_id, c.record_type, c.record_id) =
-                (r.tenant_id, r.environment_id, $5, r.%1$I::text)
-            AND c.invocation_outcome = ''SUCCEEDED''
-            AND c.revision > named.revision AND c.revision <= r.revision) AS later
-         ON named.change_document_id IS NOT NULL
-       -- The record''s latest document: an engine write came after it.
-       LEFT JOIN LATERAL (
-         SELECT max(c.recorded_at) AS recorded_at
-           FROM platform.trust_business_change_documents AS c
-          WHERE (c.tenant_id, c.environment_id, c.record_type, c.record_id) =
-                (r.tenant_id, r.environment_id, $5, r.%1$I::text)
-            AND company.own AND c.invocation_outcome = ''SUCCEEDED'' AND c.revision <= r.revision) AS known ON true
-       CROSS JOIN LATERAL (SELECT
-         g.registration_id IS NULL OR g.anchor IS DISTINCT FROM a.anchor
-           OR named.change_document_id IS NOT NULL AS decided,
-         named.change_document_id IS NOT NULL AND later.complete AS documented) AS pick
+       LEFT JOIN LATERAL north_star_internal.workflow_anchor_write(
+         r.tenant_id, r.environment_id, $5, r.%1$I::text, r.revision, $4, $8, a.anchor) AS w ON company.own
        LEFT JOIN platform.trust_action_invocations AS invocation
          ON (invocation.tenant_id, invocation.environment_id, invocation.invocation_id) =
-            (r.tenant_id, r.environment_id, named.invocation_id)
+            (r.tenant_id, r.environment_id, w.invocation_id)
        LEFT JOIN platform.workflow_runs AS cause_run
          ON (cause_run.tenant_id, cause_run.environment_id, cause_run.run_id) =
             (invocation.tenant_id, invocation.environment_id, invocation.causation_id)
@@ -412,7 +430,7 @@ DECLARE
       WHERE r.tenant_id = $1 AND r.environment_id = $2
         AND (g.registration_id IS NULL OR (g.status <> ''fired'' AND (
              g.anchor IS DISTINCT FROM a.anchor
-             OR named.change_document_id IS NOT NULL
+             OR g.source_change_document_id IS DISTINCT FROM w.change_document_id
              OR g.archived <> (r.archived_at IS NOT NULL)
              OR g.schedule_digest <> $6
              OR (g.status = ''closed'' AND g.reason = ''trigger-removed'')
@@ -422,17 +440,22 @@ DECLARE
       ORDER BY r.%1$I
       LIMIT least(greatest($7, 1), 256)',
     source.identity_column, source.physical_table, source.anchor_sql)
-  USING t, e, workflow, source.field_id, source.record_type, schedule_digest, page_size; END $$;
+  USING t, e, workflow, source.field_id, source.record_type, schedule_digest, page_size, source.column_type; END $$;
 REVOKE ALL ON FUNCTION platform.workflow_date_anchor_page(text, text, integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.workflow_date_anchor_page(text, text, integer) TO north_star_workflow_worker;
 
--- Phase 2: fire one armed registration. Locks the registration, then the
--- stored record (registration before record), re-reads the value and names
--- the one occurrence only when the value is unchanged, the record is live in
--- the registration's company and the active release still declares the
--- trigger on that field. Returns the occurrence, the attributed write (its
--- domain event) and that write's principal, or, for an engine-written value,
--- no event and the workflow's own automation principal; no row otherwise.
+-- Phase 2: fire one armed registration. Locks the registration (the worker
+-- already holds it), then the stored record (registration before record),
+-- re-reads the value and names the one occurrence only when the value is
+-- unchanged, the record is live in the registration's company, the active
+-- release still declares the trigger on that field, and the anchor's write
+-- is still the registered one. Fix round 3 (R4): the record row is locked
+-- FIRST, and the anchor's write is read under that lock in a separate
+-- statement, so its snapshot sees every write committed before the lock was
+-- granted (a date cleared and restored while firing waited re-derives
+-- first). Returns the occurrence, the attributed write (its domain event)
+-- and that write's principal, or, for an engine-written value, no event and
+-- the workflow's own automation principal; no row otherwise.
 CREATE FUNCTION platform.workflow_date_occurrence(registration uuid)
 RETURNS TABLE (occurrence_id uuid, event_id uuid, trigger_principal_id uuid)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -440,7 +463,8 @@ DECLARE
   t uuid := nullif(current_setting('north_star.tenant_id', true), '')::uuid;
   e uuid := nullif(current_setting('north_star.environment_id', true), '')::uuid;
   g platform.workflow_date_registrations; source record; stored_anchor text; stored_archived boolean;
-  stored_found boolean; newer_write boolean; write_event uuid; write_principal uuid; named uuid; BEGIN
+  stored_found boolean; stored_revision bigint; own boolean; anchor_write uuid;
+  write_event uuid; write_principal uuid; named uuid; BEGIN
   IF t IS NULL OR e IS NULL THEN RAISE EXCEPTION 'date registrations need a worker scope'; END IF;
   SELECT * INTO g FROM platform.workflow_date_registrations AS candidate
    WHERE (candidate.tenant_id, candidate.environment_id, candidate.registration_id) = (t, e, registration)
@@ -450,29 +474,27 @@ DECLARE
   SELECT * INTO source FROM north_star_internal.workflow_date_source(t, e, g.workflow_id);
   IF NOT FOUND OR source.anchor_sql IS NULL OR source.record_type <> g.record_type
      OR source.field_id <> g.field_id THEN RETURN; END IF;
-  -- X4-check 2: under the record lock, the write that set the anchor must
-  -- still be the latest write naming the field (attributed as the page does):
-  -- a value cleared and restored since it was armed re-derives first.
+  -- R4 (1/2): lock the stored record and read it.
   EXECUTE format(
-    'SELECT %1$s, r.archived_at IS NOT NULL, true,
-            EXISTS (SELECT 1 FROM platform.trust_business_change_documents AS c
-                     WHERE (c.tenant_id, c.environment_id, c.record_type, c.record_id) =
-                           (r.tenant_id, r.environment_id, $5, r.%3$I::text)
-                       AND c.invocation_outcome = ''SUCCEEDED''
-                       AND c.revision > $6 AND c.revision <= r.revision
-                       AND c.changes @> north_star_internal.workflow_change_names_field($7)
-                       AND NOT EXISTS (SELECT 1 FROM north_star_module.%2$I AS twin
-                                        WHERE (twin.tenant_id, twin.environment_id, twin.%3$I) =
-                                              (r.tenant_id, r.environment_id, r.%3$I)
-                                          AND twin.legal_entity_id <> r.legal_entity_id))
+    'SELECT %1$s, r.archived_at IS NOT NULL, true, r.revision,
+            NOT EXISTS (SELECT 1 FROM north_star_module.%2$I AS twin
+                         WHERE (twin.tenant_id, twin.environment_id, twin.%3$I) =
+                               (r.tenant_id, r.environment_id, r.%3$I)
+                           AND twin.legal_entity_id <> r.legal_entity_id)
        FROM north_star_module.%2$I AS r
       WHERE r.tenant_id = $1 AND r.environment_id = $2 AND r.legal_entity_id = $3 AND r.%3$I = $4
       FOR SHARE OF r', source.anchor_sql, source.physical_table, source.identity_column)
-    INTO stored_anchor, stored_archived, stored_found, newer_write
-    USING t, e, g.company_id, g.record_id, g.record_type, g.anchor_revision, g.field_id;
+    INTO stored_anchor, stored_archived, stored_found, stored_revision, own
+    USING t, e, g.company_id, g.record_id;
   IF stored_found IS DISTINCT FROM true OR stored_archived OR stored_anchor IS DISTINCT FROM g.anchor THEN
     RETURN; END IF;
-  IF newer_write THEN RETURN; END IF;
+  -- R4 (2/2): under that lock, in its own statement, the anchor's write must
+  -- still be the registered one (attributed as the page does).
+  SELECT w.change_document_id INTO anchor_write
+    FROM north_star_internal.workflow_anchor_write(t, e, g.record_type, g.record_id::text, stored_revision,
+           g.field_id, source.column_type, stored_anchor) AS w
+   WHERE own;
+  IF anchor_write IS DISTINCT FROM g.source_change_document_id THEN RETURN; END IF;
   IF g.source = 'engine write' THEN
     SELECT definition.automation_principal_id INTO write_principal
       FROM platform.workflow_definitions AS definition

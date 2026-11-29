@@ -366,12 +366,16 @@ export type ScheduleDerivation =
     };
 
 /**
- * ADR-0073 A1 "Dates already past" (orchestrator ruling 2026-11-20). A value
- * entered before the activation whose instant is at or before the activation
- * starts nothing (activation never fires a burst). A value entered after it
- * whose instant is already past starts nothing, unless the anchor itself is
- * still ahead, which fires once at once. A skip never consumes the occurrence
- * key: the next edit re-derives it.
+ * ADR-0073 A1 "Dates already past" (orchestrator ruling 2026-11-20; fix round
+ * 3, R1). Activation never fires a burst: a value written at or before the
+ * activation (or, with no identified write, first derived under it) whose
+ * instant is at or before the activation starts nothing. A value is "already
+ * past" (starts nothing, unless the anchor itself is still ahead, which fires
+ * once at once) ONLY when the write that changed it is positively identified
+ * (`enteredAt`) and committed after its instant. In every other case it
+ * arms, and fires late if its instant has passed: a lagging worker never
+ * skips a reminder silently. A skip never consumes the occurrence key: the
+ * next edit re-derives it.
  */
 /** Refusals of the value itself (fix round F2), recorded as 'invalid'. */
 const INVALID_REASONS: ReadonlySet<string> = new Set([
@@ -386,10 +390,19 @@ export function deriveScheduleRegistration(input: {
   readonly offset: ScheduleOffset;
   readonly zone: string | null;
   readonly dayBoundary: string | null;
-  /** When the write that set the stored value committed. */
-  readonly enteredAt: Date;
+  /**
+   * When the identified write that changed the stored value committed; null
+   * when no write is identified (an engine write): its time is never guessed.
+   */
+  readonly enteredAt: Date | null;
   /** When the active release's watermark was captured. */
   readonly activatedAt: Date;
+  /**
+   * The registration's first derivation under this activation's schedule
+   * (the activation backfill), where an unidentified write is judged by the
+   * activation rule.
+   */
+  readonly backfill: boolean;
 }): ScheduleDerivation {
   if (input.archived) return { status: 'closed', reason: 'archived' };
   if (input.anchor === null) return { status: 'closed', reason: 'no-value' };
@@ -406,12 +419,20 @@ export function deriveScheduleRegistration(input: {
       : { status: 'unarmed', reason: resolved.reason };
   const due = Date.parse(resolved.dueAt);
   const anchorAt = Date.parse(resolved.anchorAt);
-  const entered = input.enteredAt.getTime();
   const activated = input.activatedAt.getTime();
+  const entered = input.enteredAt?.getTime() ?? null;
   const instants = { anchorAt: resolved.anchorAt, dueAt: resolved.dueAt };
-  if (entered <= activated && due <= activated)
+  if (
+    due <= activated &&
+    (entered === null ? input.backfill : entered <= activated)
+  )
     return { status: 'past', reason: 'pre-activation', ...instants };
-  if (entered > activated && due <= entered && anchorAt <= entered)
+  if (
+    entered !== null &&
+    entered > activated &&
+    due <= entered &&
+    anchorAt <= entered
+  )
     return { status: 'past', reason: 'already-past', ...instants };
   return {
     status: 'armed',
