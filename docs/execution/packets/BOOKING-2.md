@@ -1,5 +1,7 @@
 # BOOKING-2 — availability search
 
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46229403241
+
 ## Status
 
 **BUILT. Critical:** migration 0080 adds a SECURITY DEFINER routine and grants EXECUTE on it to

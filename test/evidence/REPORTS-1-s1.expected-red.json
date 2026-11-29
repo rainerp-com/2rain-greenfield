@@ -279,12 +279,12 @@
       "original": "if (entity.legalEntity)\n    conditions.push(`legal_entity_id=${param(scope.legalEntityIds[0])}::uuid`);",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/report-company-reader.test.ts"],
+        "files": ["test/postgres/report-company-reader-invoice-report.test.ts"],
         "namePattern": "Invoice report reads"
       },
       "kills": [
         {
-          "file": "test/postgres/report-company-reader.test.ts",
+          "file": "test/postgres/report-company-reader-invoice-report.test.ts",
           "name": "Invoice report reads exact company partitions and coverage, filters civil dates, pages complete totals and issues audited bytes",
           "expected": "Expected values to be strictly deep-equal"
         }
@@ -297,12 +297,12 @@
       "original": "? `CASE WHEN ${column(currency.fieldId)}=ANY(${param(currency.codes)}::text[]) THEN ${column(currency.fieldId)} END`",
       "replacement": "? param(currency.codes[0]) + '::text'",
       "test": {
-        "files": ["test/postgres/report-company-reader.test.ts"],
+        "files": ["test/postgres/report-company-reader-invoice-report.test.ts"],
         "namePattern": "Invoice report reads"
       },
       "kills": [
         {
-          "file": "test/postgres/report-company-reader.test.ts",
+          "file": "test/postgres/report-company-reader-invoice-report.test.ts",
           "name": "Invoice report reads exact company partitions and coverage, filters civil dates, pages complete totals and issues audited bytes",
           "expected": "Expected values to be strictly deep-equal"
         }
@@ -315,12 +315,12 @@
       "original": "...report.columns.map((c) => reportColumnPermission(c.fieldId)),",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/report-company-reader.test.ts"],
+        "files": ["test/postgres/report-company-reader-invoice-report.test.ts"],
         "namePattern": "Invoice report reads"
       },
       "kills": [
         {
-          "file": "test/postgres/report-company-reader.test.ts",
+          "file": "test/postgres/report-company-reader-invoice-report.test.ts",
           "name": "Invoice report reads exact company partitions and coverage, filters civil dates, pages complete totals and issues audited bytes",
           "expected": "Expected values to be strictly deep-equal"
         }

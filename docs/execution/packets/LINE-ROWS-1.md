@@ -3,7 +3,8 @@
 ## Slice 1 · record
 Status: built in build mode (rule 24), not Critical except for one piece (the line-transition guard, a generic runtime guard change: one silent-harm review after the build, orchestrator ruling 2026-11-28). Branch `packet/LINE-ROWS-1`, cut from `origin/main` 9a51406cd. No migration. Rungs, claimed in NUMBER-RESERVATIONS: surface 61 `LINE_RELATION_READER`, 62 `LINE_DATE_TIME_FIELD_READER`, 63 `LONG_LIFECYCLE_READER`; operation floor 12 `LINE_TRANSITION_OPERATION_READER`. Merge condition: the runtime claims surface 62 and operation 12, so this packet merges after the packets holding surface rungs 58-60 and operation floor 11 (or the integrator renumbers). Design read: Mythos, `LINE-ROWS-1-design-read.result.txt` (PROCEED WITH CHANGES; all seven applied).
 
-CI tier: pending quick
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46229403241
+At TRAIN-AH: an enum value no declared option names renders 'Unknown choice (<value>)' (orchestrator-accepted).
 
 **Claims.**
 1. Crash fix: `declareLifecycle` on a line table no longer throws (GAP R3e); it was a typed refusal until claim 5 landed.
@@ -39,7 +40,7 @@ CI tier: pending quick
 - A line may still be removed from a draft while its header is editable, whatever the line's state (FORK 2: header guard only).
 - The progression cap moved 8 -> 12 behind rung 63; statusRoles already allowed 12.
 - ADR-0087 amendment L1 closes the line-table target gap for the point field (bridge into an accepted ADR, disclosed here).
-- Rule 21(c): four FIRST-TENANT-OWED rows (rungs 61-63, operation floor 12, patch parser floor).
+- Rule 21(c): four FIRST-TENANT-OWED rows (rungs 61-63 (renumbered 65-67 at TRAIN-AH), operation floor 12, patch parser floor).
 
 **Test it yourself (under ten minutes).** `node --import tsx --test test/unit/line-rows.test.ts`: a job's task lines link to an asset and an item, carry their own start time, go Booked -> Out -> Returned while the job is open, a 12-state lifecycle compiles and a 13th is refused, and "Soft down" is added to a published asset lifecycle. Then read `test/postgres/line-rows.test.ts` for the same on a server.
 

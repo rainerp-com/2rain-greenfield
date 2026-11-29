@@ -2,13 +2,13 @@
 
 ## Status
 **BUILT, review pending.** Slice 2 on the skeleton, with the design read's amendments E1-E13 applied (`docs/design-notes/TAX-2-design-read.md`; orchestrator rulings E8 YES, E12 YES). Critical (money, tax, migration, grant SQL): one silent-harm review (rule 24.2), prompt at `/home/rvham/2rain-missions/prompts/review-TAX-2-s2.txt`. Branch `packet/TAX-2`; main merged in two-parent at 781e10d93 (DOCUMENT-POSTING's 0079). No STOP condition hit.
-CI tier: pending full (the train run is the full run, rule 24.5)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46229403241
 
 ## Tip SHA
 Code tip 70256b8aa86adf30396ca1b26ecf5dac2dba159a. This record is the last commit on the branch.
 
 ## Numbers
-- Migration **0080** (`db/migrations/0081_document_tax.sql`, provisional; E1 renamed it from 0079 after main's `0079_ledger_document_post.sql`).
+- Migration **0081** (renumbered from 0080 at TRAIN-AH; `db/migrations/0081_document_tax.sql`, provisional; E1 renamed it from 0079 after main's `0079_ledger_document_post.sql`).
 - Operation floor **14** (`DOCUMENT_TAX_OPERATION_READER`): an issue binding's `tax` block. On top of the ladder in all four sites (projections, compiler verification, release repository, request-runtime-view service) and the operation reader maximum (request-runtime-view.ts).
 - Reader/surface rung **66: not taken.** Nothing on a surface reads a new key. A stored definition carrying `documentTaxes` always compiles to an operation catalog at floor 14, so an older binary refuses the catalog by name (`UNSUPPORTED_RUNTIME_CAPABILITY ... requires version 14`); that is how open items (floor 9/10) and document posting (floor 11) gate their definition keys. If the integrator finds a path where an older binary strict-parses the stored definition before the catalog floor, take 66 then. The preceding-binary proof is rule 21(c) owed (below).
 

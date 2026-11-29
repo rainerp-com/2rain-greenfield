@@ -11,5 +11,6 @@ The 18 repointed ledger controls also passed. [Ledger control run](https://githu
 Review the grant and header lock, journal backstop, void after account retirement, and agreement between aging and the journal. [Silent-harm review prompt](./G12-DOCUMENT-POST-s1.review-prompt.md)
 Test it yourself with `node --import tsx --test test/postgres/open-item-posting.test.ts` on a Docker-enabled test runner. The 7.00 invoice produces a 7.00 debit to receivable and credits of 4.00 and 3.00.
 Local gates passed preflight, language coverage, all 313 architecture tests, and 80 compiler and module-press tests.
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46229403241
+Amendment 5 (role per supplied line) deferred to BILLING-SUPPLY-SEAM (gate before slice 4).
 Before the first tenant, prove the preceding serving binary refuses floor 15 and still answers a query. Before starting books with live unposted items, provide a confirmed catch-up or opening entry.
