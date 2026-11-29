@@ -56,8 +56,7 @@ DO $scope$ DECLARE tbl regclass; BEGIN
     EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY',tbl);
     EXECUTE format('ALTER TABLE %s FORCE ROW LEVEL SECURITY',tbl);
     EXECUTE format('REVOKE ALL ON %s FROM PUBLIC,north_star_runtime',tbl);
-    EXECUTE format('CREATE POLICY record_import_scope ON %s TO north_star_runtime USING (platform.record_import_in_scope(tenant_id,environment_id,company_id,principal_id))',tbl);
-  END LOOP; END $scope$;
+    EXECUTE format('CREATE POLICY record_import_scope ON %s TO north_star_runtime USING (platform.record_import_in_scope(tenant_id,environment_id,company_id,principal_id))',tbl); END LOOP; END $scope$;
 CREATE FUNCTION platform.store_scanned_record_import(t uuid,e uuid,c uuid,p uuid,artifact uuid,digest text,bytes bytea,policy text)
 RETURNS void LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   INSERT INTO platform.record_import_artifacts VALUES(t,e,c,p,artifact,digest,bytes,policy)
@@ -65,8 +64,7 @@ $$;
 REVOKE ALL ON FUNCTION platform.store_scanned_record_import(uuid,uuid,uuid,uuid,uuid,text,bytea,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.store_scanned_record_import(uuid,uuid,uuid,uuid,uuid,text,bytea,text) TO north_star_document_scanner;
 GRANT SELECT ON platform.record_import_artifacts,platform.record_import_jobs,platform.record_import_attempts,platform.record_import_receipts TO north_star_runtime;
-GRANT INSERT ON platform.record_import_jobs,platform.record_import_attempts TO north_star_runtime;
-GRANT UPDATE(revision,mapping,latest_attempt) ON platform.record_import_jobs TO north_star_runtime;
+GRANT INSERT(tenant_id,environment_id,company_id,principal_id,artifact_id,job_id,declaration_id,release_id,release_root,activation_fence,record_ids) ON platform.record_import_jobs TO north_star_runtime;
 GRANT UPDATE(outcome,findings,review_terms) ON platform.record_import_attempts TO north_star_runtime;
 
 -- Reserve the actor's budget across jobs and companies. Use a UTC civil minute
@@ -96,13 +94,10 @@ DECLARE j platform.record_import_jobs; next_revision integer; state text:='runni
   RETURN state; END $$;
 REVOKE ALL ON FUNCTION platform.claim_record_import_attempt(uuid,integer,uuid,text,jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.claim_record_import_attempt(uuid,integer,uuid,text,jsonb) TO north_star_runtime;
-REVOKE INSERT ON platform.record_import_attempts FROM north_star_runtime;
-REVOKE UPDATE(revision,mapping,latest_attempt) ON platform.record_import_jobs FROM north_star_runtime;
 -- The owner locks the job through this function. The serving login cannot
 -- rewrite its scanned source, release pin, revision, company or record ids.
 CREATE FUNCTION platform.lock_record_import_job(job uuid,attempt uuid)
-RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-BEGIN
+RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   PERFORM FROM platform.record_import_jobs j WHERE j.job_id=job AND j.latest_attempt=attempt
     AND platform.record_import_in_scope(j.tenant_id,j.environment_id,j.company_id,j.principal_id) FOR UPDATE;
   RETURN FOUND; END $$;
@@ -121,8 +116,7 @@ ALTER TABLE platform.record_import_decisions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.record_import_decisions FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON platform.record_import_decisions FROM PUBLIC,north_star_runtime;
 CREATE FUNCTION platform.attest_record_import_review(t uuid,e uuid,c uuid,p uuid,job uuid,attempt uuid,decision uuid,review jsonb)
-RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-BEGIN
+RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   INSERT INTO platform.record_import_decisions(tenant_id,environment_id,company_id,principal_id,job_id,attempt_id,decision_id,terms)
     SELECT t,e,c,p,job,attempt,decision,review FROM platform.record_import_jobs j
     JOIN platform.record_import_attempts a ON (a.tenant_id,a.environment_id,a.job_id)=(j.tenant_id,j.environment_id,j.job_id)
@@ -148,7 +142,7 @@ DECLARE j platform.record_import_jobs; d platform.record_import_decisions; diges
       IS DISTINCT FROM (job::text,j.revision,digest,cardinality(j.record_ids))
       OR jsonb_typeof(links) IS DISTINCT FROM 'array' OR jsonb_array_length(links)<>cardinality(j.record_ids)
       OR EXISTS(SELECT FROM jsonb_array_elements(links) WITH ORDINALITY l(link,n) WHERE
-        ((link->>'row')::int,(link->>'recordId')::uuid) IS DISTINCT FROM (j.first_row+n-1,j.record_ids[n]) OR NOT EXISTS(
+        ((link->>'row')::int,(link->>'recordId')::uuid) IS DISTINCT FROM (j.first_row+n-1,j.record_ids[n::integer]) OR NOT EXISTS(
         SELECT FROM platform.semantic_operation_receipts s JOIN platform.trust_action_invocations i USING(tenant_id,environment_id,invocation_id)
         WHERE (s.tenant_id,s.environment_id,s.release_id,s.principal_id,s.idempotency_key,s.invocation_id)=
           (j.tenant_id,j.environment_id,j.release_id,j.principal_id,(link->>'requestKey')::uuid,(link->>'invocationId')::uuid) AND i.channel='IMPORT'))

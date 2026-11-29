@@ -84,7 +84,7 @@ test(
           assert.equal(
             (
               await pool.query(
-                "SELECT invocation_id FROM platform.trust_action_invocations WHERE channel='IMPORT' AND outcome='ACCEPTED'",
+                "SELECT invocation_id FROM platform.trust_action_invocations WHERE channel='IMPORT' AND outcome='SUCCEEDED'",
               )
             ).rowCount,
             0,
