@@ -30,8 +30,8 @@ test('the checked manifest classifies every current table exactly once', () => {
   const tables = enumerateTenantTablesFromSnapshot(loadSnapshot());
   const verified = verifyTenantCompleteness(manifest, tables);
 
-  assert.equal(verified.tableCount, 161);
-  assert.equal(verified.tenantScopedCount, 144);
+  assert.equal(verified.tableCount, 165);
+  assert.equal(verified.tenantScopedCount, 148);
   assert.equal(verified.tenantIndependentCount, 17);
   assert.equal(
     verified.classifications.find(
