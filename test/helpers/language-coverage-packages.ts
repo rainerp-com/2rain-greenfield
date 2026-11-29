@@ -7,6 +7,7 @@ import { composedApplicationDefinition } from '../../packages/domain/src/app/bui
 import { calculatedDisplayDraft } from '../../packages/customization/src/calculated-display-draft.js';
 import { platformModuleDefinition } from '../../packages/domain/src/platform/definition.js';
 import { rentalContractAuthored } from './line-totals-fixture.js';
+import { chainAuthored } from './derived-chains-fixture.js';
 import {
   fieldComparisonValidationDraft,
   literalValidationDraft,
@@ -176,5 +177,7 @@ export function languageCoverageApplicationPackages() {
     // decimal, an on-read rollup, a create-only field and a stored-currency
     // money compared with zero.
     rentalContractAuthored(),
+    // X12: chained derived values and a derived total.
+    chainAuthored(),
   ];
 }

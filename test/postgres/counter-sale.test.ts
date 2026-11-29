@@ -1,3 +1,4 @@
+// postgres-suite: postgres-sales
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

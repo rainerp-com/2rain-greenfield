@@ -167,7 +167,7 @@
     {
       "name": "tax2-code-share-lock",
       "claim": "An assessment holds each code it reads, so a version cannot commit beside it.",
-      "file": "db/migrations/0081_document_tax.sql",
+      "file": "db/migrations/0085_document_tax_evidence.sql",
       "original": "ORDER BY c.code_id FOR SHARE;",
       "replacement": "ORDER BY c.code_id;",
       "test": {
@@ -184,7 +184,7 @@
     {
       "name": "tax2-credit-effect",
       "claim": "A credit is stored as a credit, never as a charge.",
-      "file": "db/migrations/0081_document_tax.sql",
+      "file": "db/migrations/0085_document_tax_evidence.sql",
       "original": "requested_direction, requested_effect, currency,\n      (figures",
       "replacement": "requested_direction, 'charge', currency,\n      (figures",
       "test": {
@@ -211,7 +211,7 @@
         {
           "file": "test/postgres/document-tax.test.ts",
           "name": "input tax recovers its share once, and nothing without a registration",
-          "expected": "an unregistered company recovered input tax"
+          "expected": "tax\\.allocationMismatch"
         }
       ]
     },
@@ -263,6 +263,11 @@
           "file": "test/postgres/document-tax-issue.test.ts",
           "name": "a void marks the assessment withdrawn; an untaxed company refuses output tax",
           "expected": "a voided invoice left its output tax live"
+        },
+        {
+          "file": "test/postgres/document-tax-issue.test.ts",
+          "name": "a withdrawn claim and another company leave the registration free to close",
+          "expected": "the void must withdraw the company A claim"
         }
       ]
     }

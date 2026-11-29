@@ -8,12 +8,14 @@ import { PopupRevisionSchema } from '../../canonical-model/src/popup-actions.js'
 import { PresentationRevisionPatchSchema } from './presentation-revision.js';
 import { BoardViewRevisionSchema } from './board-revision.js';
 import { LayoutRevisionSchema } from './layout-revision.js';
+import { AddDerivedValueSchema } from './derived-value.js';
 import {
   COMPANY_ACCESS_INDEX,
   CURRENCY_MINOR_UNITS_V0,
   STORED_CURRENCY_CODES,
   LOGICAL_DECIMAL_MAXIMUM_SCALE,
   UnitLabelSchema,
+  UniqueScopeSchema,
   DATE_TIME_PATCH_VERSION,
   DateTimeZoneSourceSchema,
   CalculatedDisplayFieldDefinitionSchema,
@@ -24,6 +26,10 @@ import {
 } from '@north-star/canonical-model';
 import { z } from 'zod';
 import { DocumentTemplateRevisionSchema } from '../../canonical-model/src/document-template-schema.js';
+import {
+  DeclareOpenItemApplicationSchema,
+  DeclareOpenItemSchema,
+} from './open-item-role.js';
 import {
   DocumentCategoryDefinitionSchema,
   DocumentFieldDefinitionSchema,
@@ -120,6 +126,9 @@ export const CustomFieldSchema = z
         'text is one line; longText is paragraphs; number is a whole number; decimal is an exact number with a scale; money is an exact amount with a currency; quantity is an exact amount in a unit; currency is a three-letter currency code (CAD, USD or EUR) that a stored money field reads.',
       ),
     required: z.boolean().optional(),
+    unique: UniqueScopeSchema.optional().describe(
+      'A new text or whole-number field may be unique everywhere in the tenant environment, per company on company-owned types, or per parent on line tables. Text ignores case. Omit to allow duplicates.',
+    ),
     options: z.array(label).min(1).max(20).optional(),
     scale: z
       .int()
@@ -389,6 +398,8 @@ const addRatePlanVersion = z.strictObject({
 
 const ChangeMemberSchema = z.discriminatedUnion('kind', [
   addRatePlanVersion,
+  DeclareOpenItemSchema,
+  DeclareOpenItemApplicationSchema,
   AddDateTimeFieldSchema,
   z.strictObject({
     kind: z.literal('addAddressField'),
@@ -411,6 +422,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,
+  AddDerivedValueSchema,
   addRecordType,
   addField,
   addChoice,
@@ -571,9 +583,12 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'saveListView',
   'addValidation',
   'addCalculatedDisplayField',
+  'addDerivedValue',
   'addMetricCard',
   'addDocumentField',
   'addUploadCategory',
+  'declareOpenItem',
+  'declareOpenItemApplication',
   'addDocumentTemplateRevision',
   'retireDocumentTemplate',
   'narrowPermission',
