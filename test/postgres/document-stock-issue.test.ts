@@ -586,6 +586,39 @@ test(
           await t.test(
             'a missing fact refuses stored and natural replay',
             async () => {
+              // Disabling triggers here simulates a damaged store, including
+              // the inverse case where a receipt and fact outlive their movement.
+              const damaged = await pool.query(
+                'SELECT movement_id FROM platform.inventory_movement_facts WHERE source_record_id=$1',
+                [d.id],
+              );
+              const movement = f.storage.entities.find((e) => e.factStorage)!;
+              const setArchived = async (value: string | null) => {
+                const writer = await pool.connect();
+                try {
+                  await writer.query('BEGIN');
+                  await writer.query(
+                    "SET LOCAL session_replication_role='replica'",
+                  );
+                  await writer.query(
+                    `UPDATE north_star_module.${escapeIdentifier(movement.physicalTableName)} SET archived_at=$1 WHERE record_id=$2`,
+                    [value, damaged.rows[0]!.movement_id],
+                  );
+                  await writer.query('COMMIT');
+                } finally {
+                  writer.release();
+                }
+              };
+              await setArchived(new Date().toISOString());
+              try {
+                await assert.rejects(
+                  post(ready, key),
+                  { code: 'INVENTORY_DOCUMENT_FACT_INCOMPLETE' },
+                  'replay returned without its movement fact',
+                );
+              } finally {
+                await setArchived(null);
+              }
               const client = await pool.connect();
               try {
                 await client.query('BEGIN');

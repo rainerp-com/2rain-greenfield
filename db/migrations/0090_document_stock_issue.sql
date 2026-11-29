@@ -64,8 +64,8 @@ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
     VALUES(g,t,e,p,h,r,f,op,c,entity,record,revision,digest,ch,image) ON CONFLICT(grant_id) DO NOTHING
 $$;
 
--- A natural replay can encounter its already spent grant. Lock now, consume
--- only after the stock writes and all fresh-state checks.
+-- A natural replay can encounter its already spent grant. Only a fresh source
+-- takes the grant row lock. Stock identities and the request key are held.
 CREATE FUNCTION platform.inventory_lock_document_grant(g uuid,r uuid,f bigint,op text,c uuid,entity text,
   record uuid,revision bigint,digest text,ch text,h uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
@@ -80,17 +80,9 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
     (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,entity,record) AND spent.consumed_at IS NOT NULL)
   THEN PERFORM FROM platform.inventory_document_grants a WHERE a.grant_id=g FOR UPDATE; END IF; END $$;
 
-CREATE FUNCTION platform.inventory_finish_document(g uuid,inv uuid,tx uuid,facts jsonb) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE a platform.inventory_document_grants; movement jsonb; cols jsonb; matched bigint; role_option text; BEGIN
-  UPDATE platform.inventory_document_grants SET consumed_at=clock_timestamp(),invocation_id=inv,transaction_id=tx
-    WHERE grant_id=g AND consumed_at IS NULL AND attested_at>=clock_timestamp()-interval '15 minutes'
-      AND tenant_id=north_star_internal.trusted_tenant_id() AND environment_id=north_star_internal.trusted_environment_id()
-      AND principal_id=nullif(current_setting('north_star.principal_id',true),'')::uuid
-      AND operation_id=current_setting('north_star.creation_action',true) RETURNING * INTO a;
-  IF NOT FOUND THEN RAISE EXCEPTION 'inventory.documentApprovalRequired'; END IF;
-  IF coalesce(jsonb_array_length(facts),0)=0
-    THEN RAISE EXCEPTION 'inventory.documentIncomplete'; END IF;
+CREATE FUNCTION north_star_internal.inventory_reviewed_movements(a platform.inventory_document_grants,tx uuid,facts jsonb)
+RETURNS boolean LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE movement jsonb; cols jsonb; matched bigint; stored bigint; role_option text; BEGIN
   -- Match each caller-supplied fact to BOTH the issuer's reviewed source line
   -- and its actual append-only stock row, resolved from this release's plan.
   SELECT entity INTO STRICT movement FROM platform.tenant_release_projection_links projection
@@ -122,7 +114,23 @@ DECLARE a platform.inventory_document_grants; movement jsonb; cols jsonb; matche
     cols->>'itemId',cols->>'locationId',cols->>'unitId',cols->>'quantityDelta',cols->>'recordedAt',
     movement#>>'{factStorage,businessPeriod,effectiveAtColumn}',cols->>'postingRole')
     INTO matched USING facts,a.reviewed,a.tenant_id,a.environment_id,a.company_id,tx::text,a.source_revision,role_option;
-  IF matched<>jsonb_array_length(facts) OR matched<>jsonb_array_length(a.reviewed->'lines') THEN
+  EXECUTE format('SELECT count(*) FROM north_star_module.%I WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3)
+      AND %I=''documentStock'' AND %I::text=$4 AND archived_at IS NULL',movement->>'physicalTableName',cols->>'sourceType',cols->>'sourceId')
+    INTO stored USING a.tenant_id,a.environment_id,a.company_id,tx::text;
+  RETURN matched>0 AND matched=stored AND matched=jsonb_array_length(facts) AND matched=jsonb_array_length(a.reviewed->'lines'); END $$;
+
+CREATE FUNCTION platform.inventory_finish_document(g uuid,inv uuid,tx uuid,facts jsonb) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE a platform.inventory_document_grants; BEGIN
+  UPDATE platform.inventory_document_grants SET consumed_at=clock_timestamp(),invocation_id=inv,transaction_id=tx
+    WHERE grant_id=g AND consumed_at IS NULL AND attested_at>=clock_timestamp()-interval '15 minutes'
+      AND tenant_id=north_star_internal.trusted_tenant_id() AND environment_id=north_star_internal.trusted_environment_id()
+      AND principal_id=nullif(current_setting('north_star.principal_id',true),'')::uuid
+      AND operation_id=current_setting('north_star.creation_action',true) RETURNING * INTO a;
+  IF NOT FOUND THEN RAISE EXCEPTION 'inventory.documentApprovalRequired'; END IF;
+  IF coalesce(jsonb_array_length(facts),0)=0
+    THEN RAISE EXCEPTION 'inventory.documentIncomplete'; END IF;
+  IF NOT north_star_internal.inventory_reviewed_movements(a,tx,facts) THEN
     RAISE EXCEPTION 'inventory.documentIncomplete'; END IF;
   INSERT INTO platform.inventory_movement_facts(tenant_id,environment_id,company_id,movement_id,transaction_id,
     operation_id,source_entity_id,source_record_id,source_line_entity_id,source_line_id,source_revision,effect,disposition,
@@ -145,6 +153,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
      a.source_entity_id,a.source_record_id,a.source_revision,a.line_digest)=
     (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),
      nullif(current_setting('north_star.principal_id',true),'')::uuid,inv,tx,r,f,op,c,entity,record,revision,digest)
+    AND north_star_internal.inventory_reviewed_movements(a,tx,facts)
     AND jsonb_array_length(facts)>0
     AND (SELECT count(*) FROM platform.inventory_movement_facts m WHERE
       (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(a.tenant_id,a.environment_id,c,tx))=jsonb_array_length(facts)
@@ -185,7 +194,8 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
 CREATE CONSTRAINT TRIGGER inventory_document_receipt AFTER UPDATE ON platform.inventory_document_grants
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.inventory_document_receipt();
 
-REVOKE ALL ON FUNCTION north_star_internal.inventory_document_immutable(),north_star_internal.inventory_document_receipt(),
+REVOKE ALL ON FUNCTION north_star_internal.inventory_reviewed_movements(platform.inventory_document_grants,uuid,jsonb),
+  north_star_internal.inventory_document_immutable(),north_star_internal.inventory_document_receipt(),
   platform.inventory_attest_document(uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,text,uuid,bigint,text,text,jsonb),
   platform.inventory_lock_document_grant(uuid,uuid,bigint,text,uuid,text,uuid,bigint,text,text,uuid),
   platform.inventory_finish_document(uuid,uuid,uuid,jsonb),
