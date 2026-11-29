@@ -27,12 +27,14 @@
       "original": "      if (\n        entity.legalEntity &&\n        !entity.factStorage &&\n        !entity.periodLock &&\n        entityOwnedMutableColumnNames(target, entity).includes(\n          column.physicalName,\n        )\n      ) {\n        await client.query(\n          `GRANT UPDATE (${quoted(column.physicalName)})\n             ON north_star_module.${quoted(entity.physicalTableName)}\n             TO north_star_module_runtime`,\n        );\n      }\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/composed-application.test.ts"],
+        "files": [
+          "test/postgres/composed-application-relation-install.test.ts"
+        ],
         "namePattern": "a fresh install replays a synthetic storage history"
       },
       "kills": [
         {
-          "file": "test/postgres/composed-application.test.ts",
+          "file": "test/postgres/composed-application-relation-install.test.ts",
           "name": "a fresh install replays a synthetic storage history: every intermediate refuses serving, an added company column is granted, and a second tenant replaying the earlier create keeps that grant",
           "expected": "missing managed column grant"
         }
@@ -45,12 +47,14 @@
       "original": "    if (tableLevel.rows[0]?.granted === true)\n",
       "replacement": "    if (tableLevel.rows.length >= 0)\n",
       "test": {
-        "files": ["test/postgres/composed-application.test.ts"],
+        "files": [
+          "test/postgres/composed-application-relation-install.test.ts"
+        ],
         "namePattern": "a fresh install replays a synthetic storage history"
       },
       "kills": [
         {
-          "file": "test/postgres/composed-application.test.ts",
+          "file": "test/postgres/composed-application-relation-install.test.ts",
           "name": "a fresh install replays a synthetic storage history: every intermediate refuses serving, an added company column is granted, and a second tenant replaying the earlier create keeps that grant",
           "expected": "missing managed column grant"
         }
@@ -166,7 +170,7 @@
     },
     {
       "name": "numbering-scan-folds-like-the-business-key",
-      "claim": "The allocator reads stored numbers through the business key's own fold (its stored folded companion), so a stored value the key equates with the next number (\u017fO-000016 and SO-000016) is counted instead of colliding.",
+      "claim": "The allocator reads stored numbers through the business key's own fold (its stored folded companion), so a stored value the key equates with the next number (ſO-000016 and SO-000016) is counted instead of colliding.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "regexp_match(${foldedColumnSql(entity, column)}, $1)",
       "replacement": "regexp_match($${quoted(column.physicalName)}, $$1, 'i')",

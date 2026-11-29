@@ -9,12 +9,12 @@
       "original": "  if (!derived?.length) return { input, overflow: null };",
       "replacement": "  if (true) return { input, overflow: null };",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-derive-and-total.test.ts",
           "name": "LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only",
           "expected": "a line create did not derive its amount"
         }
@@ -27,12 +27,12 @@
       "original": "    ? { ...prior.values, ...input.patch }",
       "replacement": "    ? { ...input.patch }",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-derive-and-total.test.ts",
           "name": "LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only",
           "expected": "a rate-only update did not recompute the amount from the stored days"
         }
@@ -45,12 +45,12 @@
       "original": "      !derivedIds.has(field.fieldId) &&",
       "replacement": "      true &&",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-derive-and-total.test.ts",
           "name": "LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only",
           "expected": "a caller-sent derived amount was accepted"
         }
@@ -63,12 +63,12 @@
       "original": "  if (magnitude >= 10n ** BigInt(field.precision)) return { kind: 'overflow' };",
       "replacement": "  if (false) return { kind: 'overflow' };",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-derive-and-total.test.ts",
           "name": "LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only",
           "expected": "an overflowing derived amount was not refused by name"
         }
@@ -81,12 +81,12 @@
       "original": "      comparison(field(l('discount')), 'lessThanOrEqual', decimal('100')),",
       "replacement": "      comparison(field(l('discount')), 'lessThanOrEqual', decimal('1000')),",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-derive-and-total.test.ts",
           "name": "LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only",
           "expected": "a 150% discount was accepted"
         }
@@ -99,12 +99,12 @@
       "original": "export const operandValidations = [discountRange, daysNonNegative, rateNonNegative];",
       "replacement": "export const operandValidations = [discountRange, daysNonNegative];",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-derive-and-total.test.ts",
           "name": "LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only",
           "expected": "a negative stored-currency rate was accepted"
         }
@@ -117,12 +117,12 @@
       "original": "    effectKind === 'updateRecordEffect' ? (lineTotals.createOnly ?? []) : [],",
       "replacement": "    [] as string[],",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-derive-and-total.test.ts",
           "name": "LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only",
           "expected": "a create-only currency was changed on update"
         }
@@ -567,12 +567,12 @@
       "original": "THEN coalesce(sum(${amount}), 0) END",
       "replacement": "THEN coalesce(sum(${amount}), 0) ELSE coalesce(sum(${amount}), 0) END",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 total: the header get reads the sum of its live lines, absent with an unpriced line, per company, and withheld without the line read$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-derive-and-total.test.ts",
           "name": "LINE-TOTALS-s1 total: the header get reads the sum of its live lines, absent with an unpriced line, per company, and withheld without the line read",
           "expected": "an unpriced line did not make the total absent"
         }
@@ -585,12 +585,12 @@
       "original": "          AND ${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL${sameCompanySql(",
       "replacement": "          AND true${sameCompanySql(",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 total: the header get reads the sum of its live lines, absent with an unpriced line, per company, and withheld without the line read$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-derive-and-total.test.ts",
           "name": "LINE-TOTALS-s1 total: the header get reads the sum of its live lines, absent with an unpriced line, per company, and withheld without the line read",
           "expected": "an archived line was counted in the total"
         }
@@ -603,12 +603,12 @@
       "original": "          AND ${qualified(line, plan.parentColumn)} = ${qualified(ROLLUP_RECORD_ALIAS, record.recordIdentity.column)}\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 total: the header get reads the sum of its live lines, absent with an unpriced line, per company, and withheld without the line read$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-derive-and-total.test.ts",
           "name": "LINE-TOTALS-s1 total: the header get reads the sum of its live lines, absent with an unpriced line, per company, and withheld without the line read",
           "expected": "the total counted another record's lines or missed its own"
         }
@@ -621,12 +621,12 @@
       "original": "    (read.decision === 'ALLOW' && read.predicateAccepted",
       "replacement": "    (true",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 total: the header get reads the sum of its live lines, absent with an unpriced line, per company, and withheld without the line read$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-derive-and-total.test.ts",
           "name": "LINE-TOTALS-s1 total: the header get reads the sum of its live lines, absent with an unpriced line, per company, and withheld without the line read",
           "expected": "a total over lines the reader cannot see was not withheld"
         }
@@ -639,12 +639,12 @@
       "original": "    if (Number(live.rows[0]?.lines ?? 0) >= maximumLines)",
       "replacement": "    if (false)",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N\\+1 on create and restore, and its concurrent line writes serialize without deadlock$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-maximum-and-template.test.ts",
           "name": "LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N+1 on create and restore, and its concurrent line writes serialize without deadlock",
           "expected": "line N\\+1 was accepted on create"
         }
@@ -657,12 +657,12 @@
       "original": "    if (kind !== 'createRecordEffect' && kind !== 'restoreRecordEffect')",
       "replacement": "    if (kind !== 'createRecordEffect')",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N\\+1 on create and restore, and its concurrent line writes serialize without deadlock$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-maximum-and-template.test.ts",
           "name": "LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N+1 on create and restore, and its concurrent line writes serialize without deadlock",
           "expected": "a restore past the maximum was accepted"
         }
@@ -675,12 +675,12 @@
       "original": "        FOR NO KEY UPDATE`,\n      [parentId],",
       "replacement": "        FOR SHARE`,\n      [parentId],",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N\\+1 on create and restore, and its concurrent line writes serialize without deadlock$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-maximum-and-template.test.ts",
           "name": "LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N+1 on create and restore, and its concurrent line writes serialize without deadlock",
           "expected": "two concurrent creates at max-1 did not serialize"
         }
@@ -693,12 +693,12 @@
       "original": "          FOR NO KEY UPDATE`,\n        [input.recordId],",
       "replacement": "`,\n        [input.recordId],",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N\\+1 on create and restore, and its concurrent line writes serialize without deadlock$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-maximum-and-template.test.ts",
           "name": "LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N+1 on create and restore, and its concurrent line writes serialize without deadlock",
           "expected": "a shared update and an archive of one line deadlocked"
         }
@@ -711,12 +711,12 @@
       "original": "          : operands.has(field.fieldId)",
       "replacement": "          : false && operands.has(field.fieldId)",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N\\+1 on create and restore, and its concurrent line writes serialize without deadlock$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-maximum-and-template.test.ts",
           "name": "LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N+1 on create and restore, and its concurrent line writes serialize without deadlock",
           "expected": "a declaring release failed to install"
         }
@@ -981,12 +981,12 @@
       "original": "                    derivedSeed.input,\n                    request.parentGuards,",
       "replacement": "                    seed,\n                    request.parentGuards,",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 template: a template member line and an entered line each store their derived amount, and the header total is their sum$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-maximum-and-template.test.ts",
           "name": "LINE-TOTALS-s1 template: a template member line and an entered line each store their derived amount, and the header total is their sum",
           "expected": "a template member line did not derive its amount"
         }
@@ -999,12 +999,12 @@
       "original": "                      derivedSeed.input,\n                      request.parentGuards,",
       "replacement": "                      seed,\n                      request.parentGuards,",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 template: a template member line and an entered line each store their derived amount, and the header total is their sum$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-maximum-and-template.test.ts",
           "name": "LINE-TOTALS-s1 template: a template member line and an entered line each store their derived amount, and the header total is their sum",
           "expected": "an entered template line did not derive its amount"
         }
@@ -1017,12 +1017,12 @@
       "original": "              await lockTotalledParents(\n                client,\n                currentStorage,\n                currentEntity,\n                request.definition,\n                entered,\n              );\n              const input = derived.input;\n              const preparation = await prepareMutation(\n                client,\n                request,\n                currentStorage,\n                currentEntity,\n                input,\n                this.#documentNumbers === 'verificationSentinel',\n                authorizedValidationReads,\n                this.#boundWriteInvariants(currentStorage),\n              );",
       "replacement": "              const input = derived.input;\n              const preparation = await prepareMutation(\n                client,\n                request,\n                currentStorage,\n                currentEntity,\n                input,\n                this.#documentNumbers === 'verificationSentinel',\n                authorizedValidationReads,\n                this.#boundWriteInvariants(currentStorage),\n              );\n              await lockTotalledParents(\n                client,\n                currentStorage,\n                currentEntity,\n                request.definition,\n                entered,\n              );",
       "test": {
-        "files": ["test/postgres/line-totals.test.ts"],
+        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N\\+1 on create and restore, and its concurrent line writes serialize without deadlock$"
       },
       "kills": [
         {
-          "file": "test/postgres/line-totals.test.ts",
+          "file": "test/postgres/line-totals-maximum-and-template.test.ts",
           "name": "LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N+1 on create and restore, and its concurrent line writes serialize without deadlock",
           "expected": "line creates took the header lock after the path read and deadlocked"
         }

@@ -79,7 +79,9 @@ test('quick contains changed tests and the direct coverage for mapped source', (
       files: [
         'apps/web/test/browser/sales.spec.ts',
         'test/integration/billing-quote.test.ts',
-        'test/postgres/billing-terms.test.ts',
+        'test/postgres/billing-terms-compiler.test.ts',
+        'test/postgres/billing-terms-cycle-journeys.test.ts',
+        'test/postgres/billing-terms-quote-gateways.test.ts',
         'test/postgres/new.test.ts',
       ],
     },

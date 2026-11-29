@@ -143,6 +143,66 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  postgres-composed-relation-install:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: PostgreSQL composed application (relation install)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      replay: ${{ steps.replay.outcome }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Install frozen dependencies
+        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Run composed application PostgreSQL tests
+        id: replay
+        run: corepack pnpm test:postgres:composed-relation-install
+      - name: Retain composed PostgreSQL executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-postgres-composed-relation-install-${{ github.sha }}
+          path: test-results/reachability/postgres-composed-relation-install.json
+          if-no-files-found: error
+          retention-days: 7
+
+  postgres-composed-advancement:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: PostgreSQL composed application (advancement)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      replay: ${{ steps.replay.outcome }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Install frozen dependencies
+        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Run composed application PostgreSQL tests
+        id: replay
+        run: corepack pnpm test:postgres:composed-advancement
+      - name: Retain composed PostgreSQL executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-postgres-composed-advancement-${{ github.sha }}
+          path: test-results/reachability/postgres-composed-advancement.json
+          if-no-files-found: error
+          retention-days: 7
+
   quality:
     needs: select
     if: needs.select.outputs.promote == 'false'
@@ -421,6 +481,16 @@ jobs:
             38,
             39,
             40,
+            41,
+            42,
+            43,
+            44,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -566,6 +636,36 @@ jobs:
       - name: Run PostgreSQL shard 40
         if: matrix.shard == 40
         run: corepack pnpm test:postgres:40
+      - name: Run PostgreSQL shard 41
+        if: matrix.shard == 41
+        run: corepack pnpm test:postgres:41
+      - name: Run PostgreSQL shard 42
+        if: matrix.shard == 42
+        run: corepack pnpm test:postgres:42
+      - name: Run PostgreSQL shard 43
+        if: matrix.shard == 43
+        run: corepack pnpm test:postgres:43
+      - name: Run PostgreSQL shard 44
+        if: matrix.shard == 44
+        run: corepack pnpm test:postgres:44
+      - name: Run PostgreSQL shard 45
+        if: matrix.shard == 45
+        run: corepack pnpm test:postgres:45
+      - name: Run PostgreSQL shard 46
+        if: matrix.shard == 46
+        run: corepack pnpm test:postgres:46
+      - name: Run PostgreSQL shard 47
+        if: matrix.shard == 47
+        run: corepack pnpm test:postgres:47
+      - name: Run PostgreSQL shard 48
+        if: matrix.shard == 48
+        run: corepack pnpm test:postgres:48
+      - name: Run PostgreSQL shard 49
+        if: matrix.shard == 49
+        run: corepack pnpm test:postgres:49
+      - name: Run PostgreSQL shard 50
+        if: matrix.shard == 50
+        run: corepack pnpm test:postgres:50
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale
@@ -936,6 +1036,76 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  browser-customization-fields:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: Customization fields browser runner
+    runs-on: ubuntu-24.04
+    # Main's last five greens took 12.2-12.6 minutes. On a slow runner the
+    # same six tests took 16.5 and Chromium's system deps 3.1 (20.2 in all).
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Install Chromium
+        uses: ./.github/actions/install-chromium
+      - name: Run customization browser tests
+        run: corepack pnpm test:browser:customization-fields
+      - name: Retain customization browser executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-browser-customization-fields-${{ github.sha }}
+          path: test-results/reachability/browser-customization-fields.json
+          if-no-files-found: error
+          retention-days: 7
+
+  browser-customization-orders:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: Customization orders browser runner
+    runs-on: ubuntu-24.04
+    # Main's last five greens took 12.2-12.6 minutes. On a slow runner the
+    # same six tests took 16.5 and Chromium's system deps 3.1 (20.2 in all).
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Install Chromium
+        uses: ./.github/actions/install-chromium
+      - name: Run customization browser tests
+        run: corepack pnpm test:browser:customization-orders
+      - name: Retain customization browser executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-browser-customization-orders-${{ github.sha }}
+          path: test-results/reachability/browser-customization-orders.json
+          if-no-files-found: error
+          retention-days: 7
+
   browser-rules:
     needs: select
     if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
@@ -1068,6 +1238,8 @@ jobs:
       - performance
       - postgres
       - postgres-composed
+      - postgres-composed-relation-install
+      - postgres-composed-advancement
       - postgres-commercial
       - postgres-sales
       - postgres-inventory
@@ -1078,6 +1250,8 @@ jobs:
       - browser-inventory
       - browser-composed
       - browser-customization
+      - browser-customization-fields
+      - browser-customization-orders
       - browser-rules
       - observability
     runs-on: ubuntu-24.04
