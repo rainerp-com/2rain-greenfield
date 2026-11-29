@@ -1,3 +1,4 @@
+// postgres-suite: postgres-10 (estimate 420 s)
 /**
  * LINE-TOTALS slice 1 (ADR-0094) on PostgreSQL: a tenant-built rental contract
  * whose lines derive a stored amount (days x daily rate x (1 - discount %)),

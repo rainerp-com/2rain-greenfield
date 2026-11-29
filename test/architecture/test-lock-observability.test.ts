@@ -24,6 +24,8 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 
+import { postgresSuiteFiles } from '../helpers/postgres-suites.js';
+
 const lockRunnerPath = 'scripts/run-with-test-lock.mjs';
 const registryPath = 'scripts/test-lock-registry.mjs';
 const matrixRunnerPath = 'scripts/run-matrix.sh';
@@ -1276,6 +1278,12 @@ export function stripCommentsAndStrings(source: string): string {
 function entryFiles(command: string): string[] {
   const files = new Set<string>();
   addSourceTokens(files, command, '.');
+  // HOT-FILES-1: a PostgreSQL suite script names its producer, not its files;
+  // the runner executes exactly the files that producer's tags name.
+  const suite = /run-postgres-suite\.ts (\S+)$/u.exec(command)?.[1];
+  if (suite !== undefined) {
+    for (const path of postgresSuiteFiles(suite)) files.add(resolve(path));
+  }
   if (command.includes('playwright test')) {
     for (const path of globSync('apps/web/test/browser/**/*.spec.ts')) {
       files.add(resolve(path));

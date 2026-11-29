@@ -1,3 +1,4 @@
+// postgres-suite: postgres-9 (estimate 468 s)
 /**
  * "Nothing else breaks" (CUSTOMIZE slice 2): on the distributor seed `pnpm dev`
  * serves, a tenant customization goes live in a runtime that is never

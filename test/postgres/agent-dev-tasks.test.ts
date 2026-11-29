@@ -1,3 +1,4 @@
+// postgres-suite: postgres-11 (estimate 201 s)
 /**
  * The CI-gated, scripted-model half of the AGENT-3 development set (no model
  * key in CI). For every task 11-34 it proves the arrangement runs and the

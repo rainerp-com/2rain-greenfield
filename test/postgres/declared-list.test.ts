@@ -1,3 +1,4 @@
+// postgres-suite: postgres-12 (estimate 102 s)
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';

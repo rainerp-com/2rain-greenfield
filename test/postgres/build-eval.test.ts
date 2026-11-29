@@ -1,3 +1,4 @@
+// postgres-suite: postgres-19 (estimate 724 s)
 /**
  * AI-BUILD-1: the module-building eval's scoring, proven in CI with scripted
  * models only (CI holds no model key, by charter). Each case runs the real

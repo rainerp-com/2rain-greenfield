@@ -1,3 +1,4 @@
+// postgres-suite: postgres-20 (estimate 760 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';

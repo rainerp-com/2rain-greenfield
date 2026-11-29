@@ -9,7 +9,7 @@ pass before the first tenant turns the switches off.
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
 | `migrationListByGlob`                | Tests take the migration list from `db/migrations/*.sql`; still contiguous, and the pin must be an unchanged prefix      | Tests expect exactly `test/helpers/migration-pin.json`       | `test/helpers/migration-list.ts`                                                                        |
 | `recordChecksReportOnly`             | CI-tier and record-claim findings print `WARNING`, exit 0                                                                | Any finding fails                                            | `scripts/check-record-ci-tier.mjs`, `test/architecture/record-claim-fidelity.ts`                        |
-| `languageCoverageDigestRegeneration` | Preflight rewrites the coverage digests and decision IDs (never the rationale); a NEW obligation kind still fails        | Preflight reports stale digests                              | `test/helpers/language-coverage-regenerate.ts`, `test/helpers/preflight-language-coverage.ts`           |
+| `languageCoverageDigestRegeneration` | Preflight and check:language-coverage derive the coverage digests and decision IDs every run and nothing is committed (HOT-FILES-1); a NEW obligation kind still fails until the base or a `decisions/<packet>.json` names it | `coverage-digests.json` is required; stale digests are refused | `test/helpers/language-coverage-decisions.ts`, `test/helpers/preflight-language-coverage.ts`, `test/helpers/check-language-coverage.ts` |
 | `nameGuardReportOnly`                | PRESS011-PRESS015 are warnings; PRESS010 still fails; the baseline still only lowers                                     | Every name-law rule fails                                    | `packages/dev-tooling/src/module-press-law.ts`                                                          |
 | `trainCapLifted`                     | A train may hold any number of two-parent `--no-ff` merges (exact full green, open window, chain on origin/main all kept) | At most three merges                                         | `scripts/check-merge-window.mjs`                                                                        |
 
@@ -25,6 +25,9 @@ counted by the name law.
 - One run: `NORTH_STAR_BUILD_MODE=off <command>`. The environment can only force
   strict, never relax.
 
+Before flipping `languageCoverageDigestRegeneration` off, write and commit
+`test/fixtures/g2/language-conformance/coverage-digests.json` with
+`PREFLIGHT_WRITE_DIGESTS=1 node --import tsx test/helpers/preflight-language-coverage.ts`.
 Before flipping `migrationListByGlob` off, refresh `test/helpers/migration-pin.json`
 to the full list. Before flipping `nameGuardReportOnly` off, convert or
 baseline-review every warning the guard prints. Before flipping

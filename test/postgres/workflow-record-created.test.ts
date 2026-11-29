@@ -1,3 +1,4 @@
+// postgres-suite: postgres-7 (estimate 448 s)
 /**
  * WORKFLOW-2 slice 4b (ADR-0073 A1, recordCreated). A tenant-built clinic
  * Appointment starts a workflow through the same verified machinery as the

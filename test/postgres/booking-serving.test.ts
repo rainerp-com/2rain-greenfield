@@ -1,3 +1,4 @@
+// postgres-suite: postgres-10 (estimate 201 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';

@@ -1,3 +1,4 @@
+// postgres-suite: postgres-2 (estimate 620 s)
 import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
