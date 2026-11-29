@@ -1395,6 +1395,9 @@ function parseOperationCatalogPayload(
       'kind',
       'operations',
       'schemaVersion',
+      ...(Object.hasOwn(payload, 'recordImportCapabilities')
+        ? ['recordImportCapabilities']
+        : []),
       ...(Object.hasOwn(payload, 'addressBindings') ? ['addressBindings'] : []),
       ...(Object.hasOwn(payload, 'dateTimeBindings')
         ? ['dateTimeBindings']

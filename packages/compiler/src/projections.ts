@@ -1,5 +1,8 @@
 import {
   releaseRecordImports,
+  recordImportCapabilities,
+  RECORD_IMPORT_OPERATION_READER,
+  RECORD_IMPORT_QUERY_READER,
   RECORD_IMPORT_SURFACE_READER,
 } from '../../canonical-model/src/record-import.js';
 import { lowerDeclaredReports } from './declared-reports.js';
@@ -337,16 +340,17 @@ export function lowerBaseProjectionPayloads(
     lineTotalsOf(verificationPackageRevision),
     openItemsOf(verificationPackageRevision),
   );
+  const imports = releaseRecordImports(
+    verificationPackageRevision,
+    operationCatalog.operations,
+  );
   const surfaceManifest = surfaceManifestPayload(
     packageRevision,
     queryById,
     compilerSemanticProfileVersion,
     verificationPackageRevision,
     calculatedFields,
-    releaseRecordImports(
-      verificationPackageRevision,
-      operationCatalog.operations,
-    ),
+    imports,
   );
   // The reversibility declaration (AI-UNDO-1) needs the compiled input
   // contracts, which only current-language releases carry. The dispatch
@@ -591,6 +595,32 @@ export function lowerBaseProjectionPayloads(
             surfaceId: r.surfaceId,
           })),
         };
+    }
+  }
+  if (imports.size) {
+    for (const [family, id, floor] of [
+      ['query', PROJECTION_FAMILY_IDS.queryCatalog, RECORD_IMPORT_QUERY_READER],
+      [
+        'operation',
+        PROJECTION_FAMILY_IDS.operationCatalog,
+        RECORD_IMPORT_OPERATION_READER,
+      ],
+    ] as const) {
+      const catalog = plans.find((p) => p.familyId === id)!;
+      catalog.payload = {
+        ...(catalog.payload as object),
+        recordImportCapabilities: recordImportCapabilities(
+          imports.keys(),
+          family,
+        ),
+      };
+      catalog.requiredRuntimeCapability = {
+        ...catalog.requiredRuntimeCapability,
+        minimumVersion: Math.max(
+          floor,
+          catalog.requiredRuntimeCapability.minimumVersion,
+        ),
+      };
     }
   }
   if (documents) {

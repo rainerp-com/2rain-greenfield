@@ -17,6 +17,7 @@ import {
 } from '../../runtime/src/record-import.js';
 import {
   assertRequestRuntimeView,
+  authorizeCurrentPolicy,
   issueLegalEntityReadScope,
   LegalEntityReadScopePolicyDeniedError,
   trustedContextForRequestRuntimeView,
@@ -103,6 +104,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     view: View,
     id: string,
     company: string,
+    action: string,
   ): Promise<Target> {
     assertRequestRuntimeView(view);
     if (!uuid.test(company)) throw missing();
@@ -120,6 +122,33 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     if (!surface) throw missing();
     const parsed = ReleasedRecordImportSchema.safeParse(surface.recordImport);
     if (!parsed.success) throw missing();
+    const catalog =
+      action === 'result' ? view.projections.query : view.projections.operation;
+    const registrations = row(catalog.payload).recordImportCapabilities;
+    const registration =
+      Array.isArray(registrations) &&
+      registrations
+        .map(row)
+        .find(
+          (r) =>
+            r.declarationId === id &&
+            r.action === action &&
+            r.capabilityId ===
+              'northstar.runtime:capability.record_import_' + action,
+        );
+    if (
+      !registration ||
+      typeof registration.permissionId !== 'string' ||
+      (
+        await authorizeCurrentPolicy(
+          this.policy,
+          view,
+          registration.permissionId,
+          { legalEntityId: company },
+        )
+      ).decision !== 'ALLOW'
+    )
+      throw missing();
     const create = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     ).find((o) => o.operationId === parsed.data.operationId);
@@ -239,7 +268,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     company: string,
     jobId: string | null,
   ): Promise<ImportTaskState> {
-    const target = await this.target(view, id, company);
+    const target = await this.target(view, id, company, 'result');
     return this.scoped(view, target, async (c) => {
       if (jobId === null) return { stage: 'file' };
       const job = await this.job(c, view, target, jobId);
@@ -297,7 +326,12 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     this.mediation.assertInvocation(view, invocation);
     if (invocation.channel !== 'UI')
       throw new RecordImportRefusal('import.humanDecisionRequired');
-    const target = await this.target(view, id, company);
+    const target = await this.target(
+      view,
+      id,
+      company,
+      form.importAction ?? '',
+    );
     try {
       if (form.importAction === 'upload')
         return await this.upload(view, target, form.artifact);
@@ -476,7 +510,12 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     } catch (error) {
       // COMMIT may have succeeded before the connection disappeared. Serialize
       // recovery with that writer before recording failure or attempting again.
-      const authorized = await this.target(view, target.id, target.company);
+      const authorized = await this.target(
+        view,
+        target.id,
+        target.company,
+        'confirm',
+      );
       const recovered = await this.scoped(view, authorized, async (c) => {
         const job = await this.lockedJob(c, view, authorized, jobId, attempt);
         if (job.receipt_id) {

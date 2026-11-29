@@ -92,7 +92,11 @@ import {
   RECORD_TEMPLATE_OPERATION_READER,
   RECORD_TEMPLATE_READER,
 } from './record-template.js';
-import { RECORD_IMPORT_SURFACE_READER } from './record-import.js';
+import {
+  RECORD_IMPORT_SURFACE_READER,
+  RECORD_IMPORT_OPERATION_READER,
+  RECORD_IMPORT_QUERY_READER,
+} from './record-import.js';
 import { REVERSIBILITY_AGENT_READER } from './reversibility.js';
 import { PRESENTATION_READER } from './surface-presentation-schema.js';
 import { LINE_CREATE_VALUES_SURFACE_FLOOR } from './surface-workspace.js';
@@ -157,6 +161,7 @@ export const SURFACE_READER_RUNGS = rungTable({
 
 /** operation-catalog reader rungs. */
 export const OPERATION_READER_RUNGS = rungTable({
+  RECORD_IMPORT_OPERATION_READER,
   BOOKING_FULFILMENT_READER,
   BOOKING_OPERATION_READER,
   CROSS_FIELD_VALIDATION_OPERATION_READER,
@@ -173,6 +178,7 @@ export const OPERATION_READER_RUNGS = rungTable({
 
 /** query-catalog reader rungs. */
 export const QUERY_READER_RUNGS = rungTable({
+  RECORD_IMPORT_QUERY_READER,
   BOOKING_AVAILABILITY_QUERY_READER,
   BOOKING_USAGE_QUERY_READER,
   CALCULATED_DISPLAY_QUERY_READER,

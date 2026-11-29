@@ -152,6 +152,37 @@ test('the installable release binds both tenant-declared company types', async (
   const { parseCompiledApplication } =
     await import('../../packages/postgres-provider/src/composed-application-runtime.js');
   const release = parseCompiledApplication(importApplication());
+  const {
+    recordImportCapabilities,
+    RECORD_IMPORT_OPERATION_READER,
+    RECORD_IMPORT_QUERY_READER,
+  } = await import('../../packages/canonical-model/src/record-import.js');
+  for (const [id, family, floor] of [
+    [
+      PROJECTION_FAMILY_IDS.operationCatalog,
+      'operation',
+      RECORD_IMPORT_OPERATION_READER,
+    ],
+    [PROJECTION_FAMILY_IDS.queryCatalog, 'query', RECORD_IMPORT_QUERY_READER],
+  ] as const) {
+    assert.equal(
+      release.application.compiled.bundle.releaseManifest.projections.find(
+        (p) => p.familyId === id,
+      )?.requiredRuntimeCapability.minimumVersion,
+      floor,
+    );
+    const catalog = projectionPayload<{ recordImportCapabilities: unknown[] }>(
+      release.application.compiled,
+      id,
+    );
+    assert.deepEqual(
+      catalog.recordImportCapabilities,
+      recordImportCapabilities(
+        [taskId(customer), taskId(keyless)].sort(),
+        family,
+      ),
+    );
+  }
   const manifest = projectionPayload<{
     surfaces: { surfaceId: string; recordImport?: unknown }[];
   }>(release.application.compiled, PROJECTION_FAMILY_IDS.surfaceManifest);

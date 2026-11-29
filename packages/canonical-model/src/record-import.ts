@@ -5,6 +5,45 @@ import type {
 } from './schemas.js';
 
 export const RECORD_IMPORT_SURFACE_READER = 71;
+export const RECORD_IMPORT_OPERATION_READER = 17;
+export const RECORD_IMPORT_QUERY_READER = 10;
+
+export function declaresRecordImport(model: unknown): boolean {
+  return (
+    typeof model === 'object' &&
+    model !== null &&
+    'surfaces' in model &&
+    Array.isArray(model.surfaces) &&
+    model.surfaces.some(
+      (s) => s && typeof s === 'object' && Object.hasOwn(s, 'recordImport'),
+    )
+  );
+}
+
+/** Each released Task owns a separate current-policy resource. */
+export function recordImportPermission(declarationId: string) {
+  return {
+    permissionId: declarationId.replace(':surface.', ':permission.import_'),
+    resourceId: declarationId,
+    action: 'import',
+  };
+}
+
+export function recordImportCapabilities(
+  declarations: Iterable<string>,
+  family: 'operation' | 'query',
+) {
+  const actions =
+    family === 'operation' ? ['upload', 'rehearse', 'confirm'] : ['result'];
+  return [...declarations].flatMap((declarationId) =>
+    actions.map((action) => ({
+      declarationId,
+      action,
+      capabilityId: 'northstar.runtime:capability.record_import_' + action,
+      permissionId: recordImportPermission(declarationId).permissionId,
+    })),
+  );
+}
 
 interface CreateContract {
   operationId: string;

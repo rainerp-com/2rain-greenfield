@@ -1,4 +1,8 @@
 import {
+  declaresRecordImport,
+  recordImportCapabilities,
+  RECORD_IMPORT_QUERY_READER,
+  RECORD_IMPORT_OPERATION_READER,
   releaseRecordImports,
   RECORD_IMPORT_SURFACE_READER,
 } from '../../canonical-model/src/record-import.js';
@@ -667,12 +671,7 @@ function verifyCompiledRelease(
     revision,
     layoutDefinition,
   );
-  const hasImports =
-    isRecord(layoutDefinition) &&
-    Array.isArray(layoutDefinition.surfaces) &&
-    layoutDefinition.surfaces.some(
-      (s: unknown) => isRecord(s) && Object.hasOwn(s, 'recordImport'),
-    );
+  const hasImports = declaresRecordImport(layoutDefinition);
   const needsLayout =
     hasImports ||
     hasMapDeclaration(layoutDefinition) ||
@@ -1042,6 +1041,11 @@ function verifyCompiledRelease(
           'booking operations disagree with the released declarations',
         );
       }
+      if (Object.hasOwn(catalog, 'recordImportCapabilities') !== hasImports)
+        throw integrity(
+          'IMPORT_DECLARATION_MISMATCH',
+          'Import catalog membership disagrees with the declaration.',
+        );
       const allowedProblem =
         reference.familyId === PROJECTION_FAMILY_IDS.operationCatalog
           ? allowedTextsContractProblem(catalog, revision.desiredState)
@@ -1342,6 +1346,19 @@ function verifyCompiledRelease(
         parseNormalizedApplicationPackageJson(revision.desiredState),
         operations,
       );
+      for (const [family, id] of [
+        ['operation', PROJECTION_FAMILY_IDS.operationCatalog],
+        ['query', PROJECTION_FAMILY_IDS.queryCatalog],
+      ] as const) {
+        if (
+          canonicalize(payload(id)?.recordImportCapabilities ?? null) !==
+          canonicalize(recordImportCapabilities(expected.keys(), family))
+        )
+          throw integrity(
+            'IMPORT_DECLARATION_MISMATCH',
+            'Registered import capabilities disagree with the declared Task.',
+          );
+      }
       const actual = surfaces
         .filter((s) => isRecord(s) && Object.hasOwn(s, 'recordImport'))
         .map((s) => [s.surfaceId, s.recordImport]);
@@ -1430,6 +1447,7 @@ function verifyFormulaProjectionReference(
   const floorOf = (id: string) =>
     manifest.projections.find(({ familyId }) => familyId === id)
       ?.requiredRuntimeCapability.minimumVersion ?? 0;
+  const imports = declaresRecordImport(normalized);
   const operationFloor = floorOf(PROJECTION_FAMILY_IDS.operationCatalog);
   const queryFloor = floorOf(PROJECTION_FAMILY_IDS.queryCatalog);
   const reference = references[0];
@@ -1468,48 +1486,52 @@ function verifyFormulaProjectionReference(
     // posting reader, then the document-tax
     // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
     // document-posting reader (DOCUMENT-POSTING).
-    (lineTotals.chained
-      ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-      : hasOpenItemPostings(normalized)
-        ? operationFloor !== OPEN_ITEM_POSTING_READER
-        : hasDocumentTaxes(normalized)
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitionGuards(
-                parseNormalizedApplicationPackageJson(revision.desiredState),
-              ).size > 0
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : hasDocumentPosting(normalized)
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : openItems
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotals.operation
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : hasRecordTemplateBinding(normalized)
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : hasBookingOperations(normalized)
-                      ? operationFloor !== bookingReaderFloor(normalized)
-                      : rules.length
-                        ? operationFloor !==
-                          requiredFormulaValidationOperationReader(rules)
-                        : operationFloor >=
-                          LITERAL_VALIDATION_OPERATION_READER) ||
+    (imports
+      ? operationFloor !== RECORD_IMPORT_OPERATION_READER
+      : lineTotals.chained
+        ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+        : hasOpenItemPostings(normalized)
+          ? operationFloor !== OPEN_ITEM_POSTING_READER
+          : hasDocumentTaxes(normalized)
+            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+            : lineTransitionGuards(
+                  parseNormalizedApplicationPackageJson(revision.desiredState),
+                ).size > 0
+              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+              : hasDocumentPosting(normalized)
+                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                : openItems
+                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                  : lineTotals.operation
+                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                    : hasRecordTemplateBinding(normalized)
+                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                      : hasBookingOperations(normalized)
+                        ? operationFloor !== bookingReaderFloor(normalized)
+                        : rules.length
+                          ? operationFloor !==
+                            requiredFormulaValidationOperationReader(rules)
+                          : operationFloor >=
+                            LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     // X12: the derived-total reader tops it.
-    (lineTotals.derivedTotals
-      ? queryFloor !== DERIVED_TOTAL_QUERY_READER
-      : hasBookingAvailability(normalized)
-        ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
-        : lineTotals.query
-          ? queryFloor !== ROLLUP_QUERY_READER
-          : declaresOptionalReadModelDependency(
-                isRecord(normalized) ? normalized.queries : undefined,
-              )
-            ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
-            : hasBookingUsage(normalized)
-              ? queryFloor !== BOOKING_USAGE_QUERY_READER
-              : displays.length
-                ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
-                : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
+    (imports
+      ? queryFloor !== RECORD_IMPORT_QUERY_READER
+      : lineTotals.derivedTotals
+        ? queryFloor !== DERIVED_TOTAL_QUERY_READER
+        : hasBookingAvailability(normalized)
+          ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
+          : lineTotals.query
+            ? queryFloor !== ROLLUP_QUERY_READER
+            : declaresOptionalReadModelDependency(
+                  isRecord(normalized) ? normalized.queries : undefined,
+                )
+              ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
+              : hasBookingUsage(normalized)
+                ? queryFloor !== BOOKING_USAGE_QUERY_READER
+                : displays.length
+                  ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
+                  : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
     (declaring &&
       (reference?.instanceId !==
         `${declaring.package.namespace}:projection.formula-rule` ||

@@ -1,3 +1,4 @@
+import { recordImportPermission } from '../../canonical-model/src/record-import.js';
 import {
   PostgresRecordTemplateLibrary,
   templatePermissionBindings,
@@ -766,6 +767,11 @@ export function releasePolicyBindings(
         ]
       : []),
     ...currentPolicyBindingsFromPermissions(definition.permissions),
+    ...definition.surfaces.flatMap((s) =>
+      'recordImport' in s && s.recordImport && s.lifecycle === 'active'
+        ? [recordImportPermission(s.surfaceId)]
+        : [],
+    ),
     ...templatePermissionBindings(definition.surfaces),
     ...(definition.surfaces.some(
       (s) => s.archetype === 'map' && s.lifecycle === 'active',
