@@ -18,6 +18,7 @@ import {
   steps,
 } from '../../scripts/preflight.mjs';
 import { buildModeSwitch } from '../../scripts/build-mode.mjs';
+import { readReviewedCoverageDecisions } from '../helpers/language-coverage-decisions.js';
 
 /**
  * CI-8. `pnpm preflight` finds, without PostgreSQL, the mechanical reds lanes
@@ -235,16 +236,14 @@ test('a stale language-coverage digest, decision or observation snapshot is name
       assert.equal(derived.status, 0, derived.stderr);
       assert.match(derived.stdout, /\(build mode\): digests derived/u);
       assert.match(readFileSync(digestsPath, 'utf8'), /sha256:stale/u);
-      const base = JSON.parse(
-        readFileSync(
-          'test/fixtures/g2/language-conformance/coverage-decisions.json',
-          'utf8',
-        ),
-      ) as { obligationKinds: string[] };
-      const removed = base.obligationKinds[0]!;
-      base.obligationKinds = base.obligationKinds.slice(1);
+      const reviewedDecisions = readReviewedCoverageDecisions(process.cwd());
+      const [removed, ...obligationKinds] = reviewedDecisions.obligationKinds;
+      assert.ok(removed);
       const basePath = join(dir, 'base.json');
-      writeFileSync(basePath, JSON.stringify(base));
+      writeFileSync(
+        basePath,
+        JSON.stringify({ ...reviewedDecisions, obligationKinds }),
+      );
       const newKind = run('on', {
         PREFLIGHT_DECISIONS_PATH: basePath,
         PREFLIGHT_DECISIONS_DIRECTORY: packets,
@@ -254,6 +253,7 @@ test('a stale language-coverage digest, decision or observation snapshot is name
         newKind.stderr,
         /LANGUAGE_COVERAGE_PREFLIGHT_NEW_OBLIGATION_KIND/u,
       );
+      assert.ok(newKind.stderr.includes(`  - ${removed}\n`));
       // The packet's own file reviews the kind: green again, base untouched.
       writeFileSync(
         join(packets, 'SOME-PACKET.json'),

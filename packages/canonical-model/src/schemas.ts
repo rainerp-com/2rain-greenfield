@@ -13,7 +13,7 @@ import {
 } from './line-rows.js';
 import { BillingPlansSchema } from './billing.js';
 import { RecordTemplateBindingSchema } from './record-template.js';
-import { SurfaceMapSchema } from './map-view.js';
+import { SurfaceMapSchema } from './map-schema.js';
 import { SurfaceBoardSchema } from './board.js';
 import { BookingOperationBinding } from './booking.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
