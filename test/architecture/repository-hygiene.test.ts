@@ -260,6 +260,7 @@ const suiteDefinitions = [
       'test/postgres/build-eval-m03-and-logical-fields.test.ts',
       'test/postgres/build-eval-probes-workflows-and-repairs.test.ts',
       'test/postgres/build-eval-rate-plans.test.ts',
+      'test/postgres/builtin-extension-kinds.test.ts',
       'test/postgres/business-calendar-reader.test.ts',
       'test/postgres/business-calendar.test.ts',
       'test/postgres/catalog-extras.test.ts',

@@ -17,7 +17,6 @@ import {
   longTextFields,
 } from './editor.js';
 import {
-  LOGICAL_TYPES,
   declareLogicalFields,
   fieldDefinition,
   uniqueFieldProblem,
@@ -115,15 +114,6 @@ export function addField(
   }
   const boundary = tierBoundary(entityId);
   if (boundary) return boundary;
-  if (field.type in LOGICAL_TYPES) {
-    // CUSTOMIZE-6 named gaps: a first-party record type's amounts are bound
-    // by its own report source and storage, and line fields follow lines.
-    if (!isTenantId(entityId))
-      return unsupported(
-        'decimal, money, quantity, currency and long-text fields on built-in record types',
-        'Add these fields to your own record types for now.',
-      );
-  }
   const lineHeader = lineTableHeader(authored, entityId);
   const problem = uniqueFieldProblem(
     [field],

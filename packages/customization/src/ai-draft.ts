@@ -237,7 +237,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     'Record types you can add a field to:',
     ...targets.recordTypes.map(
       (entity) =>
-        `- ${entity.entityId} — ${entity.label}${entity.parent ? ` (line table on ${entity.parent.entityId})` : ''}`,
+        `- ${entity.entityId} — ${entity.label}${entity.tenantAuthored ? '' : ' (built-in; optional scalar fields)'}${entity.parent ? ` (line table on ${entity.parent.entityId})` : ''}`,
     ),
     'Linkable record types:',
     ...(targets.linkTargets ?? []).map(

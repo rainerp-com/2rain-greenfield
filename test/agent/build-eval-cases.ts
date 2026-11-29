@@ -1422,6 +1422,49 @@ export const BUILD_CASES: readonly BuildCase[] = [
     request: 'Highlight rentals that are overdue: return date before today.',
     expect: { outcome: 'unsupported', capabilities: ['today'] },
   },
+  {
+    id: 'G4S1A',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'On the built-in item record, add Thickness as a decimal with three decimal places.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['addField'],
+      types: [
+        {
+          names: ['item'],
+          existing: 'item',
+          fields: [decimal(3, 'thickness')],
+        },
+      ],
+    },
+  },
+  {
+    id: 'G4S1B',
+    split: 'test',
+    category: 'follow-up',
+    request:
+      'On each purchase order header, store an over-receipt tolerance in kg to two decimal places.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['addField'],
+      types: [
+        {
+          names: ['purchase order'],
+          existing: 'purchase_order',
+          fields: [
+            quantity(
+              ['kg', 'kilograms'],
+              2,
+              'over-receipt tolerance',
+              'over receipt tolerance',
+            ),
+          ],
+        },
+      ],
+    },
+  },
   // CUSTOMIZE-6 slice 1 (rule 12): decimal, money (fixed and stored),
   // quantity and long text, across rentals, logistics, clinics and
   // distribution. Written by hand from the request text before any run.

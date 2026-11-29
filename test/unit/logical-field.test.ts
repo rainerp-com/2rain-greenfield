@@ -6,6 +6,11 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {
+  builtins,
+  extensionFields,
+  extensionPatches,
+} from '../helpers/builtin-extension-kinds.js';
 
 import {
   acknowledgementForBase,
@@ -286,7 +291,159 @@ test('added fields reuse one unit spelling and name a stored currency by ID', as
   assert.match(JSON.stringify(tare), /already written .{0,2}kg/u);
 });
 
-test('built-in record types and a missing currency field are named gaps; a line table takes them later', () => {
+test('every listed built-in compiles optional extensions of all five logical kinds', async () => {
+  const targets = customization.customizationTargets(
+    normalizeApplicationPackage(base),
+  );
+  assert.deepEqual(
+    targets.recordTypes
+      .filter((t) => !t.tenantAuthored)
+      .map((t) => t.entityId)
+      .sort(),
+    builtins.map((local) => `${NS}:entity.${local}`).sort(),
+  );
+  for (const local of builtins) {
+    const patches = extensionPatches(local).map((member) => ({
+      ...member,
+      field: { ...member.field, required: true },
+    }));
+    const chain = [{ kind: 'changeSet', patches }];
+    const fields = (applied(chain).fields as Forged[]).filter((field) =>
+      field.fieldId.startsWith(`${NS}:field.custom_${local}_`),
+    );
+    assert.deepEqual(
+      fields.map((f) => f.label).sort(),
+      extensionFields.map((f) => f.label).sort(),
+    );
+    assert.ok(
+      fields.every(
+        (f) => f.presence === 'optional' && f.defaultSemantics === 'nullable',
+      ),
+    );
+    const result = await compile(chain);
+    assert.ok(
+      result.status === 'compiled',
+      `${local}: ${JSON.stringify(result).slice(0, 1800)}`,
+    );
+    const bindings = surfaceOf(result).surface.payload
+      .logicalFieldBindings as Forged[];
+    assert.deepEqual(
+      bindings
+        .filter((b) => b.entityId === patches[0]!.entity)
+        .map((b) => b.logicalType)
+        .sort(),
+      ['currencyCode', 'decimal', 'longText', 'money', 'money', 'quantity'],
+    );
+  }
+});
+
+test('built-in extensions leave the named dependency, choice, line and link refusals in place', () => {
+  const entity = (local: string) => `${NS}:entity.${local}`;
+  const thickness = extensionFields[0];
+  const apply = (change: unknown, definition = base) =>
+    customization.applyCustomizationPatches(definition, [patch(change)]);
+  for (const local of [
+    'purchase_order_line',
+    'sales_order_line',
+    'inventory_transaction',
+    'reservation',
+    'customer_invoice',
+    'goods_receipt',
+    'shipment',
+  ]) {
+    const result = apply({
+      kind: 'addField',
+      entity: entity(local),
+      field: thickness,
+    });
+    assert.equal(
+      result.status === 'refused' && result.code,
+      'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET',
+      local,
+    );
+  }
+  for (const local of builtins) {
+    const lines = apply({
+      kind: 'addLineTable',
+      entity: entity(local),
+      label: 'Extra rows',
+      fields: [{ label: 'Name', type: 'text' }],
+    });
+    assert.equal(
+      lines.status === 'unsupported' && lines.missingCapability,
+      'line tables on first-party record types',
+    );
+    const link = apply({
+      kind: 'addLink',
+      entity: entity(local),
+      label: 'Related',
+      target: entity('item'),
+    });
+    assert.equal(
+      link.status === 'unsupported' && link.missingCapability,
+      'links on this source record type',
+    );
+  }
+  for (const local of [
+    'location_type',
+    'location_status',
+    'purchase_order_payment_terms',
+  ]) {
+    const choice = apply({
+      kind: 'addChoice',
+      enumField: `${NS}:field.${local}`,
+      option: 'Another option',
+    });
+    assert.equal(
+      choice.status === 'refused' && choice.code,
+      'CUSTOMIZE_CHOICE_PLATFORM_OWNED',
+      local,
+    );
+  }
+  const fee = apply({
+    kind: 'addField',
+    entity: entity('purchase_order'),
+    field: {
+      label: 'Fee',
+      type: 'money',
+      currency: {
+        kind: 'stored',
+        fieldId: `${NS}:field.purchase_order_currency`,
+      },
+    },
+  });
+  assert.equal(
+    fee.status === 'refused' && fee.code,
+    'CUSTOMIZE_TARGET_NOT_FOUND',
+  );
+  // An existing tenant line without a matching editor or child dataset retains its own named refusal.
+  const def = applied([
+    shipmentType,
+    {
+      kind: 'addLineTable',
+      entity: shipment,
+      label: 'Packages',
+      fields: [{ label: 'Name', type: 'text' }],
+    },
+  ]);
+  def.surfaces = (def.surfaces as Forged[]).filter(
+    (s) =>
+      ![
+        NS + ':surface.custom_shipment_form',
+        NS + ':surface.custom_shipment_detail',
+      ].includes(s.surfaceId),
+  );
+  const line = apply(
+    { kind: 'addField', entity: shipment + '_lines', field: thickness },
+    def,
+  );
+  assert.equal(
+    line.status === 'unsupported' && line.missingCapability,
+    'fields on this line table',
+  );
+});
+
+test('an existing line table takes a quantity and money requires a declared currency', () => {
   const refused = (chain: unknown[]) => {
     const result = customization.applyCustomizationPatches(
       base,
@@ -295,16 +452,6 @@ test('built-in record types and a missing currency field are named gaps; a line 
     assert.notEqual(result.status, 'applied');
     return JSON.stringify(result);
   };
-  assert.match(
-    refused([
-      {
-        kind: 'addField',
-        entity: `${NS}:entity.item`,
-        field: { label: 'Weight', type: 'decimal', scale: 2 },
-      },
-    ]),
-    /built-in record types/u,
-  );
   // LINE-ROWS-1: a field added to an existing line table, of any kind, is
   // entered in its header's editor like a field declared with the table.
   const added = customization.applyCustomizationPatches(
@@ -429,7 +576,7 @@ test('the compiler refuses a quantity whose base unit is not its declared unit',
   );
 });
 
-test('the compiler refuses a logical field on a first-party record type', async () => {
+test('the compiler refuses a logical declaration on a platform-owned field', async () => {
   assert.match(
     refusedWith(
       await compile([shipmentType], (def) => {
@@ -442,7 +589,7 @@ test('the compiler refuses a logical field on a first-party record type', async 
       }),
       'a first-party logical field compiled',
     ),
-    /only a tenant record type can hold a longText field/u,
+    /must be an optional tenant extension/u,
   );
 });
 

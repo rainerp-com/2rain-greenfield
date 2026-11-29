@@ -55,9 +55,9 @@
     },
     {
       "name": "logical-compiler-tenant-check-removed",
-      "claim": "The compiler refuses a logical field on a first-party record type by name.",
+      "claim": "The compiler refuses a logical declaration on a platform-owned field.",
       "file": "packages/compiler/src/logical-fields.ts",
-      "original": "    if (!isTenantRecordType(declaration.entityId))",
+      "original": "    if (!extension)",
       "replacement": "    if (false)",
       "test": {
         "files": ["test/unit/logical-field.test.ts"]
@@ -65,7 +65,7 @@
       "kills": [
         {
           "file": "test/unit/logical-field.test.ts",
-          "name": "the compiler refuses a logical field on a first-party record type",
+          "name": "the compiler refuses a logical declaration on a platform-owned field",
           "expected": "a first-party logical field compiled"
         }
       ]

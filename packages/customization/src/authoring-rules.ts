@@ -28,7 +28,7 @@ export const AUTHORING_RULES: Readonly<
     'A link is created in the same change set as the record type it starts from; both record types must exist.',
   ],
   CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET: [
-    'Only the record types listed as targets can be customized. Line tables cannot have Address fields.',
+    'Every listed field target takes the scalar addField kinds. Fields added to built-in types are optional. For money, choose a fixed currency or a currency field added by customization on that record. Line tables cannot have Address fields.',
   ],
   CUSTOMIZE_TARGET_NOT_CHOICE: ['addChoice targets a choice field only.'],
   CUSTOMIZE_CHOICE_PLATFORM_OWNED: [

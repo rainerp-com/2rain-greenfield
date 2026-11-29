@@ -23,6 +23,7 @@
     "test/postgres/build-eval-rate-plans.test.ts": 250,
     "test/postgres/business-calendar-reader.test.ts": 55,
     "test/postgres/business-calendar.test.ts": 12,
+    "test/postgres/builtin-extension-kinds.test.ts": 300,
     "test/postgres/catalog-extras.test.ts": 71,
     "test/postgres/catalog-runtime.test.ts": 6,
     "test/postgres/communication-threads.test.ts": 5,
