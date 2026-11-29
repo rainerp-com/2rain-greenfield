@@ -1,3 +1,4 @@
+import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
 import { z } from 'zod';
 import {
   recordCreations,
@@ -1150,6 +1151,7 @@ export class PostgresModuleRuntimeInterpreter
                     line,
                     derivedSeed.input,
                     request.parentGuards,
+                    request.view.projections.operation.payload,
                   );
                   memberRows[member.key] = id;
                 }
@@ -1222,6 +1224,7 @@ export class PostgresModuleRuntimeInterpreter
                       line,
                       derivedSeed.input,
                       request.parentGuards,
+                      request.view.projections.operation.payload,
                     );
                   }
                 }
@@ -1255,6 +1258,7 @@ export class PostgresModuleRuntimeInterpreter
                 currentEntity.entityId,
                 this.#providerErrorMappings,
                 request.view.projections.surface.payload,
+                Boolean(progress),
               );
             }
           });
@@ -1333,6 +1337,7 @@ export class PostgresModuleRuntimeInterpreter
                     currentEntity.entityId,
                     this.#providerErrorMappings,
                     request.view.projections.surface.payload,
+                    Boolean(progress),
                   );
                 }
               },
@@ -2376,9 +2381,7 @@ async function lockProgressSourceParents(
     if (row) parents.push({ ...row, type: relation.targetEntityId });
   }
   for (const parent of parents.sort(
-    (a, b) =>
-      compareEntry([a.type, a.id], [b.type, b.id]) ||
-      compareEntry([a.id, a.id], [b.id, b.id]),
+    (a, b) => compareCodeUnits(a.type, b.type) || compareCodeUnits(a.id, b.id),
   )) {
     const table = requiredEntity(storage, parent.type);
     const result = await client.query(
@@ -2431,7 +2434,14 @@ async function executeMutationOnClient(
   const definition = request.definition;
   switch (definition.effect.kind) {
     case 'createRecordEffect':
-      await insertRecord(client, storage, entity, input, request.parentGuards);
+      await insertRecord(
+        client,
+        storage,
+        entity,
+        input,
+        request.parentGuards,
+        request.view.projections.operation.payload,
+      );
       break;
     case 'updateRecordEffect':
       await requireExistingParentGuards(
@@ -2744,6 +2754,7 @@ async function insertRecord(
   entity: StorageEntity,
   input: MutationInput,
   parentGuards: readonly SemanticOperationParentGuard[],
+  catalog: unknown,
 ): Promise<void> {
   const columns = ['tenant_id', 'environment_id', entity.recordIdentity.column];
   const values: unknown[] = [];
@@ -2789,6 +2800,20 @@ async function insertRecord(
   const relationById = new Map(
     relations.map((relation) => [relation.relationId, relation]),
   );
+  const progressRelations = new Set<string>();
+  if (input.systemInput && Object.keys(input.relations).length) {
+    for (const { progress } of parsePinnedOperationCatalog(catalog)) {
+      if (progress?.action !== 'apply') continue;
+      for (const { link, measure } of progress.links) {
+        if (link.targetLineType === entity.entityId) {
+          progressRelations.add(link.sourceRelation);
+          progressRelations.add(link.lineParentRelation);
+        }
+        if (measure.sourceLineType === entity.entityId)
+          progressRelations.add(measure.sourceParentRelation);
+      }
+    }
+  }
   for (const [relationId, recordId] of Object.entries(input.relations).sort(
     compareEntry,
   )) {
@@ -2805,6 +2830,7 @@ async function insertRecord(
       relation,
       recordId,
       parentGuards,
+      progressRelations.has(relationId) ? input.systemInput?.value : undefined,
     );
     columns.push(relation.relationColumn.physicalName);
     parameters.push(parameter(values, recordId));
@@ -2968,6 +2994,7 @@ async function requireRelationTarget(
   relation: StorageTargetPayloadV1['relations'][number],
   recordId: string,
   parentGuards: readonly SemanticOperationParentGuard[],
+  company?: string,
 ): Promise<void> {
   const target = requiredEntity(storage, relation.targetEntityId);
   const values: unknown[] = [];
@@ -2976,6 +3003,11 @@ async function requireRelationTarget(
       target,
       [
         `${quoted(target.recordIdentity.column)} = ${parameter(values, recordId)}`,
+        ...(company && target.legalEntity
+          ? [
+              `${quoted(target.legalEntity.column)} = ${parameter(values, company)}`,
+            ]
+          : []),
       ],
       'LIMIT 1 FOR SHARE',
     ),
@@ -9200,6 +9232,7 @@ export function translateModuleProviderError(
   entityId: string,
   providerErrorMappings: readonly ModuleProviderErrorMapping[] = [],
   surface?: unknown,
+  progress = false,
 ): ModuleRuntimeInterpreterError {
   const entity = requiredEntity(storage, entityId);
   if (error instanceof ModuleRuntimeInterpreterError) return error;
@@ -9208,7 +9241,7 @@ export function translateModuleProviderError(
   const message = providerErrorProperty(error, 'message');
   if (code === 'P0001' && message && /^PROGRESS_[A-Z_]+$/u.test(message))
     return failure(message, message);
-  if (code === '40P01' || code === '40001')
+  if (progress && (code === '40P01' || code === '40001'))
     return failure(
       'MODULE_WRITE_RETRYABLE',
       'Concurrent write conflict. Retry the operation.',

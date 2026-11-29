@@ -252,6 +252,32 @@ export function bindProgress(
       }
     }
   }
+  const governedTypes = new Set([
+    ...measures.map((m) => m.sourceLineType),
+    ...links.flatMap((l) => [l.targetHeaderType, l.targetLineType]),
+  ]);
+  for (const op of revision.operations) {
+    if (
+      op.lifecycle !== 'active' ||
+      op.effect.kind !== 'registeredCapabilityEffect'
+    )
+      continue;
+    const readBack = revision.queries.find(
+      (q) => q.queryId === op.readBack.targetId,
+    );
+    const permission = revision.permissions.find(
+      (p) => p.permissionId === op.permission.targetId,
+    );
+    if (
+      (readBack && governedTypes.has(readBack.sourceEntity.targetId)) ||
+      (permission && governedTypes.has(permission.resource.targetId))
+    )
+      return refuse(
+        '$.operations',
+        op.operationId,
+        'A capability writer of a progress record requires a posting seat with the progress block.',
+      );
+  }
   return { status: 'bound', operations };
 }
 

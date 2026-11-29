@@ -64,25 +64,32 @@ test(
             type: string,
             values: Record<string, string>,
             relations: Record<string, string> = {},
+            company: string = COMPANY,
           ) => {
             const recordId = randomUUID();
             const result = await world.invoke(type + '_create', {
               recordId,
-              legalEntityId: COMPANY,
+              legalEntityId: company,
               values,
               relations,
             });
             assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
             return recordId;
           };
-          const header = (type: string) =>
-            create(type, { [field(type + '_name')]: randomUUID() });
+          const header = (type: string, company: string = COMPANY) =>
+            create(
+              type,
+              { [field(type + '_name')]: randomUUID() },
+              {},
+              company,
+            );
           const line = (
             type: string,
             parent: string,
             qty: string,
             unit: string,
             authority?: string,
+            company: string = COMPANY,
           ) =>
             create(
               type + '_lines',
@@ -97,9 +104,17 @@ test(
                   [relation(type + '_lines_authority')]: authority,
                 }),
               },
+              company,
             );
-          const source = async (cap = '10') =>
-            line(sourceType, await header(sourceType), cap, 'hours');
+          const source = async (cap = '10', company: string = COMPANY) =>
+            line(
+              sourceType,
+              await header(sourceType, company),
+              cap,
+              'hours',
+              undefined,
+              company,
+            );
           const draft = async (
             src: string,
             qty: string,
@@ -256,16 +271,38 @@ test(
           await t.test(
             'a foreign source and an unknown source give identical refusals',
             async () => {
+              const south = randomUUID();
+              await world.invoke('legal_entity_create', {
+                recordId: south,
+                values: {
+                  [field('legal_entity_code')]: 'PROGRESSB',
+                  [field('legal_entity_name')]: 'Second company',
+                  [field('legal_entity_status')]: id(
+                    'option',
+                    'legal_entity_status_active',
+                  ),
+                  [field('legal_entity_is_default')]: false,
+                },
+              });
               const src = await source(),
-                foreign = await source(),
+                foreign = await source('10', south),
                 d = await draft(src, '1');
               // Isolate the definer from the independent same-company FK on staging.
               const admin = await pool.connect();
               try {
                 await admin.query('SET session_replication_role=replica');
-                await admin.query(
-                  `UPDATE ${table(sourceType + '_lines')} SET legal_entity_id=$2 WHERE record_id=$1`,
-                  [foreign, randomUUID()],
+                const stagedUnknown = await errorBody(
+                  line(ticket, d.recordId, '1', 'hours', randomUUID()),
+                );
+                assert.match(
+                  stagedUnknown ?? '',
+                  /MODULE_RELATION_TARGET_NOT_FOUND/u,
+                );
+                assert.equal(
+                  await errorBody(
+                    line(ticket, d.recordId, '1', 'hours', foreign),
+                  ),
+                  stagedUnknown,
                 );
                 const setSource = (value: string) =>
                   admin.query(

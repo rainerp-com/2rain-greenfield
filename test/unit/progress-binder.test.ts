@@ -165,6 +165,28 @@ test('progress refuses unguarded generic writers, counted transitions, non-leaf 
     assert.match(result.message, reason, name);
     assert.ok(result.subjectId, name);
   }
+  const capability = normalized(original);
+  const executor = capability.operations.find(
+    (op) => op.effect.kind === 'registeredCapabilityEffect',
+  )!;
+  const targetRead = capability.queries.find(
+    (q) =>
+      q.sourceEntity.targetId === original.progressLinks[0].targetHeaderType,
+  )!;
+  const alternate = {
+    ...capability,
+    operations: capability.operations.map((op) =>
+      op === executor
+        ? { ...op, readBack: { ...op.readBack, targetId: targetRead.queryId } }
+        : op,
+    ),
+  } as typeof capability;
+  const refused = bindProgress(alternate);
+  assert.ok(
+    refused.status === 'refused' &&
+      refused.subjectId === executor.operationId &&
+      /capability writer/u.test(refused.message),
+  );
   for (const id of [
     original.progressMeasures[0].sourceParentRelation,
     original.progressLinks[0].lineParentRelation,
