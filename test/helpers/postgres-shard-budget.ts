@@ -72,3 +72,43 @@ export function shardsOverBudget(
         `${id} is estimated at ${String(seconds)} s, over the ${String(estimates.budgetSeconds)} s budget${fileCount === 1 ? ` and the ${String(estimates.singleFileShardCeilingSeconds)} s single-file ceiling` : ''} (heaviest: ${heaviest.join(', ')}). Move a file to a lighter shard in package.json and test/helpers/reachability-producers.ts, identically, and update the catch-all exclusion list if it moves out of postgres-3; record its seconds in test/helpers/postgres-shard-estimates.json.`,
     );
 }
+
+/**
+ * CI-11: pack files into `binCount` shards, longest file first into the
+ * lightest shard (the standard greedy packing, within 4/3 of the best possible
+ * slowest shard). `fixed` shards already hold files that must stay together
+ * (the catch-all shard); packing adds to the lightest shard, fixed or not, so
+ * a fixed shard that is already heavy simply receives nothing. Ties break on
+ * the lower shard number and the file name, so the same estimates always give
+ * the same layout.
+ */
+export function packShards(
+  estimates: ShardEstimates,
+  files: readonly string[],
+  binCount: number,
+  fixed: ReadonlyMap<number, readonly string[]> = new Map(),
+): string[][] {
+  if (!Number.isInteger(binCount) || binCount < 1) {
+    throw new Error(`A shard count must be a positive integer: ${binCount}`);
+  }
+  const seconds = (file: string): number =>
+    estimates.files[file] ?? estimates.unrecordedFileSeconds;
+  const bins: string[][] = Array.from({ length: binCount }, (_, index) => [
+    ...(fixed.get(index + 1) ?? []),
+  ]);
+  const load = bins.map((bin) =>
+    bin.reduce((sum, file) => sum + seconds(file), 0),
+  );
+  const ordered = [...files].sort(
+    (a, b) => seconds(b) - seconds(a) || a.localeCompare(b),
+  );
+  for (const file of ordered) {
+    let lightest = 0;
+    for (let index = 1; index < binCount; index += 1) {
+      if ((load[index] ?? 0) < (load[lightest] ?? 0)) lightest = index;
+    }
+    bins[lightest]?.push(file);
+    load[lightest] = (load[lightest] ?? 0) + seconds(file);
+  }
+  return bins.map((bin) => bin.sort());
+}

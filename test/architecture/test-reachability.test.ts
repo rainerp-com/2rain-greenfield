@@ -34,6 +34,7 @@ import {
 } from '../helpers/node-reporter-core.mjs';
 import {
   estimateShards,
+  packShards,
   shardsOverBudget,
   type ShardEstimates,
 } from '../helpers/postgres-shard-budget.js';
@@ -1131,4 +1132,23 @@ test('a failed browser job keeps Playwright traces (CI-7)', () => {
     job,
     /- name: Retain browser failure traces\n {8}if: failure\(\)\n {8}uses: actions\/upload-artifact@[0-9a-f]{40} # v4\n {8}with:\n {10}name: browser-failure-traces-\$\{\{ github\.sha \}\}\n {10}path: apps\/web\/test-results\/\n/u,
   );
+});
+
+test('packShards places every file once and keeps fixed shards', () => {
+  const estimates: ShardEstimates = {
+    budgetSeconds: 100,
+    singleFileShardCeilingSeconds: 200,
+    unrecordedFileSeconds: 10,
+    files: { a: 90, b: 60, c: 50, d: 40, e: 5 },
+  };
+  const bins = packShards(
+    estimates,
+    ['a', 'b', 'c', 'd'],
+    3,
+    new Map([[3, ['e']]]),
+  );
+  assert.equal(bins.length, 3);
+  assert.deepEqual(bins.flat().sort(), ['a', 'b', 'c', 'd', 'e']);
+  assert.ok(bins[2]?.includes('e'));
+  assert.throws(() => packShards(estimates, ['a'], 0));
 });
