@@ -1928,10 +1928,19 @@ class SemanticVerificationExecutor {
         fixture.previousValues,
         relations,
       );
+      // X7: an update witness's civil text is a whole typed date-time
+      // entry, exactly as a create's is (a date-time compared with another
+      // is witnessed on update too).
+      const storageEntity = this.#requiredStorageEntity(entityId);
       return {
         recordId: prior.recordId,
         expectedRevision: 1,
-        patch: fixture.values,
+        patch: Object.fromEntries(
+          Object.entries(fixture.values).map(([fieldId, value]) => [
+            fieldId,
+            dateTimeFixtureValue(storageEntity, fieldId, value),
+          ]),
+        ),
       };
     };
     const positiveProbe =
