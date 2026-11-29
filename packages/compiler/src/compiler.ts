@@ -72,6 +72,9 @@ import { lineTotalsOf } from './projections.js';
 import {
   bindOpenItems,
   declaresOpenItems,
+  hasOpenItemPostings,
+  openItemPostingCatalogMatches,
+  OPEN_ITEM_POSTING_READER,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
 import {
@@ -2462,19 +2465,21 @@ function verifyCompleteness(
     // the record template reader; each claims every reader below it.
     // The document-posting reader tops the ladder (DOCUMENT-POSTING), then
     // the open-item reader (OPEN-ITEM-1).
-    (hasDocumentPosting(packageRevision)
-      ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-      : declaresOpenItems(packageRevision)
-        ? operationFloor !== OPEN_ITEM_OPERATION_READER
-        : lineTotalsRaiseOperationFloor(packageRevision)
-          ? operationFloor !== LINE_TOTALS_OPERATION_READER
-          : hasRecordTemplateBinding(packageRevision)
-            ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-            : hasBookingOperations(packageRevision)
-              ? operationFloor !== bookingReaderFloor(packageRevision)
-              : declaredRules &&
-                operationFloor !==
-                  requiredFormulaValidationOperationReader(declaredRules)) ||
+    (hasOpenItemPostings(packageRevision)
+      ? operationFloor !== OPEN_ITEM_POSTING_READER
+      : hasDocumentPosting(packageRevision)
+        ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+        : declaresOpenItems(packageRevision)
+          ? operationFloor !== OPEN_ITEM_OPERATION_READER
+          : lineTotalsRaiseOperationFloor(packageRevision)
+            ? operationFloor !== LINE_TOTALS_OPERATION_READER
+            : hasRecordTemplateBinding(packageRevision)
+              ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+              : hasBookingOperations(packageRevision)
+                ? operationFloor !== bookingReaderFloor(packageRevision)
+                : declaredRules &&
+                  operationFloor !==
+                    requiredFormulaValidationOperationReader(declaredRules)) ||
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
     (lineTotalsOf(packageRevision).rollups.size > 0
@@ -2546,6 +2551,10 @@ function verifyCompleteness(
     },
   );
   if (
+    !openItemPostingCatalogMatches(
+      packageRevision,
+      byFamily.get(PROJECTION_FAMILY_IDS.operationCatalog),
+    ) ||
     documentPostingProblem ||
     canonicalize(documentPostingCatalogTerms(packageRevision)) !==
       canonicalize(

@@ -572,6 +572,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               : binding.bindingVersion === 'openItem.void/v1'
                 ? await this.#void(client, request, prepared, binding)
                 : await this.#unapply(client, request, prepared, binding);
+        if (
+          binding.bindingVersion === 'openItem.issue/v1' ||
+          binding.bindingVersion === 'openItem.void/v1'
+        ) {
+          await client.query('SELECT platform.open_item_post($1,$2,$3,$4)', [
+            grant,
+            request.view.release.releaseId,
+            request.definition.operationId,
+            prepared.recordId,
+          ]);
+        }
         const metadata = {
           legalEntityId: {
             classification: 'INTERNAL' as const,

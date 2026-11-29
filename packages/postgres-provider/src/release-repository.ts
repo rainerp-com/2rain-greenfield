@@ -1,3 +1,4 @@
+import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
   lineTotalsReaderFloors,
   LINE_TOTALS_OPERATION_READER,
@@ -6,6 +7,9 @@ import {
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import {
   declaresOpenItems,
+  hasOpenItemPostings,
+  openItemPostingCatalogMatches,
+  OPEN_ITEM_POSTING_READER,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
 import {
@@ -1121,6 +1125,16 @@ function verifyCompiledRelease(
     );
     const declared = documentPostingCatalogTerms(layoutDefinition);
     if (
+      !openItemPostingCatalogMatches(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        catalog,
+      )
+    )
+      throw integrity(
+        'DOCUMENT_POSTING_PROJECTION_CONTRACT_MISMATCH',
+        'Open item posting disagrees with its declaration.',
+      );
+    if (
       canonicalize(declared) !==
         canonicalize(documentPostingCatalogTerms(catalog)) ||
       (declared.length > 0 &&
@@ -1323,20 +1337,22 @@ function verifyFormulaProjectionReference(
   if (
     references.length !== Number(Boolean(declaring)) ||
     // DOCUMENT-POSTING: the document-posting reader tops the ladder.
-    (hasDocumentPosting(normalized)
-      ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-      : openItems
-        ? operationFloor !== OPEN_ITEM_OPERATION_READER
-        : lineTotals.operation
-          ? operationFloor !== LINE_TOTALS_OPERATION_READER
-          : hasRecordTemplateBinding(normalized)
-            ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-            : hasBookingOperations(normalized)
-              ? operationFloor !== bookingReaderFloor(normalized)
-              : rules.length
-                ? operationFloor !==
-                  requiredFormulaValidationOperationReader(rules)
-                : operationFloor >= LITERAL_VALIDATION_OPERATION_READER) ||
+    (hasOpenItemPostings(normalized)
+      ? operationFloor !== OPEN_ITEM_POSTING_READER
+      : hasDocumentPosting(normalized)
+        ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+        : openItems
+          ? operationFloor !== OPEN_ITEM_OPERATION_READER
+          : lineTotals.operation
+            ? operationFloor !== LINE_TOTALS_OPERATION_READER
+            : hasRecordTemplateBinding(normalized)
+              ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+              : hasBookingOperations(normalized)
+                ? operationFloor !== bookingReaderFloor(normalized)
+                : rules.length
+                  ? operationFloor !==
+                    requiredFormulaValidationOperationReader(rules)
+                  : operationFloor >= LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     (lineTotals.query
       ? queryFloor !== ROLLUP_QUERY_READER

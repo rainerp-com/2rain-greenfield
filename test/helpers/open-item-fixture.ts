@@ -151,6 +151,7 @@ export const patches = [
       { label: 'Name', type: 'text', required: true },
       { label: 'Currency', type: 'currency', required: true },
       { label: 'Number', type: 'text' },
+      { label: 'Document date', type: 'date' },
       { label: 'Amount', ...money },
       ...figures,
     ],
@@ -194,6 +195,7 @@ export const patches = [
       { label: 'Name', type: 'text', required: true },
       { label: 'Currency', type: 'currency', required: true },
       { label: 'Number', type: 'text' },
+      { label: 'Document date', type: 'date' },
       ...figures,
     ],
   },
@@ -341,6 +343,7 @@ const openItem = (
 });
 
 export interface OpenItemOptions {
+  readonly posting?: boolean;
   /** Leave the generated issue transition generic (amendment 7's refusal). */
   readonly genericIssue?: boolean;
   /** Leave archive and restore without the draft-only precondition. */
@@ -495,6 +498,34 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
       unapplyOperationId: UNAPPLY_CREDIT,
     },
   ];
+  if (options.posting) {
+    for (const [i, local] of ITEMS.entries()) {
+      authored.openItems[i].documentDateFieldId = field(
+        `${local}_document_date`,
+      );
+    }
+    const role = (name: string) => `northstar.ledger:role.${name}`;
+    authored.openItemPostings = ITEMS.map((local) => ({
+      id: `${NS}:posting.custom_${local}`,
+      version: 1,
+      openItemEntityId: entity(local),
+      counterRole:
+        local === 'fee_note'
+          ? {
+              lineRoleFieldId: line('item'),
+              defaultRoleId: role('revenue'),
+              allowedRoleIds: [role('other_income'), role('revenue')],
+            }
+          : {
+              defaultRoleId: role(
+                local === 'receipt' ? 'undeposited_funds' : 'revenue',
+              ),
+              allowedRoleIds: [
+                role(local === 'receipt' ? 'undeposited_funds' : 'revenue'),
+              ],
+            },
+    }));
+  }
   return { authored, bindings };
 }
 
