@@ -31,6 +31,7 @@ const suiteDefinitions = [
     discoveryPattern: 'test/unit/**/*.test.ts',
     expectedFiles: [
       'test/unit/address-connector.test.ts',
+      'test/unit/apply-split-digests.test.ts',
       'test/unit/calculated-display.test.ts',
       'test/unit/canonical-model/diagnostic-ordering.test.ts',
       'test/unit/canonical-model/disclosure-tier.test.ts',
