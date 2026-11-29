@@ -242,13 +242,42 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     ...(targets.bookingRules?.blocks.length
       ? [
           'Resource block targets:',
-          ...targets.bookingRules.blocks.map((t) => JSON.stringify(t)),
+          ...targets.bookingRules.blocks.map(
+            ({ resourceEntity, label, fields, current }) =>
+              JSON.stringify({
+                resourceEntity,
+                label,
+                fields,
+                current: current?.predicate,
+              }),
+          ),
         ]
       : []),
     ...(targets.bookingRules?.eligibility.length
       ? [
           'Resource eligibility targets:',
-          ...targets.bookingRules.eligibility.map((t) => JSON.stringify(t)),
+          ...targets.bookingRules.eligibility.map(
+            ({
+              holdOperationId,
+              owner,
+              resource,
+              candidate,
+              workFields,
+              fields,
+              related,
+              current,
+            }) =>
+              JSON.stringify({
+                holdOperationId,
+                owner,
+                resource,
+                candidate,
+                workFields,
+                fields,
+                related,
+                current,
+              }),
+          ),
         ]
       : []),
     ...(targets.bookingClasses?.length

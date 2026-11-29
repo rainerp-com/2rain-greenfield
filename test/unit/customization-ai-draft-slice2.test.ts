@@ -119,6 +119,20 @@ test('the kind descriptions are generated from the patch schemas', () => {
     describeDrafterKind('saveWorkflow'),
     /workflowId: text matching \^\[a-z\]\[a-z0-9-\]\{0,63\}\$/u,
   );
+  const block = describeDrafterKind('declareResourceBlock');
+  for (const key of ['resourceEntity', 'fieldId', 'values', 'retire'])
+    assert.ok(block.includes(key), key);
+  const eligibility = describeDrafterKind('declareResourceEligibility');
+  for (const key of [
+    'holdOperationId',
+    'workFields',
+    'required',
+    'relationId',
+    'queryId',
+    'retire',
+  ])
+    assert.ok(eligibility.includes(key), key);
+  assert.match(eligibility, /blank.*no candidate is eligible/u);
   assert.doesNotMatch(describeDrafterKind('addField'), /screens/u);
 });
 

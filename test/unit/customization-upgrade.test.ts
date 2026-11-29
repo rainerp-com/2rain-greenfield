@@ -728,7 +728,9 @@ test('booking rules replay active and retired over label edits, a new field and 
   declaration(renamed, 'entities', 'entityId', equipment).label = 'Machine';
   declaration(renamed, 'fields', 'fieldId', zoneId).label = 'Service region';
   const status = declaration(renamed, 'fields', 'fieldId', statusId);
-  ((status.fieldType as Base).options as Base[])[0]!.label = 'Serviceable';
+  ((status.fieldType as Base).options as Base[]).find(
+    (o) => o.optionId === bookingRuleDrafts.RB02.resourceBlock.values[0],
+  )!.label = 'Out of service';
   declaration(
     renamed,
     'permissions',

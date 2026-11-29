@@ -265,10 +265,20 @@ export function renderReleaseDiff(input: {
       }
       if (b.resourceEligibility) {
         const c = b.resourceEligibility;
-        const candidate =
-          c.source === 'candidate'
-            ? 'the candidate'
-            : 'a linked or child record';
+        const holder = definition.fields.find((f) => f.fieldId === c.fieldId)
+          ?.entity as Json | undefined;
+        const candidate = holder
+          ? 'a “' +
+            entityLabel(definition, String(holder.targetId)) +
+            '” record'
+          : 'the candidate';
+        const relation =
+          c.source === 'related'
+            ? definition.relations?.find((r) => r.relationId === c.relationId)
+            : undefined;
+        const path = relation
+          ? ' through “' + String(relation.label ?? relation.relationId) + '”'
+          : '';
         const work = c.workFields
           .map((f) => '“' + fieldLabel(definition, f) + '”')
           .join(' or ');
@@ -282,7 +292,7 @@ export function renderReleaseDiff(input: {
             b.slotId,
           {
             terms: canonicalize(c),
-            added: `${c.required ? 'Requires' : 'Suggests'} a match for ${scope} when “${fieldLabel(definition, c.fieldId)}” on ${candidate} equals ${work} on the work record. ${c.required ? 'When all selected work values are blank, no candidate is eligible.' : 'Named bookings remain available without a match.'}`,
+            added: `${c.required ? 'Requires' : 'Suggests'} a match for ${scope} when “${fieldLabel(definition, c.fieldId)}” on ${candidate}${path} equals ${work} on the work record. ${c.required ? 'When all selected work values are blank, no candidate is eligible.' : 'Named bookings remain available without a match.'}`,
             removed: `Removes the eligibility condition for ${scope}. Existing bookings keep their commands.`,
           },
         );

@@ -44,11 +44,15 @@ export const ResourceBlockPatch = z.strictObject({
   ...header,
   choices: blockChoices.nullable(),
 });
-export const ResourceEligibilityPatch = z.strictObject({
-  kind: z.literal(eligibilityKind),
-  ...header,
-  choices: eligibilityChoices.nullable(),
-});
+export const ResourceEligibilityPatch = z
+  .strictObject({
+    kind: z.literal(eligibilityKind),
+    ...header,
+    choices: eligibilityChoices.nullable(),
+  })
+  .describe(
+    'Match stored work to a resource. When all work values of a required condition are blank, no candidate is eligible. Related conditions are advisory.',
+  );
 const action = z.literal('declare');
 const retire = z.literal('retire');
 export const ResourceBlockDraft = z.strictObject({
@@ -303,6 +307,45 @@ export function bookingRuleTargets(source: Catalog) {
 }
 export type BookingRuleTargets = ReturnType<typeof bookingRuleTargets>;
 
+function invalidBlockField(
+  offer: BookingRuleTargets['blocks'][number],
+  predicate: z.infer<typeof BookingResourceBlocks>,
+) {
+  const field = offer.fields.find((f) => f.fieldId === predicate.fieldId);
+  if (!field) return predicate.fieldId;
+  return predicate.values.find(
+    (id) => !field.values.some((v) => v.valueId === id),
+  );
+}
+
+function relatedList(
+  offer: BookingRuleTargets['eligibility'][number],
+  predicate: z.infer<typeof BookingResourceEligibility>,
+) {
+  return predicate.source === 'related'
+    ? offer.related.find(
+        (r) =>
+          r.relationId === predicate.relationId &&
+          r.queryId === predicate.queryId,
+      )
+    : undefined;
+}
+function invalidEligibilityField(
+  offer: BookingRuleTargets['eligibility'][number],
+  predicate: z.infer<typeof BookingResourceEligibility>,
+) {
+  const related = relatedList(offer, predicate);
+  if (predicate.source === 'related' && !related) return predicate.relationId;
+  const field = (related?.fields ?? offer.fields).find(
+    (f) => f.fieldId === predicate.fieldId,
+  );
+  if (!field) return predicate.fieldId;
+  return predicate.workFields.find(
+    (id) =>
+      !offer.workFields.some((f) => f.fieldId === id && f.type === field.type),
+  );
+}
+
 function blockChoicesFor(
   t: BookingRuleTargets['blocks'][number],
   op: Bind,
@@ -321,20 +364,12 @@ function eligibilityChoicesFor(
   t: BookingRuleTargets['eligibility'][number],
   predicate: z.infer<typeof BookingResourceEligibility>,
 ) {
-  const related =
-    predicate.source === 'related'
-      ? t.related.find(
-          (r) =>
-            r.relationId === predicate.relationId &&
-            r.queryId === predicate.queryId,
-        )
-      : undefined;
   return {
     anchors: t.anchors,
     availability: t.availability,
     candidateEntity: t.candidateEntity,
     candidateReadPermission: t.candidateReadPermission,
-    relatedReadPermission: related?.permissionId ?? null,
+    relatedReadPermission: relatedList(t, predicate)?.permissionId ?? null,
     predicate: { ...predicate, workFields: ordered(predicate.workFields) },
   };
 }
@@ -349,9 +384,12 @@ export function draftResourceBlock(
       'Choose an offered resource with the requested rule state.',
     );
   const pred = d.action === 'retire' ? t.current!.predicate : d;
-  const f = t.fields.find((f) => f.fieldId === pred.fieldId);
-  if (!f || !pred.values.every((id) => f.values.some((v) => v.valueId === id)))
-    throw new Error('Choose the offered choice field and its value IDs.');
+  const problem = invalidBlockField(t, pred);
+  if (problem)
+    throw new Error(
+      'Choose an offered field and its choice value IDs. Unavailable ID: ' +
+        problem,
+    );
   const op =
     t.anchors.find((a) => a.operationId === t.current?.operationId) ??
     t.anchors[0]!;
@@ -374,21 +412,11 @@ export function draftResourceEligibility(
   if (!t || (d.action === 'retire' ? !t.current : !!t.current))
     throw new Error('Choose an offered hold with the requested rule state.');
   const pred = d.action === 'declare' ? d.condition : t.current!;
-  const fields =
-    pred.source === 'candidate'
-      ? t.fields
-      : t.related.find(
-          (r) => r.relationId === pred.relationId && r.queryId === pred.queryId,
-        )?.fields;
-  const field = fields?.find((f) => f.fieldId === pred.fieldId);
-  if (
-    !field ||
-    !pred.workFields.every((id) =>
-      t.workFields.some((f) => f.fieldId === id && f.type === field.type),
-    )
-  )
+  const problem = invalidEligibilityField(t, pred);
+  if (problem)
     throw new Error(
-      'Choose comparable fields from the offered work and candidate or related list.',
+      'Choose comparable fields from the work and candidate or related list. Unavailable ID: ' +
+        problem,
     );
   const choices = eligibilityChoicesFor(t, pred);
   const targetId = t.anchors[0]!.operationId;
@@ -403,6 +431,7 @@ export function draftResourceEligibility(
 export function isBookingRule(p: SingleCustomizationPatch): p is Patch {
   return p.kind === blockKind || p.kind === eligibilityKind;
 }
+/** Only a retirement of this exact tenant revision releases its field and authority dependencies. */
 export function retiredBookingRules(chain: readonly CustomizationPatch[]) {
   const latest = new Map<string, Patch>();
   const retired = new Set<Patch>();
@@ -450,36 +479,18 @@ export function applyBookingRule(
       (a) => a.operationId === p.choices!.anchors[0]!.operationId,
     );
     if (!op) return p.choices.anchors[0]!.operationId;
-    const pred = p.choices.predicate,
-      field = t.fields.find((f) => f.fieldId === pred.fieldId);
-    if (!field) return pred.fieldId;
-    const missing = pred.values.find(
-      (id) => !field.values.some((v) => v.valueId === id),
-    );
-    if (missing) return missing;
+    const pred = p.choices.predicate;
+    const problem = invalidBlockField(t, pred);
+    if (problem) return problem;
     if (canonicalize(blockChoicesFor(t, op, pred)) !== canonicalize(p.choices))
       return op.operationId;
   } else {
     const t = offers.eligibility.find((t) => t.holdOperationId === p.targetId);
     if (!t || t.current) return p.targetId;
     const pred = p.choices.predicate;
-    const related =
-      pred.source === 'related'
-        ? t.related.find(
-            (r) =>
-              r.relationId === pred.relationId && r.queryId === pred.queryId,
-          )
-        : undefined;
-    if (pred.source === 'related' && !related) return pred.relationId;
-    const field = (related?.fields ?? t.fields).find(
-      (f) => f.fieldId === pred.fieldId,
-    );
-    if (!field) return pred.fieldId;
-    const missing = pred.workFields.find(
-      (id) =>
-        !t.workFields.some((f) => f.fieldId === id && f.type === field.type),
-    );
-    if (missing) return missing;
+    if (t.anchors[0]!.operationId !== p.targetId) return p.targetId;
+    const problem = invalidEligibilityField(t, pred);
+    if (problem) return problem;
     if (
       canonicalize(eligibilityChoicesFor(t, pred)) !== canonicalize(p.choices)
     )
