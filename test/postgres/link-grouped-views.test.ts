@@ -10,12 +10,12 @@ import {
 } from '../../apps/api/src/composition-root.js';
 import {
   LINK_GROUP_SURFACE_READER,
-  REPORT_LINK_GROUP_SURFACE_READER,
   RESTRICTED_KEY,
   RESTRICTED_LINK_GROUP,
   ReportChoicesSchema,
 } from '../../packages/canonical-model/src/index.js';
 import { reportQueryId } from '../../packages/canonical-model/src/declared-report.js';
+import { REPORT_LINK_GROUP_SURFACE_READER } from '../../packages/canonical-model/src/declared-report-v2.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { draftMapRevision } from '../../packages/customization/src/map-revision.js';
 import { draftReport } from '../../packages/customization/src/report-revision.js';
