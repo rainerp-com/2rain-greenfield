@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "packet": "BILLING-SUPPLY-SEAM",
+  "entries": [
+    {
+      "name": "supply-seam-per-component-role",
+      "claim": "Each component's line is drafted with its own declared role, never the first component's (damage booked as rent).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "    const entry = declared.find((e) => e.componentId === componentId);",
+      "replacement": "    const entry = declared[0];",
+      "test": {
+        "files": ["test/postgres/billing-supply-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-supply-posting.test.ts",
+          "name": "rent and the waiver are drafted under their own roles and posted to them",
+          "expected": "each component must carry its own declared role \\(damage booked as rent\\)"
+        }
+      ]
+    },
+    {
+      "name": "supply-seam-role-unbound",
+      "claim": "A role on a type with no line role field refuses at supply, never dropped to the default role.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "  } else if (line.roleId !== undefined)\n    return refused('openItem.supplyRoleUnbound');\n",
+      "replacement": "  }\n",
+      "test": {
+        "files": ["test/compiler/billing-supply-seam.test.ts"],
+        "namePattern": "^BILLING-SUPPLY-SEAM: the supply API refuses a role or code the type cannot take, before any write$"
+      },
+      "kills": [
+        {
+          "file": "test/compiler/billing-supply-seam.test.ts",
+          "name": "BILLING-SUPPLY-SEAM: the supply API refuses a role or code the type cannot take, before any write",
+          "expected": "a role the type cannot store must refuse, never be dropped to the default"
+        }
+      ]
+    },
+    {
+      "name": "supply-seam-role-invalid",
+      "claim": "A role outside the posting's allowed set (a control role) refuses at supply, before insert.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "    if (line.roleId === undefined || !role.allowedRoleIds.includes(line.roleId))",
+      "replacement": "    if (line.roleId === undefined)",
+      "test": {
+        "files": ["test/compiler/billing-supply-seam.test.ts"],
+        "namePattern": "^BILLING-SUPPLY-SEAM: the supply API refuses a role or code the type cannot take, before any write$"
+      },
+      "kills": [
+        {
+          "file": "test/compiler/billing-supply-seam.test.ts",
+          "name": "BILLING-SUPPLY-SEAM: the supply API refuses a role or code the type cannot take, before any write",
+          "expected": "a control role must never be supplied to a line"
+        }
+      ]
+    },
+    {
+      "name": "supply-seam-stale-role",
+      "claim": "An unissued supplied line whose stored role differs from the current plan is re-drafted by the next Generate (design read amendment 2a).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "                    (roleDeclared &&",
+      "replacement": "                    (false &&",
+      "test": {
+        "files": ["test/postgres/billing-supply-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-supply-posting.test.ts",
+          "name": "a draft line whose stored role differs from the plan is re-drafted by the next Generate",
+          "expected": "a line whose stored role no longer matches the plan must be re-drafted"
+        }
+      ]
+    },
+    {
+      "name": "supply-seam-no-default",
+      "claim": "A drafts-bound document whose line role field declares a default refuses at compile, so the activation backfill cannot fill a supplied line past the fence (design read amendment 1).",
+      "file": "packages/compiler/src/billing.ts",
+      "original": "      if (field && 'defaultValue' in field && field.defaultValue !== undefined)",
+      "replacement": "      if (false)",
+      "test": {
+        "files": ["test/compiler/billing-supply-seam.test.ts"],
+        "namePattern": "^BILLING-SUPPLY-SEAM: the compiler refuses a drafted line that would leave a classification blank, foreign or unstorable$"
+      },
+      "kills": [
+        {
+          "file": "test/compiler/billing-supply-seam.test.ts",
+          "name": "BILLING-SUPPLY-SEAM: the compiler refuses a drafted line that would leave a classification blank, foreign or unstorable",
+          "expected": "a default on the line role field: the activation backfill would fill a blank role without a revision bump, past the issue fence"
+        }
+      ]
+    },
+    {
+      "name": "supply-seam-field-code",
+      "claim": "A field-form tax code is the billed record's stored value, never a constant: each component carries its own code.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "            : (stored.get(code.fieldId) ?? null),",
+      "replacement": "            : 'TEST-GST',",
+      "test": {
+        "files": ["test/postgres/billing-supply-tax.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-supply-tax.test.ts",
+          "name": "each component is drafted with its own code, and issue taxes it",
+          "expected": "each component must carry its own declared code"
+        }
+      ]
+    }
+  ]
+}
