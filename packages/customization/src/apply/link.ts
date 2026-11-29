@@ -101,7 +101,7 @@ export function addLink(
   if (isLineEntity(authored, patch.target))
     return unsupported(
       'links to a line row',
-      'Choose the header or another independent record type as the link target.',
+      'Links to line rows are not supported. Choose the header or another independent record type as the link target.',
     );
   const namespace = namespaceOf(authored);
   const local = localOf(patch.entity);

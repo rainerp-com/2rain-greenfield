@@ -34,6 +34,7 @@ import {
   checkCreateTimeLinks,
   compileInSandbox,
   customPermissionBindings,
+  customizationTargets,
   parseCustomizationPatch,
   parseSerializedRelease,
   serializeRelease,
@@ -282,6 +283,29 @@ test('a line link is created with its line table; a later one stays refused', ()
     checkCreateTimeLinks(change(asset(), assetLink))?.missingCapability,
     'links on a published record type',
   );
+});
+
+test('line rows are refused by name as link targets from headers and lines', () => {
+  for (const source of [JOB, TASKS]) {
+    assert.deepEqual(
+      applyCustomizationPatches(authored, [
+        change(job(), tasks, { ...assetLink, entity: source, target: TASKS }),
+      ]),
+      {
+        status: 'unsupported',
+        missingCapability: 'links to a line row',
+        message:
+          'Links to line rows are not supported. Choose the header or another independent record type as the link target.',
+        patchIndex: 0,
+      },
+    );
+  }
+  const targets = customizationTargets(
+    apply(change(job(), tasks)) as Parameters<typeof customizationTargets>[0],
+  ).linkTargets;
+  assert.ok(targets);
+  assert.ok(targets.some(({ entityId }) => entityId === JOB));
+  assert.ok(!targets.some(({ entityId }) => entityId === TASKS));
 });
 
 test('a required line link must be offered by the editor', () => {
@@ -1057,15 +1081,6 @@ test('company-owned line addresses compile on either published table, survive re
       );
     }
     assert.deepEqual(connector.layouts, []);
-  }
-  for (const source of [JOB, TASKS]) {
-    const lineTarget = applyCustomizationPatches(authored, [
-      change(job(), tasks, { ...assetLink, entity: source, target: TASKS }),
-    ]);
-    assert.equal(
-      lineTarget.status === 'unsupported' && lineTarget.missingCapability,
-      'links to a line row',
-    );
   }
   const shared = applyCustomizationPatches(authored, [
     change(job('tenantShared'), tasks),

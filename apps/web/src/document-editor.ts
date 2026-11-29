@@ -3105,13 +3105,10 @@ async function editorResponse(
               binding.mapQueryId,
             )
             .catch(() => ({ status: 'unavailable' as const }));
-          const status =
-            pin.status === 'ready'
-              ? `${pin.pin.latitude}, ${pin.pin.longitude} · ${pin.attribution}`
-              : pin.status === 'locating'
-                ? 'Address saved - locating'
-                : 'Address saved - map unavailable';
-          return html + `<small role="status">${h(status)}</small>`;
+          if (pin.status === 'ready')
+            return html + '<small role="status">Pinned</small>';
+          if (pin.status === 'unavailable')
+            return html + '<small role="status">Map unavailable</small>';
         }
       }
       return html;

@@ -18,6 +18,23 @@
           "expected": "B reused a pin charged to A"
         }
       ]
+    },
+    {
+      "name": "line-address-forged-floor",
+      "claim": "A release with a line Address cannot serve below its surface reader floor.",
+      "file": "packages/postgres-provider/src/request-runtime-view-service.ts",
+      "original": "  if (\n    hasLineAddress(declarations.definition) &&\n    (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <\n      LINE_ADDRESS_READER\n  )\n    throw malformedProjection(\n      'A line Address requires the line Address surface reader.',\n    );\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/line-residuals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-residuals.test.ts",
+          "name": "a line Address refuses an understated surface reader floor",
+          "expected": "Missing expected rejection: reader accepted a line Address below its surface floor"
+        }
+      ]
     }
   ]
 }

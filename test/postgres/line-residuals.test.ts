@@ -1,17 +1,30 @@
 // postgres-suite: postgres-30 (estimate 150 s)
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
-import test from 'node:test';
-import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { createHash, randomUUID } from 'node:crypto';
+import test, { type TestContext } from 'node:test';
+import type { Pool } from 'pg';
+import {
+  trustedContextForRequestRuntimeView,
+  type ImmutableJsonValue,
+  type RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
 import {
   AddressProjectionSchema,
+  canonicalize,
+  LINE_ADDRESS_READER,
   SavedAddressSchema,
 } from '@north-star/canonical-model';
 import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
+import type {
+  ProjectionManifestEnvelope,
+  ReleaseManifestEnvelope,
+} from '../../packages/compiler/src/index.js';
 import { FakeAddressProvider } from '../../packages/postgres-provider/src/address-provider.js';
+import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { PostgresRequestRuntimeViewService } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
@@ -84,6 +97,18 @@ test(
           if (draft.status !== 'drafted') return;
           await opened.service.approve(draft.patchId);
           await opened.service.activate(draft.patchId);
+          await t.test(
+            'a line Address refuses an understated surface reader floor',
+            (floorTest) =>
+              app.runtime.entry.run({ headers }, (view) =>
+                assertUnderstatedFloor(
+                  floorTest,
+                  pool,
+                  options.databaseUrl,
+                  view,
+                ),
+              ),
+          );
           const world = worldOver(app.runtime, String(connection.database));
           const other = randomUUID();
           await world.invoke('legal_entity_create', {
@@ -137,8 +162,27 @@ test(
             first.recordId,
             '11 River Road',
           );
-          assert.equal(await work(), true);
-          assert.equal(calls.mock.callCount(), 1);
+          const post = await world.invoke(header + '_action_post', {
+            recordId: first.recordId,
+            expectedRevision: first.revision,
+          });
+          assert.equal(post.outcome, 'succeeded');
+          await t.test(
+            'a geocode after posting updates only the enrichment',
+            async () => {
+              const local = tables[0]!;
+              const before = await world.read(local, stop.recordId);
+              assert.equal(before.revision, stop.revision);
+              assert.equal(await work(), true);
+              assert.equal(calls.mock.callCount(), 1);
+              assert.deepEqual(await world.read(local, stop.recordId), before);
+              const enrichment = await pool.query(
+                "SELECT 1 FROM platform.address_geocodes WHERE record_id=$1 AND field_id=$2 AND state='ready'",
+                [stop.recordId, field(local)],
+              );
+              assert.equal(enrichment.rowCount, 1);
+            },
+          );
           const copy = await create(
             tables[1]!,
             second.recordId,
@@ -184,11 +228,11 @@ test(
               );
             }
           }
-          const same = await world.invoke(tables[0] + '_update', {
-            recordId: stop.recordId,
-            expectedRevision: stop.revision,
+          const same = await world.invoke(tables[1] + '_update', {
+            recordId: copy.recordId,
+            expectedRevision: copy.revision,
             patch: {
-              [field(tables[0]!)]: { ...site('11 River Road'), locateFor },
+              [field(tables[1]!)]: { ...site('11 River Road'), locateFor },
             },
           });
           assert.equal(same.outcome, 'succeeded');
@@ -219,20 +263,24 @@ test(
           const response = await fetch(url, { headers });
           const html = await response.text();
           assert.equal(response.status, 200, html.slice(0, 1000));
-          assert.match(html, /Address saved - map unavailable/u);
+          assert.match(html, /<small role="status">Pinned<\/small>/u);
+          assert.match(html, /<small role="status">Map unavailable<\/small>/u);
+          for (const coordinate of [
+            rows.rows[0].latitude,
+            rows.rows[0].longitude,
+          ])
+            assert.ok(
+              !html.includes(Number(coordinate).toFixed(5)),
+              'the line editor displayed a provider coordinate',
+            );
           assert.ok(
             html.includes('data-record="' + limited.recordId + '"') &&
               html.includes('data-parent="' + second.recordId + '"'),
           );
-          const post = await world.invoke(header + '_action_post', {
-            recordId: first.recordId,
-            expectedRevision: first.revision,
-          });
-          assert.equal(post.outcome, 'succeeded');
           await assert.rejects(
             world.invoke(tables[0] + '_update', {
               recordId: stop.recordId,
-              expectedRevision: same.readBack!.revision,
+              expectedRevision: stop.revision,
               patch: {
                 [field(tables[0]!)]: {
                   ...site('33 Hill Road'),
@@ -381,3 +429,106 @@ test(
     );
   },
 );
+
+async function assertUnderstatedFloor(
+  t: TestContext,
+  admin: Pool,
+  databaseUrl: string,
+  view: RequestRuntimeView,
+): Promise<void> {
+  const rootHash = view.release.contentHash;
+  const surfaceHash = view.projections.surface.artifactRoot;
+  const artifacts = await admin.query<{
+    content_hash: string;
+    domain_tag: string;
+    canonical_bytes: Buffer;
+  }>(
+    'SELECT content_hash, domain_tag, canonical_bytes FROM platform.release_artifact_blobs WHERE content_hash = ANY($1::text[])',
+    [[rootHash, surfaceHash]],
+  );
+  const root = artifacts.rows.find((row) => row.content_hash === rootHash);
+  const surface = artifacts.rows.find(
+    (row) => row.content_hash === surfaceHash,
+  );
+  assert.ok(root && surface);
+
+  const encode = (manifest: unknown, domain: string) => {
+    const bytes = Buffer.from(canonicalize(manifest));
+    const hash = createHash('sha256')
+      .update(domain)
+      .update('\0')
+      .update(bytes)
+      .digest('hex');
+    return { bytes, hash };
+  };
+  const surfaceManifest = JSON.parse(
+    surface.canonical_bytes.toString(),
+  ) as ProjectionManifestEnvelope;
+  assert.equal(
+    surfaceManifest.requiredRuntimeCapability.minimumVersion,
+    LINE_ADDRESS_READER,
+  );
+  surfaceManifest.requiredRuntimeCapability.minimumVersion =
+    LINE_ADDRESS_READER - 1;
+  const forgedSurface = encode(surfaceManifest, surface.domain_tag);
+  const releaseManifest = JSON.parse(
+    root.canonical_bytes.toString(),
+  ) as ReleaseManifestEnvelope;
+  const reference = releaseManifest.projections.find(
+    (p) => p.artifactRoot === surfaceHash,
+  );
+  assert.ok(reference);
+  reference.requiredRuntimeCapability =
+    surfaceManifest.requiredRuntimeCapability;
+  reference.artifactRoot = forgedSurface.hash;
+  releaseManifest.artifactClosure = releaseManifest.artifactClosure
+    .map((hash) => (hash === surfaceHash ? forgedSurface.hash : hash))
+    .sort();
+  const forgedRoot = encode(releaseManifest, root.domain_tag);
+  const replacements = new Map([
+    [rootHash, forgedRoot],
+    [surfaceHash, forgedSurface],
+  ]);
+
+  // Keep the release in PostgreSQL intact and substitute just the two
+  // manifests and their hashes in the rows delivered to the reader.
+  const runtimePool = rolePool(databaseUrl, 'north_star_runtime', 1);
+  runtimePool.on('connect', (client) => {
+    const query = client.query.bind(client);
+    t.mock.method(
+      client,
+      'query',
+      async (sql: string, parameters?: unknown[]) => {
+        const result = await query<{
+          release_content_hash?: string;
+          artifact_content_hash?: string;
+          artifact_canonical_bytes?: Buffer;
+        }>(sql, parameters);
+        for (const row of result.rows) {
+          if (row.release_content_hash !== rootHash) continue;
+          row.release_content_hash = forgedRoot.hash;
+          const replacement = replacements.get(row.artifact_content_hash ?? '');
+          if (replacement) {
+            row.artifact_content_hash = replacement.hash;
+            row.artifact_canonical_bytes = replacement.bytes;
+          }
+        }
+        return result;
+      },
+    );
+  });
+  try {
+    await assert.rejects(
+      new PostgresRequestRuntimeViewService(runtimePool).load(
+        trustedContextForRequestRuntimeView(view),
+      ),
+      {
+        code: 'MALFORMED_REQUIRED_PROJECTION',
+        message: 'A line Address requires the line Address surface reader.',
+      },
+      'reader accepted a line Address below its surface floor',
+    );
+  } finally {
+    await runtimePool.end();
+  }
+}
