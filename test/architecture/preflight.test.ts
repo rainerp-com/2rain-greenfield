@@ -98,6 +98,7 @@ test('preflight runs every check the lanes keep failing on, each with a remedy',
       'records',
       'app-release',
       'expected-red',
+      'rungs',
       'hygiene',
       'reachability',
       'lock-observability',
@@ -116,6 +117,10 @@ test('preflight runs every check the lanes keep failing on, each with a remedy',
     list.map((step) => [step.id, (step.command ?? []).join(' ')]),
   );
   assert.match(commands.get('records') ?? '', /scripts\/check-records\.sh$/u);
+  assert.match(
+    commands.get('rungs') ?? '',
+    /scripts\/renumber-rungs\.mjs --check$/u,
+  );
   assert.match(commands.get('app-release') ?? '', /check:app-release$/u);
   assert.match(
     commands.get('expected-red') ?? '',

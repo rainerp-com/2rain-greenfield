@@ -526,10 +526,10 @@
     },
     {
       "name": "line-totals-s1-zero-floor",
-      "claim": "A zero comparison alone raises the operation floor (the compiler invariant refuses a lower one).",
-      "file": "packages/compiler/src/projections.ts",
-      "original": "    zeroComparesStoredMoney(verificationPackageRevision)",
-      "replacement": "    false",
+      "claim": "A zero comparison alone raises the operation floor (the registry's line-totals rule counts it; NUMBER-FREE-1 re-pointed this from the deleted projections.ts ladder).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      zeroComparesStoredMoney(definition),",
+      "replacement": "      false,",
       "test": {
         "files": ["test/unit/line-totals.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 compiler: money compared with zero alone raises the operation floor; a non-zero bound still refuses$"
@@ -538,7 +538,7 @@
         {
           "file": "test/unit/line-totals.test.ts",
           "name": "LINE-TOTALS-s1 compiler: money compared with zero alone raises the operation floor; a non-zero bound still refuses",
-          "expected": "COMPILER_PROJECTION_INVARIANT_FAILED"
+          "expected": "3 !== 8"
         }
       ]
     },

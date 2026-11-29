@@ -1,34 +1,14 @@
 import {
-  DOCUMENT_POSTING_OPERATION_READER,
-  hasDocumentPosting,
-} from '../../canonical-model/src/document-posting.js';
-import {
-  DOCUMENT_TAX_OPERATION_READER,
-  hasDocumentTaxes,
-} from '../../canonical-model/src/document-tax.js';
-import {
-  lineTotalsReaderFloors,
-  DERIVED_CHAIN_OPERATION_READER,
-  DERIVED_TOTAL_QUERY_READER,
-  LINE_TOTALS_OPERATION_READER,
-  ROLLUP_QUERY_READER,
-} from '../../canonical-model/src/line-totals.js';
+  declaredIn,
+  declaredReaderFeatures,
+  FORMULA_PROJECTION_RUNGS,
+  readerFloorRefused,
+  readerFeaturesCatalogMatches,
+  type ReaderRungName,
+} from '../../canonical-model/src/reader-rungs.js';
+import { lineTotalsReaderFloors } from '../../canonical-model/src/line-totals.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
-import {
-  declaresOpenItems,
-  hasOpenItemPostings,
-  openItemPostingCatalogMatches,
-  OPEN_ITEM_POSTING_READER,
-  OPEN_ITEM_OPERATION_READER,
-} from '../../canonical-model/src/open-item.js';
-import {
-  LINE_TRANSITION_OPERATION_READER,
-  lineTransitionGuards,
-} from '../../canonical-model/src/line-rows.js';
-import {
-  hasRecordTemplateBinding,
-  RECORD_TEMPLATE_OPERATION_READER,
-} from '@north-star/canonical-model';
+import { openItemPostingCatalogMatches } from '../../canonical-model/src/open-item.js';
 import { recordTemplateDeclarationProblem } from './record-template-admission.js';
 import {
   allowedTextsContractProblem,
@@ -49,12 +29,7 @@ import {
   AddressProjectionSchema,
   CONNECTOR_FAMILY,
   CONNECTOR_PAYLOAD,
-  BOOKING_OPERATION_READER,
-  BOOKING_USAGE_QUERY_READER,
-  BOOKING_AVAILABILITY_QUERY_READER,
-  hasBookingAvailability,
   hasBookingUsage,
-  bookingReaderFloor,
 } from '@north-star/canonical-model';
 import { layoutBindingsProblem } from './layout-admission.js';
 import { servingPointersSql } from './verified-release-generation.js';
@@ -115,10 +90,6 @@ import {
   type RuntimeProjection,
 } from '@north-star/runtime/request-runtime-view';
 import type { Pool, PoolClient } from 'pg';
-import {
-  declaresOptionalReadModelDependency,
-  OPTIONAL_DEPENDENCY_QUERY_READER,
-} from '../../canonical-model/src/read-model-dependencies.js';
 import {
   CALCULATED_DISPLAY_QUERY_READER,
   parseCalculatedDisplayProjection,
@@ -1089,97 +1060,65 @@ function definitionFromSnapshotRows(
   );
   const operationFloor =
     operation.requiredRuntimeCapability?.minimumVersion ?? 0;
-  const templates = hasRecordTemplateBinding(declarations.definition);
-  const expectedBookingFloor = bookingReaderFloor(operation.payload);
-  const booking = expectedBookingFloor > 0;
+  const definition =
+    declarations.definition as unknown as VersionedNormalizedApplicationPackage;
   // ADR-0094: the line-totals readers are the highest floors present.
-  const lineTotals = lineTotalsReaderFloors(
-    declarations.definition as unknown as VersionedNormalizedApplicationPackage,
-  );
+  const lineTotals = lineTotalsReaderFloors(definition);
   if (!lineTotals)
     throw malformedProjection('line-total declarations do not bind');
-  const openItems = declaresOpenItems(
-    declarations.definition as unknown as VersionedNormalizedApplicationPackage,
-  );
-  // DOCUMENT-POSTING: the document-posting reader tops the ladder, then the
-  // open-item reader (OPEN-ITEM-1).
-  const documentPosting = hasDocumentPosting(operation.payload);
-  // TAX-2: the document-tax reader tops it, then the line-transition reader
-  // (LINE-ROWS-1).
-  const documentTaxes = hasDocumentTaxes(declarations.definition);
-  const lineTransitions =
-    lineTransitionGuards(
-      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
-    ).size > 0;
-  if (
-    !openItemPostingCatalogMatches(
-      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
-      operation.payload,
-    )
-  )
+  if (!openItemPostingCatalogMatches(definition, operation.payload))
     throw malformedProjection(
       'Open item posting disagrees with its declaration.',
     );
+  // NUMBER-FREE-1: every floor feature is read from the declaration; the
+  // catalog must carry the same features.
   if (
-    // X12: a derived chain's reader tops the ladder.
-    lineTotals.chained
-      ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-      : hasOpenItemPostings(declarations.definition)
-        ? operationFloor !== OPEN_ITEM_POSTING_READER
-        : documentTaxes
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitions
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : documentPosting
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : openItems
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotals.operation
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : templates
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : booking
-                      ? operationFloor !== expectedBookingFloor
-                      : operationFloor >= BOOKING_OPERATION_READER
+    !readerFeaturesCatalogMatches(definition, {
+      operation: operation.payload,
+      query: query.payload,
+    })
+  )
+    throw malformedProjection(
+      'catalog reader features disagree with their declaration',
+    );
+  // The operation floor is exactly the highest registered rung whose feature
+  // is declared, apart from the validation-rule rungs the formula/rule
+  // projection accounts for (below).
+  const operationFeatures = declaredReaderFeatures('operation', definition, {
+    without: FORMULA_PROJECTION_RUNGS,
+  });
+  const lineTransitions = operationFeatures.some(
+    ({ name }) =>
+      name === ('LINE_TRANSITION_OPERATION_READER' satisfies ReaderRungName),
+  );
+  const declaredFeatures = declaredIn(definition);
+  if (
+    readerFloorRefused('operation', declaredFeatures, operationFloor, {
+      without: FORMULA_PROJECTION_RUNGS,
+      bottom: 'belowLowestRung',
+    })
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
     );
   const consumesRules = operationConsumesRules({
     lineTransitions,
-    otherFeature:
-      documentPosting ||
-      openItems ||
-      lineTotals.operation ||
-      booking ||
-      templates,
+    otherFeature: operationFeatures.some(
+      ({ name }) =>
+        name !== ('LINE_TRANSITION_OPERATION_READER' satisfies ReaderRungName),
+    ),
     operationFloor,
   });
   const queryFloor = query.requiredRuntimeCapability?.minimumVersion ?? 0;
-  // The query floor is the HIGHEST catalog feature present: optional
-  // read-model dependencies, then booking owner usage, both read from the
-  // catalog itself. Above the display rung the floor no longer says whether
-  // displays are declared, so the formula projection's own declaration does.
-  const usage = hasBookingUsage(query.payload);
-  const optionalDependencies = declaresOptionalReadModelDependency(
-    isRecord(query.payload) ? query.payload.queries : undefined,
-  );
-  // X12: the derived-total reader tops the query ladder.
-  const featureFloor = lineTotals.derivedTotals
-    ? DERIVED_TOTAL_QUERY_READER
-    : hasBookingAvailability(query.payload)
-      ? BOOKING_AVAILABILITY_QUERY_READER
-      : lineTotals.query
-        ? ROLLUP_QUERY_READER
-        : optionalDependencies
-          ? OPTIONAL_DEPENDENCY_QUERY_READER
-          : usage
-            ? BOOKING_USAGE_QUERY_READER
-            : 0;
+  // The query floor is the HIGHEST registered catalog feature declared. Above
+  // the display rung the floor no longer says whether displays are declared,
+  // so the formula projection's own declaration does.
+  const usage = hasBookingUsage(definition);
   if (
-    featureFloor
-      ? queryFloor !== featureFloor
-      : queryFloor >= BOOKING_USAGE_QUERY_READER
+    readerFloorRefused('query', declaredFeatures, queryFloor, {
+      without: FORMULA_PROJECTION_RUNGS,
+      bottom: 'belowLowestRung',
+    })
   )
     throw malformedProjection(
       'query catalog features and the mandatory query reader floor disagree',
@@ -1200,14 +1139,11 @@ function definitionFromSnapshotRows(
     consumesDisplays ||
     formulaDeclaredAboveRuleRungs({
       lineTransitions,
-      documentPosting,
-      openItems,
-      otherFeature:
-        templates ||
-        booking ||
-        usage ||
-        lineTotals.operation ||
-        lineTotals.query,
+      documentPosting: false,
+      openItems: false,
+      // Every operation feature above the rule rungs, and the query catalog's
+      // booking usage and rollups.
+      otherFeature: operationFeatures.length > 0 || usage || lineTotals.query,
       declaresRuleProjection,
     });
   if (
@@ -1227,12 +1163,7 @@ function definitionFromSnapshotRows(
         ({ rule }) => rule,
       );
       if (
-        (!lineTransitions &&
-          !documentPosting &&
-          !openItems &&
-          !templates &&
-          !booking &&
-          !lineTotals.operation &&
+        (operationFeatures.length === 0 &&
           Boolean(rules.length) !== consumesRules) ||
         (consumesRules &&
           operationFloor !== requiredFormulaValidationOperationReader(rules))

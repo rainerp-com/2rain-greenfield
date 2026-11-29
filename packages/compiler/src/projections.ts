@@ -1,29 +1,16 @@
 import { lowerDeclaredReports } from './declared-reports.js';
 import {
-  DOCUMENT_TAX_OPERATION_READER,
-  declaresDocumentTaxes,
-} from '../../canonical-model/src/document-tax.js';
-import {
-  DOCUMENT_POSTING_OPERATION_READER,
-  hasDocumentPosting,
-} from '../../canonical-model/src/document-posting.js';
+  READER_FLOOR_BASE,
+  readerFloor,
+} from '../../canonical-model/src/reader-rungs.js';
 import {
   bindLineTotals,
-  DERIVED_CHAIN_OPERATION_READER,
-  DERIVED_TOTAL_QUERY_READER,
-  LINE_TOTALS_OPERATION_READER,
-  ROLLUP_QUERY_READER,
   type BoundLineTotals,
   type CompiledDerivedField,
   type CompiledTotalledRelation,
 } from '../../canonical-model/src/line-totals.js';
-import { zeroComparesStoredMoney } from '../../canonical-model/src/formula-validation-bindings.js';
 import {
   bindOpenItems,
-  declaresOpenItems,
-  hasOpenItemPostings,
-  OPEN_ITEM_POSTING_READER,
-  OPEN_ITEM_OPERATION_READER,
   type BoundOpenItems,
 } from '../../canonical-model/src/open-item.js';
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
@@ -42,12 +29,10 @@ import { PRESENTATION_READER } from '../../canonical-model/src/surface-presentat
 import {
   DATE_TIME_FIELD_READER,
   LINE_DATE_TIME_FIELD_READER,
-  LINE_TRANSITION_OPERATION_READER,
   LONG_LIFECYCLE_READER,
   lineTransitionGuards,
   LINE_RELATION_READER,
   RECORD_TEMPLATE_READER,
-  RECORD_TEMPLATE_OPERATION_READER,
   hasRecordTemplateBinding,
   LOGICAL_FIELD_READER,
   logicalFieldReaderFloor,
@@ -67,16 +52,11 @@ import {
   boardPresentation,
   type BoardSource,
   type SurfaceBoard,
-  bookingReaderFloor,
   LAYOUT_READER,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
-  hasBookingOperations,
 } from '@north-star/canonical-model';
-import {
-  CALCULATED_DISPLAY_QUERY_READER,
-  type CalculatedDisplayProjectionEntry,
-} from '../../canonical-model/src/calculated-display-projection.js';
+import { type CalculatedDisplayProjectionEntry } from '../../canonical-model/src/calculated-display-projection.js';
 import {
   DEFAULT_DISCLOSURE_TIER,
   LANGUAGE_VERSION,
@@ -92,7 +72,6 @@ import {
   type FieldNumbering,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
-import { requiredFormulaValidationOperationReader } from '../../canonical-model/src/formula-validation-reader.js';
 import {
   DOCUMENT_FILES_SURFACE_FLOOR,
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
@@ -382,44 +361,11 @@ export function lowerBaseProjectionPayloads(
     hasSavedListLayouts(verificationPackageRevision) ? 3 : 1,
     hasMetrics(verificationPackageRevision) ? 4 : 1,
   );
-  // ADR-0094: the line-totals reader is the highest operation floor; it
-  // claims every reader below it.
-  const lineTotals = lineTotalsOf(verificationPackageRevision);
-  // X12: a derived chain's reader tops the ladder, then (G12) the open-item
-  // posting reader, then the document-tax
-  // reader (TAX-2, an issue's tax block), then the line-transition reader
-  // (LINE-ROWS-1), then the document-posting reader (DOCUMENT-POSTING), then
-  // the open-item reader (OPEN-ITEM-1).
-  const operationFloor = lineTotals.chained
-    ? DERIVED_CHAIN_OPERATION_READER
-    : hasOpenItemPostings(verificationPackageRevision)
-      ? OPEN_ITEM_POSTING_READER
-      : declaresDocumentTaxes(verificationPackageRevision)
-        ? DOCUMENT_TAX_OPERATION_READER
-        : lineTransitionGuards(verificationPackageRevision).size > 0
-          ? LINE_TRANSITION_OPERATION_READER
-          : hasDocumentPosting(verificationPackageRevision)
-            ? DOCUMENT_POSTING_OPERATION_READER
-            : declaresOpenItems(verificationPackageRevision)
-              ? OPEN_ITEM_OPERATION_READER
-              : lineTotals.derived.size ||
-                  lineTotals.createOnly.size ||
-                  lineTotals.totalled.size ||
-                  zeroComparesStoredMoney(verificationPackageRevision)
-                ? LINE_TOTALS_OPERATION_READER
-                : hasRecordTemplateBinding(verificationPackageRevision)
-                  ? RECORD_TEMPLATE_OPERATION_READER
-                  : hasBookingOperations(verificationPackageRevision)
-                    ? bookingReaderFloor(verificationPackageRevision)
-                    : formulaRules
-                      ? requiredFormulaValidationOperationReader(
-                          formulaRules.bindings.map(({ rule }) => rule),
-                        )
-                      : 'operationRoleNarrowings' in
-                            verificationPackageRevision &&
-                          verificationPackageRevision.operationRoleNarrowings
-                        ? 2
-                        : 1;
+  // NUMBER-FREE-1: each catalog floor is the highest registered rung whose
+  // feature the revision declares (reader-rungs.ts); the compiler's invariant,
+  // release registration and the runtime view check the same rules.
+  const operationFloor = readerFloor('operation', verificationPackageRevision);
+  const queryFloor = readerFloor('query', verificationPackageRevision);
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
@@ -440,16 +386,10 @@ export function lowerBaseProjectionPayloads(
       packageScope,
       queryCatalogPayload(packageRevision, currentStorageTarget),
       undefined,
-      calculatedFields.length > 0 || lineTotals.rollups.size > 0
+      queryFloor > READER_FLOOR_BASE
         ? {
             ...runtimeCapabilities[PROJECTION_FAMILY_IDS.queryCatalog],
-            minimumVersion: Math.max(
-              calculatedFields.length > 0 ? CALCULATED_DISPLAY_QUERY_READER : 0,
-              lineTotals.rollups.size > 0 ? ROLLUP_QUERY_READER : 0,
-              lineTotals.derivedTotals.size > 0
-                ? DERIVED_TOTAL_QUERY_READER
-                : 0,
-            ),
+            minimumVersion: queryFloor,
           }
         : undefined,
     ),
@@ -459,7 +399,7 @@ export function lowerBaseProjectionPayloads(
       packageScope,
       operationCatalog,
       undefined,
-      operationFloor > 1
+      operationFloor > READER_FLOOR_BASE
         ? {
             ...runtimeCapabilities[PROJECTION_FAMILY_IDS.operationCatalog],
             minimumVersion: operationFloor,

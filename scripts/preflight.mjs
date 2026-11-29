@@ -214,6 +214,14 @@ export function steps(changed) {
       remedy:
         'commit first (the gate needs a tracked tree identical to HEAD), then fix the manifest entry whose "original" text no longer appears exactly once in its file',
     },
+    {
+      id: 'rungs',
+      title:
+        "this branch's new reader rungs sit above origin/main's (renumber-rungs --check)",
+      command: [node, 'scripts/renumber-rungs.mjs', '--check'],
+      remedy:
+        "merge origin/main into this branch, then run node scripts/renumber-rungs.mjs: it moves each new rung constant above main's top by rewriting only its `export const NAME_READER = <n>;` line (an operation or query registry rule names the constant, so nothing else moves); a REFUSED line names the declaration to fix by hand",
+    },
     architecture(
       'hygiene',
       'repository hygiene: test inventories, shard lists, PostgreSQL shard coverage',

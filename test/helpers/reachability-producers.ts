@@ -78,6 +78,7 @@ export const reachabilityProducers = [
     'test/unit/production-start.test.ts',
     'test/unit/purchasing-definition.test.ts',
     'test/unit/query-catalog-memo.test.ts',
+    'test/unit/reader-floor-equivalence.test.ts',
     'test/unit/reader-rung-registry.test.ts',
     'test/unit/request-work-meter.test.ts',
     'test/unit/sales-definition.test.ts',

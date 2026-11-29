@@ -96,10 +96,9 @@ export const BookingOperationBinding = z
   );
 export type BookingOperationBinding = z.infer<typeof BookingOperationBinding>;
 
-export function bookingReaderFloor(value: unknown): number {
-  const bindings = bookingCatalogTerms(value);
-  if (!bindings.length) return 0;
-  return bindings.some(
+/** NUMBER-FREE-1: a fulfilment or kit binding (the fulfilment reader's feature). */
+export function hasBookingFulfilment(value: unknown): boolean {
+  return bookingCatalogTerms(value).some(
     ([, binding]) =>
       typeof binding === 'object' &&
       binding !== null &&
@@ -107,7 +106,13 @@ export function bookingReaderFloor(value: unknown): number {
       ['booking.fulfilment/v1', 'booking.kit/v1'].includes(
         String(binding.bindingVersion),
       ),
-  )
+  );
+}
+
+export function bookingReaderFloor(value: unknown): number {
+  const bindings = bookingCatalogTerms(value);
+  if (!bindings.length) return 0;
+  return hasBookingFulfilment(value)
     ? BOOKING_FULFILMENT_READER
     : BOOKING_OPERATION_READER;
 }

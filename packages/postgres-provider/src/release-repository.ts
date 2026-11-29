@@ -1,34 +1,19 @@
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
+  declaredIn,
+  readerFloorRefused,
+} from '../../canonical-model/src/reader-rungs.js';
+import {
   bindLineTotals,
   lineTotalsReaderFloors,
   readsRollups,
-  DERIVED_CHAIN_OPERATION_READER,
-  DERIVED_TOTAL_QUERY_READER,
-  LINE_TOTALS_OPERATION_READER,
-  ROLLUP_QUERY_READER,
 } from '../../canonical-model/src/line-totals.js';
-import {
-  DOCUMENT_TAX_OPERATION_READER,
-  hasDocumentTaxes,
-} from '../../canonical-model/src/document-tax.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
+import { openItemPostingCatalogMatches } from '../../canonical-model/src/open-item.js';
+import { lineTransitionGuards } from '../../canonical-model/src/line-rows.js';
 import {
-  declaresOpenItems,
-  hasOpenItemPostings,
-  openItemPostingCatalogMatches,
-  OPEN_ITEM_POSTING_READER,
-  OPEN_ITEM_OPERATION_READER,
-} from '../../canonical-model/src/open-item.js';
-import {
-  LINE_TRANSITION_OPERATION_READER,
-  lineTransitionGuards,
-} from '../../canonical-model/src/line-rows.js';
-import {
-  DOCUMENT_POSTING_OPERATION_READER,
   documentPostingCatalogTerms,
   documentPostingDeclarationProblem,
-  hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
 import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
 import { lowerDeclaredReports } from '../../compiler/src/declared-reports.js';
@@ -53,10 +38,6 @@ import {
   mapDeclarationProblem,
   mapBindingsProblem,
 } from './map-admission.js';
-import {
-  hasRecordTemplateBinding,
-  RECORD_TEMPLATE_OPERATION_READER,
-} from '@north-star/canonical-model';
 import { recordTemplateDeclarationProblem } from './record-template-admission.js';
 import { billingReleaseMismatch } from '../../canonical-model/src/billing.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
@@ -70,15 +51,9 @@ import {
   hasBoardDeclaration,
 } from './board-admission.js';
 import {
-  BOOKING_USAGE_QUERY_READER,
-  BOOKING_AVAILABILITY_QUERY_READER,
-  hasBookingAvailability,
-  hasBookingUsage,
-  bookingReaderFloor,
   bookingCatalogTerms,
   bookingUsageCatalogTerms,
   bookingDeclarationProblem,
-  hasBookingOperations,
 } from '@north-star/canonical-model';
 import {
   layoutDeclarationProblem,
@@ -120,20 +95,11 @@ import {
 } from '@north-star/compiler';
 import { bindCalculatedDisplayField } from '../../canonical-model/src/calculated-display-bindings.js';
 import {
-  declaresOptionalReadModelDependency,
-  OPTIONAL_DEPENDENCY_QUERY_READER,
-} from '../../canonical-model/src/read-model-dependencies.js';
-import {
-  CALCULATED_DISPLAY_QUERY_READER,
   parseCalculatedDisplayProjection,
   projectCalculatedDisplay,
 } from '../../canonical-model/src/calculated-display-projection.js';
 import { bindLiteralValidation } from '../../canonical-model/src/formula-validation-bindings.js';
 import { parseFormulaValidationBindings } from '../../canonical-model/src/formula-validation-projection.js';
-import {
-  LITERAL_VALIDATION_OPERATION_READER,
-  requiredFormulaValidationOperationReader,
-} from '../../canonical-model/src/formula-validation-reader.js';
 import type {
   AppPackageRevision,
   ImmutableReleaseRepository,
@@ -1386,8 +1352,8 @@ function verifyFormulaProjectionReference(
   const operationFloor = floorOf(PROJECTION_FAMILY_IDS.operationCatalog);
   const queryFloor = floorOf(PROJECTION_FAMILY_IDS.queryCatalog);
   const reference = references[0];
-  // ADR-0094: the line-totals readers are the highest floors present.
-  const lineTotals =
+  // ADR-0094: line-total declarations that do not bind are refused by name.
+  if (
     isRecord(normalized) &&
     [
       'derivedDecimals',
@@ -1396,73 +1362,25 @@ function verifyFormulaProjectionReference(
       'createOnlyFields',
       'formulaRules',
     ].some((key) => Object.hasOwn(normalized, key))
-      ? lineTotalsFloors(
-          parseNormalizedApplicationPackageJson(revision.desiredState),
-        )
-      : {
-          operation: false,
-          query: false,
-          chained: false,
-          derivedTotals: false,
-        };
-  // OPEN-ITEM-1: the open-item reader is the operation floor below the
-  // document-posting reader.
-  const openItems =
-    isRecord(normalized) &&
-    ['openItems', 'openItemApplications'].some((key) =>
-      Object.hasOwn(normalized, key),
-    ) &&
-    declaresOpenItems(
+  )
+    lineTotalsFloors(
       parseNormalizedApplicationPackageJson(revision.desiredState),
     );
+  // NUMBER-FREE-1: each catalog floor is exactly the highest registered rung
+  // whose feature the definition declares (reader-rungs.ts). With none
+  // declared, a floor at or above the family's lowest registered rung is
+  // refused.
+  const declared = declaredIn(
+    parseNormalizedApplicationPackageJson(revision.desiredState),
+  );
   if (
     references.length !== Number(Boolean(declaring)) ||
-    // X12: a derived chain's reader tops the ladder, then (G12) the open-item
-    // posting reader, then the document-tax
-    // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
-    // document-posting reader (DOCUMENT-POSTING).
-    (lineTotals.chained
-      ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-      : hasOpenItemPostings(normalized)
-        ? operationFloor !== OPEN_ITEM_POSTING_READER
-        : hasDocumentTaxes(normalized)
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitionGuards(
-                parseNormalizedApplicationPackageJson(revision.desiredState),
-              ).size > 0
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : hasDocumentPosting(normalized)
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : openItems
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotals.operation
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : hasRecordTemplateBinding(normalized)
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : hasBookingOperations(normalized)
-                      ? operationFloor !== bookingReaderFloor(normalized)
-                      : rules.length
-                        ? operationFloor !==
-                          requiredFormulaValidationOperationReader(rules)
-                        : operationFloor >=
-                          LITERAL_VALIDATION_OPERATION_READER) ||
-    // The query floor is the highest catalog feature present.
-    // X12: the derived-total reader tops it.
-    (lineTotals.derivedTotals
-      ? queryFloor !== DERIVED_TOTAL_QUERY_READER
-      : hasBookingAvailability(normalized)
-        ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
-        : lineTotals.query
-          ? queryFloor !== ROLLUP_QUERY_READER
-          : declaresOptionalReadModelDependency(
-                isRecord(normalized) ? normalized.queries : undefined,
-              )
-            ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
-            : hasBookingUsage(normalized)
-              ? queryFloor !== BOOKING_USAGE_QUERY_READER
-              : displays.length
-                ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
-                : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
+    readerFloorRefused('operation', declared, operationFloor, {
+      bottom: 'belowLowestRung',
+    }) ||
+    readerFloorRefused('query', declared, queryFloor, {
+      bottom: 'belowLowestRung',
+    }) ||
     (declaring &&
       (reference?.instanceId !==
         `${declaring.package.namespace}:projection.formula-rule` ||

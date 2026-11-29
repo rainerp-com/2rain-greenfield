@@ -10,9 +10,16 @@ export function requiredFormulaValidationOperationReader(
 ):
   | typeof LITERAL_VALIDATION_OPERATION_READER
   | typeof CROSS_FIELD_VALIDATION_OPERATION_READER {
-  return rules.some(({ predicate }) => usesOtherField(predicate))
+  return usesCrossFieldValidation(rules)
     ? CROSS_FIELD_VALIDATION_OPERATION_READER
     : LITERAL_VALIDATION_OPERATION_READER;
+}
+
+/** NUMBER-FREE-1: a rule compares a field with another field or a path. */
+export function usesCrossFieldValidation(
+  rules: readonly FormulaValidationRule[],
+): boolean {
+  return rules.some(({ predicate }) => usesOtherField(predicate));
 }
 
 function usesOtherField(predicate: ValidationPredicate): boolean {

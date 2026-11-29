@@ -8,8 +8,13 @@ import {
   AGENT_READER_RUNGS,
   OPERATION_READER_MAXIMUM,
   OPERATION_READER_RUNGS,
+  lowestReaderRung,
   QUERY_READER_MAXIMUM,
   QUERY_READER_RUNGS,
+  READER_FLOOR_BASE,
+  READER_FLOOR_BOTTOM_RULES,
+  READER_FLOOR_RULES,
+  readerFeaturesCatalogMatches,
   SURFACE_READER_MAXIMUM,
   SURFACE_READER_RUNGS,
 } from '../../packages/canonical-model/src/reader-rungs.js';
@@ -124,4 +129,86 @@ test('each runtime maximum is the highest registered rung of its family', () => 
     runtime(REQUEST_RUNTIME_PROJECTION_FAMILIES.agent),
     AGENT_READER_MAXIMUM,
   );
+});
+
+test('NUMBER-FREE-1: every operation and query rung carries its presence predicate, once, at its registered value', () => {
+  for (const [family, table] of [
+    ['operation', OPERATION_READER_RUNGS],
+    ['query', QUERY_READER_RUNGS],
+  ] as const) {
+    const rules = READER_FLOOR_RULES[family];
+    assert.deepEqual(
+      rules.map(({ name }) => name),
+      Object.keys(table).sort(),
+      `${family} rules and rungs list the same names, sorted`,
+    );
+    for (const rule of rules) {
+      assert.equal(
+        rule.rung,
+        table[rule.name as keyof typeof table],
+        rule.name,
+      );
+      assert.equal(typeof rule.present, 'function', rule.name);
+    }
+  }
+});
+
+test('NUMBER-FREE-1: no two rules of a family share a rung, and the unnamed bottom rungs sit below every registered one above the base', () => {
+  for (const family of ['operation', 'query'] as const) {
+    const all = [
+      ...READER_FLOOR_RULES[family],
+      ...READER_FLOOR_BOTTOM_RULES[family],
+    ];
+    const byRung = new Map<number, string>();
+    for (const { name, rung } of all) {
+      assert.ok(
+        !byRung.has(rung),
+        `${family} rung ${String(rung)} is both ${byRung.get(rung)!} and ${name}`,
+      );
+      byRung.set(rung, name);
+    }
+    const lowest = lowestReaderRung(family);
+    for (const { name, rung } of READER_FLOOR_BOTTOM_RULES[family])
+      assert.ok(rung > READER_FLOOR_BASE && rung < lowest, name);
+  }
+});
+
+test('NUMBER-FREE-1: a catalog that drops or adds a declared floor feature disagrees with its declaration', () => {
+  const op = (booking?: unknown, documentPosting?: unknown) => ({
+    operations: [
+      {
+        operationId: 'x:operation.a',
+        ...(booking ? { booking } : {}),
+        ...(documentPosting ? { documentPosting } : {}),
+      },
+    ],
+  });
+  const definition = {
+    languageVersion: 'v6',
+    queries: [],
+    stateMachines: [],
+    surfaces: [],
+    ...op({ bindingVersion: 'booking.fulfilment/v1' }, { header: {} }),
+  } as unknown as Parameters<typeof readerFeaturesCatalogMatches>[0];
+  const query = { queries: [] };
+  assert.equal(
+    readerFeaturesCatalogMatches(definition, {
+      operation: op(
+        { bindingVersion: 'booking.fulfilment/v1' },
+        { header: {} },
+      ),
+      query,
+    }),
+    true,
+  );
+  for (const operation of [
+    op(undefined, { header: {} }),
+    op({ bindingVersion: 'booking.operation/v1' }, { header: {} }),
+    op({ bindingVersion: 'booking.fulfilment/v1' }),
+  ])
+    assert.equal(
+      readerFeaturesCatalogMatches(definition, { operation, query }),
+      false,
+      JSON.stringify(operation),
+    );
 });
