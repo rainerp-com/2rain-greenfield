@@ -152,22 +152,28 @@ export async function calendarSlots(
     return `<li>${title}<span>${h(time)}</span>${span ? '<span>' + span + '</span>' : ''}${e.after ? '<span>Continues after this window →</span>' : ''}${facts ? '<dl>' + facts + '</dl>' : ''}</li>`;
   };
   const special = period === 'unscheduled' || period === 'diagnostics';
+  const previousPage = coverage.continuation
+    ? link('Earlier entries on the previous page', { date: w.date })
+    : '';
   const groups = special
-    ? `<ul>${rows.map(card).join('')}</ul>`
+    ? `${previousPage}<ul>${rows.map(card).join('')}</ul>`
     : `<div class="calendar-grid" data-period="${period}">${w.dates
         .map((day) => {
           const entries = rows.filter((e) => e.day === day);
           const spanning = rows.some((e) => e.day < day && e.lastDay >= day);
           const incomplete =
             coverage.incompleteFrom && day >= coverage.incompleteFrom;
-          return `<section class="calendar-day" data-empty="${!entries.length && !incomplete}"><h3><time datetime="${day}">${day}</time></h3>${spanning ? '<span class="calendar-spanning">' + link('Continuing entries · Open day', { period: 'day', date: day }) + '</span>' : ''}${entries.length ? '<ul>' + entries.map(card).join('') + '</ul>' : ''}${incomplete ? link('Not fully loaded · Open day', { period: 'day', date: day }) : ''}</section>`;
+          const earlier =
+            coverage.continuation?.throughDay &&
+            day <= coverage.continuation.throughDay;
+          return `<section class="calendar-day" data-empty="${!entries.length && !incomplete && !earlier}"><h3><time datetime="${day}">${day}</time></h3>${earlier ? previousPage : ''}${spanning ? '<span class="calendar-spanning">' + link('Continuing entries · Open day', { period: 'day', date: day }) + '</span>' : ''}${entries.length ? '<ul>' + entries.map(card).join('') + '</ul>' : ''}${incomplete ? link('Not fully loaded · Open day', { period: 'day', date: day }) : ''}</section>`;
         })
         .join('')}</div>`;
   const message = coverage.restart
     ? 'This page changed. Restart the Calendar window.'
     : coverage.partial
       ? 'Narrow the search. This window is partially loaded.'
-      : rows.length
+      : coverage.continuation || rows.length
         ? ''
         : 'No entries in this selection.';
   return {
@@ -179,7 +185,7 @@ export async function calendarSlots(
         .map((v) => link(v.label, { view: v.viewId }))
         .join(' '),
       dateNavigator: nav,
-      calendarEntries: `<h2>${h(special ? (period === 'unscheduled' ? 'Unscheduled' : 'Interval diagnostics') : w.dates[0] + (w.dates.length > 1 ? ' – ' + w.dates.at(-1) : ''))}</h2><p>${h(w.zone)} · As of ${h(coverage.readInstant)}</p>${message ? '<p role="status">' + h(message) + '</p>' : ''}${coverage.restart ? link('Restart window', { date: w.date }) : groups}${coverage.nextPage ? link('Next page', { date: w.date, entries: coverage.nextPage }) : ''}`,
+      calendarEntries: `<h2>${h(special ? (period === 'unscheduled' ? 'Unscheduled' : 'Interval diagnostics') : w.dates[0] + (w.dates.length > 1 ? ' – ' + w.dates.at(-1) : ''))}${coverage.continuation ? ' · Continuation' : ''}</h2><p>${h(w.zone)} · As of ${h(coverage.readInstant)}</p>${message ? '<p role="status">' + h(message) + '</p>' : ''}${coverage.restart ? link('Restart window', { date: w.date }) : groups}${coverage.nextPage ? link('Next page', { date: w.date, entries: coverage.nextPage }) : ''}`,
     },
   };
 }

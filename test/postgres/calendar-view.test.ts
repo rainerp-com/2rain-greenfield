@@ -158,7 +158,7 @@ test(
           await create(
             'Long absence',
             '2026-01-31',
-            '2026-04-12',
+            '2026-03-10',
             '2026-03-08T06:01',
           );
           await create('Unscheduled leave');
@@ -166,6 +166,7 @@ test(
           const url = new URL('/', app.baseUrl);
           url.searchParams.set('surface', rev.surfaceId);
           url.searchParams.set('date', '2026-03-08');
+          url.searchParams.set('collectionCompany', COMPANY);
           const served = async (surface: string, date: string) => {
             const target = new URL(url);
             target.searchParams.set('surface', surface);
@@ -275,7 +276,7 @@ test(
             runtime: app.runtime,
             immediateEdits: [],
             companyId: COMPANY,
-            personHeaders: { cookie: 'northstar-demo-actor=manager' },
+            personHeaders: { cookie: 'northstar-demo-actor=buyer' },
             approve: () => Promise.resolve(false),
           });
           const context = await assistant.turnContext({
@@ -284,6 +285,7 @@ test(
           });
           assert.match(context, /Toronto leave/u);
           assert.match(context, /America\/Vancouver/u);
+          assert.match(context, /"continuation":false/u);
           assert.doesNotMatch(context, /Unscheduled leave|Incomplete leave/u);
           const sparse = await measure();
           for (let i = 0; i < 100; i++)
@@ -297,7 +299,11 @@ test(
           const more = full.html.match(/<a href="([^"]+)">Next page<\/a>/u);
           assert.ok(more);
           assert.match(full.html, /Not fully loaded/u);
-          const second = await read('month', more[1]!.replaceAll('&amp;', '&'));
+          const nextPage = new URL(
+            more[1]!.replaceAll('&amp;', '&'),
+            app.baseUrl,
+          );
+          const second = await read('month', nextPage.href);
           assert.ok(second.work);
           assert.ok(
             second.work.transactions <= 2 &&
@@ -311,6 +317,43 @@ test(
             second.html,
             /Toronto leave|Long absence|>Next page</u,
           );
+          assert.match(second.html, /<h2>[^<]* · Continuation<\/h2>/u);
+          const firstPage = new URL(nextPage);
+          firstPage.searchParams.delete('entries');
+          const days = [
+            ...second.html.matchAll(
+              /<section class="calendar-day" data-empty="(true|false)"><h3><time datetime="([^"]+)">[^<]+<\/time><\/h3>([\s\S]*?)<\/section>/gu,
+            ),
+          ];
+          assert.equal(days.length, 42);
+          for (const [, empty, date, contents] of days) {
+            const previous = contents!.match(
+              /<a href="([^"]+)">Earlier entries on the previous page<\/a>/u,
+            );
+            // March 8 was on page one, March 9 is split, and the earlier long absence spans March 10.
+            if (date! <= '2026-03-10') {
+              assert.equal(empty, 'false', date);
+              assert.ok(previous, date);
+              assert.equal(
+                new URL(previous[1]!.replaceAll('&amp;', '&'), app.baseUrl)
+                  .href,
+                firstPage.href,
+                date,
+              );
+            } else {
+              assert.equal(empty, 'true', date);
+              assert.equal(previous, null, date);
+            }
+          }
+          const continuation = await assistant.turnContext({
+            surfaceId: rev.surfaceId,
+            search: nextPage.search,
+          });
+          assert.match(continuation, /"continuation":true/u);
+          assert.match(continuation, /"previousEntriesThrough":"2026-03-10"/u);
+          assert.match(continuation, /"partial":true/u);
+          assert.match(continuation, /"more":false/u);
+          assert.match(continuation, /Other leave/u);
         } finally {
           await opened.close();
           await app.close();

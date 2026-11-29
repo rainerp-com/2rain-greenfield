@@ -45,6 +45,7 @@ export function calendarBinding(request: SemanticQueryExecutionRequest) {
     request.definition.queryType !== 'list' ||
     request.definition.readModel ||
     request.list ||
+    request.companyListScope ||
     args.includeArchived ||
     args.boardPage ||
     args.mapPage

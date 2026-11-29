@@ -536,6 +536,14 @@ export class OperationsAgentSession {
                 ? [source.start.fieldId, source.end.fieldId]
                 : [source.fieldId]),
             ];
+            const partial =
+              coverage.partial ||
+              !!coverage.continuation ||
+              !!coverage.nextPage;
+            if (partial)
+              lines.push(
+                'Report a day as empty only when its Calendar coverage is complete.',
+              );
             lines.push(
               asData(
                 'record-data',
@@ -547,7 +555,10 @@ export class OperationsAgentSession {
                   source,
                   readInstant: coverage.readInstant,
                   restart: coverage.restart,
-                  partial: coverage.partial,
+                  partial,
+                  continuation: !!coverage.continuation,
+                  previousEntriesThrough:
+                    coverage.continuation?.throughDay ?? null,
                   incompleteFrom: coverage.incompleteFrom,
                   more: !!coverage.nextPage,
                   entries: records.map((r) => ({

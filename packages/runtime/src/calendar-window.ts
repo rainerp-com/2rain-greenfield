@@ -157,6 +157,8 @@ export interface CalendarCoverage {
   readInstant: string;
   nextPage: string | null;
   incompleteFrom: string | null;
+  /** Present after a verified cursor. Undated selections have no day boundary. */
+  continuation: { throughDay: string | null } | null;
   partial: boolean;
   restart: boolean;
 }

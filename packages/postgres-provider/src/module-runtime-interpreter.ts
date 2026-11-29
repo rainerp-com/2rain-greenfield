@@ -4428,6 +4428,7 @@ async function readCalendarPage(
     partial: false,
     nextPage: null,
     incompleteFrom: null,
+    continuation: null,
     restart: false,
   };
   const envelope = (records: SemanticRecordDto[]) => ({
@@ -4548,6 +4549,16 @@ async function readCalendarPage(
     return envelope([]);
   }
   const page = entries.slice(position + 1, position + 1 + size);
+  if (anchor) {
+    let throughDay = page[0]?.day || entries[position]!.day;
+    // An interval on an earlier page can span beyond this page's first entry.
+    for (const earlier of entries.slice(0, position + 1)) {
+      if (earlier.lastDay > throughDay) throughDay = earlier.lastDay;
+    }
+    coverage.continuation = {
+      throughDay: throughDay >= w.end ? w.dates.at(-1)! : throughDay || null,
+    };
+  }
   const last = page.at(-1),
     extra = entries[position + 1 + size];
   if (last && extra) {

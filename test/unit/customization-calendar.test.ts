@@ -17,11 +17,15 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import { dateTimeConsumerRefusal } from '../../packages/canonical-model/src/date-time-field.js';
 import { calendarBindingsProblem } from '../../packages/postgres-provider/src/calendar-admission.js';
+import { calendarBinding } from '../../packages/postgres-provider/src/calendar-page.js';
 import {
   calendarEntry,
   calendarWindow,
 } from '../../packages/runtime/src/calendar-window.js';
-import type { SemanticRecordDto } from '../../packages/runtime/src/semantic-query-gateway.js';
+import type {
+  SemanticQueryExecutionRequest,
+  SemanticRecordDto,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
 import { acknowledgementForBase } from '../helpers/reports-preceding-release.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
@@ -207,7 +211,7 @@ test('Calendar records stable choices, typed contracts and exactly one source; l
   );
 });
 
-test('the actual compiled Calendar admits its manifest and refuses an understated floor or a changed query selection', async () => {
+test('the actual compiled Calendar admits its manifest and refuses an understated floor or a changed query selection', async (suite) => {
   const fieldId = 'northstar.app:field.location_status_changed_at';
   const t = calendarTargets(base).find((t) =>
     t.points.some((p) => p.point.fieldId === fieldId),
@@ -244,6 +248,35 @@ test('the actual compiled Calendar admits its manifest and refuses an understate
   )!.requiredRuntimeCapability.minimumVersion;
   assert.equal(floor, CALENDAR_READER);
   assert.equal(calendarBindingsProblem(manifest, floor, queries), null);
+  await suite.test(
+    'Calendar binding refuses a company-list row restriction',
+    () => {
+      const request = {
+        view: { projections: { surface: { payload: manifest } } },
+        definition: queries.queries.find(
+          (q) => q.queryId === patch.body.listQuery.queryId,
+        ),
+        arguments: {
+          calendarPage: {
+            surfaceId: patch.surfaceId,
+            revisionId: patch.revisionId,
+            period: 'month',
+            company: null,
+            filters: [],
+          },
+        },
+      } as unknown as SemanticQueryExecutionRequest;
+      assert.equal(calendarBinding(request).view.revisionId, patch.revisionId);
+      assert.throws(
+        () =>
+          calendarBinding({
+            ...request,
+            companyListScope: { legalEntityIds: [], policyVersion: 'test' },
+          }),
+        /Calendar binding unavailable/u,
+      );
+    },
+  );
   assert.match(calendarBindingsProblem(manifest, floor - 1, queries)!, /floor/);
   const tampered = structuredClone(queries);
   const list = tampered.queries.find(
