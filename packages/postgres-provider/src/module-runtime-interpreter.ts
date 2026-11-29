@@ -1654,20 +1654,24 @@ async function deriveStoredDecimals(
     | RegisteredRecordOperationDefinition
     | RegisteredTransitionOperationDefinition,
   input: MutationInput,
-  quantitiesPrepared = false,
+  quantityPrior?: RawRecord | null,
 ): Promise<{
   readonly input: MutationInput;
   readonly overflow: string | null;
 }> {
   const derived = definition.inputContract?.derivedFields;
   if (!derived?.length) return { input, overflow: null };
-  if (definition.inputContract?.quantityEntries?.length && !quantitiesPrepared)
+  if (
+    definition.inputContract?.quantityEntries?.length &&
+    quantityPrior === undefined
+  )
     return { input, overflow: null };
   const update = definition.effect.kind === 'updateRecordEffect';
   if (!update && definition.effect.kind !== 'createRecordEffect')
     return { input, overflow: null };
   const prior = update
-    ? await loadRawRecord(client, entity, input.recordId, false, [], true)
+    ? (quantityPrior ??
+      (await loadRawRecord(client, entity, input.recordId, false, [], true)))
     : null;
   // A missing row is refused by name when the change is prepared.
   if (update && !prior) return { input, overflow: null };
@@ -1838,12 +1842,15 @@ async function prepareMutationOnClient(
   const kind = request.definition.effect.kind;
   const entries = request.definition.inputContract?.quantityEntries;
   let quantityOverflow: string | null = null;
+  if (kind === 'restoreRecordEffect')
+    await lockLifecycleRecord(client, entity, input.recordId);
+  let lockedPrior: RawRecord | null = null;
   if (entries?.length) {
-    const prior =
+    lockedPrior =
       kind === 'createRecordEffect'
         ? null
         : await loadRawRecord(client, entity, input.recordId, true, [], true);
-    if (kind !== 'createRecordEffect' && !prior)
+    if (kind !== 'createRecordEffect' && !lockedPrior)
       throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
     const company =
       input.systemInput?.value ??
@@ -1859,7 +1866,7 @@ async function prepareMutationOnClient(
         recordId: input.recordId,
         relations: input.relations,
         patch: input.patch,
-        prior: prior?.values ?? null,
+        prior: lockedPrior?.values ?? null,
         restore: kind === 'restoreRecordEffect',
         grant,
         refuse: failure,
@@ -1874,7 +1881,7 @@ async function prepareMutationOnClient(
       entity,
       request.definition,
       { ...input, patch },
-      true,
+      lockedPrior,
     );
     input = derived.input;
     quantityOverflow = derived.overflow;
@@ -1913,17 +1920,16 @@ async function prepareMutationOnClient(
       recordId: input.recordId,
     };
   }
-  // Hold the same lifecycle lock through the read and write on restore.
-  if (kind === 'restoreRecordEffect')
-    await lockLifecycleRecord(client, entity, input.recordId);
-  const prior = await loadRawRecord(
-    client,
-    entity,
-    input.recordId,
-    true,
-    [],
-    bindings.length > 0,
-  );
+  const prior =
+    lockedPrior ??
+    (await loadRawRecord(
+      client,
+      entity,
+      input.recordId,
+      true,
+      [],
+      bindings.length > 0,
+    ));
   if (!prior) {
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
   }
