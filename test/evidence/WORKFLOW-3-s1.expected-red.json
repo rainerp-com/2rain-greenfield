@@ -90,7 +90,7 @@
     {
       "name": "wf3-created-digest-bytes",
       "claim": "A recordCreated definition hashes exactly the bytes it hashed before (B4).",
-      "file": "db/migrations/0075_record_transition_occurrences.sql",
+      "file": "db/migrations/0077_engine_fact_occurrences.sql",
       "original": "    || CASE WHEN definition.to_state IS NULL THEN '[]'::jsonb",
       "replacement": "    || CASE WHEN false THEN '[]'::jsonb",
       "test": {
@@ -124,7 +124,7 @@
     {
       "name": "wf3-scope-public-execute",
       "claim": "A recreated definer is not executable by PUBLIC (STOP check 5).",
-      "file": "db/migrations/0075_record_transition_occurrences.sql",
+      "file": "db/migrations/0077_engine_fact_occurrences.sql",
       "original": "REVOKE ALL ON FUNCTION platform.workflow_record_trigger_scope(uuid) FROM PUBLIC;\n",
       "replacement": "SELECT 1;\n",
       "test": {
@@ -141,8 +141,8 @@
     {
       "name": "wf3-scope-definition-match",
       "claim": "A run's trigger scope requires its occurrence to match its definition's kind and states (B7).",
-      "file": "db/migrations/0075_record_transition_occurrences.sql",
-      "original": "     AND c.kind = CASE WHEN d.to_state IS NULL THEN 'created' ELSE 'transitioned' END\n     AND c.to_state IS NOT DISTINCT FROM d.to_state\n     AND (d.from_state IS NULL OR c.from_state = d.from_state)\n",
+      "file": "db/migrations/0077_engine_fact_occurrences.sql",
+      "original": "     AND c.kind = CASE d.event_type\n                    WHEN 'northstar.runtime:event.record-created' THEN 'created'\n                    WHEN 'northstar.runtime:event.record-transitioned' THEN 'transitioned'\n                    WHEN 'northstar.runtime:event.engine-fact-changed' THEN 'engineFact' END\n     AND c.fact_id IS NOT DISTINCT FROM d.fact_id\n     AND c.to_state IS NOT DISTINCT FROM d.to_state\n     AND (d.from_state IS NULL OR c.from_state = d.from_state)\n",
       "replacement": "     AND true\n",
       "test": {
         "files": ["test/postgres/workflow-record-transitioned.test.ts"]
