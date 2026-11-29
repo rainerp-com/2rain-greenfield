@@ -1,7 +1,4 @@
-import {
-  CURRENCY_MINOR_UNITS_V0,
-  canonicalizeAndHash,
-} from '@north-star/canonical-model';
+import { canonicalizeAndHash } from '@north-star/canonical-model';
 import {
   add,
   compareCostMovements,
@@ -38,6 +35,7 @@ export interface FrozenCost {
   components: CostComponent[];
 }
 export interface BookInputs {
+  minorUnits: Readonly<Record<string, number>>;
   history: CostMovement[];
   receipts: Map<string, ReceiptCost>;
   charges: ReadonlyMap<string, Fraction>;
@@ -47,12 +45,11 @@ export interface BookInputs {
 const wire = (v: Fraction): Rational => ({ n: String(v.n), d: String(v.d) });
 const read = (r: Rational) => fraction(BigInt(r.n), BigInt(r.d));
 const inverse = (r: Rational) => wire(neg(read(r)));
-function exponent(currency: string) {
-  const scale =
-    CURRENCY_MINOR_UNITS_V0[currency as keyof typeof CURRENCY_MINOR_UNITS_V0];
+function exponent(inputs: BookInputs, currency: string) {
+  const scale = inputs.minorUnits[currency];
   if (scale === undefined)
     throw new InventoryPostingError(
-      'INVENTORY_POSTING_INPUT_INVALID',
+      'INVENTORY_DOCUMENT_COST_CURRENCY',
       'Currency has no declared minor unit.',
     );
   return scale;
@@ -175,7 +172,7 @@ export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
     stored,
     poisoned,
     round: (v: Fraction, currency: string) => {
-      const scale = power(exponent(currency));
+      const scale = power(exponent(inputs, currency));
       return fraction(rounded(multiply(v, fraction(scale))), scale);
     },
   };
@@ -224,7 +221,7 @@ export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
       a.localeCompare(b),
     )) {
       if (!p.quantity.n) continue;
-      const minorScale = exponent(currency),
+      const minorScale = exponent(inputs, currency),
         scale = power(minorScale);
       const value = multiply(p.value, ratio);
       const component = {
@@ -274,14 +271,18 @@ export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
     stored.set(m.id, storedEffect(cost));
     if (cost.coverageReason === invalidPool) poisoned.add(m.id);
   }
-  const final = replayInventoryValue(
+  const invalidAfter = new Set<string>();
+  replayInventoryValue(
     [...prior, ...ordered],
     inputs.receipts,
     inputs.charges,
-    book,
+    { ...book, invalidAfter },
   );
-  for (const m of ordered)
-    if (m.reversal && !final.items.get(m.item)?.complete) throw badReturn();
+  for (const m of ordered) {
+    if (!invalidAfter.has(m.id)) continue;
+    if (m.reversal) throw badReturn();
+    costs[m.sourceLine] = unknown(exact(m.quantity), invalidPool);
+  }
   return costs;
 }
 export function costDigest(input: unknown, costs: Record<string, FrozenCost>) {

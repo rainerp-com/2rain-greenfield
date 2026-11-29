@@ -118,6 +118,7 @@ export interface SemanticQueryRequestEnvelope {
 }
 
 export interface SemanticRecordDto {
+  readonly postingFacts?: readonly ImmutableJsonValue[];
   readonly archived: boolean;
   readonly displayValues?: Readonly<Record<string, string | null>>;
   readonly entityId: string;

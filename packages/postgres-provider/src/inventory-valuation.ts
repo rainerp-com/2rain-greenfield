@@ -126,6 +126,7 @@ export function replayInventoryValue(
   book?: {
     stored: ReadonlyMap<string, ValuationEffect>;
     poisoned: ReadonlySet<string>;
+    invalidAfter?: Set<string>;
     round: (value: Fraction, currency: string) => Fraction;
   },
 ): ValuationReplay {
@@ -181,8 +182,11 @@ export function replayInventoryValue(
     }
     let effect: ValuationEffect;
     const stored = book?.stored.get(movement.id);
-    if (stored) effect = stored;
-    else if (movement.reversal) {
+    if (stored) {
+      if (add(stored.quantity, neg(quantity)).n !== 0n)
+        throw new Error('Frozen cost coverage differs from stock quantity');
+      effect = stored;
+    } else if (movement.reversal) {
       const original = effects.get(movement.reversal);
       const source = movementById.get(movement.reversal);
       if (
@@ -260,6 +264,7 @@ export function replayInventoryValue(
           pool.value.n >= 0n &&
           (pool.quantity.n !== 0n || pool.value.n === 0n),
       );
+    if (!complete) book?.invalidAfter?.add(movement.id);
     items.set(movement.item, { ...state, complete });
     effects.set(movement.id, effect);
   }

@@ -53,13 +53,22 @@ test(
           '-6/1',
         ]);
         const order = initial.receipts[0]!.order.recordId;
-        const signed = await review(source.id);
+        const signed = certificate;
         const key = randomUUID();
         const issued = await post(signed, key);
         assert.equal(issued.outcome, 'succeeded');
         const later = await seedInventoryValuation(fixture, { costs: ['12'] });
         assert.ok(later.receipts.length);
         assert.deepEqual((await post(signed, key)).trust, issued.trust);
+        const factRead = await world.read(f.name, source.id);
+        assert.ok(factRead.postingFacts && factRead.postingFacts.length === 1);
+        assert.deepEqual(factRead.postingFacts, issued.readBack?.postingFacts);
+        assert.deepEqual(
+          (
+            factRead.postingFacts[0] as { components: { minorDelta: string }[] }
+          ).components.map((c) => c.minorDelta),
+          ['-4000'],
+        );
         const rid = await createReturn(source.id),
           op = f.fullReturn!.operation.operationId;
         const r = await review(rid, op);

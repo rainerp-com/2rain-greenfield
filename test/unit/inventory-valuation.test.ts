@@ -696,6 +696,7 @@ const bookInput = (
   history: CostMovement[],
   receipts: Map<string, ReceiptCost>,
 ): BookInputs => ({
+  minorUnits: { CAD: 2, USD: 2, EUR: 2 },
   history,
   receipts,
   charges: new Map(),
@@ -833,4 +834,14 @@ test('a poisoned pool stays held and cannot accept a valued mirror', () => {
     [held.disposition, held.coverageReason, held.components],
     ['unknown', 'invalid cost pool', []],
   );
+});
+
+test('book cost uses the ledger currency exponent and refuses an unregistered currency', () => {
+  const b = bookInput([movement('1', '2')], costs([['1', '5.125', 'EUR']]));
+  b.minorUnits = { EUR: 3 };
+  assert.equal(freeze(b, issue('2', '-1')).components[0]?.minorDelta, '-5125');
+  const missing = bookInput([movement('1', '2')], costs([['1', '5', 'XYZ']]));
+  assert.throws(() => freeze(missing, issue('2', '-1')), {
+    code: 'INVENTORY_DOCUMENT_COST_CURRENCY',
+  });
 });

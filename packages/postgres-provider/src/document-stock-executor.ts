@@ -203,6 +203,7 @@ export class DocumentStockExecutor {
                     role: binding.block.effect,
                     reversal: l.originalMovementId ?? null,
                   })),
+                  request.view.release.releaseId,
                 ),
               ),
           )

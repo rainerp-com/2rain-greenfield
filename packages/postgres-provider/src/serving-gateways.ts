@@ -1,3 +1,4 @@
+import { readDocumentStockFacts } from './document-stock-cost-inputs.js';
 import {
   PostgresRecordTemplateLibrary,
   templatePermissionBindings,
@@ -127,6 +128,7 @@ export function composeServingGateways(
       {
         ...(options.reportLimits && { reportLimits: options.reportLimits }),
         ...(options.reportClock && { reportClock: options.reportClock }),
+        recordFactReader: readDocumentStockFacts,
         validationReadPolicy: async (releaseId) =>
           (await servingFor(releaseId)).policy,
         writeInvariants: options.writeInvariants,

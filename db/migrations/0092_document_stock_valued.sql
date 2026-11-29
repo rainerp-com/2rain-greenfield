@@ -69,27 +69,34 @@ $$;
 
 -- The current valued route and its concrete read grants authorize this company.
 -- A missing or damaged input withholds the snapshot, including explicit zeroes.
-CREATE FUNCTION north_star_internal.inventory_book_history(op text,c uuid) RETURNS jsonb
+CREATE FUNCTION north_star_internal.inventory_valued_route(op text,c uuid,r uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); route jsonb; answer jsonb; BEGIN
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); route jsonb; BEGIN
   SELECT v INTO route FROM platform.active_release_pointers p
     CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.inventory_stock_plan(t,e,p.release_id)#>'{documentStock,operations}') v
-    WHERE (p.tenant_id,p.environment_id)=(t,e) AND v->>'operationId'=op AND v#>>'{block,costing}'='movingAverage';
+    WHERE (p.tenant_id,p.environment_id,p.release_id)=(t,e,r) AND v->>'operationId'=op AND v#>>'{block,costing}'='movingAverage';
   IF route IS NULL OR EXISTS (SELECT FROM jsonb_array_elements(route->'reads') need WHERE NOT EXISTS (
     SELECT FROM platform.current_policy_memberships member JOIN platform.current_policy_roles role USING (tenant_id,environment_id,role_id)
     JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
     WHERE (member.tenant_id,member.environment_id,member.principal_id)=(t,e,nullif(current_setting('north_star.principal_id',true),'')::uuid)
     AND (member.legal_entity_id IS NULL OR member.legal_entity_id=c) AND member.revoked_at IS NULL AND role.revoked_at IS NULL
     AND g.revoked_at IS NULL AND (g.permission_id,g.resource_id)=(need->>'permissionId',need->>'resourceId'))) THEN RETURN NULL; END IF;
+  RETURN route; END $$;
+
+CREATE FUNCTION north_star_internal.inventory_book_history(op text,c uuid,r uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); answer jsonb; BEGIN
+  IF north_star_internal.inventory_valued_route(op,c,r) IS NULL THEN RETURN NULL; END IF;
   SELECT CASE WHEN bool_or(a.grant_id IS NULL OR NOT north_star_internal.inventory_cost_matches(a,m)) THEN NULL ELSE
     coalesce(jsonb_object_agg(m.movement_id,CASE WHEN m.disposition='quantityOnly' THEN 'null'::jsonb ELSE north_star_internal.inventory_frozen_cost(m) END),'{}') END
     INTO answer FROM platform.inventory_movement_facts m LEFT JOIN platform.inventory_document_grants a
     USING (tenant_id,environment_id,company_id,transaction_id) WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,c);
-  RETURN answer; END $$;
+  RETURN CASE WHEN answer IS NOT NULL THEN jsonb_build_object('facts',answer,'minorUnits',
+    (SELECT jsonb_object_agg(currency_code,minor_unit) FROM platform.ledger_currencies)) END; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.inventory_frozen_cost(platform.inventory_movement_facts),
   north_star_internal.inventory_cost_matches(platform.inventory_document_grants,platform.inventory_movement_facts),
-  north_star_internal.inventory_book_history(text,uuid),north_star_internal.stock_rational(jsonb) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION north_star_internal.inventory_book_history(text,uuid) TO north_star_module_runtime;
+  north_star_internal.inventory_book_history(text,uuid,uuid),north_star_internal.stock_rational(jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.inventory_book_history(text,uuid,uuid) TO north_star_module_runtime;
 
 CREATE OR REPLACE FUNCTION north_star_internal.inventory_issue_basis(t uuid,e uuid,c uuid,op text,entity text,record uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -240,3 +247,24 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
         x.source_line_id,x.cost_object_entity_id,x.cost_object_record_id,x.item_id,x.location_id,x.base_unit_id,x.quantity_delta,
         x.effective_at,x.recorded_at,x.business_day) AND m.reversal_of_movement_id IS NOT DISTINCT FROM x.reversal_of_movement_id AND north_star_internal.inventory_cost_matches(a,m) AND m.basis_digest IS NOT DISTINCT FROM x.basis_digest)))
 $$;
+
+-- The record get has already authorized this header. Independently rebind the
+-- release, the concrete get and every dependency before disclosing cost facts.
+CREATE FUNCTION north_star_internal.inventory_document_cost_read(entity text,c uuid,r uuid,q text,record uuid,revision bigint) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  a platform.inventory_document_grants; route jsonb; result jsonb; BEGIN
+  SELECT * INTO a FROM platform.inventory_document_grants g WHERE
+    (g.tenant_id,g.environment_id,g.company_id,g.source_entity_id,g.source_record_id)=(t,e,c,entity,record)
+    AND g.consumed_at IS NOT NULL AND g.source_revision<$6;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  route:=north_star_internal.inventory_valued_route(a.operation_id,c,r);
+  IF (route->>'factReadQueryId') IS DISTINCT FROM q OR q IS NULL OR route#>>'{block,header,entity}' IS DISTINCT FROM entity THEN RETURN NULL; END IF;
+  SELECT CASE WHEN count(*)=jsonb_array_length(a.reviewed->'lines') AND bool_and(north_star_internal.inventory_cost_matches(a,m))
+    THEN jsonb_agg(to_jsonb(m)||jsonb_build_object('quantity_delta',trim_scale(m.quantity_delta)::text,'source_revision',m.source_revision::text,
+      'components',north_star_internal.inventory_frozen_cost(m)->'components') ORDER BY m.source_line_id) END INTO result
+    FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,a.transaction_id);
+  RETURN result; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.inventory_valued_route(text,uuid,uuid),
+  north_star_internal.inventory_document_cost_read(text,uuid,uuid,text,uuid,bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.inventory_document_cost_read(text,uuid,uuid,text,uuid,bigint) TO north_star_module_runtime;

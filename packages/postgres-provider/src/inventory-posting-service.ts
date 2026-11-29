@@ -1711,6 +1711,7 @@ export class PostgresInventoryPostingService {
             role: m.postingRole,
             reversal: m.reversalOfMovementId,
           })),
+          posting.request.releaseId,
         );
         if (locked.digest !== posting.request.image.costDigest) return stale();
         costPlan = canonicalize(locked.costs);

@@ -40,8 +40,8 @@
       "name": "x9-location-read",
       "claim": "An inaccessible location with existing stock cannot appear on the review.",
       "file": "packages/postgres-provider/src/document-stock-executor.ts",
-      "original": "        const row = await get(query, id);",
-      "replacement": "        if (type.entityId===b.location.target.entityId) continue;\n        const row = await get(query, id);",
+      "original": "        const row = await get(query, id, !!b.original);",
+      "replacement": "        if (type.entityId===b.location.target.entityId) continue;\n        const row = await get(query, id, !!b.original);",
       "test": {
         "files": ["test/postgres/document-stock-issue.test.ts"]
       },

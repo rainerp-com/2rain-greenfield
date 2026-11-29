@@ -15,7 +15,6 @@ test(
       async ({
         f,
         runtime,
-        world,
         manager,
         createReturn,
         ns,
@@ -23,6 +22,7 @@ test(
         pool,
         location,
         item,
+        cost,
         effective,
         createHeader,
         draft,
@@ -188,14 +188,19 @@ test(
         await t.test(
           'a full return restores the stored quantity with archived masters',
           async () => {
-            for (const [kind, id] of [
-              ['item', item],
-              ['location', location],
-            ] as const) {
+            for (const kind of ['item', 'location', 'line', 'cost'] as const) {
               const archivedSource = await draft('0.75');
               await post(await review(archivedSource.id));
               const returned = await createReturn(archivedSource.id);
-              const masterTable = table(ns + 'entity.' + kind);
+              const [masterTable, id] =
+                kind === 'line'
+                  ? [lineTable, archivedSource.line]
+                  : kind === 'cost'
+                    ? [table(f.block.header.entity), cost]
+                    : [
+                        table(ns + 'entity.' + kind),
+                        kind === 'item' ? item : location,
+                      ];
               await pool.query(
                 `UPDATE ${masterTable} SET archived_at=clock_timestamp() WHERE record_id=$1`,
                 [id],

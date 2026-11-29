@@ -1,3 +1,5 @@
+import type { RecordFactReader } from './module-runtime-interpreter.js';
+import type { SemanticRecordDto } from '../../runtime/src/semantic-query-gateway.js';
 import { createHash } from 'node:crypto';
 import { canonicalize } from '@north-star/canonical-model';
 import type { PoolClient } from 'pg';
@@ -26,6 +28,7 @@ import { unavailable, type DocumentStockBinding } from './document-stock.js';
 
 type Row = { id: string; revision: string } & Record<string, string | null>;
 type Snapshot = Record<keyof typeof inputs.sources, Row[]> & {
+  minorUnits: Record<string, number>;
   facts: Record<string, FrozenCost | null>;
 };
 const required = (v: string | undefined | null) => v ?? unavailable();
@@ -39,6 +42,7 @@ export async function readStockCosts(
   b: DocumentStockBinding,
   company: string,
   proposed: CostMovement[],
+  releaseId: string,
 ) {
   const ns = b.header.entityId.split(':')[0] + ':';
   const parts = Object.entries(inputs.sources).map(([name, source]) => {
@@ -80,8 +84,14 @@ export async function readStockCosts(
   const {
     rows: [snapshot],
   } = await client.query<Snapshot>(
-    `SELECT facts,${parts.join(',')} FROM north_star_internal.inventory_book_history($4,$3) facts WHERE facts IS NOT NULL`,
-    [ctx.tenantId, ctx.environmentId, company, b.dependencies.operationId],
+    `SELECT book->'facts' AS facts,book->'minorUnits' AS "minorUnits",${parts.join(',')} FROM north_star_internal.inventory_book_history($4,$3,$5) book WHERE book IS NOT NULL`,
+    [
+      ctx.tenantId,
+      ctx.environmentId,
+      company,
+      b.dependencies.operationId,
+      releaseId,
+    ],
   );
   if (!snapshot) return unavailable();
   const option = (s: string) => ns + 'option.' + s;
@@ -206,7 +216,14 @@ export async function readStockCosts(
     ),
   );
   const costs = freezeStockCosts(
-    { history, receipts, charges, invalidItems, facts },
+    {
+      history,
+      receipts,
+      charges,
+      invalidItems,
+      facts,
+      minorUnits: snapshot.minorUnits,
+    },
     proposed,
   );
   return {
@@ -217,3 +234,34 @@ export async function readStockCosts(
     costs,
   };
 }
+
+export const readDocumentStockFacts: RecordFactReader = async (
+  client,
+  storage,
+  queryId,
+  record,
+  company,
+  releaseId,
+) => {
+  const projectsFacts = storage.documentStock?.operations.some(
+    (op) =>
+      'factReadQueryId' in op &&
+      op.factReadQueryId === queryId &&
+      op.block.header.entity === record.entityId,
+  );
+  if (!projectsFacts) return record;
+  const {
+    rows: [row],
+  } = await client.query<{ facts: SemanticRecordDto['postingFacts'] | null }>(
+    'SELECT north_star_internal.inventory_document_cost_read($1,$2,$3,$4,$5,$6) AS facts',
+    [
+      record.entityId,
+      company,
+      releaseId,
+      queryId,
+      record.recordId,
+      record.revision,
+    ],
+  );
+  return row?.facts ? { ...record, postingFacts: row.facts } : record;
+};

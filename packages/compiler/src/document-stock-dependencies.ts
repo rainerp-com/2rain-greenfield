@@ -43,7 +43,12 @@ export const DOCUMENT_RETURN_DEPENDENCY_ROOT =
 const valuedAccess = {
   extends: DOCUMENT_RETURN_DEPENDENCY_ROOT,
   version: 7,
-  read: [...mirrorAccess.read, 'frozenCostComponents', 'operationalCostInputs'],
+  read: [
+    ...mirrorAccess.read,
+    'frozenCostComponents',
+    'operationalCostInputs',
+    'currencyMinorUnits',
+  ],
   write: [...mirrorAccess.write, 'frozenCostComponents'],
 } as const;
 export const DOCUMENT_VALUED_DEPENDENCY_ROOT = canonicalizeAndHash({
@@ -162,7 +167,29 @@ export function documentStockDependencies(
         resourceId: permission?.resource.targetId ?? null,
       };
     });
-    if (b.costing === 'movingAverage') reads.push(...costReads(revision));
+    if (b.costing === 'movingAverage') {
+      // Record gets with a row predicate keep their own operand-level policy.
+      // Only unconditional reference reads can project all frozen references.
+      const projectFacts = reads.every((r) =>
+        revision.queries.some(
+          (q) =>
+            q.queryId === r.queryId &&
+            q.filter.kind === 'booleanPredicate' &&
+            q.filter.value,
+        ),
+      );
+      reads.push(...costReads(revision));
+      return [
+        {
+          operationId: operation.operationId,
+          block: b,
+          reads,
+          ...(projectFacts
+            ? { factReadQueryId: operation.readBack.targetId }
+            : {}),
+        },
+      ];
+    }
     return [{ operationId: operation.operationId, block: b, reads }];
   });
   if (operations.some((o) => o.block.bindingVersion === 'documentStock/v3')) {
