@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -121,6 +127,27 @@ test('the installed launcher separates tenant accounts, files and processes', as
       'Installed guest completed QuickJS. Checking the two tenant accounts.',
     );
     const first = await selfTestWorkflowIsolate(tenant);
+    for (const [command, unsafe, restore, path] of [
+      ['chmod', 'g+w', 'g-w', root],
+      [
+        'chmod',
+        'o+w',
+        'o-w',
+        join(root, 'node_modules/quickjs-emscripten/package.json'),
+      ],
+      ['chown', String(first.uid), '0', join(root, 'worker.mjs')],
+    ] as const) {
+      sudo(command, unsafe, path);
+      try {
+        await assert.rejects(
+          selfTestWorkflowIsolate(tenant),
+          /exited without an outcome/,
+          path,
+        );
+      } finally {
+        sudo(command, restore, path);
+      }
+    }
     const second = await selfTestWorkflowIsolate(sibling);
     assert.notEqual(first.uid, process.getuid!());
     assert.notEqual(first.uid, second.uid, 'two tenants shared a guest uid');
@@ -163,20 +190,17 @@ test('the installed launcher separates tenant accounts, files and processes', as
         }).trim(),
       );
       assert.ok(siblingPid > 1);
+      assert.notEqual(
+        sudo('readlink', `/proc/${siblingPid}/ns/ipc`).trim(),
+        readlinkSync('/proc/self/ns/ipc'),
+        'the guest shared the host IPC namespace',
+      );
       // Probe at Node host privilege, outside the inner WASM boundary. The
       // readable fixture proves file access actually ran. The 0600 key is
       // intentionally placed inside the jail to exercise the OS uid check.
       const key = join(temp, 'fixture-key');
       writeFileSync(key, 'parent only', { mode: 0o600 });
-      sudo(
-        'install',
-        '-m',
-        '0600',
-        '-o',
-        String(process.getuid!()),
-        key,
-        join(root, 'parent-key'),
-      );
+      sudo('install', '-m', '0600', key, join(root, 'parent-key'));
       const envFile = join(temp, '.env');
       writeFileSync(envFile, 'SYNTHETIC_PARENT_ONLY=value');
       const probe = join(temp, 'probe.mjs');

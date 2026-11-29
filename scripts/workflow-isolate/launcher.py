@@ -3,9 +3,11 @@
 import base64
 import ctypes
 import os
+from pathlib import Path
 import pwd
 import select
 import signal
+import stat
 import sys
 import uuid
 
@@ -31,9 +33,32 @@ def account(tenant):
     return uid
 
 
+def trusted_type(path, *allowed):
+    info = path.lstat()
+    kind = stat.S_IFMT(info.st_mode)
+    if info.st_uid != 0 or info.st_mode & 0o022 or kind not in allowed:
+        raise PermissionError(f"unsafe workflow guest runtime: {path}")
+    return kind
+
+
+def verify_runtime():
+    root = Path(ROOT)
+    # Check from the top down so a guest cannot replace an inspected path.
+    for directory in (*reversed(root.parents), root):
+        trusted_type(directory, stat.S_IFDIR)
+    for name in ("loader", "node", "guard.so", "worker.mjs"):
+        trusted_type(root / name, stat.S_IFREG)
+    directories = [root]
+    while directories:
+        for path in directories.pop().iterdir():
+            if trusted_type(path, stat.S_IFREG, stat.S_IFDIR) == stat.S_IFDIR:
+                directories.append(path)
+
+
 def enter(uid):
-    # A private mount tree, empty network namespace and a fresh PID namespace.
     # The namespace init dies with all descendants when the monitor kills it.
+    keyutils = ctypes.CDLL("libkeyutils.so.1", use_errno=True)
+    checked(keyutils.keyctl_join_session_keyring(None), "join fresh session keyring")
     checked(libc.mount(None, b"/", None, (1 << 18) | 16384, None), "make mounts private")  # MS_PRIVATE | MS_REC
     os.chroot(ROOT)
     os.chdir("/")
@@ -56,9 +81,10 @@ def main():
     if raw != (str(tenant) + "\n").encode():
         return 1
     uid = account(tenant)
+    verify_runtime()
     # sudo may add its own descriptors. Do not carry any into the guest.
     os.closerange(4, os.sysconf("SC_OPEN_MAX"))
-    os.unshare(os.CLONE_NEWNS | os.CLONE_NEWNET | os.CLONE_NEWPID)
+    os.unshare(os.CLONE_NEWNS | os.CLONE_NEWNET | os.CLONE_NEWPID | os.CLONE_NEWIPC)
     pid = os.fork()
     if pid == 0:
         try:
