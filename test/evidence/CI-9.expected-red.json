@@ -42,8 +42,8 @@
       "name": "ci9-shard-budget-real-layout",
       "claim": "The checked-in shard layout is measured against the recorded budget, so a layout over it fails.",
       "file": "test/helpers/postgres-shard-estimates.json",
-      "original": "\"budgetSeconds\": 650,",
-      "replacement": "\"budgetSeconds\": 500,",
+      "original": "\"budgetSeconds\": 480,",
+      "replacement": "\"budgetSeconds\": 400,",
       "test": {
         "files": ["test/architecture/test-reachability.test.ts"],
         "namePattern": "no general PostgreSQL shard is estimated over its time budget"
@@ -52,7 +52,7 @@
         {
           "file": "test/architecture/test-reachability.test.ts",
           "name": "no general PostgreSQL shard is estimated over its time budget",
-          "expected": "over the 500 s budget"
+          "expected": "over the 400 s budget"
         }
       ]
     },
