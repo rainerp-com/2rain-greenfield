@@ -15,3 +15,11 @@ KNOWN BUG CLASSES CHECKLIST (2026-11-29; every builder passes this BEFORE review
 7. Evidence covers every test that greps a refusal code or message you changed (EVIDENCE COVERAGE RULE).
 8. A mutation keeps every bound $n referenced.
 LOCAL SUITES (cloud lanes): a cloud lane does not load the laptop, so it MAY run the whole unit and integration suites in its own container, and should when it changes shared code. CI full runs remain the proof.
+
+OVERRIDE (2026-11-29, owner): "never open a PR" above is REPLACED by the queue-only path below, but ONLY when your prompt says to take the packet to the queue. Otherwise you still never open a PR.
+QUEUE-ONLY MERGE PATH (owner, 2026-11-29; TRAINS AND INTEGRATORS ARE RETIRED). For every packet, Critical or not:
+1. After its reviews pass (Critical: Fable/Codex read MERGE as before), the LANE merges origin/main into its branch (two-parent), resolves every conflict itself (it owns its code), renumbers migrations/rungs with scripts/renumber-migrations.mjs and scripts/renumber-rungs.mjs above main's top, re-points any expected-red control its migrations make dead (test/architecture/expected-red-live-target.test.ts must pass), regenerates goldens/snapshots if they changed.
+2. Dispatches ONE full on that head (`gh workflow run ci.yml --ref packet/<ID> -f tier=full`), then a record commit with a strict `CI tier: full <url>` line, then a full on the final head.
+3. Opens the PR (`gh pr create --base main --head packet/<ID>`; body = record first lines + evidence; end "🤖 Generated with [Claude Code](https://claude.com/claude-code)") and SendMessages the PR number to "main". Stacked packets go as ONE PR from the top of the stack.
+4. The orchestrator enqueues. If the queue ejects the PR (conflict with something that landed first, or a red), the lane merges main again, renumbers, and re-sends. No integrator, no merge window, no separate record commit.
+Cloud mechanics: dispatch ci.yml (ref packet/<ID>, input tier=full) and open the PR (base main, head packet/<ID>) through the GitHub MCP tools; report the PR number and URL in your packet record (the lead relays it).
