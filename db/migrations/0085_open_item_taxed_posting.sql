@@ -312,7 +312,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       AND NOT EXISTS (SELECT FROM platform.document_tax_withdrawals w WHERE (w.tenant_id,w.environment_id,w.assessment_id)=(t,e,a.assessment_id));
     IF NOT FOUND OR (assessment.currency_code,assessment.scale,assessment.direction,assessment.effect,assessment.subtotal,assessment.tax_point)
         IS DISTINCT FROM (facts->>'currency',(item->>'scale')::int,'output'::text,tax->>'effect',subtotal,
-          coalesce(facts->>'taxPoint',facts->>'day')::date) THEN RAISE EXCEPTION 'openItemPost.unbalanced'; END IF;
+          coalesce(facts->>'taxPoint',facts->>'day')::date)
+        OR assessment.tax_point_source IS DISTINCT FROM (CASE WHEN facts->>'taxPoint' IS NULL THEN 'documentDate' ELSE 'declared' END)
+        THEN RAISE EXCEPTION 'openItemPost.unbalanced'; END IF;
     IF EXISTS (SELECT FROM jsonb_array_elements(facts->'lines') l FULL JOIN
         (SELECT d.line_id,d.base,c.code FROM platform.document_tax_lines d JOIN platform.tax_catalog_codes c USING (tenant_id,environment_id,code_id)
           WHERE (d.tenant_id,d.environment_id,d.assessment_id)=(t,e,assessment.assessment_id)) assessed

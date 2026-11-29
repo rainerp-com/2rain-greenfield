@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { escapeIdentifier } from 'pg';
@@ -30,7 +31,7 @@ test(
   async (t) => {
     await withEphemeralPostgres(
       'open-item-posting',
-      async ({ connection, pool }) => {
+      async ({ connection, pool, containerName }) => {
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
         const tenantSlug = 'open-item-posting';
         const runtime = await createComposedApplicationRuntime({
@@ -540,7 +541,10 @@ test(
             },
           );
         } finally {
-          await runtime.close();
+          const logs = spawnSync('docker',['logs',containerName],{encoding:'utf8',maxBuffer:8*1024*1024});
+        const errors = logs.stderr?.split('\n').filter(line => line.includes('ERROR:')) ?? [];
+        if (errors.length) process.stderr.write(errors.slice(-25).join('\n')+'\n');
+        await runtime.close();
         }
       },
       LINEAGE_INSTALL_VOLUME,

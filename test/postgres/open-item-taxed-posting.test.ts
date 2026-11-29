@@ -69,6 +69,7 @@ test('G12-S2 company map and output tax', { timeout: 1_800_000 }, async (t) => {
           [component(GST, 'ca', '5'), component(PST, 'ca-bc', '7')],
         ],
         ['TEST-GST', [component(GST, 'ca', '5')]],
+        ['TEST-ZERO', []],
       ] as const)
         await w.pool.query(
           'SELECT north_star_internal.tax_put_code($1,$2,$3,$4)',
