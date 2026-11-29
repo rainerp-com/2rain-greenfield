@@ -1,11 +1,12 @@
 # G4-S2 — Built-in source links
 
-Status: implemented on `packet/G4-S2-BUILTIN-SOURCE-LINKS` over `00dc20bbe`. Files and controls evidence pending.
-A link may start on any built-in header whose engine is blind to it, with the same company rule a tenant link gets. Fabrication and field repair can link orders to jobs, and distributors can link orders to deposits.
-Purchase and sales orders accept optional links to shared or same-company tenant records. Items and locations accept shared targets. The compiler reads built-in ownership from its family contract; owned-to-owned foreign keys carry the company on both sides.
-The commercial read model forwards the scoped base row. PO list, SO list and both CSV exports use the joined label. Both detail pages read the target through its own get in the order’s exact company. The create picker uses that same scope.
-A shared built-in table admits one physical shape per link label across tenants. The four pinned inventory field references retain their released keys.
-Surface reader floor 43 before and after the first built-in order link. Existing compiled relation keys suffice. No rung or migration.
-Try it: on a PO create form in company A, search its Job picker. Create with an A job, then open the order, its list and its CSV.
-Party awaits a list block. Layer-A sources and new built-in-to-built-in links stay excluded. Editing a saved link is X23.
-Owed: files and controls evidence, independent Critical read and the train’s full run.
+Ready for independent Critical review on `packet/G4-S2-BUILTIN-SOURCE-LINKS`. CI tested executable tip `93bcaee808bababdf602ada47d16dfd143c8fc15`.
+A link may start on any built-in header whose engine is blind to it, with the same company rule a tenant link gets. The drafter cases cover purchase orders linked to jobs and sales orders linked to deposit records.
+Purchase and sales orders accept optional links to shared or same-company tenant records. Items and locations accept shared targets. Built-in family rules determine source ownership. Foreign keys between company-owned records carry the company on both sides.
+The commercial read model forwards the scoped header. Both order lists and CSV exports use the joined label. The detail pages resolve labels through the target’s own query in the order’s company. The create picker uses the same scope.
+PostgreSQL rejected a cross-company job and restricted archive of a linked job. A second tenant verified its release, passed the catalog check and produced identical posting results. Its conflicting PO Job link returned `LIVE_SET_SHAPE_CONFLICT` and the first tenant’s foreign key still rejected the cross-company job.
+The surface reader floor measured 43 before and after the first order link. The compiled relation uses existing keys. This packet needs no rung or migration.
+Four files passed and all five controls detected their mutations. [PostgreSQL and architecture runs](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46285149848) · [Expected-red controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46285149980)
+To try it, open a purchase order create form in company A, choose an A job, and check its label on the order, in the list and in the CSV export.
+Party awaits a list block. Layer-A sources and new built-in-to-built-in links stay excluded. Editing a saved link belongs to X23.
+The independent Critical read and the train’s full run are owed. Review focus is company isolation in FK lowering and label reads, plus the shared-catalog conflict refusal. Isolation is also in the pre-first-tenant hardening read.
