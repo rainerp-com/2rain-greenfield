@@ -20,7 +20,7 @@ import type {
   DocumentTemplatePointer,
   DocumentTemplateRevision,
 } from '../../canonical-model/src/document-template-schema.js';
-import {calendarTargets,type CalendarTarget} from './calendar-revision.js';
+import { calendarTargets, type CalendarTarget } from './calendar-revision.js';
 import { boardTargets, type BoardTarget } from './board-revision.js';
 import { currentLayout, type LayoutTarget } from './layout-revision.js';
 import { displayTypeForField } from '../../canonical-model/src/calculated-display-bindings.js';
@@ -76,7 +76,7 @@ export interface CustomizationTargets {
   readonly popupActions?: readonly PopupOption[];
   readonly documentTemplateTargets?: readonly DocumentTemplateTarget[];
   readonly templateBindings?: readonly RecordTemplateOffer[];
-  readonly calendars?:readonly CalendarTarget[];
+  readonly calendars?: readonly CalendarTarget[];
   readonly boards?: readonly BoardTarget[];
   readonly layouts?: readonly LayoutTarget[];
   readonly documentTargets?: readonly {
@@ -799,7 +799,7 @@ export function customizationTargets(definition: {
       popupOptions(definition, s),
     ),
     boards: boardTargets(definition),
-    calendars:calendarTargets(definition),
+    calendars: calendarTargets(definition),
     reports: reportTargets(definition),
     layouts: definition.surfaces.flatMap((s) =>
       (['create', 'edit', 'detail'] as const).flatMap((mode) => {

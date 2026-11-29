@@ -99,7 +99,13 @@ export const DRAFTER_SELECTION_SCHEMAS = {
       listSurfaceId: id.optional(),
     }),
   }),
-  addCalendarViewRevision:z.strictObject({kind:z.literal('addCalendarViewRevision'),label:name,surface:id.optional(),entity:id.optional(),choices:CalendarChoicesSchema}),
+  addCalendarViewRevision: z.strictObject({
+    kind: z.literal('addCalendarViewRevision'),
+    label: name,
+    surface: id.optional(),
+    entity: id.optional(),
+    choices: CalendarChoicesSchema,
+  }),
   addBoardViewRevision: z.strictObject({
     kind: z.literal('addBoardViewRevision'),
     surface: id.optional(),
@@ -256,7 +262,11 @@ export const DRAFTER_KINDS = {
     guidance:
       'Add a secondary record button using an offered Task and its input bindings. Use entry to ask the person, constant to supply a fixed value, or record to supply a field ID. Keep all inputs of an existing Task.',
   },
-  addCalendarViewRevision:{input:DRAFTER_SELECTION_SCHEMAS.addCalendarViewRevision,guidance:'Show a record collection by a date or time. Choose its List or a newly created entity, one start field, optionally a compatible end and convention, the axis zone and up to three facts.'},
+  addCalendarViewRevision: {
+    input: DRAFTER_SELECTION_SCHEMAS.addCalendarViewRevision,
+    guidance:
+      'Show a record collection by a date or time. Choose its List or a newly created entity, one start field, optionally a compatible end and convention, the axis zone and up to three facts.',
+  },
   addBoardViewRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addBoardViewRevision,
     guidance:

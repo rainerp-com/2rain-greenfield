@@ -296,7 +296,7 @@ export const SURFACE_ARCHETYPES = [
  */
 export const SURFACE_SLOTS = Object.freeze({
   map: ['title', 'savedViews', 'mapCanvas', 'stopList'],
-  calendar: ['title','savedViews','dateNavigator','calendarEntries'],
+  calendar: ['title', 'savedViews', 'dateNavigator', 'calendarEntries'],
   board: ['title', 'savedViews', 'stageSelector', 'columns'],
   home: ['exceptions', 'setupChecklist'],
   list: ['title', 'savedViews', 'dataGrid', 'bulkActions'],

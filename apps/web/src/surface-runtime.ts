@@ -1,3 +1,4 @@
+import { calendarSlots } from './calendar.js';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import {
   RecordTemplateContentSchema,
@@ -353,7 +354,7 @@ async function renderSurfaceRuntimeWithDataInContext(
     if (selection.statusCode !== 404) return selection;
     const url = new URL(requestUrl, 'http://surface-runtime.local');
     const id = url.searchParams.get('surface');
-    if (!id || !/:surface\.custom_(?:report|board)_/u.test(id))
+    if (!id || !/:surface\.custom_(?:report|board|calendar)_/u.test(id))
       return selection;
     const manifest = readCompiledSurfaceManifest(view);
     const retired = manifest.surfaces.find(
@@ -361,6 +362,7 @@ async function renderSurfaceRuntimeWithDataInContext(
     );
     const ownerId =
       retired?.report?.body.source.listSurfaceId ??
+      retired?.calendar?.body.listSurfaceId ??
       retired?.board?.body.listSurfaceId ??
       url.searchParams.get('collection');
     const owner = manifest.surfaces.find(
@@ -756,6 +758,41 @@ async function renderSurfaceRuntimeWithDataInContext(
       legalEntitySelection,
       workspaceContext,
     );
+  }
+  if (selection.selected.calendar) {
+    try {
+      const { listState, slots } = await calendarSlots(
+        view,
+        selection.selected,
+        selection.surfaces,
+        binding,
+        url,
+        legalEntityScopeArguments(binding, url),
+        reportCompany ?? null,
+        gateways,
+      );
+      return rendered(() =>
+        renderSelectedSurface(
+          view,
+          selection,
+          {
+            status: 'READY',
+            records: [],
+            calendarSlots: slots,
+            boardListState: listState,
+          },
+          feedback,
+          [],
+          200,
+          legalEntitySelection,
+          workspaceContext,
+        ),
+      );
+    } catch (error) {
+      return renderApplicationDiagnostic(422, {
+        code: queryMessageCode(error),
+      });
+    }
   }
   if (selection.selected.board) {
     try {
@@ -2324,6 +2361,7 @@ function renderSelectedSurface(
   );
   const pageHeading =
     selected.archetype === 'map' ||
+    selected.archetype === 'calendar' ||
     selected.archetype === 'board' ||
     selected.archetype === 'list' ||
     selected.archetype === 'record'

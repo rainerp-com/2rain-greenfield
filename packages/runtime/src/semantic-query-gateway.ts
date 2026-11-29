@@ -168,6 +168,7 @@ export interface SemanticQueryResultEnvelope {
       provenance: string;
     }[];
   };
+  readonly calendarCoverage?: import('./calendar-window.js').CalendarCoverage;
   readonly boardCoverage?: {
     readonly revisionId: string;
     readonly scanLimitReached: boolean;

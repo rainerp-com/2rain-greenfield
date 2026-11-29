@@ -1,4 +1,4 @@
-import {calendarBindingsProblem} from './calendar-admission.js';
+import { calendarBindingsProblem } from './calendar-admission.js';
 import {
   DOCUMENT_POSTING_OPERATION_READER,
   hasDocumentPosting,

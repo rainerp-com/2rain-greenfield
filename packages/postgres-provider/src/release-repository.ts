@@ -1,4 +1,8 @@
-import {calendarBindingsProblem, calendarDeclarationProblem, hasCalendarDeclaration} from './calendar-admission.js';
+import {
+  calendarBindingsProblem,
+  calendarDeclarationProblem,
+  hasCalendarDeclaration,
+} from './calendar-admission.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
   bindLineTotals,

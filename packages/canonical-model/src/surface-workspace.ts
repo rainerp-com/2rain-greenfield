@@ -1,4 +1,7 @@
-import {calendarSelfProblem,calendarBindingConflicts} from './calendar-view.js';
+import {
+  calendarSelfProblem,
+  calendarBindingConflicts,
+} from './calendar-view.js';
 import {
   recordTemplateOffers,
   templateBindingConflict,

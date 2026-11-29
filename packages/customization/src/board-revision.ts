@@ -135,7 +135,8 @@ export function collectionOffer(def: BoardSource, listSurfaceId: string) {
   const title = list.columns.find((c) => c.role === 'title');
   const selected = selectedFieldIds(query);
   const titleType = title && fieldTypeKindOf(def, title.field);
-  if(!record || !title || !titleType || !selected.includes(title.field))return null;
+  if (!record || !title || !titleType || !selected.includes(title.field))
+    return null;
   // Any field of this type that the list query selects can be a fact. Hiding,
   // reordering or relabelling its List column later changes nothing here.
   const facts = selected.flatMap((fieldId) => {
@@ -171,7 +172,10 @@ export function collectionOffer(def: BoardSource, listSurfaceId: string) {
   ]
     .filter((fid): fid is string => facts.some((f) => f.fieldId === fid))
     .slice(0, 3);
-  return {listLabel:String(owner.label), frame:{      entityId,
+  return {
+    listLabel: String(owner.label),
+    frame: {
+      entityId,
       listSurfaceId,
       listQuery: {
         queryId: String(query.queryId),
@@ -181,17 +185,22 @@ export function collectionOffer(def: BoardSource, listSurfaceId: string) {
       recordSurfaceId: String(record.surfaceId),
       getQueryId: String(target(record.dataSource)),
       title: { fieldId: title.field, fieldType: titleType },
-},facts,defaultFacts,list,selected};
+    },
+    facts,
+    defaultFacts,
+    list,
+    selected,
+  };
 }
 
 export function boardOffer(
   def: BoardSource,
   listSurfaceId: string,
 ): BoardOffer | null {
-  const offer=collectionOffer(def,listSurfaceId);
-  if(!offer)return null;
-  const {frame,list,selected,defaultFacts}=offer;
-  const {entityId}=frame;
+  const offer = collectionOffer(def, listSurfaceId);
+  if (!offer) return null;
+  const { frame, list, selected, defaultFacts } = offer;
+  const { entityId } = frame;
   const machine = def.stateMachines?.find(
     (m) => target(m.entity) === entityId && live(m),
   );
@@ -201,9 +210,9 @@ export function boardOffer(
   const status = list.columns.find(
     (c) => c.field === stateFieldId && c.role === 'status',
   );
-  const stateType=fieldTypeKindOf(def,stateFieldId);
-  if(!status || !stateType || !selected.includes(stateFieldId))return null;
-  const facts=offer.facts.filter(f=>f.fieldId!==stateFieldId);
+  const stateType = fieldTypeKindOf(def, stateFieldId);
+  if (!status || !stateType || !selected.includes(stateFieldId)) return null;
+  const facts = offer.facts.filter((f) => f.fieldId !== stateFieldId);
   const transitions = machine.transitions as {
     transitionId: string;
     label?: string;
@@ -257,7 +266,8 @@ export function boardOffer(
     listLabel: offer.listLabel,
     frame: {
       version: BOARD_MEMBER_VERSION,
-      ...frame,      grouping: {
+      ...frame,
+      grouping: {
         kind: 'lifecycleState',
         version: BOARD_MEMBER_VERSION,
         machineId,
@@ -578,7 +588,9 @@ export function supersededBoardRevisions(
       // A Map view revision is keyed by its surface, like a Board.
       const matches =
         m.kind === kind ||
-        (kind === 'addBoardViewRevision' && (m.kind === 'addMapViewRevision' || m.kind === 'addCalendarViewRevision'));
+        (kind === 'addBoardViewRevision' &&
+          (m.kind === 'addMapViewRevision' ||
+            m.kind === 'addCalendarViewRevision'));
       if (!matches || !m.revisionId) continue;
       latest.set(
         String(kind === 'addBoardViewRevision' ? m.surfaceId : m.body?.formId),

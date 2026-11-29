@@ -49,7 +49,8 @@ export function calendarBindingsProblem(
     const parsed = SurfaceCalendarSchema.safeParse(surface.calendar);
     if (surface.archetype !== 'calendar' || !parsed.success)
       return 'Malformed Calendar definition.';
-    if (calendarSelfProblem(parsed.data)) return 'Malformed Calendar definition.';
+    if (calendarSelfProblem(parsed.data))
+      return 'Malformed Calendar definition.';
     const { body } = parsed.data;
     if (
       surface.dataSourceQueryId !== body.listQuery.queryId ||
@@ -70,32 +71,47 @@ export function calendarBindingsProblem(
       );
     const listQuery = query(body.listQuery.queryId),
       getQuery = query(body.getQueryId);
-    const source=body.sources[0];
-    const points=source.kind==='pair'?[source.start,source.end]:[source];
+    const source = body.sources[0];
+    const points =
+      source.kind === 'pair' ? [source.start, source.end] : [source];
     const selected = new Set(rows(listQuery?.selections).map((s) => s.fieldId));
     if (
       list?.archetype !== 'list' ||
       (list.dataSourceQueryId !== body.listQuery.queryId &&
         row(row(list.workspace).entry).authorizationQueryId !==
           body.listQuery.queryId) ||
-      list.lifecycle!=='active' || record?.lifecycle!=='active' || listQuery?.tier!==body.listQuery.tier || (row(listQuery?.legalEntityScope).cardinality??'none')!==body.listQuery.companyScope || listQuery?.readModel || Number(listQuery?.maximumResultCount)<2 ||
+      list.lifecycle !== 'active' ||
+      record?.lifecycle !== 'active' ||
+      listQuery?.tier !== body.listQuery.tier ||
+      (row(listQuery?.legalEntityScope).cardinality ?? 'none') !==
+        body.listQuery.companyScope ||
+      listQuery?.readModel ||
+      Number(listQuery?.maximumResultCount) < 2 ||
       record?.surfaceRole !== 'record' ||
       record.dataSourceQueryId !== body.getQueryId ||
       listQuery?.queryType !== 'list' ||
       getQuery?.queryType !== 'get' ||
       ![
         body.title.fieldId,
-        ...points.map(f=>f.fieldId),
+        ...points.map((f) => f.fieldId),
         ...body.facts.map((f) => f.fieldId),
       ].every((id) => selected.has(id))
     )
       return 'The Calendar record, columns or query bindings differ from the release.';
-    const bindings=rows(row(queries).dateTimeBindings);
-    for(const point of points){
-      const binding=bindings.find(d=>d.fieldId===point.fieldId);
-      if(source.kind==='typedPoint'){
-        if(!binding || binding.entityId!==body.entityId || canonicalize({logicalType:binding.logicalType,zoneSource:binding.zoneSource})!==canonicalize(source.expectedContract)) return 'The Calendar typed field contract changed.';
-      } else if(binding)return 'The Calendar endpoint contract changed.';
+    const bindings = rows(row(queries).dateTimeBindings);
+    for (const point of points) {
+      const binding = bindings.find((d) => d.fieldId === point.fieldId);
+      if (source.kind === 'typedPoint') {
+        if (
+          !binding ||
+          binding.entityId !== body.entityId ||
+          canonicalize({
+            logicalType: binding.logicalType,
+            zoneSource: binding.zoneSource,
+          }) !== canonicalize(source.expectedContract)
+        )
+          return 'The Calendar typed field contract changed.';
+      } else if (binding) return 'The Calendar endpoint contract changed.';
     }
   }
   return null;

@@ -1,9 +1,5 @@
-import {applyCalendarRevision} from '../calendar-revision.js';
-import {
-
-  type BoardApplyProblem,
-  type BoardCheck,
-} from '../board-revision.js';
+import { applyCalendarRevision } from '../calendar-revision.js';
+import { type BoardApplyProblem, type BoardCheck } from '../board-revision.js';
 import type { BoardSource } from '@north-star/canonical-model';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { type Json, type Outcome, refusal } from './shared.js';
@@ -28,5 +24,7 @@ export function addCalendarViewRevision(
         board.check,
       );
   if (problem) board.problem = problem;
-  return problem ? refusal('CUSTOMIZE_CALENDAR_CONFLICT', problem.message) : null;
+  return problem
+    ? refusal('CUSTOMIZE_CALENDAR_CONFLICT', problem.message)
+    : null;
 }

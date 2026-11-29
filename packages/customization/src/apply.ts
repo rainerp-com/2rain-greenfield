@@ -147,7 +147,8 @@ export function applyCustomizationPatches(
           };
       }
       const board =
-        patch.kind === 'addCalendarViewRevision' || patch.kind === 'addBoardViewRevision' ||
+        patch.kind === 'addCalendarViewRevision' ||
+        patch.kind === 'addBoardViewRevision' ||
         patch.kind === 'addRecordTemplateBindingRevision' ||
         patch.kind === 'addMapViewRevision'
           ? {
@@ -255,7 +256,8 @@ export function applyOne(
       return addPresentationRevision(authored, patch, previous, identityOnly);
     case 'addPopupActionRevision':
       return addPopupActionRevision(authored, patch, previous);
-    case 'addCalendarViewRevision': return addCalendarViewRevision(authored,patch,previous,board);
+    case 'addCalendarViewRevision':
+      return addCalendarViewRevision(authored, patch, previous, board);
     case 'addBoardViewRevision':
       return addBoardViewRevision(authored, patch, previous, board);
     case 'addLayoutRevision':

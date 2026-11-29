@@ -116,7 +116,9 @@ export function fieldTypeKindOf(
     : null;
 }
 export function collectionBindingConflicts(
- def: BoardSource, body: Omit<BoardBody, 'grouping' | 'version'>, boundFields: BoardBody['facts'],
+  def: BoardSource,
+  body: Omit<BoardBody, 'grouping' | 'version'>,
+  boundFields: BoardBody['facts'],
 ): BoardBindingConflict[] {
   const out: BoardBindingConflict[] = [];
   const retired = (subject: string, observed: unknown = null) =>
@@ -254,7 +256,11 @@ export function boardBindingConflicts(
   def: BoardSource,
   body: BoardBody,
 ): BoardBindingConflict[] {
-  const out = collectionBindingConflicts(def, body, [body.title, body.grouping.state, ...body.facts]);
+  const out = collectionBindingConflicts(def, body, [
+    body.title,
+    body.grouping.state,
+    ...body.facts,
+  ]);
   const retired = (subject: string, observed: unknown = null) =>
     out.push({ code: 'RETIRED_TARGET', subject, expected: subject, observed });
   const changed = (subject: string, expected: unknown, observed: unknown) =>
