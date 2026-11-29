@@ -19,6 +19,8 @@ import { zeroComparesStoredMoney } from '../../canonical-model/src/formula-valid
 import {
   bindOpenItems,
   declaresOpenItems,
+  hasOpenItemPostings,
+  OPEN_ITEM_POSTING_READER,
   OPEN_ITEM_OPERATION_READER,
   type BoundOpenItems,
 } from '../../canonical-model/src/open-item.js';
@@ -378,34 +380,38 @@ export function lowerBaseProjectionPayloads(
   // ADR-0094: the line-totals reader is the highest operation floor; it
   // claims every reader below it.
   const lineTotals = lineTotalsOf(verificationPackageRevision);
-  // TAX-2: the document-tax reader tops the ladder (an issue's tax block),
-  // then the line-transition reader (LINE-ROWS-1), then the document-posting
-  // reader (DOCUMENT-POSTING), then the open-item reader (OPEN-ITEM-1).
-  const operationFloor = declaresDocumentTaxes(verificationPackageRevision)
-    ? DOCUMENT_TAX_OPERATION_READER
-    : lineTransitionGuards(verificationPackageRevision).size > 0
-      ? LINE_TRANSITION_OPERATION_READER
-      : hasDocumentPosting(verificationPackageRevision)
-        ? DOCUMENT_POSTING_OPERATION_READER
-        : declaresOpenItems(verificationPackageRevision)
-          ? OPEN_ITEM_OPERATION_READER
-          : lineTotals.derived.size ||
-              lineTotals.createOnly.size ||
-              lineTotals.totalled.size ||
-              zeroComparesStoredMoney(verificationPackageRevision)
-            ? LINE_TOTALS_OPERATION_READER
-            : hasRecordTemplateBinding(verificationPackageRevision)
-              ? RECORD_TEMPLATE_OPERATION_READER
-              : hasBookingOperations(verificationPackageRevision)
-                ? bookingReaderFloor(verificationPackageRevision)
-                : formulaRules
-                  ? requiredFormulaValidationOperationReader(
-                      formulaRules.bindings.map(({ rule }) => rule),
-                    )
-                  : 'operationRoleNarrowings' in verificationPackageRevision &&
-                      verificationPackageRevision.operationRoleNarrowings
-                    ? 2
-                    : 1;
+  // G12: the open-item posting reader tops the ladder, then the document-tax
+  // reader (TAX-2, an issue's tax block), then the line-transition reader
+  // (LINE-ROWS-1), then the document-posting reader (DOCUMENT-POSTING), then
+  // the open-item reader (OPEN-ITEM-1).
+  const operationFloor = hasOpenItemPostings(verificationPackageRevision)
+    ? OPEN_ITEM_POSTING_READER
+    : declaresDocumentTaxes(verificationPackageRevision)
+      ? DOCUMENT_TAX_OPERATION_READER
+      : lineTransitionGuards(verificationPackageRevision).size > 0
+        ? LINE_TRANSITION_OPERATION_READER
+        : hasDocumentPosting(verificationPackageRevision)
+          ? DOCUMENT_POSTING_OPERATION_READER
+          : declaresOpenItems(verificationPackageRevision)
+            ? OPEN_ITEM_OPERATION_READER
+            : lineTotals.derived.size ||
+                lineTotals.createOnly.size ||
+                lineTotals.totalled.size ||
+                zeroComparesStoredMoney(verificationPackageRevision)
+              ? LINE_TOTALS_OPERATION_READER
+              : hasRecordTemplateBinding(verificationPackageRevision)
+                ? RECORD_TEMPLATE_OPERATION_READER
+                : hasBookingOperations(verificationPackageRevision)
+                  ? bookingReaderFloor(verificationPackageRevision)
+                  : formulaRules
+                    ? requiredFormulaValidationOperationReader(
+                        formulaRules.bindings.map(({ rule }) => rule),
+                      )
+                    : 'operationRoleNarrowings' in
+                          verificationPackageRevision &&
+                        verificationPackageRevision.operationRoleNarrowings
+                      ? 2
+                      : 1;
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
