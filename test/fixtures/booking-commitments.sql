@@ -10,7 +10,8 @@ CREATE TABLE north_star_module.test_booking_owners (
 );
 CREATE TABLE north_star_module.test_booking_resources (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, record_id uuid PRIMARY KEY,
-  revision bigint NOT NULL DEFAULT 1, archived_at timestamptz, legal_entity_id uuid
+  revision bigint NOT NULL DEFAULT 1, archived_at timestamptz, legal_entity_id uuid,
+  service_state text NOT NULL DEFAULT 'ready'
 );
 ALTER TABLE north_star_module.test_booking_owners ADD COLUMN parent_id uuid;
 GRANT SELECT, UPDATE ON north_star_module.test_booking_owners TO north_star_module_runtime;
@@ -134,7 +135,9 @@ BEGIN
     VALUES(t,e,role,'example.booking:permission.account_detail','example.booking:entity.account'),
           (t,e,role,'example.booking:permission.account_usage','example.booking:entity.account');
   FOREACH family IN ARRAY ARRAY['operation-catalog','query-catalog','storage-target'] LOOP
-    payload := CASE WHEN family='operation-catalog' THEN jsonb_build_object('kind','operationCatalogPayload','operations',ops)
+    payload := CASE WHEN family='operation-catalog' THEN jsonb_build_object('kind','operationCatalogPayload','operations',ops,
+      'resourceBlocks',jsonb_build_object(target_entity,jsonb_build_object(
+        'fieldId','example.booking:field.service_state','values',jsonb_build_array('down','inspection'))))
       WHEN family='query-catalog' THEN jsonb_build_object('kind','queryCatalogPayload','queries',jsonb_build_array(
         jsonb_build_object('queryId','example.booking:query.owner','tier','q0','queryType','get','lifecycle','active','permissionId','example.booking:permission.visit','sourceEntityId',owner_entity),
         jsonb_build_object('queryId','example.booking:query.usage','tier','q2','queryType','get','lifecycle','active','permissionId','example.booking:permission.usage','sourceEntityId',owner_entity,
@@ -146,7 +149,8 @@ BEGIN
       'entities',jsonb_build_array(
         jsonb_build_object('entityId','example.booking:entity.account','lifecycle','active','legalEntity',jsonb_build_object('column','legal_entity_id'),'physicalTableName','test_booking_parents'),
         jsonb_build_object('entityId',owner_entity,'lifecycle','active','legalEntity',jsonb_build_object('column','legal_entity_id'),'physicalTableName','test_booking_owners'),
-        jsonb_build_object('entityId',target_entity,'lifecycle','active','legalEntity',jsonb_build_object('column','legal_entity_id'),'physicalTableName','test_booking_resources'))) END;
+        jsonb_build_object('entityId',target_entity,'lifecycle','active','legalEntity',jsonb_build_object('column','legal_entity_id'),'physicalTableName','test_booking_resources',
+          'columns',jsonb_build_array(jsonb_build_object('canonicalFieldId','example.booking:field.service_state','physicalName','service_state'))))) END;
     IF family='query-catalog' THEN
       payload:=jsonb_set(payload,'{queries}',(payload->'queries')||jsonb_build_array(
         (payload#>'{queries,0}')||jsonb_build_object('queryId','example.booking:query.account_detail',

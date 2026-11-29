@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "X20-RESOURCE-BLOCKED",
+  "entries": [
+    {
+      "name": "booking-blocked-hold-after-wait",
+      "claim": "A committed status block refuses a waiting hold on that endpoint.",
+      "file": "test/fixtures/booking-resource-blocked.sql",
+      "original": "IF north_star_internal.x20_resource_blocked(d) THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^a hold waiting on a status write"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "a hold waiting on a status write sees the committed block",
+          "expected": "the waiting hold admitted a blocked resource"
+        }
+      ]
+    },
+    {
+      "name": "booking-blocked-class-witness",
+      "claim": "A blocked member cannot supply the whole-window witness for a new class promise.",
+      "file": "test/fixtures/booking-resource-blocked.sql",
+      "original": "WHERE d.resource_key=ANY(unit_keys) AND north_star_internal.x20_resource_blocked(d)",
+      "replacement": "WHERE false",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^class admission and auto-pick"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "class admission and auto-pick exclude blocked members",
+          "expected": "class promised a blocked member"
+        }
+      ]
+    }
+  ]
+}

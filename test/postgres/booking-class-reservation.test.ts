@@ -67,6 +67,9 @@ interface Entry {
   freeUnits?: { start: string; end: string; free: string }[];
 }
 
+const statusRace = 'a hold waiting on a status write sees the committed block';
+const blockedMember = 'class admission and auto-pick exclude blocked members';
+
 // Each scenario runs alone on its own database, so a control's red names one test.
 const run = async (only: string): Promise<void> => {
   await withEphemeralPostgres('booking-class', async ({ pool }) => {
@@ -87,6 +90,10 @@ const run = async (only: string): Promise<void> => {
         );
       }
       await admin.query(fixture);
+      if (only === statusRace || only === blockedMember)
+        await admin.query(
+          await readFile('test/fixtures/booking-resource-blocked.sql', 'utf8'),
+        );
       await seedBusinessCalendar(admin, {
         tenantId: tenant,
         timeZone: 'America/Denver',
@@ -295,6 +302,114 @@ const run = async (only: string): Promise<void> => {
         WHERE role_id=$1 AND permission_id='example.booking:permission.asset'`,
           [fixtureId('shared-reader')],
         );
+
+      const status = (unit: number, state: string) =>
+        admin.query(
+          `UPDATE north_star_module.test_booking_resources SET service_state=$4,revision=revision+1
+         WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)`,
+          [tenant, environment, resource(unit), state],
+        );
+      if (only === statusRace) {
+        // The fixture owner issues only the physical status UPDATE. In particular
+        // it holds no booking diary or policy lock that could cause a false wait.
+        const pid = (
+          await left.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+        ).rows[0]!.pid;
+        const args = hold(3, 52, '09:00-11:00'); // owner and resource both in company1
+        await admin.query('BEGIN');
+        let contender: Promise<Result> | undefined;
+        try {
+          assert.equal((await status(52, 'down')).rowCount, 1);
+          contender = apply('hold', args, 'unit');
+          void contender.catch(() => undefined);
+          let waiting = false;
+          const deadline = performance.now() + 10000;
+          while (!waiting && performance.now() < deadline) {
+            waiting = (
+              await admin.query<{ waiting: boolean }>(
+                'SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS waiting',
+                [pid],
+              )
+            ).rows[0]!.waiting;
+            if (!waiting)
+              await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+          assert.ok(waiting, 'the hold never waited for the status writer');
+          await admin.query('COMMIT');
+        } finally {
+          await admin.query('ROLLBACK');
+          await contender;
+        }
+        assert.equal(
+          (await contender).refused,
+          'booking.resourceBlocked',
+          'the waiting hold admitted a blocked resource',
+        );
+        assert.equal(
+          (
+            await admin.query(
+              'SELECT booking_id FROM platform.booking_commitments',
+            )
+          ).rowCount,
+          0,
+        );
+        who = fixtureId('ordinary'); // scoped to company0; same tenant, same valid company1 endpoints
+        await as(left, who);
+        await assert.rejects(
+          apply('hold', args, 'unit'),
+          /booking\.endpointUnavailable/u,
+        );
+        who = fixtureId('scoped');
+        await as(left, who);
+        assert.equal(
+          (await apply('hold', args, 'unit')).refused,
+          'booking.resourceBlocked',
+        );
+        await status(52, 'ready');
+        const key = randomUUID();
+        const accepted = await apply('hold', args, 'unit', left, key);
+        assert.equal(accepted.state, 'hold');
+        await status(52, 'inspection');
+        assert.deepEqual(
+          await apply('hold', args, 'unit', left, key),
+          accepted,
+        );
+        assert.equal(
+          (
+            await admin.query(
+              'SELECT state FROM platform.booking_commitments WHERE booking_id=$1',
+              [accepted.bookingId],
+            )
+          ).rows[0]!.state,
+          'hold',
+        );
+      }
+      if (only === blockedMember) {
+        await enroll(70, 71);
+        const claim = await ok('hold', hold(2, 70, '09:00-11:00'));
+        await status(71, 'inspection');
+        // A disjoint request would fit even with the first promise on this unit.
+        assert.equal(
+          (await apply('hold', hold(4, 70, '13:00-14:00'))).refused,
+          'booking.classCapacityTaken',
+          'class promised a blocked member',
+        );
+        assert.equal(
+          (await apply('assignUnit', assign(2, claim))).refused,
+          'booking.classUnitTaken',
+        );
+        assert.deepEqual(await places(claim.bookingId), []);
+        assert.equal(
+          (await apply('assignUnit', assign(2, claim, 71))).refused,
+          'booking.resourceBlocked',
+        );
+        assert.deepEqual(await places(claim.bookingId), []);
+        await enroll(70, 72);
+        assert.equal(
+          (await ok('assignUnit', assign(2, claim))).unitId,
+          resource(72),
+        );
+      }
 
       if (
         only ===
@@ -1078,6 +1193,8 @@ const run = async (only: string): Promise<void> => {
 };
 
 for (const name of [
+  statusRace,
+  blockedMember,
   'overdue possession blocks a named promise and conflicts with an existing pin',
   'a reschedule cannot move an overdue shortfall to another promise',
   'an outage persists across a direct booking and blocks the rest of its window',
