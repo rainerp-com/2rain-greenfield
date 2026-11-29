@@ -1,7 +1,7 @@
 import {
   normalizeApplicationPackage,
   parseAuthoredApplicationPackageJson,
-} from '@north-star/canonical-model';
+} from '../../packages/canonical-model/src/index.js';
 import { locationModuleDefinition } from '../../packages/domain/src/location/definition.js';
 
 export const movableRecordTypes = [

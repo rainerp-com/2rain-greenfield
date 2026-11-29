@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { lowerStorageTargetV1 } from '@north-star/compiler';
+import { lowerStorageTargetV1 } from '../../packages/compiler/src/index.js';
 import {
   completeAncestorChain,
   graphColumns,

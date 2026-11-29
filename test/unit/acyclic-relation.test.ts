@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { type VersionedNormalizedApplicationPackage } from '@north-star/canonical-model';
+import { type VersionedNormalizedApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   movableRecordTypes,
   movableRecordModel,
