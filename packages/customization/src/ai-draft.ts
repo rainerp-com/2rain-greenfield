@@ -259,7 +259,8 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     'Record types you can add a field to:',
     ...targets.recordTypes.map(
-      (entity) => `- ${entity.entityId} — ${entity.label}`,
+      (entity) =>
+        `- ${entity.entityId} — ${entity.label}${entity.parent ? ` (line table on ${entity.parent.entityId})` : ''}`,
     ),
     'Linkable record types:',
     ...(targets.linkTargets ?? []).map(
@@ -1329,7 +1330,12 @@ function readToolInput(
   if (parsed.status === 'invalid')
     return { issues: parsed.issues, status: 'invalid' };
   return (
-    checkCreateTimeLinks(parsed.patch) ?? {
+    checkCreateTimeLinks(
+      parsed.patch,
+      targets.recordTypes.flatMap((type) =>
+        type.parent ? [type.parent.entityId] : [],
+      ),
+    ) ?? {
       patch: parsed.patch,
       status: 'parsed',
     }

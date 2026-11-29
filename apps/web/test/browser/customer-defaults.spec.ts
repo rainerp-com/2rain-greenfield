@@ -181,8 +181,9 @@ test('a customer workspace sets order defaults and an address book that a new sa
     const orderUrl = page.url();
 
     // A complete ship-to: Confirm is offered, and the print names the address.
-    await page.locator('.composition-record-actions > summary').click();
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Next action: Confirm', exact: true })
+      .click();
     await expect(page.getByRole('status')).toContainText('Confirm complete');
     await page.goto(orderUrl);
     // Print is in the Record actions menu (LOOK-1 round 2).
@@ -239,32 +240,26 @@ test('without JavaScript, choosing a customer fills its defaults, and an incompl
         .getByRole('button', { name: 'Save draft', exact: true })
         .click();
       await expect(page).toHaveURL(/sales_order_detail/u);
-      const commands = () =>
-        page
-          .locator(
-            '[aria-label="Record commands"] button, [aria-label="Record commands"] a',
-          )
-          .evaluateAll((nodes) =>
-            nodes.map((node) => (node.textContent ?? '').trim()),
-          );
-      expect(await commands()).toContain('Edit');
-      expect(await commands()).not.toContain('Confirm');
+      const edit = page.getByRole('link', { name: 'Edit', exact: true });
+      const confirm = page.getByRole('button', {
+        name: 'Next action: Confirm',
+        exact: true,
+      });
+      await expect(edit).toBeVisible();
+      await expect(
+        page.locator(
+          'form[data-operation-id$=":operation.sales_order_release"]',
+        ),
+      ).toHaveCount(0);
       // Completing the ship-to offers Confirm again.
-      await page.goto(
-        new URL(
-          (await page
-            .locator('[aria-label="Record commands"] a', { hasText: 'Edit' })
-            .getAttribute('href'))!,
-          url,
-        ).toString(),
-      );
+      await edit.click();
       await openMoreDetails(page);
       await page.getByLabel('City', { exact: true }).fill('Chestermere');
       await page
         .getByRole('button', { name: 'Save draft', exact: true })
         .click();
       await expect(page).toHaveURL(/sales_order_detail/u);
-      expect(await commands()).toContain('Confirm');
+      await expect(confirm).toBeVisible();
       await page.screenshot({
         path: testInfo.outputPath('confirm-offered-nojs-desktop.png'),
         fullPage: true,

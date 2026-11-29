@@ -1071,19 +1071,6 @@ export function bindOpenItems(
       item: bound.get(entityId)!,
       ledger: ledgerOf(entityId),
     });
-  // A rule binds to create and update, but the core writes these figures at
-  // issue and apply: a rule on one would be accepted and never fire.
-  const written = new Set(
-    [...protectedFields.values()].flatMap((set) => [...set]),
-  );
-  for (const rule of v6.formulaRules ?? [])
-    for (const fieldId of predicateFieldIds(rule.predicate))
-      if (written.has(fieldId))
-        return refuse(
-          '$.formulaRules',
-          rule.ruleId,
-          'The core writes this figure when the item is issued or settled: validate what a person enters, not the figure the core writes.',
-        );
   // TAX-2: each taxed type's issue carries its tax block; its tax total is
   // core-written, so it leaves every create and update.
   const taxes = bindDocumentTaxes(revision, issuers);
@@ -1100,6 +1087,20 @@ export function bindOpenItems(
       new Set([...(protectedFields.get(entityId) ?? []), tax.taxTotalFieldId]),
     );
   }
+  // A rule binds to create and update, but the core writes these figures at
+  // issue and apply (the tax total included, so this runs after TAX-2 adds it):
+  // a rule on one would be accepted and never fire.
+  const written = new Set(
+    [...protectedFields.values()].flatMap((set) => [...set]),
+  );
+  for (const rule of v6.formulaRules ?? [])
+    for (const fieldId of predicateFieldIds(rule.predicate))
+      if (written.has(fieldId))
+        return refuse(
+          '$.formulaRules',
+          rule.ruleId,
+          'The core writes this figure when the item is issued or settled: validate what a person enters, not the figure the core writes.',
+        );
   // A core operation is bound by exactly one declaration.
   for (const operation of v6.operations)
     if (

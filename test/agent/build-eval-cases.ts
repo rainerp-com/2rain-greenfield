@@ -43,6 +43,11 @@ export interface FieldSpec {
   readonly scale?: number;
 }
 
+export interface LineTableSpec {
+  readonly names?: readonly string[];
+  readonly fields: readonly FieldSpec[];
+}
+
 export interface TypeSpec {
   /** Aliases of the record type's label; or the local of an existing type. */
   readonly names: readonly string[];
@@ -51,7 +56,8 @@ export interface TypeSpec {
   readonly fields: readonly FieldSpec[];
   /** States by aliases: the initial state, then each next state in order. */
   readonly lifecycle?: readonly (readonly string[])[];
-  readonly lines?: { readonly fields: readonly FieldSpec[] };
+  readonly lines?: LineTableSpec;
+  readonly lineTables?: readonly LineTableSpec[];
   /** Link targets: a first-party local, or `type:<alias>` of a sibling. */
   readonly links?: readonly string[];
   /** Files fields by aliases (slice 2). */
@@ -1576,6 +1582,75 @@ export const BUILD_CASES: readonly BuildCase[] = [
     },
   },
   {
+    id: 'ML01',
+    split: 'dev',
+    category: 'multi-step',
+    request:
+      'Create a Work order record type with a Name. Give each order a Labour table with a Task text field and Hours as a whole number, and a separate Parts table with Part name and Quantity as a whole number.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['changeSet', 'addRecordType', 'addLineTable'],
+      types: [
+        {
+          names: ['work order'],
+          fields: [text('name')],
+          lineTables: [
+            {
+              names: ['labour', 'labor'],
+              fields: [text('task'), number('hours')],
+            },
+            {
+              names: ['parts'],
+              fields: [text('part name'), number('quantity')],
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    id: 'ML02',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      {
+        kind: 'changeSet',
+        patches: [
+          {
+            kind: 'addRecordType',
+            label: 'Work order',
+            fields: [{ label: 'Name', type: 'text' }],
+          },
+          {
+            kind: 'addLineTable',
+            entity: entity('custom_work_order'),
+            label: 'Labour',
+            fields: [{ label: 'Task', type: 'text' }],
+          },
+        ],
+      },
+    ],
+    request:
+      'Our work orders already have a Labour table. Add a separate Parts table on the same order with a Description text field and a whole-number Count.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['addLineTable'],
+      types: [
+        {
+          names: ['work order'],
+          existing: 'custom_work_order',
+          fields: [],
+          lineTables: [
+            {
+              names: ['parts'],
+              fields: [text('description'), number('count')],
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     id: 'US01',
     split: 'dev',
     category: 'follow-up',
@@ -2748,7 +2823,7 @@ export function scoredKinds(c: BuildCase): readonly string[] {
     if (!type.existing) kinds.add('addRecordType');
     else if (type.fields.length > 0) kinds.add('addField');
     if (type.lifecycle) kinds.add('declareLifecycle');
-    if (type.lines) kinds.add('addLineTable');
+    if (type.lines || type.lineTables?.length) kinds.add('addLineTable');
     if (type.links?.length) kinds.add('addLink');
     if (type.files?.length) kinds.add('addDocumentField');
     if (type.board) kinds.add('addBoardViewRevision');

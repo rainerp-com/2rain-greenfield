@@ -345,16 +345,21 @@ function transitions(catalogue: Catalog, local: string) {
 }
 
 /** New top-level record types: created by the activation, not line tables. */
-function newEntities(before: Catalog, after: Catalog): string[] {
+function newEntities(
+  before: Catalog,
+  after: Catalog,
+  types: CustomizationTargets['recordTypes'],
+): string[] {
+  const children = new Set(
+    types.filter((type) => type.parent).map((type) => type.entityId),
+  );
   const had = new Set(before.map((o) => o.operationId));
   return after
     .filter(
       (o) =>
         o.effect.kind === 'createRecordEffect' &&
         !had.has(o.operationId) &&
-        !(o.inputContract?.relationInputs ?? []).some((r) =>
-          r.relationId.endsWith('_lines_parent'),
-        ),
+        !children.has(o.effect.entity.targetId),
     )
     .map((o) => localOf(o.operationId).replace(/_create$/u, ''));
 }
@@ -547,7 +552,7 @@ export async function scoreModule(
   world: AgentWorld,
   before: Catalog,
   types: readonly TypeSpec[],
-  surfaces?: {
+  surfaces: {
     readonly before: CustomizationTargets;
     readonly after: CustomizationTargets;
   },
@@ -562,7 +567,7 @@ export async function scoreModule(
       (payload.uniqueFields ?? []).map((field) => [field.fieldId, field.scope]),
     );
   });
-  const created = newEntities(before, after);
+  const created = newEntities(before, after, surfaces.after.recordTypes);
   const reasons: string[] = [];
   let e2e = true;
   let behaviour = true;
@@ -718,12 +723,31 @@ export async function scoreModule(
     // Lines first: a parent in a terminal state may refuse new lines, so the
     // line is added while the record is in its initial state.
     // One line under the record, listed under its parent.
-    const lineLocal = `${local}_lines`;
-    const lines = createOp(after, lineLocal);
-    if (spec.lines && !lines) miss(`${label}: no line table`);
-    if (lines?.inputContract && (spec.lines || !createOp(before, lineLocal))) {
-      const parent = `${NS}:relation.${lineLocal}_parent`;
-      for (const wanted of spec.lines?.fields ?? []) {
+    const tables = surfaces.after.recordTypes.filter(
+      (type) => type.parent?.entityId === entityId,
+    );
+    const expectedTables = spec.lineTables ?? (spec.lines ? [spec.lines] : []);
+    for (const expected of expectedTables)
+      if (
+        !tables.some(
+          (type) =>
+            !expected.names || nameMatches(expected.names, slug(type.label)),
+        )
+      )
+        miss(`${label}: missing line table ${expected.names?.[0] ?? ''}`);
+    for (const table of tables) {
+      const lineLocal = localOf(table.entityId);
+      const expected = expectedTables.find(
+        (entry) => !entry.names || nameMatches(entry.names, slug(table.label)),
+      );
+      if (!expected && createOp(before, lineLocal)) continue;
+      const lines = createOp(after, lineLocal);
+      if (!lines?.inputContract) {
+        broke(`${table.label}: no create operation`);
+        continue;
+      }
+      const parent = table.parent!.relationId;
+      for (const wanted of expected?.fields ?? []) {
         const found = lines.inputContract.fields.find(
           (f) =>
             nameMatches(
