@@ -190,7 +190,10 @@ DECLARE
       IS DISTINCT FROM g.policy_version THEN RAISE EXCEPTION 'custody.unavailable'; END IF;
   IF NOT platform.custody_permitted(company,effect->>'writePermission',effect->>'lineType')
      OR jsonb_typeof(effect->'reads') IS DISTINCT FROM 'array' OR jsonb_array_length(effect->'reads')=0
+     OR jsonb_typeof(effect->'outputReads') IS DISTINCT FROM 'array' OR jsonb_array_length(effect->'outputReads')<>2
      OR jsonb_typeof(effect->'projection') IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'custody.unavailable'; END IF;
+  IF EXISTS (SELECT FROM jsonb_array_elements(effect->'outputReads') AS output_read(v)
+      WHERE NOT platform.custody_permitted(company,v->>'permission',v->>'resource')) THEN RAISE EXCEPTION 'custody.unavailable'; END IF;
   -- Keep this key byte-for-byte identical to the open-item counterparty key.
   FOR party IN SELECT DISTINCT id FROM unnest(ARRAY[
       (effect->>'holderId')::uuid,(effect->>'obligorId')::uuid]) AS ids(id) ORDER BY id

@@ -31,6 +31,7 @@ export const CustodyBinding = z.strictObject({
   position: z.strictObject({
     entityId: id,
     queryId: id,
+    listQueryId: id,
     holderRelationId: id,
     kindRelationId: id,
     directionFieldId: id,
@@ -235,6 +236,17 @@ export function custodyDeclarationProblem(
       !owned(event.entityId) ||
       !owned(position.entityId) ||
       get(position.queryId)?.sourceEntity.targetId !== position.entityId ||
+      !queries.some(
+        (q) =>
+          q.queryId === position.listQueryId &&
+          q.lifecycle === 'active' &&
+          q.queryType === 'list' &&
+          q.tier === 'q0' &&
+          !('readModel' in q && q.readModel) &&
+          q.sourceEntity.targetId === position.entityId &&
+          q.filter.kind === 'booleanPredicate' &&
+          q.filter.value === true,
+      ) ||
       event.entityId === position.entityId ||
       !edge(event.positionRelationId, event.entityId, position.entityId) ||
       !edge(position.holderRelationId, position.entityId, party) ||

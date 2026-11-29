@@ -129,6 +129,20 @@ test('custody event storage', async (t) => {
           'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,$4,$5)',
           [tenantId, environmentId, role, grant, resource],
         );
+        const grantRead = 'example.office:permission.position',
+          eventRead = 'example.office:permission.event';
+        await admin.query(
+          'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,$4,$5),($1,$2,$3,$6,$7)',
+          [
+            tenantId,
+            environmentId,
+            role,
+            grantRead,
+            'example.office:entity.position',
+            eventRead,
+            'example.office:entity.event',
+          ],
+        );
         const epoch =
           (
             await admin.query<{ version: string }>(
@@ -168,6 +182,7 @@ test('custody event storage', async (t) => {
             cap?: number;
             skipReceipt?: boolean;
             readPermission?: string;
+            historyPermission?: string;
           } = {},
         ) => {
           const grant = randomUUID(),
@@ -185,6 +200,16 @@ test('custody event storage', async (t) => {
           const effect = {
             eventType: 'example.office:entity.event',
             writePermission: 'example.office:permission.write',
+            outputReads: [
+              {
+                permission: grantRead,
+                resource: 'example.office:entity.position',
+              },
+              {
+                permission: options.historyPermission ?? eventRead,
+                resource: 'example.office:entity.event',
+              },
+            ],
             reads: [
               {
                 table: 'test_source',
@@ -385,6 +410,13 @@ test('custody event storage', async (t) => {
         await t.test(
           'a foreign lot and a missing lot have identical refusals',
           async () => {
+            await assert.rejects(
+              post('issue', 1, undefined, {
+                historyPermission: 'example.office:permission.hidden',
+              }),
+              { message: 'custody.unavailable' },
+              'issue requires the complete history read',
+            );
             const other = await post('issue', 1, undefined, {
               company: randomUUID(),
             });

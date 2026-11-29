@@ -221,6 +221,37 @@ async function readEffect(
     (b.reasonFieldId && (typeof reason !== 'string' || !reason.trim()))
   )
     return unavailable();
+  // Issuing the first lot has no parent row to get. Authorize both complete
+  // reads through their released queries, including on issue and replay.
+  const positionRead = registeredQueryFromPinnedView(
+    request.view,
+    b.position.queryId,
+  );
+  const rollup =
+    positionRead?.rollups?.find((r) => r.fieldId === b.aggregateFieldId) ??
+    unavailable();
+  const outputReads = [];
+  for (const queryId of [b.position.listQueryId, rollup.lineQueryId]) {
+    const query = registeredQueryFromPinnedView(request.view, queryId);
+    if (
+      query?.queryType !== 'list' ||
+      query.legalEntityScope?.cardinality !== 'exactlyOne'
+    )
+      return unavailable();
+    const result = await service.queryGateway.invoke(request.view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId,
+      arguments: {
+        [query.legalEntityScope.operand.parameterId]: company,
+        limit: 1,
+      },
+    });
+    if (result.outcome !== 'exact') return unavailable();
+    outputReads.push({
+      permission: query.permissionId,
+      resource: query.sourceEntityId,
+    });
+  }
   const position = entity(b.position.entityId),
     event = entity(b.event.entityId);
   if (!position.confirmedFact || !event.confirmedFact) return unavailable();
@@ -251,6 +282,7 @@ async function readEffect(
     countUnit,
     maximumLines: b.maximumLines,
     ...(typeof reason === 'string' && { reason }),
+    outputReads,
     writePermission: request.definition.permissionId,
     reads,
     projection: {

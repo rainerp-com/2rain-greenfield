@@ -258,6 +258,7 @@ export function custodyFixture() {
         position: {
           entityId: entity('holding'),
           queryId: query('holding'),
+          listQueryId: id('query', 'holding_list'),
           holderRelationId: relation('holding', 'holder'),
           kindRelationId: relation('holding', 'kind'),
           directionFieldId: field('holding', 'direction'),
