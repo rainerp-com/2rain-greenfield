@@ -18,6 +18,11 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 
 import { canonicalize } from '../../packages/canonical-model/src/index.js';
+import type {
+  CompileResult,
+  StorageTargetPayloadV1,
+} from '../../packages/compiler/src/index.js';
+import { resolvePinnedLegalEntityRelationSemantics } from '../../packages/compiler/src/conformance.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { inspectionChange } from '../fixtures/inspection-customization.js';
 import {
@@ -82,8 +87,27 @@ const PINS: Record<string, readonly [string, string]> = {
   ],
 };
 
+// Physical relation keys measured on the G4-S2 predecessor, including field-origin pins.
+const RELATION_KEY_PINS: Record<string, string> = {
+  'cli example equipment':
+    '712fd558bd240361b311c06951d0ea232a1765b46d754eb5e73fe794f385ee2f',
+  'goods receipt inspection':
+    'cc29206f95e0ec61fded2bcfb291510753359b0b5fc9b1389c886287821693ac',
+  'line totals, company owned':
+    'a22cc73bcb51509aac62ca3ce596849bdcc131c8d00677a317397702382962d1',
+  'line totals, shared':
+    'dda02bae5f166b4e1ac6ed219d54a27203b5eea2e57ef97bb154fddd224a9c84',
+  'open items':
+    '319b4c5c7a99e77204d653bc7832135699b8d80d434d2c62775f26c8c93c5e5f',
+  'role binding':
+    'bb4eb67567aecab1c15b51078721573385edffa013bef04293d5c0f8cd1ee830',
+};
+
 type Authored = Record<string, unknown>;
-type Fixture = () => { authored: Authored; compiled: unknown };
+type Fixture = () => {
+  authored: Authored;
+  compiled: Extract<CompileResult, { status: 'compiled' }>;
+};
 
 function applied(patches: readonly unknown[]): {
   authored: Authored;
@@ -100,7 +124,7 @@ function applied(patches: readonly unknown[]): {
   return { authored: result.authored, bindings: result.permissionBindings };
 }
 
-function compiledDigest(result: { status: string }): unknown {
+function compiledDigest(result: CompileResult) {
   assert.equal(result.status, 'compiled', JSON.stringify(result));
   return result;
 }
@@ -161,6 +185,40 @@ test('APPLY-SPLIT: every Customize fixture applies and compiles to its pre-split
   const measured: Record<string, readonly [string, string]> = {};
   for (const [name, fixture] of Object.entries(FIXTURES)) {
     const { authored, compiled } = fixture();
+    const storage = compiled.bundle.artifacts
+      .map(
+        (a) =>
+          JSON.parse(
+            new TextDecoder().decode(a.canonicalBytes),
+          ) as StorageTargetPayloadV1,
+      )
+      .find((s) => s.kind === 'storageTargetPayload');
+    assert.ok(storage);
+    const keys = storage.relations.map((r) => [
+      r.relationId,
+      r.foreignKey.sourceColumns,
+      r.foreignKey.targetColumns,
+    ]);
+    const companyOwned = new Set(
+      storage.entities.filter((e) => e.legalEntity).map((e) => e.entityId),
+    );
+    for (const r of storage.relations) {
+      if (
+        companyOwned.has(r.sourceEntityId) &&
+        companyOwned.has(r.targetEntityId) &&
+        resolvePinnedLegalEntityRelationSemantics(
+          r.sourceEntityId.split(':entity.')[1]!,
+          r.targetEntityId.split(':entity.')[1]!,
+        ) !== 'crossEntityAllowed'
+      ) {
+        assert.ok(
+          r.foreignKey.sourceColumns.includes('legal_entity_id') &&
+            r.foreignKey.targetColumns.includes('legal_entity_id'),
+          r.relationId,
+        );
+      }
+    }
+    assert.equal(sha(canonicalize(keys)), RELATION_KEY_PINS[name], name);
     measured[name] = [sha(canonicalize(authored)), sha(serialize(compiled))];
   }
   if (process.env.UPDATE_APPLY_DIGESTS) {

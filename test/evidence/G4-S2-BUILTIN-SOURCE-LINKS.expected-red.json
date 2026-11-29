@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "G4-S2-BUILTIN-SOURCE-LINKS",
+  "entries": [
+    {
+      "name": "g4-source-null-key",
+      "claim": "Unclassified tenant links cannot lower to an unscoped foreign key.",
+      "file": "packages/compiler/src/storage.ts",
+      "original": "input.semantics === null && needsClassification",
+      "replacement": "input.semantics === null && needsClassification && !tenantLink",
+      "test": {
+        "files": ["test/unit/builtin-source-links.test.ts"],
+        "namePattern": "^storage refuses an undecidable tenant link even when conformance is bypassed$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/builtin-source-links.test.ts",
+          "name": "storage refuses an undecidable tenant link even when conformance is bypassed",
+          "expected": "storage admitted an unscoped link"
+        }
+      ]
+    },
+    {
+      "name": "g4-source-company-column",
+      "claim": "A same-company tenant relation must have two physical company columns.",
+      "file": "packages/compiler/src/storage.ts",
+      "original": "input.semantics === 'sameEntity' && !scoped && tenantLink",
+      "replacement": "input.semantics === 'sameEntity' && !scoped && tenantLink && input.targetEntityId === ''",
+      "test": {
+        "files": ["test/unit/builtin-source-links.test.ts"],
+        "namePattern": "^storage rejects same-company tenant keys missing either physical company column$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/builtin-source-links.test.ts",
+          "name": "storage rejects same-company tenant keys missing either physical company column",
+          "expected": "storage accepted an inconsistent same-company key"
+        }
+      ]
+    },
+    {
+      "name": "g4-source-pinned-source",
+      "claim": "Tenant declarations cannot promote built-in shared records to company ownership.",
+      "file": "packages/compiler/src/conformance.ts",
+      "original": "return pinned.status === 'classified' ? pinned.classification : null;",
+      "replacement": "return entity.companyOwnership ?? (pinned.status === 'classified' ? pinned.classification : null);",
+      "test": {
+        "files": ["test/unit/builtin-source-links.test.ts"],
+        "namePattern": "^authored companyOwnership cannot promote a built-in shared source$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/builtin-source-links.test.ts",
+          "name": "authored companyOwnership cannot promote a built-in shared source",
+          "expected": "authored ownership promoted a built-in"
+        }
+      ]
+    },
+    {
+      "name": "g4-source-scoped-tuples",
+      "claim": "The company is part of both FK tuples for an owned header and an owned target.",
+      "file": "packages/compiler/src/storage.ts",
+      "original": "  return scoped;",
+      "replacement": "  return scoped && !isTenantRecordFamily(input.targetEntityId);",
+      "test": {
+        "files": ["test/unit/builtin-source-links.test.ts"],
+        "namePattern": "^built-in header links compile with the target company in both foreign key tuples exactly when required$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/builtin-source-links.test.ts",
+          "name": "built-in header links compile with the target company in both foreign key tuples exactly when required",
+          "expected": "legal_entity_id"
+        }
+      ]
+    }
+  ]
+}

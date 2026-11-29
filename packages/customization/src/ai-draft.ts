@@ -242,7 +242,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     'Linkable record types:',
     ...(targets.linkTargets ?? []).map(
       (target) =>
-        `- ${target.entityId} — ${target.label}${target.companyOwned ? ' (company owned)' : ''}`,
+        `- ${target.entityId} — ${target.label}${target.companyOwned ? ' (company owned)' : ''}${target.builtinLinkSource ? ' (built-in link source)' : ''}`,
     ),
     'Choice fields you can add a choice to:',
     ...(targets.choiceFields.length === 0

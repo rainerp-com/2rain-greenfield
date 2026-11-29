@@ -2,7 +2,10 @@
  * Customize patch application, link (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
-import { MAXIMUM_LINE_RELATIONS } from '@north-star/canonical-model';
+import {
+  isBuiltinLinkSource,
+  MAXIMUM_LINE_RELATIONS,
+} from '@north-star/canonical-model';
 import type {
   CustomizationPatch,
   SingleCustomizationPatch,
@@ -45,9 +48,8 @@ export function addLinkLaterRefusal(): UnsupportedCustomization {
 }
 
 /**
- * A link starts from a record type created in the same change: a new record
- * type, or a new line table (LINE-ROWS-1). Links stay create-time only, so a
- * published table never gains a relation column.
+ * A tenant source must be created in this change. Built-in sources are
+ * checked against their header allowlist during application.
  */
 export function checkCreateTimeLinks(
   change: CustomizationPatch,
@@ -70,6 +72,7 @@ export function checkCreateTimeLinks(
     }
     if (
       member.kind === 'addLink' &&
+      isTenantId(member.entity) &&
       !newTypes.has(member.entity) &&
       ![...newLabels].some(
         (label) =>
@@ -107,10 +110,21 @@ export function addLink(
   const form = surface('form');
   const detail = surface('detail');
   const listing = surface('list')?.list as Json | undefined;
-  if (!isTenantId(patch.entity) || !form || !detail || !listing)
+  const builtin = isBuiltinLinkSource(patch.entity);
+  if ((!isTenantId(patch.entity) && !builtin) || !form || !detail || !listing)
     return unsupported(
       'links on this source record type',
       'Choose a tenant record type with its own list and record page.',
+    );
+  if (builtin && !isTenantId(patch.target))
+    return unsupported(
+      'built-in links to built-in targets',
+      'Choose a tenant record type as the target.',
+    );
+  if (builtin && patch.required)
+    return unsupported(
+      'required links on built-in record types',
+      'Make the link optional.',
     );
   if (patch.required && patch.entity === patch.target)
     return unsupported(

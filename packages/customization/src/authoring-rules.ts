@@ -15,6 +15,9 @@ import {
 export const AUTHORING_RULES: Readonly<
   Record<CustomizationRefusalCode, readonly string[]>
 > = Object.freeze({
+  CUSTOMIZE_BUILTIN_COMPANY_OWNERSHIP: [
+    'Company ownership on a built-in record type is fixed. A shared header can only link to a shared target. A company-owned header can also link to a record of its own company.',
+  ],
   CUSTOMIZE_DUPLICATE_LABEL: [
     'Within one lifecycle every state label is distinct and every action (transition) label is distinct: when several states move to the same state, give each move its own action label (for example "Mark lost from lead" and "Mark lost from proposal"), never one label on several transitions.',
     'Field labels are distinct within one record type and within one line table; a new field must not reuse an existing field label of that record type.',
@@ -25,7 +28,7 @@ export const AUTHORING_RULES: Readonly<
   ],
   CUSTOMIZE_TARGET_NOT_FOUND: [
     'Every ID you use is listed below or is the predictable ID of a record type created earlier in the same change set; never invent other IDs.',
-    'A link is created in the same change set as the record type it starts from; both record types must exist.',
+    'Both ends of a link must exist. Create a tenant source in the same change set. A listed built-in link source accepts an optional link to a tenant record type.',
   ],
   CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET: [
     'Every listed field target takes the scalar addField kinds. Fields added to built-in types are optional. For money, choose a fixed currency or a currency field added by customization on that record. Line tables cannot have Address fields.',

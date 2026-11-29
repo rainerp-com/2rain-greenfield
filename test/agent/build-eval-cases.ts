@@ -1465,6 +1465,60 @@ export const BUILD_CASES: readonly BuildCase[] = [
       ],
     },
   },
+  {
+    id: 'G4S2A',
+    split: 'dev',
+    category: 'follow-up',
+    base: [
+      {
+        kind: 'addRecordType',
+        label: 'Job',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+    ],
+    request:
+      'Let a buyer choose one of our company’s Jobs on a purchase order when creating it. The job is optional.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['addLink'],
+      types: [
+        {
+          names: ['purchase order'],
+          existing: 'purchase_order',
+          fields: [],
+          links: ['custom_job'],
+        },
+      ],
+    },
+  },
+  {
+    id: 'G4S2B',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      {
+        kind: 'addRecordType',
+        label: 'Deposit record',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+    ],
+    request:
+      'When entering a sales order, let me select a Deposit record for that company. Orders without a deposit are fine.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['addLink'],
+      types: [
+        {
+          names: ['sales order'],
+          existing: 'sales_order',
+          fields: [],
+          links: ['custom_deposit_record'],
+        },
+      ],
+    },
+  },
   // CUSTOMIZE-6 slice 1 (rule 12): decimal, money (fixed and stored),
   // quantity and long text, across rentals, logistics, clinics and
   // distribution. Written by hand from the request text before any run.

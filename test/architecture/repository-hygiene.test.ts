@@ -25,6 +25,7 @@ const suiteDefinitions = [
     expectedFiles: [
       'test/unit/address-connector.test.ts',
       'test/unit/apply-split-digests.test.ts',
+      'test/unit/builtin-source-links.test.ts',
       'test/unit/calculated-display.test.ts',
       'test/unit/canonical-model/diagnostic-ordering.test.ts',
       'test/unit/canonical-model/disclosure-tier.test.ts',
@@ -261,6 +262,7 @@ const suiteDefinitions = [
       'test/postgres/build-eval-probes-workflows-and-repairs.test.ts',
       'test/postgres/build-eval-rate-plans.test.ts',
       'test/postgres/builtin-extension-kinds.test.ts',
+      'test/postgres/builtin-source-links.test.ts',
       'test/postgres/business-calendar-reader.test.ts',
       'test/postgres/business-calendar.test.ts',
       'test/postgres/catalog-extras.test.ts',

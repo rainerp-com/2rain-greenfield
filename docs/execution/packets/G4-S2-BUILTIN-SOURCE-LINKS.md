@@ -1,10 +1,11 @@
-# G4 s2 — Built-in source links
+# G4-S2 — Built-in source links
 
-**Stopped on revision 1(c).** Executable tip `4be7cc5b1ea2ce5c8a357ddda3e463cf8b84e23d`.
-The goal is “a link may start on any built-in header whose engine is blind to it, with the same company rule a tenant link gets”. No feature changes landed.
-The [pinned inventory contract](../../../packages/domain/src/inventory/contracts.ts) marks four location fields `sameEntity` across inventory movement, transaction lines (from and to), and stock count. Location is tenant-shared.
-[Storage lowering](../../../packages/compiler/src/storage.ts) passes those pins into `registerRelation`. In the committed application all four foreign keys target `(tenant_id, environment_id, record_id)`. Location has no `legal_entity_id`.
-Revision 1(c) would therefore reject the uncustomized application. The lead needs to rule on applying the new guard to declared links while preserving the separately pinned field references, or charter a pinned-contract change.
-The committed surface reader floor is 43. No rung was taken. A floor with a built-in link remains unmeasured.
-Party needs a list block. Layer-A sources and built-in targets for new built-in links stay outside this packet. Editing a link after create is X23.
-Owed after the ruling are the implementation, isolation and engine tests, files and controls CI, and Critical review. No evidence runs were dispatched.
+Status: implemented on `packet/G4-S2-BUILTIN-SOURCE-LINKS` over `00dc20bbe`. Files and controls evidence pending.
+A link may start on any built-in header whose engine is blind to it, with the same company rule a tenant link gets. Fabrication and field repair can link orders to jobs, and distributors can link orders to deposits.
+Purchase and sales orders accept optional links to shared or same-company tenant records. Items and locations accept shared targets. The compiler reads built-in ownership from its family contract; owned-to-owned foreign keys carry the company on both sides.
+The commercial read model forwards the scoped base row. PO list, SO list and both CSV exports use the joined label. Both detail pages read the target through its own get in the order’s exact company. The create picker uses that same scope.
+A shared built-in table admits one physical shape per link label across tenants. The four pinned inventory field references retain their released keys.
+Surface reader floor 43 before and after the first built-in order link. Existing compiled relation keys suffice. No rung or migration.
+Try it: on a PO create form in company A, search its Job picker. Create with an A job, then open the order, its list and its CSV.
+Party awaits a list block. Layer-A sources and new built-in-to-built-in links stay excluded. Editing a saved link is X23.
+Owed: files and controls evidence, independent Critical read and the train’s full run.

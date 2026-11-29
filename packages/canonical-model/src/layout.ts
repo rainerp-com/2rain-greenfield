@@ -9,13 +9,17 @@ import type {
 
 export const LAYOUT_READER = 28;
 export const REPLAYED_LAYOUT_READER = 34;
+const masters = ['item', 'location'] as const;
+const orders = ['purchase_order', 'sales_order'] as const;
+const BUILTIN_LINK_SOURCE_LOCALS = new Set<string>([...masters, ...orders]);
 export const CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS = [
-  'item',
-  'location',
+  ...masters,
   'party',
-  'purchase_order',
-  'sales_order',
+  ...orders,
 ] as const;
+export function isBuiltinLinkSource(entityId: string): boolean {
+  return BUILTIN_LINK_SOURCE_LOCALS.has(entityId.split(':entity.')[1] ?? '');
+}
 export function isCustomizableRecordType(entityId: string): boolean {
   const local = entityId.split(':entity.')[1] ?? '';
   return (

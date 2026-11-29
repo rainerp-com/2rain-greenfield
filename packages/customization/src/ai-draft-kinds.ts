@@ -176,7 +176,7 @@ export const DRAFTER_KINDS = {
   addLink: {
     input: member('addLink'),
     guidance:
-      'A link from a record type created earlier in this same change set, or from the lines of a line table added earlier in this same change set (entity = the chosen line table ID from addLineTable; each line then links to one record, such as a unit or an item), to a listed linkable record type or to another record type of the change set. Optional unless required is true. A line carries at most four links.',
+      'An optional link from a listed built-in link source to a tenant record type, or a link from a record type created earlier in this same change set, or from the lines of a line table added earlier in this same change set (entity = the chosen line table ID from addLineTable; each line then links to one record, such as a unit or an item), to a listed linkable record type or to another record type of the change set. Optional unless required is true. A line carries at most four links.',
   },
   declareLifecycle: {
     input: member('declareLifecycle'),

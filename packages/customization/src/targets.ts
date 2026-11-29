@@ -26,6 +26,7 @@ import { displayTypeForField } from '../../canonical-model/src/calculated-displa
 import type { CalculatedDisplayTarget } from './calculated-display-draft.js';
 import {
   isCustomizableRecordType,
+  isBuiltinLinkSource,
   isNarrowableOperationId,
   type LayoutDefinition,
 } from '@north-star/canonical-model';
@@ -108,6 +109,7 @@ export interface CustomizationTargets {
     readonly entityId: string;
     readonly label: string;
     readonly companyOwned: boolean;
+    readonly builtinLinkSource?: true;
   }[];
   readonly metricLists?: readonly MetricListTarget[];
   readonly permissionRoleKeys?: readonly string[];
@@ -701,6 +703,15 @@ export function customizationTargets(definition: {
               entityId,
               label: String(entity.label),
               companyOwned: target.companyOwned,
+              ...(isBuiltinLinkSource(entityId) &&
+              definition.surfaces.some(
+                (s) =>
+                  s.surfaceId ===
+                    entityId.replace(':entity.', ':surface.') + '_list' &&
+                  s.list,
+              )
+                ? { builtinLinkSource: true as const }
+                : {}),
             },
           ]
         : [];

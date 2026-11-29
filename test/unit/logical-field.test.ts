@@ -381,7 +381,9 @@ test('built-in extensions leave the named dependency, choice, line and link refu
     });
     assert.equal(
       link.status === 'unsupported' && link.missingCapability,
-      'links on this source record type',
+      local === 'party'
+        ? 'links on this source record type'
+        : 'built-in links to built-in targets',
     );
   }
   for (const local of [
