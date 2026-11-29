@@ -1,7 +1,21 @@
-import type { BillingPlan } from '../../../canonical-model/src/billing.js';
-import type { BillingQuoteEvidence } from '../../../canonical-model/src/billing-evidence.js';
-import { isAdvanceFee, isAdvanceTime, type BillingQuoteLine } from './quote.js';
-import { digest } from './terms.js';
+import type { BillingPlan } from './billing.js';
+import type { BillingQuoteEvidence } from './billing-evidence.js';
+import { canonicalizeAndHash } from './canonicalize.js';
+
+const digest = (v: unknown) => canonicalizeAndHash(v).contentHash;
+/** The content digest Billing records (the domain's terms digest). */
+export const chargeDigest = digest;
+
+/** The review line fields a charge set reads (the domain's quote line). */
+export interface BillingQuoteLine {
+  readonly componentId: string;
+  readonly occurrence: string;
+  readonly differenceCents: string;
+  readonly servicePeriodStart: string;
+  readonly servicePeriodEnd: string;
+  readonly currency: string;
+  readonly taxClassification: string;
+}
 
 /**
  * BILLING-1 s3b: what a service has already drafted (its coverage), and the
@@ -180,9 +194,17 @@ export function coverageEvidence(
  * the review's to match.
  */
 export function advanceComponentIds(plan: BillingPlan): ReadonlySet<string> {
+  // Advance fees (recurring fixed) and advance time, as the domain's
+  // isAdvanceFee and isAdvanceTime read them.
   const ids = new Set(
     plan.components
-      .filter((c) => isAdvanceFee(c) || isAdvanceTime(c))
+      .filter(
+        (c) =>
+          (c.kind === 'fixed' &&
+            c.occurrence.kind === 'recurring' &&
+            c.timing?.when === 'advance') ||
+          (c.kind === 'time' && c.timing?.when === 'advance'),
+      )
       .map((c) => c.id),
   );
   for (const c of plan.components)

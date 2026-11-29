@@ -15,7 +15,7 @@ import {
 } from './occurrences.js';
 import { isAdvanceFee, isAdvanceTime, quoteBillingCycle } from './quote.js';
 import { digest } from './terms.js';
-import { advanceComponentIds } from './charge-set.js';
+import { advanceComponentIds } from '../../../canonical-model/src/billing-charge-set.js';
 import {
   serviceUseCoverage,
   serviceUseEnd,
@@ -31,7 +31,12 @@ export function dueArrearsCycle(
     BillingQuoteEvidence,
     'zone' | 'anchor' | 'asOf' | 'serviceEnd' | 'periodStart'
   >,
+  /** s3b: `periodStart` is a coverage checkpoint; it is moved first
+   * (reviewPeriodStart). */
+  options?: { readonly checkpoint?: boolean },
 ) {
+  if (options?.checkpoint)
+    evidence.periodStart = reviewPeriodStart(plan, evidence);
   const anchor = instant(evidence.anchor);
   const asOf = instant(evidence.asOf);
   const start = instant(evidence.periodStart);
@@ -168,9 +173,7 @@ export function reviewArrearsCharges(
     );
   }
   // The service end is current here (actual use moved it above).
-  if (options?.checkpoint)
-    evidence.periodStart = reviewPeriodStart(plan, evidence);
-  const cycle = dueArrearsCycle(plan, evidence);
+  const cycle = dueArrearsCycle(plan, evidence, options);
   const timed = plan.components.some(
     (c) => isAdvanceFee(c) || isAdvanceTime(c),
   );

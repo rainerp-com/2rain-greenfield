@@ -7,17 +7,14 @@ import { BILLING_GENERATE_CAPABILITY } from '../../canonical-model/src/billing.j
 import type { BillingQuoteEvidence } from '../../canonical-model/src/billing-evidence.js';
 import {
   chargeSetOf,
+  chargeDigest,
   coverageEvidence,
   reusableDraft,
   sameFence,
   unknownCoveragePlans,
   type BillingCoverage,
   type BillingSourceFence,
-} from '../../domain/src/billing/charge-set.js';
-import {
-  compileRatePlan,
-  digest as contentDigest,
-} from '../../domain/src/billing/terms.js';
+} from '../../canonical-model/src/billing-charge-set.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import {
   parsePinnedOperationCatalog,
@@ -32,7 +29,11 @@ import type {
   PostgresCapabilityOperationExecutorContext,
   PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
-import { billingPlansIn, billingServiceReview } from './billing-quote.js';
+import {
+  billingPlanDigest,
+  billingPlansIn,
+  billingServiceReview,
+} from './billing-quote.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
@@ -532,10 +533,10 @@ function generateExecutor(
               serviceRecord: recordId,
               planId: plan.id,
               planVersion: plan.version,
-              planDigest: compileRatePlan(plan).digest,
+              planDigest: billingPlanDigest(plan),
               quoteDigest: due
                 ? due.quoteDigest
-                : contentDigest({ status: review.status }),
+                : chargeDigest({ status: review.status }),
               cycleEnd: closed ? due!.cycle!.end : null,
               documentId,
               supplements: set.supplements,

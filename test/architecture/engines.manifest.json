@@ -41,6 +41,7 @@
         "packages/postgres-provider/src/billing-generate.ts",
         "packages/postgres-provider/src/billing-terms.ts",
         "packages/canonical-model/src/billing.ts",
+        "packages/canonical-model/src/billing-charge-set.ts",
         "packages/canonical-model/src/billing-evidence.ts",
         "packages/canonical-model/src/billing-normalization.ts",
         "packages/compiler/src/billing.ts",

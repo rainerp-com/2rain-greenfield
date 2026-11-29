@@ -16,7 +16,7 @@ import {
   sameFence,
   type BillingCoverage,
   type BillingSourceFence,
-} from '../../packages/domain/src/billing/charge-set.js';
+} from '../../packages/canonical-model/src/billing-charge-set.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 
 const start = '2027-06-10T06:00:00.000Z';

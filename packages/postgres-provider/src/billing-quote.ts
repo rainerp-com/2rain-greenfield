@@ -47,7 +47,6 @@ import { serviceUseFence } from './service-use-fence.js';
 import {
   dueArrearsCycle,
   reviewArrearsCharges,
-  reviewPeriodStart,
 } from '../../domain/src/billing/arrears.js';
 import {
   withTrustedRequestRead,
@@ -97,6 +96,12 @@ export function billingPlansIn(payload: unknown) {
     return [];
   return BillingPlansSchema.parse(payload.billingPlans);
 }
+/** A plan's compiled digest (s3b: a charge set records it). */
+export function billingPlanDigest(plan: BillingPlansItem) {
+  return compileRatePlan(plan).digest;
+}
+type BillingPlansItem = ReturnType<typeof billingPlansIn>[number];
+
 /**
  * BILLING-1 s3b: what a service has already drafted, as the review reads it:
  * the checkpoint (the cycle the review starts at), the cents of live lines
@@ -480,14 +485,15 @@ async function readArrearsCycle(
       evidenceQuery,
       side,
     );
-  // A checkpoint is moved before the cycle is chosen (the agreed end is
-  // already current here).
-  if (side.checkpoint) evidence.periodStart = reviewPeriodStart(plan, evidence);
   // An agreed interval reviews its closed cycle and, for an advance fee, its
   // opened cycles (reviewArrearsCharges decides which are due).
   if (arrears.kind === 'periodMeter') {
     // A meter plan never bills in advance (refused at parse).
-    const cycle = dueArrearsCycle(plan, evidence);
+    // A checkpoint is moved before the cycle is chosen (the agreed end is
+    // already current here).
+    const cycle = dueArrearsCycle(plan, evidence, {
+      checkpoint: side.checkpoint,
+    });
     if (!cycle) return { status: 'notDue' as const };
     const missing = [
       arrears.openingReadingFieldId,
