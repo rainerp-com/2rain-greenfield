@@ -20,6 +20,11 @@
 // not claim to read. Rung lines that still carry an old number in changed
 // files are listed, never rewritten.
 //
+// HOT-FILES-1: main's runtime reads each family's maximum from
+// packages/canonical-model/src/reader-rungs.ts (the highest registered rung),
+// so on main RUNTIME_FILE carries no surface literal and the literal branch
+// below is inert; a moved rung is followed there by reference.
+//
 // Why not one shared pre-tenant rung (B1): production code identifies a feature
 // by its rung's exact value (release-repository.ts `operationFloor !== ...`,
 // board-admission.ts `floor === BOARD_READER`, billing-quote.ts), so a shared
@@ -62,6 +67,10 @@ export const FAMILY_SUFFIXES = Object.freeze([
 /** Names on main whose suffix does not give their family. Never grows. */
 export const FAMILY_EXCEPTIONS = Object.freeze({
   BOOKING_FULFILMENT_READER: 'operation',
+  // HOT-FILES-1: on a base, a suffix-less name was read as surface, so the
+  // operation top stopped at 14 and a new operation rung 15 would not move.
+  // test/unit/reader-rung-registry.test.ts now refuses any name whose family
+  // here differs from its family in reader-rungs.ts.
   OPEN_ITEM_POSTING_READER: 'operation',
 });
 const DECLARATION =
@@ -372,7 +381,7 @@ export function renumberRungs({ root, base, branch, check = false }) {
   for (const family of plan.mappings.keys()) {
     if (family !== 'surface') {
       lines.push(
-        `check by hand: the runtime's ${family} maximum in ${RUNTIME_FILE} must name the highest ${family} rung this binary reads`,
+        `check by hand: the moved ${family} rung must be listed in packages/canonical-model/src/reader-rungs.ts (test/unit/reader-rung-registry.test.ts refuses it otherwise), whose highest rung is the runtime's ${family} maximum`,
       );
     }
   }

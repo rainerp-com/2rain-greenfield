@@ -492,7 +492,7 @@
       "name": "ci8-pf-coverage-document-digest",
       "claim": "A stale document ledgerDigest is named.",
       "file": "test/helpers/preflight-language-coverage.ts",
-      "original": "if (document.ledgerDigest !== ledger.digest) {",
+      "original": "if (digests.ledgerDigest !== ledger.digest) {",
       "replacement": "if (false) {",
       "test": {
         "files": ["test/architecture/preflight.test.ts"],
@@ -510,8 +510,8 @@
       "name": "ci8-pf-coverage-decision-digest",
       "claim": "A decision on an older ledger digest is named.",
       "file": "test/helpers/preflight-language-coverage.ts",
-      "original": "(decision) => decision.ledgerDigest !== ledger.digest,",
-      "replacement": "(decision) => false,",
+      "original": "JSON.stringify(digests.decisions[name]) !==",
+      "replacement": "false && JSON.stringify(digests.decisions[name]) !==",
       "test": {
         "files": ["test/architecture/preflight.test.ts"],
         "namePattern": "a stale language-coverage digest, decision or observation snapshot is named, each alone"
@@ -528,8 +528,8 @@
       "name": "ci8-pf-coverage-snapshot",
       "claim": "A stale observationSnapshot is named, with the fresh value.",
       "file": "test/helpers/preflight-language-coverage.ts",
-      "original": "if (JSON.stringify(document.observationSnapshot) !== JSON.stringify(fresh)) {",
-      "replacement": "if (false) {",
+      "original": "JSON.stringify(digests.observationSnapshot) !==",
+      "replacement": "false && JSON.stringify(digests.observationSnapshot) !==",
       "test": {
         "files": ["test/architecture/preflight.test.ts"],
         "namePattern": "a stale language-coverage digest, decision or observation snapshot is named, each alone"
