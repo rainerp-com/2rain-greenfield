@@ -196,6 +196,7 @@ export function invalidQuantityEntry(
         !f ||
         assigned.has(id) ||
         f.numbering ||
+        f.storageEvolution ||
         (id !== b.fieldId && f.presence !== 'optional') ||
         f.defaultValue != null ||
         revision.derivedDecimals?.some((d) => d.fieldId === id) ||

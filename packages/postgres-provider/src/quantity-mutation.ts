@@ -214,6 +214,26 @@ export async function prepareQuantities(
   for (const b of entries) {
     if (b.unit.entityId === ctx.entity.entityId) {
       if (!validPlaces(values[b.unit.placesId])) unavailable(ctx);
+      if (!ctx.prior && !seen.has(b.unit.codeId)) {
+        const code = values[b.unit.codeId];
+        if (typeof code !== 'string' || !code.length) unavailable(ctx);
+        const folded = ctx.entity.foldedColumns.find(
+          (c) => c.canonicalFieldId === b.unit.codeId,
+        );
+        if (!folded) unavailable(ctx);
+        await ctx.client.query(
+          'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
+          [JSON.stringify([ctx.entity.entityId, b.unit.codeId])],
+        );
+        const reserved = await ctx.client.query<{ archived: boolean }>(
+          `SELECT ${quote(ctx.entity.archive.archivedAtColumn)} IS NOT NULL AS archived FROM ${table(ctx.entity)} WHERE ${scoped(ctx.entity)}
+          AND ${quote(folded.physicalName)}=north_star_module.nsm_unicode_case_fold_v1($1) FOR SHARE`,
+          [code],
+        );
+        if (reserved.rows.some((row) => row.archived))
+          throw ctx.refuse('UNIT_CODE_RESERVED', 'The code is reserved');
+        seen.add(b.unit.codeId);
+      }
       continue;
     }
     if (b.conversion.entityId === ctx.entity.entityId) {
