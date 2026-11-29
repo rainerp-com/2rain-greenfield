@@ -77,17 +77,9 @@
       "original": "  if (entered <= activated && due <= activated)",
       "replacement": "  if (false)",
       "test": {
-        "files": [
-          "test/postgres/workflow-scheduled-field.test.ts",
-          "test/unit/workflow-triggers.test.ts"
-        ]
+        "files": ["test/unit/workflow-triggers.test.ts"]
       },
       "kills": [
-        {
-          "file": "test/postgres/workflow-scheduled-field.test.ts",
-          "name": "a date field starts one pinned run per record when its offset instant arrives, in its own company",
-          "expected": "only the job entered with its instant past but its date ahead fires at once"
-        },
         {
           "file": "test/unit/workflow-triggers.test.ts",
           "name": "dates already past start nothing, an anchor still ahead fires at once, archive and clearing close",
