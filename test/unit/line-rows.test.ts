@@ -769,14 +769,7 @@ test('a field added to a line table that has its own lifecycle keeps the line li
 test('a release whose only rule consumer is a line lifecycle is not read as rule-carried at its floor', async () => {
   const { operationConsumesRules } =
     await import('../../packages/postgres-provider/src/request-runtime-view-service.js');
-  const none = {
-    lineTransitions: false,
-    documentPosting: false,
-    openItems: false,
-    lineTotals: false,
-    booking: false,
-    templates: false,
-  };
+  const none = { lineTransitions: false, otherFeature: false };
   // The floor is the line-transition reader and nothing else carries it: the
   // serving check must not demand a rule projection (it was refused before).
   assert.equal(

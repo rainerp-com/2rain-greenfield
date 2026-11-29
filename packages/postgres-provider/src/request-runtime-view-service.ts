@@ -1117,11 +1117,12 @@ function definitionFromSnapshotRows(
     );
   const consumesRules = operationConsumesRules({
     lineTransitions,
-    documentPosting,
-    openItems,
-    lineTotals: lineTotals.operation,
-    booking,
-    templates,
+    otherFeature:
+      documentPosting ||
+      openItems ||
+      lineTotals.operation ||
+      booking ||
+      templates,
     operationFloor,
   });
   const queryFloor = query.requiredRuntimeCapability?.minimumVersion ?? 0;
@@ -1263,25 +1264,16 @@ function definitionFromSnapshotRows(
 
 /**
  * Whether the operation catalog's floor is carried by rule operands alone: no
- * higher feature (line transition, document posting, open items, line totals,
- * booking, templates) accounts for it.
+ * higher feature (a line transition, or any other feature) accounts for it.
  */
 export function operationConsumesRules(features: {
   readonly lineTransitions: boolean;
-  readonly documentPosting: boolean;
-  readonly openItems: boolean;
-  readonly lineTotals: boolean;
-  readonly booking: boolean;
-  readonly templates: boolean;
+  readonly otherFeature: boolean;
   readonly operationFloor: number;
 }): boolean {
   return (
     !features.lineTransitions &&
-    !features.documentPosting &&
-    !features.openItems &&
-    !features.lineTotals &&
-    !features.booking &&
-    !features.templates &&
+    !features.otherFeature &&
     features.operationFloor >= LITERAL_VALIDATION_OPERATION_READER
   );
 }
