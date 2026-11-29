@@ -6,7 +6,6 @@ import pg from 'pg';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { RecordImportRefusal } from '../../packages/runtime/src/record-import.js';
-import { PostgresModuleRuntimeInterpreter } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
 import {
@@ -24,27 +23,7 @@ import {
 test(
   'a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows',
   { timeout: 1_200_000 },
-  async (t) => {
-    // A public Task refusal deliberately withholds provider internals. Record
-    // unexpected press faults in the isolated test's diagnostics.
-    const press = PostgresModuleRuntimeInterpreter.prototype;
-    const execute = press.execute;
-    t.mock.method(
-      press,
-      'execute',
-      async function (
-        this: PostgresModuleRuntimeInterpreter,
-        request: Parameters<typeof execute>[0],
-      ) {
-        try {
-          return await execute.call(this, request);
-        } catch (error) {
-          if (request.channel === 'IMPORT' && error instanceof Error)
-            t.diagnostic(error.stack ?? error.message);
-          throw error;
-        }
-      },
-    );
+  async () => {
     await withEphemeralPostgres(
       'record-import',
       async ({ connection: c, pool }) => {
@@ -100,10 +79,44 @@ test(
             );
           const file =
             'Customer Code,Trading Name\r\nC-001,"Apex, West"\r\nc-001,Apex Service\r\nC-003,North Works\r\n';
-          const { jobId } = await submit({
-            importAction: 'upload',
-            artifact: Buffer.from(file).toString('base64'),
+          const taskUrl = (local: string, company: string, job?: string) => {
+            const url = new URL('/', app.baseUrl);
+            url.searchParams.set('surface', taskId(local));
+            url.searchParams.set(
+              NS + ':parameter.' + local + '_list_legal_entity_scope',
+              company,
+            );
+            if (job) url.searchParams.set('importJob', job);
+            return url;
+          };
+          const browserHeaders = {
+            cookie: 'northstar-demo-actor=manager',
+            origin: app.baseUrl,
+          };
+          const upload = new FormData();
+          upload.set('importAction', 'upload');
+          upload.set(
+            'artifact',
+            new Blob([file], { type: 'text/csv' }),
+            'customers.csv',
+          );
+          const accepted = await fetch(taskUrl(customer, COMPANY), {
+            method: 'POST',
+            headers: browserHeaders,
+            body: upload,
+            redirect: 'manual',
           });
+          assert.equal(accepted.status, 303, await accepted.text());
+          const mappingPage = new URL(
+            accepted.headers.get('location')!,
+            app.baseUrl,
+          );
+          const jobId = mappingPage.searchParams.get('importJob')!;
+          const browserPage = await fetch(mappingPage, {
+            headers: browserHeaders,
+          });
+          assert.equal(browserPage.status, 200);
+          assert.match(await browserPage.text(), /Apex, West/u);
           const map = await read(jobId);
           assert.ok(map.stage === 'map');
           assert.deepEqual(
@@ -175,7 +188,13 @@ test(
             submit({ ...confirm, rowCount: '4' }),
             /import.reviewChanged/,
           );
-          await submit(confirm);
+          const saved = await fetch(taskUrl(customer, COMPANY, correct.jobId), {
+            method: 'POST',
+            headers: browserHeaders,
+            body: new URLSearchParams(confirm),
+            redirect: 'manual',
+          });
+          assert.equal(saved.status, 303, await saved.text());
           const receipt = await read(correct.jobId);
           assert.ok(receipt.stage === 'committed');
           assert.equal(receipt.records.length, 3);
@@ -358,25 +377,60 @@ test(
           );
           assert.ok(narrowed.rowCount);
           const publicRefusal = async (job: string, company: string) => {
-            const error = await read(job, delivery, company).catch(
-              (cause: unknown) => cause,
-            );
-            assert.ok(error instanceof RecordImportRefusal);
-            return Buffer.from(
-              JSON.stringify({
-                code: error.code,
-                message: error.message,
-                receiptId: error.receiptId,
-              }),
-            );
+            const response = await fetch(taskUrl(keyless, company, job), {
+              headers: browserHeaders,
+              redirect: 'manual',
+            });
+            const body = Buffer.from(await response.arrayBuffer());
+            assert.equal(response.status, 404, body.toString().slice(-600));
+            return body;
           };
-          assert.ok((await read(first.jobId, delivery)).stage === 'committed');
+          assert.equal((await read(first.jobId, delivery)).stage, 'committed');
           const unknown = await publicRefusal(randomUUID(), COMPANY);
           assert.deepEqual(
             await publicRefusal(foreign.jobId, COMPANY),
             unknown,
           );
           assert.deepEqual(await publicRefusal(foreign.jobId, south), unknown);
+          // Claim eleven attempts in a single statement's civil minute, through
+          // the scheduler. Even an otherwise idle actor cannot get the eleventh.
+          await app.runtime.entry.run({ headers: browserHeaders }, (view) =>
+            withTrustedRequestTransaction(
+              runtimePool,
+              trustedContextForRequestRuntimeView(view),
+              async (client) => {
+                await client.query(
+                  "SELECT set_config('north_star.import_company',$1,true)",
+                  [COMPANY],
+                );
+                const budget = await client.query(
+                  "SELECT platform.claim_record_import_attempt($1,1,gen_random_uuid(),'rehearsal',$2) AS status FROM generate_series(1,11)",
+                  [
+                    bad.jobId,
+                    JSON.stringify([
+                      field(keyless, 'description'),
+                      field(keyless, 'destination'),
+                    ]),
+                  ],
+                );
+                assert.equal(budget.rows.at(-1)?.status, 'import.rateLimited');
+              },
+            ),
+          );
+          assert.ok(
+            (
+              await pool.query(
+                "SELECT 1 FROM platform.record_import_attempts WHERE job_id=$1 AND outcome='rateLimited'",
+                [bad.jobId],
+              )
+            ).rowCount,
+          );
+          const revoked = await pool.query(
+            'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND resource_id=$3 AND revoked_at IS NULL',
+            [tenantId, environmentId, delivery],
+          );
+          assert.ok(revoked.rowCount);
+          assert.deepEqual(await publicRefusal(first.jobId, COMPANY), unknown);
         } finally {
           await runtimePool.end();
           await app.close();

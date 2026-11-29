@@ -598,6 +598,7 @@ async function renderSurfaceRuntimeWithDataInContext(
         selection.selected.surfaceId,
         company,
         url.searchParams.get('importJob'),
+        url.searchParams.get('importStage') === 'map',
       );
       return rendered(() =>
         renderSelectedSurface(
@@ -1752,7 +1753,18 @@ async function submitSurfaceRuntimeIntentInContext(
   if (selection.selected.recordImport || submission.importAction) {
     const url = new URL(requestUrl, 'http://surface-runtime.local');
     const companies = legalEntitySelectionForSurface(binding, url);
-    const company = companies.length === 1 ? companies[0] : entry?.selected;
+    const company =
+      companies.length === 1
+        ? companies[0]
+        : (entry?.selected ??
+          (
+            await landingCompanyContext(
+              view,
+              selection,
+              gateways.queryGateway,
+              url,
+            )
+          )?.selectedRecordId);
     if (
       !company ||
       !selection.selected.recordImport ||
@@ -1769,6 +1781,7 @@ async function submitSurfaceRuntimeIntentInContext(
         gateways.operationMediation.issueInvocation(view, 'UI'),
       );
       url.searchParams.set('importJob', result.jobId);
+      url.searchParams.delete('importStage');
       return { statusCode: 303, html: '', location: url.pathname + url.search };
     } catch (error) {
       if (error instanceof RecordImportRefusal)

@@ -29,6 +29,7 @@ export type ImportTaskState =
         row: number;
         outcome: string;
         column?: number | null;
+        header?: string;
         code?: string;
         message?: string;
         fieldAnchors?: readonly string[];
@@ -47,6 +48,7 @@ export interface RecordImportGateway {
     declarationId: string,
     company: string,
     jobId: string | null,
+    editMapping?: boolean,
   ): Promise<ImportTaskState>;
   submit(
     view: RequestRuntimeView,

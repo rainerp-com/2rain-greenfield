@@ -895,11 +895,28 @@ function renderDeclaredImport(context: SurfaceComponentContext): string {
         })),
       };
   }
-  return renderRecordImportSlot(
-    context.surface.recordImport,
-    task.company,
-    state,
-    context.slot.slot,
+  const base = surfaceHref(context.surface, undefined, false, context);
+  const actions =
+    state.stage === 'review' && context.slot.slot === 'scanInput'
+      ? '<p><a href="' +
+        escapeHtml(
+          base +
+            '&importJob=' +
+            encodeURIComponent(state.jobId) +
+            '&importStage=map',
+        ) +
+        '">Edit mapping</a> · <a href="' +
+        escapeHtml(base) +
+        '">Choose another CSV</a></p>'
+      : '';
+  return (
+    actions +
+    renderRecordImportSlot(
+      context.surface.recordImport,
+      task.company,
+      state,
+      context.slot.slot,
+    )
   );
 }
 
@@ -2283,7 +2300,7 @@ export function surfaceHref(
   if (includeArchived) parameters.set('archived', 'yes');
   appendLegalEntitySelection(parameters, surface, linkContext);
   if (
-    surface.surfaceRole === 'form' &&
+    (surface.surfaceRole === 'form' || surface.recordImport) &&
     linkContext?.workingCompany &&
     !linkContext.legalEntitySelection?.length
   ) {
@@ -3941,14 +3958,14 @@ export function renderRecordImportSlot(
   const rows = state.rows
     .map(
       (r) =>
-        `<tr><th scope="row">${h(String(r.row))}</th><td>${h(r.outcome)}</td><td>${r.code ? '<details><summary>' + h(r.code) + '</summary>' + h(r.message ?? '') + ' ' + h(r.fieldAnchors?.join(', ') ?? '') + (r.column ? ' · Column ' + h(String(r.column)) : '') + '</details>' : ''}</td></tr>`,
+        `<tr><th scope="row">${h(String(r.row))}</th><td>${h(r.outcome)}</td><td>${r.code ? '<details><summary>' + (r.header ? h(r.header) + ' · ' : '') + h(r.code) + '</summary>' + h(r.message ?? '') + ' ' + h(r.fieldAnchors?.join(', ') ?? '') + (r.column ? ' · Column ' + h(String(r.column)) : '') + '</details>' : ''}</td></tr>`,
     )
     .join('');
   const review = `<table><caption>Rehearsal · 0 saved</caption><thead><tr><th>Row</th><th>Outcome</th><th>Finding</th></tr></thead><tbody>${rows}</tbody></table>`;
   return (
     review +
     (state.terms
-      ? `<p>Create ${state.terms.rowCount} records</p><form id="${form}" method="post">${hidden('importAction', 'confirm')}${Object.entries(
+      ? `<p>Create ${state.terms.rowCount} records</p><details><summary>Review details</summary><dl><dt>Job</dt><dd>${h(state.jobId)}</dd><dt>Revision</dt><dd>${state.revision}</dd><dt>File SHA-256</dt><dd>${h(state.terms.artifactSha256)}</dd><dt>Mapping hash</dt><dd>${h(state.terms.mappingHash)}</dd><dt>Rehearsal result digest</dt><dd>${h(state.terms.rehearsalResultDigest)}</dd></dl></details><form id="${form}" method="post">${hidden('importAction', 'confirm')}${Object.entries(
           state.terms,
         )
           .map(([k, v]) => hidden(k, v))

@@ -85,7 +85,12 @@ DECLARE j platform.record_import_jobs; next_revision integer; state text:='runni
         AND a.mode='rehearsal' AND a.started_at>=date_trunc('minute',statement_timestamp())
         AND a.outcome<>'rateLimited')>=10 THEN state:='rateLimited'; END IF;
     IF j.mapping IS NOT NULL AND choices IS DISTINCT FROM j.mapping THEN next_revision:=next_revision+1; END IF;
-  ELSIF execution_mode<>'commit' OR choices IS DISTINCT FROM j.mapping THEN RETURN 'import.reviewChanged'; END IF;
+  ELSIF execution_mode<>'commit' OR choices IS DISTINCT FROM j.mapping OR NOT EXISTS(
+      SELECT FROM platform.record_import_decisions d JOIN platform.record_import_attempts a USING(tenant_id,environment_id,job_id,attempt_id)
+      WHERE (d.tenant_id,d.environment_id,d.company_id,d.principal_id,d.job_id,d.attempt_id,d.decision_id)=
+            (j.tenant_id,j.environment_id,j.company_id,j.principal_id,job,j.latest_attempt,attempt)
+        AND a.revision=j.revision AND a.mode='rehearsal' AND a.outcome='reviewed' AND a.review_terms=d.terms)
+    THEN RETURN 'import.reviewChanged'; END IF;
   INSERT INTO platform.record_import_attempts(tenant_id,environment_id,company_id,principal_id,job_id,attempt_id,revision,mode,mapping,outcome)
     VALUES(j.tenant_id,j.environment_id,j.company_id,j.principal_id,job,attempt,next_revision,execution_mode,choices,state);
   IF state='rateLimited' THEN RETURN 'import.rateLimited'; END IF;
@@ -98,7 +103,7 @@ GRANT EXECUTE ON FUNCTION platform.claim_record_import_attempt(uuid,integer,uuid
 -- rewrite its scanned source, release pin, revision, company or record ids.
 CREATE FUNCTION platform.lock_record_import_job(job uuid,attempt uuid)
 RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
-  PERFORM FROM platform.record_import_jobs j WHERE j.job_id=job AND j.latest_attempt=attempt
+  PERFORM FROM platform.record_import_jobs j WHERE j.job_id=job AND (attempt IS NULL OR j.latest_attempt=attempt)
     AND platform.record_import_in_scope(j.tenant_id,j.environment_id,j.company_id,j.principal_id) FOR UPDATE;
   RETURN FOUND; END $$;
 REVOKE ALL ON FUNCTION platform.lock_record_import_job(uuid,uuid) FROM PUBLIC;
@@ -138,7 +143,7 @@ DECLARE j platform.record_import_jobs; d platform.record_import_decisions; diges
     (j.tenant_id,j.environment_id,j.company_id,j.principal_id,job,decision) AND terms=review;
   SELECT artifact_sha256 INTO STRICT digest FROM platform.record_import_artifacts f
     WHERE (f.tenant_id,f.environment_id,f.company_id,f.principal_id,f.artifact_id)=(j.tenant_id,j.environment_id,j.company_id,j.principal_id,j.artifact_id);
-  IF d.decision_id IS NULL OR (review->>'jobId', (review->>'revision')::int,review->>'artifactSha256',(review->>'rowCount')::int)
+  IF decision IS DISTINCT FROM attempt OR d.decision_id IS NULL OR (review->>'jobId', (review->>'revision')::int,review->>'artifactSha256',(review->>'rowCount')::int)
       IS DISTINCT FROM (job::text,j.revision,digest,cardinality(j.record_ids))
       OR jsonb_typeof(links) IS DISTINCT FROM 'array' OR jsonb_array_length(links)<>cardinality(j.record_ids)
       OR EXISTS(SELECT FROM jsonb_array_elements(links) WITH ORDINALITY l(link,n) WHERE

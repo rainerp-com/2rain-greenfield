@@ -62,6 +62,7 @@ export type RehearsalRow =
       readonly code: string;
       readonly subjectId: string | null;
       readonly column: number | null;
+      readonly header?: string;
       readonly message: string;
       readonly fieldAnchors: readonly string[];
     };
@@ -245,6 +246,9 @@ export async function evaluateScalarRecordRows(
           code: error.code,
           subjectId: error.fieldId ?? null,
           column: error.column,
+          ...(error.column > 0 && csv.headers[error.column - 1]
+            ? { header: csv.headers[error.column - 1]! }
+            : {}),
           fieldAnchors: error.fieldId ? [error.fieldId] : [],
           message: error.message,
         });
@@ -279,6 +283,7 @@ export async function evaluateScalarRecordRows(
           code: error.code,
           subjectId: error.subjectId,
           column: index === -1 ? null : index + 1,
+          ...(index >= 0 ? { header: csv.headers[index]! } : {}),
           fieldAnchors: anchors,
           message: error.message,
         });

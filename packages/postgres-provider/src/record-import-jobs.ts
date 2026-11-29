@@ -267,54 +267,55 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     id: string,
     company: string,
     jobId: string | null,
+    editMapping = false,
   ): Promise<ImportTaskState> {
     const target = await this.target(view, id, company, 'result');
-    return this.scoped(view, target, async (c) => {
-      if (jobId === null) return { stage: 'file' };
-      const job = await this.job(c, view, target, jobId);
-      if (job.receipt_id) {
-        const get = importRecordReader(
-          this.queries,
-          view,
-          target.scope,
-          target.readBackQueryId,
-          target.declaration.ownership === 'entityOwned',
-        );
-        const records = [];
-        for (const { row, recordId } of job.row_links ?? []) {
-          const current = await get(recordId);
-          if (
-            current.outcome === 'exact' &&
-            current.records[0]?.recordId === recordId
-          )
-            records.push({ row, recordId });
-        }
-        return { stage: 'committed', receiptId: job.receipt_id, records };
+    if (jobId === null) return { stage: 'file' };
+    const job = await this.scoped(view, target, (c) =>
+      this.job(c, view, target, jobId),
+    );
+    if (job.receipt_id) {
+      const get = importRecordReader(
+        this.queries,
+        view,
+        target.scope,
+        target.readBackQueryId,
+        target.declaration.ownership === 'entityOwned',
+      );
+      const records = [];
+      for (const { row, recordId } of job.row_links ?? []) {
+        const current = await get(recordId);
+        if (
+          current.outcome === 'exact' &&
+          current.records[0]?.recordId === recordId
+        )
+          records.push({ row, recordId });
       }
-      if (job.findings)
-        return {
-          stage: 'review',
-          jobId,
-          revision: job.revision,
-          rows: job.findings,
-          terms: job.review_terms,
-        };
-      const csv = await readImportCsv([job.original_bytes]);
-      if (csv.sha256 !== job.artifact_sha256) throw changed();
-      const choices =
-        job.mapping ??
-        suggestImportMapping(csv.headers, target.declaration.fields);
+      return { stage: 'committed', receiptId: job.receipt_id, records };
+    }
+    if (job.findings && !editMapping)
       return {
-        stage: 'map',
+        stage: 'review',
         jobId,
         revision: job.revision,
-        columns: csv.headers.map((header, i) => ({
-          header,
-          sample: csv.rows[0]![i]!,
-          ...(choices[i] === undefined ? {} : { choice: choices[i] }),
-        })),
+        rows: job.findings,
+        terms: job.review_terms,
       };
-    });
+    const csv = await readImportCsv([job.original_bytes]);
+    if (csv.sha256 !== job.artifact_sha256) throw changed();
+    const choices =
+      job.mapping ??
+      suggestImportMapping(csv.headers, target.declaration.fields);
+    return {
+      stage: 'map',
+      jobId,
+      revision: job.revision,
+      columns: csv.headers.map((header, i) => ({
+        header,
+        sample: csv.rows[0]![i]!,
+        ...(choices[i] === undefined ? {} : { choice: choices[i] }),
+      })),
+    };
   }
   async submit(
     view: View,
@@ -411,14 +412,14 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     view: View,
     target: Target,
     jobId: string,
-    attempt: string,
+    attempt: string | null,
   ) {
     await this.lockScope(c, view, target);
     const fence = await c.query<{ ok: boolean }>(
       'SELECT platform.lock_record_import_job($1,$2) AS ok',
       [jobId, attempt],
     );
-    if (!fence.rows[0]?.ok) throw changed();
+    if (!fence.rows[0]?.ok) throw attempt === null ? missing() : changed();
     return this.job(c, view, target, jobId);
   }
 
@@ -429,19 +430,11 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     terms: ImportReviewTerms,
   ) {
     return this.scoped(view, target, async (c) => {
-      const current = await this.job(c, view, target, terms.jobId);
-      if (current.receipt_id) {
-        requireImportReview(terms, current.receipt_terms);
+      const job = await this.lockedJob(c, view, target, terms.jobId, null);
+      if (job.receipt_id) {
+        requireImportReview(terms, job.receipt_terms);
         return { committed: true as const };
       }
-      if (!current.latest_attempt) throw changed();
-      const job = await this.lockedJob(
-        c,
-        view,
-        target,
-        terms.jobId,
-        current.latest_attempt,
-      );
       requireImportReview(terms, job.review_terms);
       if (job.attempt_mode === 'commit' && job.outcome === 'running')
         return { committed: false as const, attempt: job.latest_attempt! };

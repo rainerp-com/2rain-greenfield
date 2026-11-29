@@ -1239,7 +1239,8 @@ function definitionFromSnapshotRows(
         ({ rule }) => rule,
       );
       if (
-        (!lineTransitions &&
+        (!imports &&
+          !lineTransitions &&
           !documentPosting &&
           !openItems &&
           !templates &&

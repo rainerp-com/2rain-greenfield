@@ -812,6 +812,24 @@ export interface StaffRequestSession {
   readonly foreground: boolean;
 }
 const staffSessions = new WeakMap<TrustedRequestContext, StaffRequestSession>();
+/** Keep the original verified staff credential private when the host assigns
+ * a separate audit request to a row of the same signed-in person's job. */
+export function bindWriterChildSession(
+  parent: TrustedRequestContext,
+  child: TrustedRequestContext,
+) {
+  assertTrustedRequestContext(parent);
+  assertTrustedRequestContext(child);
+  if (
+    parent.tenantId !== child.tenantId ||
+    parent.environmentId !== child.environmentId ||
+    parent.principalId !== child.principalId
+  )
+    throw new AuthenticationRequiredError('staff request identity differs');
+  const session = staffSessions.get(parent);
+  if (session) staffSessions.set(child, session);
+}
+
 async function lookupStaffPrincipal(
   client: Pool | PoolClient,
   session: StaffRequestSession,
