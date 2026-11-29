@@ -1,7 +1,7 @@
 # RECONCILE-SHIPMENTS-1
 
-- **Status:** BUILT. Critical (inventory reconciliation). Branch `packet/RECONCILE-SHIPMENTS-1` from main 1292f2e2d; fix tip 1567bf5eb. No migration.
-CI tier: pending full
+- **Status:** BUILT. Critical (inventory reconciliation). Branch `packet/RECONCILE-SHIPMENTS-1` from main 1292f2e2d; fix tip 1567bf5eb; full CI green at 08f841c9a. No migration.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46284876138
 - **Defect:** `expectedLineEffects` had no shipment effect, so every tenant that ships reconciled `indeterminate` with SOURCE_DOCUMENT_TYPE_UNRECOGNIZED.
 - **Adds (most general form):** every transaction type a posting family on main writes (`INVENTORY_POSTING_FAMILIES_V1`) now has an expected effect; `recognizedTransactionType` names the set, so a recognized type whose line cannot be derived is LINE_SHAPE_UNRECOGNIZED, and anything else stays TYPE_UNRECOGNIZED. A shipment line expects one movement at its single location with the line's signed quantity (initial: negative from the location; correction/reversal: positive to it), the same item and unit, the `shipment` posting role only, and the header's source identity, reason and effective instant. Its movement `source_line` is the shipment line's record id, as for receipts, so it is not compared against the line number. The binding requires both shipment options whenever the release carries a `shipment` entity.
 - **Type coverage:** goodsReceipt yes · shipment yes (new) · adjustment yes · transfer yes · countCorrection yes (stock counts, including opening counts) · opening no, reBaseline no (enum options only; no writer posts them on main, so they stay TYPE_UNRECOGNIZED until one does). No return or transfer-order document writes inventory on main. Receipt and shipment corrections and reversals post under their own types and are covered.
