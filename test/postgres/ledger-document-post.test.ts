@@ -436,6 +436,12 @@ test(
               await client.query(
                 `BEGIN ISOLATION LEVEL ${call.isolation ?? 'READ COMMITTED'}`,
               );
+              // This rollback-only SQL probe supplies the governed write context
+              // normally set by the gateway's trust transaction.
+              await client.query(
+                "SELECT set_config('north_star.creation_action',$1,true), set_config('north_star.request_id',$2,true)",
+                [POST, key],
+              );
               const outcome = await settled(
                 client.query(
                   'SELECT platform.ledger_apply_document_post($1,$2,$3,$4,$5,$6,$7,$8) AS result',
