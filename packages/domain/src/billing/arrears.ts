@@ -7,8 +7,13 @@ import {
 import type { BillingQuoteEvidence } from '../../../canonical-model/src/billing-evidence.js';
 import { ServiceUseSnapshotSchema } from '../../../canonical-model/src/service-evidence.js';
 import { BillingCalendar, instant, iso } from './calendar.js';
-import { occurrences, owedAdvanceOccurrences, termEnd } from './occurrences.js';
-import { isAdvanceFee, quoteBillingCycle } from './quote.js';
+import {
+  occurrences,
+  openedOccurrences,
+  owedAdvanceOccurrences,
+  termEnd,
+} from './occurrences.js';
+import { isAdvanceFee, isAdvanceTime, quoteBillingCycle } from './quote.js';
 import { digest } from './terms.js';
 import {
   serviceUseCoverage,
@@ -63,20 +68,30 @@ export function dueAdvanceCycles(
   const calendar = new BillingCalendar(instant(evidence.anchor), evidence.zone);
   const end =
     evidence.serviceEnd === null ? null : instant(evidence.serviceEnd);
+  const schedule = plan.schedule;
   return plan.components.flatMap((c) =>
-    isAdvanceFee(c)
-      ? owedAdvanceOccurrences(
-          calendar,
-          c.occurrence.cadence,
-          c.minimumTerm,
-          instant(evidence.asOf),
-          end,
-        ).owed.map((o) => ({
-          componentId: c.id,
-          start: iso(o.start),
-          end: iso(o.term ? o.end : o.fullEnd),
-        }))
-      : [],
+    // Advance time owes the invoice cycles that have opened (s3a-ii-c).
+    isAdvanceTime(c) && schedule.kind !== 'onServiceEnd'
+      ? openedOccurrences(calendar, schedule, instant(evidence.asOf), end).map(
+          (o) => ({
+            componentId: c.id,
+            start: iso(o.start),
+            end: iso(o.fullEnd),
+          }),
+        )
+      : isAdvanceFee(c)
+        ? owedAdvanceOccurrences(
+            calendar,
+            c.occurrence.cadence,
+            c.minimumTerm,
+            instant(evidence.asOf),
+            end,
+          ).owed.map((o) => ({
+            componentId: c.id,
+            start: iso(o.start),
+            end: iso(o.term ? o.end : o.fullEnd),
+          }))
+        : [],
   );
 }
 
@@ -113,7 +128,9 @@ export function reviewArrearsCharges(
     );
   }
   const cycle = dueArrearsCycle(plan, evidence);
-  const timed = plan.components.some(isAdvanceFee);
+  const timed = plan.components.some(
+    (c) => isAdvanceFee(c) || isAdvanceTime(c),
+  );
   const advance = timed ? dueAdvanceCycles(plan, evidence) : [];
   if (!cycle && !advance.length) return { status: 'notDue' as const };
   // Advance coverage reads actual use through the review instant, so the

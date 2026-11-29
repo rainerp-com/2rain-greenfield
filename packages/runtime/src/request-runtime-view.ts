@@ -1,4 +1,5 @@
 import { ROLLUP_QUERY_READER } from '../../canonical-model/src/line-totals.js';
+import { DOCUMENT_POSTING_OPERATION_READER } from '../../canonical-model/src/document-posting.js';
 import { LINE_TRANSITION_OPERATION_READER } from '../../canonical-model/src/line-rows.js';
 import { CONNECTOR_FAMILY } from '@north-star/canonical-model';
 import {
@@ -189,8 +190,9 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // 8 reads derived fields, create-only fields, money compared with zero
     // and a totalled relation's maximum and header lock (ADR-0094); 9 an
     // operation's open-item binding (OPEN-ITEM-1); 10 its void, unapply and
-    // ledger bindings (OPEN-ITEM-1 s2). 11 is claimed by DOCUMENT-POSTING
-    // s1; 12 a line transition's compiled header states (LINE-ROWS-1).
+    // ledger bindings (OPEN-ITEM-1 s2); 11 reads the document-posting binding
+    // (DOCUMENT-POSTING); 12 a line transition's compiled header states
+    // (LINE-ROWS-1).
     maximumSupportedVersion: LINE_TRANSITION_OPERATION_READER,
   },
   [REQUEST_RUNTIME_FORMULA_RULE_FAMILY]: {
@@ -270,14 +272,19 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // assigned at TRAIN-Z).
     // 57 reads billing pricing adjustments: a fee's minimum term, percent
     // discounts and percentage components (BILLING_PRICING_READER, BILLING-1
-    // s3a-ii-b; provisional, assigned at merge). A literal, because the name
-    // law keeps engine names out of this generic file;
-    // request-runtime-view.test.ts pins it to the constant.
-    // 58-60 are claimed by TRAIN-AC and G1-ENGINE-ROLE-BINDING (rungs
-    // tolerate gaps). 61 reads a line's create-time links and dataset
-    // columns naming a link of their rows (LINE_RELATION_READER,
-    // LINE-ROWS-1; provisional, assigned at merge). 62 reads date-time
-    // fields on line rows (LINE_DATE_TIME_FIELD_READER, LINE-ROWS-1).
+    // s3a-ii-b; assigned at TRAIN-AB).
+    // 58 reads the engineFactChanged workflow trigger member
+    // (ENGINE_FACT_TRIGGER_READER, ADR-0073 A1; WORKFLOW-3 s1b, assigned at
+    // TRAIN-AC).
+    // 59 reads time billed in advance (BILLING_ADVANCE_TIME_READER, BILLING-1
+    // s3a-ii-c; assigned at TRAIN-AC). A literal, because the name law keeps
+    // engine names out of this generic file; request-runtime-view.test.ts pins
+    // it to the constant.
+    // 60 is claimed by G1-ENGINE-ROLE-BINDING (rungs tolerate gaps). 61 reads
+    // a line's create-time links and dataset columns naming a link of their
+    // rows (LINE_RELATION_READER, LINE-ROWS-1; provisional, assigned at
+    // merge). 62 reads date-time fields on line rows
+    // (LINE_DATE_TIME_FIELD_READER, LINE-ROWS-1).
     maximumSupportedVersion: 62,
   },
 });

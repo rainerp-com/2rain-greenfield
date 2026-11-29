@@ -15,10 +15,12 @@ import {
   BILLING_RULES_READER,
   BILLING_TIMING_READER,
   BILLING_PRICING_READER,
+  BILLING_ADVANCE_TIME_READER,
   BILLING_INTERVAL_READER,
 } from '../../packages/canonical-model/src/billing.js';
 import { RECORD_TEMPLATE_READER } from '../../packages/canonical-model/src/record-template.js';
 import {
+  ENGINE_FACT_TRIGGER_READER,
   RECORD_CREATED_TRIGGER_READER,
   RECORD_TRANSITIONED_TRIGGER_READER,
 } from '../../packages/canonical-model/src/workflows.js';
@@ -446,7 +448,8 @@ test(
                 );
                 assert.match(
                   refused.message ?? '',
-                  /northstar\.runtime:capability\.agent-discovery requires version 5 and this runtime supports 4/u,
+                  // DOCUMENT-POSTING: operation reader 11 is refused first, by name.
+                  /northstar\.runtime:capability\.operation-catalog requires version 11 and this runtime supports 6/u,
                 );
               },
             );
@@ -574,6 +577,8 @@ test('the capability comparison binds the family to its capability, then compare
     RECORD_TRANSITIONED_TRIGGER_READER,
     BILLING_TIMING_READER,
     BILLING_PRICING_READER,
+    ENGINE_FACT_TRIGGER_READER,
+    BILLING_ADVANCE_TIME_READER,
     LINE_RELATION_READER,
     LINE_DATE_TIME_FIELD_READER,
   ];

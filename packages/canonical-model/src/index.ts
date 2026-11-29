@@ -186,6 +186,7 @@ export type { FormulaValidationRule } from './formula-validation-schema.js';
 export * from './address.js';
 
 export * from './booking.js';
+export * from './engine-facts.js';
 export {
   ReportBodySchema,
   ReportChoicesSchema,
@@ -238,3 +239,6 @@ export type {
 } from './formula-validation.js';
 export * from './line-totals.js';
 export * from './open-item.js';
+export * from './document-posting.js';
+export * from './document-posting-engines.js';
+export * from './ledger-document-posting.js';

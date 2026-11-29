@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   BILLING_ARREARS_READER,
   BILLING_CYCLE_CALCULATION,
+  BILLING_ADVANCE_TIME_READER,
   BILLING_PRICING_READER,
   BILLING_RULES_CALCULATION,
   BILLING_RULES_READER,
@@ -12,6 +13,8 @@ import {
   billingEvidenceQuery,
   billingReleaseMismatch,
   billingReleaseTerms,
+  hasBillingAdvanceTime,
+  hasBillingAmountDiscount,
   hasBillingPricing,
   hasBillingRules,
   hasBillingTiming,
@@ -31,7 +34,10 @@ import {
   quoteBillingService,
   replayBillingQuote,
 } from '../../packages/domain/src/billing/quote.js';
-import { serviceUseCoverage } from '../../packages/domain/src/billing/service-use.js';
+import {
+  committedIntervalId,
+  serviceUseCoverage,
+} from '../../packages/domain/src/billing/service-use.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import { agreedQuantity } from '../../packages/postgres-provider/src/billing-quote.js';
 
@@ -1362,15 +1368,38 @@ test('B2: timing refusals (unstated, suspend, prorateAndRefund, advance outside 
     /customer credit balances/,
     'prorateAndRefund',
   );
+  // Advance time (s3a-ii-c) is billed per invoice cycle: it needs a cadence.
   refused(
-    advancePlan({
-      slots: ['d'],
-      components: [
-        { ...timePlan({}, { day: 'd' }).components[0], timing: advance },
-      ],
-    }),
-    /Advance time billing/,
-    'advance on a time component',
+    {
+      ...advancePlan({
+        slots: ['d'],
+        components: [
+          { ...timePlan({}, { day: 'd' }).components[0], timing: advance },
+        ],
+      }),
+      schedule: { kind: 'onServiceEnd' },
+    },
+    /requires an invoice cadence/,
+    'advance time with no invoice cadence',
+  );
+  // Advance time takes the same source rules as an advance fee.
+  const timeUse = advancePlan({
+    source: 'use',
+    slots: ['d'],
+    components: [
+      { ...timePlan({}, { day: 'd' }).components[0], timing: advance },
+    ],
+  }) as { bindings: { arrearsSource: Record<string, unknown> } };
+  assert.equal(BillingPlanSchema.safeParse(timeUse).success, true);
+  const timeNoRule = { ...timeUse.bindings.arrearsSource };
+  delete timeNoRule.earlyReturn;
+  refused(
+    {
+      ...timeUse,
+      bindings: { ...timeUse.bindings, arrearsSource: timeNoRule },
+    },
+    /requires a declared early return/,
+    'advance time on service use without an early return',
   );
   refused(
     advancePlan({
@@ -2331,4 +2360,420 @@ test('B2 minimum: a term never shrinks a cycle already opened and billed (ruled 
       ),
       whole,
     );
+});
+
+// ---- BILLING-1 slice 3a-ii-c: time billed in advance (e) ----
+test('s3a-ii-c leaves s3a-ii-b discount, percentage and term reviews byte for byte', () => {
+  const planInput = e3Plan([waiver('net')], ['off', 'waiver']);
+  const quote = quoteBillingService(
+    planInput,
+    evidence(planInput, 20, { ...e3Values, waiver: '12' }),
+  );
+  assert.equal(
+    quote.resultDigest,
+    'ea93db595e65462efe71298fdf137cdde3e497059cbada1c38c29cc5988cb588',
+  );
+  const e1m = useReview(
+    '2027-09-15T06:00:00.000Z',
+    e1Return,
+    undefined,
+    advancePlan({ source: 'use', components: [termFee(advance)] }),
+  );
+  assert.ok(e1m.status === 'due');
+  assert.equal(
+    e1m.quoteDigest,
+    '3f41f964a27f5d0a42ab9a8ba5ee3d453fc772eb3c9b2a4ca45b723a33119988',
+  );
+});
+
+// E6: CAD 30 a day, weekly invoices (fixedDays 7), time in advance, agreed
+// ten days from Jun 10 2027.
+const e6Day = (n: number) =>
+  new Date(Date.parse(e1Start) + day * n).toISOString();
+function e6Plan(
+  source: 'agreed' | 'use' = 'agreed',
+  earlyReturn: Authored = { bill: 'actualEnd' },
+) {
+  const planInput = advancePlan({
+    source,
+    slots: ['d'],
+    components: [
+      { ...timePlan({}, { day: 'd' }).components[0], timing: advance },
+    ],
+  }) as Authored & {
+    bindings: { arrearsSource: Record<string, unknown> };
+  };
+  planInput.schedule = { kind: 'fixedDays', days: 7 };
+  if (source === 'use')
+    planInput.bindings.arrearsSource.earlyReturn = earlyReturn;
+  return planInput;
+}
+function e6Agreed(
+  asOf: number,
+  periodStart = 0,
+  agreedDays: number | null = 10,
+) {
+  const planInput = e6Plan();
+  return reviewLines(
+    reviewArrearsCharges(compileRatePlan(planInput).plan, {
+      ...e1Evidence(
+        planInput,
+        e6Day(asOf),
+        agreedDays === null ? null : e6Day(agreedDays),
+        { d: '30' },
+      ),
+      periodStart: e6Day(periodStart),
+    }),
+  );
+}
+function e6Use(
+  asOf: number,
+  returned: number | null,
+  options: {
+    periodStart?: number;
+    agreedDays?: number | null;
+    earlyReturn?: Authored;
+  } = {},
+) {
+  const { periodStart = 0, agreedDays = 10 } = options;
+  const earlyReturn = options.earlyReturn ?? { bill: 'actualEnd' };
+  const planInput = e6Plan('use', earlyReturn);
+  return reviewLines(
+    reviewArrearsCharges(
+      compileRatePlan(planInput).plan,
+      {
+        ...e1Evidence(
+          planInput,
+          e6Day(asOf),
+          agreedDays === null ? null : e6Day(agreedDays),
+          { d: '30' },
+        ),
+        periodStart: e6Day(periodStart),
+        bands: [],
+      },
+      {
+        snapshot: e1Snapshot(
+          returned === null ? null : e6Day(returned),
+          e6Day(asOf),
+        ),
+        subjectId: subject,
+        owner,
+        earlyReturn: earlyReturn as never,
+      },
+    ),
+  );
+}
+const timeLine = (cents: string, start = e1Start) => [['time', start, cents]];
+
+test('B2 time: rent billed in advance per invoice period on the agreed interval (E6)', () => {
+  // Day 0: the first week, 210.00, before any cycle closes.
+  assert.deepEqual(e6Agreed(0), timeLine('21000'));
+  // Day 7: the second cycle opens and the agreement ends on day 10: 300.00
+  // cumulative (+90.00).
+  assert.deepEqual(e6Agreed(7), timeLine('30000'));
+  // An open-ended agreement bills each whole next cycle.
+  assert.deepEqual(e6Agreed(7, 0, null), timeLine('42000'));
+});
+
+test('B2 time: early return, keepPaidPeriod and the overrun over service use (E6)', () => {
+  // Returned day 5 (actualEnd): the opened week stays 210.00 and the second
+  // cycle never opens.
+  assert.deepEqual(e6Use(6, 5), timeLine('21000'));
+  assert.deepEqual(e6Use(20, 5), timeLine('21000'));
+  // Returned day 12: the overrun past day 10 is billed on top, in arrears,
+  // in the review that reaches the return: 12 days, 360.00.
+  assert.deepEqual(
+    e6Use(14, 12, { periodStart: 7 }),
+    timeLine('36000', e6Day(7)),
+  );
+  // While out, the first review owes the agreed weeks only.
+  assert.deepEqual(e6Use(8, null), timeLine('30000'));
+});
+
+test('B2 time: a minimum term charges exactly the term, and never shrinks an opened cycle (time analogues of 900 / 1110)', () => {
+  // Open-ended, early-return term 10 days, returned day 3: the service is held
+  // to day 10. The held time falls due at the return (ruling 2026-11-28, as a
+  // fee term falls due at the service end): 10 days, 300.00 on day 3. The
+  // second cycle opens after the return and adds no floor: never 14 days.
+  const term = { bill: 'actualEnd', minimumTerm: { period: 'day', count: 10 } };
+  assert.deepEqual(
+    e6Use(3, 3, { agreedDays: null, earlyReturn: term }),
+    timeLine('30000'),
+  );
+  assert.deepEqual(
+    e6Use(10, 3, { periodStart: 7, agreedDays: null, earlyReturn: term }),
+    timeLine('30000', e6Day(7)),
+  );
+  // Returned day 8, inside the second cycle that opened on day 7: that cycle
+  // is kept whole, with or without the term (14 days, 420.00).
+  for (const earlyReturn of [term, { bill: 'actualEnd' }])
+    assert.deepEqual(
+      e6Use(15, 8, { periodStart: 7, agreedDays: null, earlyReturn }),
+      timeLine('42000', e6Day(7)),
+    );
+});
+
+test('B2 time: refusals, one commercial quantity, and the advance-time reader', () => {
+  // A billed-period allowance would earn on blocks not yet elapsed.
+  const planInput = e6Plan() as unknown as Authored & {
+    components: Authored[];
+  };
+  const withMeter = {
+    ...planInput,
+    slots: [
+      { id: 'd', kind: 'money', currency: 'CAD', scale: 2 },
+      { id: 'rate', kind: 'money', currency: 'CAD', scale: 2 },
+      { id: 'q', kind: 'quantity', unit: 'copy', scale: 2 },
+    ],
+    components: [
+      ...planInput.components,
+      {
+        id: 'overage',
+        kind: 'meter',
+        stage: 'afterCapBeforeTax',
+        taxClassification: 'untaxed',
+        streamId: 'copies',
+        unit: 'copy',
+        overageRate: 'rate',
+        allowanceBasis: {
+          kind: 'perBilledPeriod',
+          timeComponent: 'time',
+          quantities: { day: 'q' },
+        },
+      },
+    ],
+  };
+  const parsed = BillingPlanSchema.safeParse(withMeter);
+  assert.equal(parsed.success, false);
+  assert.match(
+    JSON.stringify(parsed.error?.issues),
+    /billed-period allowance cannot name advance time/,
+  );
+  // A per-window minimum would charge a whole window on a window the floor
+  // only touches (review note 2): refused beside advance time.
+  const perWindow = BillingPlanSchema.safeParse({
+    ...planInput,
+    components: [
+      {
+        ...planInput.components[0],
+        minimumScope: 'perPricingWindow',
+        minimumDuration: { period: 'day', count: 6 },
+      },
+    ],
+  });
+  assert.equal(perWindow.success, false);
+  assert.match(
+    JSON.stringify(perWindow.error?.issues),
+    /Advance time takes an enrollment minimum/,
+  );
+  // Several quantity bands would need an agreed quantity each: refused.
+  const plan = compileRatePlan(planInput).plan;
+  const ev = e1Evidence(planInput, e6Day(1), e6Day(10), { d: '30' });
+  ev.bands.push({
+    ...ev.bands[0]!,
+    id: 'second',
+    intervals: [{ ...ev.bands[0]!.intervals[0]!, id: 'leg2' }],
+  });
+  assert.throws(
+    () => reviewArrearsCharges(plan, ev),
+    /Advance time requires one commercial quantity/,
+  );
+  // Rung 57 refuses advance time by name; the plan takes reader 59.
+  assert.equal(hasBillingAdvanceTime(planInput), true);
+  assert.equal(hasBillingAdvanceTime(advancePlan()), false);
+  assert.deepEqual(billingReleaseTerms([planInput]), {
+    agreed: true,
+    calculation: BILLING_TIMING_CALCULATION,
+    floor: BILLING_ADVANCE_TIME_READER,
+  });
+  const payload = {
+    billingPlans: [planInput],
+    billingCalculationVersion: BILLING_TIMING_CALCULATION,
+  };
+  assert.equal(
+    billingReleaseMismatch([planInput], payload, BILLING_ADVANCE_TIME_READER),
+    false,
+  );
+  assert.equal(
+    billingReleaseMismatch([planInput], payload, BILLING_PRICING_READER),
+    true,
+  );
+});
+
+test('B2: a band still in use keeps the agreed floor for later cycles (review note 3)', () => {
+  // Two bands on the E1 fee: band A returned Jul 12 and held to Aug 10, band
+  // B still in use to Aug 15. August must not be clipped to A's hold: it is
+  // rated on agreed and actual coverage (Aug 1-15, 135.48), not 87.10.
+  const planInput = advancePlan();
+  const plan = compileRatePlan(planInput).plan;
+  const asOf = '2027-08-20T06:00:00.000Z';
+  const ev = {
+    ...e1Evidence(planInput, asOf, asOf),
+    agreedEnd: '2027-07-25T06:00:00.000Z',
+    bands: [
+      {
+        id: 'A',
+        quantity: '1',
+        intervals: [
+          { id: 'a', revision: '1', start: e1Start, end: e1Return },
+          {
+            id: committedIntervalId('A'),
+            revision: '1',
+            start: e1Return,
+            end: '2027-08-10T06:00:00.000Z',
+          },
+        ],
+      },
+      {
+        id: 'B',
+        quantity: '1',
+        intervals: [
+          {
+            id: 'b',
+            revision: '1',
+            start: e1Start,
+            end: '2027-08-15T06:00:00.000Z',
+          },
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(reviewLines(reviewArrearsCharges(plan, ev)), [
+    ['rent', e1Start, '21000'],
+    ['rent', july, '30000'],
+    ['rent', august, '13548'],
+  ]);
+});
+
+// ---- BILLING-1 slice 3a-ii-c (f): amount discounts ----
+function amountSeats(amountOff = true) {
+  const base = seatPlan(true);
+  return {
+    ...base,
+    slots: [
+      ...base.slots,
+      { id: 'off', kind: 'money', currency: 'CAD', scale: 2 },
+    ],
+    components: [
+      {
+        ...base.components[0],
+        timing: { when: 'arrears' },
+        ...(amountOff && {
+          discount: { kind: 'amount', amount: 'off', reason: 'promo' },
+        }),
+      },
+    ],
+  };
+}
+test('B13 amount: once per occurrence after quantity, clamped at zero (E4)', () => {
+  const planInput = amountSeats();
+  const quote = (off: string) => {
+    const q = quoteBillingService(
+      planInput,
+      evidence(planInput, 31, { fee: '15', off }, '5'),
+    );
+    assert.equal(q.algorithm, BILLING_TIMING_CALCULATION);
+    assert.equal(replayBillingQuote(q).resultDigest, q.resultDigest);
+    return q.lines[0]!;
+  };
+  // 5 seats x 15 = 75.00, less 10.00 once: 65.00 (never 5 x 10).
+  const ten = quote('10');
+  assert.equal(ten.differenceCents, '6500');
+  assert.deepEqual(ten.discount, {
+    kind: 'amount',
+    reason: 'promo',
+    amount: '10',
+    rateVersion: 't1',
+    grossExact: '75',
+    discountExact: '10',
+    grossCents: '7500',
+    discountCents: '1000',
+  });
+  // 100.00 off a 75.00 line: a 0.00 line carrying a 75.00 discount.
+  const all = quote('100');
+  assert.equal(all.differenceCents, '0');
+  assert.equal(all.discount?.discountCents, '7500');
+  assert.equal(all.discount?.discountExact, '75');
+});
+
+test('B13 amount: a meter takes an amount discount only per cycle', () => {
+  const meter = (allowanceBasis: unknown) => ({
+    schemaVersion: 'v6',
+    id: 'usage',
+    version: '1',
+    currency: 'CAD',
+    serviceUnit: 'each',
+    schedule: { kind: 'anniversary', months: 1 },
+    pricingWindow: 'day',
+    slots: [
+      { id: 'rate', kind: 'money', currency: 'CAD', scale: 2 },
+      { id: 'included', kind: 'quantity', unit: 'copy', scale: 2 },
+      { id: 'off', kind: 'money', currency: 'CAD', scale: 2 },
+    ],
+    components: [
+      {
+        id: 'overage',
+        kind: 'meter',
+        stage: 'afterCapBeforeTax',
+        taxClassification: 'untaxed',
+        streamId: 'copies',
+        unit: 'copy',
+        overageRate: 'rate',
+        allowanceBasis,
+        discount: { kind: 'amount', amount: 'off', reason: 'promo' },
+      },
+    ],
+  });
+  // perCycle: the amount comes off once per invoice cycle.
+  assert.equal(
+    BillingPlanSchema.safeParse(
+      meter({ kind: 'perCycle', quantity: 'included' }),
+    ).success,
+    true,
+  );
+  // Per pricing window, CAD 10 off over 30 day windows would take 300.00 off
+  // one monthly invoice (60.00 billed, not 350.00): refused.
+  const perWindow = BillingPlanSchema.safeParse(
+    meter({ kind: 'perPricingWindow', quantity: 'included' }),
+  );
+  assert.equal(perWindow.success, false);
+  assert.match(
+    JSON.stringify(perWindow.error?.issues),
+    /amount discount on a meter needs a perCycle allowance/,
+  );
+});
+
+test('B13 amount: refused on time, and the reader', () => {
+  const time = timePlan(
+    {
+      timing: { when: 'arrears' },
+      discount: { kind: 'amount', amount: 'off', reason: 'promo' },
+    },
+    { day: 'd' },
+  );
+  const parsed = BillingPlanSchema.safeParse({
+    ...time,
+    slots: slotList(['d', 'off'], []),
+  });
+  assert.equal(parsed.success, false);
+  assert.match(
+    JSON.stringify(parsed.error?.issues),
+    /amount discount applies to a fee or a meter, not to time/,
+  );
+  // An amount discount names a money slot.
+  const wrong = amountSeats() as { slots: unknown[] };
+  wrong.slots = [
+    { id: 'fee', kind: 'money', currency: 'CAD', scale: 2 },
+    { id: 'off', kind: 'percentage', scale: 2 },
+  ];
+  assert.equal(BillingPlanSchema.safeParse(wrong).success, false);
+  // Rung 57 parses percent discounts only: an amount discount takes reader 59.
+  const bound = {
+    ...amountSeats(),
+    bindings: advancePlan().bindings,
+  };
+  assert.equal(hasBillingAmountDiscount(bound), true);
+  assert.equal(hasBillingAmountDiscount(e3Plan()), false);
+  assert.equal(billingReleaseTerms([bound]).floor, BILLING_ADVANCE_TIME_READER);
+  assert.equal(billingReleaseTerms([e3Plan()]).floor, BILLING_PRICING_READER);
 });
