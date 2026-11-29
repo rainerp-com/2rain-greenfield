@@ -167,6 +167,12 @@ export type Expectation =
       readonly label: readonly string[];
     }
   | {
+      readonly outcome: 'calendar';
+      readonly entity: string;
+      readonly pointField: string;
+      readonly zone: string;
+    }
+  | {
       /** A record template binding (TEMPLATE-1, dated set 2026-11-22). */
       readonly outcome: 'templateBinding';
       /** The editor form surface local the binding is on starts with this. */
@@ -805,6 +811,19 @@ export const BUILD_CASES: readonly BuildCase[] = [
       types: [
         { names: ['service job'], existing: 'custom_service_job', fields: [] },
       ],
+    },
+  },
+  {
+    id: 'F08',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'Add a calendar to Locations showing when each location’s status changed, in Vancouver time.',
+    expect: {
+      outcome: 'calendar',
+      entity: 'location',
+      pointField: 'location_status_changed_at',
+      zone: 'America/Vancouver',
     },
   },
   {
@@ -2568,6 +2587,7 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   const e = c.expect;
   if (e.outcome === 'workflow') return ['saveWorkflow'];
   if (e.outcome === 'board') return ['addBoardViewRevision'];
+  if (e.outcome === 'calendar') return ['addCalendarViewRevision'];
   if (e.outcome === 'map') return ['addMapViewRevision'];
   if (e.outcome === 'templateBinding')
     return ['addRecordTemplateBindingRevision'];

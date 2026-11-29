@@ -1,5 +1,5 @@
 import type { CalendarSource } from '@north-star/canonical-model';
-import { CivilCalendar } from '../../domain/src/billing/calendar.js';
+import { CivilCalendar } from '../../canonical-model/src/civil-calendar.js';
 import type { SemanticRecordDto } from './semantic-query-gateway.js';
 
 const dayMs = 86400000;

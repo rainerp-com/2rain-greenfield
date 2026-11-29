@@ -15,3 +15,5 @@ CI tier: pending full
 - Architecture and integration passed after the fix. The served PostgreSQL test passed after it asserted Location’s declared Code title and selected Name fact, including both DST paths and the continuation budget. [Architecture and integration](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46302908798) · [Final PostgreSQL](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46303471926)
 - Before first tenant, run full CI including the script-off compact browser journey and measure launch-shape timing.
 - Fix round: review finding 1 (continuation marks) and fail-closed company scope. The grammar checker now recognizes both Calendar slots in the plan. Ordinary date sources still apply the 513-row ceiling before window filtering.
+- Full-run fixes: Moved CivilCalendar from domain billing to the shared canonical model so runtime and billing use the same ADR-0083 A1 resolver. The draft gate pins Calendar conflicts as repairable, and F08 scores a new Locations calendar on its source field and zone.
+- The continuation test reads page 2 as the principal who fetched page 1, because the cursor is principal-bound.

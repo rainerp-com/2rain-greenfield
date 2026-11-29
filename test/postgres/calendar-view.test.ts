@@ -235,10 +235,11 @@ test(
             await served(rev.surfaceId, '2026-03-09'),
             /Toronto leave/u,
           );
+          const personHeaders = { cookie: 'northstar-demo-actor=buyer' };
           const read = async (period: string, page?: string) => {
             const target = new URL(page ?? url.href, app.baseUrl);
             target.searchParams.set('period', period);
-            const response = await fetch(target);
+            const response = await fetch(target, { headers: personHeaders });
             const html = await response.text();
             assert.equal(response.status, 200, html.slice(-1800));
             assert.match(html, /<h1>Leave days<\/h1>/u);
@@ -276,7 +277,7 @@ test(
             runtime: app.runtime,
             immediateEdits: [],
             companyId: COMPANY,
-            personHeaders: { cookie: 'northstar-demo-actor=buyer' },
+            personHeaders,
             approve: () => Promise.resolve(false),
           });
           const context = await assistant.turnContext({
