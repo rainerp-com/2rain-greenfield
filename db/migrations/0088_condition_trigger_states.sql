@@ -10,10 +10,10 @@
 -- rolled back has neither, and nothing is added to a record writer. One
 -- platform-owned state row per (company, workflow, record) keeps the cursor
 -- (the committed revision and stored operand values last evaluated) apart from
--- the edge revision (A2). The worker replays the committed revisions between
--- the cursor and the stored row in ascending order from change documents; an
--- edge no document can prove is a visible gap row that no later poll erases
--- (A4). The commit definer below locks the state row, then the record, re-checks
+-- the edge revision (A2). The worker replays forward from the cursor over every
+-- committed change document up to the stored row (X4C-review principle); every
+-- revision or value a document does not explain is a visible gap row that no
+-- later poll erases and that never fires (A4). The commit definer below locks the state row, then the record, re-checks
 -- the revision AND the stored operand values (A3: a storage backfill fills a
 -- column without a revision), and in the same transaction names one occurrence
 -- per owed edge with its attribution frozen (A5), writes the gaps and advances
@@ -118,7 +118,8 @@ AS $$ BEGIN
   RETURN NEW; END
 $$;
 
--- A2: one row per (company, workflow, record). `cursor_*` is the committed
+-- A2: one row per (company, workflow, record type, record) (F9: a workflow
+-- retargeted to another type never inherits a record id's state). `cursor_*` is the committed
 -- state last evaluated (revision and the stored operand values, A3);
 -- `edge_revision` the newest edge; `next_generation` the next edge's number.
 -- Written only by the definers below; the worker reads it.
@@ -133,6 +134,7 @@ CREATE TABLE platform.workflow_condition_states (
   -- 'fired': a `once` condition after its generation 0, frozen. 'invalid': the
   -- stored value could not be read as its kind (counted not true); it is
   -- revisited when the record changes. 'closed': the trigger left the release.
+  -- `fence` is the activation the cursor was committed under (F10).
   status text NOT NULL CHECK (status IN ('watching', 'fired', 'invalid', 'closed')),
   reason text,
   condition_digest text NOT NULL CHECK (condition_digest ~ '^[0-9a-f]{64}$'),
@@ -147,7 +149,7 @@ CREATE TABLE platform.workflow_condition_states (
   evaluated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (tenant_id, environment_id, state_id),
   CONSTRAINT workflow_condition_states_key UNIQUE
-    (tenant_id, environment_id, company_id, workflow_id, record_id),
+    (tenant_id, environment_id, company_id, workflow_id, record_type, record_id),
   CONSTRAINT workflow_condition_states_occurrence_target UNIQUE
     (tenant_id, environment_id, state_id, company_id, record_type, record_id),
   CONSTRAINT workflow_condition_states_edge CHECK ((next_generation = 0) = (edge_revision IS NULL)),
@@ -227,7 +229,8 @@ CREATE RULE workflow_condition_gaps_reject_update AS ON UPDATE TO platform.workf
 -- A fifth occurrence kind: one edge of one condition state. Writer, fact and
 -- registration columns are NULL for it; one occurrence per (state, generation).
 -- Its attribution (A5) is frozen on it: the company-proven document at the
--- edge revision, or none (an engine write).
+-- edge revision. An edge is always a documented write (a write no document
+-- explains is a gap and never fires), so every condition occurrence has one.
 ALTER TABLE platform.record_creation_occurrences
   ADD COLUMN condition_state_id uuid,
   ADD COLUMN edge_generation integer CHECK (edge_generation >= 0),
@@ -262,7 +265,7 @@ ALTER TABLE platform.record_creation_occurrences
     (kind = 'condition') = (condition_state_id IS NOT NULL)
     AND (condition_state_id IS NULL) = (edge_generation IS NULL)
     AND (condition_state_id IS NULL) = (edge_revision IS NULL)
-    AND (source_change_document_id IS NULL OR condition_state_id IS NOT NULL)),
+    AND (condition_state_id IS NULL) = (source_change_document_id IS NULL)),
   ADD CONSTRAINT record_occurrences_condition_key UNIQUE (tenant_id, environment_id, condition_state_id, edge_generation),
   ADD CONSTRAINT record_occurrences_condition FOREIGN KEY
     (tenant_id, environment_id, condition_state_id, company_id, record_type, record_id)
@@ -287,11 +290,12 @@ CREATE TRIGGER workflow_condition_occurrence_frozen BEFORE UPDATE ON platform.re
   FOR EACH ROW WHEN (OLD.kind = 'condition' OR NEW.kind = 'condition')
   EXECUTE FUNCTION north_star_internal.workflow_condition_occurrence_frozen();
 
--- A6: a repeat edge no document traces is a visible skip, never a silent loop.
+-- F6: an edge owed to a record that is archived when it is committed starts
+-- nothing; it is a visible skip (the live-record check before a run starts).
 ALTER TABLE platform.workflow_record_start_skips
   DROP CONSTRAINT workflow_record_start_skips_reason_check,
   ADD CONSTRAINT workflow_record_start_skips_reason_check
-    CHECK (reason IN ('self-caused', 'depth-exceeded', 'untraceable-repeat'));
+    CHECK (reason IN ('self-caused', 'depth-exceeded', 'record-archived'));
 
 -- The active, verified conditionOnRecord definition of one workflow and the
 -- stored columns its operands are read from (only the active release's
@@ -299,14 +303,19 @@ ALTER TABLE platform.workflow_record_start_skips
 -- text (a boolean as a JSON boolean), range-checking a date before formatting
 -- it (X4-check 4). NULL when the active release does not declare it, or a
 -- field has no readable column.
+-- F10/A7: `anchor_fence` and `anchor_at` name the first activation of the
+-- unbroken run of activations, ending at the active one, that each declared
+-- this identical trigger (record type and condition). A cursor committed
+-- before it belongs to an earlier lifetime of the trigger and is never reused:
+-- a crossing while the trigger was gone never fires later.
 CREATE FUNCTION north_star_internal.workflow_condition_source(t uuid, e uuid, workflow text)
 RETURNS TABLE (release_id uuid, record_type text, physical_table text, identity_column text,
   operands_sql text, field_ids text[], automation_principal_id uuid, condition_digest text, rearm text,
-  operand_types jsonb)
+  operand_types jsonb, anchor_fence bigint, anchor_at timestamptz)
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE d platform.workflow_definitions; spec jsonb; column_spec jsonb; field text;
   pairs text[] := ARRAY[]::text[]; ids text[] := ARRAY[]::text[]; rendered text;
-  types jsonb := '{}'::jsonb; BEGIN
+  types jsonb := '{}'::jsonb; pointer uuid; first_fence bigint; first_at timestamptz; earlier record; BEGIN
   SELECT definition.* INTO d
     FROM platform.active_release_pointers AS p
     JOIN platform.workflow_activation_watermarks AS w
@@ -322,6 +331,22 @@ DECLARE d platform.workflow_definitions; spec jsonb; column_spec jsonb; field te
      AND w.definition_bindings->workflow->>'recordType' = definition.record_type
      AND w.definition_bindings->workflow->'condition' = definition.condition;
   IF NOT FOUND THEN RETURN; END IF;
+  SELECT p.pointer_id, p.fence, w.captured_at INTO pointer, first_fence, first_at
+    FROM platform.active_release_pointers AS p
+    JOIN platform.workflow_activation_watermarks AS w
+      ON (w.tenant_id, w.environment_id, w.pointer_id, w.fence) = (p.tenant_id, p.environment_id, p.pointer_id, p.fence)
+   WHERE (p.tenant_id, p.environment_id) = (t, e);
+  FOR earlier IN
+    SELECT w.fence, w.captured_at,
+           coalesce(w.verified_approval_binding
+             AND w.definition_bindings->workflow->>'eventType' = d.event_type
+             AND w.definition_bindings->workflow->>'recordType' = d.record_type
+             AND w.definition_bindings->workflow->'condition' = d.condition, false) AS declares
+      FROM platform.workflow_activation_watermarks AS w
+     WHERE (w.tenant_id, w.environment_id, w.pointer_id) = (t, e, pointer) AND w.fence < first_fence
+     ORDER BY w.fence DESC LOOP
+    EXIT WHEN earlier.fence <> first_fence - 1 OR NOT earlier.declares;
+    first_fence := earlier.fence; first_at := earlier.captured_at; END LOOP;
   SELECT value INTO spec
     FROM jsonb_array_elements(north_star_internal.booking_projection(t, e, d.release_id, 'storageTargetPayload')->'entities')
    WHERE value->>'entityId' = d.record_type AND value->>'lifecycle' = 'active' AND value ? 'legalEntity';
@@ -350,19 +375,21 @@ DECLARE d platform.workflow_definitions; spec jsonb; column_spec jsonb; field te
     coalesce(spec->'recordIdentity'->>'column', 'record_id'),
     'jsonb_build_object(' || array_to_string(pairs, ', ') || ')', ids, d.automation_principal_id,
     encode(sha256(convert_to(jsonb_build_array(d.record_type, d.condition)::text, 'UTF8')), 'hex'),
-    d.condition->>'rearm', types; END $$;
+    d.condition->>'rearm', types, first_fence, first_at; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.workflow_condition_source(uuid, uuid, text) FROM PUBLIC;
 
--- The records of one active condition workflow whose revision or stored
--- operands differ from their state's cursor, or that have none, or whose
--- state needs a baseline (a new condition digest, a trigger that came back),
--- in record order, bounded. `own`: no other company stores a record with this
--- id, so change documents (which carry no company) are this company's.
+-- The records of one active condition workflow whose revision, stored
+-- operands or archive state differ from their state's cursor, or that have
+-- none, or whose state needs a baseline (a new condition digest, a closed
+-- state, or a cursor from before the trigger's unbroken activation run, F10),
+-- in record order, bounded. The state is found by company, workflow, record
+-- type AND record (F9). `anchor_at` is where a baseline is anchored (A7).
 -- Tenant and environment come only from the worker's scope.
 CREATE FUNCTION platform.workflow_condition_page(workflow text, page_size integer)
 RETURNS TABLE (record_id uuid, company_id uuid, record_revision bigint, archived boolean, operands jsonb,
-  own boolean, state_id uuid, status text, cursor_revision bigint, cursor_operands jsonb, cursor_archived boolean,
-  next_generation integer, state_digest text, condition_digest text, rearm text, baseline boolean)
+  state_id uuid, status text, cursor_revision bigint, cursor_operands jsonb, cursor_archived boolean,
+  next_generation integer, state_digest text, condition_digest text, rearm text, baseline boolean,
+  anchor_at timestamptz)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   t uuid := nullif(current_setting('north_star.tenant_id', true), '')::uuid;
@@ -373,45 +400,45 @@ DECLARE
   IF NOT FOUND THEN RETURN; END IF;
   RETURN QUERY EXECUTE format(
     'SELECT r.%1$I, r.legal_entity_id, r.revision, r.archived_at IS NOT NULL, o.operands,
-            NOT EXISTS (SELECT 1 FROM north_star_module.%2$I AS twin
-                         WHERE (twin.tenant_id, twin.environment_id, twin.%1$I) = (r.tenant_id, r.environment_id, r.%1$I)
-                           AND twin.legal_entity_id <> r.legal_entity_id),
             s.state_id, s.status, s.cursor_revision, s.cursor_operands, s.cursor_archived, s.next_generation,
             s.condition_digest, $4, $5,
-            s.state_id IS NULL OR s.condition_digest <> $4 OR s.status = ''closed''
+            s.state_id IS NULL OR s.condition_digest <> $4 OR s.status = ''closed'' OR s.fence < $8,
+            $9
        FROM north_star_module.%2$I AS r
        CROSS JOIN LATERAL (SELECT %3$s AS operands) AS o
        LEFT JOIN platform.workflow_condition_states AS s
-         ON (s.tenant_id, s.environment_id, s.company_id, s.workflow_id, s.record_id) =
-            (r.tenant_id, r.environment_id, r.legal_entity_id, $3, r.%1$I)
+         ON (s.tenant_id, s.environment_id, s.company_id, s.workflow_id, s.record_type, s.record_id) =
+            (r.tenant_id, r.environment_id, r.legal_entity_id, $3, $7, r.%1$I)
       WHERE r.tenant_id = $1 AND r.environment_id = $2
         AND (s.state_id IS NULL OR (s.status <> ''fired'' AND (
-             s.condition_digest <> $4 OR s.status = ''closed''
+             s.condition_digest <> $4 OR s.status = ''closed'' OR s.fence < $8
              OR s.cursor_revision <> r.revision
              OR s.cursor_operands IS DISTINCT FROM o.operands
              OR s.cursor_archived <> (r.archived_at IS NOT NULL))))
       ORDER BY r.%1$I
       LIMIT least(greatest($6, 1), 256)',
     source.identity_column, source.physical_table, source.operands_sql)
-  USING t, e, workflow, source.condition_digest, source.rearm, page_size; END $$;
+  USING t, e, workflow, source.condition_digest, source.rearm, page_size, source.record_type,
+    source.anchor_fence, source.anchor_at; END $$;
 REVOKE ALL ON FUNCTION platform.workflow_condition_page(text, integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.workflow_condition_page(text, integer) TO north_star_workflow_worker;
 
 -- The SUCCEEDED change documents of one record of a condition workflow's type,
 -- only while no other company stores that record id (N1), with only the
--- operand fields' changes (keyed by canonical field id) and whether it created
--- the record. `after_revision` given: revisions (after, upto]. Otherwise (a
--- baseline, A7): from the newest document recorded at or before `since` (the
--- activation) up to `upto`. Newest first, at most 513 (a 513th means cut short).
+-- operand fields' changes (keyed by canonical field id), the archive flips
+-- (keyed '#archived', F6) and whether it created the record. Ascending from
+-- after the keyset (`after_revision`, `after_document`; no document: every
+-- revision after `after_revision`) up to `upto`, 512 a page: the worker reads
+-- every page (F5), so no document is ever cut off.
 CREATE FUNCTION platform.workflow_condition_documents(
-  workflow text, record uuid, company uuid, after_revision bigint, upto bigint, since timestamptz)
+  workflow text, record uuid, company uuid, after_revision bigint, after_document uuid, upto bigint)
 RETURNS TABLE (revision bigint, change_document_id uuid, recorded_at timestamptz, writer_xid text,
   creation boolean, changes jsonb)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   t uuid := nullif(current_setting('north_star.tenant_id', true), '')::uuid;
   e uuid := nullif(current_setting('north_star.environment_id', true), '')::uuid;
-  source record; own boolean; floor_revision bigint; audit jsonb; BEGIN
+  source record; own boolean; audit jsonb; BEGIN
   IF t IS NULL OR e IS NULL THEN RAISE EXCEPTION 'condition states need a worker scope'; END IF;
   SELECT * INTO source FROM north_star_internal.workflow_condition_source(t, e, workflow);
   IF NOT FOUND THEN RETURN; END IF;
@@ -424,13 +451,9 @@ DECLARE
     source.physical_table, source.identity_column)
     INTO own USING t, e, company, record;
   IF NOT own THEN RETURN; END IF;
-  SELECT jsonb_object_agg(north_star_internal.workflow_audit_field_id(id), id) INTO audit
+  SELECT jsonb_object_agg(north_star_internal.workflow_audit_field_id(id), id)
+           || jsonb_build_object('archiveStatus', '#archived') INTO audit
     FROM unnest(source.field_ids) AS id;
-  IF after_revision IS NULL THEN
-    SELECT coalesce(max(c.revision), 0) INTO floor_revision
-      FROM platform.trust_business_change_documents AS c
-     WHERE (c.tenant_id, c.environment_id, c.record_type, c.record_id) = (t, e, source.record_type, record::text)
-       AND c.invocation_outcome = 'SUCCEEDED' AND c.revision <= upto AND c.recorded_at <= since; END IF;
   RETURN QUERY
     SELECT c.revision, c.change_document_id, c.recorded_at, c.writer_xid::text,
            EXISTS (SELECT 1 FROM jsonb_array_elements(c.changes) AS change
@@ -442,24 +465,28 @@ DECLARE
       FROM platform.trust_business_change_documents AS c
      WHERE (c.tenant_id, c.environment_id, c.record_type, c.record_id) = (t, e, source.record_type, record::text)
        AND c.invocation_outcome = 'SUCCEEDED' AND c.revision <= upto
-       AND CASE WHEN after_revision IS NULL THEN c.revision >= floor_revision ELSE c.revision > after_revision END
-     ORDER BY c.revision DESC, c.change_document_id
-     LIMIT 513; END $$;
-REVOKE ALL ON FUNCTION platform.workflow_condition_documents(text, uuid, uuid, bigint, bigint, timestamptz) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.workflow_condition_documents(text, uuid, uuid, bigint, bigint, timestamptz)
+       AND CASE WHEN after_document IS NULL THEN c.revision > after_revision
+                ELSE (c.revision, c.change_document_id) > (after_revision, after_document) END
+     ORDER BY c.revision, c.change_document_id
+     LIMIT 512; END $$;
+REVOKE ALL ON FUNCTION platform.workflow_condition_documents(text, uuid, uuid, bigint, uuid, bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.workflow_condition_documents(text, uuid, uuid, bigint, uuid, bigint)
   TO north_star_workflow_worker;
 
 -- A2/A3/A5: commit one record's replay. Locks the state row (it must still be
--- at the cursor the worker replayed from), then the stored record FOR SHARE in
--- its company (the one global order: state before record); proceeds only when
--- the record is still at the evaluated revision with the evaluated operand
--- values and archive state (the pinned condition re-checked through its
--- operands: same values, same truth). Then, in separate statements under that
--- lock, each owed edge's attribution is read (the company-proven SUCCEEDED
--- document AT the edge revision, else none: an engine write) and frozen on its
--- occurrence; the gaps are written and the cursor advances. Returns
--- {committed:false} when a newer write won (the next poll replays from the
--- unchanged cursor), else the named occurrences.
+-- at the cursor the worker replayed from, under the same unbroken activation
+-- run, F10), then the stored record FOR SHARE in its company (the one global
+-- order: state before record); proceeds only when the record is still at the
+-- evaluated revision with the evaluated operand values and archive state (the
+-- pinned condition re-checked through its operands: same values, same truth).
+-- Then, under that lock and BEFORE any write, each owed edge's attribution is
+-- read: the one SUCCEEDED document at the edge revision, the very document the
+-- replay proved the edge with, selected in the same statement that proves no
+-- other company stores this record id (F7), into typed variables (F8). An
+-- edge it cannot attribute declines the whole commit, so a decline never
+-- leaves a partial write. Then the occurrences, the cursor and the gaps are
+-- written. Returns {committed:false} when anything moved (the next poll
+-- replays from the unchanged cursor), else the named occurrences.
 CREATE FUNCTION platform.workflow_condition_commit(
   workflow text, record uuid, company uuid, prior jsonb, observed jsonb, outcome jsonb)
 RETURNS jsonb
@@ -468,9 +495,10 @@ DECLARE
   t uuid := nullif(current_setting('north_star.tenant_id', true), '')::uuid;
   e uuid := nullif(current_setting('north_star.environment_id', true), '')::uuid;
   source record; s platform.workflow_condition_states; pointer record;
-  stored_revision bigint; stored_archived boolean; stored_operands jsonb; own boolean; found_row boolean;
+  stored_revision bigint; stored_archived boolean; stored_operands jsonb; found_row boolean;
   start_generation integer; previous_revision bigint; edge jsonb; gap jsonb; generation integer;
-  edge_at bigint; document record; documents integer; named uuid; state uuid;
+  edge_at bigint; named uuid; state uuid; attributed jsonb := '[]'::jsonb; item jsonb;
+  doc_count bigint; doc_id uuid; doc_event uuid; doc_principal uuid; cause_workflow text; cause_depth integer;
   occurrences jsonb := '[]'::jsonb; owed integer; last_edge bigint; new_status text; BEGIN
   IF t IS NULL OR e IS NULL THEN RAISE EXCEPTION 'condition states need a worker scope'; END IF;
   SELECT * INTO source FROM north_star_internal.workflow_condition_source(t, e, workflow);
@@ -478,37 +506,38 @@ DECLARE
     RETURN jsonb_build_object('committed', false, 'why', 'definition'); END IF;
   SELECT p.pointer_id, p.fence, p.release_id INTO pointer
     FROM platform.active_release_pointers AS p WHERE (p.tenant_id, p.environment_id) = (t, e);
-  -- (1/3) the state row, at the cursor the replay started from.
+  -- (1/4) the state row, at the cursor the replay started from (F9: by type).
   SELECT * INTO s FROM platform.workflow_condition_states AS c
-   WHERE (c.tenant_id, c.environment_id, c.company_id, c.workflow_id, c.record_id) = (t, e, company, workflow, record)
+   WHERE (c.tenant_id, c.environment_id, c.company_id, c.workflow_id, c.record_type, c.record_id) =
+         (t, e, company, workflow, source.record_type, record)
    FOR UPDATE;
   IF FOUND THEN
     IF prior IS NULL OR s.status = 'fired'
        OR (s.state_id, s.cursor_revision, s.cursor_operands, s.next_generation, s.condition_digest, s.status)
           IS DISTINCT FROM ((prior->>'stateId')::uuid, (prior->>'cursorRevision')::bigint, prior->'cursorOperands',
-                            (prior->>'nextGeneration')::integer, prior->>'conditionDigest', prior->>'status') THEN
+                            (prior->>'nextGeneration')::integer, prior->>'conditionDigest', prior->>'status')
+       -- F10: a cursor from before the trigger's unbroken activation run is
+       -- only ever replaced by a baseline.
+       OR (NOT (observed->>'baseline')::boolean AND s.fence < source.anchor_fence) THEN
       RETURN jsonb_build_object('committed', false, 'why', 'cursor'); END IF;
   ELSIF prior IS NOT NULL THEN
     RETURN jsonb_build_object('committed', false, 'why', 'cursor'); END IF;
-  -- (2/3) the record, locked, at the evaluated revision and operand values.
+  -- (2/4) the record, locked, at the evaluated revision and operand values.
   EXECUTE format(
-    'SELECT true, r.revision, r.archived_at IS NOT NULL, %1$s,
-            NOT EXISTS (SELECT 1 FROM north_star_module.%2$I AS twin
-                         WHERE (twin.tenant_id, twin.environment_id, twin.%3$I) =
-                               (r.tenant_id, r.environment_id, r.%3$I)
-                           AND twin.legal_entity_id <> r.legal_entity_id)
+    'SELECT true, r.revision, r.archived_at IS NOT NULL, %1$s
        FROM north_star_module.%2$I AS r
       WHERE r.tenant_id = $1 AND r.environment_id = $2 AND r.legal_entity_id = $3 AND r.%3$I = $4
       FOR SHARE OF r', source.operands_sql, source.physical_table, source.identity_column)
-    INTO found_row, stored_revision, stored_archived, stored_operands, own
+    INTO found_row, stored_revision, stored_archived, stored_operands
     USING t, e, company, record;
   IF found_row IS DISTINCT FROM true
      OR stored_revision IS DISTINCT FROM (observed->>'revision')::bigint
      OR stored_operands IS DISTINCT FROM observed->'operands'
      OR stored_archived IS DISTINCT FROM (observed->>'archived')::boolean THEN
     RETURN jsonb_build_object('committed', false, 'why', 'record'); END IF;
-  -- The owed edges: consecutive generations, ascending revisions inside the
-  -- replayed span, at most generation 0 for `once`.
+  -- (3/4) The owed edges: consecutive generations, ascending revisions inside
+  -- the replayed span, at most generation 0 for `once`; each one's
+  -- attribution read under the lock, before any write.
   start_generation := coalesce(s.next_generation, 0);
   previous_revision := CASE WHEN s.state_id IS NULL OR (observed->>'baseline')::boolean THEN 0
                             ELSE s.cursor_revision END;
@@ -518,8 +547,38 @@ DECLARE
     IF (edge->>'generation')::integer IS DISTINCT FROM generation OR edge_at <= previous_revision
        OR edge_at > stored_revision OR (source.rearm = 'once' AND generation > 0) THEN
       RAISE EXCEPTION 'condition edges out of order' USING ERRCODE = 'P0001'; END IF;
+    doc_count := NULL; doc_id := NULL; doc_event := NULL; doc_principal := NULL;
+    cause_workflow := NULL; cause_depth := NULL;
+    EXECUTE format(
+      'SELECT count(*) OVER (), c.change_document_id, c.domain_event_id, c.execution_principal_id,
+              cause.workflow_id, cause.causation_depth
+         FROM platform.trust_business_change_documents AS c
+         JOIN platform.trust_action_invocations AS invocation
+           ON (invocation.tenant_id, invocation.environment_id, invocation.invocation_id) =
+              (c.tenant_id, c.environment_id, c.invocation_id)
+          AND invocation.outcome = ''SUCCEEDED''
+         LEFT JOIN platform.workflow_runs AS cause_run
+           ON (cause_run.tenant_id, cause_run.environment_id, cause_run.run_id) =
+              (invocation.tenant_id, invocation.environment_id, invocation.causation_id)
+         LEFT JOIN platform.workflow_instances AS cause
+           ON (cause.tenant_id, cause.environment_id, cause.instance_id, cause.workflow_id) =
+              (cause_run.tenant_id, cause_run.environment_id, cause_run.instance_id, cause_run.workflow_id)
+        WHERE (c.tenant_id, c.environment_id, c.record_type, c.record_id, c.revision) = ($1, $2, $5, $4::text, $6)
+          AND $6 BETWEEN 1 AND $7 AND c.invocation_outcome = ''SUCCEEDED''
+          AND NOT EXISTS (SELECT 1 FROM north_star_module.%1$I AS twin
+                           WHERE (twin.tenant_id, twin.environment_id, twin.%2$I) = ($1, $2, $4)
+                             AND twin.legal_entity_id <> $3)
+        LIMIT 1', source.physical_table, source.identity_column)
+      INTO doc_count, doc_id, doc_event, doc_principal, cause_workflow, cause_depth
+      USING t, e, company, record, source.record_type, edge_at, stored_revision;
+    IF doc_count IS DISTINCT FROM 1 OR doc_id IS DISTINCT FROM (edge->>'changeDocumentId')::uuid THEN
+      RETURN jsonb_build_object('committed', false, 'why', 'attribution'); END IF;
+    attributed := attributed || jsonb_build_array(jsonb_build_object(
+      'generation', generation, 'revision', edge_at, 'documentId', doc_id, 'eventId', doc_event,
+      'principalId', doc_principal, 'causeWorkflowId', cause_workflow, 'causeDepth', cause_depth));
     previous_revision := edge_at; generation := generation + 1; last_edge := edge_at; END LOOP;
   owed := generation;
+  -- (4/4) the writes.
   new_status := CASE WHEN source.rearm = 'once' AND owed > 0 THEN 'fired'
                  WHEN outcome->>'status' = 'invalid' THEN 'invalid' ELSE 'watching' END;
   IF s.state_id IS NULL THEN
@@ -532,44 +591,15 @@ DECLARE
         (outcome->>'truth')::boolean, NULL, 0, source.release_id, pointer.fence, clock_timestamp())
       RETURNING c.state_id INTO state;
   ELSE state := s.state_id; END IF;
-  IF state IS NULL THEN RETURN jsonb_build_object('committed', false, 'why', 'cursor'); END IF;
-  -- (3/3) under the record lock, each edge's attribution in its own statement.
-  FOR edge IN SELECT value FROM jsonb_array_elements(coalesce(outcome->'edges', '[]'::jsonb)) LOOP
-    edge_at := (edge->>'revision')::bigint;
-    document := NULL; documents := 0;
-    IF own THEN
-      SELECT count(*) OVER () AS n, c.change_document_id, c.domain_event_id, c.execution_principal_id,
-             cause.workflow_id AS cause_workflow_id, cause.causation_depth AS cause_depth
-        INTO document
-        FROM platform.trust_business_change_documents AS c
-        JOIN platform.trust_action_invocations AS invocation
-          ON (invocation.tenant_id, invocation.environment_id, invocation.invocation_id) =
-             (c.tenant_id, c.environment_id, c.invocation_id)
-         AND invocation.outcome = 'SUCCEEDED'
-        LEFT JOIN platform.workflow_runs AS cause_run
-          ON (cause_run.tenant_id, cause_run.environment_id, cause_run.run_id) =
-             (invocation.tenant_id, invocation.environment_id, invocation.causation_id)
-        LEFT JOIN platform.workflow_instances AS cause
-          ON (cause.tenant_id, cause.environment_id, cause.instance_id, cause.workflow_id) =
-             (cause_run.tenant_id, cause_run.environment_id, cause_run.instance_id, cause_run.workflow_id)
-       WHERE (c.tenant_id, c.environment_id, c.record_type, c.record_id, c.revision) =
-             (t, e, source.record_type, record::text, edge_at)
-         AND c.invocation_outcome = 'SUCCEEDED'
-       LIMIT 1;
-      documents := coalesce(document.n, 0); END IF;
+  FOR item IN SELECT value FROM jsonb_array_elements(attributed) LOOP
     INSERT INTO platform.record_creation_occurrences
       (tenant_id, environment_id, kind, record_type, record_id, company_id,
        condition_state_id, edge_generation, edge_revision, source_change_document_id)
-    VALUES (t, e, 'condition', source.record_type, record, company, state, (edge->>'generation')::integer, edge_at,
-            CASE WHEN documents = 1 THEN document.change_document_id END)
+    VALUES (t, e, 'condition', source.record_type, record, company, state, (item->>'generation')::integer,
+            (item->>'revision')::bigint, (item->>'documentId')::uuid)
     RETURNING occurrence_id INTO named;
-    occurrences := occurrences || jsonb_build_object(
-      'occurrenceId', named, 'generation', (edge->>'generation')::integer, 'revision', edge_at,
-      'traced', documents = 1,
-      'eventId', CASE WHEN documents = 1 THEN document.domain_event_id END,
-      'principalId', CASE WHEN documents = 1 THEN document.execution_principal_id ELSE source.automation_principal_id END,
-      'causeWorkflowId', CASE WHEN documents = 1 THEN document.cause_workflow_id END,
-      'causeDepth', CASE WHEN documents = 1 THEN document.cause_depth END); END LOOP;
+    occurrences := occurrences || jsonb_build_array(
+      jsonb_build_object('occurrenceId', named) || (item - 'documentId')); END LOOP;
   UPDATE platform.workflow_condition_states AS c
      SET status = new_status, reason = CASE WHEN new_status = 'watching' THEN NULL
                                              WHEN new_status = 'fired' THEN 'generation-0'
@@ -642,8 +672,7 @@ GRANT EXECUTE ON FUNCTION platform.workflow_condition_definitions() TO north_sta
 -- The trigger scope loadRun, the approval worklist and staff Retry re-derive
 -- through gains the condition arm: the occurrence's own state (same workflow,
 -- company and record) and the attribution frozen on the occurrence (A5): the
--- committed write's event and principal, or, with none, no event (the
--- occurrence itself) and the definition's automation principal.
+-- committed write's event and principal (every condition edge has one).
 DROP FUNCTION platform.workflow_record_trigger_scope(uuid);
 CREATE FUNCTION platform.workflow_record_trigger_scope(instance uuid)
 RETURNS TABLE (
@@ -736,8 +765,8 @@ AS $$
            WHEN 'change document' THEN invocation.invocation_id IS NOT NULL
            ELSE g.source_change_document_id IS NULL AND i.event_id IS NULL END
   UNION ALL
-  SELECT c.company_id, c.record_id, c.record_type, COALESCE(event.domain_event_id, c.occurrence_id),
-         COALESCE(change.execution_principal_id, d.automation_principal_id), run.release_id, run.release_root,
+  SELECT c.company_id, c.record_id, c.record_type, event.domain_event_id,
+         change.execution_principal_id, run.release_id, run.release_root,
          c.kind, NULL::text, NULL::text, NULL::text, NULL::uuid,
          NULL::text, NULL::text, NULL::timestamptz, c.edge_generation, c.edge_revision
     FROM platform.workflow_instances AS i
@@ -748,17 +777,19 @@ AS $$
     JOIN platform.workflow_condition_states AS s
       ON (s.tenant_id, s.environment_id, s.state_id, s.company_id, s.record_type, s.record_id, s.workflow_id) =
          (c.tenant_id, c.environment_id, c.condition_state_id, c.company_id, c.record_type, c.record_id, i.workflow_id)
-    LEFT JOIN platform.trust_business_change_documents AS change
+    -- The full committed chain of the frozen write (every condition edge is
+    -- a documented write): never a partial chain.
+    JOIN platform.trust_business_change_documents AS change
       ON (change.tenant_id, change.environment_id, change.change_document_id, change.domain_event_id,
           change.record_type, change.record_id, change.revision) =
          (c.tenant_id, c.environment_id, c.source_change_document_id, i.event_id, c.record_type, c.record_id::text,
           c.edge_revision)
-    LEFT JOIN platform.trust_domain_events AS event
+    JOIN platform.trust_domain_events AS event
       ON (event.tenant_id, event.environment_id, event.domain_event_id, event.change_document_id,
           event.invocation_id, event.outbox_id) =
          (change.tenant_id, change.environment_id, change.domain_event_id, change.change_document_id,
           change.invocation_id, change.outbox_id)
-    LEFT JOIN platform.trust_action_invocations AS invocation
+    JOIN platform.trust_action_invocations AS invocation
       ON (invocation.tenant_id, invocation.environment_id, invocation.invocation_id) =
          (event.tenant_id, event.environment_id, event.invocation_id)
      AND invocation.outcome = 'SUCCEEDED'
@@ -772,10 +803,6 @@ AS $$
    WHERE i.tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid
      AND i.environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid
      AND i.instance_id = instance
-     -- The full committed chain of the frozen write, or none at all (an
-     -- engine write with no source event): never a partial chain.
-     AND CASE WHEN c.source_change_document_id IS NOT NULL THEN invocation.invocation_id IS NOT NULL
-              ELSE i.event_id IS NULL END
 $$;
 REVOKE ALL ON FUNCTION platform.workflow_record_trigger_scope(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.workflow_record_trigger_scope(uuid) TO north_star_workflow_worker;

@@ -4,12 +4,13 @@
  * rental Machine's meter reading reaching its next service reading starts a
  * workflow each time it turns true (the run creates a Service job linked to
  * the machine, in the machine's company); a Stock item's on-hand falling below
- * its minimum starts one each time. The scoped worker replays committed
- * revisions from change documents (a dip below and back between polls still
- * fires), a rolled-back write fires nothing, hidden revisions are a visible
- * gap, attribution is frozen per edge, an untraceable repeat is a visible
- * skip, activation never bursts, and the commit re-checks the record under
- * lock.
+ * its minimum starts one each time. The scoped worker replays forward over
+ * every committed change document (a dip below and back between polls still
+ * fires), a rolled-back write fires nothing, whatever no document explains is
+ * a visible gap that never fires, attribution is frozen per edge, activation
+ * never bursts, and the commit re-checks the record under lock. The X4C-review
+ * sequences (F1, F3-F10) each have a scenario; F2 (a posted vendor bill) is a
+ * unit test of the gap in test/unit/workflow-condition-replay.test.ts.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -60,6 +61,8 @@ const field = (fieldId: string) =>
   ({ kind: 'field', schemaVersion: v6, fieldId, select: 'value' }) as const;
 const METER = 'machine-service';
 const STOCK = 'stock-reorder';
+const RETARGET = 'retargeted-once';
+const TOGGLE = 'toggled-meter';
 const meterTrigger = ConditionOnRecordTriggerSchema.parse({
   kind: 'conditionOnRecord',
   triggerVersion: 'v1',
@@ -191,7 +194,7 @@ test(
               resourceId: local(`entity.${type}`),
             })),
           );
-          for (const workflow of [METER, STOCK])
+          for (const workflow of [METER, STOCK, RETARGET, TOGGLE])
             await provisionLocalDemoAuthorization(
               pool,
               {
@@ -230,8 +233,8 @@ test(
             type: 'custom_machine' | 'custom_stock_item',
             company: string,
             values: Record<string, string>,
+            recordId: string = randomUUID(),
           ) => {
-            const recordId = randomUUID();
             const result = await world.invoke(`${type}_create`, {
               recordId,
               legalEntityId: company,
@@ -403,14 +406,21 @@ test(
           const poll = async () => {
             await consumer.claim(scope);
           };
-          const edges = async (recordId: string) =>
+          const edges = async (
+            recordId: string,
+            workflow: string | null = null,
+            recordType: string | null = null,
+          ) =>
             (
               await pool.query<{ edge: string }>(
                 `SELECT c.edge_generation || '@' || c.edge_revision AS edge
                    FROM platform.record_creation_occurrences AS c
+                   JOIN platform.workflow_condition_states AS s
+                     ON (s.tenant_id, s.environment_id, s.state_id) = (c.tenant_id, c.environment_id, c.condition_state_id)
                   WHERE c.tenant_id = $1 AND c.kind = 'condition' AND c.record_id = $2
+                    AND ($3::text IS NULL OR s.workflow_id = $3) AND ($4::text IS NULL OR c.record_type = $4)
                   ORDER BY c.edge_generation`,
-                [tenantId, recordId],
+                [tenantId, recordId, workflow, recordType],
               )
             ).rows.map((row) => row.edge);
           const instancesOf = async (recordId: string) =>
@@ -433,15 +443,33 @@ test(
                 [tenantId, recordId],
               )
             ).rows;
-          const gaps = async (recordId: string) =>
+          const gaps = async (
+            recordId: string,
+            workflow: string | null = null,
+            company: string | null = null,
+          ) =>
             (
               await pool.query<{ gap: string }>(
                 `SELECT reason || ' ' || from_revision || '-' || to_revision AS gap
                    FROM platform.workflow_condition_gaps
-                  WHERE tenant_id = $1 AND record_id = $2 ORDER BY recorded_at, gap_id`,
-                [tenantId, recordId],
+                  WHERE tenant_id = $1 AND record_id = $2
+                    AND ($3::text IS NULL OR workflow_id = $3) AND ($4::uuid IS NULL OR company_id = $4)
+                  ORDER BY from_revision, reason`,
+                [tenantId, recordId, workflow, company],
               )
             ).rows.map((row) => row.gap);
+          const cursorOf = async (
+            recordId: string,
+            company: string,
+            workflow = METER,
+          ) =>
+            (
+              await pool.query<{ cursor: string }>(
+                `SELECT cursor_revision || ' ' || cursor_truth AS cursor FROM platform.workflow_condition_states
+                  WHERE tenant_id = $1 AND record_id = $2 AND company_id = $3 AND workflow_id = $4`,
+                [tenantId, recordId, company, workflow],
+              )
+            ).rows.map((row) => row.cursor);
           const skips = async (recordId: string) =>
             (
               await pool.query<{ skip: string }>(
@@ -486,6 +514,54 @@ test(
               [tenantId, recordId, String(at)],
             );
             if (bump) revisions.set(recordId, revisions.get(recordId)! + 1);
+          };
+          // An engine write that bumps the revision and changes nothing else.
+          const engineBumps = async (recordId: string) => {
+            await pool.query(
+              `UPDATE ${table} SET revision = revision + 1
+                WHERE tenant_id = $1 AND ${quote(store.identity_column)} = $2`,
+              [tenantId, recordId],
+            );
+            revisions.set(recordId, revisions.get(recordId)! + 1);
+          };
+          // A same-id record in another company, as an engine writes it (no
+          // change document names it).
+          const storedColumns = (
+            await pool.query<{ column_name: string }>(
+              `SELECT column_name FROM information_schema.columns
+                WHERE table_schema = 'north_star_module' AND table_name = $1
+                  AND is_generated = 'NEVER' AND identity_generation IS DISTINCT FROM 'ALWAYS'
+                ORDER BY ordinal_position`,
+              [store.physical_table],
+            )
+          ).rows
+            .map((r) => quote(r.column_name))
+            .join(', ');
+          const twinOf = async (
+            recordId: string,
+            company: string,
+            at: number,
+          ) =>
+            pool.query(
+              `INSERT INTO ${table} (${storedColumns})
+               SELECT ${storedColumns} FROM jsonb_populate_record(NULL::${table},
+                 (SELECT to_jsonb(r) || jsonb_build_object('legal_entity_id', $3::uuid, 'revision', 1,
+                   'archived_at', NULL, $4::text, $5::text)
+                    FROM ${table} AS r
+                   WHERE r.tenant_id = $1 AND r.${quote(store.identity_column)} = $2))`,
+              [tenantId, recordId, company, readingColumn, String(at)],
+            );
+          const lifecycle = async (
+            recordId: string,
+            action: 'archive' | 'restore',
+          ) => {
+            const expectedRevision = revisions.get(recordId)!;
+            const result = await world.invoke(`custom_machine_${action}`, {
+              recordId,
+              expectedRevision,
+            });
+            assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+            revisions.set(recordId, expectedRevision + 1);
           };
 
           await poll();
@@ -685,24 +761,23 @@ test(
               assert.deepEqual(await edges(lift), []);
               assert.deepEqual(
                 await gaps(lift),
-                ['gap.unobservable 2-2'],
+                ['gap.unobservable 2-3'],
                 'a hidden revision range was not recorded as a gap',
               );
-              // One engine write over 500 is a known step: it fires, as the
-              // workflow's own principal with no source event.
+              // One engine write over 500: no document explains it, so it is
+              // a visible gap and never fires (X4C-review principle).
               await engineReads(lift, 800);
               await poll();
               await poll();
-              assert.deepEqual(await edges(lift), ['0@4']);
-              const [started] = await instancesOf(lift);
-              assert.equal(started?.event_id, null);
-              assert.equal(
-                started?.trigger_principal_id,
-                workflowAutomationPrincipal(tenantId, environmentId, METER),
+              assert.deepEqual(
+                await edges(lift),
+                [],
+                'an undocumented write fired',
               );
+              assert.deepEqual(await instancesOf(lift), []);
               assert.deepEqual(
                 await gaps(lift),
-                ['gap.unobservable 2-2'],
+                ['gap.unobservable 2-3', 'gap.unobservable 4-4'],
                 'a later poll erased the gap',
               );
               await assert.rejects(
@@ -798,27 +873,6 @@ test(
           );
 
           await t.test(
-            'an untraceable repeat edge is a visible skip, never a silent re-fire',
-            async () => {
-              const lift = await meterAt(COMPANY, 'Lift 7', 100);
-              await poll();
-              await engineReads(lift, 700);
-              await poll();
-              await engineReads(lift, 100);
-              await poll();
-              await engineReads(lift, 700);
-              await poll();
-              assert.deepEqual(await edges(lift), ['0@2', '1@4']);
-              assert.deepEqual(
-                (await instancesOf(lift)).map((i) => i.edge),
-                ['0@2'],
-                'an untraceable repeat edge started a run',
-              );
-              assert.deepEqual(await skips(lift), ['1 untraceable-repeat']);
-            },
-          );
-
-          await t.test(
             'the commit locks the state, then the record, and declines a record that moved after the page',
             async () => {
               const lift = await meterAt(COMPANY, 'Lift 8', 100);
@@ -907,6 +961,408 @@ test(
                 ['0@2'],
                 'the next poll replays from the cursor',
               );
+            },
+          );
+
+          // ---- X4C-review sequences ------------------------------------
+
+          const documentAt = async (recordId: string, revision: number) =>
+            (
+              await pool.query<{
+                change_document_id: string;
+                writer_xid: string;
+              }>(
+                `SELECT change_document_id, writer_xid::text FROM platform.trust_business_change_documents
+                  WHERE tenant_id = $1 AND record_type = $2 AND record_id = $3 AND revision = $4`,
+                [tenantId, machine, recordId, revision],
+              )
+            ).rows[0]!;
+
+          await t.test(
+            'F1: only a writer transaction’s final committed value counts, its undocumented bumps included',
+            async () => {
+              const lift = await meterAt(COMPANY, 'Lift F1', 100);
+              await poll();
+              // One transaction: true at 2, an undocumented bump at 3, false
+              // at 4. The gateway runs one write per transaction, so the two
+              // documents are made one transaction's by their writer_xid.
+              await readMeter(lift, 600);
+              await engineBumps(lift);
+              await readMeter(lift, 100);
+              const client = await pool.connect();
+              try {
+                await client.query('BEGIN');
+                await client.query(
+                  "SET LOCAL session_replication_role = 'replica'",
+                );
+                await client.query(
+                  `UPDATE platform.trust_business_change_documents SET writer_xid = $5::xid8
+                    WHERE tenant_id = $1 AND record_type = $2 AND record_id = $3 AND revision = $4`,
+                  [
+                    tenantId,
+                    machine,
+                    lift,
+                    4,
+                    (await documentAt(lift, 2)).writer_xid,
+                  ],
+                );
+                await client.query('COMMIT');
+              } finally {
+                client.release();
+              }
+              await poll();
+              assert.deepEqual(
+                await edges(lift),
+                [],
+                'a value its own transaction superseded fired',
+              );
+              assert.deepEqual(await gaps(lift), []);
+              assert.deepEqual(await cursorOf(lift, COMPANY), ['4 false']);
+            },
+          );
+
+          await t.test(
+            'F3: a backfill under an unrelated write is a visible gap, never an edge at that write',
+            async () => {
+              const lift = await create('custom_machine', COMPANY, {
+                [machineName]: 'Lift F3',
+                [nextService]: '500',
+              });
+              await poll();
+              // The reading is NULL; a backfill fills it with no revision,
+              // then Alice edits only the name.
+              await engineReads(lift, 900, false);
+              await update('custom_machine', lift, {
+                [machineName]: 'Renamed',
+              });
+              await poll();
+              assert.deepEqual(
+                await edges(lift),
+                [],
+                'a backfilled value fired as an unrelated write',
+              );
+              assert.deepEqual(await gaps(lift), ['gap.unrevisioned 2-2']);
+              assert.deepEqual(await cursorOf(lift, COMPANY), ['2 true']);
+            },
+          );
+
+          await t.test(
+            'F4: a documented crossing between two undocumented writes fires, attributed to its writer',
+            async () => {
+              const lift = await meterAt(COMPANY, 'Lift F4', 100);
+              await poll();
+              await engineBumps(lift);
+              await update('custom_machine', lift, {
+                [reading]: '600',
+                [nextService]: '550',
+              });
+              await readMeter(lift, 100);
+              await engineBumps(lift);
+              await poll();
+              assert.deepEqual(
+                await edges(lift),
+                ['0@3'],
+                'a provable rise inside a gap was dropped',
+              );
+              assert.deepEqual(await gaps(lift), [
+                'gap.unobservable 2-2',
+                'gap.unobservable 5-5',
+              ]);
+              const writer = (
+                await pool.query<{ domain_event_id: string }>(
+                  `SELECT domain_event_id FROM platform.trust_business_change_documents
+                    WHERE tenant_id = $1 AND record_type = $2 AND record_id = $3 AND revision = 3`,
+                  [tenantId, machine, lift],
+                )
+              ).rows[0]!.domain_event_id;
+              assert.deepEqual(
+                (await instancesOf(lift)).map((i) => [i.edge, i.event_id]),
+                [['0@3', writer]],
+                'the edge was not attributed to its own write',
+              );
+            },
+          );
+
+          await t.test(
+            'F5: every document of a busy record is replayed, page after page',
+            { timeout: 600_000 },
+            async () => {
+              const lift = await meterAt(COMPANY, 'Lift F5', 100);
+              await poll();
+              await readMeter(lift, 600);
+              await readMeter(lift, 100);
+              for (let save = 0; save < 512; save += 1)
+                await update('custom_machine', lift, {
+                  [machineName]: `Lift F5 ${String(save)}`,
+                });
+              await poll();
+              assert.deepEqual(
+                await edges(lift),
+                ['0@2'],
+                'a documented edge of a busy record was dropped',
+              );
+              assert.deepEqual(
+                await gaps(lift),
+                [],
+                'a busy record’s documents were cut off',
+              );
+            },
+          );
+
+          await t.test(
+            'F6: the archive state is replayed, and an archived record starts nothing',
+            async () => {
+              const lift = await meterAt(COMPANY, 'Lift F6', 100);
+              await poll();
+              await readMeter(lift, 600);
+              await poll();
+              await lifecycle(lift, 'archive');
+              await poll();
+              await lifecycle(lift, 'restore');
+              await poll();
+              assert.deepEqual(
+                await edges(lift),
+                ['0@2', '1@4'],
+                'a restore of a true record was not an edge',
+              );
+              assert.deepEqual(await gaps(lift), []);
+              assert.deepEqual(
+                (await instancesOf(lift)).map((i) => i.edge),
+                ['0@2', '1@4'],
+              );
+              // A rise, then an archive before the poll: the edge is named,
+              // and the live-record check starts nothing (a visible skip).
+              const gone = await meterAt(COMPANY, 'Lift F6b', 100);
+              await poll();
+              await readMeter(gone, 600);
+              await lifecycle(gone, 'archive');
+              await poll();
+              assert.deepEqual(await edges(gone), ['0@2']);
+              assert.deepEqual(
+                await instancesOf(gone),
+                [],
+                'a run started for an archived record',
+              );
+              assert.deepEqual(await skips(gone), ['0 record-archived']);
+            },
+          );
+
+          await t.test(
+            'F7: a company twin committed before the commit declines it; the next poll records a gap',
+            async () => {
+              const lift = await meterAt(COMPANY, 'Lift F7', 100);
+              await poll();
+              await readMeter(lift, 600);
+              const declined = await withScopedWorker(
+                workerPool,
+                scope,
+                async (client) => {
+                  const row = (
+                    await client.query<{
+                      record_id: string;
+                      record_revision: string;
+                      operands: unknown;
+                      archived: boolean;
+                      state_id: string;
+                      status: string;
+                      cursor_revision: string;
+                      cursor_operands: unknown;
+                      next_generation: number;
+                      state_digest: string;
+                      condition_digest: string;
+                      baseline: boolean;
+                    }>(
+                      'SELECT * FROM platform.workflow_condition_page($1, 256)',
+                      [METER],
+                    )
+                  ).rows.find((candidate) => candidate.record_id === lift)!;
+                  const [document] = (
+                    await client.query<{ change_document_id: string }>(
+                      'SELECT * FROM platform.workflow_condition_documents($1, $2, $3, $4, $5, $6)',
+                      [METER, lift, COMPANY, 1, null, 2],
+                    )
+                  ).rows;
+                  assert.ok(
+                    document,
+                    'the documents were the company’s while no twin existed',
+                  );
+                  // Another company commits a record with the same id.
+                  await twinOf(lift, otherCompany, 100);
+                  return (
+                    await client.query<{
+                      result: { committed: boolean; why?: string };
+                    }>(
+                      'SELECT platform.workflow_condition_commit($1, $2, $3, $4, $5, $6) AS result',
+                      [
+                        METER,
+                        lift,
+                        COMPANY,
+                        JSON.stringify({
+                          stateId: row.state_id,
+                          cursorRevision: Number(row.cursor_revision),
+                          cursorOperands: row.cursor_operands,
+                          nextGeneration: row.next_generation,
+                          conditionDigest: row.state_digest,
+                          status: row.status,
+                        }),
+                        JSON.stringify({
+                          conditionDigest: row.condition_digest,
+                          revision: Number(row.record_revision),
+                          operands: row.operands,
+                          archived: row.archived,
+                          baseline: row.baseline,
+                        }),
+                        JSON.stringify({
+                          edges: [
+                            {
+                              revision: 2,
+                              generation: 0,
+                              changeDocumentId: document.change_document_id,
+                            },
+                          ],
+                          gaps: [],
+                          truth: true,
+                          status: 'watching',
+                        }),
+                      ],
+                    )
+                  ).rows[0]!.result;
+                },
+              );
+              assert.deepEqual(
+                declined,
+                { committed: false, why: 'attribution' },
+                'a commit attributed an edge while a company twin existed',
+              );
+              await poll();
+              assert.deepEqual(await edges(lift), []);
+              assert.deepEqual(await gaps(lift, METER, COMPANY), [
+                'gap.unobservable 2-2',
+              ]);
+              assert.deepEqual(await cursorOf(lift, COMPANY), ['2 true']);
+            },
+          );
+
+          await t.test(
+            'F8: a company twin is a visible gap, never a row deferred on every poll',
+            async () => {
+              // The clerk's rise, then a same-id record in another company,
+              // both before the poll (the writer refuses a write to an id two
+              // companies store, so the twin comes second).
+              const lift = await meterAt(COMPANY, 'Lift F8', 100);
+              await poll();
+              await readMeter(lift, 600);
+              await twinOf(lift, otherCompany, 100);
+              await poll();
+              await poll();
+              assert.deepEqual(
+                await cursorOf(lift, COMPANY),
+                ['2 true'],
+                'a company twin left the row stuck',
+              );
+              assert.deepEqual(await edges(lift), []);
+              assert.deepEqual(await gaps(lift, METER, COMPANY), [
+                'gap.unobservable 2-2',
+              ]);
+              assert.deepEqual(await cursorOf(lift, otherCompany), ['1 false']);
+            },
+          );
+
+          await t.test(
+            'F9: a workflow retargeted to another record type never inherits a record id’s state',
+            async () => {
+              const meterOnce = { ...meterTrigger, rearm: 'once' as const };
+              const stockOnce = { ...stockTrigger, rearm: 'once' as const };
+              await install(
+                RETARGET,
+                meterOnce,
+                local('operation.custom_service_job_create'),
+                local('field.custom_service_job_name'),
+                local('relation.custom_service_job_machine'),
+              );
+              const shared = await meterAt(COMPANY, 'Lift F9', 100);
+              await poll();
+              await readMeter(shared, 600);
+              await poll();
+              assert.deepEqual(await edges(shared, RETARGET, machine), ['0@2']);
+              await install(
+                RETARGET,
+                stockOnce,
+                local('operation.custom_reorder_request_create'),
+                local('field.custom_reorder_request_name'),
+                local('relation.custom_reorder_request_stock_item'),
+              );
+              await create(
+                'custom_stock_item',
+                COMPANY,
+                { [itemName]: 'Shared id', [onHand]: '20', [minimum]: '10' },
+                shared,
+              );
+              await poll();
+              await update('custom_stock_item', shared, { [onHand]: '5' });
+              await poll();
+              assert.deepEqual(
+                await edges(shared, RETARGET, stockItem),
+                ['0@2'],
+                'a retargeted workflow inherited another type’s state',
+              );
+            },
+          );
+
+          await t.test(
+            'F10: a crossing while the trigger was gone never fires after it comes back',
+            async () => {
+              await install(
+                TOGGLE,
+                meterTrigger,
+                local('operation.custom_service_job_create'),
+                local('field.custom_service_job_name'),
+                local('relation.custom_service_job_machine'),
+              );
+              const lift = await meterAt(COMPANY, 'Lift F10', 100);
+              await poll();
+              // The trigger is replaced, the meter crosses, the identical
+              // trigger comes back, all before another poll.
+              const away = ConditionOnRecordTriggerSchema.parse({
+                ...meterTrigger,
+                condition: {
+                  kind: 'comparison',
+                  schemaVersion: v6,
+                  operator: 'lessThan',
+                  left: field(reading),
+                  right: field(nextService),
+                },
+              });
+              await install(
+                TOGGLE,
+                away,
+                local('operation.custom_service_job_create'),
+                local('field.custom_service_job_name'),
+                local('relation.custom_service_job_machine'),
+              );
+              await readMeter(lift, 600);
+              await install(
+                TOGGLE,
+                meterTrigger,
+                local('operation.custom_service_job_create'),
+                local('field.custom_service_job_name'),
+                local('relation.custom_service_job_machine'),
+              );
+              await poll();
+              assert.deepEqual(
+                await edges(lift, TOGGLE),
+                [],
+                'a crossing while the trigger was gone fired',
+              );
+              assert.deepEqual(await cursorOf(lift, COMPANY, TOGGLE), [
+                '2 true',
+              ]);
+              // A crossing after it came back fires.
+              await readMeter(lift, 100);
+              await poll();
+              await readMeter(lift, 700);
+              await poll();
+              assert.deepEqual(await edges(lift, TOGGLE), ['0@4']);
             },
           );
         } finally {

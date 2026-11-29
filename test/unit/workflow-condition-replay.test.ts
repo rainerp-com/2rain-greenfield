@@ -1,12 +1,14 @@
 /**
- * X4-CONDITION-TRIGGERS: the pure replay every condition claim runs (rulings
- * A1, A2, A3, A4, A7) and the one evaluator it uses. No database, no compiler:
+ * X4-CONDITION-TRIGGERS: the pure forward replay every condition claim runs
+ * (rulings A1-A7 and the X4C-review fixes F1-F6) and the one evaluator it
+ * uses. No database, no compiler:
  * the PostgreSQL proofs are in test/postgres/workflow-condition.test.ts.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  CONDITION_ARCHIVE_KEY,
   conditionAuditFieldId,
   conditionFieldIds,
   conditionOperandKind,
@@ -40,14 +42,16 @@ const kinds = {
   [reading]: { kind: 'integer' },
   [nextService]: { kind: 'integer' },
 } as const;
-const values = (meter: number, due = 500) => ({
-  [reading]: String(meter),
+const values = (meter: number | null, due = 500) => ({
+  [reading]: meter === null ? null : String(meter),
   [nextService]: String(due),
 });
+const ARCHIVED = CONDITION_ARCHIVE_KEY;
+type Raw = number | boolean | null;
 let documentNumber = 0;
 const doc = (
   revision: number,
-  change: Record<string, [old: number | null, now: number | null]>,
+  change: Record<string, [old: Raw, now: Raw]>,
   options: { xid?: string | null; at?: string; creation?: boolean } = {},
 ): ConditionDocument => ({
   revision,
@@ -56,34 +60,47 @@ const doc = (
   writerXid: options.xid === undefined ? `x${String(revision)}` : options.xid,
   creation: options.creation ?? false,
   changes: Object.fromEntries(
-    Object.entries(change).map(([fieldId, [old, now]]) => [
-      fieldId,
-      {
-        old:
-          old === null
-            ? { kind: 'cleared' }
-            : { kind: 'value', value: String(old) },
-        new:
-          now === null
-            ? { kind: 'cleared' }
-            : { kind: 'value', value: String(now) },
-      },
-    ]),
+    Object.entries(change).map(([fieldId, [old, now]]) => {
+      const state = (value: Raw) =>
+        value === null
+          ? ({ kind: 'cleared' } as const)
+          : ({
+              kind: 'value',
+              value: typeof value === 'number' ? String(value) : value,
+            } as const);
+      return [fieldId, { old: state(old), new: state(now) }];
+    }),
   ),
+});
+const at = (
+  revision: number,
+  meter: number | null,
+  due = 500,
+  archived = false,
+) => ({
+  revision,
+  values: values(meter, due),
+  archived,
 });
 const replay = (input: Partial<ConditionReplayInput>) =>
   replayCondition({
     predicate: meterDue.condition as never,
     kinds,
     rearm: 'eachTimeTurnsTrue',
-    cursor: { revision: 10, values: values(400) },
-    current: { revision: 10, values: values(400), archived: false },
+    cursor: at(10, 400),
+    current: at(10, 400),
     documents: [],
-    documentsTruncated: false,
     activatedAt: new Date('2026-11-29T00:00:00Z'),
     nextGeneration: 0,
     ...input,
   });
+const edgesOf = (result: ReturnType<typeof replayCondition>) =>
+  result.edges.map(({ revision, generation }) => ({ revision, generation }));
+const gap = (
+  reason: 'gap.unobservable' | 'gap.unrevisioned' | 'gap.activation-unproven',
+  fromRevision: number,
+  toRevision = fromRevision,
+) => ({ reason, fromRevision, toRevision });
 
 test('A2: every documented edge is owed in ascending order; once owes only the first', () => {
   const documents = [
@@ -91,17 +108,24 @@ test('A2: every documented edge is owed in ascending order; once owes only the f
     doc(12, { [nextService]: [500, 1000] }),
     doc(13, { [reading]: [501, 1000] }),
   ];
-  const current = { revision: 13, values: values(1000, 1000), archived: false };
+  const current = at(13, 1000, 1000);
+  const every = replay({ documents, current });
   assert.deepEqual(
-    replay({ documents, current }).edges,
+    edgesOf(every),
     [
       { revision: 11, generation: 0 },
       { revision: 13, generation: 1 },
     ],
     'a documented edge was not replayed',
   );
+  // A5: each edge names the very document whose write it is.
+  assert.deepEqual(
+    every.edges.map((edge) => edge.changeDocumentId),
+    [documents[0]!.changeDocumentId, documents[2]!.changeDocumentId],
+  );
+  assert.deepEqual(every.gaps, []);
   const once = replay({ documents, current, rearm: 'once' });
-  assert.deepEqual(once.edges, [{ revision: 11, generation: 0 }]);
+  assert.deepEqual(edgesOf(once), [{ revision: 11, generation: 0 }]);
   assert.equal(once.fired, true);
   // A cursor already past generation 0 numbers on from it.
   assert.deepEqual(
@@ -113,16 +137,16 @@ test('A2: every documented edge is owed in ascending order; once owes only the f
   // Staying true across later saves owes nothing.
   assert.deepEqual(
     replay({
-      cursor: { revision: 10, values: values(600) },
+      cursor: at(10, 600),
       documents: [doc(11, { [reading]: [600, 700] })],
-      current: { revision: 11, values: values(700), archived: false },
+      current: at(11, 700),
     }).edges,
     [],
   );
 });
 
 test('A1: a value its own transaction superseded was never committed and owes nothing', () => {
-  const current = { revision: 12, values: values(499), archived: false };
+  const current = at(12, 499);
   const sameTransaction = [
     doc(11, { [reading]: [400, 501] }, { xid: 'tx-1' }),
     doc(12, { [reading]: [501, 499] }, { xid: 'tx-1' }),
@@ -142,82 +166,209 @@ test('A1: a value its own transaction superseded was never committed and owes no
     doc(11, { [reading]: [400, 501] }, { xid: 'tx-1' }),
     doc(12, { [reading]: [501, 499] }, { xid: 'tx-2' }),
   ];
-  assert.deepEqual(replay({ documents: twoTransactions, current }).edges, [
+  assert.deepEqual(edgesOf(replay({ documents: twoTransactions, current })), [
     { revision: 11, generation: 0 },
   ]);
 });
 
-test('A4: hidden revisions are a visible gap; known endpoints still decide one step', () => {
-  // Two undocumented writes take the meter over and back: no edge, a gap.
-  const quiet = replay({
-    current: { revision: 12, values: values(400), archived: false },
-  });
-  assert.deepEqual(quiet.edges, []);
-  assert.deepEqual(quiet.gaps, [
-    { reason: 'gap.unobservable', fromRevision: 11, toRevision: 11 },
-  ]);
-  // False -> true across the hidden range proves one rise, at its top.
-  const rise = replay({
-    current: { revision: 12, values: values(600), archived: false },
-  });
-  assert.deepEqual(rise.edges, [{ revision: 12, generation: 0 }]);
-  assert.equal(rise.gaps.length, 1);
-  // One undocumented revision between known neighbours hides nothing.
-  const step = replay({
-    current: { revision: 11, values: values(600), archived: false },
-  });
-  assert.deepEqual(step.edges, [{ revision: 11, generation: 0 }]);
-  assert.deepEqual(step.gaps, []);
-  // A clerk's edge, then an engine bump that kept it true: the clerk's edge.
-  const kept = replay({
-    documents: [doc(11, { [reading]: [400, 600] })],
-    current: { revision: 12, values: values(600), archived: false },
+test('F1: an undocumented bump inside one writer transaction is part of it; only its final value counts', () => {
+  // False at the cursor; one transaction writes true, an undocumented bump,
+  // then false: it committed false.
+  const result = replay({
+    documents: [
+      doc(11, { [reading]: [400, 501] }, { xid: 'tx-1' }),
+      doc(13, { [reading]: [501, 499] }, { xid: 'tx-1' }),
+    ],
+    current: at(13, 499),
   });
   assert.deepEqual(
-    kept.edges,
+    [result.edges, result.gaps],
+    [[], []],
+    'a value the transaction never committed fired',
+  );
+});
+
+test('A4: what no document explains is a visible gap, and a gap never fires', () => {
+  // Two undocumented writes take the meter over and back: no edge, a gap.
+  const quiet = replay({ current: at(12, 400) });
+  assert.deepEqual(quiet.edges, []);
+  assert.deepEqual(quiet.gaps, [gap('gap.unobservable', 11, 12)]);
+  // False -> true across undocumented writes: a gap, never a fire.
+  const rise = replay({ current: at(12, 600) });
+  assert.deepEqual(rise.edges, [], 'an undocumented rise fired');
+  assert.deepEqual(rise.gaps, [gap('gap.unobservable', 11, 12)]);
+  const step = replay({ current: at(11, 600) });
+  assert.deepEqual(step.edges, [], 'an undocumented rise fired');
+  assert.deepEqual(step.gaps, [gap('gap.unobservable', 11)]);
+  // A clerk's edge, then an engine bump that kept it true: the clerk's edge
+  // (true from the clerk's write to the stored row, whichever committed).
+  const kept = replay({
+    documents: [doc(11, { [reading]: [400, 600] })],
+    current: at(12, 600),
+  });
+  assert.deepEqual(
+    edgesOf(kept),
     [{ revision: 11, generation: 0 }],
     'a documented revision was treated as hidden',
   );
-  assert.deepEqual(
-    kept.gaps,
-    [],
-    'a documented revision was treated as hidden',
-  );
-  // Documents that do not explain the stored row: endpoints only, a gap.
+  assert.deepEqual(kept.gaps, [gap('gap.unobservable', 12)]);
+  // The stored row disagrees with its last document: no fire, a gap.
   const inconsistent = replay({
     documents: [
       doc(11, { [reading]: [400, 450] }),
       doc(12, { [reading]: [450, 460] }),
     ],
-    current: { revision: 12, values: values(900), archived: false },
+    current: at(12, 900),
   });
-  assert.deepEqual(inconsistent.edges, [{ revision: 12, generation: 0 }]);
-  assert.deepEqual(inconsistent.gaps, [
-    { reason: 'gap.unobservable', fromRevision: 11, toRevision: 11 },
+  assert.deepEqual(inconsistent.edges, []);
+  assert.deepEqual(inconsistent.gaps, [gap('gap.unrevisioned', 12)]);
+});
+
+test('F4: a documented crossing between two undocumented writes still fires', () => {
+  const documents = [
+    doc(12, { [reading]: [400, 600], [nextService]: [500, 550] }),
+    doc(13, { [reading]: [600, 100] }),
+  ];
+  const result = replay({ documents, current: at(14, 100, 550) });
+  assert.deepEqual(
+    edgesOf(result),
+    [{ revision: 12, generation: 0 }],
+    'a provable rise inside a gap was dropped',
+  );
+  assert.equal(
+    result.edges[0]!.changeDocumentId,
+    documents[0]!.changeDocumentId,
+  );
+  assert.deepEqual(result.gaps, [
+    gap('gap.unobservable', 11),
+    gap('gap.unobservable', 14),
   ]);
 });
 
-test('A3: an operand that changed with no revision is baselined and recorded, never fired', () => {
-  const moved = replay({
-    current: { revision: 10, values: values(900), archived: false },
-  });
+test('A3/F3: a value that changed with no document recording it is a gap, never an edge at an unrelated write', () => {
+  // A backfill with no revision at all.
+  const moved = replay({ current: at(10, 900) });
   assert.deepEqual(moved.edges, []);
-  assert.deepEqual(moved.gaps, [
-    { reason: 'gap.unrevisioned', fromRevision: 10, toRevision: 10 },
-  ]);
+  assert.deepEqual(moved.gaps, [gap('gap.unrevisioned', 10)]);
   assert.equal(moved.truth, true);
+  // F3: polled with the reading NULL, backfilled to 900 with no revision, then
+  // Alice edits only the label (her document records no operand).
+  const alice = replay({
+    cursor: at(10, null),
+    documents: [doc(11, {})],
+    current: at(11, 900),
+  });
+  assert.deepEqual(
+    alice.edges,
+    [],
+    'a backfilled value fired as an unrelated write',
+  );
+  assert.deepEqual(alice.gaps, [gap('gap.unrevisioned', 11)]);
+  assert.equal(alice.truth, true);
 });
 
-test('A7: the baseline is anchored at activation; activation never bursts', () => {
+test('F2: an executor change its document does not record is a visible gap, never a silent carry', () => {
+  const currency = 'northstar.app:field.vendor_bill_currency';
+  const required = {
+    kind: 'required',
+    schemaVersion: v6,
+    operand: field(currency),
+  } as const;
+  const billKinds = { [currency]: { kind: 'text' } } as const;
+  const activatedAt = new Date('2026-11-29T00:00:00Z');
+  const bill = (cursor: ConditionReplayInput['cursor']) =>
+    replayCondition({
+      predicate: required as never,
+      kinds: billKinds,
+      rearm: 'eachTimeTurnsTrue',
+      cursor,
+      // Posting set the currency; its document records only state and total.
+      current: { revision: 2, values: { [currency]: 'EUR' }, archived: false },
+      documents: [
+        ...(cursor
+          ? []
+          : [doc(1, {}, { creation: true, at: '2026-11-28T12:00:00Z' })]),
+        doc(2, {}),
+      ],
+      activatedAt,
+      nextGeneration: 0,
+    });
+  // Posted before the first poll (a baseline) and after one (a cursor).
+  for (const result of [
+    bill(null),
+    bill({ revision: 1, values: { [currency]: null }, archived: false }),
+  ]) {
+    assert.deepEqual(result.edges, [], 'an unrecorded change fired');
+    assert.deepEqual(
+      result.gaps,
+      [gap('gap.unrevisioned', 2)],
+      'an unrecorded executor change was carried silently',
+    );
+    assert.equal(result.truth, true);
+  }
+});
+
+test('F6: the archive state is replayed; a restore is an edge', () => {
+  const restored = replay({
+    cursor: at(10, 600, 500, true),
+    documents: [doc(11, { [ARCHIVED]: [true, false] })],
+    current: at(11, 600),
+  });
+  assert.deepEqual(
+    edgesOf(restored),
+    [{ revision: 11, generation: 0 }],
+    'a restore of a true record was not an edge',
+  );
+  assert.deepEqual(restored.gaps, []);
+  // A rise, then an archive before the poll: the rise is owed (the run's
+  // live-record check is the worker's), and the stored state is not true.
+  const archivedLater = replay({
+    documents: [
+      doc(11, { [reading]: [400, 600] }),
+      doc(12, { [ARCHIVED]: [false, true] }),
+    ],
+    current: at(12, 600, 500, true),
+  });
+  assert.deepEqual(edgesOf(archivedLater), [{ revision: 11, generation: 0 }]);
+  assert.equal(archivedLater.truth, false);
+});
+
+test('F5: every document of a busy record is replayed', () => {
+  const labels = Array.from({ length: 600 }, (_, index) => doc(13 + index, {}));
+  const result = replay({
+    documents: [
+      doc(11, { [reading]: [400, 600] }),
+      doc(12, { [reading]: [600, 100] }),
+      ...labels,
+    ],
+    current: at(612, 100),
+  });
+  assert.deepEqual(edgesOf(result), [{ revision: 11, generation: 0 }]);
+  assert.deepEqual(result.gaps, []);
+});
+
+test('A7: the baseline replays forward from creation and owes only writes after activation', () => {
   const activatedAt = new Date('2026-11-29T00:00:00Z');
   const before = '2026-11-28T12:00:00Z';
   const after = '2026-11-29T06:00:00Z';
+  const created = (when: string, meter: number) =>
+    doc(
+      1,
+      { [reading]: [null, meter], [nextService]: [null, 500] },
+      {
+        at: when,
+        creation: true,
+      },
+    );
   // Already at 501 before activation: quiet.
   const quiet = replay({
     cursor: null,
     activatedAt,
-    documents: [doc(5, { [reading]: [400, 501] }, { at: before })],
-    current: { revision: 5, values: values(501), archived: false },
+    documents: [
+      created(before, 400),
+      doc(2, { [reading]: [400, 501] }, { at: before }),
+    ],
+    current: at(2, 501),
   });
   assert.deepEqual(
     [quiet.edges, quiet.gaps],
@@ -229,40 +380,31 @@ test('A7: the baseline is anchored at activation; activation never bursts', () =
     cursor: null,
     activatedAt,
     documents: [
-      doc(6, { [reading]: [499, 501] }, { at: after }),
-      doc(5, { [reading]: [400, 499] }, { at: before }),
+      doc(3, { [reading]: [499, 501] }, { at: after }),
+      doc(2, { [reading]: [400, 499] }, { at: before }),
+      created(before, 400),
     ],
-    current: { revision: 6, values: values(501), archived: false },
+    current: at(3, 501),
   });
-  assert.deepEqual(crossed.edges, [{ revision: 6, generation: 0 }]);
+  assert.deepEqual(edgesOf(crossed), [{ revision: 3, generation: 0 }]);
   // Created after activation already true: its creation is the edge.
-  const created = replay({
+  const fresh = replay({
     cursor: null,
     activatedAt,
-    documents: [
-      doc(1, { [reading]: [null, 700] }, { at: after, creation: true }),
-    ],
-    current: { revision: 1, values: values(700), archived: false },
+    documents: [created(after, 700)],
+    current: at(1, 700),
   });
-  assert.deepEqual(created.edges, [{ revision: 1, generation: 0 }]);
-  // An undocumented write leaves it unproven: no fire, a visible gap if true.
-  const unproven = replay({
-    cursor: null,
-    activatedAt,
-    current: { revision: 3, values: values(700), archived: false },
-  });
-  assert.deepEqual(unproven.edges, []);
-  assert.deepEqual(unproven.gaps, [
-    { reason: 'gap.activation-unproven', fromRevision: 1, toRevision: 3 },
-  ]);
-  assert.deepEqual(
-    replay({
+  assert.deepEqual(edgesOf(fresh), [{ revision: 1, generation: 0 }]);
+  // No document proves the state at activation: no fire, a visible gap.
+  for (const meter of [700, 100]) {
+    const unproven = replay({
       cursor: null,
       activatedAt,
-      current: { revision: 3, values: values(100), archived: false },
-    }).gaps,
-    [],
-  );
+      current: at(3, meter),
+    });
+    assert.deepEqual(unproven.edges, []);
+    assert.deepEqual(unproven.gaps, [gap('gap.activation-unproven', 1, 3)]);
+  }
 });
 
 test('the evaluator is the validation language’s; an archived or unreadable record is not true', () => {
@@ -286,7 +428,7 @@ test('the evaluator is the validation language’s; an archived or unreadable re
   );
   const archived = replay({
     documents: [doc(11, { [reading]: [400, 900] })],
-    current: { revision: 11, values: values(900), archived: true },
+    current: at(11, 900, 500, true),
   });
   assert.deepEqual([archived.edges, archived.truth], [[], false]);
   const refused = replay({

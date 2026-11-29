@@ -1,6 +1,8 @@
 # X4-CONDITION-TRIGGERS: a workflow fires when a condition on a record turns true (design note)
 
-Revised to the ruled shape (read `reads/X4C-read.md`, LEAD-C rulings A1-A8, 2026-11-29). Base: `packet/X4-DATE-TRIGGERS`
+Revised to the ruled shape (read `reads/X4C-read.md`, LEAD-C rulings A1-A8, 2026-11-29), then simplified by the
+X4C-review fix round (`reads/X4C-review.md`, PRINCIPLE and F1-F10): forward-only replay over committed documents, and a
+visible gap for everything a document does not explain (§4, §10). Base: `packet/X4-DATE-TRIGGERS`
 (cited as **X4-date**; its lessons F1/F2/N1, X4-check 1-6, R1-R5 and X4-check3 are kept). Migration: next number on
 the branch, renumbered at merge; reader rung = workflow-trigger family top + 1 (feature test reads the declaration).
 
@@ -19,10 +21,11 @@ the branch, renumbered at merge; reader rung = workflow-trigger family top + 1 (
 ## 2. Committed values only (A1)
 - Evaluation is in the READ COMMITTED scoped worker, on stored rows and SUCCEEDED change documents only. A rolled-back
   write has neither, so it yields no edge. No hook, trigger or evaluator inside a record writer.
-- Replay uses a document's values only when they were its transaction's FINAL values: change documents gain
-  `writer_xid xid8 DEFAULT pg_current_xact_id()`; a document whose next revision is written by a document of the same
-  transaction is an intermediate state (one transaction writes 501, then commits 499: only 499 is observed). A document
-  followed by an undocumented revision of different truth has unproven finality and is treated as hidden (§4).
+- Replay counts a state only when it was its transaction's FINAL value: change documents gain `writer_xid` (set by a
+  BEFORE INSERT trigger to `pg_current_xact_id()`). A writer holds the row lock to its end, so its revisions are
+  contiguous: every revision between two documents of one transaction is intermediate, undocumented bumps inside the
+  span included (F1: true, an undocumented bump, then false in one transaction commits false and fires nothing). A
+  document followed by an undocumented revision has unproven finality (§4).
 - One evaluator: `inspectValidation` in TypeScript. SQL never re-implements the predicate.
 
 ## 3. State row, cursor and edge revision (A2, A3)
@@ -32,50 +35,80 @@ the branch, renumbered at merge; reader rung = workflow-trigger family top + 1 (
 - The page returns rows whose revision OR stored operands differ from the cursor (A3), or that have no state row.
 - A3, compared, not proved: the storage backfill (`module-storage-materializer.ts` ~L1004) fills a NULL column without a
   revision bump, so revision equality alone proves nothing. Operands are compared while paging and under the lock. An
-  operand change at an unchanged revision is baselined with no fire (a backfill belongs to an activation, which never
-  bursts) and persisted as a visible `gap.unrevisioned` row.
+  operand change no document records is baselined with no fire and persisted as a visible `gap.unrevisioned` row (§4).
+- F9: the state key is (company, workflow, record type, record); the page and the commit look the state up by all four,
+  so a workflow retargeted to another type never inherits a record id's fired state.
+- F10: the state keeps the activation fence its cursor was committed under. `workflow_condition_source` names the first
+  activation of the unbroken run of activations, ending at the active one, that each declared this identical trigger
+  (`anchor_fence`, `anchor_at`); a cursor from before it is never reused (the page baselines it, the commit refuses
+  it otherwise). A crossing while the trigger was gone never fires later.
 
-## 4. Ascending replay (A2, A4)
-For one row, from cursor `c` to stored revision `n`, with the company-proven (no twin) SUCCEEDED documents in `(c, n]`:
-- forward from `cursor_operands` through each final document's `newState`; backward from the stored row through each
-  document's `oldState`; both must agree where they overlap, else the whole span is one gap.
-- the known revisions, ascending, give a truth sequence. Every documented not-true -> true step is an edge at its own
-  revision: `eachTimeTurnsTrue` owes one generation per edge (r10 false, r11 true, r12 false, r13 true: generations 0
-  and 1 at r11 and r13); `once` owes only generation 0, then the row is frozen.
-- one undocumented revision between known neighbours is a fully known step (values before and after are known).
-- two or more consecutive unknown revisions hide values: a `gap.unobservable` row (company, record, revision range) is
-  persisted; later polls never erase it. Known endpoints false -> true still prove one rise: it fires once, at the
-  upper endpoint, attributed as an engine write. Exactly-once for edges no document records is a named gap.
+## 4. Forward replay (A2, A4; X4C-review principle)
+For one row, from cursor `c` (on a baseline: from before the record's creation, §7) to stored revision `n`, with EVERY
+company-proven SUCCEEDED document in `(c, n]` (F5: the worker pages forward from the cursor, 512 a page, and reads every
+page; the replay never sees a truncated window):
+- Observations: the cursor's stored values (operands and archive state), each document's old and new values, the stored
+  row. The archive state is replayed beside the operands (F6: documents record an archive or restore as
+  `archiveStatus`).
+- Between two observations of a field the value is carried only when both agree and at most one undocumented revision
+  lies between (one write cannot both change a value and restore it; bumps inside one writer transaction do not count).
+  Two or more undocumented revisions leave it unknown in between. The archive flag is carried between equal
+  observations (an archive and its restore both hidden in undocumented writes is owed).
+- A field that differs between two observations with no document recording the change is unexplained across the
+  revisions between: a backfill under Alice's label edit (F3), a posting executor that sets a currency its document does
+  not record (F2). Those revisions are a visible `gap.unrevisioned`; the stored value is baselined; nothing fires at the
+  unrelated write.
+- An edge is a committed (final), documented, explained write whose truth is true while every possibly-committed state
+  since the last committed one is known false. A documented crossing between undocumented writes still fires (F4); a
+  documented rise followed only by known-true states is the first true write's (its transaction's final value is true
+  whichever of those states it committed at). `eachTimeTurnsTrue` owes one generation per edge; `once` only generation 0.
+- Everything else that could rise is a visible gap row (company, record, revision range), and a gap NEVER fires: every
+  run of undocumented revisions (`gap.unobservable`), every unexplained change (`gap.unrevisioned`), an ambiguous rise.
+  Later polls never erase a gap. So an undocumented (engine) write never starts a run, and every occurrence has a
+  document (§5, §6).
 
 ## 5. Locked commit (A2, A5)
 `platform.workflow_condition_commit(...)` (definer): locks the state row and requires the cursor the worker replayed
-from; then locks the record `FOR SHARE` in its stored company and requires revision `n`, the evaluated operands and not
-archived (the pinned condition is re-checked through its operands at `n`: same values, same truth, one evaluator).
-Then, in separate statements under that lock, for each edge it reads attribution and inserts the occurrence; it writes
-gaps and advances the cursor. The worker writes dispositions, skips and instances in the same transaction. If a newer
-revision won the lock, nothing is written and the next poll replays from the unchanged cursor.
+from (under the same unbroken activation run, F10); then locks the record `FOR SHARE` in its stored company and
+requires revision `n`, the evaluated operands and archive state (the pinned condition is re-checked through its
+operands at `n`: same values, same truth, one evaluator). Then, under that lock and BEFORE any write, it reads each
+edge's attribution: the one SUCCEEDED document at the edge revision, which must be the document the replay proved the
+edge with, selected in the same statement that proves no other company stores the record id (F7), into typed variables
+(F8). Any edge it cannot attribute declines the whole commit, so a decline never leaves a partial write. Then it
+inserts the occurrences, advances the cursor and writes the gaps. The worker writes dispositions, skips and instances in
+the same transaction. If anything moved, nothing is written and the next poll replays from the unchanged cursor.
 - Occurrence: kind `condition` in 0070's table, `UNIQUE(tenant, env, condition_state_id, edge_generation)`. Disposition,
   start key, trigger scope, approval and Retry are 0070's: one run per edge.
 - Attribution frozen per occurrence (A5): the company-proven document AT the edge revision, read under the record lock;
   its id, event and principal are stored on the occurrence. Alice crosses at r11, Bob resaves at r12, Carol crosses at
-  r13: Retry of generation 0 still names Alice. No document, or an ambiguous company twin: the automation principal,
-  no source event (`workflow_instances_event_or_occurrence`).
+  r13: Retry of generation 0 still names Alice. Every condition occurrence has its document
+  (`record_occurrences_condition_shape`); the trigger scope's condition arm requires the full committed chain.
+- F8: a company twin (the same record id stored by another company, committed after the rise) makes the id's documents
+  no company's: the row's
+  revisions are undocumented, so it commits as a visible gap and is never deferred or stuck. (Review F8 asked that
+  generation 0 start with a twin; under the PRINCIPLE an undocumented rise never fires, so it is a gap instead. Same-id
+  two-company attribution stays owed.)
 
-## 6. Loop bound (A6)
-- A documented edge carries its write's causation (the invocation's causing run, its instance and depth): the existing
-  `recordStartSkip` applies, `self-caused` and depth > 3 start nothing, recorded as start skips.
-- A repeat edge (generation >= 1) with no document cannot be traced to its cause (an executor side-write restoring the
-  condition): it is a visible start skip `untraceable-repeat`, never a silent re-fire loop. Generation 0 fires as X4-date's
-  engine write does. Provenance through executor side-writes is owed.
+## 6. Loop bound (A6) and the live-record check (F6)
+- Every edge is a documented write and carries its write's causation (the invocation's causing run, its instance and
+  depth): the existing `recordStartSkip` applies, `self-caused` and depth > 3 start nothing, recorded as start skips.
+- An executor side-write with no document is a gap and never fires, so it cannot loop. (The earlier `untraceable-repeat`
+  skip is gone with the undocumented edge.) Provenance through executor side-writes is owed.
+- F6: an edge owed to a record that is archived at the commit is named and its start is a visible `record-archived`
+  skip (the commit holds the record `FOR SHARE` at the archive state it re-checked).
 
-## 7. Activation baseline (A7)
-- A row with no state (or a new condition digest, or a trigger that came back) is baselined at the activation instant
-  (`workflow_activation_watermarks.captured_at`): backward replay through documents committed after it. A document at or
-  before activation, or a creation after it, anchors the baseline; edges after the anchor are replayed and fire.
-  So a meter at 501 before activation stays quiet; 499 -> 501 by a clerk after activation, before the first poll, fires once.
-- An undocumented revision before the anchor is found leaves the baseline unproven: no fire, and if the condition is true
-  at that point a visible `gap.activation-unproven` row is persisted. Activation never bursts.
-- A removed trigger closes its rows; a changed condition digest re-baselines.
+## 7. Activation baseline (A7, F10)
+- A row with no state (or a new condition digest, a closed state, or a cursor from before the trigger's unbroken
+  activation run) is baselined at `anchor_at`, the capture of the run's first activation. The baseline replays forward
+  from before the record's creation (when its first document is the creation) through every document, and owes only
+  the writes after the newest document recorded at or before the anchor (or all of them, when the creation came after).
+  So a meter at 501 before activation stays quiet; 499 -> 501 by a clerk after activation, before the first poll, fires
+  once; a record created true after activation fires at its creation.
+- With no creation document, or with undocumented revisions after the anchor, the state at activation is unproven: no
+  fire, and a visible `gap.activation-unproven` row. Activation never bursts.
+- A removed trigger closes its rows; a changed condition digest re-baselines; a trigger that was gone (even with no poll
+  in between) re-baselines at its return (F10). An unrelated publish keeps the run unbroken, so it never hides an earlier
+  crossing (half of review N1).
 
 ## 8. Every writer, company, failures
 - Every writer arms alike (stored row): form, API, assistant, import, a run's own write, an executor's side-write.
@@ -92,4 +125,13 @@ revision won the lock, nothing is written and the next poll replays from the unc
   Replay reads documents by X4-date's `(tenant, env, record_type, record_id, revision)` index, only for changed rows.
 - Narrow: own-row fields only (kernel stock balances, relation paths, aggregates and time operands are named gaps);
   a condition nests at most 3 deep (`not`/`all`/`any` around `required`/`comparison`); no date-time or address operand;
-  exactly-once for undocumented hidden edges; provenance through executor side-writes; same-id two-company attribution.
+  undocumented edges never fire (visible gaps, by the principle); provenance through executor side-writes; same-id
+  two-company attribution (a twin is a gap); an archive and restore both hidden in undocumented writes.
+
+## 10. X4C-review fix round (F1-F10)
+- Closed by construction (forward replay, gaps never fire): F1 (§2), F2/F3 (§4 unexplained changes), F4 (§4 edge rule),
+  F5 (§4 paging), F8 (§5: no undocumented edge reaches the commit; typed attribution variables).
+- Fixed in place: F6 (§4 archive replay, §6 live check), F7 (§5 twin check in the attribution statement), F9 (§3 key),
+  F10 (§3/§7 activation run).
+- Owed as before (date base): N1 second half (a write recorded before the capture that commits after it), N2 (head-of-line
+  paging). N3 reported to the orchestrator for X4-DATE-TRIGGERS.

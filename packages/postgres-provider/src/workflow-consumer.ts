@@ -1173,7 +1173,6 @@ interface ConditionPageRow {
   readonly record_revision: string;
   readonly archived: boolean;
   readonly operands: ConditionValues;
-  readonly own: boolean;
   readonly state_id: string | null;
   readonly status: string | null;
   readonly cursor_revision: string | null;
@@ -1184,21 +1183,22 @@ interface ConditionPageRow {
   readonly condition_digest: string;
   readonly rearm: string;
   readonly baseline: boolean;
+  /** Where the trigger's unbroken activation run began (A7, F10). */
+  readonly anchor_at: Date;
 }
 
 interface ConditionOccurrence {
   readonly occurrenceId: string;
   readonly generation: number;
   readonly revision: number;
-  /** A document at the edge revision attributes it (A5); false: an engine write. */
-  readonly traced: boolean;
-  readonly eventId: string | null;
+  /** The edge's own committed write (A5): every condition edge has one. */
+  readonly eventId: string;
   readonly principalId: string;
   readonly causeWorkflowId: string | null;
   readonly causeDepth: number | null;
 }
 
-/** The most change documents one replay reads; one more means cut short. */
+/** One page of a record's change documents; the replay reads every page (F5). */
 const CONDITION_DOCUMENT_PAGE = 512;
 
 /**
@@ -1208,11 +1208,13 @@ const CONDITION_DOCUMENT_PAGE = 512;
  *
  * 1. States of a trigger the active release no longer declares close.
  * 2. For each active, verified condition definition, the definer page returns
- *    the records whose revision or stored operand values moved past their
- *    state's cursor, or that need a baseline. Each is replayed in ascending
- *    revision order from its committed change documents (`replayCondition`)
- *    and committed through `workflow_condition_commit`, which locks the state
- *    and the record, re-checks both and names one occurrence per owed edge.
+ *    the records whose revision, stored operand values or archive state moved
+ *    past their state's cursor, or that need a baseline. Each is replayed
+ *    forward over every committed change document (`replayCondition`; what no
+ *    document explains is a visible gap that never fires) and committed
+ *    through `workflow_condition_commit`, which locks the state and the
+ *    record, re-checks both, attributes every edge to its own document and
+ *    names one occurrence per owed edge.
  * 3. Each occurrence gets its disposition, start skip or run start in the
  *    same transaction: one run per edge.
  */
@@ -1359,9 +1361,16 @@ async function commitConditionRow(
   const scopeKeys = [scope.tenant_id, scope.environment_id];
   const revision = Number(row.record_revision);
   const cursor =
-    row.baseline || row.cursor_revision === null || row.cursor_operands === null
+    row.baseline ||
+    row.cursor_revision === null ||
+    row.cursor_operands === null ||
+    row.cursor_archived === null
       ? null
-      : { revision: Number(row.cursor_revision), values: row.cursor_operands };
+      : {
+          revision: Number(row.cursor_revision),
+          values: row.cursor_operands,
+          archived: row.cursor_archived,
+        };
   let outcome: unknown;
   if (refusal !== null) {
     outcome = {
@@ -1372,36 +1381,32 @@ async function commitConditionRow(
       reason: refusal,
     };
   } else {
-    const documents = (
-      await client.query<{
+    // F5: every page, forward from the cursor (a baseline: from revision 0).
+    const documents: ConditionDocument[] = [];
+    let after: { revision: string; id: string } | null = null;
+    for (;;) {
+      const page: readonly {
         revision: string;
         change_document_id: string;
         recorded_at: Date;
         writer_xid: string | null;
         creation: boolean;
         changes: Readonly<Record<string, { old: unknown; new: unknown }>>;
-      }>(
-        'SELECT * FROM platform.workflow_condition_documents($1, $2, $3, $4, $5, $6)',
-        [
-          workflowId,
-          row.record_id,
-          row.company_id,
-          cursor ? cursor.revision : null,
-          revision,
-          watermark.captured_at,
-        ],
-      )
-    ).rows;
-    const truncated = documents.length > CONDITION_DOCUMENT_PAGE;
-    const replay = replayCondition({
-      predicate: trigger.condition,
-      kinds,
-      rearm: trigger.rearm,
-      cursor,
-      current: { revision, values: row.operands, archived: row.archived },
-      documents: documents
-        .slice(0, CONDITION_DOCUMENT_PAGE)
-        .map((document): ConditionDocument => ({
+      }[] = (
+        await client.query(
+          'SELECT * FROM platform.workflow_condition_documents($1, $2, $3, $4, $5, $6)',
+          [
+            workflowId,
+            row.record_id,
+            row.company_id,
+            after ? after.revision : cursor ? cursor.revision : 0,
+            after ? after.id : null,
+            revision,
+          ],
+        )
+      ).rows;
+      for (const document of page)
+        documents.push({
           revision: Number(document.revision),
           changeDocumentId: document.change_document_id,
           recordedAt: document.recorded_at,
@@ -1416,9 +1421,19 @@ async function commitConditionRow(
               },
             ]),
           ),
-        })),
-      documentsTruncated: truncated,
-      activatedAt: watermark.captured_at,
+        });
+      const last = page.at(-1);
+      if (!last || page.length < CONDITION_DOCUMENT_PAGE) break;
+      after = { revision: last.revision, id: last.change_document_id };
+    }
+    const replay = replayCondition({
+      predicate: trigger.condition,
+      kinds,
+      rearm: trigger.rearm,
+      cursor,
+      current: { revision, values: row.operands, archived: row.archived },
+      documents,
+      activatedAt: row.anchor_at,
       nextGeneration: row.next_generation ?? 0,
     });
     outcome = {
@@ -1483,12 +1498,12 @@ async function commitConditionRow(
       cause_workflow_id: occurrence.causeWorkflowId,
       cause_depth: occurrence.causeDepth,
     };
-    // A6: the existing loop bound for a traced edge; a repeat edge no
-    // document traces is a visible skip, never a silent re-fire.
-    const skip =
-      !occurrence.traced && occurrence.generation > 0
-        ? 'untraceable-repeat'
-        : recordStartSkip(cause, workflowId);
+    // F6: the live-record check before a run starts (the record is locked
+    // FOR SHARE by the commit, at the archive state it re-checked); A6: the
+    // existing loop bound for the write's own cause.
+    const skip = row.archived
+      ? 'record-archived'
+      : recordStartSkip(cause, workflowId);
     if (skip) {
       await client.query(
         `INSERT INTO platform.workflow_record_start_skips (

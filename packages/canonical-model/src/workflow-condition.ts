@@ -338,24 +338,31 @@ export function evaluateCondition(
   return result.status === 'evaluated' ? result.value : 'refused';
 }
 
-function sameValues(
-  kinds: ConditionKinds,
-  left: ConditionValues,
-  right: ConditionValues,
+/** Two values of one field are the same stored value (exact, by its kind). */
+function sameValue(
+  kind: ConditionOperandKind | undefined,
+  left: unknown,
+  right: unknown,
 ): boolean {
-  return Object.entries(kinds).every(([fieldId, kind]) => {
-    const a = operandScalar(left, fieldId, kind);
-    const b = operandScalar(right, fieldId, kind);
-    if (a.status === 'refused' || b.status === 'refused')
-      return a.status === b.status && left[fieldId] === right[fieldId];
-    return sameValidationValue(
-      a.status === 'present' ? a.scalar : null,
-      b.status === 'present' ? b.scalar : null,
-    );
-  });
+  if (!kind) return left === right;
+  const a = operandScalar({ v: left }, 'v', kind);
+  const b = operandScalar({ v: right }, 'v', kind);
+  if (a.status === 'refused' || b.status === 'refused')
+    return a.status === b.status && left === right;
+  return sameValidationValue(
+    a.status === 'present' ? a.scalar : null,
+    b.status === 'present' ? b.scalar : null,
+  );
 }
 
 // --------------------------------------------------------------- replay
+
+/**
+ * The key a record's archive state is replayed under, beside its operands
+ * (F6): change documents record an archive or restore as `archiveStatus`
+ * (true: archived). A canonical field id never starts with '#'.
+ */
+export const CONDITION_ARCHIVE_KEY = '#archived';
 
 /** One field state as a change document records it. */
 export type ConditionDocumentState =
@@ -372,7 +379,10 @@ export interface ConditionDocument {
   readonly writerXid: string | null;
   /** The record's creation (its lifecycle moved from absent to created). */
   readonly creation: boolean;
-  /** The operand fields it changed, by canonical field id. */
+  /**
+   * The operand fields it changed, by canonical field id, and the archive
+   * state under `CONDITION_ARCHIVE_KEY` when it archived or restored.
+   */
   readonly changes: Readonly<
     Record<
       string,
@@ -413,16 +423,20 @@ export interface ConditionReplayInput {
   readonly cursor: {
     readonly revision: number;
     readonly values: ConditionValues;
+    readonly archived: boolean;
   } | null;
   readonly current: {
     readonly revision: number;
     readonly values: ConditionValues;
     readonly archived: boolean;
   };
+  /**
+   * EVERY company-proven SUCCEEDED document after the cursor (on a baseline,
+   * from the record's first revision) up to the stored revision (F5: all
+   * pages, never a truncated window).
+   */
   readonly documents: readonly ConditionDocument[];
-  /** True when the document page was cut short (the oldest are missing). */
-  readonly documentsTruncated: boolean;
-  /** The activation instant a baseline is anchored at (A7). */
+  /** Where the trigger's continuous activation began (A7, F10). */
   readonly activatedAt: Date;
   readonly nextGeneration: number;
 }
@@ -430,15 +444,19 @@ export interface ConditionReplayInput {
 export interface ConditionEdge {
   readonly revision: number;
   readonly generation: number;
+  /** The committed document whose write is the edge (A5): always one. */
+  readonly changeDocumentId: string;
+}
+
+export interface ConditionGap {
+  readonly reason: ConditionGapReason;
+  readonly fromRevision: number;
+  readonly toRevision: number;
 }
 
 export interface ConditionReplay {
   readonly edges: readonly ConditionEdge[];
-  readonly gaps: readonly {
-    readonly reason: ConditionGapReason;
-    readonly fromRevision: number;
-    readonly toRevision: number;
-  }[];
+  readonly gaps: readonly ConditionGap[];
   /** The condition's truth at the stored revision (archived: not true). */
   readonly truth: boolean;
   /** The stored value could not be read as its kind (counted not true). */
@@ -448,76 +466,41 @@ export interface ConditionReplay {
   readonly fired: boolean;
 }
 
-type Known = ConditionValues | 'absent';
-
-function applyChanges(
-  values: ConditionValues,
-  document: ConditionDocument,
-  side: 'old' | 'new',
-): ConditionValues | null {
-  const next: Record<string, unknown> = { ...values };
-  for (const [fieldId, change] of Object.entries(document.changes)) {
-    const state = change[side];
-    if (state.kind === 'unreadable') return null;
-    next[fieldId] = state.kind === 'cleared' ? null : state.value;
-  }
-  return next;
-}
+const UNKNOWN: unique symbol = Symbol('unknown');
+type Cell = unknown;
+type Truth = 'true' | 'false' | 'unknown';
+type Finality = 'yes' | 'no' | 'unknown';
 
 /**
- * A2/A4/A7: the committed truth sequence of one record from its cursor (or
- * its activation anchor) to its stored revision, and the edges it owes.
+ * A1-A7 and the X4C-review principle: forward-only replay over committed
+ * documents, and a visible gap for everything a document does not explain.
  *
- * - Values are known at the cursor (stored), forward through each document's
- *   new values, and backward from the stored row through each document's old
- *   values; where both are known they must agree, else the span is one gap.
- * - A document is a committed state only when its transaction's final one: a
- *   document followed by one of the same transaction is intermediate and was
- *   never observable (A1). A known value whose finality is unproven and whose
- *   truth differs from the next known value is dropped and recorded as a gap.
- * - Two or more unknown revisions between known ones hide values:
- *   `gap.unobservable`. Known endpoints still decide one step.
- * - A baseline anchors at the newest document at or before activation, or at
- *   a creation after it; an undocumented revision first leaves it unproven
- *   (no fire; a gap when the condition is then true).
+ * - Values are known at the cursor (or, on a baseline, before the record's
+ *   creation), at each document's old and new values, and at the stored row.
+ *   Between two such observations of a field, the value is carried only when
+ *   both agree and every revision between is documented. A disagreement with
+ *   no document recording that field (a backfill, an executor's unrecorded
+ *   side-change) leaves the field unknown in between and marks the revisions
+ *   it spans as unexplained (F2, F3). An undocumented revision is unknown.
+ * - A state is committed when its transaction's final one (A1, F1): every
+ *   revision between two documents of one writer transaction is intermediate
+ *   (its row lock keeps the span contiguous), including undocumented bumps
+ *   inside it; a document followed by an undocumented revision has unproven
+ *   finality.
+ * - An edge is a committed, documented, explained write whose truth is true
+ *   while every possibly committed state since the last committed one was
+ *   known false (F4: a documented span inside a gap still proves its edge).
+ *   Anything else that could rise is a gap, and a gap never fires.
+ * - A baseline replays forward from the record's creation and owes only the
+ *   writes after the activation anchor (A7, F10).
  */
 export function replayCondition(input: ConditionReplayInput): ConditionReplay {
-  const { predicate, kinds, current } = input;
-  const gaps: {
-    reason: ConditionGapReason;
-    fromRevision: number;
-    toRevision: number;
-  }[] = [];
-  const evaluate = (values: Known) =>
-    values === 'absent' ? 'false' : evaluateCondition(predicate, kinds, values);
-  const truthOf = (values: Known) => evaluate(values) === 'true';
-  const currentResult = current.archived ? 'false' : evaluate(current.values);
-  const currentTruth = currentResult === 'true';
-  const finish = (sequence: readonly { revision: number; values: Known }[]) => {
-    const edges: ConditionEdge[] = [];
-    let previous = sequence.length ? truthOf(sequence[0]!.values) : false;
-    for (const element of sequence.slice(1)) {
-      const truth =
-        element.revision === current.revision
-          ? currentTruth
-          : truthOf(element.values);
-      if (truth && !previous)
-        edges.push({ revision: element.revision, generation: -1 });
-      previous = truth;
-    }
-    let next = input.nextGeneration;
-    const owed =
-      input.rearm === 'once' ? (next === 0 ? edges.slice(0, 1) : []) : edges;
-    const numbered = owed.map((edge) => ({ ...edge, generation: next++ }));
-    return {
-      edges: numbered,
-      gaps,
-      truth: currentTruth,
-      refused: currentResult === 'refused',
-      nextGeneration: next,
-      fired: input.rearm === 'once' && next > 0,
-    };
-  };
+  const { predicate, kinds, cursor, current } = input;
+  const low = cursor ? cursor.revision : 0;
+  const high = Math.max(current.revision, low);
+  const keys = [...Object.keys(kinds), CONDITION_ARCHIVE_KEY];
+  const kindOf = (key: string) =>
+    key === CONDITION_ARCHIVE_KEY ? undefined : kinds[key];
 
   // One usable document per revision; two at one revision are ambiguous.
   const counts = new Map<number, number>();
@@ -526,6 +509,8 @@ export function replayCondition(input: ConditionReplayInput): ConditionReplay {
   const byRevision = new Map<number, ConditionDocument>();
   for (const document of input.documents)
     if (
+      document.revision > low &&
+      document.revision <= high &&
       counts.get(document.revision) === 1 &&
       Object.values(document.changes).every(
         (change) =>
@@ -533,146 +518,285 @@ export function replayCondition(input: ConditionReplayInput): ConditionReplay {
       )
     )
       byRevision.set(document.revision, document);
+  const documented = (revision: number) => byRevision.has(revision);
+  const created = !cursor && byRevision.get(1)?.creation === true;
 
-  const cursor = input.cursor;
-  if (cursor && current.revision <= cursor.revision) {
-    // A3: an operand changed with no revision (a storage backfill): it is
-    // baselined, never fired, and recorded.
-    if (!sameValues(kinds, cursor.values, current.values))
-      gaps.push({
-        reason: 'gap.unrevisioned',
-        fromRevision: current.revision,
-        toRevision: Math.max(current.revision, cursor.revision),
+  // (1) Finality (A1, F1).
+  const xid = (revision: number) => byRevision.get(revision)?.writerXid ?? null;
+  // The nearest document at or before, and strictly after, each revision.
+  const atOrBefore: (number | null)[] = [];
+  const after: (number | null)[] = [];
+  for (
+    let revision = low, seen: number | null = null;
+    revision <= high;
+    revision += 1
+  ) {
+    if (revision > low && documented(revision)) seen = revision;
+    atOrBefore[revision - low] = seen;
+  }
+  for (
+    let revision = high, seen: number | null = null;
+    revision >= low;
+    revision -= 1
+  ) {
+    after[revision - low] = seen;
+    if (revision > low && documented(revision)) seen = revision;
+  }
+  const finals = Array.from(
+    { length: high - low + 1 },
+    (_, index): Finality => {
+      const revision = low + index;
+      if (revision === high || revision === low) return 'yes';
+      const before = atOrBefore[index] ?? null;
+      const next = after[index] ?? null;
+      const own = before === null ? null : xid(before);
+      if (own !== null && next !== null && xid(next) === own) return 'no';
+      if (before === revision && own !== null && next === revision + 1)
+        return 'yes'; // the next revision is another transaction's document
+      return 'unknown';
+    },
+  );
+  const finality = (revision: number): Finality => finals[revision - low]!;
+
+  // (2) Each key's value at each revision low..high, and the unexplained steps.
+  const cells = new Map<string, Cell[]>();
+  const unexplained = new Set<number>();
+  let drift = false; // the stored row disagrees with its last write (no revision)
+  for (const key of keys) {
+    const row: Cell[] = Array.from({ length: high - low + 1 }, () => UNKNOWN);
+    const set = (at: number, value: unknown) => {
+      if (row[at - low] === UNKNOWN) row[at - low] = value;
+    };
+    const observations: {
+      at: number;
+      value: unknown;
+      document?: number;
+      side?: 'old' | 'new';
+      end?: boolean;
+    }[] = [];
+    if (cursor)
+      observations.push({
+        at: low,
+        value:
+          key === CONDITION_ARCHIVE_KEY
+            ? cursor.archived
+            : (cursor.values[key] ?? null),
       });
-    return finish([{ revision: current.revision, values: current.values }]);
+    else if (created)
+      observations.push({
+        at: 0,
+        value: key === CONDITION_ARCHIVE_KEY ? false : null,
+      });
+    for (let revision = low + 1; revision <= high; revision += 1) {
+      const change = byRevision.get(revision)?.changes[key];
+      if (!change) continue;
+      for (const side of ['old', 'new'] as const) {
+        const state = change[side];
+        observations.push({
+          at: side === 'old' ? revision - 1 : revision,
+          value: state.kind === 'value' ? state.value : null,
+          document: revision,
+          side,
+        });
+      }
+    }
+    observations.push({
+      at: high,
+      value:
+        key === CONDITION_ARCHIVE_KEY
+          ? current.archived
+          : (current.values[key] ?? null),
+      end: true,
+    });
+    for (const [index, a] of observations.entries()) {
+      set(a.at, a.value);
+      const b = observations[index + 1];
+      if (!b) continue;
+      if (a.document === b.document && a.side === 'old' && b.side === 'new')
+        continue; // the document recorded this step
+      const same = sameValue(kindOf(key), a.value, b.value);
+      if (a.at === b.at) {
+        // Changed with no revision: after the stored row's own write, or
+        // before the next write.
+        if (!same) {
+          if (b.end) drift = true;
+          else unexplained.add(a.at + 1);
+        }
+        continue;
+      }
+      // Undocumented revisions between (bumps inside one writer transaction
+      // excepted): one cannot both change a value and restore it, two can.
+      // The archive flag is carried between equal observations (an archive
+      // and its restore both hidden in undocumented writes is named owed).
+      let hidden = 0;
+      for (let revision = a.at + 1; revision <= b.at; revision += 1)
+        if (!documented(revision) && finality(revision) !== 'no') hidden += 1;
+      if (same && (hidden <= 1 || key === CONDITION_ARCHIVE_KEY)) {
+        for (let at = a.at; at <= b.at; at += 1) set(at, a.value);
+      } else if (!same) {
+        // Changed where no document records it (F2, F3).
+        for (let revision = a.at + 1; revision <= b.at; revision += 1)
+          if (documented(revision)) unexplained.add(revision);
+      }
+    }
+    cells.set(key, row);
   }
 
-  // Backward from the stored row.
-  const backward = new Map<number, Known>([[current.revision, current.values]]);
-  let low = current.revision;
-  let anchored: 'activation' | 'creation' | null = null;
-  const floor = cursor ? cursor.revision : 0;
-  while (low > floor) {
-    const document = byRevision.get(low);
-    if (!document) break;
-    if (
-      !cursor &&
-      document.recordedAt.getTime() <= input.activatedAt.getTime()
-    ) {
-      anchored = 'activation';
-      break;
+  // (3) Truth at each revision.
+  const truthAt = (revision: number): Truth => {
+    if (created && revision === 0) return 'false'; // not yet created
+    const archived = cells.get(CONDITION_ARCHIVE_KEY)![revision - low];
+    if (archived === true) return 'false';
+    const values: Record<string, unknown> = {};
+    for (const key of Object.keys(kinds)) {
+      const value = cells.get(key)![revision - low];
+      if (value === UNKNOWN) return 'unknown';
+      values[key] = value;
     }
-    if (document.creation) {
-      backward.set(low - 1, 'absent');
-      low -= 1;
-      anchored = 'creation';
-      break;
-    }
-    const older = applyChanges(
-      backward.get(low) as ConditionValues,
-      document,
-      'old',
-    );
-    if (!older) break;
-    backward.set(low - 1, older);
-    low -= 1;
-  }
+    if (evaluateCondition(predicate, kinds, values) !== 'true') return 'false';
+    return archived === false ? 'true' : 'unknown';
+  };
+  const currentResult = current.archived
+    ? 'false'
+    : evaluateCondition(predicate, kinds, current.values);
+  const currentTruth = currentResult === 'true';
 
+  // (4) The anchor (A7): the cursor, or on a baseline the newest write at or
+  // before activation (the creation itself when it came after).
+  const activated = input.activatedAt.getTime();
+  let from = low;
+  let firstAfter: number | null = null;
   if (!cursor) {
-    // A7: the activation baseline.
-    if (anchored === null && truthOf(backward.get(low)!))
-      gaps.push({
-        reason: 'gap.activation-unproven',
-        fromRevision: 1,
-        toRevision: low,
-      });
-    const sequence = [...backward]
-      .filter(([revision]) => revision >= low)
-      .sort(([a], [b]) => a - b)
-      .map(([revision, values]) => ({ revision, values }));
-    return finish(finality(sequence));
+    for (const [revision, document] of [...byRevision].sort(
+      ([a], [b]) => a - b,
+    )) {
+      if (document.recordedAt.getTime() <= activated) from = revision;
+      else if (firstAfter === null) firstAfter = revision;
+    }
   }
+  const reasonFor = (
+    fromRevision: number,
+    fallback: ConditionGapReason,
+  ): ConditionGapReason =>
+    !cursor && (firstAfter === null || fromRevision < firstAfter)
+      ? 'gap.activation-unproven'
+      : fallback;
 
-  // Forward from the cursor.
-  const forward = new Map<number, Known>([[cursor.revision, cursor.values]]);
-  let high = cursor.revision;
-  while (high < current.revision) {
-    const document = byRevision.get(high + 1);
-    if (!document || document.creation) break;
-    const newer = applyChanges(
-      forward.get(high) as ConditionValues,
-      document,
-      'new',
-    );
-    if (!newer) break;
-    forward.set(high + 1, newer);
-    high += 1;
-  }
-  const consistent = [...forward].every(([revision, values]) => {
-    const other = backward.get(revision);
-    return (
-      other === undefined ||
-      (other !== 'absent' &&
-        values !== 'absent' &&
-        sameValues(kinds, values, other))
-    );
-  });
-  if (!consistent) {
-    if (current.revision - cursor.revision >= 2)
-      gaps.push({
-        reason: 'gap.unobservable',
-        fromRevision: cursor.revision + 1,
-        toRevision: current.revision - 1,
+  // (5) Gaps: every run of unexplained or undocumented steps after the anchor
+  // (intermediate bumps inside one transaction excepted).
+  const gaps: ConditionGap[] = [];
+  const addGap = (gap: ConditionGap) => {
+    if (
+      !gaps.some(
+        (known) =>
+          known.reason === gap.reason &&
+          known.fromRevision === gap.fromRevision &&
+          known.toRevision === gap.toRevision,
+      )
+    )
+      gaps.push(gap);
+  };
+  const final = new Map<number, Finality>();
+  for (let revision = from; revision <= high; revision += 1)
+    final.set(revision, finality(revision));
+  let run: { from: number; to: number; hidden: boolean } | null = null;
+  const closeRun = () => {
+    if (run)
+      addGap({
+        reason: reasonFor(
+          run.from,
+          run.hidden ? 'gap.unobservable' : 'gap.unrevisioned',
+        ),
+        fromRevision: run.from,
+        toRevision: run.to,
       });
-    return finish([
-      { revision: cursor.revision, values: cursor.values },
-      { revision: current.revision, values: current.values },
-    ]);
+    run = null;
+  };
+  for (let revision = from + 1; revision <= high; revision += 1) {
+    const hidden = !documented(revision) && final.get(revision) !== 'no';
+    if (hidden || unexplained.has(revision)) {
+      if (run && run.to === revision - 1) {
+        run.to = revision;
+        run.hidden ||= hidden;
+      } else {
+        closeRun();
+        run = { from: revision, to: revision, hidden };
+      }
+    }
   }
-  if (low > high + 1)
-    gaps.push({
-      reason: 'gap.unobservable',
-      fromRevision: high + 1,
-      toRevision: low - 1,
+  closeRun();
+  if (drift)
+    addGap({
+      reason: 'gap.unrevisioned',
+      fromRevision: high,
+      toRevision: high,
     });
-  const merged = new Map<number, Known>(forward);
-  for (const [revision, values] of backward)
-    if (revision > high) merged.set(revision, values);
-  const sequence = [...merged]
-    .sort(([a], [b]) => a - b)
-    .map(([revision, values]) => ({ revision, values }));
-  return finish(finality(sequence));
+  const covered = (a: number, b: number) =>
+    gaps.some((gap) => gap.fromRevision <= b && gap.toRevision >= a);
 
-  /**
-   * A1: keep only committed states. The first (cursor or anchor) and the
-   * last (stored) are committed.
-   */
-  function finality(
-    sequence: readonly { revision: number; values: Known }[],
-  ): { revision: number; values: Known }[] {
-    const kept: { revision: number; values: Known }[] = [];
-    sequence.forEach((element, index) => {
-      if (index === 0 || index === sequence.length - 1) {
-        kept.push(element);
-        return;
-      }
-      const own = byRevision.get(element.revision);
-      const next = byRevision.get(element.revision + 1);
-      if (own?.writerXid && next?.writerXid) {
-        if (own.writerXid !== next.writerXid) kept.push(element);
-        return; // same transaction: an intermediate state, never observable
-      }
-      const following = sequence[index + 1]!;
-      if (truthOf(element.values) === truthOf(following.values)) {
-        kept.push(element);
-        return;
-      }
-      gaps.push({
-        reason: 'gap.unobservable',
-        fromRevision: element.revision,
-        toRevision: element.revision,
+  // (6) Edges. `candidates`: the last committed state and every state since
+  // whose finality is unproven (any of them may be the one committed before).
+  type Candidate = { revision: number; truth: Truth; explained: boolean };
+  const found: { revision: number; changeDocumentId: string }[] = [];
+  let candidates: Candidate[] = [
+    { revision: from, truth: truthAt(from), explained: false },
+  ];
+  let previous = from;
+  const rise = (state: Candidate) => {
+    if (state.truth !== 'true') return;
+    const all = [...candidates, state];
+    const first = all.findIndex((candidate) => candidate.truth === 'true');
+    if (all.slice(first).every((candidate) => candidate.truth === 'true')) {
+      // Known false, then known true to this committed state: the rise is
+      // the first true state's own write (its transaction's final value is
+      // true whichever of these states it committed at).
+      const edge = all[first]!;
+      if (first > 0 && all.slice(0, first).every((c) => c.truth === 'false')) {
+        if (edge.explained && documented(edge.revision)) {
+          found.push({
+            revision: edge.revision,
+            changeDocumentId: byRevision.get(edge.revision)!.changeDocumentId,
+          });
+          return;
+        }
+      } else if (first === 0) return; // true all along: no rise
+    }
+    const start = candidates[0]!.revision + 1;
+    if (!covered(start, state.revision))
+      addGap({
+        reason: reasonFor(start, 'gap.unobservable'),
+        fromRevision: start,
+        toRevision: state.revision,
       });
-    });
-    return kept;
+  };
+  for (let revision = from + 1; revision <= high; revision += 1) {
+    const finalState = final.get(revision)!;
+    if (finalState === 'no') continue;
+    let explained = documented(revision);
+    for (let step = previous + 1; step <= revision; step += 1)
+      if (unexplained.has(step)) explained = false;
+    previous = revision;
+    const state = { revision, truth: truthAt(revision), explained };
+    if (finalState === 'unknown') {
+      candidates.push(state);
+      continue;
+    }
+    rise(state);
+    candidates = [state];
   }
+  // A change with no revision after the stored write never fires; its gap
+  // is recorded above.
+
+  let next = input.nextGeneration;
+  const owed =
+    input.rearm === 'once' ? (next === 0 ? found.slice(0, 1) : []) : found;
+  const edges = owed.map((edge) => ({ ...edge, generation: next++ }));
+  return {
+    edges,
+    gaps,
+    truth: currentTruth,
+    refused: currentResult === 'refused',
+    nextGeneration: next,
+    fired: input.rearm === 'once' && next > 0,
+  };
 }
