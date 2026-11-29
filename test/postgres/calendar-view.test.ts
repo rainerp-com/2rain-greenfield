@@ -20,6 +20,7 @@ import {
   assertArchivedTenantEnvelope,
 } from '../helpers/archived-customization-runtime.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
+import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
 import { appointment, value } from '../helpers/date-time-field-suite.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 const tenantSlug = 'calendar-view';
@@ -29,12 +30,17 @@ test(
   async () => {
     await withEphemeralPostgres(
       tenantSlug,
-      async ({ connection }) => {
+      async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
         const options = { databaseUrl, tenantSlug };
         const app = await startComposedApplication({ ...options, port: 0 }),
           opened = await openCustomizeService(options);
         try {
+          await seedBusinessCalendar(pool, {
+            tenantId: app.runtime.identity.tenantId,
+            timeZone: 'America/Edmonton',
+            boundary: '04:00',
+          });
           const draft = async (p: unknown) => {
             const d = await opened.service.draft(p, 'visualBuilder');
             assert.ok(d.status === 'drafted', JSON.stringify(d));
@@ -79,7 +85,7 @@ test(
           assert.equal(typed.body.sources[0].kind, 'typedPoint');
           const due = draftCalendarRevision(target, 'Due dates', {
             startFieldId: prefix + 'first_day',
-            axis,
+            axis: { kind: 'companyBusinessCalendar' },
             factFieldIds: [],
           });
           const changedAt = 'northstar.app:field.location_status_changed_at';
@@ -163,6 +169,7 @@ test(
           const served = async (surface: string, date: string) => {
             const target = new URL(url);
             target.searchParams.set('surface', surface);
+            target.searchParams.set('collectionCompany', COMPANY);
             target.searchParams.set('date', date);
             target.searchParams.set('period', 'day');
             const response = await fetch(target);
@@ -209,10 +216,9 @@ test(
           assert.match(appointments, /01:59:00 (?:GMT|UTC)[−-]8/u);
           assert.match(appointments, /03:01:00 (?:GMT|UTC)[−-]7/u);
           assert.match(appointments, /America\/Toronto/u);
-          assert.match(
-            await served(due.surfaceId, '2026-03-08'),
-            /Toronto leave/u,
-          );
+          const duePage = await served(due.surfaceId, '2026-03-08');
+          assert.match(duePage, /Toronto leave/u);
+          assert.match(duePage, /America\/Edmonton/u);
           assert.doesNotMatch(
             await served(rev.surfaceId, '2026-03-07'),
             /Toronto leave/u,

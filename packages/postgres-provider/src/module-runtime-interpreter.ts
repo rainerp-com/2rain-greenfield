@@ -765,7 +765,7 @@ export class PostgresModuleRuntimeInterpreter
                 zone: string;
                 boundary: string;
               }>(
-                "SELECT time_zone AS zone,to_char(business_day_boundary,'HH24:MI:SS.MS') AS boundary FROM platform.business_calendar_read($1)",
+                'SELECT time_zone AS zone,business_day_boundary::text AS boundary FROM platform.business_calendar_read($1)',
                 [input.company],
               );
               if (!calendar.rows[0])
