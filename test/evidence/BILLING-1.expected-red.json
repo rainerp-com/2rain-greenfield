@@ -1328,8 +1328,8 @@
       "name": "billing-pricing-reader",
       "claim": "A fee minimum term, a discount or a percentage component takes the pricing reader: rung 56 (timing only) refuses it by name.",
       "file": "packages/canonical-model/src/billing.ts",
-      "original": ": priced\n        ? BILLING_PRICING_READER",
-      "replacement": ": false\n        ? BILLING_PRICING_READER",
+      "original": "    : priced\n      ? BILLING_PRICING_READER",
+      "replacement": "    : false\n      ? BILLING_PRICING_READER",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "^B2 minimum: refusals and the pricing reader$"
@@ -1490,8 +1490,8 @@
       "name": "billing-advance-time-reader",
       "claim": "Advance time takes reader 59: rung 57 refuses it by name.",
       "file": "packages/canonical-model/src/billing.ts",
-      "original": "floor: advanceTime",
-      "replacement": "floor: false",
+      "original": "  return advanceTime\n    ? BILLING_ADVANCE_TIME_READER",
+      "replacement": "  return false\n    ? BILLING_ADVANCE_TIME_READER",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "^B2 time: refusals, one commercial quantity, and the advance-time reader$"
