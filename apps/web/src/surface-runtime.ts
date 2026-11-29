@@ -1937,25 +1937,6 @@ async function submitSurfaceRuntimeIntentInContext(
     return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
   }
   const intent = operation.intent;
-  let input: SurfaceOperationInput;
-  try {
-    input = operationInput(
-      selection.selected,
-      operation,
-      intent,
-      submission,
-      legalEntitySelectionForSurface(
-        binding,
-        new URL(requestUrl, 'http://surface-runtime.local'),
-      ),
-      dateTimeBindings(view.projections.surface.payload),
-    );
-  } catch (error) {
-    if (error instanceof InvalidSurfaceSubmissionError) {
-      return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
-    }
-    throw error;
-  }
   const issue = requiresIssueReview(view, operation.operationId);
   const showIssue = async (changed = false) => {
     const company = legalEntitySelectionForSurface(
@@ -1988,7 +1969,7 @@ async function submitSurfaceRuntimeIntentInContext(
     } catch (error) {
       if (
         error instanceof Error &&
-        /^(openItemPost|ledger|tax)\./u.test(error.message) &&
+        /^(?:openItem(?:Post)?|ledger|tax)\.[a-zA-Z]+$/u.test(error.message) &&
         !/unavailable/iu.test(error.message)
       )
         return {
@@ -1998,6 +1979,7 @@ async function submitSurfaceRuntimeIntentInContext(
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
     }
   };
+  let input: SurfaceOperationInput;
   if (issue) {
     if (!submission.confirmationGrant) return showIssue();
     try {
@@ -2009,6 +1991,25 @@ async function submitSurfaceRuntimeIntentInContext(
       );
     } catch {
       return operationDiagnostic('OPERATION_CONFIRMATION_REQUIRED', 422);
+    }
+  } else {
+    try {
+      input = operationInput(
+        selection.selected,
+        operation,
+        intent,
+        submission,
+        legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        ),
+        dateTimeBindings(view.projections.surface.payload),
+      );
+    } catch (error) {
+      if (error instanceof InvalidSurfaceSubmissionError) {
+        return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+      }
+      throw error;
     }
   }
   if (
@@ -3429,7 +3430,7 @@ function renderConfirmationTransition(
     ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? `<table><thead><tr>${review.columns.map((c) => `<th scope="col">${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody>${review.rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : ''}`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">Operation preview</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Review this ${escapeHtml(surface.label)} operation before it is executed.</p>${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button type="submit">Confirm ${escapeHtml(operation.label)}</button></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">Operation preview</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Review this ${escapeHtml(surface.label)} operation before it is executed.</p>${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button type="submit">Confirm ${escapeHtml(operation.label)}</button></form>${review ? `<a href="${escapeHtml(action)}">Back to record</a>` : ''}</main></body></html>`,
     statusCode: 200,
   });
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as customization from '../../packages/customization/src/index.js';
+import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import { postingRoleLabel } from '../../packages/customization/src/open-item-posting.js';
 import {
   normalizeApplicationPackage,
@@ -17,6 +18,7 @@ import {
   compileOpenItems,
   type Authored,
 } from '../helpers/open-item-fixture.js';
+import { OPEN_ITEM_POSTING_CASES } from '../agent/build-eval-cases.js';
 const role = (name: string) => 'northstar.ledger:role.' + name;
 const base = openItemAuthored({ posting: [] });
 const choice = (
@@ -245,7 +247,39 @@ test('fields and a relabelled list compile with the posting active and after rol
     base.authored,
   );
   for (const chain of [[pin], []]) {
-    const patched = accepted(moved, ...chain, field, arrange);
+    // Rolling back retires a patch by restoring the earlier active chain.
+    const change = parse({
+      kind: 'changeSet',
+      patches: [...chain, field, arrange],
+    });
+    const replayed = replayCustomizationPatches(
+      moved,
+      [change],
+      [
+        {
+          parent: base.authored,
+          patchId: 'field-and-layout',
+          differentBase: true,
+        },
+      ],
+    );
+    assert.ok(
+      replayed.status === 'applied',
+      JSON.stringify(replayed.status === 'applied' ? null : replayed),
+    );
+    const patched = replayed.authored as Authored;
+    assert.ok(
+      patched.fields.some(
+        (f: Authored) =>
+          f.entity.targetId === NOTE && f.label === 'Reference detail',
+      ),
+    );
+    assert.equal(
+      patched.surfaces
+        .find((s: Authored) => s.surfaceId === list.surfaceId)
+        .list.columns.find((c: Authored) => c.field === first).label,
+      'Document',
+    );
     const compiled = compileOpenItems(patched, base.bindings);
     assert.equal(
       compiled.status,
@@ -261,5 +295,69 @@ test('fields and a relabelled list compile with the posting active and after rol
       op?.bindingVersion,
       chain.length ? 'openItem.issue/v2' : 'openItem.issue/v1',
     );
+  }
+});
+
+test('the posting drafter handles the seven AI-BUILD-1 requests on their issuing types', async () => {
+  const answers: Record<string, unknown> = {
+    IP01: choice(NOTE, 'revenue'),
+    IP02: choice(RECEIPT, 'undeposited_funds'),
+    IP03: choice(NOTE, 'expense'),
+  };
+  assert.deepEqual(
+    OPEN_ITEM_POSTING_CASES.map((c) => c.id),
+    ['IP01', 'IP02', 'IP03', 'IP04', 'IP05', 'IP06', 'IP07'],
+  );
+  for (const c of OPEN_ITEM_POSTING_CASES) {
+    const { authored } = openItemAuthored({
+      posting: c.issueFixture === 'posted' ? ['fee_note'] : [],
+      ...(c.issueFixture === 'payable' && { tax: 'payable' }),
+    });
+    const definition = normalizeApplicationPackage(authored);
+    const targets = customization.customizationTargets(definition);
+    const input = answers[c.id] ?? {
+      kind: 'unsupported',
+      missingCapability:
+        'This posting is outside the permitted counter roles or amount rule.',
+    };
+    const drafted = await customization.draftPatchFromRequest(
+      {
+        modelId: 'scripted',
+        next: async () => ({
+          text: '',
+          toolCalls: [
+            { id: c.id, name: customization.DRAFT_CUSTOMIZATION_TOOL, input },
+          ],
+        }),
+      },
+      c.request,
+      targets,
+      { definition: definition as unknown as Authored },
+    );
+    if (c.expect.outcome === 'unsupported') {
+      assert.equal(drafted.status, 'unsupported', c.id);
+      continue;
+    }
+    assert.ok(
+      c.expect.outcome === 'openItemPosting' && drafted.status === 'parsed',
+      JSON.stringify(drafted),
+    );
+    const bound = bindOpenItems(
+      normalizeApplicationPackage(accepted(authored, drafted.patch)),
+    );
+    assert.ok(bound.status === 'bound');
+    const entity = 'northstar.app:entity.' + c.expect.entity;
+    const issue = [...bound.binding.operations.values()].find(
+      (op) =>
+        op.bindingVersion === 'openItem.issue/v2' &&
+        op.item.entityId === entity,
+    );
+    assert.ok(issue?.bindingVersion === 'openItem.issue/v2', c.id);
+    assert.deepEqual(issue.item.posting?.counterRole, {
+      defaultRoleId: role(c.expect.role),
+      allowedRoleIds: [role(c.expect.role)],
+    });
+    if (c.expect.taxDirection)
+      assert.equal(issue.tax?.direction, c.expect.taxDirection);
   }
 });

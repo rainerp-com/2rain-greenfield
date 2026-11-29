@@ -1453,6 +1453,9 @@ export class OperationsAgentSession {
     operation: RegisteredOperationDefinition,
     recordId: string | null,
   ): Promise<ChildSnapshot[]> {
+    // Issue carries the reviewed line-set digest in its grant. The executor
+    // verifies that set under the header lock when the person confirms.
+    if (requiresIssueReview(view, operation.operationId)) return [];
     const snapshots: ChildSnapshot[] = [];
     const namespace = operation.operationId.split(':')[0];
     for (const read of capabilityChildren(localName(operation.operationId))) {
@@ -1685,6 +1688,10 @@ export class OperationsAgentSession {
             step.operation.operationId,
             step.recordId,
             this.#options.companyId,
+          );
+        if (issue.review.input.expectedRevision !== step.pinnedRevision)
+          throw new ToolInputError(
+            'The draft changed during review. Read it and plan again.',
           );
         steps[index] = { ...step, issue };
       }
@@ -2186,7 +2193,8 @@ export class OperationsAgentSession {
         const keys = new Set(
           step.operation.inputContract?.closedArgumentKeys ?? [],
         );
-        const operationInput: Record<string, ImmutableJsonValue> = {
+        const operationInput: Record<string, ImmutableJsonValue> = step.issue
+          ?.review.input ?? {
           recordId,
           ...(keys.has('legalEntityId')
             ? { legalEntityId: this.#options.companyId }
@@ -2263,7 +2271,7 @@ export class OperationsAgentSession {
             {
               schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
               operationId: step.operation.operationId,
-              input: step.issue?.review.input ?? operationInput,
+              input: operationInput,
               idempotencyKey:
                 step.templateRequest?.key ?? derivedKey(planId, key, step.step),
               confirmationGrant:

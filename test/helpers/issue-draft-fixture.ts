@@ -28,6 +28,23 @@ export async function prepareTaxCatalog(w: BillingDraftsWorld) {
     ratePercent,
     recoverablePercent: '0',
   });
+  const version = async (
+    code: string,
+    effectiveFrom: string,
+    components: readonly ReturnType<typeof component>[],
+  ) => {
+    await w.pool.query('SELECT north_star_internal.tax_put_code($1,$2,$3,$4)', [
+      w.tenant,
+      w.environment,
+      JSON.stringify({
+        code,
+        label: `${code} (fixture)`,
+        active: true,
+        version: { effectiveFrom, components },
+      }),
+      await receipt('putCode'),
+    ]);
+  };
   for (const [code, components] of [
     ['TEST-GST-PST', [component(GST, 'ca', '5'), component(PST, 'ca-bc', '7')]],
     [
@@ -37,17 +54,7 @@ export async function prepareTaxCatalog(w: BillingDraftsWorld) {
     ['TEST-GST', [component(GST, 'ca', '5')]],
     ['TEST-ZERO', []],
   ] as const)
-    await w.pool.query('SELECT north_star_internal.tax_put_code($1,$2,$3,$4)', [
-      w.tenant,
-      w.environment,
-      JSON.stringify({
-        code,
-        label: `${code} (fixture)`,
-        active: true,
-        version: { effectiveFrom: '2020-01-01', components },
-      }),
-      await receipt('putCode'),
-    ]);
+    await version(code, '2020-01-01', components);
   for (const jurisdiction of ['ca', 'ca-bc'])
     await w.pool.query(
       `INSERT INTO platform.tax_registrations(tenant_id,environment_id,registration_id,company_id,jurisdiction_id,
@@ -60,6 +67,7 @@ export async function prepareTaxCatalog(w: BillingDraftsWorld) {
         await receipt('putRegistration'),
       ],
     );
+  return { version };
 }
 export function issueDraftFixture(w: BillingDraftsWorld) {
   const { pool, world } = w;

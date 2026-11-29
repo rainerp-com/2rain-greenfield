@@ -5,7 +5,12 @@ import test from 'node:test';
 import { submitSurfaceRuntimeIntent } from '../../apps/web/src/surface-runtime.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { ISSUE_NOTE, NOTE } from '../helpers/open-item-fixture.js';
+import {
+  ISSUE_NOTE,
+  NOTE,
+  NOTE_LINES,
+  line,
+} from '../helpers/open-item-fixture.js';
 import {
   issueDraftFixture,
   prepareTaxCatalog,
@@ -259,11 +264,15 @@ test('the Issue task binds exactly the four displayed legs and reopens review af
       const planId = (planned.content as { planId?: string }).planId;
       assert.ok(planId, JSON.stringify(planned.content));
       assert.equal(await previews(), 3, 'approval must display one plan');
-      await agent.call('erp_execute', {
+      const executed = await agent.call('erp_execute', {
         planId,
         executionIdempotencyKey: randomUUID(),
       });
-      assert.deepEqual(await legs(agentDraft), await legs(id));
+      assert.deepEqual(
+        await legs(agentDraft),
+        await legs(id),
+        JSON.stringify(executed.content),
+      );
       assert.equal(await previews(), 3, 'agent execution fetched a new plan');
       const second = randomUUID();
       assert.equal(
@@ -341,7 +350,7 @@ test('tax-only Issue requires tax read and confirms the grand total', async () =
     },
     { daily: '30' },
     async (w) => {
-      await prepareTaxCatalog(w);
+      const taxCatalog = await prepareTaxCatalog(w);
       const id = await issueDraftFixture(w).manual();
       const manager = await w.world.runtime.entry.run(
         { headers: { cookie: 'northstar-demo-actor=manager' } },
@@ -376,7 +385,29 @@ test('tax-only Issue requires tax read and confirms the grand total', async () =
         ['ca-bc.pst', '14.70', '0.00'],
         ['ca.gst', '10.50', '0.00'],
       ]);
-      await task(w, id, confirmation(page.html));
+      // A revision-only change still requires a new click on the same total.
+      const { rows: storedLine } = await w.pool.query<{
+        recordId: string;
+        revision: number;
+      }>(
+        `SELECT record_id AS "recordId", revision::int FROM ${w.physical(NOTE_LINES).table} WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL`,
+        [w.tenant, w.environment],
+      );
+      assert.equal(storedLine.length, 1);
+      assert.equal(
+        await outcome(
+          w.world.invoke('custom_fee_note_lines_update', {
+            recordId: storedLine[0]!.recordId,
+            expectedRevision: storedLine[0]!.revision,
+            patch: { [line('tax_code')]: 'TEST-GST-PST-ALIAS' },
+          }),
+        ),
+        'succeeded',
+      );
+      const updated = await task(w, id, confirmation(page.html));
+      assert.match(updated.html, /issue details changed/u);
+      assert.deepEqual(table(updated.html), table(page.html));
+      await task(w, id, confirmation(updated.html));
       assert.equal(
         (
           await w.pool.query(
@@ -385,6 +416,33 @@ test('tax-only Issue requires tax read and confirms the grand total', async () =
           )
         ).rows[0]?.total,
         '235.20',
+      );
+
+      const next = await issueDraftFixture(w).manual();
+      const previous = await task(w, next);
+      await taxCatalog.version('TEST-GST-PST', '2025-12-01', []);
+      const rerated = await task(w, next, confirmation(previous.html));
+      assert.match(rerated.html, /issue details changed/u);
+      assert.match(rerated.html, /Total CAD 210\.00/u);
+      assert.equal(
+        (
+          await w.pool.query(
+            'SELECT 1 FROM platform.document_tax_assessments WHERE record_id=$1',
+            [next],
+          )
+        ).rowCount,
+        0,
+        'a stale tax total was assessed before the new click',
+      );
+      await task(w, next, confirmation(rerated.html));
+      assert.equal(
+        (
+          await w.pool.query(
+            'SELECT grand_total::text AS total FROM platform.document_tax_assessments WHERE record_id=$1',
+            [next],
+          )
+        ).rows[0]?.total,
+        '210.00',
       );
     },
   );
