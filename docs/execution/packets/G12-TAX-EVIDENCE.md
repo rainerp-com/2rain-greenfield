@@ -6,7 +6,7 @@ Scope covers tax preview, assessment and registration closure. Landing C reads t
 Review the registration lock and fresh claim read, the code and registration lock scans, and the exact component sum with fractional remainders ordered by line UUID when tied.
 Both architecture checks passed. The PostgreSQL test and snapshot generator stopped at the missing X1 ordinal 0084. [File run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46250347550) · [Snapshot run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46250336255)
 Four new controls and four updated TAX-2 controls failed to establish a green reference suite. Rerun on a contiguous branch and commit the CI-generated snapshot changes. [Controls run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46250376781)
-TypeScript, ESLint and Prettier passed. The repository loader accepted 0085 in a temporary stream containing X1’s actual 0084.
+TypeScript, ESLint and Prettier passed. Migration renumbered 0085 -> 0084 on this branch (the loader refuses gaps); X1 also holds 0084, so the integrator renumbers whichever lands second.
 Test it yourself on a contiguous migration stream with `node --import tsx --test test/postgres/document-tax-issue.test.ts`. Three 0.10 lines carry PST costs of 0.01, 0.01 and 0.00 in UUID order.
 Before the first tenant, prove migration and rollback for pre-allocation assessments. Their allocation stays absent until a catch-up can establish the cost.
 CI tier: pending full
