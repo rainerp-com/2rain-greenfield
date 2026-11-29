@@ -48,6 +48,7 @@ const suiteDefinitions = [
       'test/unit/customize-screen.test.ts',
       'test/unit/date-time-field.test.ts',
       'test/unit/dev-environment.test.ts',
+      'test/unit/document-tax-customize.test.ts',
       'test/unit/field-validation.test.ts',
       'test/unit/fixture-process.test.ts',
       'test/unit/formula-validation.test.ts',
@@ -73,6 +74,7 @@ const suiteDefinitions = [
       'test/unit/sales-definition.test.ts',
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
+      'test/unit/tax-catalog-bindings.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
       'test/unit/workflow-triggers.test.ts',
       'test/unit/workspace-contract.test.ts',
@@ -197,6 +199,7 @@ const suiteDefinitions = [
       'test/postgres/commercial-totals.test.ts',
       'test/postgres/counter-sale.test.ts',
       'test/postgres/customer-credit.test.ts',
+      'test/postgres/document-tax-issue.test.ts',
       'test/postgres/engine-role-binding.test.ts',
       'test/postgres/expected-receipts.test.ts',
       'test/postgres/fulfillment.test.ts',
@@ -261,6 +264,7 @@ const suiteDefinitions = [
       'test/postgres/declared-list.test.ts',
       'test/postgres/document-attachments.test.ts',
       'test/postgres/document-numbering.test.ts',
+      'test/postgres/document-tax.test.ts',
       'test/postgres/document-templates.test.ts',
       'test/postgres/ledger-books-by-hand.test.ts',
       'test/postgres/ledger-document-post.test.ts',
@@ -365,10 +369,11 @@ const suiteDefinitions = [
     // SPEED-1: the page budget serves the composed application beside the
     // commercial workflows.
     discoveryPattern:
-      '{test/postgres/**/@(commercial-totals|engine-role-binding|expected-receipts|open-items|payables|purchase-approvals|purchase-order-ending|receiving-authorization|workflow-engine-fact).test.ts,test/performance/page-budget.test.ts}',
+      '{test/postgres/**/@(commercial-totals|document-tax-issue|engine-role-binding|expected-receipts|open-items|payables|purchase-approvals|purchase-order-ending|receiving-authorization|workflow-engine-fact).test.ts,test/performance/page-budget.test.ts}',
     expectedFiles: [
       'test/performance/page-budget.test.ts',
       'test/postgres/commercial-totals.test.ts',
+      'test/postgres/document-tax-issue.test.ts',
       'test/postgres/engine-role-binding.test.ts',
       'test/postgres/expected-receipts.test.ts',
       'test/postgres/open-items.test.ts',

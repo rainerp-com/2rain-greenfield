@@ -3,6 +3,7 @@ import {
   templatePermissionBindings,
 } from './record-template-library.js';
 import { MAP_VIEWPORT_READ_BINDING } from './current-policy.js';
+import { TAX_CATALOG_BINDINGS } from './tax-catalog.js';
 import type { ReportLimits } from '../../runtime/src/declared-report.js';
 import {
   REPORT_EXPORT_PERMISSION,
@@ -175,6 +176,8 @@ export function composeServingGateways(
           documentOptions !== undefined,
         ),
         ADDRESS_CONNECTOR_CONFIGURE_BINDING,
+        // TAX-2: the tax catalog's fixed platform permissions (0072).
+        ...TAX_CATALOG_BINDINGS,
       ],
       parsePinnedOperationCatalog(
         release.projection(PROJECTION_FAMILY_IDS.operationCatalog).payload,

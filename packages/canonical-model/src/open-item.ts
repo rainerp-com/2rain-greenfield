@@ -3,6 +3,12 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
+import {
+  bindDocumentTaxes,
+  declaresDocumentTaxes,
+  DocumentTaxBinding,
+  type DocumentTaxIssuer,
+} from './document-tax.js';
 import type {
   OpenItemApplicationDeclaration,
   OpenItemDeclaration,
@@ -144,6 +150,8 @@ export const OpenItemOperationBinding = z.discriminatedUnion('bindingVersion', [
   z.strictObject({
     bindingVersion: z.literal('openItem.issue/v1'),
     item: itemBinding,
+    // TAX-2: the document's tax block, read by operation reader 14.
+    tax: DocumentTaxBinding.optional(),
   }),
   z.strictObject({
     bindingVersion: z.literal('openItem.apply/v1'),
@@ -284,6 +292,15 @@ export function bindOpenItems(
       };
   }
   if (!declaresOpenItems(revision)) {
+    // Tax is assessed by an issuing role; with none, nothing would assess it.
+    if (declaresDocumentTaxes(revision))
+      return {
+        status: 'refused',
+        path: '$.documentTaxes',
+        subjectId: '$.documentTaxes',
+        message:
+          'Tax is declared on a document type that carries an issuing role with lines.',
+      };
     // An open-item operation with no declaration would reach the core unbound.
     const stray = revision.operations.find(
       (operation) =>
@@ -396,6 +413,7 @@ export function bindOpenItems(
   // application type is read: claimed here, bound after both loops.
   const claimed = new Set<string>();
   const voids = new Map<string, string>();
+  const issuers = new Map<string, DocumentTaxIssuer>();
   for (const item of items) {
     const path = '$.openItems';
     const subject = item.entityId;
@@ -713,6 +731,22 @@ export function bindOpenItems(
     };
     bound.set(item.entityId, binding);
     protectedFields.set(item.entityId, new Set(written));
+    issuers.set(item.entityId, {
+      entityId: item.entityId,
+      direction: item.direction,
+      side: item.side,
+      documentDateFieldId: item.documentDateFieldId,
+      roleFieldIds: [
+        ...written,
+        item.currencyFieldId,
+        ...(item.documentDateFieldId ? [item.documentDateFieldId] : []),
+        ...(item.dueDateFieldId ? [item.dueDateFieldId] : []),
+        ...(item.amountFieldId ? [item.amountFieldId] : []),
+        stateFieldId,
+      ],
+      lineEntityId: lines?.entityId,
+      scale: scale!,
+    });
     operationBindings.set(item.issue.operationId, {
       bindingVersion: 'openItem.issue/v1',
       item: binding,
@@ -912,6 +946,22 @@ export function bindOpenItems(
       item: bound.get(entityId)!,
       ledger: ledgerOf(entityId),
     });
+  // TAX-2: each taxed type's issue carries its tax block; its tax total is
+  // core-written, so it leaves every create and update.
+  const taxes = bindDocumentTaxes(revision, issuers);
+  if (taxes.status === 'refused') return taxes;
+  for (const [entityId, tax] of taxes.taxes) {
+    for (const [operationId, operation] of operationBindings)
+      if (
+        operation.bindingVersion === 'openItem.issue/v1' &&
+        operation.item.entityId === entityId
+      )
+        operationBindings.set(operationId, { ...operation, tax });
+    protectedFields.set(
+      entityId,
+      new Set([...(protectedFields.get(entityId) ?? []), tax.taxTotalFieldId]),
+    );
+  }
   // A core operation is bound by exactly one declaration.
   for (const operation of v6.operations)
     if (

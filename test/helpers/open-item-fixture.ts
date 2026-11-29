@@ -351,6 +351,12 @@ export interface OpenItemOptions {
   readonly requiredApplicationLink?: boolean;
   /** Keep the receipt application's name required (Customize's default). */
   readonly requiredApplicationName?: boolean;
+  /**
+   * TAX-2: declare document tax (the declareDocumentTax member) on the fee
+   * note (with line exemptions) and the credit note (with its tax point),
+   * every item in this direction (payable: a purchase bill's input tax).
+   */
+  readonly tax?: 'receivable' | 'payable';
 }
 
 /** The patched package with the open-item role given as data. */
@@ -358,8 +364,8 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
   authored: Authored;
   bindings: readonly unknown[];
 } {
-  const { authored, bindings } = patched(
-    options.requiredApplicationLink
+  const { authored: patchedAuthored, bindings: patchedBindings } = patched([
+    ...(options.requiredApplicationLink
       ? [
           {
             kind: 'addLink',
@@ -369,8 +375,19 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
             required: true,
           },
         ]
-      : [],
-  );
+      : []),
+    ...(options.tax
+      ? [
+          {
+            kind: 'addField',
+            entity: CREDIT,
+            field: { label: 'Document date', type: 'date' },
+          },
+        ]
+      : []),
+  ]);
+  let authored = patchedAuthored;
+  let bindings = patchedBindings;
   const prefix: Record<string, string> = {
     fee_note: 'FN',
     receipt: 'RC',
@@ -475,6 +492,15 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
       },
     }),
   ];
+  if (options.tax) {
+    for (const item of authored.openItems) {
+      if (item.entityId === NOTE)
+        item.documentDateFieldId = note('document_date');
+      if (item.entityId === CREDIT)
+        item.documentDateFieldId = credit('document_date');
+      if (options.tax === 'payable') item.direction = 'payable';
+    }
+  }
   authored.openItemApplications = [
     {
       schemaVersion: 'v6',
@@ -495,6 +521,36 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
       unapplyOperationId: UNAPPLY_CREDIT,
     },
   ];
+  if (options.tax) {
+    const taxed = customization.applyCustomizationPatches(
+      authored,
+      [
+        {
+          kind: 'declareDocumentTax',
+          schemaVersion: 'v6',
+          entity: NOTE,
+          lineExemptions: true,
+        },
+        {
+          kind: 'declareDocumentTax',
+          schemaVersion: 'v6',
+          entity: CREDIT,
+          taxPoint: true,
+        },
+      ].map((patch) => customization.CustomizationPatchSchema.parse(patch)),
+    );
+    assert.ok(taxed.status === 'applied', JSON.stringify(taxed));
+    authored = taxed.authored as Authored;
+    bindings = [
+      ...bindings,
+      ...taxed.permissionBindings.filter(
+        (entry) =>
+          !bindings.some(
+            (known) => JSON.stringify(known) === JSON.stringify(entry),
+          ),
+      ),
+    ];
+  }
   return { authored, bindings };
 }
 

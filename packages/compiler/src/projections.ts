@@ -1,5 +1,9 @@
 import { lowerDeclaredReports } from './declared-reports.js';
 import {
+  DOCUMENT_TAX_OPERATION_READER,
+  declaresDocumentTaxes,
+} from '../../canonical-model/src/document-tax.js';
+import {
   DOCUMENT_POSTING_OPERATION_READER,
   hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
@@ -374,11 +378,12 @@ export function lowerBaseProjectionPayloads(
   // ADR-0094: the line-totals reader is the highest operation floor; it
   // claims every reader below it.
   const lineTotals = lineTotalsOf(verificationPackageRevision);
-  // LINE-ROWS-1: the line-transition reader tops the ladder, then the
-  // document-posting reader (DOCUMENT-POSTING), then the open-item reader
-  // (OPEN-ITEM-1).
-  const operationFloor =
-    lineTransitionGuards(verificationPackageRevision).size > 0
+  // TAX-2: the document-tax reader tops the ladder (an issue's tax block),
+  // then the line-transition reader (LINE-ROWS-1), then the document-posting
+  // reader (DOCUMENT-POSTING), then the open-item reader (OPEN-ITEM-1).
+  const operationFloor = declaresDocumentTaxes(verificationPackageRevision)
+    ? DOCUMENT_TAX_OPERATION_READER
+    : lineTransitionGuards(verificationPackageRevision).size > 0
       ? LINE_TRANSITION_OPERATION_READER
       : hasDocumentPosting(verificationPackageRevision)
         ? DOCUMENT_POSTING_OPERATION_READER

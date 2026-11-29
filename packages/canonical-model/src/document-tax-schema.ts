@@ -1,0 +1,42 @@
+import { z } from 'zod';
+
+/**
+ * TAX-2 declarations (see document-tax.ts). One optional v6 key, a list,
+ * emitted only when declared. An entry names the TAX roles of a document type
+ * that already carries an issuing role (today: an open item with lines); its
+ * lines, line amounts, document date, currency, subtotal, total, direction and
+ * side are read from that role, never repeated here, so two declarations of
+ * one fact cannot disagree.
+ */
+export interface DocumentTaxDeclaration {
+  readonly schemaVersion: 'v6';
+  /** The document type; it carries an issuing role with lines. */
+  readonly entityId: string;
+  /** A required text field of the line type holding the catalog CODE. */
+  readonly lineTaxCodeFieldId: string;
+  /**
+   * A line exemption: the reason (text) and the component IDs it exempts
+   * (text, separated by spaces or commas). Declared together or not at all.
+   */
+  readonly lineExemptionReasonFieldId?: string | undefined;
+  readonly lineExemptComponentsFieldId?: string | undefined;
+  /** A date field of the document; when set, the tax point. */
+  readonly taxPointFieldId?: string | undefined;
+  /** The core-written tax total of the document, at its money scale. */
+  readonly taxTotalFieldId: string;
+}
+
+export function documentTaxSchemas(canonicalId: z.ZodType<string>) {
+  const declaration: z.ZodType<DocumentTaxDeclaration> = z.strictObject({
+    schemaVersion: z.literal('v6'),
+    entityId: canonicalId,
+    lineTaxCodeFieldId: canonicalId,
+    lineExemptionReasonFieldId: canonicalId.optional(),
+    lineExemptComponentsFieldId: canonicalId.optional(),
+    taxPointFieldId: canonicalId.optional(),
+    taxTotalFieldId: canonicalId,
+  });
+  return {
+    documentTaxes: z.array(declaration).min(1).max(64).optional(),
+  };
+}
