@@ -823,7 +823,7 @@ for (const profile of [
     );
   });
 
-  test(`required unavailable text can be replaced with empty text (${profile.label})`, async ({
+  test(`required unavailable text stated as blank is refused by name, not stored (${profile.label})`, async ({
     page,
   }) => {
     await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
@@ -899,23 +899,27 @@ for (const profile of [
     const params = new URLSearchParams(await posted);
     expect(params.get(`value:${nameId}`)).toBe('');
     expect(params.get(`empty:${nameId}`)).toBe('emptyText');
+    // HARDEN-F1: the generic writer refuses required text stated as blank,
+    // by name; nothing of the update is written.
     expect(profileExecutor.providerVerdicts.slice(before)).toEqual([
       {
-        accepted: true,
-        code: null,
+        accepted: false,
+        code: 'MODULE_REQUIRED_FIELD_MISSING',
         stage: 'operation-input',
-        subjectId: null,
+        subjectId: nameId,
       },
     ]);
-    await expect(page.getByRole('status')).toContainText('Update complete');
+    await expect(page.locator('body')).toContainText(
+      'MODULE_REQUIRED_FIELD_MISSING',
+    );
 
     const stored = profileExecutor.readRecord(recordId);
     assert.ok(stored);
-    assert.equal(stored.values[nameId], '');
-    assert.equal(stored.values[numberId], 'AFTER-EMPTY-TEXT');
+    assert.equal(stored.revision, original.revision);
+    assert.deepEqual(stored.values, original.values);
   });
 
-  test(`representable required text remains intentionally blankable (${profile.label})`, async ({
+  test(`clearing representable required text is refused by name, never silently kept (${profile.label})`, async ({
     page,
   }) => {
     await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
@@ -941,6 +945,8 @@ for (const profile of [
       { text: 'Leave unchanged', value: 'nothing' },
       { text: 'Save an empty text value', value: 'emptyText' },
     ]);
+    const original = profileExecutor.readRecord(recordId);
+    assert.ok(original);
     await page.locator(`[name="value:${nameId}"]`).fill('');
     await page.locator(`[name="value:${numberId}"]`).fill('AFTER-EMPTY');
 
@@ -948,23 +954,28 @@ for (const profile of [
     const before = profileExecutor.providerVerdicts.length;
     await page.getByRole('button', { name: 'Save' }).click();
     const params = new URLSearchParams(await posted);
+    // HARDEN-F1: the cleared field travels as an explicit blank, and the
+    // generic writer refuses it by name.
     expect(params.get(`value:${nameId}`)).toBe('');
     expect(params.get(`empty:${nameId}`)).toBe('emptyText');
     expect(profileExecutor.providerVerdicts.slice(before)).toEqual([
       {
-        accepted: true,
-        code: null,
+        accepted: false,
+        code: 'MODULE_REQUIRED_FIELD_MISSING',
         stage: 'operation-input',
-        subjectId: null,
+        subjectId: nameId,
       },
     ]);
+    await expect(page.locator('body')).toContainText(
+      'MODULE_REQUIRED_FIELD_MISSING',
+    );
     const stored = profileExecutor.readRecord(recordId);
     assert.ok(stored);
-    assert.equal(stored.values[nameId], '');
-    assert.equal(stored.values[numberId], 'AFTER-EMPTY');
+    assert.equal(stored.revision, original.revision);
+    assert.deepEqual(stored.values, original.values);
   });
 
-  test(`required text remains real empty text on create (${profile.label})`, async ({
+  test(`required text left blank on create is refused by name (${profile.label})`, async ({
     page,
   }) => {
     await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
@@ -1004,20 +1015,22 @@ for (const profile of [
     const params = new URLSearchParams(await posted);
     expect(params.get(`value:${nameId}`)).toBe('');
     expect(params.getAll(`empty:${nameId}`)).toEqual([]);
+    // HARDEN-F1: the generic writer refuses required text stated as blank.
     expect(profileExecutor.providerVerdicts.slice(before)).toEqual([
       {
-        accepted: true,
-        code: null,
+        accepted: false,
+        code: 'MODULE_REQUIRED_FIELD_MISSING',
         stage: 'operation-input',
-        subjectId: null,
+        subjectId: nameId,
       },
     ]);
-    await expect(page.getByRole('status')).toContainText('Create complete');
-
-    const stored = profileExecutor.readRecord(String(params.get('recordId')));
-    assert.ok(stored);
-    assert.equal(stored.values[nameId], '');
-    assert.equal(stored.values[numberId], 'CREATE-EMPTY-TEXT');
+    await expect(page.locator('body')).toContainText(
+      'MODULE_REQUIRED_FIELD_MISSING',
+    );
+    assert.equal(
+      profileExecutor.readRecord(String(params.get('recordId'))),
+      null,
+    );
   });
 }
 

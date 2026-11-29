@@ -3133,7 +3133,16 @@ function formFieldMutation(
   }
 
   const emptyIntent = readEmptyIntent(field, intent, rawEmptyIntent);
-  if (rawValue !== '') {
+  // HARDEN-F1: required text that is only whitespace is blank on update, so
+  // its companion decides: `nothing` leaves a stored blank untouched, and
+  // `emptyText` states the blank the runtime refuses by name.
+  const blank =
+    rawValue === '' ||
+    (intent === 'update' &&
+      field.required &&
+      field.kind === 'textFieldType' &&
+      rawValue.trim() === '');
+  if (!blank) {
     // CUSTOMIZE-6: an exact decimal posts in canonical form ("1250.00" is
     // 1250), and a text area's CRLF line breaks are one character each.
     if (DECIMAL_KINDS.includes(field.kind))

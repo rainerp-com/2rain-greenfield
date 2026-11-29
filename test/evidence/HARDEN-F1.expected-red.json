@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "HARDEN-F1",
+  "entries": [
+    {
+      "name": "harden-f1-required-blank-on-update",
+      "claim": "An update stating a required text field as blank or whitespace is refused by name at the one generic writer seam (a cleared required field stored or silently kept).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      field.required &&\n      field.fieldKind === 'textFieldType' &&\n      typeof value === 'string' &&\n      value.trim() === ''\n    ) {",
+      "replacement": "      false &&\n      field.fieldKind === 'textFieldType' &&\n      typeof value === 'string' &&\n      value.trim() === ''\n    ) {",
+      "test": {
+        "files": ["test/postgres/required-on-update.test.ts"],
+        "namePattern": "^HARDEN-F1: an update stating a required text field as blank is refused by name; an omitted one is unchanged$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/required-on-update.test.ts",
+          "name": "HARDEN-F1: an update stating a required text field as blank is refused by name; an omitted one is unchanged",
+          "expected": "a required field stated as blank was accepted on update"
+        }
+      ]
+    },
+    {
+      "name": "harden-f1-core-written-operands-bound",
+      "claim": "The derived-value binder refuses an operand a platform core writer sets directly (a stale derived value admitted).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      if (role && !coreWritten.has(field.fieldId))",
+      "replacement": "      if (role && false)",
+      "test": {
+        "files": ["test/unit/core-written-fields.test.ts"],
+        "namePattern": "^HARDEN-F1: a stored derived value cannot read a stock-count or settlement figure the core writes directly$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/core-written-fields.test.ts",
+          "name": "HARDEN-F1: a stored derived value cannot read a stock-count or settlement figure the core writes directly",
+          "expected": "stock_count_line_counted_quantity was read"
+        }
+      ]
+    },
+    {
+      "name": "harden-f1-settlement-entry-listed",
+      "claim": "Every decimal the settlement executor writes on its document is named core-written (a coreWritten entry dropped).",
+      "file": "packages/canonical-model/src/core-written-fields.ts",
+      "original": "    [`${entity}_balance`, 'balance'],",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/core-written-fields.test.ts"],
+        "namePattern": "^HARDEN-F1: every decimal the settlement executor writes on a document or its lines is core-written$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/core-written-fields.test.ts",
+          "name": "HARDEN-F1: every decimal the settlement executor writes on a document or its lines is core-written",
+          "expected": "customer_invoice_balance is written by the settlement executor"
+        }
+      ]
+    }
+  ]
+}

@@ -2561,8 +2561,15 @@ function renderEmptyIntentControl(
   if (field.required) {
     if (!updating) return '';
     if (field.kind === 'textFieldType') {
+      // HARDEN-F1: the runtime refuses required text stated as blank, so a
+      // stored blank (written before that rule) defaults to `nothing`: an
+      // untouched control is not re-sent as an explicit blank. A stored value
+      // the operator clears still posts `emptyText` and is refused by name.
       const selected =
-        storedValueUnavailable || value === null || value === undefined
+        storedValueUnavailable ||
+        value === null ||
+        value === undefined ||
+        (typeof value === 'string' && value.trim() === '')
           ? 'nothing'
           : 'emptyText';
       return select([

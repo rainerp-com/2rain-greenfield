@@ -6,6 +6,7 @@ import {
   logicalDecimals,
   zeroComparesStoredMoney,
 } from './formula-validation-bindings.js';
+import { coreWrittenRole } from './core-written-fields.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
@@ -902,6 +903,13 @@ export function bindLineTotals(
     }
     for (const tax of roles.documentTaxes ?? [])
       coreWritten.set(tax.taxTotalFieldId, 'tax total');
+    // HARDEN-F1: and every decimal a platform core writer (stock count,
+    // settlement, order lifecycle, progress projections) sets directly.
+    for (const field of v6.fields) {
+      const role = coreWrittenRole(field.fieldId, field.entity.targetId);
+      if (role && !coreWritten.has(field.fieldId))
+        coreWritten.set(field.fieldId, role);
+    }
   }
 
   // Create-only fields.

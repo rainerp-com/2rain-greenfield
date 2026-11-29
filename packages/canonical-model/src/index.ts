@@ -1,5 +1,6 @@
 export * from './board.js';
 export * from './unique-scope.js';
+export * from './core-written-fields.js';
 export * from './record-template.js';
 export * from './layout.js';
 export * from './read-model-dependencies.js';

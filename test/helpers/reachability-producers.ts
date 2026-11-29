@@ -94,6 +94,7 @@ export const reachabilityProducers = [
     'test/unit/tax-catalog-bindings.test.ts',
     'test/unit/customization-two-stage-draft.test.ts',
     'test/unit/unique-scope.test.ts',
+    'test/unit/core-written-fields.test.ts',
   ]),
   nodeProducer('compiler', 'quality', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',

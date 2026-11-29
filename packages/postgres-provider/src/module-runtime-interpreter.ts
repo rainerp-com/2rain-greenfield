@@ -8153,6 +8153,23 @@ function validateMutationInput(
         fieldId,
       );
     }
+    // HARDEN-F1: a required text field is never STATED as blank, on create
+    // or on update. Every caller -- form, API, workflow action, AI operator --
+    // reaches this seam, so an explicit blank (or whitespace) is refused by
+    // name instead of being stored or silently kept. An OMITTED field on
+    // update is untouched and never reaches this loop.
+    if (
+      field.required &&
+      field.fieldKind === 'textFieldType' &&
+      typeof value === 'string' &&
+      value.trim() === ''
+    ) {
+      throw failure(
+        'MODULE_REQUIRED_FIELD_MISSING',
+        'required operation input field is blank',
+        fieldId,
+      );
+    }
     validateFieldValue(field, value);
   }
   if (input.expectedRevision === null) {
