@@ -5,7 +5,7 @@
 CI tier: pending full (the train run is the full run, rule 24.5)
 
 ## Tip SHA
-The last code commit before this record (`git log -2 packet/TAX-2`); the record commit is the branch tip.
+Code tip 70256b8aa86adf30396ca1b26ecf5dac2dba159a. This record is the last commit on the branch.
 
 ## Numbers
 - Migration **0080** (`db/migrations/0080_document_tax.sql`, provisional; E1 renamed it from 0079 after main's `0079_ledger_document_post.sql`).
@@ -14,9 +14,9 @@ The last code commit before this record (`git log -2 packet/TAX-2`); the record 
 
 ## Evidence
 - Controls, SQL seam: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46210188279 (10 entries on 4f4e1a0c8): all reproduced and restored.
-- Controls, executor suite: RUN_PENDING (tax2-issue-grand-total, tax2-void-withdraws; that run also executes `document-tax-issue.test.ts` restored).
+- Controls, executor suite: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46216253516 (2 entries on 70256b8aa): both reproduced and restored. The restored run of `document-tax-issue.test.ts` (both installs) is wholly green. The SQL is unchanged since 4f4e1a0c8.
 - Schema snapshot: run 46210185331 (snapshots mode, on 4f4e1a0c8), committed in ba926e6e6; the replay snapshot is unchanged.
-- Local checks: tsc, eslint, prettier, the touched unit tests, check:language-coverage and architecture (stated in the record commit).
+- Local checks: preflight 14/14 green; architecture 313/313 after the tenant-completeness count fix; check:language-coverage green; unit tests document-tax-customize, tax-catalog-bindings and customization-ai-draft 22/22.
 
 ## What was built
 1. **E2-E6 (one commit, 4f4e1a0c8).** Assessments store `currency_code` and `effect` (`charge`|`credit`; amounts stay positive) and are UNIQUE per issue invocation. `document_tax_lines` keeps every line's code and version, zero-component codes included. Component totals keep `recoverable` (rounded once over the same unrounded products; input tax only, output stores 0) and the `registration_id` in force. Tax total and component rows read one computed value. Line IDs compare as uuids; no negative base.
