@@ -6,7 +6,7 @@
  * thing you can do next, status colours as their own family.
  *
  * Kept from the previous sheet, deliberately: every functional rule a gate or a
- * behaviour leans on -- the compact projection at 800px and below, the native
+ * behaviour leans on -- compact lists, the native
  * dialog's modal and page fallbacks, the reference popup's enhanced states,
  * the bulk bar's `:has()` toggles, print, reduced motion and the 44px touch
  * floor on phone-width targets.
@@ -476,8 +476,7 @@ html:has([data-save-boundary]){scroll-padding-bottom:120px}
 .action-overflow summary::-webkit-details-marker{display:none}
 .action-overflow summary:hover{background:var(--sunk)}
 .action-overflow>summary{min-width:var(--ctl-h);justify-content:center;letter-spacing:.08em}
-.action-overflow[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:calc(100% + 4px);display:grid;gap:8px;min-width:16rem;padding:10px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);box-shadow:var(--shadow-dlg)}
-.composition-record-actions .action-overflow[open]>.action-overflow__menu{position:static;min-width:0;padding:6px 0 0;border:0;box-shadow:none}
+details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:calc(100% + 4px);display:grid;gap:8px;min-width:16rem;padding:10px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);box-shadow:var(--shadow-dlg)}
 .record-technical{display:grid;gap:4px;padding-top:8px;border-top:1px solid var(--rule)}
 .record-technical .eyebrow{margin:0}
 .record-technical .record-fields{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 12px;margin:0;font-size:12px}
@@ -594,19 +593,26 @@ html:has([data-save-boundary]){scroll-padding-bottom:120px}
 .composition-title{grid-column:1/-1}
 /* The record's other commands sit at the header's right (spec: secondary
    actions beside the title, never the primary); opened, they drop down. */
-.surface-grid:has(.composition-title):has(.composition-record-actions){grid-template-rows:[breadcrumb] auto [title] auto}
-.surface-grid:has(.composition-record-actions) .composition-title{grid-row:title;padding-inline-end:calc(var(--ctl-h) + var(--gap))}
-.surface-grid:has(.composition-record-actions) .record-breadcrumb{grid-row:breadcrumb}
-.composition-record-actions{position:relative;grid-row:title;grid-column:1/-1;order:-2;justify-self:end;align-self:start;z-index:4}
+.surface-grid:has(.composition-title):has(.record-header-commands){grid-template-rows:[breadcrumb] auto [title] auto}
+.surface-grid:has(.record-header-commands) .composition-title{grid-row:title;grid-column:1/7}
+.surface-grid:has(.record-header-commands) .record-breadcrumb{grid-row:breadcrumb}
+.record-header-commands{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:flex-end;gap:8px;grid-row:title;grid-column:7/-1;order:-2;align-self:start;min-width:0}
+.record-header-commands form{max-width:100%;margin:0}
+.record-header-commands :is(button,a){max-width:100%;white-space:normal;overflow-wrap:anywhere}
 /* Generic records place their declared secondary commands in the title row too. */
 .surface-grid:has(.record-section-group):has(.command-bar-slot>.command-bar>.action-overflow){grid-template-rows:[breadcrumb] auto [title] auto}
 .surface-grid:has(.record-section-group):has(.command-bar-slot>.command-bar>.action-overflow) .surface-heading--slot{grid-row:title;grid-column:1/8;margin-bottom:0;align-self:start}
 .surface-grid:has(.record-section-group) .command-bar-slot>.command-bar:has(>.action-overflow){grid-row:title;grid-column:8/-1;justify-content:flex-end;align-self:start}
 .surface-grid:has(.record-section-group) .command-bar>.action-overflow{margin-left:0}
-.composition-record-actions>summary{display:inline-flex;align-items:center;min-height:var(--ctl-h);padding:0 12px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font-size:13px;font-weight:500;cursor:pointer;list-style:none}
-.composition-record-actions>summary::-webkit-details-marker{display:none}
-.composition-record-actions>summary{min-width:var(--ctl-h);justify-content:center;letter-spacing:.08em}
-.composition-record-actions[open]>.command-bar{position:absolute;right:0;top:calc(100% + 4px);display:grid;gap:6px;min-width:14rem;padding:8px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);box-shadow:var(--shadow-dlg)}
+.record-header-commands>details>summary{display:inline-flex;align-items:center;min-height:var(--ctl-h);padding:0 12px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font-size:13px;font-weight:500;cursor:pointer;list-style:none}
+.record-header-commands>details>summary::-webkit-details-marker{display:none}
+.record-header-commands>details>summary{min-width:var(--ctl-h);justify-content:center;gap:6px}
+/* Only the summary sets the disclosure's width. Its panel aligns to the
+   right and grows the title row so the next record action stays reachable. */
+.record-header-commands>details[open]{z-index:20}
+.record-header-commands>details[open]::details-content{display:flex;justify-content:flex-end;contain:inline-size}
+.record-header-commands details[open]>.action-overflow__menu{position:relative;inset:auto;min-width:0;grid-template-columns:minmax(0,1fr);margin-top:4px}
+.record-header-commands>details>.action-overflow__menu{flex:none;width:min(14rem,calc(100vw - 32px));gap:6px;padding:8px}
 .composition-local-actions{display:flex;flex-wrap:wrap;gap:8px}
 .composition-local-actions>div{flex:1 1 16rem}
 .composition-local-actions p{margin:6px 0;color:var(--muted)}
@@ -647,7 +653,9 @@ html:has([data-save-boundary]){scroll-padding-bottom:120px}
 @container ledger (min-width:1181px){
 .surface-grid:has(.composition-rail){grid-template-columns:minmax(0,1fr) var(--rail-w);grid-auto-flow:row dense;align-items:start;row-gap:0}
 .surface-grid:has(.composition-rail)>.surface-slot>*,.surface-grid:has(.composition-rail) .composition-header>*{grid-column:1;margin-bottom:var(--gap)}
-.surface-grid:has(.composition-rail) :is(.composition-title,.record-breadcrumb,.composition-alert,.composition-progression,.composition-record-actions,.composition-back){grid-column:1/-1}
+.surface-grid:has(.composition-rail) :is(.composition-title,.record-breadcrumb,.composition-alert,.composition-progression,.composition-back){grid-column:1/-1}
+.surface-grid:has(.composition-rail):has(.record-header-commands) .composition-title{grid-column:1}
+.surface-grid:has(.composition-rail) .record-header-commands{grid-column:2}
 /* Under a line's product its SKU and unit read as values (LOOK-1 round 3):
    the labels are for screen readers, the values mono, dot-separated. */
 td[data-cell-role=primary]>.composition-cell-secondary>span .composition-cell-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
@@ -710,10 +718,9 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
 .composition-technical{grid-column:1/-1;order:90;padding:0;border:0;background:transparent}
 .composition-technical>summary{display:inline-flex;min-height:24px;color:var(--faint);font-size:11px;font-weight:400;cursor:pointer}
 .composition-technical[open]{padding:10px var(--pad-x);border:1px solid var(--rule);background:var(--sheet)}
-.composition-record-actions .command-bar>*{width:100%;justify-content:flex-start}
-.composition-record-actions .primary-action{background:var(--sheet);border-color:var(--rule-2);color:var(--ink)}
-.composition-record-actions .command-bar form{display:block;width:100%}
-.composition-record-actions .command-bar form button,.composition-record-actions .action-overflow summary{width:100%;justify-content:flex-start}
+.record-header-commands .action-overflow__menu>*{width:100%;justify-content:flex-start}
+.record-header-commands details .primary-action{background:var(--sheet);border-color:var(--rule-2);color:var(--ink)}
+.record-header-commands .action-overflow__menu form button{width:100%;justify-content:flex-start}
 
 /* ---------- task dialog: the dialog with its impact line ---------- */
 .composition-task-resume{grid-column:1/-1;display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px var(--pad-x);border:1px solid var(--rule);border-radius:4px;background:var(--sheet)}
@@ -843,6 +850,8 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
    it into the opened drawer; closed, the drawer is invisible and skipped.
    Native <details>, no script (ADR-0036). */
 @container ledger (max-width:900px){
+.record-header-commands :is(button,a),.record-header-commands>details>summary{min-height:44px}
+.composition-progression-next .composition-local-actions,.composition-progression-next form,.composition-progression-next a.button,.composition-progression-next button{width:100%}
 .app-shell{display:block;background:none}
 .sidebar{position:fixed;z-index:60;top:48px;bottom:0;left:0;width:min(300px,86vw);height:auto;padding:12px 10px calc(12px + env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px));box-shadow:var(--shadow-dlg);visibility:hidden}
 .shell-menu{display:block;position:fixed;z-index:61;top:8px;left:max(10px,env(safe-area-inset-left,0px));visibility:visible}
@@ -860,19 +869,71 @@ main{padding:14px max(16px,env(safe-area-inset-left,0px)) 40px}
 .navigation-tree>li>.navigation-group>summary,.navigation-children .navigation-group>summary{min-height:44px;margin-top:0;padding:4px 8px;color:var(--ink-2);font-size:13px;font-weight:500;cursor:pointer}
 .navigation-group>summary .nav-arrow{display:block}
 .sidebar a,.navigation-children a,.navigation-settings>summary{min-height:44px}
+
+/* The table keeps its cells and header associations. Only the compact row
+   changes layout: one header, then inline label/value facts that wrap as pairs. */
+.data-table-wrap:not([data-compact=scrollTable]):has(tr[data-compact-card=true]){overflow:visible;margin:10px 0 0;border-top:0}
+.data-table-wrap:not([data-compact=scrollTable]):has(tr[data-compact-card=true]) :is(table,tbody){display:block}
+.data-table-wrap:not([data-compact=scrollTable]):has(tr[data-compact-card=true]) thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.data-table-wrap:not([data-compact=scrollTable]) tr[data-compact-card=true]{display:flex;position:relative;flex-wrap:wrap;align-items:center;column-gap:8px;margin:0;padding:var(--row-y) var(--pad-x);border:1px solid var(--rule);border-radius:4px;background:var(--card-ground,var(--sheet));box-shadow:var(--card-marker,none)}
+.data-table-wrap:not([data-compact=scrollTable]) tr[data-compact-card=true]+tr{margin-top:8px}
+.data-table-wrap:not([data-compact=scrollTable]) tr[data-compact-card=true]{
+  &::after{content:"";flex-basis:100%;order:0}
+  &>td{display:block;width:auto;min-width:0;max-width:100%;padding:0!important;border:0;background:transparent;white-space:normal;overflow-wrap:anywhere;text-align:left}
+  &>td::before{content:none}
+  &>td[data-column-wrap=clip] .cell-clip{display:inline;max-width:none;overflow:visible;white-space:normal;padding:0;margin:0}
+  &>td:is([data-cell-role=title],[data-cell-role=primary]),&>td[data-cell-role=primary]>strong{order:-3;flex:1 1 0;min-width:0;font-weight:700;white-space:normal}
+  &>td[data-cell-role=title]{display:flex;align-items:center;gap:4px;min-width:min(7ch,100%)}
+  &>td[data-cell-role=title]>:is(.record-link,.cell-clip){flex:1;min-width:0}
+  &>td[data-cell-role=title]>.status-pill:first-of-type{margin-inline-start:auto}
+  & .record-link{display:flex;align-items:center;width:100%;min-height:44px;font-weight:700;white-space:normal}
+  &>td[data-cell-role=primary]:has(>strong),&>td[data-cell-role=primary]>.composition-cell-secondary{display:contents}
+  &>td[data-cell-role=primary]>.composition-cell-secondary>span::before{content:none}
+  & .composition-cell-secondary>[data-card-slot] .composition-cell-label{position:static;width:auto;height:auto;clip:auto;white-space:normal}
+  &>td[data-cell-role=status]{order:-2;display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-wrap:wrap;max-width:50%}
+  & .status-pill{max-width:100%;height:auto;min-height:20px;white-space:normal;overflow-wrap:anywhere}
+  &>td:is(.selection-cell,[data-cell-role=select]){order:-4}
+  & .record-selector,&>td[data-cell-role=select]>a{display:grid;place-items:center;min-width:44px;min-height:44px}
+  & [data-card-slot^=fact-]{min-width:0;max-width:100%;margin-block:2px;white-space:normal;overflow-wrap:anywhere}
+  & [data-card-slot=fact-1]{order:1}
+  & [data-card-slot=fact-2]{order:2}
+  & [data-card-slot=fact-3]{order:3}
+  &>td[data-card-slot] a,&>td[data-cell-role=status] a{display:inline-flex;align-items:center;min-width:44px;min-height:44px}
+  &>td[data-card-slot^=fact-],&>td[data-cell-role=input]{display:inline-flex;align-items:baseline;gap:4px}
+  &>td:is([data-card-slot^=fact-],[data-cell-role=input])::before{content:attr(data-column-label);color:var(--muted);font-size:11px;font-weight:500;text-align:left}
+  &>td:is([data-cell-kind=number],[data-cell-role=quantity],:has(.cell-numeric)){text-align:right}
+  &>td:is([data-cell-kind=number],[data-cell-kind=date],[data-cell-role=quantity]),&>td:is([data-cell-kind=number],[data-cell-kind=date]) .cell-clip{white-space:nowrap}
+  &>td[data-cell-role=input]{order:4;flex-basis:100%;align-items:center;flex-wrap:wrap}
+  &>td[data-cell-role=input]>input{flex:1;min-width:44px;min-height:44px}
+  & .composition-cell-details{order:5;flex-basis:100%}
+  & .composition-cell-details>summary{min-height:44px}
+  &>td[data-cell-role=actions]{order:6;display:flex;flex-basis:100%;align-items:stretch;flex-wrap:wrap;gap:4px;margin-top:4px}
+  &>td[data-cell-role=actions]>:is(a,form){flex:1;min-width:0;margin:0}
+  &>td[data-cell-role=actions] :is(a,button){display:flex;align-items:center;justify-content:center;width:100%;min-height:44px}
+  &>td[data-cell-role=actions]:not(:has(a,button)),& [data-card-slot=rest]:not(:focus-within),& .composition-task-derived{position:absolute;width:1px;height:1px;min-height:0;min-width:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  & :is(.composition-task-context,.composition-task-derived){display:block!important}
+  & [data-card-slot=rest]:focus-within{order:4}
+  & td[data-card-slot=rest]:focus-within::before{content:attr(data-column-label) " ";color:var(--muted)}
+  &[data-row-tone] td:first-child{box-shadow:none}
+}
+/* A document's own lines (order lines, task rows) keep every figure on the
+   phone card: only list rows rank and hide (UX-LIST-CARDS). */
+:is([data-composition-dataset],[data-composition-task]) .data-table-wrap:not([data-compact=scrollTable]) tr[data-compact-card=true] [data-card-slot=rest]:not(:focus-within){position:static;width:auto;height:auto;overflow:visible;clip-path:none;white-space:normal;order:4}
+:is([data-composition-dataset],[data-composition-task]) .data-table-wrap:not([data-compact=scrollTable]) tr[data-compact-card=true]>td[data-card-slot=rest]{display:inline-flex;align-items:baseline;gap:4px}
+:is([data-composition-dataset],[data-composition-task]) .data-table-wrap:not([data-compact=scrollTable]) tr[data-compact-card=true]>td[data-card-slot=rest]::before{content:attr(data-column-label);color:var(--muted);font-size:11px;font-weight:500;text-align:left}
+.composition-collection:not([data-composition-rail]) .data-table-wrap:not([data-compact=scrollTable]) tr[data-presented-row=true],.composition-task-rows .data-table-wrap:not([data-compact=scrollTable]) tr[data-task-row]{padding-inline:0;border-inline:0;border-radius:0}
+.composition-collection .data-table-wrap:not([data-compact=scrollTable]) tr[data-presented-row=true]>td:is([data-cell-role=quantity],[data-cell-role=progress]){text-align:right}
+.data-table-wrap tr[data-compact-card=true][data-row-tone=success]{--card-ground:var(--status-success-ground);--card-marker:inset 3px 0 0 var(--status-success-ink)}
+.data-table-wrap tr[data-compact-card=true][data-row-tone=attention]{--card-ground:var(--status-attention-ground);--card-marker:inset 3px 0 0 var(--status-attention-ink)}
+.data-table-wrap tr[data-compact-card=true][data-row-tone=blocked]{--card-ground:var(--status-blocked-ground);--card-marker:inset 3px 0 0 var(--status-blocked-ink)}
+.data-table-wrap tr[data-compact-card=true][data-row-tone=inProgress]{--card-ground:var(--status-inprogress-ground);--card-marker:inset 3px 0 0 var(--status-inprogress-ink)}
+.data-table-wrap tr[data-compact-card=true][data-row-tone=neutral]{--card-ground:var(--sheet);--card-marker:inset 3px 0 0 var(--rule-2)}
 }
 
 /* ---------- 800px and below: the compact projection ---------- */
 @container ledger (max-width:800px){
-.data-table-wrap tr[data-compact-card=true] td[data-column-width],.data-table-wrap tr[data-compact-card=true] td[data-column-wrap]{width:auto;min-width:0;max-width:none;white-space:normal}
-.data-table-wrap tr[data-compact-card=true] td[data-column-wrap=clip] .cell-clip{display:inline;max-width:none;overflow:visible;white-space:normal}
-/* A toned row keeps its tint and its leading marker as a card. */
-.data-table-wrap tr[data-compact-card=true][data-row-tone=success]{background:var(--status-success-ground);box-shadow:inset 3px 0 0 var(--status-success-ink)}
-.data-table-wrap tr[data-compact-card=true][data-row-tone=attention]{background:var(--status-attention-ground);box-shadow:inset 3px 0 0 var(--status-attention-ink)}
-.data-table-wrap tr[data-compact-card=true][data-row-tone=blocked]{background:var(--status-blocked-ground);box-shadow:inset 3px 0 0 var(--status-blocked-ink)}
-.data-table-wrap tr[data-compact-card=true][data-row-tone=inProgress]{background:var(--status-inprogress-ground);box-shadow:inset 3px 0 0 var(--status-inprogress-ink)}
-.data-table-wrap tr[data-compact-card=true][data-row-tone=neutral]{box-shadow:inset 3px 0 0 var(--rule-2)}
-.data-table-wrap tr[data-compact-card=true][data-row-tone] td:first-child{box-shadow:none}
+.data-table-wrap[data-compact=scrollTable] tr[data-compact-card=true] td[data-column-width],.data-table-wrap[data-compact=scrollTable] tr[data-compact-card=true] td[data-column-wrap]{width:auto;min-width:0;max-width:none;white-space:normal}
+.data-table-wrap[data-compact=scrollTable] tr[data-compact-card=true] td[data-column-wrap=clip] .cell-clip{display:inline;max-width:none;overflow:visible;white-space:normal}
 /* A record's title keeps the gutter; its badge sits beside it or just
    under it, never alone across the page (round 4). */
 .surface-heading--slot:has(.eyebrow){flex-direction:row;flex-wrap:wrap;align-items:flex-end;justify-content:flex-start;gap:8px}
@@ -912,12 +973,6 @@ button,.button,.primary-action,.secondary-action,.list-page-link,.action-overflo
 .data-panel>.data-table-wrap,.composition-collection>.data-table-wrap{margin:10px 0 0;border-top:0}
 .data-table-wrap table,.data-table-wrap tbody{display:block}
 .data-table-wrap thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
-.data-table-wrap tr[data-compact-card=true]{display:grid;gap:2px;margin:0 0 8px;padding:8px 10px;border:1px solid var(--rule);border-radius:4px;background:var(--sheet)}
-.data-table-wrap tr[data-compact-card=true] td{display:grid;grid-template-columns:minmax(104px,38%) minmax(0,1fr);gap:10px;align-items:center;height:auto;min-height:32px;padding:3px 0;border:0;background:transparent;text-align:left}
-.data-table-wrap tr[data-compact-card=true] td::before{content:attr(data-column-label);color:var(--muted);font-size:11px;font-weight:500;letter-spacing:0;text-transform:none}
-.data-table-wrap tr[data-compact-card=true] td:has(.cell-numeric),.data-table-wrap tr[data-compact-card=true] td[data-cell-kind=number]{text-align:right}
-.data-table-wrap tr[data-compact-card=true] td:has(.cell-numeric)::before,.data-table-wrap tr[data-compact-card=true] td[data-cell-kind=number]::before{text-align:left}
-.data-table-wrap tr[data-compact-card=true] .selection-cell{width:auto}
 .bulk-bar{align-items:flex-start;flex-direction:column}
 .bulk-bar .secondary-action{width:100%}
 table.draft-lines.form-fields,.draft-lines tbody,.draft-lines tr,.draft-lines td{display:block;width:auto}
@@ -940,16 +995,6 @@ table.draft-lines.form-fields{border-top:0}
 .composition-progression-phone{display:block;margin:0;padding:0 16px 10px;color:var(--muted);font-size:12px}
 .composition-progression-phone:has(+.composition-progression-next){display:none}
 .composition-header-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
-.composition-progression-next .composition-local-actions,.composition-progression-next form,.composition-progression-next a.button,.composition-progression-next button{width:100%}
-.data-table-wrap tr[data-presented-row=true]{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-.data-table-wrap tr[data-presented-row=true] td{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
-.data-table-wrap tr[data-presented-row=true] td[data-cell-role=primary]{grid-column:1/-1}
-.data-table-wrap tr[data-presented-row=true] td[data-cell-role=primary]::before{display:none}
-.data-table-wrap tr[data-presented-row=true] td[data-cell-role=detail],.data-table-wrap tr[data-presented-row=true] td[data-cell-role=actions]{grid-column:1/-1}
-.data-table-wrap tr[data-presented-row=true] td[data-cell-role=detail]::before,.data-table-wrap tr[data-presented-row=true] td[data-cell-role=actions]::before{display:none}
-.composition-collection .data-table-wrap:not([data-compact=scrollTable]) td{white-space:normal;overflow-wrap:anywhere}
-.composition-collection .data-table-wrap:not([data-compact=scrollTable]) td[data-cell-role=actions]{display:flex;flex-direction:row;justify-content:space-between;align-items:center;flex-wrap:wrap}
-.composition-collection .data-table-wrap:not([data-compact=scrollTable]) td[data-cell-role=actions] form{flex:1}
 .composition-local-actions{display:flex;align-items:center}
 .composition-local-actions button{width:100%;min-height:44px}
 .composition-task-dialog:modal{inset:auto 0 0 0;margin:0;max-height:calc(100dvh - 56px);width:100vw;max-width:none;border-radius:10px 10px 0 0;border-left:0;border-right:0;border-bottom:0}
@@ -962,21 +1007,21 @@ table.draft-lines.form-fields{border-top:0}
 .data-table-wrap[data-compact=scrollTable] table{display:table;width:100%}
 .data-table-wrap[data-compact=scrollTable] tbody{display:table-row-group}
 .data-table-wrap[data-compact=scrollTable] thead{display:table-header-group;position:static;width:auto;height:auto;overflow:visible;clip:auto}
-.data-table-wrap[data-compact=scrollTable] tr[data-compact-card=true]{display:table-row;margin:0;padding:0;border:0;background:transparent}
-.data-table-wrap[data-compact=scrollTable] tr[data-compact-card=true] td{display:table-cell;height:auto;padding:var(--row-y) 12px;border-bottom:1px solid var(--rule);text-align:left}
+.data-table-wrap[data-compact=scrollTable] tr[data-compact-card=true]{display:table-row;margin:0;padding:0;border:0;border-radius:4px;background:transparent}
+.data-table-wrap:where([data-compact=scrollTable]) tr[data-compact-card=true] td{background:transparent}
+.data-table-wrap[data-compact=scrollTable] tr[data-compact-card=true] .selection-cell{width:auto}
+.data-table-wrap[data-compact=scrollTable] tr[data-compact-card=true] td{display:table-cell;height:auto;min-height:32px;padding:var(--row-y) 12px;border-bottom:1px solid var(--rule);text-align:left}
 .data-table-wrap[data-compact=scrollTable] tr[data-compact-card=true] td[data-cell-role=quantity],.data-table-wrap[data-compact=scrollTable] tr[data-compact-card=true] td[data-cell-kind=number]{text-align:right}
 .data-table-wrap[data-compact=scrollTable] tr[data-compact-card=true] td{white-space:nowrap}
 .data-table-wrap[data-compact=scrollTable] tr[data-compact-card=true] td::before{display:none}
 /* The labelled card uses the same inset as the section that introduces it. */
-.composition-collection:not([data-composition-rail]) tr[data-presented-row=true],.draft-line,.composition-task-rows tr[data-task-row]{padding-inline:0;border-inline:0;border-radius:0}
-.composition-collection tr[data-presented-row=true] td:is([data-cell-role=quantity],[data-cell-role=progress]){align-items:flex-end;text-align:right}
-.composition-collection tr[data-presented-row=true] td[data-cell-role=actions]{order:1}
+.composition-collection:not([data-composition-rail]) [data-compact=scrollTable] tr[data-presented-row=true],.draft-line{padding-inline:0;border-inline:0;border-radius:0}
+.composition-collection [data-compact=scrollTable] tr[data-presented-row=true] td:is([data-cell-role=quantity],[data-cell-role=progress]){align-items:flex-end;text-align:right}
+.data-table-wrap[data-compact=scrollTable] tr[data-row-tone]{box-shadow:var(--card-marker)}
+.data-table-wrap[data-compact=scrollTable] tr[data-row-tone] td:first-child{box-shadow:none}
 .data-panel>.data-table-wrap[data-compact=scrollTable]{margin-inline:calc(-1 * var(--pad-x));max-width:calc(100% + 2 * var(--pad-x))}
 .data-panel>.data-table-wrap[data-compact=scrollTable] tr[data-compact-card=true] td:first-child{padding-inline-start:var(--pad-x)}
 .data-panel>.data-table-wrap[data-compact=scrollTable] tr[data-compact-card=true] td:last-child{padding-inline-end:var(--pad-x)}
-.composition-task-rows .data-table-wrap tr[data-task-row] :is(td[data-cell-role=quantity],td[data-cell-kind=number]){text-align:right}
-.data-panel>.data-table-wrap:not([data-compact=scrollTable]) tr[data-compact-card=true] :is(td:first-child,td:last-child){padding-inline:0}
-[data-declared-list]>.data-table-wrap:not([data-compact=scrollTable]) tr[data-compact-card=true]{padding-inline:0;border-inline:0}
 .draft-lines td[data-cell-kind=number]::before{text-align:right}
 
 }

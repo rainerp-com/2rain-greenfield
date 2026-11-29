@@ -3350,13 +3350,33 @@ test('the merged command bar renders both halves on the same two transition form
   const compiled = compileFixture(twoTransitionPackage());
   const policy = new RecordingPolicy('ALLOW');
   const executor = new InMemoryGenericExecutor();
-  const recordId = executor.seed(tenantA, 'Draft');
   const view = await issuedView(
     runtimeEntry(compiled, policy, {
       a: identity(tenantA, environmentA, principalA),
     }),
     'a',
   );
+  // The record stands in its draft state: the command bar offers only the
+  // moves that apply from the state a record is in (UX-COMMAND-BAR).
+  const stateFieldIds = new Set<string>();
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) node.forEach(visit);
+    else if (node && typeof node === 'object') {
+      const value = node as Record<string, unknown>;
+      if (
+        value.kind === 'transitionStateEffect' &&
+        typeof value.stateFieldId === 'string'
+      )
+        stateFieldIds.add(value.stateFieldId);
+      Object.values(value).forEach(visit);
+    }
+  };
+  visit(view.projections);
+  assert.equal(stateFieldIds.size, 1, 'one lifecycle field');
+  const recordId = executor.seedValues(tenantA, {
+    [FIXTURE_IDS.fieldIds.parentName]: 'Draft',
+    [[...stateFieldIds][0]!]: `${FIXTURE_IDS.namespace}:state.master_draft`,
+  });
   const rendered = await renderSurfaceRuntimeWithData(
     view,
     `/?surface=${encodeURIComponent(`${FIXTURE_IDS.namespace}:surface.master_record`)}&record=${encodeURIComponent(recordId)}`,
