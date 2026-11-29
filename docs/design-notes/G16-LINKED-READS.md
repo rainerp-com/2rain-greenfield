@@ -1,6 +1,7 @@
 # G16-LINKED-READS — read a field through a to-one link, in the reader's company
 
-Status: SKELETON (one consumer: validation rules). Gap G16 in
+Status: BUILT slice 1 (one consumer: validation rules). Design read: PROCEED WITH
+AMENDMENTS A1-A4 (`notes/CROSS-BUSINESS-GAPS:docs/design-notes/reads/G16-design-read.md`), all applied. Gap G16 in
 `notes/CROSS-BUSINESS-GAPS` (fab 4, log G16w, rep G23/G25). Critical: isolation.
 
 ## Shape
@@ -52,16 +53,25 @@ the company is a predicate the interpreter adds. `loadFormulaPaths`:
   `MODULE_VALIDATION_OPERAND_UNREADABLE` (fails closed, announces itself).
 
 The read grant is the target get's permission, checked under the current policy
-epoch (`#authorizeValidationReads`) with no company argument; the company comes
-from the record being written, which the gateway already authorized for its owner.
+epoch (`#authorizeValidationReads`) **in the source record's company** (A1): the
+get's `legalEntityScope` parameter carries the authorized create company
+(`systemInput`), or on update the owner locked in the `authorize(owner)` step. A
+user whose Account read is scoped to company A reads it for A's jobs only; a
+company-scoped get is never checked membership-only or without a company.
+
+On update the link is read from the STORED row (updates parse `relations` as
+empty, and the company is immutable). Any future re-link operation must evaluate
+the CANDIDATE link, not the stored one, or a job moved from a 1000-limit account
+to a 100-limit one is checked against 1000 (A4).
 
 ## Edge cases
 
 | Case | Outcome |
 | --- | --- |
 | Link empty | operand absent → comparison `unknown` → the rule refuses (as today) |
-| Target archived | archive predicate excludes it → unreadable → refused; `restrict` links also refuse at `requireRelationTarget` |
-| Target in another company | `sameEntity` FK refuses the stored link; the company predicate refuses a read even if a link existed |
+| Target archived | archive predicate excludes it → `MODULE_VALIDATION_OPERAND_UNREADABLE`. A job already linked to a since-archived account refuses every edit of a watched field (announced, not silent; accepted) |
+| Target in another company | On create the rule runs (`prepareMutation`) BEFORE the insert, so the company predicate, not the FK, is the guard: always `MODULE_VALIDATION_OPERAND_UNREADABLE`, whatever B's value (no value oracle, A2). The `sameEntity` FK is the second guard at insert |
+| Plain link (no rule) to another company | `requireRelationTarget` looks the target up in the writer's company over a company-carrying FK, so B's id and an unknown id both refuse `MODULE_RELATION_TARGET_NOT_FOUND`, same message (no existence oracle, A3) |
 | Shared source → owned target | compiler semantics `null`, the link itself is refused; the resolver refuses too |
 | Built-in company-owned target (PO, invoice) | stays refused: canonical has no `companyOwnership` on built-ins (narrow, slice 3) |
 | Target value changes later | the rule runs on the source's writes only; a later limit cut does not re-check old jobs (by design, like every rule) |
@@ -90,7 +100,27 @@ from the record being written, which the gateway already authorized for its owne
 3. **s3:** built-in company-owned targets via the pinned family table (`LEGAL_ENTITY_RELATION_RULES`), and views (Related Address, list columns through a link) under the list's issued company scope.
 4. **s4:** two hops (`relationIds.length` 2), each hop `sameEntity` or shared; X3 guards on transitions reuse it.
 
-## Questions for the design read
+## Conditions for later slices (design read; owed, not built)
+
+- **s2 derived values:** an unreadable operand refuses the write, never stores 0/null;
+  the derived field's classification is >= the source field's (the stored copy must
+  not launder access), and it is documented as a snapshot (not re-derived).
+- **s3 views:** a list for companies {A,B} joins `target.legal_entity_id =
+  row.legal_entity_id` (not `IN scope`) and checks the target get per company in
+  scope; an unreadable column renders blank exactly like an empty link; archived
+  display is decided separately. Built-ins: only pinned `sameEntity`, never
+  `crossEntityAllowed` between owned families; the runtime FK-column check stays.
+- **s4 two hops:** every owned hop is read in the ROOT record's company; refuse
+  owned → shared → owned; each hop has its own grant, archive predicate and lock;
+  unreadable at hop 1 and hop 2 is the same code.
+
+## Questions for the design read (answered: read Q1-Q5)
+
+Q1 source company, plus the target get authorized for it (A1). Q2 FK + predicate is
+enough; no same-permission compile refusal. Q3 confirmed (gateway authorizes the
+create company before `execute`). Q4 through a rule always UNREADABLE; plain link
+NOT_FOUND for both (A3). Q5 eval case owed in s1: V04 in `VALIDATION_FOLLOWUP_CASES`.
+
 
 1. Is the source record's company the right reader scope, rather than an issued
    per-company read scope for the target get? (Today the grant is checked without a company.)

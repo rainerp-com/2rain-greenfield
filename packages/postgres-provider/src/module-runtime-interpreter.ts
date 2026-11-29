@@ -12,7 +12,10 @@ import {
   declaresTemplateCreate,
   templateCreateSurface,
 } from '../../runtime/src/record-template-library.js';
-import type { GroupedExecution } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  type GroupedExecution,
+} from '../../runtime/src/semantic-query-gateway.js';
 import {
   trustedContextForRequestRuntimeView,
   legalEntityIdsFromIssuedReadScope,
@@ -826,10 +829,20 @@ export class PostgresModuleRuntimeInterpreter
   ): Promise<SemanticOperationResultEnvelope> {
     let policyVersion = request.policyVersion;
     const parsedInput = parseMutationInput(request.definition, request.input);
-    const authorizedValidationReads = await this.#authorizeValidationReads(
-      request,
-      parsedInput,
-    );
+    // G16 A1: a company-scoped target get is authorized in the SOURCE
+    // record's company: the authorized create company here, and on update
+    // the owner locked in the authorize step below (never membership-only).
+    const deferValidationReads =
+      !!authorize && request.definition.effect.kind !== 'createRecordEffect';
+    const authorizedValidationReads = deferValidationReads
+      ? new Set<string>()
+      : await this.#authorizeValidationReads(
+          request,
+          parsedInput,
+          typeof parsedInput.systemInput?.value === 'string'
+            ? parsedInput.systemInput.value
+            : null,
+        );
     const actor = await this.actorIssuer.issue(request.context);
     const creating =
       request.definition.effect.kind === 'createRecordEffect' &&
@@ -1334,6 +1347,13 @@ export class PostgresModuleRuntimeInterpreter
             request.context,
             () => authorize(owner),
           );
+          if (deferValidationReads)
+            for (const queryId of await this.#authorizeValidationReads(
+              request,
+              parsedInput,
+              owner,
+            ))
+              authorizedValidationReads.add(queryId);
         },
         async (client, stored) => {
           if (!selection?.applied) return stored;
@@ -1381,6 +1401,7 @@ export class PostgresModuleRuntimeInterpreter
   async #authorizeValidationReads(
     request: SemanticOperationExecutionRequest,
     input: MutationInput,
+    company: string | null,
   ) {
     const { view } = request;
     const projection = view.projections.formulaRule;
@@ -1397,19 +1418,32 @@ export class PostgresModuleRuntimeInterpreter
     if (!this.#validationReadPolicy) return authorized;
     try {
       const policy = await this.#validationReadPolicy(view.release.releaseId);
-      const allow = (permissionId: string, queryId: string, kind: string) =>
+      const allow = (
+        permissionId: string,
+        queryId: string,
+        kind: string,
+        args: Record<string, string>,
+      ) =>
         authorizeCurrentPolicy(policy, view, permissionId, {
           kind,
           queryId,
           schemaVersion: QUERY_POLICY_INPUT_VERSION,
           requestId: view.requestId,
-          arguments: {},
+          arguments: args,
         });
       for (const [queryId, permissionId] of reads) {
+        // A company-scoped get is checked exactly as a direct get of it in
+        // the source record's company would be; without one it stays unread.
+        const scope = registeredSemanticQueryFromPinnedView(view, queryId)
+          ?.legalEntityScope?.operand.parameterId;
+        if (scope && company === null) continue;
+        const args: Record<string, string> =
+          scope && company !== null ? { [scope]: company } : {};
         const boundary = await allow(
           QUERY_BOUNDARY_PERMISSION_ID,
           queryId,
           'semanticQueryPolicyInput',
+          args,
         );
         if (
           boundary.decision !== 'ALLOW' ||
@@ -1420,6 +1454,7 @@ export class PostgresModuleRuntimeInterpreter
           permissionId,
           queryId,
           'registeredSemanticQueryPolicyInput',
+          args,
         );
         if (
           decision.decision === 'ALLOW' &&
@@ -2623,6 +2658,12 @@ async function insertRecord(
       relation,
       recordId,
       parentGuards,
+      entity.legalEntity &&
+        input.systemInput?.contract.physicalColumn ===
+          entity.legalEntity.column &&
+        typeof input.systemInput.value === 'string'
+        ? input.systemInput.value
+        : null,
     );
     columns.push(relation.relationColumn.physicalName);
     parameters.push(parameter(values, recordId));
@@ -2713,17 +2754,28 @@ async function requireRelationTarget(
   relation: StorageTargetPayloadV1['relations'][number],
   recordId: string,
   parentGuards: readonly SemanticOperationParentGuard[],
+  sourceCompany: string | null = null,
 ): Promise<void> {
   const target = requiredEntity(storage, relation.targetEntityId);
   const values: unknown[] = [];
+  const predicates = [
+    `${quoted(target.recordIdentity.column)} = ${parameter(values, recordId)}`,
+  ];
+  // G16 A3: over a link whose foreign key carries the company, another
+  // company's id is looked up in the writer's company, so it refuses exactly
+  // as an unknown id does (no existence oracle across companies).
+  const targetScope = legalEntityReadScopeRequirement(target);
+  if (
+    sourceCompany !== null &&
+    targetScope &&
+    relation.foreignKey.sourceColumns.includes(targetScope.column) &&
+    relation.foreignKey.targetColumns.includes(targetScope.column)
+  )
+    predicates.push(
+      `${quoted(targetScope.column)} = ${parameter(values, sourceCompany)}::uuid`,
+    );
   const result = await client.query<QueryResultRow>(
-    selectSql(
-      target,
-      [
-        `${quoted(target.recordIdentity.column)} = ${parameter(values, recordId)}`,
-      ],
-      'LIMIT 1 FOR SHARE',
-    ),
+    selectSql(target, predicates, 'LIMIT 1 FOR SHARE'),
     values,
   );
   const parent = result.rows[0] ? rawRecord(target, result.rows[0]) : null;
