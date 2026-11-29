@@ -30,7 +30,6 @@ import {
   withTrustedRequestTransaction,
   withTrustedRequestRead,
   withReadSnapshot,
-  withoutReadSnapshot,
   setTransactionDeadline,
 } from './request-context.js';
 import { LEDGER_JOURNAL_READ_GRANT } from './ledger-capability-executor.js';
@@ -289,6 +288,10 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
         'checkbox',
         ask.showZero ?? '',
       );
+    // A nested reader may release its transaction to record a denial. Verify the
+    // identity of the snapshot before disclosing any composed result.
+    const heldSnapshot = () =>
+      withTrustedRequestRead(pool, ctx, async (_client, held) => held);
     const build = async () => {
       const anchor = registeredQueryFromPinnedView(view, owner);
       if (
@@ -385,9 +388,12 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
             peer.outcome === 'exact' && peer.records.length === 1
               ? peer.records[0]
               : undefined;
+          const fieldId = dependency.selections[0]!.fieldId;
           const value =
-            row?.recordId === company
-              ? row.values[dependency.selections[0]!.fieldId]
+            row?.recordId === company &&
+            !row.archived &&
+            !row.withheldFieldIds?.includes(fieldId)
+              ? row.values[fieldId]
               : undefined;
           if (value === null) relatedBoundary = 'open';
           else {
@@ -655,16 +661,27 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       return emit();
     };
     try {
-      return await withoutReadSnapshot(async () => {
-        const answer = await withReadSnapshot(pool, build, {
-          retry: false,
-          deadline: {
-            signal: AbortSignal.timeout(
-              Math.max(1, Math.ceil(end - performance.now())),
-            ),
-            remainingMilliseconds: remaining,
+      return await requestDeadline.run(remaining, async () => {
+        const answer = await withReadSnapshot(
+          pool,
+          async () => {
+            const first = await heldSnapshot();
+            const response = await build();
+            return first && (await heldSnapshot()) === first
+              ? response
+              : hidden;
           },
-        });
+          {
+            retry: false,
+            joinExisting: true,
+            deadline: {
+              signal: AbortSignal.timeout(
+                Math.max(1, Math.ceil(end - performance.now())),
+              ),
+              remainingMilliseconds: remaining,
+            },
+          },
+        );
         if (answer.outcome !== 'exact') return hidden;
         const live = await withTrustedRequestTransaction(
           pool,

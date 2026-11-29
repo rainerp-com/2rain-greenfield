@@ -302,7 +302,11 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                 ns + 'query.bookkeeping_trial_balance',
               );
               url.searchParams.set('inquiry.asOf', '2026-10-15');
-              const html = await (await fetch(url)).text();
+              const response = await fetch(url, {
+                signal: AbortSignal.timeout(20_000),
+              });
+              assert.equal(response.status, 200);
+              const html = await response.text();
               for (const expected of [
                 'General ledger detail',
                 '105.00',
@@ -395,8 +399,8 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
           await t.test(
             'journal access alone withholds stored document identifiers',
             async () => {
-              const type = ns + 'entity.purchase_order';
-              const recordId = randomUUID();
+              const type = ns + 'entity.inventory_period_lock';
+              const recordId = COMPANY; // The provisioned record carries its company's ID.
               await admin.query('SELECT ' + write, [
                 COMPANY,
                 'posting',
@@ -433,7 +437,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                 'USD',
               );
               assert.ok(
-                result && !JSON.stringify(result).includes(recordId),
+                result && !JSON.stringify(result.rows).includes(type),
                 'source identifier disclosed',
               );
               const posting = result.rows.find(
@@ -447,6 +451,52 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                   posting.record_id === null,
                 'withheld and absent source references were indistinguishable',
               );
+              // The same stored source becomes readable only with its own
+              // scoped grant. Give it inside a rollback so later cases retain
+              // the reader's original epoch.
+              await admin.query('BEGIN');
+              try {
+                await admin.query(
+                  'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,$4,$5)',
+                  [
+                    tenant_id,
+                    environment_id,
+                    role,
+                    ns + 'permission.inventory_period_lock_read',
+                    type,
+                  ],
+                );
+                const liveEpoch = (
+                  await admin.query(
+                    "SELECT 'northstar.current-policy/'||policy_version AS epoch FROM platform.current_policy_epochs WHERE (tenant_id,environment_id)=($1,$2)",
+                    [tenant_id, environment_id],
+                  )
+                ).rows[0].epoch;
+                const permitted = (
+                  await admin.query(select, [
+                    COMPANY,
+                    release_id,
+                    fence,
+                    liveEpoch,
+                    true,
+                    '2026-10-15',
+                    '2026-10-13',
+                    cash,
+                    'USD',
+                    false,
+                    'ordinary',
+                    null,
+                    50,
+                  ])
+                ).rows[0].page.rows.find(
+                  (r: { entry_kind: string }) => r.entry_kind === 'posting',
+                );
+                assert.equal(permitted.source_type_id, type);
+                assert.equal(permitted.record_id, recordId);
+                assert.equal(permitted.source_header_revision, '1');
+              } finally {
+                await admin.query('ROLLBACK');
+              }
             },
           );
           await t.test(

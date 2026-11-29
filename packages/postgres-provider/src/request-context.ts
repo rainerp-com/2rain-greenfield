@@ -256,12 +256,16 @@ export async function withReadSnapshot<T>(
    */
   options: {
     readonly retry?: boolean;
+    /** Compose a bounded read inside the caller’s current transaction, when available. */
+    readonly joinExisting?: boolean;
     readonly deadline?: {
       readonly signal: AbortSignal;
       readonly remainingMilliseconds: () => number;
     };
   } = {},
 ): Promise<T> {
+  const existing = options.joinExisting && currentReadSnapshot(pool);
+  if (existing && existing.acceptsReads) return work(() => existing.finish());
   const attempts = options.retry === false ? 1 : 2;
   for (let attempt = 1; ; attempt += 1) {
     const snapshot = new ReadSnapshot(pool, options.deadline);
@@ -370,6 +374,10 @@ class ReadSnapshot {
     },
   ) {}
 
+  get acceptsReads(): boolean {
+    return !this.#finished;
+  }
+
   /**
    * End the open snapshot and run `work` outside it, holding the page's turn
    * so no sibling read reopens one meanwhile: one connection per request.
@@ -470,11 +478,9 @@ class ReadSnapshot {
       if (!this.#client || !this.#identity) await this.#open(context);
       const client = this.#client!;
       try {
-        if (this.deadline)
-          await setTransactionDeadline(
-            client,
-            this.deadline.remainingMilliseconds,
-          );
+        const budget =
+          requestDeadline.getStore() ?? this.deadline?.remainingMilliseconds;
+        if (budget) await setTransactionDeadline(client, budget);
         return await joinedReads.run(this, () =>
           run(this.#roleBound(client, role), this.#held),
         );
