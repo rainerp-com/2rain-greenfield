@@ -11,6 +11,7 @@ import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic
 import { NS, worldOver, type AgentWorld } from '../agent/agent-world.js';
 import { canonical, f, ids, q, rel } from '../agent/arrange.js';
 import {
+  aggregateOnHand,
   reconcileOrders,
   runOrders,
 } from '../helpers/builtin-order-journey.js';
@@ -220,6 +221,11 @@ test(
               );
               const orders = await runOrders(world, false, instant, location);
               const count = await countStock(world, location);
+              // Posting the count supersedes the pre-count aggregate anchor.
+              assert.equal(
+                await aggregateOnHand(world, ids().notebook, location),
+                '3',
+              );
               const reconciliation = await reconcileOrders(world);
               assert.deepEqual(reconciliation, {
                 outcome: 'indeterminate',

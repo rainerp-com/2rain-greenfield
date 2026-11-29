@@ -277,6 +277,24 @@ export async function runOrders(
   assert.deepEqual(reserved, [['0', 'EA']]);
 
   // Reconcile a real aggregate anchor along with the documents, ledger and projections.
+  assert.equal(await aggregateOnHand(world, item, location), '4');
+  return {
+    movements,
+    balances,
+    received,
+    shipped,
+    reserved,
+    amounts,
+    due,
+    currency: posted.values[f('customer_invoice_currency')],
+  };
+}
+
+export async function aggregateOnHand(
+  world: AgentWorld,
+  item: string,
+  location: string,
+): Promise<string> {
   const horizon = new Date().toISOString();
   const onHand = await world.runtime.entry.run(
     { headers: { cookie: 'northstar-demo-actor=manager' } },
@@ -293,17 +311,7 @@ export async function runOrders(
         },
       }),
   );
-  assert.equal(canonical(String(onHand.value.value)), '4');
-  return {
-    movements,
-    balances,
-    received,
-    shipped,
-    reserved,
-    amounts,
-    due,
-    currency: posted.values[f('customer_invoice_currency')],
-  };
+  return canonical(String(onHand.value.value));
 }
 
 export async function reconcileOrders(world: AgentWorld) {
