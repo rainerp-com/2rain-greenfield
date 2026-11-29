@@ -474,7 +474,7 @@ test(
             'G15-FOREIGN',
         },
       );
-      const errors = [];
+      const errors: string[] = [];
       for (const parent of [foreignOrder, randomUUID()]) {
         await assert.rejects(create(parent, '1'), (err: unknown) => {
           assert.ok(err instanceof ModuleRuntimeInterpreterError);

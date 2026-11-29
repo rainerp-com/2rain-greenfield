@@ -104,3 +104,21 @@ test('G15 refuses mismatched source ownership, filtered queries, inferred eviden
     assert.match(result.message, message, change);
   }
 });
+
+test('G15 storage declarations reject editor-only table selection and display bindings', () => {
+  for (const key of ['pick', 'getQueryId', 'labelFieldId']) {
+    const source = structuredClone(authored);
+    const tiers = source.resolvedValues[0].tiers;
+    if (key === 'pick') tiers.pick = 'table';
+    else
+      tiers.tables[key] =
+        key === 'getQueryId'
+          ? 'northstar.app:query.price_list_get'
+          : 'northstar.app:field.price_list_code';
+    assert.throws(
+      () => normalizeApplicationPackage(source),
+      { name: 'CanonicalModelError', message: 'CANON_SCHEMA_INVALID' },
+      key,
+    );
+  }
+});

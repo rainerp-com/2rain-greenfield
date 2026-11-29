@@ -162,7 +162,12 @@ function resolvedValueParts(id: z.ZodType<string>) {
     schemaVersion: z.literal('v6'),
     entityId: id,
     referenceQueryId: id,
-    tiers: tieredSource,
+    tiers: tieredSource.omit({ pick: true }).extend({
+      tables: tieredSource.shape.tables.omit({
+        getQueryId: true,
+        labelFieldId: true,
+      }),
+    }),
   });
   const match = z.union([
     z.strictObject({ fieldId: id, value: z.string() }),

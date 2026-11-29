@@ -30,7 +30,7 @@ test('G15 measures the production lookup at 1.8 million rows on the shipped and 
             r.ownership === 'parentScopedChild',
         )!.relationColumn.physicalName,
       );
-      const lists = [];
+      const lists: string[] = [];
       for (let i = 0; i < 30; i++) {
         const list = await f.create(
           'price_list',

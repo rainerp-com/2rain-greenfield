@@ -1678,6 +1678,13 @@ async function readResolvedValue(
   });
   const selector = values[rule.referenceFieldId];
   const quantity = values[rule.rows.quantityFieldId];
+  const unavailable = () =>
+    failure(
+      'MODULE_RESOLVED_VALUE_UNAVAILABLE',
+      'No declared source supplies a value.',
+      rule.fieldId,
+    );
+  if (quantity == null || selector == null) throw unavailable();
   const fallback =
     'CASE ' +
     headerValue(rule.sourceByHeader.headerFieldId) +
@@ -1693,14 +1700,14 @@ async function readResolvedValue(
                            AND h.${pk(header)} = ${parentId} FOR NO KEY UPDATE)
     SELECT candidate.value::text AS ranked, candidate.source_id, candidate.table_id,
            ${fallback}::text AS fallback, f.${pk(ref)} AS fallback_id
-      FROM h JOIN ${from(ref)} f ON ${live(ref, 'f')} AND f.${pk(ref)}::text = ${bind(selector ?? null)}
+      FROM h JOIN ${from(ref)} f ON ${live(ref, 'f')} AND f.${pk(ref)}::text = ${bind(selector)}
       LEFT JOIN LATERAL (
         SELECT r.${column(rows, rule.rows.valueFieldId)} AS value, r.${pk(rows)} AS source_id, t.${pk(table)} AS table_id
           FROM ${from(table)} t JOIN ${from(rows)} r ON r.${fk(rule.rows.relationId)} = t.${pk(table)}
          WHERE ${live(table, 't')} AND ${live(rows, 'r')}
            ${matches.map((m) => 'AND ' + m).join(' ')}
            AND r.${column(rows, rule.rows.referenceFieldId)} = f.${pk(ref)}::text
-           AND r.${column(rows, rule.rows.minimumFieldId)} <= ${bind(quantity ?? null)}::numeric
+           AND r.${column(rows, rule.rows.minimumFieldId)} <= ${bind(quantity)}::numeric
            AND EXISTS (SELECT 1 FROM ${from(assigned)} a WHERE ${live(assigned, 'a')}
                  AND a.${fk(rule.tables.assignment.relationId)} = t.${pk(table)}
                  AND a.${column(assigned, rule.tables.assignment.fieldId)} = ${headerValue(rule.tables.assignment.headerFieldId)})
@@ -1715,11 +1722,7 @@ async function readResolvedValue(
     throw unreadable();
   }
   if (!row || (row.source_id === null && row.fallback === null))
-    throw failure(
-      'MODULE_RESOLVED_VALUE_UNAVAILABLE',
-      'No declared source supplies a value.',
-      rule.fieldId,
-    );
+    throw unavailable();
   const ranked = row.source_id !== null;
   const value: unknown = ranked ? row.ranked : row.fallback;
   const source: unknown = ranked ? row.source_id : row.fallback_id;

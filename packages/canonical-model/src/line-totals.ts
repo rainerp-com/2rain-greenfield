@@ -1021,8 +1021,7 @@ export function bindLineTotals(
       !table ||
       !assignment ||
       !row ||
-      !reference ||
-      tiers.pick
+      !reference
     )
       return invalid(
         'A resolved value requires a parent and stored row queries for its ranked sources.',
