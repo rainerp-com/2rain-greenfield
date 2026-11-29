@@ -73,9 +73,12 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
     (a.grant_id,a.tenant_id,a.environment_id,a.principal_id,a.release_id,a.fence,a.operation_id,a.company_id,
      a.source_entity_id,a.source_record_id,a.source_revision,a.line_digest,a.channel,a.human_id)=
     (g,north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),
-     nullif(current_setting('north_star.principal_id',true),'')::uuid,r,f,op,c,entity,record,revision,digest,ch,h)
-    FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'inventory.documentApprovalRequired'; END IF; END $$;
+     nullif(current_setting('north_star.principal_id',true),'')::uuid,r,f,op,c,entity,record,revision,digest,ch,h);
+  IF NOT FOUND THEN RAISE EXCEPTION 'inventory.documentApprovalRequired'; END IF;
+  IF NOT EXISTS (SELECT FROM platform.inventory_document_grants spent WHERE
+    (spent.tenant_id,spent.environment_id,spent.company_id,spent.source_entity_id,spent.source_record_id)=
+    (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,entity,record) AND spent.consumed_at IS NOT NULL)
+  THEN PERFORM FROM platform.inventory_document_grants a WHERE a.grant_id=g FOR UPDATE; END IF; END $$;
 
 CREATE FUNCTION platform.inventory_finish_document(g uuid,inv uuid,tx uuid,facts jsonb) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$

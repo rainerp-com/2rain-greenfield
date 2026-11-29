@@ -57,8 +57,8 @@
       "name": "x9-grant",
       "claim": "The kernel requires a matching durable human confirmation.",
       "file": "db/migrations/0090_document_stock_issue.sql",
-      "original": "IF NOT FOUND THEN RAISE EXCEPTION 'inventory.documentApprovalRequired'; END IF; END $$;",
-      "replacement": "IF NOT FOUND THEN RETURN; END IF; END $$;",
+      "original": "IF NOT FOUND THEN RAISE EXCEPTION 'inventory.documentApprovalRequired'; END IF;\n  IF NOT EXISTS",
+      "replacement": "IF NOT FOUND THEN RETURN; END IF;\n  IF NOT EXISTS",
       "test": {
         "files": ["test/postgres/document-stock-issue.test.ts"]
       },
@@ -101,6 +101,23 @@
           "file": "test/postgres/document-stock-issue.test.ts",
           "name": "a missing fact refuses stored and natural replay",
           "expected": "replay returned without its movement fact"
+        }
+      ]
+    },
+    {
+      "name": "x9-competing-keys",
+      "claim": "Both competing keys return the single committed stock effect.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      if (naturalReplay) {",
+      "replacement": "      if (naturalReplay && posting.postingRole !== 'issue') {",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "two competing keys and a lost response have one effect",
+          "expected": "both competing keys must return the committed issue"
         }
       ]
     }

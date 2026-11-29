@@ -251,10 +251,20 @@ test(
           await t.test(
             'two competing keys and a lost response have one effect',
             async () => {
-              const [first, second] = await Promise.all([
+              const pair = await Promise.allSettled([
                 post(ready, key),
                 post(ready),
               ]);
+              const results = pair.flatMap((r) =>
+                r.status === 'fulfilled' ? [r.value] : [],
+              );
+              assert.equal(
+                results.length,
+                2,
+                'both competing keys must return the committed issue',
+              );
+              const first = results[0]!,
+                second = results[1]!;
               assert.equal(first.outcome, 'succeeded');
               assert.deepEqual(
                 second.trust,
@@ -279,6 +289,19 @@ test(
               assert.equal(fact?.quantity_delta, '-2.000000000000000000');
               assert.equal(fact?.cost_object_record_id, cost);
               assert.equal(fact?.source_line_id, d.line);
+              const movement = f.storage.entities.find((e) => e.factStorage)!;
+              const columns = movement.factStorage!.fieldColumns;
+              const ledger = await pool.query(
+                `SELECT count(*)::int AS n, sum(${escapeIdentifier(columns.quantityDelta!)})::text AS delta
+                FROM north_star_module.${escapeIdentifier(movement.physicalTableName)} WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND ${escapeIdentifier(columns.sourceType)}=$4`,
+                [scope.t, scope.e, COMPANY, 'documentStock'],
+              );
+              assert.deepEqual(
+                ledger.rows,
+                [{ n: 1, delta: '-2.000000000000000000' }],
+                'a raced issue and retry must subtract stock exactly once',
+              );
+
               assert.equal(fact?.source_record_id, d.id);
               assert.equal(fact?.effect, 'issue');
               assert.equal(fact?.disposition, 'quantityOnly');
@@ -375,6 +398,22 @@ test(
             },
           );
           const fresh = await draft('11');
+          const changeLink = async (relation: string, id: string) => {
+            const client = await pool.connect();
+            try {
+              await client.query('BEGIN');
+              await client.query(
+                "SET LOCAL session_replication_role='replica'",
+              );
+              await client.query(
+                `UPDATE ${lineTable} SET ${link(relation)}=$1 WHERE record_id=$2`,
+                [id, fresh.line],
+              );
+              await client.query('COMMIT');
+            } finally {
+              client.release();
+            }
+          };
           await t.test(
             'a foreign cost object and an unknown object have identical refusals',
             async () => {
@@ -396,25 +435,9 @@ test(
                 'succeeded',
               );
               const foreign = await createHeader(other);
-              const change = async (id: string) => {
-                const client = await pool.connect();
-                try {
-                  await client.query('BEGIN');
-                  await client.query(
-                    "SET LOCAL session_replication_role='replica'",
-                  );
-                  await client.query(
-                    `UPDATE ${lineTable} SET ${link(f.block.roles.costObject)}=$1 WHERE record_id=$2`,
-                    [id, fresh.line],
-                  );
-                  await client.query('COMMIT');
-                } finally {
-                  client.release();
-                }
-              };
               try {
                 for (const id of [foreign, randomUUID()]) {
-                  await change(id);
+                  await changeLink(f.block.roles.costObject, id);
                   await runtime.entry.run(manager, async (view) => {
                     const definition = parsePinnedOperationCatalog(
                       view.projections.operation.payload,
@@ -451,17 +474,48 @@ test(
                   );
                 }
               } finally {
-                await change(cost);
+                await changeLink(f.block.roles.costObject, cost);
               }
             },
           );
           await t.test(
             'an inaccessible location is indistinguishable from an absent one',
             async () => {
+              const locationRole = randomUUID(),
+                membership = randomUUID(),
+                other = randomUUID();
+              const principal = (
+                await pool.query(
+                  'SELECT principal_id FROM platform.inventory_document_grants WHERE consumed_at IS NOT NULL LIMIT 1',
+                )
+              ).rows[0].principal_id;
+              await pool.query(
+                "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'document_location_reader')",
+                [scope.t, scope.e, locationRole],
+              );
+              await pool.query(
+                'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES($1,$2,$3,$4,$5)',
+                [
+                  scope.t,
+                  scope.e,
+                  locationRole,
+                  ns + 'permission.location_read',
+                  ns + 'entity.location',
+                ],
+              );
+              await pool.query(
+                'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,$3,$4,$5,$6)',
+                [scope.t, scope.e, membership, principal, locationRole, other],
+              );
               const perms = await pool.query(
                 `UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp()
-          WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL RETURNING role_id`,
-                [scope.t, scope.e, ns + 'permission.location_read'],
+          WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL AND role_id<>$4 RETURNING role_id`,
+                [
+                  scope.t,
+                  scope.e,
+                  ns + 'permission.location_read',
+                  locationRole,
+                ],
               );
               assert.ok(perms.rowCount);
               try {
@@ -474,7 +528,23 @@ test(
                   },
                   'unreadable location was revealed',
                 );
+                await changeLink(f.block.roles.location, randomUUID());
+                await assert.rejects(review(fresh.id), {
+                  code: 'INVENTORY_DOCUMENT_UNAVAILABLE',
+                  message: 'Unavailable',
+                  details: {},
+                });
+                await changeLink(f.block.roles.location, location);
+                await pool.query(
+                  'UPDATE platform.current_policy_memberships SET legal_entity_id=$1 WHERE membership_id=$2',
+                  [COMPANY, membership],
+                );
+                assert.ok(
+                  await review(fresh.id),
+                  'the shared location is readable in the stored company',
+                );
               } finally {
+                await changeLink(f.block.roles.location, location);
                 await pool.query(
                   `UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND role_id=ANY($4::uuid[])`,
                   [

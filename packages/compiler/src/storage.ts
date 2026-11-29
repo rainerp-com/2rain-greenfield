@@ -348,7 +348,7 @@ export interface StorageFactTarget {
     | 'sourceType'
     | 'unitId',
     string
-  >;
+  > & { quantityDelta?: string };
   mutability: 'appendOnly';
   partitioning: {
     keyColumns: readonly ['tenant_id', 'business_period'];

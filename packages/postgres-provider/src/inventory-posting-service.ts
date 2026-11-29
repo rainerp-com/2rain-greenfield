@@ -2310,90 +2310,95 @@ function resolvePostingStorage(
   );
   // Each registration names the read-back that observes the relation
   // column-for-column through `assertPersistedRowVerified`.
+  const registrations: PostingWriterRegistration[] = [
+    ...target.entities
+      .filter(
+        (entity) =>
+          entity.entityId.endsWith(':entity.goods_receipt') ||
+          entity.entityId.endsWith(':entity.purchase_order_received'),
+      )
+      .map((entity) => ({
+        relation: entity.physicalTableName,
+        verifiedBy: [verifyGoodsReceiptPosting],
+      })),
+    ...target.entities
+      .filter(
+        (entity) =>
+          entity.entityId.endsWith(':entity.shipment') ||
+          entity.entityId.endsWith(':entity.reservation') ||
+          entity.entityId.endsWith(':entity.reservation_balance') ||
+          entity.entityId.endsWith(':entity.sales_order_shipped'),
+      )
+      .map((entity) => ({
+        relation: entity.physicalTableName,
+        verifiedBy: [verifyShipmentPosting],
+      })),
+    { relation: movement.tableName, verifiedBy: [readBackMovements] },
+    // A routed row is observed by reading the PARTITIONED PARENT, which is the
+    // only correct way to read one: reading a partition directly would mean
+    // re-deriving the partition hash here. Detaching a partition makes the
+    // parent read-back return an incomplete set, which it refuses.
+    ...movementEntity.factStorage.partitioning.partitions.map((partition) => ({
+      relation: partition.physicalTableName,
+      verifiedBy: [readBackMovements],
+    })),
+    {
+      relation: movementEffectReservation.tableName,
+      verifiedBy: [assertMovementEffectReservations],
+    },
+    {
+      relation: stockCount.tableName,
+      verifiedBy: [readBackStockCountEvidence],
+    },
+    {
+      relation: stockCountLine.tableName,
+      verifiedBy: [readBackStockCountEvidence],
+    },
+    {
+      relation: transaction.tableName,
+      verifiedBy: [
+        verifyIssueCompanions,
+        assertCompanionIdentitiesPersisted,
+        assertAuthoredTransactionPersisted,
+        verifyGoodsReceiptPosting,
+        verifyShipmentPosting,
+      ],
+    },
+    {
+      relation: transactionLine.tableName,
+      verifiedBy: [
+        verifyIssueCompanions,
+        assertCompanionIdentitiesPersisted,
+        verifyGoodsReceiptPosting,
+        verifyShipmentPosting,
+      ],
+    },
+    ...(postedStockBalanceEntity
+      ? [
+          {
+            relation: postedStockBalanceEntity.physicalTableName,
+            verifiedBy: [assertPostedStockBalancesReconcile],
+          },
+        ]
+      : []),
+  ];
+  if (document) {
+    const relation = document.header.physicalTableName;
+    const slot = registrations.findIndex((r) => r.relation === relation);
+    if (slot < 0)
+      registrations.push({ relation, verifiedBy: [transitionDocumentStock] });
+    else
+      registrations[slot] = {
+        relation,
+        verifiedBy: [
+          ...registrations[slot]!.verifiedBy,
+          transitionDocumentStock,
+        ],
+      };
+  }
   const writerVerifiers = assertPostingWriterInventoryRegistered(
     writerInventory,
-    [
-      ...target.entities
-        .filter(
-          (entity) =>
-            entity.entityId.endsWith(':entity.goods_receipt') ||
-            entity.entityId.endsWith(':entity.purchase_order_received'),
-        )
-        .map((entity) => ({
-          relation: entity.physicalTableName,
-          verifiedBy: [verifyGoodsReceiptPosting],
-        })),
-      ...target.entities
-        .filter(
-          (entity) =>
-            entity.entityId.endsWith(':entity.shipment') ||
-            entity.entityId.endsWith(':entity.reservation') ||
-            entity.entityId.endsWith(':entity.reservation_balance') ||
-            entity.entityId.endsWith(':entity.sales_order_shipped'),
-        )
-        .map((entity) => ({
-          relation: entity.physicalTableName,
-          verifiedBy: [verifyShipmentPosting],
-        })),
-      ...(document
-        ? [
-            {
-              relation: document.header.physicalTableName,
-              verifiedBy: [transitionDocumentStock],
-            },
-          ]
-        : []),
-      { relation: movement.tableName, verifiedBy: [readBackMovements] },
-      // A routed row is observed by reading the PARTITIONED PARENT, which is the
-      // only correct way to read one: reading a partition directly would mean
-      // re-deriving the partition hash here. Detaching a partition makes the
-      // parent read-back return an incomplete set, which it refuses.
-      ...movementEntity.factStorage.partitioning.partitions.map(
-        (partition) => ({
-          relation: partition.physicalTableName,
-          verifiedBy: [readBackMovements],
-        }),
-      ),
-      {
-        relation: movementEffectReservation.tableName,
-        verifiedBy: [assertMovementEffectReservations],
-      },
-      {
-        relation: stockCount.tableName,
-        verifiedBy: [readBackStockCountEvidence],
-      },
-      {
-        relation: stockCountLine.tableName,
-        verifiedBy: [readBackStockCountEvidence],
-      },
-      {
-        relation: transaction.tableName,
-        verifiedBy: [
-          verifyIssueCompanions,
-          assertCompanionIdentitiesPersisted,
-          assertAuthoredTransactionPersisted,
-          verifyGoodsReceiptPosting,
-          verifyShipmentPosting,
-        ],
-      },
-      {
-        relation: transactionLine.tableName,
-        verifiedBy: [
-          verifyIssueCompanions,
-          assertCompanionIdentitiesPersisted,
-          verifyGoodsReceiptPosting,
-          verifyShipmentPosting,
-        ],
-      },
-      ...(postedStockBalanceEntity
-        ? [
-            {
-              relation: postedStockBalanceEntity.physicalTableName,
-              verifiedBy: [assertPostedStockBalancesReconcile],
-            },
-          ]
-        : []),
-    ],
+    registrations,
   );
   return Object.freeze({
     families,

@@ -1,3 +1,4 @@
+import { InventoryPostingError } from './inventory-posting-error.js';
 import { DOCUMENT_STOCK_DEPENDENCY_ROOT } from '../../compiler/src/document-stock-dependencies.js';
 import { type StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
@@ -89,7 +90,7 @@ export class DocumentStockExecutor {
                   [scope.operand.parameterId]:
                     scope.cardinality === 'exactlyOne' ? company : [company],
                 }
-              : {}),
+              : { legalEntityId: company }),
           },
         });
         const row = result.records.find((r) => r.recordId === id);
@@ -100,7 +101,7 @@ export class DocumentStockExecutor {
         throw error;
       }
     };
-    const visible = await get(header, record);
+    let visible = await get(header, record);
     const image = await withTrustedRequestTransaction(
       this.service.pool,
       request.context,
@@ -109,11 +110,10 @@ export class DocumentStockExecutor {
           readDocumentStock(client, request.context, b, company, record, false),
         ),
     );
-    if (
-      visible.revision !== image.revision &&
-      (await get(header, record)).revision !== image.revision
-    )
-      return stale();
+    if (visible.revision !== image.revision) {
+      visible = await get(header, record);
+      if (visible.revision !== image.revision) return stale();
+    }
     const references = new Map<string, number>();
     const witnesses = JSON.parse(image.references) as string[];
     for (const [index, l] of image.lines.entries()) {
@@ -137,13 +137,13 @@ export class DocumentStockExecutor {
         references.set(key, Number(revision));
       }
     }
-    return image;
+    return { image, header: visible };
   }
   async prepareIssueReview(
     request: IssueReviewRequest,
   ): Promise<OperationReview> {
     const binding = this.#binding(request.definition);
-    const image = await this.#discover(
+    const { image } = await this.#discover(
       request,
       binding,
       request.company,
@@ -184,7 +184,7 @@ export class DocumentStockExecutor {
     const company = v.arguments.company,
       record = v.recordId,
       revision = Number(v.expectedRevision);
-    const image = await this.#discover(request, binding, company, record);
+    const { image } = await this.#discover(request, binding, company, record);
     if (image.digest !== v.arguments.lineSetDigest) return stale();
     const authorization = {
       decisionInput: { legalEntityId: company },
@@ -293,14 +293,15 @@ export class DocumentStockExecutor {
     });
     let readBack = null;
     try {
-      const result = await this.service.queryGateway.invoke(view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: request.readBackDefinition.queryId,
-        arguments: request.authorization.readBackArguments,
-      });
-      readBack = result.records.find((r) => r.recordId === p.record) ?? null;
+      readBack = (await this.#discover(request, p.binding, p.company, p.record))
+        .header;
     } catch (error) {
-      if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
+      if (!(
+        error instanceof InventoryPostingError &&
+        (error.code === 'INVENTORY_DOCUMENT_UNAVAILABLE' ||
+          error.code === 'INVENTORY_DOCUMENT_REVIEW_CHANGED')
+      ))
+        throw error;
     }
     const { invocationId, changeDocumentId, domainEventId, outboxId } =
       posted.trust;
