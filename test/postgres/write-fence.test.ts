@@ -1,4 +1,4 @@
-// postgres-suite: postgres-34 (estimate 240 s)
+// postgres-suite: postgres-38 (estimate 240 s)
 /**
  * WRITE-FENCE-1 on PostgreSQL (docs/design-notes/WRITE-FENCE-1.md): an
  * ordinary UI write races a release swap whose live-row check (X12) refuses
