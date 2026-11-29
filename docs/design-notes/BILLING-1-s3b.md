@@ -61,8 +61,8 @@ credit for a negative difference (refused by name, s4a); no credit hold on Gener
 4. Refusals: any `differenceCents < 0` refuses the whole Generate (`billing.negativeDifference`, kept visible;
    never a negative line); a source or cursor that moved between the reads refuses `billing.sourceChanged`.
 5. Core supply (header lock first): stale draft lines are withdrawn (archived, released). A live draft the
-   service's lines name takes the new lines only when its counterparty, currency and company equal the
-   review's (fix 4); else a new draft header (counterparty = customer, currency = plan currency, company =
+   service's lines name (lines being withdrawn included) takes the new lines only when its counterparty,
+   currency and company equal the review's (fix 4); else a new draft header (counterparty = customer, currency = plan currency, company =
    the stored company, no number). One line per positive difference. Then the billed record and parent are
    held FOR SHARE at the reviewed revisions and the use cursor is compared through its registered fence.
 6. After the receipt: the core's supplied rows, then Billing's charge set, lines and merged pins; the coverage
@@ -95,8 +95,7 @@ without `drafts` keep reading no pins, so their bytes stay.
 open-ended agreed interval from day 0 (Jun 10 2027, Edmonton); each measured with `reviewArrearsCharges`)
 - **Day 0, Generate**: owed cycle [0,7); floor 7 days. Line L1 time `["time",band]`, period [0,7),
   210.00, fence (agreement r1). Draft D1 created, no number. Charge set CS1: no cycle (advance only).
-- **Day 0, re-run**: allocation 210.00 -> entitlement 210.00, difference 0.00 -> nothing written, no charge
-  set, no document change. A second re-run keyed afresh is the same. Issue D1 -> FN-000001 (number at issue).
+- **Day 0, re-run** (keyed afresh too): 210.00 - 210.00 = 0.00 -> nothing written. Issue D1 -> FN-000001.
 - **Day 7, Generate**: cycle [0,7) closed; owed [0,7) and [7,14) -> cumulative 420.00, allocated 210.00 ->
   L2 210.00, period [7,14), on a new draft D2 (D1 is issued, not open). CS2: cycle [0,7) -> checkpoint day 7.
 - **Day 8, the agreement is returned and its end set to day 8 (r2)**: D2's L2 fence (r1) no longer matches.
@@ -120,9 +119,10 @@ open-ended agreed interval from day 0 (Jun 10 2027, Edmonton); each measured wit
   linked to D1-D3; a corrected pickup in Booking fences the draft though the record did not move.
 
 ## 8. Owner rulings, where each holds
-No negative lines (positive differences of nets; a negative refuses). Timing, minimum term, kept cycles, held
-time, overrun once, meter allowance, perCycle-only amount discounts: the unchanged calculator; cumulative
-allocation drafts each cent once. Numbering per type and company at issue: the core. Currency: written once.
+No negative lines (a negative refuses). Calculator rulings (timing, minimum term, held time, overrun once, meter
+allowance, perCycle amount discounts) are unchanged; each cent is drafted once. Rulings 5/6: an opened cycle
+once ISSUED stays whole (it keeps counting; a shortening refuses as negative); a stale DRAFT is re-drafted on
+current evidence. Ruling 14 (one gap-free series per type and company, at issue): the core, pinned on PostgreSQL.
 
 ## 9. Rides along
 - R1: Generate is registered at product assembly with an engines-manifest row (no import side effect).
