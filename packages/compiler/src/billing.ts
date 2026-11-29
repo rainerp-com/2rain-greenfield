@@ -6,7 +6,12 @@ import {
   billingEvidenceQuery,
   type AuthoredBillingPlan,
 } from '../../canonical-model/src/billing.js';
-import { bindOpenItems } from '../../canonical-model/src/open-item.js';
+import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
+import {
+  bindOpenItems,
+  type OpenItemTypeBinding,
+} from '../../canonical-model/src/open-item.js';
+import type { DocumentTaxBinding } from '../../canonical-model/src/document-tax.js';
 import { resolveEngineRoleSource } from '../../canonical-model/src/engine-role-source.js';
 import {
   BILLING_PARENT_QUERY_KEY,
@@ -328,6 +333,13 @@ function billingDraftProblem(
   )
     return invalid;
   const lines = document.lines;
+  const classified = draftLinesProblem(
+    def,
+    p,
+    document,
+    item?.bindingVersion === 'openItem.issue/v1' ? item.tax : undefined,
+  );
+  if ('message' in classified) return `${invalid}: ${classified.message}`;
   const counterparty = def.relations.find(
     (r) => r.relationId === document.counterpartyRelationId,
   );
@@ -352,6 +364,7 @@ function billingDraftProblem(
     document.currencyFieldId,
     lines.amountFieldId,
     document.stateFieldId,
+    ...classified.written,
   ]);
   const writtenLinks = new Set([
     document.counterpartyRelationId,
@@ -399,4 +412,110 @@ function billingDraftProblem(
   )
     return invalid;
   return undefined;
+}
+
+/**
+ * BILLING-SUPPLY-SEAM: the classifications a drafted line carries. The
+ * supplier writes every one the document type declares, per component:
+ * the posting role when the type has a line role field (a role in its
+ * allowed set; none when it has no such field, so a role is never dropped),
+ * and the tax code when the type is taxed (a catalog-grammar literal, or a
+ * stored text field of the billed record; none when untaxed). A supplied
+ * classification field has no default: the activation backfill would fill
+ * a blank line without moving its revision, past the issue fence (design
+ * read amendment 1). Returns the fields the supplier then writes.
+ */
+function draftLinesProblem(
+  def: V6,
+  p: AuthoredBillingPlan,
+  document: OpenItemTypeBinding,
+  tax: DocumentTaxBinding | undefined,
+): { readonly message: string } | { readonly written: readonly string[] } {
+  const declared = p.bindings!.drafts!.lines ?? [];
+  const lineEntityId = document.lines!.entityId;
+  const roleFieldId = document.posting?.counterRole.lineRoleFieldId;
+  const allowed = new Set(document.posting?.counterRole.allowedRoleIds ?? []);
+  const codeFieldId = tax?.lineTaxCodeFieldId;
+  const lineField = (fieldId: string) =>
+    def.fields.find(
+      (f) => f.fieldId === fieldId && f.entity.targetId === lineEntityId,
+    );
+  for (const fieldId of [
+    roleFieldId,
+    codeFieldId,
+    tax?.lineExemptionReasonFieldId,
+    tax?.lineExemptComponentsFieldId,
+  ])
+    if (fieldId !== undefined) {
+      const field = lineField(fieldId);
+      if (field && 'defaultValue' in field && field.defaultValue !== undefined)
+        return { message: 'a supplied line classification has no default' };
+    }
+  const components = new Set(p.components.map((c) => c.id));
+  const seen = new Set<string>();
+  for (const entry of declared) {
+    if (!components.has(entry.componentId) || seen.has(entry.componentId))
+      return {
+        message: 'each drafted line names one distinct plan component',
+      };
+    seen.add(entry.componentId);
+  }
+  const entryOf = (componentId: string) =>
+    declared.find((entry) => entry.componentId === componentId);
+  const evidence = def.queries.find(
+    (q) => q.queryId === p.bindings!.evidenceQueryId,
+  );
+  for (const component of p.components) {
+    const entry = entryOf(component.id);
+    if (roleFieldId !== undefined) {
+      if (entry?.roleId === undefined || !allowed.has(entry.roleId))
+        return {
+          message:
+            'every component names a posting role the document type allows',
+        };
+    } else if (entry?.roleId !== undefined)
+      return {
+        message: 'a posting role needs a line role field on the document type',
+      };
+    const code = entry?.taxCode;
+    if (codeFieldId !== undefined) {
+      if (!code)
+        return {
+          message: 'every component on a taxed document names a tax code',
+        };
+      if ('code' in code && !TAX_CODE_PATTERN.test(code.code))
+        return { message: 'a literal tax code is a catalog code' };
+      if ('fieldId' in code) {
+        const field = def.fields.find(
+          (f) =>
+            f.fieldId === code.fieldId &&
+            f.entity.targetId === evidence?.sourceEntity.targetId,
+        );
+        if (
+          !field ||
+          field.lifecycle !== 'active' ||
+          field.fieldType.kind !== 'textFieldType'
+        )
+          return {
+            message:
+              'a tax code field is an active text field of the billed record',
+          };
+        if (
+          evidence?.queryType !== 'get' ||
+          !evidence.selections.some((s) => s.field.targetId === code.fieldId)
+        )
+          return {
+            message:
+              'a tax code field is selected by the billing evidence query',
+          };
+      }
+    } else if (code !== undefined)
+      return { message: 'a tax code needs a taxed document type' };
+  }
+  return {
+    written: [
+      ...(roleFieldId !== undefined ? [roleFieldId] : []),
+      ...(codeFieldId !== undefined ? [codeFieldId] : []),
+    ],
+  };
 }

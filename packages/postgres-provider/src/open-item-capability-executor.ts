@@ -15,6 +15,7 @@ import {
 } from '../../canonical-model/src/open-item.js';
 import {
   lineExemptions,
+  TAX_CODE_PATTERN,
   type LineExemption,
 } from '../../canonical-model/src/document-tax.js';
 import {
@@ -1676,10 +1677,31 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
  * receipt, in the same transaction) writes their supplied rows, the fence
  * issue reads. A reused draft must still be a live draft of the same company,
  * counterparty and currency, held FOR SHARE before its lines are written.
+ *
+ * BILLING-SUPPLY-SEAM: a supplied line writes every classification the type
+ * declares (`suppliedLineCells`): its posting role into the line role field,
+ * its tax code into the line tax code field. The supplier passes the type's
+ * whole compiled issue binding, so a taxed type's tax block cannot be left
+ * out; issue stays the authority over what it posts and assesses.
  */
+export type OpenItemIssueBinding = Extract<
+  OpenItemOperationBinding,
+  { bindingVersion: 'openItem.issue/v1' }
+>;
+
+export interface SuppliedLine {
+  readonly lineId: string;
+  /** Amount in minor units of two decimals (cents). */
+  readonly cents: string;
+  /** The posting role, on a type whose posting has a line role field. */
+  readonly roleId?: string | undefined;
+  /** The tax code, on a taxed type: written exactly as given. */
+  readonly taxCode?: string | undefined;
+}
+
 export interface SuppliedDraft {
   readonly storage: StorageTargetPayloadV1;
-  readonly item: OpenItemTypeBinding;
+  readonly issue: OpenItemIssueBinding;
   readonly tenantId: string;
   readonly environmentId: string;
   readonly company: string;
@@ -1687,12 +1709,39 @@ export interface SuppliedDraft {
   readonly currency: string;
   /** A draft to add to; absent creates a new one (no number). */
   readonly documentId?: string | undefined;
-  /** Amounts in minor units of two decimals (cents). */
-  readonly lines: readonly {
-    readonly lineId: string;
-    readonly cents: string;
-  }[];
+  readonly lines: readonly SuppliedLine[];
   readonly withdraw: readonly string[];
+}
+
+/**
+ * The classification cells one supplied line writes, in a fixed order for a
+ * binding: the role when the posting has a line role field (one of its
+ * allowed roles, else `openItem.supplyRoleInvalid`), the tax code when the
+ * type is taxed (non-blank, in the catalog grammar, never trimmed, else
+ * `openItem.supplyTaxCodeMissing`). A role or code the type cannot store
+ * refuses (`supplyRoleUnbound`, `supplyTaxCodeUnbound`): it is never dropped,
+ * so a component's role is never booked to the default. Exemptions are not
+ * supplied: an exempt component takes an exempt code.
+ */
+export function suppliedLineCells(
+  issue: OpenItemIssueBinding,
+  line: Pick<SuppliedLine, 'roleId' | 'taxCode'>,
+): readonly { readonly fieldId: string; readonly value: string }[] {
+  const cells: { fieldId: string; value: string }[] = [];
+  const role = issue.item.posting?.counterRole;
+  if (role?.lineRoleFieldId !== undefined) {
+    if (line.roleId === undefined || !role.allowedRoleIds.includes(line.roleId))
+      return refused('openItem.supplyRoleInvalid');
+    cells.push({ fieldId: role.lineRoleFieldId, value: line.roleId });
+  } else if (line.roleId !== undefined)
+    return refused('openItem.supplyRoleUnbound');
+  if (issue.tax) {
+    if (line.taxCode === undefined || !TAX_CODE_PATTERN.test(line.taxCode))
+      return refused('openItem.supplyTaxCodeMissing');
+    cells.push({ fieldId: issue.tax.lineTaxCodeFieldId, value: line.taxCode });
+  } else if (line.taxCode !== undefined)
+    return refused('openItem.supplyTaxCodeUnbound');
+  return cells;
 }
 
 export async function writeSuppliedDraft(
@@ -1707,12 +1756,19 @@ export async function writeSuppliedDraft(
   }[];
 }> {
   const storage = new Storage(supply.storage);
-  const item = storage.item(supply.item);
-  const binding = supply.item;
+  const binding = supply.issue.item;
+  const item = storage.item(binding);
   if (!item.lines || !binding.lines || binding.scale < 2)
     return refused('openItem.supplyUnbound');
   const lines = item.lines;
   const lineEntity = storage.entity(binding.lines.entityId);
+  // Every classification is checked before anything is written.
+  const cells = supply.lines.map((line) =>
+    suppliedLineCells(supply.issue, line),
+  );
+  const cellColumns = (cells[0] ?? []).map(
+    ({ fieldId }) => `,${storage.column(lineEntity, fieldId)}`,
+  );
   const scope = [supply.tenantId, supply.environmentId];
   const currencyColumn = item.column(binding.currencyFieldId);
   const stateColumn = item.column(binding.stateFieldId);
@@ -1760,18 +1816,19 @@ export async function writeSuppliedDraft(
     }
     await withdrawLines(client, lines.table, scope, supply.withdraw);
     const factor = 10n ** BigInt(binding.scale - 2);
-    for (const line of supply.lines)
+    for (const [index, line] of supply.lines.entries())
       await client.query(
         `INSERT INTO ${lines.table}
            (tenant_id,environment_id,${quote(lineEntity.legalEntity!.column)},record_id,revision,archived_at,
-            ${lines.parent},${lines.amount})
-         VALUES ($1,$2,$3,$4,1,NULL,$5,$6::numeric)`,
+            ${lines.parent},${lines.amount}${cellColumns.join('')})
+         VALUES ($1,$2,$3,$4,1,NULL,$5,$6::numeric${cellColumns.map((_, k) => `,$${String(k + 7)}`).join('')})`,
         [
           ...scope,
           supply.company,
           line.lineId,
           documentId,
           decimal(BigInt(line.cents) * factor, binding.scale),
+          ...cells[index]!.map(({ value }) => value),
         ],
       );
     await recordCreations(
@@ -1851,7 +1908,7 @@ export async function recordSuppliedLines(
 export async function suppliedLineStates(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
-  item: OpenItemTypeBinding,
+  issue: OpenItemIssueBinding,
   scope: { readonly tenantId: string; readonly environmentId: string },
   lineIds: readonly string[],
 ): Promise<
@@ -1859,6 +1916,10 @@ export async function suppliedLineStates(
     string,
     {
       readonly revision: number;
+      /** The stored line role and tax code (null when blank or undeclared):
+       * a supplier compares them with what it would supply now. */
+      readonly roleId: string | null;
+      readonly taxCode: string | null;
       readonly archived: boolean;
       readonly documentArchived: boolean;
       readonly documentDraft: boolean;
@@ -1869,13 +1930,21 @@ export async function suppliedLineStates(
   >
 > {
   if (!lineIds.length) return new Map();
+  const item = issue.item;
   const storageOf = new Storage(storage);
   const target = storageOf.item(item);
-  if (!target.lines) return refused('openItem.supplyUnbound');
+  if (!target.lines || !item.lines) return refused('openItem.supplyUnbound');
+  const lineEntity = storageOf.entity(item.lines.entityId);
+  const lineText = (fieldId: string | undefined) =>
+    fieldId === undefined
+      ? 'NULL'
+      : `l.${storageOf.column(lineEntity, fieldId)}::text`;
   const result = await withModuleRuntimeRole(client, () =>
     client.query<{
       record_id: string;
       revision: string;
+      role: string | null;
+      tax_code: string | null;
       archived: boolean;
       document_archived: boolean;
       state: string | null;
@@ -1884,6 +1953,8 @@ export async function suppliedLineStates(
       company: string;
     }>(
       `SELECT l.record_id::text, l.revision::text, l.archived_at IS NOT NULL AS archived,
+              ${lineText(item.posting?.counterRole.lineRoleFieldId)} AS role,
+              ${lineText(issue.tax?.lineTaxCodeFieldId)} AS tax_code,
               h.archived_at IS NOT NULL AS document_archived,
               h.${target.column(item.stateFieldId)}::text AS state,
               h.${target.counterparty}::text AS party,
@@ -1900,6 +1971,8 @@ export async function suppliedLineStates(
       row.record_id,
       {
         revision: Number(row.revision),
+        roleId: row.role === '' ? null : row.role,
+        taxCode: row.tax_code === '' ? null : row.tax_code,
         archived: row.archived,
         documentArchived: row.document_archived,
         documentDraft: row.state === item.states.draft,

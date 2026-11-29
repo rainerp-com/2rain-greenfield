@@ -100,6 +100,7 @@ const suiteDefinitions = [
     excludedFiles: ['test/compiler/performance-budget.test.ts'],
     expectedFiles: [
       'test/compiler/adopted-language-shape.test.ts',
+      'test/compiler/billing-supply-seam.test.ts',
       'test/compiler/booking-commitments.test.ts',
       'test/compiler/compiler-semantic-profile.test.ts',
       'test/compiler/determinism.test.ts',
