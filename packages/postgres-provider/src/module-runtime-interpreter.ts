@@ -36,6 +36,10 @@ import {
 import { readGroupedSnapshotV2 } from './grouped-report-v2.js';
 import { withReadSnapshot } from './request-context.js';
 import {
+  withRecordRead,
+  withRecordWrite,
+} from './record-writer-transaction.js';
+import {
   mapPageBinding,
   finishMapPage,
   type MapCandidate,
@@ -709,7 +713,7 @@ export class PostgresModuleRuntimeInterpreter
       // and an insert), so it is no pure read: it never joins a page's read
       // snapshot and runs in its own transaction, as before (SPEED-1).
       if (request.definition.queryType === 'aggregate')
-        return await withTrustedRequestTransaction(
+        return await withRecordWrite(
           this.pool,
           request.context,
           async (client) => {
@@ -742,7 +746,7 @@ export class PostgresModuleRuntimeInterpreter
         )
           throw failure('MODULE_LIST_FIELD_INVALID', 'Invalid Map collection.');
         const mapRequest = request as SemanticQueryExecutionRequest;
-        return await withTrustedRequestRead(
+        return await withRecordRead(
           this.pool,
           request.context,
           async (client, snapshot) => {
@@ -759,7 +763,7 @@ export class PostgresModuleRuntimeInterpreter
       }
       // The pinned storage target is read as the runtime login role (release
       // artifacts); alone, the read then switches to the module role itself.
-      const loaded = await withTrustedRequestRead(
+      const loaded = await withRecordRead(
         this.pool,
         request.context,
         async (client, snapshot) => {
@@ -784,7 +788,7 @@ export class PostgresModuleRuntimeInterpreter
       // snapshot holds (verified once per snapshot), and an identical read --
       // the same query, arguments, plans and company scope on the same
       // release -- runs once: the snapshot cannot change between the two.
-      return await withTrustedRequestRead(
+      return await withRecordRead(
         this.pool,
         request.context,
         async (client, snapshot) => {

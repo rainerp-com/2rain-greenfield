@@ -67,6 +67,7 @@ import {
 import { PostgresImmutableReleaseRepository } from '../../packages/postgres-provider/src/release-repository.js';
 import { PostgresRequestRuntimeViewService } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { withRecordWriterTransaction } from '../../packages/postgres-provider/src/record-writer-transaction.js';
 import { TrustEvidenceError } from '../../packages/postgres-provider/src/trust/postgres-trust-service.js';
 import { TrustedActorEnvelopeIssuer } from '../../packages/postgres-provider/src/trust/trusted-actor-envelope.js';
 import {
@@ -100,6 +101,7 @@ import {
   LegalEntityReadScopePolicyDeniedError,
   REQUEST_RUNTIME_PROJECTION_FAMILIES,
   issueLegalEntityReadScope,
+  trustedContextForRequestRuntimeView,
   type CurrentPolicyDecisionRequest,
   type CurrentPolicyGateway,
   type CurrentPolicySubject,
@@ -438,6 +440,107 @@ test('release verification gives equal-depth required diamond paths distinct rec
       `diamond root ${pair.rootRecordId} must receive two distinct shared parents`,
     );
   }
+});
+
+test('the press and trust share the host transaction and preserve interactive create results', async () => {
+  await withOptionalRestrictRuntime('unset', async (runtime) => {
+    const { view, operations, namespace, runtimePool, interpreter } = runtime;
+    const context = trustedContextForRequestRuntimeView(view);
+    const queries = new SemanticQueryGateway(new AllowPolicy(), interpreter);
+    const recordId = randomUUID();
+    const input = {
+      recordId,
+      values: masterValues(namespace, 'Transaction probe'),
+    };
+    const key = randomUUID();
+    const create = () =>
+      operation(operations, view, 'master_create', input, namespace, key);
+    const read = () =>
+      query(queries, view, 'master_get', { recordId }, namespace);
+    const receiptCount = () =>
+      withTrustedRequestTransaction(
+        runtimePool,
+        context,
+        async (client) =>
+          (
+            await client.query(
+              'SELECT invocation_id FROM platform.semantic_operation_receipts WHERE idempotency_key=$1',
+              [key],
+            )
+          ).rowCount,
+      );
+
+    const rollback = new Error('host rolled back');
+    await assert.rejects(
+      withRecordWriterTransaction(runtimePool, context, async () => {
+        assert.equal((await create()).outcome, 'succeeded');
+        assert.equal(
+          await receiptCount(),
+          0,
+          'child receipt escaped its host transaction',
+        );
+        assert.equal(
+          (await read()).outcome,
+          'exact',
+          'read-back missed the uncommitted create',
+        );
+        throw rollback;
+      }),
+      (error) => error === rollback,
+    );
+    assert.equal((await read()).outcome, 'not-found');
+    assert.equal(await receiptCount(), 0);
+
+    const created = await create();
+    assert.equal(created.outcome, 'succeeded');
+    assert.equal(created.readBack?.recordId, recordId);
+    const facts = await withTrustedRequestTransaction(
+      runtimePool,
+      context,
+      async (client) =>
+        (
+          await client.query<{
+            change_id: string;
+            event_id: string;
+            invocation_id: string;
+            outbox_id: string;
+          }>(
+            'SELECT change_document_id AS change_id, domain_event_id AS event_id, invocation_id, outbox_id FROM platform.semantic_operation_receipts WHERE idempotency_key=$1',
+            [key],
+          )
+        ).rows[0]!,
+    );
+    // Wire order and field names from the interactive writer at eada00ce1.
+    // Resolve the generated identities independently from its committed receipt.
+    assert.equal(
+      JSON.stringify(created),
+      JSON.stringify({
+        kind: 'semanticOperationResult',
+        operationId: namespace + ':operation.master_create',
+        outcome: 'succeeded',
+        readBack: (await read()).records[0],
+        schemaVersion: 'northstar.semantic-operation-result/v1',
+        trust: {
+          changeDocumentId: facts.change_id,
+          domainEventId: facts.event_id,
+          invocationId: facts.invocation_id,
+          outboxId: facts.outbox_id,
+        },
+        unsupportedReason: null,
+      }),
+    );
+    const replay = await create();
+    assert.deepEqual(replay, created);
+    // A persisted receipt supplies the identical generated IDs on both paths.
+    // Compare its complete wire envelope without sorting keys or masking fields.
+    const joined = await withRecordWriterTransaction(
+      runtimePool,
+      context,
+      create,
+    );
+    assert.equal(JSON.stringify(joined), JSON.stringify(replay));
+    assert.equal(await receiptCount(), 1);
+  });
 });
 
 test('an unset optional restrict relation archives, restores, and verifies through the real operation path', async () => {
