@@ -88,6 +88,7 @@ export async function calendarSlots(
     hourCycle: 'h23',
   });
   const when = (instant: string, entry: SemanticRecordDto, id: string) => {
+    if (!Number.isFinite(Date.parse(instant))) return instant;
     const typed = SavedDateTimeSchema.safeParse(entry.values[id]);
     return (
       clock.format(Date.parse(instant)) +
@@ -145,7 +146,7 @@ export async function calendarSlots(
     const facts = body.facts
       .map(
         (f) =>
-          `<div><dt>${h(owner.list!.columns.find((c) => c.field === f.fieldId)?.label ?? f.fieldId)}</dt><dd>${h(formatValue(r.values[f.fieldId]))}</dd></div>`,
+          `<div><dt>${h(surface.calendarFactLabels?.find((c) => c.fieldId === f.fieldId)?.label ?? f.fieldId)}</dt><dd>${h(formatValue(r.values[f.fieldId]))}</dd></div>`,
       )
       .join('');
     return `<li>${title}<span>${h(time)}</span>${span ? '<span>' + span + '</span>' : ''}${e.after ? '<span>Continues after this window →</span>' : ''}${facts ? '<dl>' + facts + '</dl>' : ''}</li>`;

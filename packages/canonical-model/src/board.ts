@@ -117,7 +117,9 @@ export function fieldTypeKindOf(
 }
 export function collectionBindingConflicts(
   def: BoardSource,
-  body: Omit<BoardBody, 'grouping' | 'version'>,
+  body: Omit<BoardBody, 'grouping' | 'version' | 'listQuery'> & {
+    listQuery: Omit<BoardBody['listQuery'], 'tier'> & { tier: 'q0' | 'q1' };
+  },
   boundFields: BoardBody['facts'],
 ): BoardBindingConflict[] {
   const out: BoardBindingConflict[] = [];
@@ -319,6 +321,26 @@ export function boardBindingConflicts(
   return out;
 }
 
+export function collectionFactLabels(
+  def: BoardSource,
+  body: Pick<BoardBody, 'facts' | 'listSurfaceId'>,
+) {
+  const list = def.surfaces.find((s) => s.surfaceId === body.listSurfaceId)
+    ?.list as { columns: { field: string; label?: string }[] } | undefined;
+  return body.facts.map(({ fieldId }) => {
+    const label =
+      list?.columns.find((c) => c.field === fieldId)?.label ??
+      def.fields?.find((f) => f.fieldId === fieldId)?.label;
+    return {
+      fieldId,
+      label:
+        typeof label === 'string' && label.trim()
+          ? label.slice(0, 240)
+          : fieldId,
+    };
+  });
+}
+
 /** Labels and roles from the active release; a missing one falls back to its ID. */
 export function boardPresentation(
   def: BoardSource,
@@ -365,14 +387,7 @@ export function boardPresentation(
         ...(role && { role }),
       };
     }),
-    facts: body.facts.map(({ fieldId }) => ({
-      fieldId,
-      label: label(
-        list?.columns.find((c) => c.field === fieldId)?.label ??
-          def.fields?.find((f) => f.fieldId === fieldId)?.label,
-        fieldId,
-      ),
-    })),
+    facts: collectionFactLabels(def, body),
     moves: body.grouping.moves.map((m) => ({
       operationId: m.operationId,
       label: label(

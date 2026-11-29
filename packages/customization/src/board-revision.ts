@@ -97,8 +97,8 @@ export function collectionOffer(def: BoardSource, listSurfaceId: string) {
     !live(ownerQuery) ||
     !entityId ||
     query.readModel ||
-    query.tier !== 'q0' ||
-    (query.maximumResultCount as number) < 2 ||
+    (query.tier !== 'q0' && query.tier !== 'q1') ||
+    (query.maximumResultCount as number) < 1 ||
     target(ownerQuery.sourceEntity) !== entityId ||
     target(ownerQuery.permission) !== target(query.permission) ||
     hash(ownerQuery.filter) !== hash(query.filter) ||
@@ -174,12 +174,13 @@ export function collectionOffer(def: BoardSource, listSurfaceId: string) {
     .slice(0, 3);
   return {
     listLabel: String(owner.label),
+    maximumResultCount: Number(query.maximumResultCount),
     frame: {
       entityId,
       listSurfaceId,
       listQuery: {
         queryId: String(query.queryId),
-        tier: 'q0' as const,
+        tier: query.tier as 'q0' | 'q1',
         companyScope: companyScopeOf(query),
       },
       recordSurfaceId: String(record.surfaceId),
@@ -198,7 +199,12 @@ export function boardOffer(
   listSurfaceId: string,
 ): BoardOffer | null {
   const offer = collectionOffer(def, listSurfaceId);
-  if (!offer) return null;
+  if (
+    !offer ||
+    offer.maximumResultCount < 2 ||
+    offer.frame.listQuery.tier !== 'q0'
+  )
+    return null;
   const { frame, list, selected, defaultFacts } = offer;
   const { entityId } = frame;
   const machine = def.stateMachines?.find(
@@ -267,6 +273,7 @@ export function boardOffer(
     frame: {
       version: BOARD_MEMBER_VERSION,
       ...frame,
+      listQuery: { ...frame.listQuery, tier: 'q0' },
       grouping: {
         kind: 'lifecycleState',
         version: BOARD_MEMBER_VERSION,

@@ -15,7 +15,13 @@ export function calendarWindow(
 ) {
   const axis = new CivilCalendar(zone);
   const offset = Date.parse('1970-01-01T' + boundary + 'Z');
-  const today = civilDay(axis.wallAt(now) - offset);
+  const dayAt = (instant: number) => {
+    const wall = Math.floor(axis.wallAt(instant) / dayMs) * dayMs;
+    return civilDay(
+      instant < axis.resolveBoundary(wall + offset) ? wall - dayMs : wall,
+    );
+  };
+  const today = dayAt(now);
   const date = requested ?? today;
   const wall = Date.parse(date + 'T00:00:00Z');
   if (
@@ -60,7 +66,7 @@ export function calendarWindow(
     endInstant: boundaryAt(end),
     previous: civilDay(period === 'month' ? month(-1) : start - (end - start)),
     next: civilDay(period === 'month' ? month(1) : end),
-    dayAt: (ms: number) => civilDay(axis.wallAt(ms) - offset),
+    dayAt,
   };
 }
 type Window = ReturnType<typeof calendarWindow>;

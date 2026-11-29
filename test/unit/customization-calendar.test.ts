@@ -21,6 +21,15 @@ import {
   calendarWindow,
 } from '../../packages/runtime/src/calendar-window.js';
 import type { SemanticRecordDto } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { acknowledgementForBase } from '../helpers/reports-preceding-release.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  compileInSandbox,
+  serializeRelease,
+  parseSerializedRelease,
+} from '../../packages/customization/src/index.js';
+import { projectionPayload } from '../compiler/helpers.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 const axis = { kind: 'iana', zone: 'America/Vancouver' } as const;
 const dates = (record: Record<string, string | null>) =>
   ({
@@ -195,4 +204,59 @@ test('Calendar records stable choices, typed contracts and exactly one source; l
     calendarBindingsProblem({ surfaces: [] }, CALENDAR_READER, {})!,
     /floor/,
   );
+});
+
+test('the actual compiled Calendar admits its manifest and refuses an understated floor or a changed query selection', async () => {
+  const fieldId = 'northstar.app:field.location_status_changed_at';
+  const t = calendarTargets(base).find((t) =>
+    t.points.some((p) => p.point.fieldId === fieldId),
+  )!;
+  const patch = draftCalendarRevision(t, 'Changed', {
+    startFieldId: fieldId,
+    axis,
+    factFieldIds: [],
+  });
+  const compiled = await compileInSandbox({
+    base,
+    acknowledgement: acknowledgementForBase(base),
+    chain: [patch],
+    tip: serializeRelease(
+      parseCompiledApplication(
+        JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      ).application,
+    ),
+  });
+  assert.ok(
+    compiled.status === 'compiled',
+    JSON.stringify(compiled.status === 'compiled' ? null : compiled),
+  );
+  const release = parseSerializedRelease(compiled.steps[0]!.release).compiled;
+  const manifest = projectionPayload(
+    release,
+    PROJECTION_FAMILY_IDS.surfaceManifest,
+  );
+  const queries = projectionPayload<{
+    queries: { queryId: string; selections: { fieldId: string }[] }[];
+  }>(release, PROJECTION_FAMILY_IDS.queryCatalog);
+  const floor = release.bundle.releaseManifest.projections.find(
+    (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+  )!.requiredRuntimeCapability.minimumVersion;
+  assert.equal(floor, CALENDAR_READER);
+  assert.equal(calendarBindingsProblem(manifest, floor, queries), null);
+  assert.match(calendarBindingsProblem(manifest, floor - 1, queries)!, /floor/);
+  const tampered = structuredClone(queries);
+  const list = tampered.queries.find(
+    (q) => q.queryId === patch.body.listQuery.queryId,
+  )!;
+  list.selections = list.selections.filter((s) => s.fieldId !== fieldId);
+  assert.match(
+    calendarBindingsProblem(manifest, floor, tampered)!,
+    /query bindings/,
+  );
+});
+test('a repeated 01:30 business boundary assigns the second 01:15 to the new civil day', () => {
+  const instant = Date.parse('2026-11-01T09:15:00Z');
+  const w = calendarWindow('day', undefined, axis.zone, '01:30:00', instant);
+  assert.equal(w.date, '2026-11-01');
+  assert.equal(w.dayAt(instant), '2026-11-01');
 });

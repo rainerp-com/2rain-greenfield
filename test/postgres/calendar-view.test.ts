@@ -20,6 +20,7 @@ import {
   assertArchivedTenantEnvelope,
 } from '../helpers/archived-customization-runtime.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
+import { appointment, value } from '../helpers/date-time-field-suite.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 const tenantSlug = 'calendar-view';
 test(
@@ -53,9 +54,14 @@ test(
           );
           const prefix = 'northstar.app:field.custom_absence_',
             entity = 'northstar.app:entity.custom_absence';
-          const target = (await opened.service.targets()).calendars?.find(
-            (t) => t.frame.entityId === entity,
-          );
+          const appointmentField = {
+            ...appointment,
+            target: { kind: 'tenantRecordType', recordTypeId: entity },
+            fieldId: prefix + 'appointment',
+          };
+          await opened.service.activate(await draft(appointmentField));
+          const targets = (await opened.service.targets()).calendars!;
+          const target = targets.find((t) => t.frame.entityId === entity);
           assert.ok(target);
           const rev = draftCalendarRevision(target, 'Leave days', {
             startFieldId: prefix + 'first_day',
@@ -64,7 +70,22 @@ test(
             axis: { kind: 'iana', zone: 'America/Vancouver' },
             factFieldIds: [],
           });
-          const patch = await draft(rev);
+          const axis = rev.body.axis;
+          const typed = draftCalendarRevision(target, 'Appointments', {
+            startFieldId: appointmentField.fieldId,
+            axis,
+            factFieldIds: [],
+          });
+          assert.equal(typed.body.sources[0].kind, 'typedPoint');
+          const due = draftCalendarRevision(target, 'Due dates', {
+            startFieldId: prefix + 'first_day',
+            axis,
+            factFieldIds: [],
+          });
+          const patch = await draft({
+            kind: 'changeSet',
+            patches: [rev, typed, due],
+          });
           await withArchivedCustomizationRuntime(
             'f980c37c2b41e389c534b15ad2d05854827b3cca',
             async (run) => {
@@ -90,24 +111,71 @@ test(
             },
           );
           const world = worldOver(app.runtime, String(connection.database));
-          const create = async (name: string, start?: string, end?: string) => {
+          const create = async (
+            name: string,
+            start?: string,
+            end?: string,
+            civil?: string,
+          ) => {
             const result = await world.invoke('custom_absence_create', {
               recordId: randomUUID(),
               values: {
                 [prefix + 'name']: name,
+                ...(civil
+                  ? {
+                      [appointmentField.fieldId]: value(civil, {
+                        zone: 'America/Toronto',
+                      }),
+                    }
+                  : {}),
                 ...(start ? { [prefix + 'first_day']: start } : {}),
                 ...(end ? { [prefix + 'last_day']: end } : {}),
               },
             });
             assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
           };
-          await create('Toronto leave', '2026-03-08', '2026-03-08');
-          await create('Long absence', '2026-01-31', '2026-04-12');
+          await create(
+            'Toronto leave',
+            '2026-03-08',
+            '2026-03-08',
+            '2026-03-08T05:59',
+          );
+          await create(
+            'Long absence',
+            '2026-01-31',
+            '2026-04-12',
+            '2026-03-08T06:01',
+          );
           await create('Unscheduled leave');
           await create('Incomplete leave', '2026-03-08');
           const url = new URL('/', app.baseUrl);
           url.searchParams.set('surface', rev.surfaceId);
           url.searchParams.set('date', '2026-03-08');
+          const served = async (surface: string, date: string) => {
+            const target = new URL(url);
+            target.searchParams.set('surface', surface);
+            target.searchParams.set('date', date);
+            target.searchParams.set('period', 'day');
+            const response = await fetch(target);
+            assert.equal(response.status, 200);
+            return response.text();
+          };
+          const appointments = await served(typed.surfaceId, '2026-03-08');
+          assert.match(appointments, /01:59:00 (?:GMT|UTC)[−-]8/u);
+          assert.match(appointments, /03:01:00 (?:GMT|UTC)[−-]7/u);
+          assert.match(appointments, /America\/Toronto/u);
+          assert.match(
+            await served(due.surfaceId, '2026-03-08'),
+            /Toronto leave/u,
+          );
+          assert.doesNotMatch(
+            await served(rev.surfaceId, '2026-03-07'),
+            /Toronto leave/u,
+          );
+          assert.doesNotMatch(
+            await served(rev.surfaceId, '2026-03-09'),
+            /Toronto leave/u,
+          );
           const read = async (period: string, page?: string) => {
             const target = new URL(page ?? url.href, app.baseUrl);
             target.searchParams.set('period', period);

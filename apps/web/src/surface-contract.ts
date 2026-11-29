@@ -386,6 +386,7 @@ export interface CompiledSurfaceDefinition {
   readonly report?: ReportRevision;
   readonly popupActions?: readonly CompiledPopup[];
   readonly calendar?: SurfaceCalendar;
+  readonly calendarFactLabels?: BoardPresentation['facts'];
   readonly board?: SurfaceBoard;
   /** The Board's labels and roles, compiled from this release beside `board`. */
   readonly boardPresentation?: BoardPresentation;
@@ -1261,7 +1262,12 @@ function parseSurface(
         }
       : {}),
     ...(archetype === 'calendar'
-      ? { calendar: SurfaceCalendarSchema.parse(value.calendar) }
+      ? {
+          calendar: SurfaceCalendarSchema.parse(value.calendar),
+          calendarFactLabels: BoardPresentationSchema.shape.facts.parse(
+            value.calendarFactLabels,
+          ),
+        }
       : {}),
     ...(archetype === 'board'
       ? {

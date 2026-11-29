@@ -49,6 +49,9 @@ export const CalendarBodySchema = BoardBodySchema.omit({
   version: true,
 }).extend({
   version: z.literal(1),
+  listQuery: BoardBodySchema.shape.listQuery.extend({
+    tier: z.enum(['q0', 'q1']),
+  }),
   sources: z.tuple([CalendarSourceSchema]),
   axis: CalendarAxisSchema,
 });
@@ -201,7 +204,7 @@ export function calendarBindingConflicts(
   if (
     query &&
     (query.readModel ||
-      Number(query.maximumResultCount) < 2 ||
+      Number(query.maximumResultCount) < 1 ||
       (query.parameters as { parameterId: string }[] | undefined)?.some(
         (p) => p.parameterId !== parameter,
       ))

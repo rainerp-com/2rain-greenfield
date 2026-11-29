@@ -66,6 +66,8 @@ import {
   foldsUniqueText,
   REPORT_SOURCE_READER,
   boardPresentation,
+  collectionFactLabels,
+  type SurfaceCalendar,
   type BoardSource,
   type SurfaceBoard,
   bookingReaderFloor,
@@ -1685,7 +1687,13 @@ function surfaceManifestPayload(
             ? { measure: declared.measure }
             : {}),
           ...(declared && 'calendar' in declared && declared.calendar
-            ? { calendar: declared.calendar }
+            ? {
+                calendar: declared.calendar,
+                calendarFactLabels: collectionFactLabels(
+                  original as unknown as BoardSource,
+                  (declared.calendar as SurfaceCalendar).body,
+                ),
+              }
             : {}),
           ...(declared && 'board' in declared && declared.board
             ? {

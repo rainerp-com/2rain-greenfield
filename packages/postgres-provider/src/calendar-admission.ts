@@ -90,7 +90,7 @@ export function calendarBindingsProblem(
       (row(listQuery?.legalEntityScope).cardinality ?? 'none') !==
         body.listQuery.companyScope ||
       listQuery?.readModel ||
-      Number(listQuery?.maximumResultCount) < 2 ||
+      Number(listQuery?.maximumResultCount) < 1 ||
       record?.surfaceRole !== 'record' ||
       record.dataSourceQueryId !== body.getQueryId ||
       listQuery?.queryType !== 'list' ||
