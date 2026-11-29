@@ -33,6 +33,7 @@ import {
   line,
   note,
   NOTE,
+  NOTE_ACCOUNT,
   NOTE_LINES,
   NOTE_LINES_PARENT,
 } from '../helpers/open-item-fixture.js';
@@ -154,7 +155,7 @@ test(
           const notes = physical(NOTE),
             lines = physical(NOTE_LINES);
           /** Every live fee note line: its note, amount and note company. */
-          const drafted = async () =>
+          const drafted = async (party: string) =>
             (
               await pool.query<{
                 note: string;
@@ -169,8 +170,9 @@ test(
                    FROM ${lines.table} l JOIN ${notes.table} n
                      ON (n.tenant_id, n.environment_id, n.record_id) = (l.tenant_id, l.environment_id, l.${lines.relation(NOTE_LINES_PARENT)})
                   WHERE (l.tenant_id, l.environment_id) = ($1,$2) AND l.archived_at IS NULL
+                    AND n.${notes.relation(NOTE_ACCOUNT)} = $3
                   ORDER BY l.${lines.column(line('amount'))}`,
-                [tenant, environment],
+                [tenant, environment, party],
               )
             ).rows;
           const noteRevision = async (noteId: string) =>
@@ -217,15 +219,18 @@ test(
             assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
             return result.readBack!;
           };
-          const account = succeeded(
-            await world.invoke('custom_account_create', {
-              recordId: randomUUID(),
-              relations: {},
-              values: { [`${NS}field.custom_account_name`]: 'Harbour Clinic' },
-            }),
-          ).recordId;
+          const account = async (name: string) =>
+            succeeded(
+              await world.invoke('custom_account_create', {
+                recordId: randomUUID(),
+                relations: {},
+                values: { [`${NS}field.custom_account_name`]: name },
+              }),
+            ).recordId;
+          const harbour = await account('Harbour Clinic');
           const agreement = async (options: {
             company?: string;
+            customer?: string;
             proposal?: unknown;
             end?: ImmutableJsonValue;
           }) =>
@@ -245,7 +250,7 @@ test(
                     ),
                   }),
                 },
-                relations: { [CUSTOMER]: account },
+                relations: { [CUSTOMER]: options.customer ?? harbour },
               }),
             );
           const current = async (recordId: string) =>
@@ -288,22 +293,36 @@ test(
               })(),
             ),
           );
-          const hire = await agreement({});
+          /** One customer and one agreement per scenario, so each stands alone. */
+          const service = async (name: string) => {
+            const customer = await account(name);
+            const hire = await agreement({ customer });
+            return { customer, hire, lines: () => drafted(customer) };
+          };
+
+          /** Drafted, then issued at 210.00: the week opened three days ago. */
+          const issuedWeek = async (name: string) => {
+            const s = await service(name);
+            assert.equal(await generate(s.hire.recordId), 'succeeded');
+            const [draft] = await s.lines();
+            assert.equal(await issue(draft!.note, '210'), 'succeeded');
+            return { ...s, note: draft!.note };
+          };
 
           await t.test(
             'Generate drafts the opened week once, and a re-run adds nothing',
             async () => {
-              assert.equal(await generate(hire.recordId), 'succeeded');
-              const first = await drafted();
+              const s = await service('Once Rentals');
+              assert.equal(await generate(s.hire.recordId), 'succeeded');
               assert.deepEqual(
-                first.map((l) => [l.amount, l.company, l.number]),
+                (await s.lines()).map((l) => [l.amount, l.company, l.number]),
                 [['210.00', COMPANY, null]],
                 'the opened week must be drafted once, unnumbered, in the stored company',
               );
               // A re-run under a fresh request key: nothing is added.
-              assert.equal(await generate(hire.recordId), 'succeeded');
+              assert.equal(await generate(s.hire.recordId), 'succeeded');
               assert.deepEqual(
-                (await drafted()).map((l) => l.amount),
+                (await s.lines()).map((l) => l.amount),
                 ['210.00'],
                 'a re-run must never draft a covered period twice (double billing)',
               );
@@ -313,12 +332,14 @@ test(
           await t.test(
             'a source edit fences the draft until Generate refreshes it',
             async () => {
-              const [draft] = await drafted();
-              // Returned on day 2: the agreement's revision moves.
+              const s = await service('Fence Hire');
+              assert.equal(await generate(s.hire.recordId), 'succeeded');
+              const [draft] = await s.lines();
+              // The agreed end is set to yesterday: the agreement's revision moves.
               succeeded(
                 await world.invoke('custom_agreement_update', {
-                  recordId: hire.recordId,
-                  expectedRevision: await current(hire.recordId),
+                  recordId: s.hire.recordId,
+                  expectedRevision: await current(s.hire.recordId),
                   patch: { [ENDS]: civil(-1) },
                 }),
               );
@@ -327,49 +348,48 @@ test(
                 /openItem\.lineSourceChanged/u,
                 'a draft whose source moved must never be issued (fence bypass)',
               );
-              // The refresh withdraws the stale 210.00 and drafts two days.
-              assert.equal(await generate(hire.recordId), 'succeeded');
+              // The refresh withdraws the stale 210.00 and drafts two days
+              // onto the same draft.
+              assert.equal(await generate(s.hire.recordId), 'succeeded');
               assert.deepEqual(
-                (await drafted()).map((l) => [l.note, l.amount]),
+                (await s.lines()).map((l) => [l.note, l.amount]),
                 [[draft!.note, '60.00']],
                 'the stale line must be withdrawn and the period re-drafted on current evidence',
               );
               assert.equal(await issue(draft!.note, '60'), 'succeeded');
-              assert.match(
-                String((await drafted())[0]!.number),
-                /^FN-0+1$/u,
-                'issue must assign the number',
-              );
-              // Issued lines count: nothing more is due.
-              assert.equal(await generate(hire.recordId), 'succeeded');
-              assert.deepEqual(
-                (await drafted()).map((l) => l.amount),
-                ['60.00'],
-                'an issued period must never be drafted again (double billing)',
-              );
             },
           );
+
+          await t.test('an issued week is never drafted again', async () => {
+            const s = await issuedWeek('Issued Rentals');
+            assert.equal(await generate(s.hire.recordId), 'succeeded');
+            assert.deepEqual(
+              (await s.lines()).map((l) => l.amount),
+              ['210.00'],
+              'an issued period must never be drafted again (double billing)',
+            );
+          });
 
           await t.test(
             'a void bills the period again, and only once',
             async () => {
-              const [issued] = await drafted();
-              assert.equal(await voidNote(issued!.note), 'succeeded');
-              assert.equal(await generate(hire.recordId), 'succeeded');
-              const after = await drafted();
+              const s = await issuedWeek('Void Rentals');
+              assert.equal(await voidNote(s.note), 'succeeded');
+              assert.equal(await generate(s.hire.recordId), 'succeeded');
+              const after = await s.lines();
               assert.deepEqual(
                 after.map((l) => l.amount),
-                ['60.00', '60.00'],
+                ['210.00', '210.00'],
                 'a voided period must be billed again (lost period)',
               );
               assert.notEqual(
                 after.find((l) => l.number === null)?.note,
-                issued!.note,
+                s.note,
                 'the re-billed period goes on a new draft, never the voided item',
               );
-              assert.equal(await generate(hire.recordId), 'succeeded');
+              assert.equal(await generate(s.hire.recordId), 'succeeded');
               assert.equal(
-                (await drafted()).length,
+                (await s.lines()).length,
                 2,
                 'a re-run after the re-bill must add nothing (double billing)',
               );
@@ -379,7 +399,9 @@ test(
           await t.test(
             'a hand-added line on a billing draft is issued with it and never counts as coverage',
             async () => {
-              const draft = (await drafted()).find((l) => l.number === null)!;
+              const s = await service('Extras Hire');
+              assert.equal(await generate(s.hire.recordId), 'succeeded');
+              const [draft] = await s.lines();
               succeeded(
                 await world.invoke('custom_fee_note_lines_create', {
                   recordId: randomUUID(),
@@ -388,24 +410,38 @@ test(
                     [line('item')]: 'Delivery',
                     [line('amount')]: '25',
                   },
-                  relations: { [NOTE_LINES_PARENT]: draft.note },
+                  relations: { [NOTE_LINES_PARENT]: draft!.note },
                 }),
               );
-              assert.equal(await generate(hire.recordId), 'succeeded');
-              assert.equal(await issue(draft.note, '85'), 'succeeded');
-              // Ruling 14: numbered per type and company at issue, gap-free;
-              // the voided FN-000001 keeps its number.
+              assert.equal(await generate(s.hire.recordId), 'succeeded');
+              assert.equal(await issue(draft!.note, '235'), 'succeeded');
+              assert.equal(await generate(s.hire.recordId), 'succeeded');
               assert.deepEqual(
-                [...new Set((await drafted()).map((l) => l.number))].sort(),
-                ['FN-000001', 'FN-000002'],
-                'issue must number each fee note once, in one gap-free series per company',
-              );
-              assert.equal(await generate(hire.recordId), 'succeeded');
-              assert.deepEqual(
-                (await drafted()).map((l) => l.amount),
-                ['25.00', '60.00', '60.00'],
+                (await s.lines()).map((l) => l.amount),
+                ['25.00', '210.00'],
                 'a hand-added line must not stand in for, or add to, billed coverage',
               );
+            },
+          );
+
+          await t.test(
+            'issue numbers each fee note once, in one gap-free series per company (ruling 14)',
+            async () => {
+              // Every note issued above in company A, the voided one included.
+              const numbers = (
+                await pool.query<{ number: string }>(
+                  `SELECT ${notes.column(note('number'))} AS number FROM ${notes.table}
+                    WHERE (tenant_id, environment_id) = ($1,$2) AND ${notes.column(note('number'))} IS NOT NULL
+                    ORDER BY 1`,
+                  [tenant, environment],
+                )
+              ).rows.map((r) => r.number);
+              assert.deepEqual(
+                numbers,
+                numbers.map((_, k) => `FN-${String(k + 1).padStart(6, '0')}`),
+                'issue must number each fee note once, gap-free, at issue only',
+              );
+              assert.equal(numbers.length, 4, JSON.stringify(numbers));
             },
           );
 
