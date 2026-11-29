@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "packet": "G19-CLASS-RESERVATION",
+  "entries": [
+    {
+      "name": "booking-class-demand",
+      "claim": "An unassigned class place consumes one unit before dispatch.",
+      "file": "test/fixtures/booking-class-reservation.sql",
+      "original": "RETURN physical - booking_class_probe.demand(target,win,(answer->>'asOf')::timestamptz);",
+      "replacement": "RETURN physical;",
+      "test": {
+        "files": ["test/postgres/booking-availability.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-availability.test.ts",
+          "name": "class demand shares the unit diaries and dispatchers serialize on the last member",
+          "expected": "unassigned class places were reported free"
+        }
+      ]
+    },
+    {
+      "name": "booking-class-sibling-lock",
+      "claim": "Two dispatchers assigning different claims to one member serialize on the existing diary locks.",
+      "file": "test/fixtures/booking-class-reservation.sql",
+      "original": "PERFORM north_star_internal.booking_lock_diaries(ARRAY[target]);",
+      "replacement": "PERFORM 1;",
+      "test": {
+        "files": ["test/postgres/booking-availability.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-availability.test.ts",
+          "name": "class demand shares the unit diaries and dispatchers serialize on the last member",
+          "expected": "dispatchers did not serialize on the member diaries"
+        }
+      ]
+    }
+  ]
+}

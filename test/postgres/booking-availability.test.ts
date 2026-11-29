@@ -420,6 +420,220 @@ test('booking availability', async (t) => {
           );
         },
       );
+
+      await t.test(
+        'class demand shares the unit diaries and dispatchers serialize on the last member',
+        async () => {
+          await admin.query(
+            await readFile(
+              'test/fixtures/booking-class-reservation.sql',
+              'utf8',
+            ),
+          );
+          const classId = resource(70);
+          const unitNumbers = [71, 72, 73];
+          const unitIds = unitNumbers.map(resource);
+          const tomorrow = ['2030-02-12T16:00Z', '2030-02-12T18:00Z'] as const;
+          const claim = (
+            n: number,
+            r = 70,
+            quantity = '1',
+            hours = '09:00-11:00',
+          ) =>
+            call(
+              'hold',
+              { ...hold(n, r, hours, quantity), interval: local(hours, '12') },
+              r === 70 ? 'pool' : 'unit',
+            );
+          // The probe reuses the released quantity writer and its two stored endpoints.
+          // Give the class a real company so the BOOKING-2 read exercises company grants.
+          await admin.query(
+            'UPDATE north_star_module.test_booking_resources SET legal_entity_id=$1 WHERE record_id=ANY($2::uuid[])',
+            [company0, [classId, ...unitIds]],
+          );
+          const capacity = await call(
+            'setCapacity',
+            {
+              recordId: classId,
+              expectedOwnerRevision: 1,
+              resourceId: classId,
+              expectedRevision: 0,
+              quantity: '3',
+              reason: 'three registered members',
+            },
+            'pool',
+          );
+          assert.equal(capacity.revision, 1);
+          const {
+            rows: [diary],
+          } = await admin.query<{ resource_key: string }>(
+            'SELECT resource_key FROM platform.booking_resources WHERE record_id=$1',
+            [classId],
+          );
+          const classKey = diary!.resource_key;
+          // Use record IDs as the three diary keys so a returned pin identifies its member.
+          await admin.query(
+            `WITH units AS (
+            INSERT INTO platform.booking_resources(tenant_id,environment_id,resource_key,entity_id,company_id,record_id,kind,unit,quantity_scale)
+              SELECT tenant_id,environment_id,record_id,'example.booking:entity.asset',legal_entity_id,record_id,'unit','each',0
+                FROM north_star_module.test_booking_resources WHERE record_id=ANY($2::uuid[]) RETURNING resource_key)
+            INSERT INTO booking_class_probe.members SELECT $1,resource_key FROM units`,
+            [classKey, unitIds],
+          );
+          await as(admin, principal);
+          const free = async () =>
+            (
+              await admin.query<{ remaining: number }>(
+                "SELECT booking_class_probe.availability($1,1,'example.booking:query.availability',$2,tstzrange($3,$4,'[)')) AS remaining",
+                [release, classKey, ...tomorrow],
+              )
+            ).rows[0]!.remaining;
+          assert.equal(await free(), 3);
+          await as(admin, fixtureId('scoped'));
+          await assert.rejects(free(), /booking\.endpointUnavailable/u);
+          await as(admin, principal);
+          const first = await claim(50);
+          const second = await claim(54);
+          assert.equal(
+            await free(),
+            1,
+            'unassigned class places were reported free',
+          );
+          await claim(56, 71);
+          assert.equal(
+            await free(),
+            0,
+            'direct and anonymous demand did not share capacity',
+          );
+          await assert.rejects(claim(58, 72), /booking\.classCapacityTaken/u);
+          await assert.rejects(claim(58), /booking\.classCapacityTaken/u);
+
+          const assign = async (
+            client: PoolClient,
+            fact: Result,
+            unit?: string,
+          ) =>
+            (
+              await client.query<{ chosen: string }>(
+                'SELECT booking_class_probe.assign($1,$2,$3) AS chosen',
+                [fact.bookingId, fact.revision, unit ?? null],
+              )
+            ).rows[0]!.chosen;
+          await assert.rejects(
+            assign(admin, first, unitIds[0]),
+            /booking\.classUnitTaken/u,
+          );
+          await assert.rejects(
+            assign(reader, first),
+            /permission denied for schema booking_class_probe/u,
+          );
+          // Only fixture-owner sessions may exercise the unpublished assignment transition.
+          await reader.query('RESET ROLE');
+          const readerPid = (
+            await reader.query<{ pid: number }>(
+              'SELECT pg_backend_pid() AS pid',
+            )
+          ).rows[0]!.pid;
+          // Take the winner's locks in a transaction. Observe the other backend actually
+          // waiting, commit, then check both the loser's diagnostic and the persisted pins.
+          const race = async (
+            winner: Result,
+            loser: Result,
+            requested: string | undefined,
+            diagnostic: RegExp,
+          ) => {
+            await admin.query('BEGIN');
+            let contender:
+              Promise<{ chosen?: string; error?: unknown }> | undefined;
+            let finished = false;
+            try {
+              const chosen = await assign(admin, winner, requested);
+              contender = assign(reader, loser, chosen)
+                .then(
+                  (value) => ({ chosen: value }),
+                  (error: unknown) => ({ error }),
+                )
+                .finally(() => {
+                  finished = true;
+                });
+              const deadline = performance.now() + 10000;
+              let waiting = false;
+              while (!finished && !waiting && performance.now() < deadline) {
+                waiting = (
+                  await admin.query<{ waiting: boolean }>(
+                    'SELECT pg_backend_pid()=ANY(pg_blocking_pids($1)) AS waiting',
+                    [readerPid],
+                  )
+                ).rows[0]!.waiting;
+                if (!waiting)
+                  await new Promise((resolve) => setTimeout(resolve, 10));
+              }
+              await admin.query('COMMIT');
+              const other = await contender;
+              assert.ok(
+                waiting,
+                'dispatchers did not serialize on the member diaries',
+              );
+              assert.match(String(other.error), diagnostic);
+              return chosen;
+            } finally {
+              await admin.query('ROLLBACK');
+              await contender;
+            }
+          };
+          // Different claims request the same free member. An unassigned alternative
+          // remains for the losing claim. The second race has just one place and unit left.
+          const assigned = await race(
+            first,
+            second,
+            undefined,
+            /booking\.classUnitTaken/u,
+          );
+          assert.ok(unitIds.slice(1).includes(assigned));
+          assert.equal(
+            await free(),
+            0,
+            'assignment charged the same demand twice',
+          );
+          const last = unitIds.find(
+            (id) => id !== unitIds[0] && id !== assigned,
+          )!;
+          assert.equal(
+            await race(second, second, last, /booking\.staleRevision/u),
+            last,
+          );
+          const pins = (
+            await admin.query<{ booking_id: string; unit_key: string }>(
+              'SELECT booking_id,unit_key FROM booking_class_probe.pins',
+            )
+          ).rows;
+          assert.deepEqual(
+            new Map(pins.map((p) => [p.booking_id, p.unit_key])),
+            new Map([
+              [first.bookingId, assigned],
+              [second.bookingId, last],
+            ]),
+          );
+          assert.equal(pins.length, 2);
+          assert.equal(await free(), 0);
+
+          // No single extra unit can cover 12–14. A is taken throughout and
+          // the two others are taken on opposite halves. Every instant has one free.
+          await claim(60, 71, '1', '12:00-14:00');
+          await claim(62, 72, '1', '12:00-13:00');
+          await claim(64, 73, '1', '13:00-14:00');
+          await assert.rejects(
+            claim(66, 70, '1', '12:00-14:00'),
+            /booking\.classCapacityTaken/u,
+          );
+          // One quantity-three claim blocks a later direct writer on any member.
+          await claim(68, 70, '3', '14:00-15:00');
+          await assert.rejects(
+            claim(74, 73, '1', '14:00-15:00'),
+            /booking\.classCapacityTaken/u,
+          );
+        },
+      );
     } finally {
       issuer.release();
       reader.release();
