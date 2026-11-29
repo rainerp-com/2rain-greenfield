@@ -41,7 +41,7 @@ export function creditedProducerFiles(
         throw new Error(
           `LANGUAGE_COVERAGE_STALE_REACHABILITY_EVIDENCE: ${producer.id} (${producer.evidencePath}) was not produced by this run under the current definition of the producer.\n` +
             `${error.message}\n` +
-            `Rerun \`${producer.command}\`. Do not begin a new run: that makes every other producer's evidence stale. If it still mismatches, package.json and reachability-producers.ts name different files for ${producer.id}.`,
+            `Rerun \`${producer.command}\`. Do not begin a new run: that makes every other producer's evidence stale. If it still mismatches, package.json and reachability-producers.ts (or, for a PostgreSQL suite, its files' // postgres-suite: tags) name different files for ${producer.id}.`,
           { cause: error },
         );
       }

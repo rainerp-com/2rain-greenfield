@@ -1,3 +1,4 @@
+// postgres-suite: postgres-commercial
 /**
  * G16-LINKED-READS skeleton: a validation rule reads a field THROUGH a to-one
  * link to a company-owned record type, always in the writer's company. Two
