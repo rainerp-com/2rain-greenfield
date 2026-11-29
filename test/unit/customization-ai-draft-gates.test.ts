@@ -58,6 +58,8 @@ test('(a) scored kinds are read from the expectation, one case per shape', () =>
     'changeSet',
     'declareLifecycle',
   ]);
+  for (const id of ['BC01', 'BC02'])
+    assert.deepEqual(kinds(id), ['declareBookingClass']);
   assert.deepEqual(kinds('F01'), ['addField']);
   assert.deepEqual(kinds('W01'), ['saveWorkflow']);
   assert.deepEqual(kinds('F06'), ['addBoardViewRevision']);
@@ -90,6 +92,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_LAYOUT_CONFLICT: true,
   CUSTOMIZE_RECORD_TEMPLATE_CONFLICT: true,
   CUSTOMIZE_PRESENTATION_CONFLICT: true,
+  CUSTOMIZE_BOOKING_CLASS_CONFLICT: true,
   // A button bound to a Task the person may not run: final (filed).
   CUSTOMIZE_POPUP_CONFLICT: false,
   // REPORTS (merged 2026-11-22): final on main, not in the allowlist (filed).

@@ -23,6 +23,7 @@ import {
   type FormulaValidationRule,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
+import { BookingClassPatch } from './booking-class.js';
 import { DocumentTemplateRevisionSchema } from '../../canonical-model/src/document-template-schema.js';
 import {
   DocumentCategoryDefinitionSchema,
@@ -388,6 +389,7 @@ const addRatePlanVersion = z.strictObject({
 });
 
 const ChangeMemberSchema = z.discriminatedUnion('kind', [
+  BookingClassPatch,
   addRatePlanVersion,
   AddDateTimeFieldSchema,
   z.strictObject({
@@ -547,6 +549,7 @@ export type CustomizationPatch =
   SingleCustomizationPatch | z.infer<typeof changeSet>;
 export type CustomizationPatchKind = CustomizationPatch['kind'];
 export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
+  'declareBookingClass',
   'addRatePlanVersion',
   'addDateTimeField',
   'addAddressField',

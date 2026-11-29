@@ -20,6 +20,9 @@ export const AUTHORING_RULES: Readonly<
     'Field labels are distinct within one record type and within one line table; a new field must not reuse an existing field label of that record type.',
     'A record type has at most one link with a given label; a list has at most one saved view with a given name; Today has at most one metric card with a given name; a choice field cannot gain an option it already offers.',
   ],
+  CUSTOMIZE_BOOKING_CLASS_CONFLICT: [
+    'Bind each class once. The class and reservation owner need their released update permission and detail query. Members need a detail query.',
+  ],
   CUSTOMIZE_RECORD_TYPE_EXISTS: [
     'A new record type label must differ from every existing record type label.',
   ],

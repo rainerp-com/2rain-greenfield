@@ -1431,6 +1431,80 @@ export async function runBuildCase(
       result.behaviour = misses.length === 0;
       result.reasons.push(...misses);
     }
+    if (expect.outcome === 'bookingClass' && result.activated) {
+      const after = await catalog(world);
+      const bound = after.flatMap((op) =>
+        'booking' in op &&
+        op.booking?.resourceEntity === `${NS}:entity.${expect.resource}`
+          ? [{ op, binding: op.booking }]
+          : [],
+      );
+      const enroll = bound.find(
+        ({ binding }) =>
+          binding.operation === 'addMember' &&
+          binding.bindingVersion === 'booking.class/v1' &&
+          binding.memberEntity === `${NS}:entity.${expect.member}` &&
+          binding.ownerEntity === binding.resourceEntity,
+      );
+      const hold = bound.find(
+        ({ binding }) =>
+          binding.operation === 'hold' &&
+          binding.kind === 'class' &&
+          binding.ownerEntity === `${NS}:entity.${expect.owner}`,
+      );
+      if (
+        enroll &&
+        hold &&
+        result.kinds.length === 1 &&
+        result.kinds[0] === 'declareBookingClass'
+      ) {
+        const cls = await createRecord(world, after, expect.resource);
+        const member = await createRecord(world, after, expect.member);
+        const owner =
+          expect.owner === expect.resource
+            ? cls
+            : await createRecord(world, after, expect.owner);
+        const enrolled = await world.invoke(localOf(enroll.op.operationId), {
+          recordId: cls.recordId,
+          expectedRevision: cls.record.revision,
+          arguments: {
+            resourceId: member.recordId,
+            membershipRevision: 0,
+            reason: 'Enroll for dispatch',
+          },
+        });
+        const day = new Date(Date.now() + 7 * 86400000)
+          .toISOString()
+          .slice(0, 10);
+        const held = await world.invoke(localOf(hold.op.operationId), {
+          recordId: owner.recordId,
+          expectedRevision: owner.record.revision,
+          arguments: {
+            resourceId: cls.recordId,
+            quantity: '1',
+            interval: {
+              kind: 'time',
+              start: day + 'T09:00',
+              end: day + 'T10:00',
+            },
+          },
+        });
+        result.e2e =
+          typeof enrolled.capabilityResult === 'object' &&
+          enrolled.capabilityResult !== null &&
+          'change' in enrolled.capabilityResult &&
+          enrolled.capabilityResult.change === 'added' &&
+          typeof held.capabilityResult === 'object' &&
+          held.capabilityResult !== null &&
+          'state' in held.capabilityResult &&
+          held.capabilityResult.state === 'hold';
+        result.behaviour = result.e2e;
+      }
+      if (!result.behaviour)
+        result.reasons.push(
+          'The requested class must enroll a member and reserve one place for its owner.',
+        );
+    }
     if (expect.outcome === 'ratePlan' && result.activated) {
       const plans = await world.runtime.entry.run(MANAGER, (view) =>
         Promise.resolve(billingPlansIn(view.projections.surface.payload)),

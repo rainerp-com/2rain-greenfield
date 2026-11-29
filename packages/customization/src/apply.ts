@@ -8,6 +8,7 @@ import {
   type TemplateSource,
   type RecordTemplateBinding,
 } from '@north-star/canonical-model';
+import { applyBookingClass, retiredBookingClasses } from './booking-class.js';
 import { applyMapRevision } from './map-revision.js';
 import {
   compilePresentation,
@@ -87,6 +88,7 @@ export const TENANT_LOCAL_PREFIX = 'custom_' as const;
 export { CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS } from '@north-star/canonical-model';
 
 export type CustomizationRefusalCode =
+  | 'CUSTOMIZE_BOOKING_CLASS_CONFLICT'
   | 'CUSTOMIZE_CHOICE_PLATFORM_OWNED'
   | 'CUSTOMIZE_DUPLICATE_LABEL'
   | 'CUSTOMIZE_RECORD_TYPE_EXISTS'
@@ -146,6 +148,7 @@ export function applyCustomizationPatches(
     ),
   };
   const pastReports = supersededReports(patches);
+  const retiredClasses = retiredBookingClasses(patches);
   for (const [index, change] of patches.entries()) {
     const members = change.kind === 'changeSet' ? change.patches : [change];
     for (const patch of members) {
@@ -180,9 +183,10 @@ export function applyCustomizationPatches(
         previous,
         layoutReplay,
         board,
-        (patch.kind === 'addReportRevision' ||
+        ((patch.kind === 'addReportRevision' ||
           patch.kind === 'addMeasureRevision') &&
-          pastReports.has(patch.revisionId),
+          pastReports.has(patch.revisionId)) ||
+          (patch.kind === 'declareBookingClass' && retiredClasses.has(patch)),
       );
       if (outcome) return Object.freeze({ ...outcome, patchIndex: index });
       previous.push(patch);
@@ -348,6 +352,17 @@ export function applyOne(
       return declareLifecycle(authored, patch);
     case 'extendLifecycle':
       return extendLifecycle(authored, patch);
+    case 'declareBookingClass': {
+      const problem = applyBookingClass(
+        authored,
+        patch,
+        previous,
+        identityOnly,
+      );
+      return problem
+        ? refusal('CUSTOMIZE_BOOKING_CLASS_CONFLICT', problem)
+        : null;
+    }
     case 'declareDocumentTax':
       return declareDocumentTax(authored, patch, previous);
     case 'addRecordTemplateBindingRevision': {

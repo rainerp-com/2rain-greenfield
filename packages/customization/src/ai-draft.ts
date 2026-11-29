@@ -1,4 +1,5 @@
 import { draftTemplateBinding } from './record-template-binding.js';
+import { draftBookingClass } from './booking-class.js';
 import { draftReport } from './report-revision.js';
 import { draftMeasure } from './measure-revision.js';
 import { z } from 'zod';
@@ -232,6 +233,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             (target) =>
               `- ${target.entityId} — ${target.label} (${target.side === 'credit' ? 'a credit: set taxPoint true' : 'a charge'}; ${target.direction === 'payable' ? 'input tax' : 'output tax'})`,
           ),
+        ]
+      : []),
+    ...(targets.bookingClasses?.length
+      ? [
+          'Record types for class reservations (detail query and update permission IDs):',
+          ...targets.bookingClasses.map((o) => JSON.stringify(o)),
         ]
       : []),
     'Record types you can add a field to:',
@@ -749,6 +756,8 @@ function convertMember(
           req.templateBinding,
         ),
       ];
+    case 'declareBookingClass':
+      return [draftBookingClass(local().bookingClasses ?? [], input)];
     case 'addReportRevision': {
       const { report } =
         DRAFTER_SELECTION_SCHEMAS.addReportRevision.parse(input);

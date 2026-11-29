@@ -67,6 +67,22 @@ const record = {
 };
 
 const extended = applied(base, [record]);
+const bookingOffers = (source: Base) =>
+  customization.customizationTargets(normalizeApplicationPackage(source))
+    .bookingClasses!;
+const bookingDraft = {
+  kind: 'declareBookingClass',
+  bookingClass: {
+    action: 'declare',
+    resource: { entityId: equipment },
+    member: { entityId: id('entity.item') },
+    owner: { entityId: id('entity.party') },
+  },
+};
+const booking = customization.draftBookingClass(
+  bookingOffers(extended),
+  bookingDraft,
+);
 const field = {
   kind: 'addField',
   entity: equipment,
@@ -641,6 +657,11 @@ const cases = {
     },
   }),
   changeSet: itemRetired(changeSet({ ...field, entity: item }, itemFiles)),
+  declareBookingClass: {
+    ...itemRetired(booking),
+    source: extended,
+    conflict: applied(itemRetired(booking).conflict, [record]),
+  },
   // TAX-2: tax on the open-item fixture's fee note replays by its stable
   // entity; a destination that retired the type identifies it.
   declareDocumentTax: {
@@ -656,6 +677,123 @@ const cases = {
     subject: FEE_NOTE,
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
+
+test('a reservable class pins endpoint authority and survives field, list and label edits, active and retired', async () => {
+  const live = applied(extended, [booking]);
+  const retire = customization.draftBookingClass(bookingOffers(live), {
+    kind: booking.kind,
+    bookingClass: { action: 'retire', classEntity: equipment },
+  });
+  const renamed = structuredClone(extended);
+  declaration(renamed, 'entities', 'entityId', equipment).label =
+    'Equipment category';
+  declaration(
+    renamed,
+    'permissions',
+    'permissionId',
+    booking.choices!.member.readPermission,
+  ).label = 'View a unit';
+  assert.deepEqual(
+    customization.draftBookingClass(bookingOffers(renamed), bookingDraft),
+    booking,
+  );
+  const operations = (
+    live.operations as {
+      operationId: string;
+      permission: { targetId: string };
+      booking?: {
+        operation: string;
+        memberEntity?: string;
+        ownerEntity: string;
+      };
+    }[]
+  ).filter((o) => o.booking);
+  assert.equal(operations.length, 9);
+  for (const op of operations) {
+    const membership = ['addMember', 'removeMember'].includes(
+      op.booking!.operation,
+    );
+    assert.equal(
+      op.booking!.ownerEntity,
+      membership ? equipment : booking.choices!.owner.entityId,
+    );
+    assert.equal(
+      op.permission.targetId,
+      (membership ? booking.choices!.resource : booking.choices!.owner)
+        .writePermission,
+    );
+    assert.ok(
+      Object.values(booking.choices!.operationIds).includes(op.operationId),
+    );
+  }
+  const edits = changeSet(field, {
+    kind: 'arrangeLayout',
+    surface: id('surface.custom_equipment_list'),
+    relabel: [
+      { field: id('field.custom_equipment_name'), label: 'Class name' },
+    ],
+  });
+  for (const revisions of [[booking], [booking, retire]]) {
+    const chain = [...revisions, edits].map(patch);
+    const result = await customization.compileInSandbox({
+      acknowledgement,
+      base: renamed,
+      chain,
+      tip: customization.serializeRelease(tip),
+      upgradeBaseRoot: tip.compiled.releaseRoot,
+      origins: chain.map((_, i) => ({
+        patchId: String(i + 1),
+        differentBase: true,
+        ...(i === 0 && { parent: extended }),
+      })),
+    });
+    assert.ok(
+      result.status === 'compiled',
+      JSON.stringify(result.status === 'compiled' ? null : result),
+    );
+    const last = result.steps.at(-1)!;
+    const compiled = JSON.parse(
+      Buffer.from(
+        last.release.normalizedDefinitionBytesBase64,
+        'base64',
+      ).toString(),
+    );
+    assert.equal(
+      compiled.operations.filter((op: Base) => op.booking).length,
+      revisions.length === 1 ? 9 : 0,
+    );
+    if (revisions.length === 1)
+      assert.match(last.rendered.text, /Equipment category.*Item.*Party/iu);
+  }
+  const changed = structuredClone(extended);
+  declaration(
+    changed,
+    'permissions',
+    'permissionId',
+    booking.choices!.resource.writePermission,
+  ).action = 'read';
+  assert.equal(
+    replayCustomizationPatches(changed, [booking]).status,
+    'replayConflict',
+  );
+  assert.equal(
+    replayCustomizationPatches(changed, [booking, retire]).status,
+    'applied',
+  );
+  assert.equal(
+    customization.applyCustomizationPatches(extended, [
+      { ...booking, choices: { ...booking.choices!, holdSeconds: 1 } },
+    ]).status,
+    'refused',
+  );
+  assert.equal(
+    customization.applyCustomizationPatches(extended, [
+      booking,
+      { ...retire, declarationRevision: id('revision.stale') },
+    ]).status,
+    'refused',
+  );
+});
 
 test('active and retired reports allow further fields and list layout edits on their source', async () => {
   const retire = customization.draftReport(

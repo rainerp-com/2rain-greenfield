@@ -136,6 +136,35 @@ export function renderReleaseDiff(input: {
         ?.label ?? entityId,
     );
   const lines: string[] = [];
+  const classes = (d: DiffDefinition) =>
+    (d.operations ?? []).flatMap((op) => {
+      const b = op.booking as Json | undefined;
+      return b?.bindingVersion === 'booking.class/v1' &&
+        b.operation === 'assignUnit' &&
+        op.lifecycle !== 'retired'
+        ? [b]
+        : [];
+    });
+  const beforeClasses = classes(from),
+    afterClasses = classes(to);
+  for (const b of afterClasses)
+    if (
+      !beforeClasses.some(
+        (old) => old.declarationRevision === b.declarationRevision,
+      )
+    )
+      lines.push(
+        `Makes “${entityLabel(to, String(b.resourceEntity))}” a reservable class of “${entityLabel(to, String(b.memberEntity))}” records. “${entityLabel(to, String(b.ownerEntity))}” owns each reservation.`,
+      );
+  for (const b of beforeClasses)
+    if (
+      !afterClasses.some(
+        (next) => next.declarationRevision === b.declarationRevision,
+      )
+    )
+      lines.push(
+        `Retires the reservable class on “${entityLabel(from, String(b.resourceEntity))}”.`,
+      );
   const sameVersion = (a: BillingPlan, b: BillingPlan) =>
     a.id === b.id && a.version === b.version;
   for (const plan of to.billingPlans ?? []) {

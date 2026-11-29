@@ -1,5 +1,6 @@
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
+import { BookingClassDraft } from './booking-class.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
 import {
@@ -147,6 +148,11 @@ export const DRAFTER_SELECTION_SCHEMAS = {
 } as const;
 
 export const DRAFTER_KINDS = {
+  declareBookingClass: {
+    input: BookingClassDraft,
+    guidance:
+      'Reserve a quantity of interchangeable records now and assign individual members later. Choose the class and member record types, and the record type that owns the reservation (defaults to the class). Each takes an entityId. Specify a listed queryId or writePermission when ambiguous. Use class commands after activation to enroll individual records.',
+  },
   addRatePlanVersion: {
     input: member('addRatePlanVersion'),
     guidance:
