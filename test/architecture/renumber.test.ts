@@ -336,6 +336,84 @@ test('BUILD-MODE-2 rungs: refuses a renumbered base rung, a removed one and a na
   }
 });
 
+test('BUILD-MODE-2 rungs: D1 refuses a rung declaration the scan cannot parse, naming file:line', (t) => {
+  for (const form of [
+    'export const X_SURFACE_READER = 61; // assigned later',
+    'export const X_SURFACE_READER = 61 as const;',
+    'export const X_SURFACE_READER: number = 61;',
+    'export const X_SURFACE_READER =\n  61;',
+    'export const X_SURFACE_READER = 60 + 1;',
+  ]) {
+    const fixture = rungCollision(t);
+    fixture.write({ [`${RUNG_DIRECTORY}/odd.ts`]: rungFile(`\n${form}`) });
+    const before = fixture.run('status', '--porcelain');
+    const result = fixture.cli(RUNGS);
+    assert.equal(result.status, 3, `${form}: ${result.stdout}`);
+    assert.match(
+      result.stderr,
+      /odd\.ts:2 declares a rung the scan cannot parse/u,
+    );
+    assert.equal(fixture.run('status', '--porcelain'), before);
+  }
+});
+
+test('BUILD-MODE-2 rungs: D2 refuses to raise the maximum over a main rung above its literal', (t) => {
+  const fixture = tree(t, {
+    [`${RUNG_DIRECTORY}/surface.ts`]: rungFile(
+      'export const BOARD_READER = 60;\nexport const STAGED_SURFACE_READER = 61;',
+    ),
+    [RUNTIME_FILE]: runtime(60),
+  });
+  fixture.run('checkout', '-qb', 'packet');
+  fixture.write({
+    [`${RUNG_DIRECTORY}/mine.ts`]: rungFile(
+      'export const MINE_SURFACE_READER = 61;',
+    ),
+    [RUNTIME_FILE]: runtime(61),
+  });
+  fixture.commit('packet');
+  fixture.run('checkout', '-q', 'main');
+  fixture.write({ 'docs/x.md': 'x\n' });
+  fixture.commit('main moved');
+  fixture.run('checkout', '-q', 'packet');
+  fixture.run('merge', '-q', '--no-edit', 'main');
+  const result = fixture.cli(RUNGS);
+  assert.equal(result.status, 3, result.stdout);
+  assert.match(
+    result.stderr,
+    /STAGED_SURFACE_READER = 61 .* above the runtime's surface maximum 60/u,
+  );
+  assert.match(fixture.read(RUNTIME_FILE), /maximumSupportedVersion: 61,/u);
+});
+
+test('BUILD-MODE-2 rungs: D3 a commit after the merge does not make the merged literal the packet claim', (t) => {
+  const fixture = rungCollision(t, false);
+  // Unclaimed packet; main raised the literal to 61. A fixup commit lands after the merge.
+  fixture.write({ 'docs/fixup.md': 'fixup\n' });
+  fixture.commit('fixup after the merge');
+  const result = fixture.cli(RUNGS);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(fixture.read(RUNTIME_FILE), /maximumSupportedVersion: 61,/u);
+  assert.doesNotMatch(result.stdout, /the packet tip read/u);
+  assert.match(
+    result.stdout,
+    /check by hand: the runtime's surface maximum is 61/u,
+  );
+});
+
+test('BUILD-MODE-2 rungs: D3 refuses when the merge of base cannot be found', (t) => {
+  const fixture = rungCollision(t);
+  fixture.run('reset', '-q', '--hard', 'HEAD^1');
+  fixture.run('checkout', '-q', '--', '.');
+  // Rebase-like: replay main's commit under the packet as a plain commit.
+  fixture.run('cherry-pick', 'main');
+  const result = fixture.cli(RUNGS);
+  assert.equal(result.status, 3, result.stdout);
+  assert.match(result.stderr, /cannot find the merge of main/u);
+  const named = fixture.cli(RUNGS, '--branch', 'packet');
+  assert.equal(named.status, 0, named.stderr);
+});
+
 test('BUILD-MODE-2 strict mode: both scripts refuse before reading or writing, exactly as before', (t) => {
   const fixture = migrationCollision(t);
   const strictTrees: [string, Record<string, string>][] = [

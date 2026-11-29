@@ -14,8 +14,9 @@
 // to top + 1, + 2, ...; constants sharing a value keep sharing it. The exact
 // declaration line is rewritten in every text file (expected-red `original`s
 // included). The runtime's literal surface maximum moves only when the packet
-// tip itself (`--branch`, default: the pre-merge tip) set it to one of its moved
-// rungs, and never down: a merge never grants the runtime a rung the packet did
+// commits themselves (tip vs its merge base with <base>; `--branch`, default:
+// the pre-merge tip found from the merge) set it to one of its moved rungs, and
+// never down, and never over a <base> rung above <base>'s own literal: a merge never grants the runtime a rung the packet did
 // not claim to read. Rung lines that still carry an old number in changed
 // files are listed, never rewritten.
 //
@@ -24,7 +25,9 @@
 // board-admission.ts `floor === BOARD_READER`, billing-quote.ts), so a shared
 // rung would let a reader serve a release whose feature it cannot read.
 //
-// REFUSES (exit 3, nothing written) when a rung on <base> is missing or has a
+// REFUSES (exit 3, nothing written) when any `*_READER`/`*_FLOOR` declaration
+// cannot be parsed exactly (fail closed, names file:line), when the merge of
+// <base> cannot be found, when a rung on <base> is missing or has a
 // changed value, when a name is declared twice, or when a new name does not
 // give its family. Reuse of a base rung is written as a reference
 // (`= OTHER_READER;`), which is never touched. Idempotent. Exit 1 under --check
@@ -39,6 +42,7 @@ import {
   baseFiles,
   branchTip,
   changedFiles,
+  git,
   readText,
   RenumberRefusal,
   rewriteExact,
@@ -61,6 +65,17 @@ export const FAMILY_EXCEPTIONS = Object.freeze({
 });
 const DECLARATION =
   /^export const ([A-Z][A-Z0-9_]*_(?:READER|FLOOR)) = (\d+);$/gmu;
+// Anything that declares a name ending _READER or _FLOOR. The strict pattern
+// must account for every one of these, or the scan refuses (fail closed).
+const LOOSE_DECLARATION =
+  /^\s*(?:export\s+)?(?:declare\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*(?:_READER|_FLOOR))\b/u;
+const REFERENCE_DECLARATION =
+  /^export const [A-Z][A-Z0-9_]*_(?:READER|FLOOR) = [A-Z][A-Z0-9_]*;$/u;
+// An object/array/frozen-record constant that merely has a rung-like name.
+const STRUCTURE_DECLARATION =
+  /^(?:export )?const [A-Za-z_$][\w$]*(?::[^=]+)? = (?:Object\.freeze\(|[{[])/u;
+const STRICT_LINE =
+  /^export const ([A-Z][A-Z0-9_]*_(?:READER|FLOOR)) = (\d+);$/u;
 const SURFACE_MAXIMUM =
   /(\[REQUEST_RUNTIME_PROJECTION_FAMILIES\.surface\]: \{[^}]*?maximumSupportedVersion: )(\d+)(,)/u;
 
@@ -69,7 +84,21 @@ const declaration = (name, value) => `export const ${name} = ${String(value)};`;
 function scan(files, read) {
   const rungs = new Map();
   for (const file of files) {
-    for (const match of read(file).matchAll(DECLARATION)) {
+    const text = read(file);
+    text.split('\n').forEach((line, index) => {
+      if (!LOOSE_DECLARATION.test(line)) return;
+      if (
+        STRICT_LINE.test(line) ||
+        REFERENCE_DECLARATION.test(line) ||
+        STRUCTURE_DECLARATION.test(line)
+      ) {
+        return;
+      }
+      throw new RenumberRefusal(
+        `${file}:${String(index + 1)} declares a rung the scan cannot parse exactly (\`export const NAME_READER|NAME_FLOOR = <integer>;\` on one line, no comment, type or \`as const\`, or a reference \`= OTHER_READER;\`): ${line.trim().slice(0, 100)}`,
+      );
+    });
+    for (const match of text.matchAll(DECLARATION)) {
       if (rungs.has(match[1])) {
         throw new RenumberRefusal(
           `${match[1]} is declared twice (${rungs.get(match[1]).file}, ${file})`,
@@ -182,6 +211,16 @@ export function planRungRenumber({ root, base }) {
       moves.push({ ...rung, family, to: mapping.get(rung.value) });
     }
   }
+  const surface = mappings.get('surface');
+  if (surface && ladder.literal !== undefined) {
+    for (const [name, { file, value }] of ladder.rungs) {
+      if (familyOf(name, value) === 'surface' && value > ladder.literal) {
+        throw new RenumberRefusal(
+          `${name} = ${String(value)} (${file}) is on ${base} above the runtime's surface maximum ${String(ladder.literal)}: raising the maximum for this packet would make the runtime serve a rung no reader reads; fix ${base} first`,
+        );
+      }
+    }
+  }
   return { ladder, mappings, moves, working };
 }
 
@@ -209,13 +248,22 @@ export function renumberRungs({ root, base, branch, check = false }) {
   const runtime = readText(root, RUNTIME_FILE);
   const literal = surfaceMaximum(runtime);
   if (surface && literal !== undefined) {
-    const tip = branch ?? branchTip(root);
-    let claimed;
-    try {
-      claimed = surfaceMaximum(baseFile(root, tip, RUNTIME_FILE));
-    } catch {
-      claimed = undefined;
-    }
+    const tip = branch ?? branchTip(root, base);
+    const readAt = (ref) => {
+      try {
+        return surfaceMaximum(baseFile(root, ref, RUNTIME_FILE));
+      } catch {
+        return undefined;
+      }
+    };
+    // Claimed = the packet's own commits changed the literal (the tip differs
+    // from its merge base with <base>), to one of its moved rungs.
+    const tipLiteral = readAt(tip);
+    const mergeBase = git(root, 'merge-base', tip, base).trim();
+    const claimed =
+      tipLiteral !== undefined && tipLiteral !== readAt(mergeBase)
+        ? tipLiteral
+        : undefined;
     const target = surface.has(claimed) ? surface.get(claimed) : undefined;
     if (target !== undefined && target > literal) {
       writeFileSync(

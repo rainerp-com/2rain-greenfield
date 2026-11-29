@@ -41,6 +41,9 @@ All four were killed locally by hand mutation, each with its expected message.
 
   The one real red, the test inventory pin in `repository-hygiene.test.ts`, is fixed.
 
+## Fix round
+- Review FIX (D1 unparsable rung declarations now refused with file:line; D2 refuse a raise over a main rung above its literal; D3 claim computed from the packet's own commits, refuse when the merge is not found); AGENTS.md keeps "the migration number" in the serialization list. Tests `BUILD-MODE-2 rungs: D1/D2/D3 ...` in `test/architecture/renumber.test.ts`.
+
 ## What stays narrow
 - Bare mentions are listed but not rewritten:
   - a migration number without its slug;

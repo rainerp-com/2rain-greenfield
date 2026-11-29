@@ -41,10 +41,13 @@ export function renumberingAllowed(root, env = process.env) {
 }
 
 /**
- * The packet tip before the merge: HEAD while a merge is in progress, HEAD^1
- * once the merge of <base> into the packet branch is committed, else HEAD.
+ * The packet tip before the merge, computed from the packet's own history:
+ * HEAD while a merge is in progress; otherwise the first parent of the most
+ * recent merge on HEAD's first-parent line whose second parent is already in
+ * <base> (so fixup commits after the merge are skipped). Never falls back to
+ * HEAD: with no such merge the caller must pass --branch.
  */
-export function branchTip(root) {
+export function branchTip(root, base = 'origin/main') {
   const merging =
     spawnSync(
       'git',
@@ -54,10 +57,23 @@ export function branchTip(root) {
       },
     ).status === 0;
   if (merging) return git(root, 'rev-parse', 'HEAD').trim();
-  const parents = git(root, 'rev-list', '--parents', '-n', '1', 'HEAD')
-    .trim()
-    .split(' ');
-  return parents.length === 3 ? parents[1] : parents[0];
+  const lines = git(root, 'rev-list', '--first-parent', '--parents', 'HEAD')
+    .split('\n')
+    .filter((line) => line !== '');
+  for (const line of lines) {
+    const [, first, second, ...rest] = line.split(' ');
+    if (second === undefined || rest.length > 0) continue;
+    const inBase =
+      spawnSync(
+        'git',
+        ['-C', root, 'merge-base', '--is-ancestor', second, base],
+        { encoding: 'utf8' },
+      ).status === 0;
+    if (inBase) return first;
+  }
+  throw new RenumberRefusal(
+    `cannot find the merge of ${base} into this branch, so the packet's own tip is unknown; run after \`git merge ${base}\` or pass --branch <packet tip>`,
+  );
 }
 
 export function baseFiles(root, base, directory) {
