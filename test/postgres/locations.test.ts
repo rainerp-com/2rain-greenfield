@@ -1,4 +1,4 @@
-// postgres-suite: postgres-3 (estimate 44 s)
+// postgres-suite: postgres-38 (estimate 165 s)
 import { randomUUID } from 'node:crypto';
 import { lockWaiters } from '../helpers/line-totals-suite.js';
 import { readFileSync } from 'node:fs';
@@ -677,6 +677,7 @@ test(
     await withOrderEntryFixture(async (f) => {
       const east = await shelf(f, 'EAST'),
         west = await shelf(f, 'WEST'),
+        aisle = await shelf(f, 'EAST-AISLE'),
         a = await shelf(f, 'SHELF-A'),
         b = await shelf(f, 'SHELF-B');
       const move = async (
@@ -698,8 +699,9 @@ test(
       };
       const originalKey = randomUUID();
       const moved = await move(a, east, originalKey);
-      const contained = await move(b, east);
-      await receive(f, east.recordId, '2');
+      await move(aisle, east);
+      const contained = await move(b, aisle);
+      await receive(f, aisle.recordId, '2');
       await receive(f, a.recordId, '7');
       await receive(f, b.recordId, '3');
       const now = new Date().toISOString();
@@ -788,7 +790,7 @@ test(
       assert.equal(
         await amount(east.recordId),
         '12',
-        'the subtree includes its root exactly once',
+        'the intermediate place contributes its own stock exactly once',
       );
       assert.equal(await amount(west.recordId), '0');
       assert.equal(await amount(), '22');
@@ -911,6 +913,38 @@ test(
           ' SET archived_at=NULL WHERE record_id=$1',
         [b.recordId],
       );
+      const balances = (await governedStorageTarget()).entities.find(
+        (e) => e.entityId === ns + ':entity.posted_stock_balance',
+      )!;
+      const unitColumn = fulfillmentColumn(
+        balances,
+        'posted_stock_balance_unit_id',
+      );
+      const placeColumn = fulfillmentColumn(
+        balances,
+        'posted_stock_balance_location_id',
+      );
+      const companyColumn = balances.legalEntity!.column;
+      const changeUnit = (unit: string) =>
+        f.pool.query(
+          'UPDATE ' +
+            fulfillmentTable(balances) +
+            ' SET "' +
+            unitColumn +
+            '"=$1 WHERE "' +
+            placeColumn +
+            '"=$2 AND "' +
+            companyColumn +
+            '"=$3',
+          [unit, aisle.recordId, f.scope],
+        );
+      assert.equal((await changeUnit('BOX')).rowCount, 1);
+      assert.equal(
+        (await figures(east.recordId))['On hand'],
+        '—',
+        'quantities in incompatible units withhold the total',
+      );
+      await changeUnit('EA');
       const foreign = randomUUID();
       await copyRelationFixtureRow(
         f.pool,

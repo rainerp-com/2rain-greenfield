@@ -25,7 +25,7 @@
       "claim": "The root and each descendant contribute once.",
       "file": "packages/postgres-provider/src/acyclic-relation.ts",
       "original": "members AS (SELECT DISTINCT id FROM walk)",
-      "replacement": "members AS (SELECT DISTINCT id FROM walk WHERE cardinality(visited) > 1)",
+      "replacement": "members AS (SELECT DISTINCT w.id FROM walk w WHERE NOT EXISTS (SELECT FROM walk c WHERE w.id = ANY(c.visited) AND c.id <> w.id))",
       "test": {
         "files": ["test/postgres/locations.test.ts"],
         "namePattern": "^rooted stock reconciles after a move and isolates companies on the same shelf$"
@@ -34,7 +34,7 @@
         {
           "file": "test/postgres/locations.test.ts",
           "name": "rooted stock reconciles after a move and isolates companies on the same shelf",
-          "expected": "the subtree includes its root exactly once"
+          "expected": "the intermediate place contributes its own stock exactly once"
         }
       ]
     },
