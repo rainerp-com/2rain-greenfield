@@ -1,3 +1,4 @@
+import { canonicalize, type QuantityEntry } from '@north-star/canonical-model';
 import type { Pool, PoolClient } from 'pg';
 
 import { PROJECTION_FAMILY_IDS } from '../../compiler/src/protocol.js';
@@ -276,6 +277,22 @@ export async function assertNoLiveRowsUnderSwap(
   const bytes = (r: typeof live) => ({
     normalizedDefinitionBytes: new Uint8Array(r.desired_state),
   });
+  const bindings = (r: typeof live): QuantityEntry[] =>
+    JSON.parse(r.desired_state.toString('utf8')).quantityEntries ?? [];
+  const targetGroups = bindings(target);
+  for (const old of bindings(live)) {
+    const next = targetGroups.find((b) => b.fieldId === old.fieldId);
+    if (next && canonicalize(next) === canonicalize(old)) continue;
+    const result = await client.query<{ held: boolean }>(
+      'SELECT north_star_internal.release_holds_measured_entry($1,$2) AS held',
+      [liveReleaseId, old.fieldId],
+    );
+    if (result.rows[0]?.held !== false)
+      throw Object.assign(
+        new Error('A stored measured entry requires its release binding'),
+        { code: 'UNIT_ENTRY_ROLLBACK_REFUSED' },
+      );
+  }
   if (!changedStoredComputationEntities(bytes(live), bytes(target)).length)
     return;
   const view = async (r: typeof live): Promise<ReleaseStorageView> => {
