@@ -52,6 +52,10 @@ form.addEventListener('submit',async event=>{
       status.textContent='Signed out.';return;
     }
     const fields=Object.fromEntries(new FormData(form));
+    if(action==='link-record'||action==='unlink-record'){
+      await post('/'+action,{subject:fields.subject.trim(),record:fields.record.trim()});
+      status.textContent=action==='link-record'?'Record linked.':'Record unlinked.';return;
+    }
     if(action==='receipt'){
       const receipt=await post('/receipt',{reference:fields.reference.trim()});
       status.textContent=receipt.decidedAt?'Decision recorded '+receipt.decidedAt+
@@ -142,7 +146,7 @@ const pages: Record<string, [string, string]> = {
   ],
   '/staff': [
     'Manage staff',
-    '<label>Staff name<input name="name" maxlength="120"></label><label>Verified recovery contact<input name="contact" maxlength="200"></label><button value="invite">Invite staff member</button><label>Staff ID<input name="subject"></label><label>Reason and attended notice reference<input name="reason" maxlength="200"></label><button value="recover">Recover staff account</button><button value="deactivate">Deactivate staff account</button>',
+    '<label>Staff name<input name="name" maxlength="120"></label><label>Verified recovery contact<input name="contact" maxlength="200"></label><button value="invite">Invite staff member</button><label>Staff ID<input name="subject"></label><label>Reason and attended notice reference<input name="reason" maxlength="200"></label><button value="recover">Recover staff account</button><button value="deactivate">Deactivate staff account</button><label>Record ID to link to this staff ID<input name="record"></label><button value="link-record">Link record</button><button value="unlink-record">Unlink record</button>',
   ],
 };
 
@@ -299,6 +303,20 @@ export function identityHandler(
         return;
       }
       const previous = cookieValue(req.headers.cookie, idCookie);
+      if (
+        url.pathname === '/link-record' ||
+        url.pathname === '/unlink-record'
+      ) {
+        check(previous);
+        await identity.changeRecordLink(
+          previous,
+          input.subject,
+          input.record,
+          url.pathname === '/link-record',
+        );
+        json(res, { done: true });
+        return;
+      }
       if (url.pathname === '/finish') {
         const result = await identity.finish(
           flow,

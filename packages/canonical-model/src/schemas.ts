@@ -3097,6 +3097,24 @@ const reportSource = z
   );
 export type ReportSource = z.infer<typeof reportSource>;
 const entityAccess = {
+  accountLinkTarget: z
+    .strictObject({
+      eligibility: z
+        .strictObject({
+          relationId: CanonicalIdSchema,
+          filters: z
+            .array(
+              z.strictObject({
+                fieldId: CanonicalIdSchema,
+                value: CanonicalIdSchema,
+              }),
+            )
+            .min(1)
+            .max(16),
+        })
+        .optional(),
+    })
+    .optional(),
   reportSource: reportSource.optional(),
   ...assistantConfirmation,
   companyOwnership,

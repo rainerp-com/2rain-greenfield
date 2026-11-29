@@ -64,6 +64,7 @@ import {
   uniqueScope,
   foldsUniqueText,
   REPORT_SOURCE_READER,
+  ACCOUNT_LINK_TARGET_READER,
   boardPresentation,
   type BoardSource,
   type SurfaceBoard,
@@ -1522,6 +1523,11 @@ function surfaceManifestPayload(
     return scope ? [{ fieldId: field.fieldId, label: field.label, scope }] : [];
   });
   const surfaceFloor = Math.max(
+    original.entities.some(
+      (entity) => 'accountLinkTarget' in entity && entity.accountLinkTarget,
+    )
+      ? ACCOUNT_LINK_TARGET_READER
+      : 0,
     uniqueFields.length ? UNIQUE_SCOPE_SURFACE_READER : 0,
     lineRelations ? LINE_RELATION_READER : 0,
     // LINE-ROWS-1 (G6): a progression of more than eight lifecycle steps.

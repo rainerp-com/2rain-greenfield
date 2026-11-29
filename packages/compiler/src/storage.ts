@@ -258,6 +258,18 @@ export const STORAGE_COMPATIBILITY_MATRIX: Readonly<
 });
 
 export interface StorageTargetPayloadV1 {
+  accountLinkTarget?: {
+    entityId: string;
+    table: string;
+    id: string;
+    archivedAt: string;
+    eligibility?: {
+      table: string;
+      relation: string;
+      archivedAt: string;
+      matches: Record<string, string>;
+    };
+  };
   backfillInvariant: {
     completenessLoadBearing: false;
     residualRowsRequire: 'declaredDefaultOrCoalesceAtRead';
@@ -1466,7 +1478,13 @@ export function lowerStorageTargetV1(
     );
   }
 
+  const accountLinkTarget = compileAccountLinkTarget(
+    packageRevision,
+    entities,
+    relations,
+  );
   return {
+    ...(accountLinkTarget ? { accountLinkTarget } : {}),
     backfillInvariant: {
       completenessLoadBearing: false,
       residualRowsRequire: 'declaredDefaultOrCoalesceAtRead',
@@ -1564,6 +1582,78 @@ function buildPeriodLockStorageTarget(
     provisioningTriggerName,
     reopenOperationId: `${namespace}:operation.${rule.reopenOperationLocalId}`,
     scopeUniqueIndex,
+  };
+}
+
+// Resolve physical names once from the compiled, scoped storage plan. Only a
+// released declaration can select what an identity administrator may link.
+function compileAccountLinkTarget(
+  revision: NormalizedApplicationPackage,
+  entities: StorageEntityTarget[],
+  relations: StorageRelationTarget[],
+): StorageTargetPayloadV1['accountLinkTarget'] {
+  if (revision.languageVersion !== 'v6') return undefined;
+  const declared = revision.entities.filter(
+    (e) => e.lifecycle === 'active' && e.accountLinkTarget,
+  );
+  if (!declared.length) return undefined;
+  const entity = entities.find((e) => e.entityId === declared[0]!.entityId);
+  if (declared.length !== 1 || !entity || entity.legalEntity)
+    throw new Error(
+      'An account link requires one active tenant-shared target.',
+    );
+  const target = {
+    entityId: entity.entityId,
+    table: entity.physicalTableName,
+    id: entity.recordIdentity.column,
+    archivedAt: entity.archive.archivedAtColumn,
+  };
+  const condition = declared[0]!.accountLinkTarget!.eligibility;
+  if (!condition) return target;
+  const rel = relations.find(
+    (r) =>
+      r.relationId === condition.relationId &&
+      r.targetEntityId === entity.entityId,
+  );
+  const source = entities.find(
+    (e) => e.entityId === rel?.sourceEntityId && e.lifecycle === 'active',
+  );
+  if (
+    !rel ||
+    !source ||
+    source.legalEntity ||
+    !revision.relations.some(
+      (r) => r.relationId === rel.relationId && r.lifecycle === 'active',
+    )
+  )
+    throw new Error(
+      'Account link eligibility requires an active tenant-shared relation to the target.',
+    );
+  const matches: Record<string, string> = {};
+  for (const { fieldId, value } of condition.filters) {
+    const column = source.columns.find((c) => c.canonicalFieldId === fieldId);
+    if (
+      !column ||
+      column.fieldContract.fieldKind !== 'enumFieldType' ||
+      Object.hasOwn(matches, column.physicalName) ||
+      !revision.fields.some(
+        (f) => f.fieldId === fieldId && f.lifecycle === 'active',
+      )
+    )
+      throw new Error(
+        'Account link eligibility requires distinct active choice fields on the related record.',
+      );
+    // An option introduced in a later release cannot match an existing row.
+    matches[column.physicalName] = value;
+  }
+  return {
+    ...target,
+    eligibility: {
+      table: source.physicalTableName,
+      relation: rel.relationColumn.physicalName,
+      archivedAt: source.archive.archivedAtColumn,
+      matches,
+    },
   };
 }
 

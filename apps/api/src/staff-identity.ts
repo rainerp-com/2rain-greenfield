@@ -403,6 +403,21 @@ export class StaffIdentity {
     );
     check(result.rows[0]?.allowed);
   }
+  async changeRecordLink(
+    identity: string,
+    subject: unknown,
+    record: unknown,
+    assigning: boolean,
+  ) {
+    await this.scoped((c) =>
+      c.query('SELECT platform.staff_change_record_link($1,$2,$3,$4)', [
+        digest(identity),
+        field(subject, 36),
+        field(record, 36),
+        assigning,
+      ]),
+    );
+  }
   async receipt(reference: unknown, identity: string) {
     return this.scoped(
       async (c) =>

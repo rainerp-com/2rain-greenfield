@@ -92,6 +92,7 @@ import {
   COMPANY_ACCESS_INDEX_READER,
   UNIQUE_SCOPE_SURFACE_READER,
   REPORT_SOURCE_READER,
+  ACCOUNT_LINK_TARGET_READER,
   CONTENT_HASH_ALGORITHM,
   CONTENT_HASH_DOMAIN,
   canonicalize,
@@ -687,6 +688,18 @@ function verifyCompiledRelease(
     );
   const surfaceFloor =
     surfaceReference?.requiredRuntimeCapability.minimumVersion ?? 0;
+  const hasAccountTarget =
+    isRecord(layoutDefinition) &&
+    Array.isArray(layoutDefinition.entities) &&
+    layoutDefinition.entities.some(
+      (entity: unknown) => isRecord(entity) && entity.accountLinkTarget,
+    );
+  if (hasAccountTarget && surfaceFloor < ACCOUNT_LINK_TARGET_READER)
+    throw integrity(
+      'ACCOUNT_LINK_TARGET_READER_MISMATCH',
+      'The account link declaration requires a compatible reader.',
+    );
+
   const hasScopedKey =
     isRecord(layoutDefinition) &&
     Array.isArray(layoutDefinition.fields) &&
