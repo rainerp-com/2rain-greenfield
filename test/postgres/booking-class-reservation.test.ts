@@ -541,23 +541,23 @@ const run = async (only: string): Promise<void> => {
         'a named place moves, releases, hands over and returns with its claim, and a plain shortfall is proven'
       )
         await (async () => {
-          for (const unit of [81, 82, 83])
-            assert.ok(!(await member('addMember', 80, unit)).refused);
+          for (const unit of [46, 47, 48])
+            assert.ok(!(await member('addMember', 45, unit)).refused);
           const claim = await ok(
             'holdTracked',
-            hold(60, 80, '09:00-11:00', '2'),
+            hold(60, 45, '09:00-11:00', '2'),
           );
-          let at = await ok('assignUnit', assign(60, claim, 81));
-          // Move the place from 81 to 82, then release it.
-          at = await ok('assignUnit', assign(60, at, 82, 81));
-          assert.equal(at.unitId, resource(82));
+          let at = await ok('assignUnit', assign(60, claim, 46));
+          // Move the place from 46 to 47, then release it.
+          at = await ok('assignUnit', assign(60, at, 47, 46));
+          assert.equal(at.unitId, resource(47));
           assert.deepEqual(
             (await places(claim.bookingId)).map((p) => p.state).sort(),
             ['cancelled', 'hold'],
           );
           at = await ok('releaseUnit', {
             ...terms(60, at),
-            resourceId: resource(82),
+            resourceId: resource(47),
             reason: 'reassign',
           });
           assert.equal(
@@ -567,15 +567,15 @@ const run = async (only: string): Promise<void> => {
             0,
             'a released place stayed on its unit',
           );
-          at = await ok('assignUnit', assign(60, at, 81));
-          at = await ok('assignUnit', assign(60, at, 83));
+          at = await ok('assignUnit', assign(60, at, 46));
+          at = await ok('assignUnit', assign(60, at, 48));
           // Lengthening the claim carries its named units with it.
           at = await ok('changeInterval', {
             ...terms(60, at),
             interval: local('09:00-12:00'),
           });
           assert.equal(
-            (await apply('hold', hold(62, 81, '11:00-12:00'), 'unit')).refused,
+            (await apply('hold', hold(62, 46, '11:00-12:00'), 'unit')).refused,
             'booking.noLongerAvailable',
             'a lengthened claim left its named unit free',
           );
@@ -615,7 +615,11 @@ const run = async (only: string): Promise<void> => {
             assert.ok(!(await member('addMember', 20, unit)).refused);
           await ok('hold', hold(64, 20, '13:00-14:00', '5'));
           const answer = await one(20, utc('13:00-14:00'));
-          assert.equal(answer.available, '4');
+          assert.equal(
+            answer.available,
+            '4',
+            'unnamed places were read as free in a large class',
+          );
           assert.equal(answer.limit, false);
           assert.equal(
             (await apply('hold', hold(66, 20, '13:00-14:00', '5'))).refused,

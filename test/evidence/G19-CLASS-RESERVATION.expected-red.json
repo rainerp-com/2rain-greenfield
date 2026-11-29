@@ -58,6 +58,11 @@
           "file": "test/postgres/booking-class-reservation.test.ts",
           "name": "admission closes the component over places and reports rotating segments",
           "expected": "a per-instant count promised a unit nobody can deliver"
+        },
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "a named place moves, releases, hands over and returns with its claim, and a plain shortfall is proven",
+          "expected": "unnamed places were read as free in a large class"
         }
       ]
     },
