@@ -1872,6 +1872,9 @@ export async function recordSuppliedLines(
       readonly itemId: string;
       readonly lineId: string;
       readonly lineRevision: number;
+      /** Last earned company business day, or the exclusive instant ending the service period. */
+      readonly earnedThrough?: string;
+      readonly earnedPeriodEnd?: string;
       readonly counterpartyId: string;
       readonly currency: string;
       readonly supplyKey: string;

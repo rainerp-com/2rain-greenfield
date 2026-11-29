@@ -673,6 +673,7 @@ function generateExecutor(
                   itemId: documentId!,
                   lineId: line.lineId,
                   lineRevision: 1,
+                  earnedPeriodEnd: line.periodEnd,
                   counterpartyId: customerId,
                   currency: plan.currency,
                   // The idempotence key: one live draft line per charge.

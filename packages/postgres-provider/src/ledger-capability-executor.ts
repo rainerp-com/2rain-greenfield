@@ -107,6 +107,14 @@ const ACCOUNT_PUT: LedgerAction = Object.freeze({
   target: 'company',
 });
 
+const MAP_PUT: LedgerAction = Object.freeze({
+  capabilityId: 'northstar.ledger:capability.ledger_map_put',
+  apply: 'platform.ledger_apply_map_put',
+  argumentKeys: Object.freeze(['roleId', 'qualifier', 'currency', 'accountId', 'expectedVersion']),
+  engineGrants: Object.freeze([LEDGER_BOOKS_CONFIGURE_GRANT]),
+  target: 'company',
+});
+
 const CHART_SETUP: LedgerAction = Object.freeze({
   capabilityId: LEDGER_CHART_SETUP_CAPABILITY,
   apply: 'platform.ledger_apply_chart_setup',
@@ -466,6 +474,7 @@ export const LEDGER_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOp
   Object.freeze([
     ledgerFactory(BOOKS_START),
     ledgerFactory(ACCOUNT_PUT),
+    ledgerFactory(MAP_PUT),
     ledgerFactory(CHART_SETUP),
     ledgerFactory(DOCUMENT_POST),
   ]);
