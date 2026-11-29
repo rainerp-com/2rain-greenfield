@@ -154,6 +154,36 @@ export function detachedFromReadSnapshot<T>(
   return requestEvidence.exit(() => heldSnapshots.exit(work));
 }
 
+/** The host chooses the outcome before the first statement. Mark the attempt
+ * before giving the callback its connection, outside every child savepoint. */
+export function withTrustedWriterAttempt<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  mode: 'commit' | 'rehearsal',
+  attemptId: string,
+  run: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  assertTrustedRequestContext(context);
+  return withoutReadSnapshot(() =>
+    runTrustedTransaction(
+      pool,
+      context,
+      async (client) => {
+        await client.query("SET LOCAL lock_timeout = '5s'");
+        await client.query(
+          'SELECT platform.begin_record_writer_attempt($1,$2)',
+          [attemptId, mode],
+        );
+        return run(client);
+      },
+      undefined,
+      undefined,
+      'north_star_runtime',
+      mode,
+    ),
+  );
+}
+
 async function runTrustedTransaction<T>(
   pool: Pool,
   context: TrustedRequestContext,
@@ -161,6 +191,7 @@ async function runTrustedTransaction<T>(
   remainingMilliseconds = requestDeadline.getStore(),
   onCommitStart?: () => void,
   role = 'north_star_runtime',
+  writerMode?: 'commit' | 'rehearsal',
 ): Promise<T> {
   const client = await pool.connect();
   let hasPrimaryError = false;
@@ -169,7 +200,9 @@ async function runTrustedTransaction<T>(
   let transactionOpen = false;
 
   try {
-    await client.query('BEGIN');
+    await client.query(
+      writerMode ? 'BEGIN ISOLATION LEVEL READ COMMITTED' : 'BEGIN',
+    );
     transactionOpen = true;
     if (remainingMilliseconds)
       await setTransactionDeadline(client, remainingMilliseconds);
@@ -178,7 +211,7 @@ async function runTrustedTransaction<T>(
     result = await run(client);
     remainingMilliseconds?.();
     onCommitStart?.();
-    await client.query('COMMIT');
+    await client.query(writerMode === 'rehearsal' ? 'ROLLBACK' : 'COMMIT');
     transactionOpen = false;
   } catch (error) {
     hasPrimaryError = true;

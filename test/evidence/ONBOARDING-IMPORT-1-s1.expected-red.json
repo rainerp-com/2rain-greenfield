@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "packet": "ONBOARDING-IMPORT-1-s1",
+  "entries": [
+    {
+      "name": "import-host-atomic-write",
+      "claim": "A child create and its trust receipt remain inside the host transaction.",
+      "file": "packages/postgres-provider/src/record-writer-transaction.ts",
+      "original": "? join(writer, pool, context, run)\n    : withIdempotentTransaction(pool, context, run)",
+      "replacement": "? withIdempotentTransaction(pool, context, run)\n    : withIdempotentTransaction(pool, context, run)",
+      "test": {
+        "files": ["test/postgres/module-runtime.test.ts"],
+        "namePattern": "the press and trust share the host transaction and preserve interactive create results"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-runtime.test.ts",
+          "name": "the press and trust share the host transaction and preserve interactive create results",
+          "expected": "child receipt escaped its host transaction"
+        }
+      ]
+    },
+    {
+      "name": "import-rehearsal-commit-fence",
+      "claim": "Forcing COMMIT leaves no durable rehearsal marker.",
+      "file": "db/migrations/0088_record_writer_attempts.sql",
+      "original": "WHEN (NEW.mode = 'rehearsal')",
+      "replacement": "WHEN (false AND NEW.mode = 'rehearsal')",
+      "test": {
+        "files": ["test/postgres/ledger-books-by-hand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "a forced COMMIT cannot persist a rehearsal marker",
+          "expected": "a forced COMMIT persisted a rehearsal"
+        }
+      ]
+    },
+    {
+      "name": "import-grant-requires-marker",
+      "claim": "An interactive transaction cannot spend an attempt-bound rehearsal grant.",
+      "file": "db/migrations/0088_record_writer_attempts.sql",
+      "original": "IF OLD.attempt_bound <> FOUND OR",
+      "replacement": "IF (false AND OLD.attempt_bound <> FOUND) OR",
+      "test": {
+        "files": ["test/postgres/ledger-books-by-hand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "only the matching transaction can spend an attested attempt grant",
+          "expected": "an unmarked transaction spent a rehearsal grant"
+        }
+      ]
+    },
+    {
+      "name": "import-grant-matches-mode",
+      "claim": "A marked commit cannot spend a rehearsal grant for the very same attempt.",
+      "file": "db/migrations/0088_record_writer_attempts.sql",
+      "original": "(FOUND AND (OLD.grant_mode, OLD.attempt_id",
+      "replacement": "(FOUND AND (marker.mode, OLD.attempt_id",
+      "test": {
+        "files": ["test/postgres/ledger-books-by-hand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "only the matching transaction can spend an attested attempt grant",
+          "expected": "a commit spent a rehearsal grant"
+        }
+      ]
+    },
+    {
+      "name": "import-deferred-writer-refusal",
+      "claim": "The rehearsal exercises deferred receipt checks before rolling back.",
+      "file": "packages/postgres-provider/src/record-writer-transaction.ts",
+      "original": "if (names) await client.query('SET CONSTRAINTS ' + names + ' IMMEDIATE');",
+      "replacement": "if (false && names) await client.query('SET CONSTRAINTS ' + names + ' IMMEDIATE');",
+      "test": {
+        "files": ["test/postgres/ledger-books-by-hand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "only the matching transaction can spend an attested attempt grant",
+          "expected": "rehearsal missed the deferred writer refusal"
+        }
+      ]
+    }
+  ]
+}

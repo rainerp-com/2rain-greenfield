@@ -1,9 +1,12 @@
+import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import type { Pool, PoolClient } from 'pg';
+import { assertUuid } from '../../platform-runtime/src/trust/contracts.js';
 
 import {
   withIdempotentTransaction,
+  withTrustedWriterAttempt,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
   type ReadSnapshotHandle,
@@ -25,26 +28,36 @@ const held = new AsyncLocalStorage<HeldWriter>();
 /** Only the host opens the outer transaction. The ordinary interpreter and trust
  * service opt in at their own database boundaries. Other executors keep their
  * own transaction semantics and cannot be used as children on that basis. */
-export async function withRecordWriterTransaction<T>(
+async function runRecordWriterAttempt<T>(
+  mode: RecordWriterMode,
   pool: Pool,
   context: TrustedRequestContext,
+  attemptId: string,
   work: Write<T>,
 ): Promise<T> {
   if (held.getStore()) throw new Error('Nested record writer transaction');
-  return withTrustedRequestTransaction(pool, context, async (client) => {
-    const writer: HeldWriter = { pool, context, client, active: true };
-    try {
-      const value = await held.run(writer, () => work(client));
-      if (writer.pending)
-        throw new Error(
-          'Record writer child outlived its transaction callback',
-        );
-      return value;
-    } finally {
-      writer.active = false;
-      await writer.pending;
-    }
-  });
+  return withTrustedWriterAttempt(
+    pool,
+    context,
+    mode,
+    attemptId,
+    async (client) => {
+      const writer: HeldWriter = { pool, context, client, active: true };
+      try {
+        const value = await held.run(writer, () => work(client));
+        writer.active = false;
+        if (writer.pending)
+          throw new Error(
+            'Record writer child outlived its transaction callback',
+          );
+        await checkDeferredWriterConstraints(client, mode);
+        return value;
+      } finally {
+        writer.active = false;
+        await writer.pending;
+      }
+    },
+  );
 }
 
 async function join<T>(
@@ -114,4 +127,87 @@ export function withRecordRead<T>(
   return writer
     ? join(writer, pool, context, (client) => run(client, null))
     : withTrustedRequestRead(pool, context, run, role);
+}
+
+export type RecordWriterMode = 'commit' | 'rehearsal';
+
+/** Each (job revision, row, step) is stable across retries in one mode. A
+ * rehearsal key and a committed key never share the same UUID namespace. */
+export function recordWriterRequestKey(
+  mode: RecordWriterMode,
+  jobId: string,
+  revision: number,
+  row: number,
+  step: number,
+): string {
+  assertUuid(jobId, 'jobId');
+  if (
+    ![revision, row, step].every(
+      (part) => Number.isSafeInteger(part) && part > 0,
+    )
+  )
+    throw new RangeError(
+      'A record writer revision, row and step must be positive integers',
+    );
+  const bytes = createHash('sha256')
+    .update(
+      JSON.stringify([
+        'northstar.record-writer.request/v1',
+        mode,
+        jobId.toLowerCase(),
+        revision,
+        row,
+        step,
+      ]),
+    )
+    .digest();
+  bytes[6] = (bytes[6]! & 15) | 0x80;
+  bytes[8] = (bytes[8]! & 63) | 0x80;
+  const hex = bytes.toString('hex', 0, 16);
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join('-');
+}
+
+async function checkDeferredWriterConstraints(
+  client: PoolClient,
+  mode: RecordWriterMode,
+): Promise<void> {
+  if (mode === 'commit') {
+    await client.query('SET CONSTRAINTS ALL IMMEDIATE');
+    return;
+  }
+  // ALL would fire the unconditional rollback fence before the writer's own
+  // deferred checks. Force every other deferrable constraint, as the same
+  // login as COMMIT. PostgreSQL quotes identifiers from its own catalogs.
+  const { rows } = await client.query<{ names: string | null }>(
+    `SELECT string_agg(DISTINCT format('%I.%I', n.nspname, c.conname), ', ') AS names
+       FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_namespace n ON n.oid = c.connamespace
+      WHERE c.condeferrable AND NOT pg_catalog.pg_is_other_temp_schema(n.oid)
+        AND NOT (n.nspname = 'platform' AND c.conname = 'record_writer_rehearsal_fence')`,
+  );
+  const names = rows[0]?.names;
+  if (names) await client.query('SET CONSTRAINTS ' + names + ' IMMEDIATE');
+}
+
+export function rehearseRecordWrites<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  attemptId: string,
+  work: Write<T>,
+): Promise<T> {
+  return runRecordWriterAttempt('rehearsal', pool, context, attemptId, work);
+}
+
+export function commitRecordWrites<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  attemptId: string,
+  work: Write<T>,
+): Promise<T> {
+  return runRecordWriterAttempt('commit', pool, context, attemptId, work);
 }

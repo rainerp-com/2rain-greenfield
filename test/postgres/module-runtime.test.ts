@@ -67,7 +67,11 @@ import {
 import { PostgresImmutableReleaseRepository } from '../../packages/postgres-provider/src/release-repository.js';
 import { PostgresRequestRuntimeViewService } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
-import { withRecordWriterTransaction } from '../../packages/postgres-provider/src/record-writer-transaction.js';
+import {
+  commitRecordWrites,
+  rehearseRecordWrites,
+  recordWriterRequestKey,
+} from '../../packages/postgres-provider/src/record-writer-transaction.js';
 import { TrustEvidenceError } from '../../packages/postgres-provider/src/trust/postgres-trust-service.js';
 import { TrustedActorEnvelopeIssuer } from '../../packages/postgres-provider/src/trust/trusted-actor-envelope.js';
 import {
@@ -452,9 +456,18 @@ test('the press and trust share the host transaction and preserve interactive cr
       recordId,
       values: masterValues(namespace, 'Transaction probe'),
     };
-    const key = randomUUID();
-    const create = () =>
-      operation(operations, view, 'master_create', input, namespace, key);
+    const job = randomUUID();
+    const key = recordWriterRequestKey('commit', job, 1, 1, 1);
+    const rehearsalKey = recordWriterRequestKey('rehearsal', job, 1, 1, 1);
+    const create = (requestKey = key) =>
+      operation(
+        operations,
+        view,
+        'master_create',
+        input,
+        namespace,
+        requestKey,
+      );
     const read = () =>
       query(queries, view, 'master_get', { recordId }, namespace);
     const receiptCount = () =>
@@ -464,16 +477,18 @@ test('the press and trust share the host transaction and preserve interactive cr
         async (client) =>
           (
             await client.query(
-              'SELECT invocation_id FROM platform.semantic_operation_receipts WHERE idempotency_key=$1',
-              [key],
+              'SELECT invocation_id FROM platform.semantic_operation_receipts WHERE idempotency_key=ANY($1::uuid[])',
+              [[key, rehearsalKey]],
             )
           ).rowCount,
       );
 
-    const rollback = new Error('host rolled back');
-    await assert.rejects(
-      withRecordWriterTransaction(runtimePool, context, async () => {
-        assert.equal((await create()).outcome, 'succeeded');
+    const rehearsal = await rehearseRecordWrites(
+      runtimePool,
+      context,
+      randomUUID(),
+      async () => {
+        const result = await create(rehearsalKey);
         assert.equal(
           await receiptCount(),
           0,
@@ -484,10 +499,10 @@ test('the press and trust share the host transaction and preserve interactive cr
           'exact',
           'read-back missed the uncommitted create',
         );
-        throw rollback;
-      }),
-      (error) => error === rollback,
+        return result;
+      },
     );
+    assert.equal(rehearsal.readBack?.recordId, recordId);
     assert.equal((await read()).outcome, 'not-found');
     assert.equal(await receiptCount(), 0);
 
@@ -533,10 +548,11 @@ test('the press and trust share the host transaction and preserve interactive cr
     assert.deepEqual(replay, created);
     // A persisted receipt supplies the identical generated IDs on both paths.
     // Compare its complete wire envelope without sorting keys or masking fields.
-    const joined = await withRecordWriterTransaction(
+    const joined = await commitRecordWrites(
       runtimePool,
       context,
-      create,
+      randomUUID(),
+      () => create(),
     );
     assert.equal(JSON.stringify(joined), JSON.stringify(replay));
     assert.equal(await receiptCount(), 1);
