@@ -81,23 +81,87 @@ const SURFACE_MAXIMUM =
 
 const declaration = (name, value) => `export const ${name} = ${String(value)};`;
 
+const OPENERS = { '(': ')', '[': ']', '{': '}' };
+const CLOSERS = new Set(Object.values(OPENERS));
+// Digits that are a number literal, not part of an identifier or a member name.
+const INTEGER_LITERAL = /(?<![A-Za-z0-9_$.])\d+/u;
+
+/** The code of one line with strings and comments blanked (block comments span lines via `state`). */
+function codeOf(line, state) {
+  let out = '';
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index];
+    if (state.block) {
+      if (char === '*' && line[index + 1] === '/') {
+        state.block = false;
+        index += 1;
+      }
+    } else if (state.quote) {
+      if (char === '\\') index += 1;
+      else if (char === state.quote) state.quote = undefined;
+    } else if (char === '/' && line[index + 1] === '/') {
+      break;
+    } else if (char === '/' && line[index + 1] === '*') {
+      state.block = true;
+      index += 1;
+    } else if (char === "'" || char === '"' || char === '`') {
+      state.quote = char;
+    } else {
+      out += char;
+    }
+  }
+  if (state.quote !== undefined && state.quote !== '`') state.quote = undefined;
+  return out;
+}
+
+/**
+ * A `_READER`/`_FLOOR` structure (object, array, Object.freeze(...)) is read
+ * through its closing line. Returns the index of its last line. Refuses any
+ * integer literal inside it: a member must be a named rung constant, and the
+ * integrator handles a literal rung in a table by hand.
+ */
+function scanStructure(file, lines, start) {
+  const state = { block: false, quote: undefined };
+  let depth = 0;
+  let opened = false;
+  for (let index = start; index < lines.length; index += 1) {
+    let code = codeOf(lines[index], state);
+    if (index === start) code = code.slice(code.indexOf('=') + 1);
+    if (INTEGER_LITERAL.test(code)) {
+      throw new RenumberRefusal(
+        `${file}:${String(index + 1)} puts an integer literal inside a reader/floor structure, which the scan cannot renumber; name each rung as its own \`export const NAME_READER = <integer>;\` and reference it here, and renumber this one by hand: ${lines[index].trim().slice(0, 100)}`,
+      );
+    }
+    for (const char of code) {
+      if (Object.hasOwn(OPENERS, char)) {
+        depth += 1;
+        opened = true;
+      } else if (CLOSERS.has(char)) depth -= 1;
+    }
+    if (opened && depth <= 0) return index;
+  }
+  throw new RenumberRefusal(
+    `${file}:${String(start + 1)} opens a reader/floor structure that never closes`,
+  );
+}
+
 function scan(files, read) {
   const rungs = new Map();
   for (const file of files) {
     const text = read(file);
-    text.split('\n').forEach((line, index) => {
-      if (!LOOSE_DECLARATION.test(line)) return;
-      if (
-        STRICT_LINE.test(line) ||
-        REFERENCE_DECLARATION.test(line) ||
-        STRUCTURE_DECLARATION.test(line)
-      ) {
-        return;
+    const lines = text.split('\n');
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index];
+      if (!LOOSE_DECLARATION.test(line)) continue;
+      if (STRICT_LINE.test(line) || REFERENCE_DECLARATION.test(line)) continue;
+      if (STRUCTURE_DECLARATION.test(line)) {
+        index = scanStructure(file, lines, index);
+        continue;
       }
       throw new RenumberRefusal(
         `${file}:${String(index + 1)} declares a rung the scan cannot parse exactly (\`export const NAME_READER|NAME_FLOOR = <integer>;\` on one line, no comment, type or \`as const\`, or a reference \`= OTHER_READER;\`): ${line.trim().slice(0, 100)}`,
       );
-    });
+    }
     for (const match of text.matchAll(DECLARATION)) {
       if (rungs.has(match[1])) {
         throw new RenumberRefusal(
@@ -216,7 +280,7 @@ export function planRungRenumber({ root, base }) {
     for (const [name, { file, value }] of ladder.rungs) {
       if (familyOf(name, value) === 'surface' && value > ladder.literal) {
         throw new RenumberRefusal(
-          `${name} = ${String(value)} (${file}) is on ${base} above the runtime's surface maximum ${String(ladder.literal)}: raising the maximum for this packet would make the runtime serve a rung no reader reads; fix ${base} first`,
+          `${name} = ${String(value)} (${file}) is on ${base} above the runtime's surface maximum ${String(ladder.literal)}: raising the maximum for this packet would make the runtime serve a rung no reader reads; fix ${base} first: on ${base} either raise the runtime's surface maximum in ${RUNTIME_FILE} to ${String(value)} (if its readers ship) or lower ${name}, then merge ${base} again; or renumber this packet by hand`,
         );
       }
     }
@@ -235,18 +299,31 @@ export function renumberRungs({ root, base, branch, check = false }) {
       `${check ? 'owed' : 'moved'}: ${move.name} (${move.family}, ${move.file}) ${String(move.value)} -> ${String(move.to)}`,
     );
   }
-  if (check || !owed) return { lines, owed, plan };
+  if (!owed) {
+    const top = Math.max(
+      0,
+      ...[...plan.working]
+        .filter(
+          ([name, rung]) =>
+            !plan.ladder.rungs.has(name) &&
+            familyOf(name, rung.value, plan.ladder) === 'surface',
+        )
+        .map(([, rung]) => rung.value),
+    );
+    const current = surfaceMaximum(readText(root, RUNTIME_FILE));
+    if (branch !== undefined && current !== undefined && current < top) {
+      lines.push(
+        `check by hand: the runtime's surface maximum is ${String(current)}, below this packet's surface rung ${String(top)}; the literal was not raised`,
+      );
+    }
+  }
+  if (!owed) return { lines, owed, plan };
 
-  const replacements = new Map(
-    plan.moves.map((move) => [
-      declaration(move.name, move.value),
-      declaration(move.name, move.to),
-    ]),
-  );
-  const written = rewriteExact(root, textFiles(root), replacements);
+  // Plan everything that can refuse BEFORE the first write.
   const surface = plan.mappings.get('surface');
   const runtime = readText(root, RUNTIME_FILE);
   const literal = surfaceMaximum(runtime);
+  let claimed;
   if (surface && literal !== undefined) {
     const tip = branch ?? branchTip(root, base);
     const readAt = (ref) => {
@@ -260,10 +337,21 @@ export function renumberRungs({ root, base, branch, check = false }) {
     // from its merge base with <base>), to one of its moved rungs.
     const tipLiteral = readAt(tip);
     const mergeBase = git(root, 'merge-base', tip, base).trim();
-    const claimed =
+    claimed =
       tipLiteral !== undefined && tipLiteral !== readAt(mergeBase)
         ? tipLiteral
         : undefined;
+  }
+  if (check) return { lines, owed, plan };
+
+  const replacements = new Map(
+    plan.moves.map((move) => [
+      declaration(move.name, move.value),
+      declaration(move.name, move.to),
+    ]),
+  );
+  const written = rewriteExact(root, textFiles(root), replacements);
+  if (surface && literal !== undefined) {
     const target = surface.has(claimed) ? surface.get(claimed) : undefined;
     if (target !== undefined && target > literal) {
       writeFileSync(
@@ -276,7 +364,7 @@ export function renumberRungs({ root, base, branch, check = false }) {
       );
     } else if (literal < Math.max(...surface.values())) {
       lines.push(
-        `check by hand: the runtime's surface maximum is ${String(literal)}, below the new top ${String(Math.max(...surface.values()))}; the packet tip did not claim a moved rung, so it was left`,
+        `check by hand: the runtime's surface maximum is ${String(literal)}, below the new top ${String(Math.max(...surface.values()))}; the packet tip ${claimed === undefined ? 'did not claim a moved rung' : `read ${String(claimed)}, not a moved rung`}, so it was left`,
       );
     }
   }

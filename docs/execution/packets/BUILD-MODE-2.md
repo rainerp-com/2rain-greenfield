@@ -43,6 +43,7 @@ All four were killed locally by hand mutation, each with its expected message.
 
 ## Fix round
 - Review FIX (D1 unparsable rung declarations now refused with file:line; D2 refuse a raise over a main rung above its literal; D3 claim computed from the packet's own commits, refuse when the merge is not found); AGENTS.md keeps "the migration number" in the serialization list. Tests `BUILD-MODE-2 rungs: D1/D2/D3 ...` in `test/architecture/renumber.test.ts`.
+- Fix round 2: a `_READER`/`_FLOOR` structure is read through its closing line and any integer literal in it is refused (file:line; the integrator renumbers that rung by hand); every refusal, the tip lookup included, now fires before the first write; D2's refusal says what to do by hand; `--branch` with an unraised literal prints the by-hand line. Tests: `residual D1 ...`, `a tip refusal fires before any file is rewritten`, D2.
 
 ## What stays narrow
 - Bare mentions are listed but not rewritten:

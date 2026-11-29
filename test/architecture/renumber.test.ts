@@ -357,6 +357,50 @@ test('BUILD-MODE-2 rungs: D1 refuses a rung declaration the scan cannot parse, n
   }
 });
 
+test('BUILD-MODE-2 rungs: residual D1 refuses an integer literal inside a reader/floor structure, and allows named references', (t) => {
+  for (const form of [
+    'export const X_SURFACE_READER = Object.freeze({\n  feature: 61,\n});',
+    'export const X_SURFACE_READER = { feature: 61 } as const;',
+    'export const X_SURFACE_READER = [61][0];',
+  ]) {
+    const fixture = rungCollision(t);
+    fixture.write({ [`${RUNG_DIRECTORY}/odd.ts`]: rungFile(`\n${form}`) });
+    const before = fixture.run('status', '--porcelain');
+    const result = fixture.cli(RUNGS);
+    assert.equal(result.status, 3, `${form}: ${result.stdout}`);
+    assert.match(result.stderr, /odd\.ts:\d+ puts an integer literal inside/u);
+    assert.equal(fixture.run('status', '--porcelain'), before);
+  }
+  const table = rungCollision(t);
+  table.write({
+    [`${RUNG_DIRECTORY}/table.ts`]: rungFile(
+      'export const T_TRIGGER_READER = Object.freeze({\n  a: BOARD_READER,\n  // rung 61 note\n  b2: PACKET_FEATURE_READER,\n} satisfies Record<string, number>);',
+    ),
+  });
+  assert.equal(table.cli(RUNGS).status, 0);
+  const added = rungCollision(t);
+  added.write({
+    [`${RUNG_DIRECTORY}/table.ts`]: rungFile(
+      'export const T_TRIGGER_READER = Object.freeze({\n  a: BOARD_READER,\n  recordArchived: 61,\n});',
+    ),
+  });
+  const result = added.cli(RUNGS);
+  assert.equal(result.status, 3);
+  assert.match(result.stderr, /table\.ts:3 puts an integer literal/u);
+});
+
+test('BUILD-MODE-2 rungs: a tip refusal fires before any file is rewritten', (t) => {
+  const fixture = rungCollision(t);
+  fixture.run('reset', '-q', '--hard', 'HEAD^1');
+  fixture.run('cherry-pick', 'main');
+  const before = fixture.run('status', '--porcelain');
+  const result = fixture.cli(RUNGS);
+  assert.equal(result.status, 3, result.stdout);
+  assert.match(result.stderr, /cannot find the merge of main/u);
+  assert.equal(fixture.run('status', '--porcelain'), before);
+  assert.equal(before, '');
+});
+
 test('BUILD-MODE-2 rungs: D2 refuses to raise the maximum over a main rung above its literal', (t) => {
   const fixture = tree(t, {
     [`${RUNG_DIRECTORY}/surface.ts`]: rungFile(
@@ -384,6 +428,7 @@ test('BUILD-MODE-2 rungs: D2 refuses to raise the maximum over a main rung above
     /STAGED_SURFACE_READER = 61 .* above the runtime's surface maximum 60/u,
   );
   assert.match(fixture.read(RUNTIME_FILE), /maximumSupportedVersion: 61,/u);
+  assert.match(result.stderr, /or renumber this packet by hand/u);
 });
 
 test('BUILD-MODE-2 rungs: D3 a commit after the merge does not make the merged literal the packet claim', (t) => {
