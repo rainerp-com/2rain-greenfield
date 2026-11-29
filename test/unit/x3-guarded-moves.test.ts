@@ -453,6 +453,7 @@ test('X3 A11: a guarded release consumes its rules at the transition-guard reade
   assert.equal(
     operationConsumesRules({ ...guarded, operationFloor: 15 }),
     true,
+    'FLOOR-EQUALITY a stale floor still demands the rules',
   );
 });
 

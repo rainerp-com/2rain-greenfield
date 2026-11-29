@@ -163,6 +163,11 @@
       "kills": [
         {
           "file": "test/unit/x3-guarded-moves.test.ts",
+          "name": "X3 A11: a guarded release consumes its rules at the transition-guard reader, whatever rides along",
+          "expected": "FLOOR-EQUALITY a stale floor still demands the rules"
+        },
+        {
+          "file": "test/unit/x3-guarded-moves.test.ts",
           "name": "FLOOR-EQUALITY-AUDIT (a): guards above a higher rung still demand the rule projection",
           "expected": "FLOOR-EQUALITY guards above a higher rung"
         }
