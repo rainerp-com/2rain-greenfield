@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readlinkSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
@@ -55,6 +56,15 @@ test('the installed launcher separates tenant accounts, files and processes', as
       'scripts/workflow-isolate/stage.mjs',
       join(temp, 'guest'),
     ]);
+    // The hosted image gives the runner write access to /opt. Establish the
+    // install contract for this test, then restore the original owner and mode.
+    const opt = statSync('/opt');
+    cleanup.push(() => {
+      sudo('chown', String(opt.uid), '/opt');
+      sudo('chmod', (opt.mode & 0o7777).toString(8), '/opt');
+    });
+    sudo('chown', '0', '/opt');
+    sudo('chmod', 'go-w', '/opt');
     sudo('install', '-d', '-m', '0755', root, '/usr/local/libexec');
     cleanup.push(() => sudo('rm', '-rf', '--', root));
     sudo('cp', '-r', join(temp, 'guest') + '/.', root);
