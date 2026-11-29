@@ -737,8 +737,8 @@ export function declaredCellText(
         ?.label ?? null
     );
   const value = record.values[column.field];
-  if (value === undefined || record.withheldFieldIds?.includes(column.field))
-    return null;
+  if (record.withheldFieldIds?.includes(column.field)) return 'Withheld';
+  if (value === undefined) return null;
   if (value === null) return record.displayValues?.[column.field] ?? null;
   if (column.format === 'date' && typeof value === 'string') {
     const instant = Date.parse(value);

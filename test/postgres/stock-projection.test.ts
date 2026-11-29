@@ -77,7 +77,7 @@ for (const supply of [true, false]) {
           });
           try {
             const world = worldOver(app.runtime, String(connection.database));
-            const query = (company = COMPANY) =>
+            const query = (company: string = COMPANY) =>
               app.runtime.entry.run(
                 { headers: { cookie: 'northstar-demo-actor=manager' } },
                 (view) =>
@@ -125,7 +125,7 @@ for (const supply of [true, false]) {
               assert.ok(result.readBack, JSON.stringify(result));
               return result.readBack;
             };
-            const ticket = (company = COMPANY) =>
+            const ticket = (company: string = COMPANY) =>
               scopedCreate(
                 'custom_ticket',
                 company,
@@ -137,7 +137,7 @@ for (const supply of [true, false]) {
               number: string,
               open: string,
               unit = 'EA',
-              company = COMPANY,
+              company: string = COMPANY,
             ) =>
               scopedCreate(
                 'custom_ticket_lines',
@@ -252,19 +252,22 @@ for (const supply of [true, false]) {
               );
               await move('reservation_reserve', hold);
             }
-            const other = randomUUID();
-            const created = await world.invoke('legal_entity_create', {
-              recordId: other,
-              values: {
-                [ref('field.legal_entity_code')]: 'SOUTH',
-                [ref('field.legal_entity_name')]: 'South',
-                [ref('field.legal_entity_status')]: ref(
-                  'option.legal_entity_status_active',
-                ),
-                [ref('field.legal_entity_is_default')]: false,
-              },
-            });
-            assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
+            async function createCompany(code: string) {
+              const created = await world.invoke('legal_entity_create', {
+                recordId: randomUUID(),
+                values: {
+                  [ref('field.legal_entity_code')]: code,
+                  [ref('field.legal_entity_name')]: code,
+                  [ref('field.legal_entity_status')]: ref(
+                    'option.legal_entity_status_active',
+                  ),
+                  [ref('field.legal_entity_is_default')]: false,
+                },
+              });
+              assert.ok(created.readBack, JSON.stringify(created));
+              return created.readBack;
+            }
+            const other = (await createCompany('SOUTH')).recordId;
             await part((await ticket(other)).recordId, '1', '99', 'EA', other);
             const p = await position();
             assert.equal(
@@ -375,6 +378,12 @@ for (const supply of [true, false]) {
               hidden,
               'hidden demand changed the public answer',
             );
+            const archived = await createCompany('CLOSED');
+            await move('legal_entity_archive', archived);
+            assert.equal(
+              await refusal(archived.recordId),
+              await refusal(randomUUID()),
+            );
             await pool.query(
               'UPDATE platform.current_policy_memberships SET legal_entity_id=$3 WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id IS NULL AND revoked_at IS NULL',
               [tenantId, environmentId, COMPANY],
@@ -382,8 +391,10 @@ for (const supply of [true, false]) {
             async function refusal(company: string) {
               return query(company).then(
                 () => assert.fail('company was admitted'),
-                (error: Error & { code?: string }) =>
-                  JSON.stringify([error.code, error.message]),
+                (error: Error & { code?: string }) => {
+                  assert.equal(error.code, 'SEMANTIC_QUERY_POLICY_DENIED');
+                  return JSON.stringify({ ...error, message: error.message });
+                },
               );
             }
             assert.equal(await refusal(other), await refusal(randomUUID()));

@@ -1,0 +1,13 @@
+{
+  "packet": "X29-S2-STOCK-PROJECTION",
+  "rationale": {
+    "observedOutsideRelationScope": "Existing release definitions omit both optional stock source collections.",
+    "unobserved": "The declared stock fixture exercises demand and supply with an optional civil date, while the first-party release collection declares neither source."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stockDemands.$presence",
+    "authoredLanguage:$.stockDemands[].neededBy.$presence",
+    "authoredLanguage:$.stockSupplies.$presence",
+    "authoredLanguage:$.stockSupplies[].neededBy.$presence"
+  ]
+}

@@ -1,6 +1,6 @@
 import { stockId as id, type Declaration } from './stock-projection-schema.js';
 import { z } from 'zod';
-import engine from '../../domain/src/stock-position-engine.json' with { type: 'json' };
+import engine from '../contracts/stock-position.v1.json' with { type: 'json' };
 import { canonicalize } from './canonicalize.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
 import type {
@@ -75,18 +75,28 @@ export function stockOutputIds(
 export function declareStockQuery(def: V6AuthoredApplicationPackage) {
   const ns = def.package.namespace;
   const registry = stockEngineRoles(ns);
-  const anchor = def.queries.find(
+  const queries = def.queries.toSorted((a, b) =>
+    a.queryId < b.queryId ? -1 : a.queryId > b.queryId ? 1 : 0,
+  );
+  const anchor = queries.find(
     (q) =>
+      q.queryId !== stockQueryId(ns) &&
+      (q.lifecycle === undefined || q.lifecycle === 'active') &&
       q.sourceEntity.targetId === registry.balances.entity &&
       q.queryType === 'list' &&
+      [registry.balances.item, registry.balances.location].every((id) =>
+        q.selections.some((s) => s.field.targetId === id),
+      ) &&
       q.tier === 'q0' &&
       !q.readModel &&
       q.legalEntityScope?.cardinality === 'exactlyOne',
   );
-  const entry = def.queries.find(
+  const entry = queries.find(
     (q) =>
+      (q.lifecycle === undefined || q.lifecycle === 'active') &&
       q.sourceEntity.targetId === registry.items.entity &&
       q.queryType === 'list' &&
+      !q.legalEntityScope &&
       q.tier === 'q0' &&
       !q.readModel,
   );
@@ -122,6 +132,7 @@ export function declareStockQuery(def: V6AuthoredApplicationPackage) {
           s.field.targetId,
         ),
       )
+      .sort((a, b) => (a.field.targetId < b.field.targetId ? -1 : 1))
       .map((s, i) => ({
         ...s,
         selectionId: (ns +
