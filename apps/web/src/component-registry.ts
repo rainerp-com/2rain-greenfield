@@ -691,8 +691,7 @@ function listCreateLink(
   context: SurfaceComponentContext,
 ): { readonly href: string; readonly label: string } | null {
   if (!operationForIntent(context, 'create')) return null;
-  const own = relatedSurface(context, 'list');
-  if (own && own.surfaceId !== context.surface.surfaceId) return null;
+  if (!isRecordTypesOwnList(context)) return null;
   const form = relatedSurface(context, 'form');
   if (
     !form ||
@@ -708,6 +707,30 @@ function listCreateLink(
     href: surfaceHref(form, undefined, false, context),
     label: entityLabel(form),
   };
+}
+
+/**
+ * Whether this List is its record type's own, not a worklist beside it. The
+ * record's workspace owner answers first -- its Record surface is bound for
+ * the row links anyway -- so the scan of every List that might read the
+ * entity runs only when the owner does not settle it (SPEED-1).
+ */
+function isRecordTypesOwnList(context: SurfaceComponentContext): boolean {
+  const current = context.surface;
+  const ownerId = relatedSurface(context, 'record')?.workspace?.ownerSurfaceId;
+  if (ownerId === current.surfaceId) return true;
+  const owner = ownerId
+    ? (context.surfaces ?? []).find((surface) => surface.surfaceId === ownerId)
+    : undefined;
+  if (
+    owner?.lifecycle === 'active' &&
+    owner.surfaceRole === 'list' &&
+    surfaceSourceEntityId(context.view, owner) ===
+      surfaceSourceEntityId(context.view, current)
+  )
+    return false;
+  const own = relatedSurface(context, 'list');
+  return !own || own.surfaceId === current.surfaceId;
 }
 
 function renderListTitle(context: SurfaceComponentContext): string {

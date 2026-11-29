@@ -8,3 +8,4 @@
 - **Owed:** lead's before/after screenshots (1440 and 390); CI full run on this branch (`ci.yml tier=full`); browser specs changed without a local browser run (see final report).
 - Fix round: review findings 1-7 addressed. Both New links use the existing operation eligibility preview. A search-only surface with no declared full list offers another search.
 - Targeted check (Fable, UX-EMPTY-WORDING-check.result.txt): finding 5 was only half fixed. The currency suffix now accepts only stored currency codes (CAD/USD/EUR), so money fields like `charge_per_cup` and `fee_all` keep their words.
+- SPEED-1 fix: the "own list" check behind New now asks the record workspace owner first (that Record surface is bound for row links anyway); the all-Lists scan runs only when the owner does not settle it. Same answer for every List in the app, no ceiling raised.
