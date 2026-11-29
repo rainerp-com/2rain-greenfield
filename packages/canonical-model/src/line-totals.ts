@@ -1376,7 +1376,7 @@ export function bindLineTotals(
       let temporalAbsentAs: Record<string, string> | undefined;
       for (const entry of declaration.absentAs ?? []) {
         if (
-          !operands.has(entry.fieldId) ||
+          !operands.has(String(entry.fieldId)) ||
           temporalAbsentAs?.[entry.fieldId] !== undefined
         )
           return refuse(
