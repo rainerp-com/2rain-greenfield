@@ -46,13 +46,18 @@ jobs:
   select:
     name: Select CI tier and covered tests
     runs-on: ubuntu-24.04
+    # MAIN-PUSH-1: read-only token for the exact-SHA lookup of a prior full run.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       dispatch_ref: ${{ steps.select.outputs.ref }}
       dispatch_head: ${{ steps.select.outputs.head }}
-      tier: ${{ steps.select.outputs.tier }}
+      tier: ${{ steps.reuse.outputs.tier || steps.select.outputs.tier }}
       promote: ${{ steps.select.outputs.promote }}
-      files: ${{ steps.select.outputs.files }}
-      browser: ${{ steps.select.outputs.browser }}
+      files: ${{ steps.reuse.outputs.files || steps.select.outputs.files }}
+      browser: ${{ steps.reuse.outputs.browser || steps.select.outputs.browser }}
+      reused_run: ${{ steps.reuse.outputs.reused_run }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -61,6 +66,15 @@ jobs:
           persist-credentials: false
       - id: select
         run: node .github/scripts/ci-selection.mjs
+      # MAIN-PUSH-1: a push to main whose exact SHA already passed a full
+      # dispatched run skips the full-only jobs. Security scans, quality and
+      # architecture still run. Any mismatch or lookup failure runs normally.
+      - id: reuse
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PLAN_TIER: ${{ steps.select.outputs.tier }}
+        run: node .github/scripts/main-push-reuse.mjs
 
   promote:
     name: Run full CI on the selected commit

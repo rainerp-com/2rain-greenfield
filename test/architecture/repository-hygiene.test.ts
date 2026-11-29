@@ -153,6 +153,7 @@ const suiteDefinitions = [
       'test/architecture/dependency-boundaries.test.ts',
       'test/architecture/evidence-on-demand.test.ts',
       'test/architecture/ledger-journal-core.test.ts',
+      'test/architecture/main-push.test.ts',
       'test/architecture/module-conformance-runtime.test.ts',
       'test/architecture/module-press-law.test.ts',
       'test/architecture/pilot-identity-boundary.test.ts',
