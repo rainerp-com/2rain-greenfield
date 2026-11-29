@@ -12,7 +12,10 @@ import {
   superviseWorkflowChild,
   WorkflowWatchdogExpired,
 } from '../../packages/postgres-provider/src/workflow-isolate-child.js';
-import { prepareWorkflowStep } from '../../packages/postgres-provider/src/workflow-isolate.js';
+import {
+  prepareWorkflowStep,
+  selfTestWorkflowIsolate,
+} from '../../packages/postgres-provider/src/workflow-isolate.js';
 
 const temporary = mkdtempSync(join(tmpdir(), 'workflow-step-'));
 const root = join(temporary, 'guest');
@@ -105,4 +108,36 @@ test('a monotonic CPU deadline interrupts an unbounded step in the child', async
     () => {},
   );
   assert.equal(result.outcome, '{"kind":"cpu-limit"}');
+});
+
+test('an unprovisioned tenant cannot run through the thread host', async () => {
+  await assert.rejects(
+    selfTestWorkflowIsolate('00000000-0000-0000-0000-000000000099'),
+    /exited without an outcome|ENOENT|unprivileged account/,
+  );
+});
+
+test('a partial response or a failed exit discards the proposed outcome', async () => {
+  const complete = JSON.stringify({
+    kind: 'outcome',
+    outcome: '{"kind":"done"}',
+  });
+  for (const [frame, exit] of [
+    [complete, 0],
+    [complete + '\n', 1],
+  ] as const) {
+    const child = spawnWorkflowChild(join(root, 'loader'), [
+      '--preload',
+      join(root, 'guard.so'),
+      join(root, 'node'),
+      '-e',
+      `const fs=require('node:fs'); const data=Buffer.alloc(4096);
+       fs.readSync(3,data); fs.writeSync(3,'{"kind":"ready"}\\n' + ${JSON.stringify(frame)});
+       process.exitCode=${exit}`,
+    ]);
+    await assert.rejects(
+      superviseWorkflowChild(child, step, () => {}),
+      /exited without an outcome/,
+    );
+  }
 });

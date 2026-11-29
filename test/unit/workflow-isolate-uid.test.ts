@@ -152,6 +152,8 @@ test('the installed launcher separates tenant accounts, files and processes', as
         key,
         join(root, 'parent-key'),
       );
+      const envFile = join(temp, '.env');
+      writeFileSync(envFile, 'SYNTHETIC_PARENT_ONLY=value');
       const probe = join(temp, 'probe.mjs');
       writeFileSync(
         probe,
@@ -163,7 +165,7 @@ test('the installed launcher separates tenant accounts, files and processes', as
         const read = p => {try {readFileSync(p);return 'readable';} catch(e){return e.code;}};
         let signal;
         try {process.kill(${siblingPid},0);signal='reachable';} catch(e){signal=e.code;}
-        const result = {key:read('/parent-key'), library:read('/guard.so'), repo:read(${JSON.stringify(resolve('package.json'))}),envFile:read(${JSON.stringify(resolve('.env'))}), sibling:read('/proc/${siblingPid}/status'),signal,env:Object.keys(process.env),proc:readFileSync('/proc/mounts','utf8')};
+        const result = {key:read('/parent-key'), library:read('/guard.so'), repo:read(${JSON.stringify(resolve('package.json'))}),envFile:read(${JSON.stringify(envFile)}), sibling:read('/proc/${siblingPid}/status'),signal,env:Object.keys(process.env),proc:readFileSync('/proc/mounts','utf8')};
         ipc.end('{"kind":"ready"}\\n'+JSON.stringify({kind:'outcome',outcome:JSON.stringify(result)})+'\\n');
       `,
       );

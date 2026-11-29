@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import type { Duplex } from 'node:stream';
 
 import type { WorkflowStepInput } from './workflow-isolate-worker.js';
@@ -8,6 +8,7 @@ export interface WorkflowProcessIdentity {
   readonly kind: 'isolation';
   readonly uid: number;
   readonly pid: number;
+  readonly pidNamespace: number;
   readonly envCount: number;
   readonly extraFds: number;
   readonly dumpable: number;
@@ -49,6 +50,7 @@ export function runTenantWorkflowChild(
     )
   )
     throw new Error('Workflow supervisor requires an unprivileged account');
+  const supervisorNamespace = statSync('/proc/self/ns/pid').ino;
   const child = spawnWorkflowChild('/usr/bin/sudo', [
     '-n',
     '-C',
@@ -61,6 +63,8 @@ export function runTenantWorkflowChild(
     child,
     step,
     (identity) => {
+      if (identity.pid !== 1 || identity.pidNamespace === supervisorNamespace)
+        throw new Error('Workflow guest requires a private PID namespace');
       if (
         identity.uid === process.getuid!() ||
         identity.uid < 60000 ||
@@ -120,6 +124,8 @@ export async function superviseWorkflowChild(
               message?.kind === 'isolation' &&
               Number.isSafeInteger(message.pid) &&
               message.pid > 0 &&
+              Number.isSafeInteger(message.pidNamespace) &&
+              message.pidNamespace > 0 &&
               Number.isSafeInteger(message.uid) &&
               message.uid >= 0 &&
               message.extraFds === 0 &&
