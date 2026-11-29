@@ -1,0 +1,716 @@
+/**
+ * X4-DATE-TRIGGERS (ADR-0073 A1 scheduledOnField). A tenant Job with a
+ * Scheduled date starts a workflow three days before that date: the scoped
+ * worker derives one registration per job from the stored date, fires it once
+ * when the instant arrives (an injected clock), and the run creates a Prep
+ * task linked to the job in the job's own company. An edited date reschedules,
+ * an archive cancels, a date already past starts nothing, an anchor still
+ * ahead fires at once, activation never fires a burst for old jobs, and a date
+ * edited after it fired never fires again. The schema-level proofs isolate
+ * the firing guard, the occurrence key and the stale-value re-read.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import type pg from 'pg';
+
+import {
+  openComposedApplicationRuntime,
+  openCustomizeService,
+  startComposedApplication,
+} from '../../apps/api/src/composition-root.js';
+import {
+  provisionLocalDemoAuthorization,
+  rolePool,
+  trustedContext,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { workflowAutomationPrincipal } from '../../packages/postgres-provider/src/workflow-admission.js';
+import { compileWorkflowBody } from '../../packages/postgres-provider/src/workflow-compile.js';
+import { PostgresWorkflowConsumer } from '../../packages/postgres-provider/src/workflow-consumer.js';
+import { PostgresWorkflowExecution } from '../../packages/postgres-provider/src/workflow-execution.js';
+import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/workflow-gateway.js';
+import { storeWorkflowBundle } from '../../packages/postgres-provider/src/workflow-bundle.js';
+import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workflow-sdk.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import { ScheduledOnFieldTriggerSchema } from '../../packages/canonical-model/src/schemas.js';
+import { resolveScheduleInstant } from '../../packages/canonical-model/src/workflow-schedule.js';
+import { COMPANY, worldOver } from '../agent/agent-world.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+
+const NS = 'northstar.app';
+const local = (name: string) => `${NS}:${name}`;
+const job = local('entity.custom_job');
+const prep = local('entity.custom_prep_task');
+const jobName = local('field.custom_job_name');
+const jobDate = local('field.custom_job_scheduled_date');
+const prepName = local('field.custom_prep_task_name');
+const prepCreate = local('operation.custom_prep_task_create');
+const toJob = local('relation.custom_prep_task_job');
+const trigger = ScheduledOnFieldTriggerSchema.parse({
+  kind: 'scheduledOnField',
+  triggerVersion: 'v1',
+  recordTypeId: job,
+  fieldId: jobDate,
+  fieldContract: { logicalType: 'date', zoneSource: 'companyBusinessCalendar' },
+  offset: { direction: 'before', amount: 3, unit: 'civilDays' },
+});
+const WORKFLOW = 'job-prep';
+const DAY = 86_400_000;
+/** The UTC civil date `days` from now. */
+const day = (days: number) =>
+  new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
+
+test(
+  'a date field starts one pinned run per record when its offset instant arrives, in its own company',
+  { timeout: 1_500_000 },
+  async (t) => {
+    await withEphemeralPostgres(
+      'workflow-scheduled',
+      async ({ connection, pool }) => {
+        const databaseUrl = `postgresql://postgres@${String(connection.host)}:${String(connection.port)}/postgres`;
+        const tenantSlug = 'workflow-scheduled';
+        const seeded = await startComposedApplication({
+          databaseUrl,
+          tenantSlug,
+          port: 0,
+          seedProfile: 'distributor',
+        });
+        await seeded.close();
+        const runtime = await openComposedApplicationRuntime({
+          databaseUrl,
+          tenantSlug,
+        });
+        const customization = await openCustomizeService({
+          databaseUrl,
+          tenantSlug,
+        });
+        const workerPool = rolePool(
+          databaseUrl,
+          'north_star_workflow_worker',
+          2,
+        );
+        const runtimePool = rolePool(databaseUrl, 'north_star_runtime', 4);
+        try {
+          const { tenantId, environmentId } = runtime.identity;
+          const scope = { tenant_id: tenantId, environment_id: environmentId };
+          const world = worldOver(runtime, 'postgres');
+          const service = customization.service;
+          const activate = async (patch: unknown, digest?: string) => {
+            const draft = await service.draft(
+              patch as never,
+              digest === undefined ? 'declarativeEditor' : 'conversationalAi',
+            );
+            assert.ok(draft.status === 'drafted', JSON.stringify(draft));
+            const approval = await service.approve(
+              draft.patchId,
+              ...(digest === undefined ? [] : [draft.workflowReviewDigest]),
+            );
+            await service.activate(draft.patchId);
+            return approval;
+          };
+          const approval = await activate({
+            kind: 'changeSet',
+            patches: [
+              {
+                kind: 'addRecordType',
+                label: 'Job',
+                companyOwnership: 'entityOwned',
+                fields: [
+                  { label: 'Name', type: 'text' },
+                  { label: 'Scheduled date', type: 'date' },
+                ],
+              },
+              {
+                kind: 'addRecordType',
+                label: 'Prep task',
+                companyOwnership: 'entityOwned',
+                fields: [{ label: 'Name', type: 'text' }],
+              },
+              {
+                kind: 'addLink',
+                entity: prep,
+                label: 'Job',
+                target: job,
+                required: false,
+              },
+            ],
+          });
+          const approver = (
+            await pool.query<{ approving_human_id: string }>(
+              `SELECT approving_human_id FROM platform.release_approvals
+                WHERE tenant_id = $1 AND environment_id = $2 AND activation_attempt_id = $3`,
+              [tenantId, environmentId, approval.activationAttemptId],
+            )
+          ).rows[0]!.approving_human_id;
+          const operator = await trustedContext({
+            tenantId,
+            environmentId,
+            principalId: approver,
+          });
+          const bindings = ['create', 'read'].flatMap((action) =>
+            ['custom_prep_task', 'custom_job'].map((type) => ({
+              action,
+              permissionId: local(`permission.${type}_${action}`),
+              resourceId: local(`entity.${type}`),
+            })),
+          );
+          await provisionLocalDemoAuthorization(
+            pool,
+            {
+              tenantId,
+              environmentId,
+              principalId: workflowAutomationPrincipal(
+                tenantId,
+                environmentId,
+                WORKFLOW,
+              ),
+            },
+            bindings,
+            'workflow-scheduled-automation',
+          );
+          await provisionLocalDemoAuthorization(
+            pool,
+            operator,
+            bindings,
+            'workflow-scheduled-approver',
+          );
+
+          const otherCompany = randomUUID();
+          await world.invoke('legal_entity_create', {
+            recordId: otherCompany,
+            values: {
+              [local('field.legal_entity_code')]: 'FIELD-B',
+              [local('field.legal_entity_name')]: 'Second branch',
+              [local('field.legal_entity_is_default')]: false,
+              [local('field.legal_entity_status')]: local(
+                'option.legal_entity_status_active',
+              ),
+            },
+          });
+          const revisions = new Map<string, number>();
+          const schedule = async (
+            company: string,
+            name: string,
+            on: string,
+          ) => {
+            const recordId = randomUUID();
+            const result = await world.invoke('custom_job_create', {
+              recordId,
+              legalEntityId: company,
+              values: { [jobName]: name, [jobDate]: on },
+            });
+            assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+            revisions.set(recordId, 1);
+            return recordId;
+          };
+          const reschedule = async (recordId: string, on: string) => {
+            const expectedRevision = revisions.get(recordId)!;
+            const result = await world.invoke('custom_job_update', {
+              recordId,
+              expectedRevision,
+              patch: { [jobDate]: on },
+            });
+            assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+            revisions.set(recordId, expectedRevision + 1);
+          };
+          const archive = async (recordId: string) => {
+            const result = await world.invoke('custom_job_archive', {
+              recordId,
+              expectedRevision: revisions.get(recordId)!,
+            });
+            assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+          };
+
+          // Before the workflow: one job whose instant passes before the
+          // activation (never fires), one still ahead (armed at activation).
+          const early = await schedule(COMPANY, 'Early', day(2));
+          const standing = await schedule(COMPANY, 'Standing', day(30));
+
+          const gateways = new PostgresWorkflowGateway(
+            runtimePool,
+            INVENTORY_WRITE_INVARIANTS,
+          );
+          const view = await gateways.loadView(operator);
+          const grants = { queries: [], operations: [prepCreate] };
+          const sdk = generateWorkflowSdk(
+            view,
+            grants,
+            undefined,
+            undefined,
+            trigger,
+          );
+          assert.match(
+            sdk.declarations,
+            /type TriggerEvent = Readonly<\{ type: 'scheduledOnField'; eventId: string; recordTypeId: 'northstar\.app:entity\.custom_job'; recordId: string; fieldId: 'northstar\.app:field\.custom_job_scheduled_date'; anchor: string; dueAt: string; legalEntityId: string \}>;/u,
+          );
+          const prepLiteral = `{ recordId: event.eventId, legalEntityId: event.legalEntityId, values: { ${JSON.stringify(prepName)}: 'Prep ' + event.anchor }, relations: { ${JSON.stringify(toJob)}: event.recordId } }`;
+          // The body acts only on the field the event names, so a completed
+          // prep task also proves the event carried the field and the anchor.
+          const body = `if (event.fieldId === ${JSON.stringify(jobDate)} && /^\\d{4}-\\d{2}-\\d{2}$/.test(event.anchor) && event.dueAt.endsWith('Z')) sdk.operation(${JSON.stringify(prepCreate)}, ${prepLiteral});`;
+          const fixtureEvent = {
+            type: 'scheduledOnField' as const,
+            eventId: randomUUID(),
+            recordTypeId: job,
+            recordId: randomUUID(),
+            fieldId: jobDate,
+            anchor: '2027-03-10',
+            dueAt: '2027-03-07T07:00:00.000Z',
+            legalEntityId: COMPANY,
+          };
+          const bodyDigest = await withTrustedRequestTransaction(
+            runtimePool,
+            operator,
+            (client) =>
+              storeWorkflowBundle(client, operator, {
+                body,
+                executable: compileWorkflowBody(body, sdk).executable,
+                authoredBy: operator.principalId,
+                fixtures: [
+                  {
+                    event: fixtureEvent,
+                    effects: [
+                      {
+                        call: {
+                          kind: 'operation',
+                          id: prepCreate,
+                          input: {
+                            recordId: fixtureEvent.eventId,
+                            legalEntityId: fixtureEvent.legalEntityId,
+                            values: { [prepName]: 'Prep 2027-03-10' },
+                            relations: { [toJob]: fixtureEvent.recordId },
+                          },
+                        },
+                        result: {
+                          outcome: 'succeeded',
+                          readBack: {
+                            recordId: fixtureEvent.eventId,
+                            revision: 1,
+                            values: {},
+                          },
+                        },
+                      },
+                    ],
+                  } as never,
+                ],
+              }),
+          );
+          await activate(
+            {
+              kind: 'saveWorkflow',
+              workflow: {
+                schemaVersion: 'v6',
+                workflowId: WORKFLOW,
+                trigger,
+                bodyDigest,
+                grants,
+              },
+            },
+            '',
+          );
+          assert.deepEqual(
+            (
+              await pool.query(
+                `SELECT w.definition_bindings->$3->>'recordType' AS record_type,
+                        w.definition_bindings->$3->>'fieldId' AS field_id,
+                        w.definition_bindings->$3->'schedule' AS schedule
+                   FROM platform.workflow_activation_watermarks AS w
+                   JOIN platform.active_release_pointers AS p USING (tenant_id, environment_id, pointer_id, fence, release_id)
+                  WHERE w.tenant_id = $1 AND w.environment_id = $2`,
+                [tenantId, environmentId, WORKFLOW],
+              )
+            ).rows,
+            [
+              {
+                record_type: job,
+                field_id: jobDate,
+                schedule: {
+                  fieldContract: trigger.fieldContract,
+                  offset: trigger.offset,
+                },
+              },
+            ],
+            'the approval binds the record type, the field and the schedule',
+          );
+
+          const home = await schedule(COMPANY, 'Roof', day(10));
+          const away = await schedule(otherCompany, 'Boiler', day(10));
+          const edited = await schedule(COMPANY, 'Wiring', day(10));
+          const archived = await schedule(COMPANY, 'Drains', day(10));
+          const late = await schedule(COMPANY, 'Late', day(2));
+          const past = await schedule(COMPANY, 'Past', day(-5));
+
+          // Customize's own verification writes and archives jobs in this
+          // tenant (s1b saw the same); the journey reads only its own.
+          const journey = [
+            early,
+            standing,
+            home,
+            away,
+            edited,
+            archived,
+            late,
+            past,
+          ];
+          let clock = new Date();
+          const consumer = new PostgresWorkflowConsumer(
+            workerPool,
+            () => clock,
+          );
+          assert.equal(
+            await consumer.claim(scope),
+            1,
+            'only the job entered with its instant past but its date ahead fires at once',
+          );
+          const registrations = async () =>
+            Object.fromEntries(
+              (
+                await pool.query<{
+                  record_id: string;
+                  status: string;
+                  reason: string | null;
+                }>(
+                  `SELECT record_id, status, reason FROM platform.workflow_date_registrations
+                    WHERE tenant_id = $1 AND workflow_id = $2 AND record_id = ANY($3::uuid[])`,
+                  [tenantId, WORKFLOW, journey],
+                )
+              ).rows.map((r) => [
+                r.record_id,
+                r.reason ? `${r.status}/${r.reason}` : r.status,
+              ]),
+            );
+          assert.deepEqual(
+            await registrations(),
+            {
+              [early]: 'past/pre-activation',
+              [standing]: 'armed',
+              [home]: 'armed',
+              [away]: 'armed',
+              [edited]: 'armed',
+              [archived]: 'armed',
+              [late]: 'fired/started',
+              [past]: 'past/already-past',
+            },
+            'each job has one registration from its stored date',
+          );
+          const armed = (
+            await pool.query<{
+              anchor: string;
+              due_at: Date;
+              time_zone: string;
+              day_boundary: string;
+              tzdb_version: string;
+              boundary_rule: string;
+            }>(
+              `SELECT anchor, due_at, time_zone, day_boundary::text, tzdb_version, boundary_rule
+                 FROM platform.workflow_date_registrations WHERE tenant_id = $1 AND record_id = $2`,
+              [tenantId, home],
+            )
+          ).rows[0]!;
+          const expected = resolveScheduleInstant({
+            anchor: armed.anchor,
+            fieldContract: trigger.fieldContract,
+            offset: trigger.offset,
+            zone: armed.time_zone,
+            dayBoundary: armed.day_boundary,
+          });
+          assert.ok(expected.status === 'resolved');
+          assert.equal(armed.anchor, day(10));
+          assert.equal(
+            armed.due_at.toISOString(),
+            expected.dueAt,
+            'the registration records the instant three civil days before, at the company’s business-day boundary',
+          );
+          assert.equal(armed.boundary_rule, 'northstar.schedule-boundary/v1');
+          assert.ok(armed.tzdb_version.length > 0);
+
+          // An edit before the instant reschedules; an archive cancels.
+          await reschedule(edited, day(20));
+          await archive(archived);
+          clock = new Date(Date.now() + 8.5 * DAY);
+          assert.equal(
+            await consumer.claim(scope),
+            2,
+            'the two jobs due seven days out fire, one per company',
+          );
+          assert.equal(
+            await consumer.claim(scope),
+            0,
+            'a repeated poll starts no second run',
+          );
+          const after = await registrations();
+          assert.equal(
+            after[edited],
+            'armed',
+            'the edited date was rescheduled',
+          );
+          assert.equal(after[archived], 'closed/archived');
+          assert.equal(after[home], 'fired/started');
+          assert.equal(after[away], 'fired/started');
+
+          // v1 fires once per record per field: an edit after it fired never
+          // fires again, while the rescheduled and the standing jobs fire.
+          await reschedule(home, day(30));
+          clock = new Date(Date.now() + 40 * DAY);
+          assert.equal(await consumer.claim(scope), 2);
+          assert.equal(await consumer.claim(scope), 0);
+          const final = await registrations();
+          assert.deepEqual(
+            [
+              final[home],
+              final[edited],
+              final[standing],
+              final[early],
+              final[archived],
+            ],
+            [
+              'fired/started',
+              'fired/started',
+              'fired/started',
+              'past/pre-activation',
+              'closed/archived',
+            ],
+          );
+
+          const instances = (
+            await pool.query<{
+              trigger_record_id: string;
+              legal_entity_id: string;
+              run_id: string;
+              event_id: string;
+            }>(
+              `SELECT i.trigger_record_id, i.legal_entity_id, r.run_id, i.event_id
+                 FROM platform.workflow_instances AS i
+                 JOIN platform.workflow_runs AS r USING (tenant_id, environment_id, instance_id, workflow_id)
+                WHERE i.tenant_id = $1 ORDER BY i.trigger_record_id`,
+              [tenantId],
+            )
+          ).rows;
+          assert.deepEqual(
+            instances.map((i) => [i.trigger_record_id, i.legal_entity_id]),
+            [
+              [home, COMPANY],
+              [away, otherCompany],
+              [edited, COMPANY],
+              [late, COMPANY],
+              [standing, COMPANY],
+            ].sort((a, b) => a[0]!.localeCompare(b[0]!)),
+            'one run per fired job, each in its job’s own company',
+          );
+          assert.deepEqual(
+            (
+              await pool.query<{ kind: string; disposition: string }>(
+                `SELECT c.kind, d.disposition, count(*)::int AS n
+                   FROM platform.record_creation_occurrences AS c
+                   JOIN platform.workflow_record_dispositions AS d USING (tenant_id, environment_id, occurrence_id)
+                  WHERE c.tenant_id = $1 AND c.kind = 'scheduled'
+                  GROUP BY 1, 2`,
+                [tenantId],
+              )
+            ).rows,
+            [{ kind: 'scheduled', disposition: 'CLAIMED', n: 5 }],
+            'each firing is one claimed scheduled occurrence',
+          );
+
+          const execution = new PostgresWorkflowExecution(
+            workerPool,
+            runtimePool,
+            gateways,
+          );
+          for (const { run_id } of instances) {
+            for (let step = 0; step < 4; step += 1) {
+              await execution.step(scope, run_id);
+              const status = (
+                await pool.query<{ status: string }>(
+                  'SELECT status FROM platform.workflow_runs WHERE run_id = $1',
+                  [run_id],
+                )
+              ).rows[0]!.status;
+              if (status !== 'RUNNABLE') break;
+            }
+          }
+          const runs = (
+            await pool.query<{ status: string; reason: string | null }>(
+              `SELECT status, reason FROM platform.workflow_runs WHERE tenant_id = $1`,
+              [tenantId],
+            )
+          ).rows;
+          assert.deepEqual(
+            runs.map((r) => r.status),
+            Array(5).fill('COMPLETED'),
+            JSON.stringify(runs),
+          );
+          // The prep task id is the event id: the occurrence's source write.
+          // Its company is the job's: the run re-derived scope from the
+          // scheduled occurrence chain.
+          const prepCompanies = (
+            await pool.query<{ company_id: string; n: number }>(
+              `SELECT company_id, count(*)::int AS n FROM platform.record_creation_occurrences
+                WHERE tenant_id = $1 AND record_type = $2 AND kind = 'created'
+                  AND record_id = ANY($3::uuid[])
+                GROUP BY company_id ORDER BY n DESC`,
+              [tenantId, prep, instances.map((i) => i.event_id)],
+            )
+          ).rows;
+          assert.deepEqual(
+            Object.fromEntries(prepCompanies.map((r) => [r.company_id, r.n])),
+            { [COMPANY]: 4, [otherCompany]: 1 },
+            'each prep task is created in its job’s own company',
+          );
+
+          // ---- The firing guards, one check per subtest ----
+          const probe = await schedule(COMPANY, 'Probe', day(60));
+          assert.equal(await consumer.claim(scope), 0);
+          const registrationOf = async (
+            record: string,
+            company: string = COMPANY,
+          ) =>
+            (
+              await pool.query<{ registration_id: string }>(
+                `SELECT registration_id FROM platform.workflow_date_registrations
+                  WHERE tenant_id = $1 AND record_id = $2 AND company_id = $3`,
+                [tenantId, record, company],
+              )
+            ).rows[0]!.registration_id;
+          const probeRegistration = await registrationOf(probe);
+          const fires = (registration: string) =>
+            withScopedWorker(
+              workerPool,
+              scope,
+              async (client) =>
+                (
+                  await client.query(
+                    'SELECT * FROM platform.workflow_date_occurrence($1)',
+                    [registration],
+                  )
+                ).rows.length,
+            );
+          await t.test(
+            'a registration whose stored value moved never fires',
+            async () => {
+              assert.equal(
+                await fires(probeRegistration),
+                1,
+                'the live registration fires',
+              );
+              await pool.query(
+                `UPDATE platform.workflow_date_registrations SET anchor = '2000-01-01'
+                WHERE registration_id = $1`,
+                [probeRegistration],
+              );
+              try {
+                assert.equal(
+                  await fires(probeRegistration),
+                  0,
+                  'a registration that no longer matches the stored value fired',
+                );
+              } finally {
+                await pool.query(
+                  `UPDATE platform.workflow_date_registrations SET anchor = $2
+                  WHERE registration_id = $1`,
+                  [probeRegistration, day(60)],
+                );
+              }
+            },
+          );
+          await t.test(
+            'a registration never fires a record of another company',
+            async () => {
+              await pool.query(
+                `INSERT INTO platform.workflow_date_registrations (
+                 tenant_id, environment_id, company_id, workflow_id, record_type, record_id, field_id,
+                 status, reason, anchor, archived, record_revision, schedule_digest, anchor_at, due_at,
+                 time_zone, day_boundary, calendar_id, calendar_version, tzdb_version, boundary_rule,
+                 entered_at, source_change_document_id, cause_workflow_id, cause_depth,
+                 release_id, fence, derived_at)
+               SELECT tenant_id, environment_id, $2, workflow_id, record_type, record_id, field_id,
+                 status, reason, anchor, archived, record_revision, schedule_digest, anchor_at, due_at,
+                 time_zone, day_boundary, calendar_id, calendar_version, tzdb_version, boundary_rule,
+                 entered_at, source_change_document_id, cause_workflow_id, cause_depth,
+                 release_id, fence, derived_at
+                 FROM platform.workflow_date_registrations WHERE registration_id = $1`,
+                [probeRegistration, otherCompany],
+              );
+              assert.equal(
+                await fires(await registrationOf(probe, otherCompany)),
+                0,
+                'a registration fired a record stored in another company',
+              );
+            },
+          );
+          await t.test(
+            'a fired registration never changes and fires only through its occurrence',
+            async () => {
+              await assert.rejects(
+                pool.query(
+                  `UPDATE platform.workflow_date_registrations
+                    SET status = 'armed', reason = NULL, fired_at = NULL
+                  WHERE registration_id = $1`,
+                  [await registrationOf(home)],
+                ),
+                /a fired date registration never changes/u,
+                'a fired registration was re-armed',
+              );
+              await assert.rejects(
+                withScopedWorker(workerPool, scope, (client) =>
+                  client.query(
+                    `UPDATE platform.workflow_date_registrations
+                      SET status = 'fired', reason = 'started', fired_at = now()
+                    WHERE registration_id = $1`,
+                    [probeRegistration],
+                  ),
+                ),
+                /a date registration fires only through its occurrence/u,
+                'the worker marked a registration fired with no occurrence',
+              );
+            },
+          );
+          await t.test('one occurrence per registration', async () => {
+            await assert.rejects(
+              pool.query(
+                `INSERT INTO platform.record_creation_occurrences
+                   (tenant_id, environment_id, kind, record_type, record_id, company_id, registration_id)
+                 SELECT tenant_id, environment_id, 'scheduled', record_type, record_id, company_id, registration_id
+                   FROM platform.workflow_date_registrations WHERE registration_id = $1`,
+                [await registrationOf(home)],
+              ),
+              /record_occurrences_registration_key/u,
+              'a second occurrence of one registration was named',
+            );
+          });
+        } finally {
+          await workerPool.end();
+          await runtimePool.end();
+          await customization.close();
+          await runtime.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
+
+async function withScopedWorker<T>(
+  workerPool: pg.Pool,
+  scope: { tenant_id: string; environment_id: string },
+  run: (client: pg.PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await workerPool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      `SELECT set_config('north_star.tenant_id', $1, true),
+              set_config('north_star.environment_id', $2, true)`,
+      [scope.tenant_id, scope.environment_id],
+    );
+    const result = await run(client);
+    await client.query('ROLLBACK');
+    return result;
+  } finally {
+    client.release();
+  }
+}

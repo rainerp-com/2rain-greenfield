@@ -3,6 +3,7 @@ import type {
   WorkflowEngineFactTarget,
   WorkflowTransitionTarget,
 } from '../../canonical-model/src/workflow-trigger-events.js';
+import type { WorkflowScheduleFieldTarget } from '../../canonical-model/src/workflow-schedule.js';
 import {
   presentationTargets,
   type PresentationTarget,
@@ -103,6 +104,12 @@ export interface CustomizationTargets {
    * (workflowEngineFactTargets).
    */
   readonly workflowEngineFactTargets?: readonly WorkflowEngineFactTarget[];
+  /**
+   * Per record type, the date and date-time fields a scheduledOnField trigger
+   * may name, with the contract to pin: the compiler's own admission rule
+   * (scheduleFieldContract).
+   */
+  readonly workflowScheduleFieldTargets?: readonly WorkflowScheduleFieldTarget[];
   readonly linkTargets?: readonly {
     readonly entityId: string;
     readonly label: string;

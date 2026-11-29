@@ -282,10 +282,13 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // TRAIN-AE).
     // 64 reads cumulative meter readings beside an interval or service-use
     // billing source (BILLING_METER_READINGS_READER, BILLING-G8; kept at
-    // TRAIN-AF; 61-63 are LINE-ROWS-1's). A literal, because the name law
-    // keeps engine names out of this generic file; request-runtime-view.test.ts
-    // pins it to the constant.
-    maximumSupportedVersion: 64,
+    // TRAIN-AF; 61-63 are LINE-ROWS-1's).
+    // 65 reads the scheduledOnField workflow trigger member
+    // (SCHEDULED_FIELD_TRIGGER_READER, ADR-0073 A1; X4-DATE-TRIGGERS, top + 1
+    // on the packet branch, renumbered at merge). A literal, because the name
+    // law keeps engine names out of this generic file;
+    // request-runtime-view.test.ts pins it to the constant.
+    maximumSupportedVersion: 65,
   },
 });
 

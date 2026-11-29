@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "packet": "X4-DATE-TRIGGERS",
+  "entries": [
+    {
+      "name": "x4-fire-rereads-stored-value",
+      "claim": "A registration fires only while the stored value still equals the anchor it was armed for; a moved date never fires the old instant.",
+      "file": "db/migrations/0080_scheduled_field_registrations.sql",
+      "original": "  IF stored_found IS DISTINCT FROM true OR stored_archived OR stored_anchor IS DISTINCT FROM g.anchor THEN",
+      "replacement": "  IF stored_found IS DISTINCT FROM true OR stored_archived THEN",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "a registration whose stored value moved never fires",
+          "expected": "a registration that no longer matches the stored value fired"
+        }
+      ]
+    },
+    {
+      "name": "x4-fire-in-stored-company",
+      "claim": "A registration fires only a record stored in its own company; a registration naming another company starts nothing.",
+      "file": "db/migrations/0080_scheduled_field_registrations.sql",
+      "original": "      WHERE r.tenant_id = $1 AND r.environment_id = $2 AND r.legal_entity_id = $3 AND r.%3$I = $4",
+      "replacement": "      WHERE r.tenant_id = $$1 AND r.environment_id = $$2 AND $$3::uuid IS NOT NULL AND r.%3$$I = $$4",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "a registration never fires a record of another company",
+          "expected": "a registration fired a record stored in another company"
+        }
+      ]
+    },
+    {
+      "name": "x4-one-occurrence-per-registration",
+      "claim": "One scheduled occurrence exists per registration, so a record fires once per field.",
+      "file": "db/migrations/0080_scheduled_field_registrations.sql",
+      "original": "  ADD CONSTRAINT record_occurrences_registration_key UNIQUE (tenant_id, environment_id, registration_id),",
+      "replacement": "  ADD CONSTRAINT record_occurrences_registration_key CHECK (registration_id IS NULL OR kind = 'scheduled'),",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "one occurrence per registration",
+          "expected": "Missing expected rejection: a second occurrence of one registration was named"
+        }
+      ]
+    },
+    {
+      "name": "x4-fired-registration-frozen",
+      "claim": "A fired registration never changes, so it can never be re-armed to fire twice.",
+      "file": "db/migrations/0080_scheduled_field_registrations.sql",
+      "original": "  IF TG_OP = 'UPDATE' AND OLD.status = 'fired' THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "a fired registration never changes and fires only through its occurrence",
+          "expected": "Missing expected rejection: a fired registration was re-armed"
+        }
+      ]
+    },
+    {
+      "name": "x4-activation-never-bursts",
+      "claim": "A date whose instant passed before the activation starts nothing when the trigger is activated.",
+      "file": "packages/canonical-model/src/workflow-schedule.ts",
+      "original": "  if (entered <= activated && due <= activated)",
+      "replacement": "  if (false)",
+      "test": {
+        "files": [
+          "test/postgres/workflow-scheduled-field.test.ts",
+          "test/unit/workflow-triggers.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "a date field starts one pinned run per record when its offset instant arrives, in its own company",
+          "expected": "only the job entered with its instant past but its date ahead fires at once"
+        },
+        {
+          "file": "test/unit/workflow-triggers.test.ts",
+          "name": "dates already past start nothing, an anchor still ahead fires at once, archive and clearing close",
+          "expected": "activation never fires a burst for a date already past"
+        }
+      ]
+    }
+  ]
+}

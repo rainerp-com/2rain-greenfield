@@ -24,6 +24,15 @@ export const ENGINE_FACT_TRIGGER_READER = 58;
 /** The platform event type an engineFactChanged definition persists. */
 export const ENGINE_FACT_CHANGED_EVENT_TYPE =
   'northstar.runtime:event.engine-fact-changed';
+/**
+ * ADR-0073 A1 scheduledOnField (X4-DATE-TRIGGERS). Its own rung, never
+ * reserved: 65 on the packet branch (main's highest was BILLING's 64);
+ * renumbered at merge by scripts/renumber-rungs.mjs.
+ */
+export const SCHEDULED_FIELD_TRIGGER_READER = 65;
+/** The platform event type a scheduledOnField definition persists. */
+export const SCHEDULED_FIELD_EVENT_TYPE =
+  'northstar.runtime:event.field-date-reached';
 export const WORKFLOW_PAYLOAD_VERSION = 'northstar.workflow-payload/v1';
 export const WORKFLOW_PROJECTION_FAMILY =
   'northstar.compiler:projection-family.workflow';

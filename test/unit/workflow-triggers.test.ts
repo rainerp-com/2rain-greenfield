@@ -26,7 +26,18 @@ import {
   ENGINE_FACT_TRIGGER_READER,
   RECORD_CREATED_TRIGGER_READER,
   RECORD_TRANSITIONED_TRIGGER_READER,
+  SCHEDULED_FIELD_EVENT_TYPE,
+  SCHEDULED_FIELD_TRIGGER_READER,
 } from '../../packages/canonical-model/src/workflows.js';
+import {
+  deriveScheduleRegistration,
+  localWallInstant,
+  resolveScheduleInstant,
+  scheduleDigest,
+  scheduleFieldContract,
+  scheduleOffsetRefusal,
+  workflowScheduleFieldTargets,
+} from '../../packages/canonical-model/src/workflow-schedule.js';
 import {
   BOOKING_COMMITMENT_STATE_FACT,
   BOOKING_COMMITMENT_VALUES,
@@ -54,6 +65,7 @@ import {
 import {
   BUILD_CASES,
   RECORD_TEMPLATE_CASES,
+  WORKFLOW_SCHEDULE_CASES,
   WORKFLOW_TRANSITION_CASES,
   WORKFLOW_TRIGGER_CASES,
   type BuildCase,
@@ -143,6 +155,7 @@ test('every workflow trigger member has generated drafter text, fixtures and an 
     ...BUILD_CASES,
     ...WORKFLOW_TRIGGER_CASES,
     ...WORKFLOW_TRANSITION_CASES,
+    ...WORKFLOW_SCHEDULE_CASES,
   ];
   for (const member of members) {
     assert.ok(lines.includes(`"${member}"`), `${member} has a drafter line`);
@@ -189,6 +202,8 @@ test('the receipt member keeps its bytes, declaration and persisted source', () 
     toState: null,
     fromState: null,
     factId: null,
+    fieldId: null,
+    schedule: null,
   });
   const general = WorkflowDefinitionSchema.parse(save(recordCreated).workflow);
   assert.equal(workflowTriggerMember(general.trigger), 'recordCreated');
@@ -198,6 +213,8 @@ test('the receipt member keeps its bytes, declaration and persisted source', () 
     toState: null,
     fromState: null,
     factId: null,
+    fieldId: null,
+    schedule: null,
   });
   // B4 at the SDK: the recordCreated declaration keeps its exact bytes.
   assert.equal(
@@ -402,6 +419,8 @@ test('recordTransitioned is a strict member with its own event fields and declar
     toState: state('failed'),
     fromState: state('scheduled'),
     factId: null,
+    fieldId: null,
+    schedule: null,
   });
   assert.equal(
     workflowEventDeclaration(general.trigger),
@@ -469,6 +488,7 @@ test('each member raises the reader floor to its own rung', () => {
     'engineFactChanged',
     'recordCreated',
     'recordTransitioned',
+    'scheduledOnField',
   ]);
   assert.equal(workflowTriggerReaderFloor(['goodsReceiptPosted']), 0);
   assert.equal(
@@ -825,6 +845,8 @@ test('engineFactChanged is a strict member with its own event fields and declara
     toState: value.confirmed,
     fromState: null,
     factId: fact,
+    fieldId: null,
+    schedule: null,
   });
   assert.equal(
     workflowEventDeclaration(general.trigger),
@@ -1060,5 +1082,409 @@ test('a recordTransitioned workflow on an open item machine is refused at compil
     created.status,
     'compiled',
     JSON.stringify(created.status === 'compiled' ? [] : created.diagnostics),
+  );
+});
+
+// ---- X4-DATE-TRIGGERS: scheduledOnField ----
+
+const job = id('entity.custom_job');
+const jobDate = id('field.custom_job_scheduled_date');
+const jobName = id('field.custom_job_name');
+const jobs = applied(base, [
+  {
+    kind: 'addRecordType',
+    label: 'Job',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text' },
+      { label: 'Scheduled date', type: 'date' },
+    ],
+  },
+]);
+const threeDaysBefore = {
+  kind: 'scheduledOnField',
+  triggerVersion: 'v1',
+  recordTypeId: job,
+  fieldId: jobDate,
+  fieldContract: { logicalType: 'date', zoneSource: 'companyBusinessCalendar' },
+  offset: { direction: 'before', amount: 3, unit: 'civilDays' },
+} as const;
+
+test('scheduledOnField is a strict member with its own event fields, declaration and source', () => {
+  const general = WorkflowDefinitionSchema.parse(
+    save(threeDaysBefore).workflow,
+  );
+  assert.equal(workflowTriggerMember(general.trigger), 'scheduledOnField');
+  assert.deepEqual(workflowTriggerSource(general.trigger), {
+    eventType: SCHEDULED_FIELD_EVENT_TYPE,
+    recordType: job,
+    toState: null,
+    fromState: null,
+    factId: null,
+    fieldId: jobDate,
+    schedule: {
+      fieldContract: threeDaysBefore.fieldContract,
+      offset: threeDaysBefore.offset,
+    },
+  });
+  assert.equal(
+    workflowEventDeclaration(general.trigger),
+    "type TriggerEvent = Readonly<{ type: 'scheduledOnField'; eventId: string; recordTypeId: 'northstar.app:entity.custom_job'; recordId: string; fieldId: 'northstar.app:field.custom_job_scheduled_date'; anchor: string; dueAt: string; legalEntityId: string }>;",
+  );
+  const event = {
+    type: 'scheduledOnField',
+    eventId: '6f1c1f64-3c9b-4b39-9b8a-5f2a8f6f0c11',
+    recordTypeId: job,
+    recordId: '6f1c1f64-3c9b-4b39-9b8a-5f2a8f6f0c12',
+    fieldId: jobDate,
+    anchor: '2027-03-10',
+    dueAt: '2027-03-07T14:00:00.000Z',
+    legalEntityId: '6f1c1f64-3c9b-4b39-9b8a-5f2a8f6f0c13',
+  } as const;
+  assert.ok(WorkflowFixtureEventSchema.safeParse(event).success);
+  assert.ok(fixtureEventMatchesTrigger(event, general.trigger));
+  assert.ok(
+    !fixtureEventMatchesTrigger(
+      { ...event, fieldId: jobName },
+      general.trigger,
+    ),
+    'a fixture on another field belongs to another trigger',
+  );
+  // Strict, add-only, and one spelling per offset.
+  for (const trigger of [
+    { ...threeDaysBefore, label: 'x' },
+    { ...threeDaysBefore, triggerVersion: 'v2' },
+    { ...threeDaysBefore, offset: { ...threeDaysBefore.offset, amount: 0 } },
+    {
+      ...threeDaysBefore,
+      offset: { direction: 'at', amount: 1, unit: 'civilDays' },
+    },
+    {
+      ...threeDaysBefore,
+      offset: { direction: 'before', amount: 367, unit: 'civilDays' },
+    },
+    {
+      ...threeDaysBefore,
+      offset: { direction: 'before', amount: 3, unit: 'workingDays' },
+    },
+    {
+      ...threeDaysBefore,
+      offset: { direction: 'before', amount: 3, unit: 'hours' },
+    },
+    {
+      ...threeDaysBefore,
+      fieldContract: { logicalType: 'date', zoneSource: 'perRecordIana' },
+    },
+  ])
+    assert.equal(
+      WorkflowDefinitionSchema.safeParse(save(trigger).workflow).success,
+      false,
+      JSON.stringify(trigger),
+    );
+  assert.ok(
+    WorkflowDefinitionSchema.safeParse(
+      save({
+        ...threeDaysBefore,
+        fieldContract: {
+          logicalType: 'dateTime',
+          zoneSource: 'companyBusinessCalendar',
+        },
+        offset: { direction: 'after', amount: 8784, unit: 'hours' },
+      }).workflow,
+    ).success,
+    'a date-time moves by up to 8,784 hours',
+  );
+  assert.equal(
+    workflowTriggerReaderFloor([parseSaved(threeDaysBefore)]),
+    SCHEDULED_FIELD_TRIGGER_READER,
+  );
+  assert.ok(SCHEDULED_FIELD_TRIGGER_READER > ENGINE_FACT_TRIGGER_READER);
+});
+
+const parseSaved = (trigger: unknown) =>
+  WorkflowDefinitionSchema.parse(save(trigger).workflow).trigger;
+
+test('a scheduledOnField workflow compiles at its own rung on a stored date field', async () => {
+  const compiled = await compileOn(jobs, threeDaysBefore);
+  assert.ok(compiled.status === 'compiled', JSON.stringify(compiled));
+  const release = customization.parseSerializedRelease(
+    compiled.steps.at(-1)!.release as Parameters<
+      typeof customization.parseSerializedRelease
+    >[0],
+  );
+  const surface = release.compiled.bundle.releaseManifest.projections.find(
+    (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+  )!;
+  assert.equal(
+    surface.requiredRuntimeCapability.minimumVersion,
+    SCHEDULED_FIELD_TRIGGER_READER,
+  );
+});
+
+test('scheduledOnField admission refuses by name a field that is not a stored date of the type, or a changed contract', async () => {
+  const refusedOn = async (trigger: unknown, pattern: RegExp) => {
+    const refused = await compileOn(jobs, trigger);
+    assert.notEqual(refused.status, 'compiled', JSON.stringify(trigger));
+    assert.match(JSON.stringify(refused), pattern);
+  };
+  await refusedOn(
+    { ...threeDaysBefore, fieldId: jobName },
+    /Workflow trigger field is not a date or UTC date-time field of this record type/u,
+  );
+  await refusedOn(
+    { ...threeDaysBefore, fieldId: id('field.custom_job_missing') },
+    /custom_job_missing/u,
+  );
+  // The author pinned a date-time; the field is a date (INCOMPATIBLE_TYPE).
+  await refusedOn(
+    {
+      ...threeDaysBefore,
+      fieldContract: {
+        logicalType: 'dateTime',
+        zoneSource: 'companyBusinessCalendar',
+      },
+    },
+    /INCOMPATIBLE_TYPE/u,
+  );
+  // A field of another type.
+  await refusedOn(
+    { ...threeDaysBefore, recordTypeId: appointment },
+    /custom_appointment/u,
+  );
+});
+
+test('the drafter lists each date field with the contract to pin, labels as quoted data', () => {
+  const targets = workflowScheduleFieldTargets(
+    normalizeApplicationPackage(jobs),
+  );
+  const offered = targets.find(({ recordTypeId }) => recordTypeId === job);
+  assert.deepEqual(offered?.fields, [
+    {
+      fieldId: jobDate,
+      label: 'Scheduled date',
+      fieldContract: {
+        logicalType: 'date',
+        zoneSource: 'companyBusinessCalendar',
+      },
+    },
+  ]);
+  const lines = workflowTriggerDrafterLines([job], [], [], targets).join('\n');
+  assert.match(lines, /kind:"scheduledOnField"/u);
+  assert.match(
+    lines,
+    /northstar\.app:field\.custom_job_scheduled_date \("Scheduled date"; fieldContract \{logicalType:"date", zoneSource:"companyBusinessCalendar"\}\)/u,
+  );
+  assert.match(lines, /reminder rule/u, 'a notify-only request is redirected');
+  assert.match(
+    workflowTriggerDrafterLines([job]).join('\n'),
+    /No record type in this release has a date field/u,
+  );
+});
+
+test('each scheduledOnField eval case names a date field its base offers', () => {
+  const ids = [
+    ...BUILD_CASES,
+    ...RECORD_TEMPLATE_CASES,
+    ...WORKFLOW_TRIGGER_CASES,
+    ...WORKFLOW_TRANSITION_CASES,
+    ...WORKFLOW_SCHEDULE_CASES,
+  ].map((c) => c.id);
+  assert.deepEqual(
+    ids.filter((value, index) => ids.indexOf(value) !== index),
+    [],
+  );
+  for (const c of WORKFLOW_SCHEDULE_CASES) {
+    const revision = normalizeApplicationPackage(applied(base, c.base ?? []));
+    if (c.expect.outcome !== 'workflow') continue;
+    assert.ok(c.expect.trigger && c.expect.field && c.expect.offset, c.id);
+    const targets = customization.customizationTargets(revision);
+    const type = id(`entity.${c.expect.trigger}`);
+    assert.ok(
+      targets.linkTargets?.some((t) => t.entityId === type && t.companyOwned),
+      `${c.id} names ${type}`,
+    );
+    assert.ok(
+      scheduleFieldContract(revision, type, id(`field.${c.expect.field}`)),
+      `${c.id} names a date field of ${type}`,
+    );
+    for (const operation of c.expect.operations)
+      assert.ok(
+        JSON.stringify(targets).includes(id(`operation.${operation}`)),
+        `${c.id} grants ${operation}`,
+      );
+  }
+});
+
+const dateContract = {
+  logicalType: 'date',
+  zoneSource: 'companyBusinessCalendar',
+} as const;
+const instantContract = {
+  logicalType: 'dateTime',
+  zoneSource: 'companyBusinessCalendar',
+} as const;
+
+test('a date anchor moves by civil days and fires at the business-day boundary in the company zone (ADR-0083 A1)', () => {
+  const at = (
+    anchor: string,
+    offset:
+      | (typeof threeDaysBefore)['offset']
+      | {
+          direction: 'at' | 'after';
+          amount: number;
+          unit: 'civilDays' | 'hours' | 'minutes';
+        },
+    boundary: string,
+    contract: typeof dateContract | typeof instantContract = dateContract,
+  ) =>
+    resolveScheduleInstant({
+      anchor,
+      fieldContract: contract,
+      offset,
+      zone: 'America/New_York',
+      dayBoundary: boundary,
+    });
+  assert.deepEqual(at('2027-03-10', threeDaysBefore.offset, '06:00:00'), {
+    status: 'resolved',
+    anchorAt: '2027-03-10T11:00:00.000Z',
+    dueAt: '2027-03-07T11:00:00.000Z',
+  });
+  // 2027-03-14 02:30 does not occur in New York: the first valid instant
+  // after it is the 03:00 EDT transition (07:00Z).
+  assert.equal(
+    (
+      at(
+        '2027-03-14',
+        { direction: 'at', amount: 0, unit: 'civilDays' },
+        '02:30:00',
+      ) as { dueAt: string }
+    ).dueAt,
+    '2027-03-14T07:00:00.000Z',
+  );
+  // 2027-11-07 01:30 happens twice: the earlier (EDT) instant.
+  assert.equal(
+    (
+      at(
+        '2027-11-07',
+        { direction: 'at', amount: 0, unit: 'civilDays' },
+        '01:30:00',
+      ) as { dueAt: string }
+    ).dueAt,
+    '2027-11-07T05:30:00.000Z',
+  );
+  // A date-time keeps its wall time across a DST change for civil days, and
+  // moves by elapsed time for hours.
+  assert.equal(
+    (
+      at(
+        '2027-03-13T14:00:00.000Z',
+        { direction: 'after', amount: 1, unit: 'civilDays' },
+        '00:00:00',
+        instantContract,
+      ) as { dueAt: string }
+    ).dueAt,
+    '2027-03-14T13:00:00.000Z',
+  );
+  assert.equal(
+    (
+      at(
+        '2027-03-13T14:00:00.000Z',
+        { direction: 'after', amount: 24, unit: 'hours' },
+        '00:00:00',
+        instantContract,
+      ) as { dueAt: string }
+    ).dueAt,
+    '2027-03-14T14:00:00.000Z',
+  );
+  assert.deepEqual(
+    resolveScheduleInstant({
+      anchor: '2027-03-10',
+      fieldContract: dateContract,
+      offset: threeDaysBefore.offset,
+      zone: null,
+      dayBoundary: null,
+    }),
+    { status: 'refused', reason: 'calendar.undeclared' },
+    'a missing calendar never refuses the write; the registration is unarmed',
+  );
+  assert.equal(
+    localWallInstant(Date.UTC(2027, 0, 1), 'Etc/UTC'),
+    Date.UTC(2027, 0, 1),
+  );
+});
+
+test('dates already past start nothing, an anchor still ahead fires at once, archive and clearing close', () => {
+  const derive = (
+    anchor: string | null,
+    enteredAt: string,
+    archived = false,
+  ) => {
+    const derived = deriveScheduleRegistration({
+      anchor,
+      archived,
+      fieldContract: dateContract,
+      offset: threeDaysBefore.offset,
+      zone: 'Etc/UTC',
+      dayBoundary: '00:00:00',
+      enteredAt: new Date(enteredAt),
+      activatedAt: new Date('2027-03-01T00:00:00.000Z'),
+    });
+    return 'reason' in derived
+      ? `${derived.status}/${derived.reason}`
+      : derived.status;
+  };
+  // Entered before activation, due before it: activation never fires a burst.
+  assert.equal(
+    derive('2027-03-02', '2027-02-01T00:00:00Z'),
+    'past/pre-activation',
+    'activation never fires a burst for a date already past',
+  );
+  // Entered before activation but due after it: armed.
+  assert.equal(derive('2027-03-20', '2027-02-01T00:00:00Z'), 'armed');
+  // Entered after activation, both instant and anchor already past.
+  assert.equal(
+    derive('2027-03-05', '2027-03-10T00:00:00Z'),
+    'past/already-past',
+  );
+  // Entered after activation, instant past, anchor ahead: fires once at once.
+  assert.equal(derive('2027-03-12', '2027-03-10T00:00:00Z'), 'armed');
+  assert.equal(
+    derive('2027-03-20', '2027-03-10T00:00:00Z', true),
+    'closed/archived',
+  );
+  assert.equal(derive(null, '2027-03-10T00:00:00Z'), 'closed/no-value');
+});
+
+test('a per-record-zone date-time moves by elapsed time only in v1', () => {
+  assert.match(
+    scheduleOffsetRefusal(
+      parseSaved({
+        ...threeDaysBefore,
+        fieldContract: { logicalType: 'dateTime', zoneSource: 'perRecordIana' },
+      }) as Parameters<typeof scheduleOffsetRefusal>[0],
+    ) ?? '',
+    /named gap/u,
+  );
+  assert.equal(
+    scheduleOffsetRefusal(
+      parseSaved({
+        ...threeDaysBefore,
+        fieldContract: { logicalType: 'dateTime', zoneSource: 'perRecordIana' },
+        offset: { direction: 'before', amount: 2, unit: 'hours' },
+      }) as Parameters<typeof scheduleOffsetRefusal>[0],
+    ),
+    null,
+  );
+  assert.notEqual(
+    scheduleDigest(
+      parseSaved(threeDaysBefore) as Parameters<typeof scheduleDigest>[0],
+    ),
+    scheduleDigest(
+      parseSaved({
+        ...threeDaysBefore,
+        offset: { direction: 'before', amount: 2, unit: 'civilDays' },
+      }) as Parameters<typeof scheduleDigest>[0],
+    ),
+    'a changed offset re-derives every registration',
   );
 });
