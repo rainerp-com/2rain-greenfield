@@ -16,6 +16,36 @@
           "file": "test/postgres/x3-guarded-moves.test.ts",
           "name": "own evidence and the linked value decide, in one company; both aliases are guarded",
           "expected": "X3 skipped guard"
+        },
+        {
+          "file": "test/postgres/x3-guarded-moves.test.ts",
+          "name": "an empty link or a null limit is unknown and refuses (A1, TRUE-only)",
+          "expected": "X3 TRUE-only"
+        },
+        {
+          "file": "test/postgres/x3-guarded-moves.test.ts",
+          "name": "a crossed, archived or dangling link never satisfies the guard",
+          "expected": "X3 crossed company"
+        },
+        {
+          "file": "test/postgres/x3-guarded-moves.test.ts",
+          "name": "a pending limit change serializes with the move: commit refuses, rollback keeps the limit (A6)",
+          "expected": "X3 lock"
+        },
+        {
+          "file": "test/postgres/x3-guarded-moves.test.ts",
+          "name": "a task line finishes only once its header has shipped (A7, A8)",
+          "expected": "X3 linked state"
+        },
+        {
+          "file": "test/postgres/x3-guarded-moves.test.ts",
+          "name": "only a published photo of this very job is evidence (A9)",
+          "expected": "X3 evidence: a staged upload"
+        },
+        {
+          "file": "test/postgres/x3-guarded-moves.test.ts",
+          "name": "without company read scope in B the link is never read and an empty one tells nothing (A4, A5)",
+          "expected": "X3 read scope"
         }
       ]
     },

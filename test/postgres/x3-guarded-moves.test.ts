@@ -613,6 +613,7 @@ test(
                   'Signed',
                 );
                 const writer = await pool.connect();
+                let ended = false;
                 try {
                   await writer.query('BEGIN');
                   await writer.query(
@@ -643,8 +644,11 @@ test(
                     'X3 lock: the move did not wait for the pending limit',
                   );
                   await writer.query(end);
+                  ended = true;
                   return await pending;
                 } finally {
+                  // Never return a client holding the account lock.
+                  if (!ended) await writer.query('ROLLBACK').catch(() => {});
                   writer.release();
                 }
               };
