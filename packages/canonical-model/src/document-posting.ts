@@ -210,7 +210,6 @@ export function documentPostingDeclarationProblem(
       operationId: operation.operationId,
       reason,
     });
-    if (operation.lifecycle !== 'active' && !hasBlock) continue;
     if (!hasBlock && operation.effect.kind === 'registeredCapabilityEffect') {
       const capability = operation.effect.capability.targetId;
       const engine = context.engines.find((e) => e.capabilityId === capability);
@@ -242,6 +241,7 @@ export function documentPostingDeclarationProblem(
       }
     }
     if (revision.languageVersion !== 'v6') return refuse('languageVersion');
+    if (operation.lifecycle !== 'active' && !hasBlock) continue;
     const pkg = revision as Pkg;
     const parsed = DocumentPostingBinding.safeParse(
       hasBlock

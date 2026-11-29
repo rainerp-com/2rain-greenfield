@@ -6,12 +6,10 @@ import type {
 import roster from './inventory-legacy-routes.json' with { type: 'json' };
 
 export const STOCK_ISSUE_OPERATION_READER = 18;
-export const INVENTORY_DOCUMENT_CAPABILITY =
-  'northstar.inventory:capability.posting';
 
 export type LegacyInventoryRoute =
-  | keyof typeof roster.document.operations
-  | keyof typeof roster.count.operations;
+  | keyof typeof roster.routes.document.operations
+  | keyof typeof roster.routes.count.operations;
 
 /** The six existing commands and their get, permission and approval contracts. */
 export function legacyInventoryRoute(
@@ -20,7 +18,7 @@ export function legacyInventoryRoute(
   hasField: (id: string, entityId: string) => boolean,
 ): LegacyInventoryRoute | undefined {
   const namespace = sourceEntityId.split(':')[0];
-  for (const entry of Object.values(roster)) {
+  for (const entry of Object.values(roster.routes)) {
     if (
       sourceEntityId !== `${namespace}:entity.${entry.entity}` ||
       operation.readBackQueryId !== `${namespace}:query.${entry.entity}_get`
@@ -50,7 +48,7 @@ export function legacyInventoryRoute(
 
 export const INVENTORY_DOCUMENT_POSTING_ENGINE: DocumentPostingEngine = {
   bindingVersion: STOCK_ISSUE_BINDING_VERSION,
-  capabilityId: INVENTORY_DOCUMENT_CAPABILITY,
+  capabilityId: roster.capabilityId,
   legacyRoute: legacyInventoryRoute,
   roles: {
     effectiveAt: { scope: 'header', valueClass: 'instant', required: true },

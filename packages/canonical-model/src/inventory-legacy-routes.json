@@ -1,33 +1,36 @@
 {
-  "document": {
-    "entity": "inventory_transaction",
-    "operations": {
-      "document": "inventory_transaction_post"
-    },
-    "requiredFields": []
-  },
-  "count": {
-    "entity": "stock_count",
-    "operations": {
-      "start": "stock_count_start",
-      "review": "stock_count_review",
-      "post": "stock_count_post",
-      "reopen": "stock_count_reopen",
-      "cancel": "stock_count_cancel"
-    },
-    "requiredFields": [
-      {
-        "entity": "stock_count_line",
-        "field": "stock_count_line_physical_quantity"
+  "capabilityId": "northstar.inventory:capability.posting",
+  "routes": {
+    "document": {
+      "entity": "inventory_transaction",
+      "operations": {
+        "document": "inventory_transaction_post"
       },
-      {
-        "entity": "stock_count",
-        "field": "stock_count_count_type"
+      "requiredFields": []
+    },
+    "count": {
+      "entity": "stock_count",
+      "operations": {
+        "start": "stock_count_start",
+        "review": "stock_count_review",
+        "post": "stock_count_post",
+        "reopen": "stock_count_reopen",
+        "cancel": "stock_count_cancel"
       },
-      {
-        "entity": "stock_count",
-        "field": "stock_count_counting_mode"
-      }
-    ]
+      "requiredFields": [
+        {
+          "entity": "stock_count_line",
+          "field": "stock_count_line_physical_quantity"
+        },
+        {
+          "entity": "stock_count",
+          "field": "stock_count_count_type"
+        },
+        {
+          "entity": "stock_count",
+          "field": "stock_count_counting_mode"
+        }
+      ]
+    }
   }
 }

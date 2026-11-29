@@ -89,7 +89,12 @@ export function documentPostingReleaseProblem(
       family.classification === 'entityOwned' &&
       (storage === undefined ||
         rows(storage, 'entities').some(
-          (e) => e.entityId === id && record(e.legalEntity),
+          (e) =>
+            e.entityId === id &&
+            record(e.legalEntity) &&
+            e.legalEntity.familyClassification === 'entityOwned' &&
+            e.legalEntity.column === 'legal_entity_id' &&
+            e.legalEntity.nullable === false,
         ))
     );
   };

@@ -330,11 +330,14 @@ test('X9 compile, activation and request admission refuse the same invalid decla
     result,
     PROJECTION_FAMILY_IDS.operationCatalog,
   );
-  const queries = projectionPayload(result, PROJECTION_FAMILY_IDS.queryCatalog);
-  const storage = projectionPayload(
+  const queries = projectionPayload<{ queries: Authored[] }>(
     result,
-    PROJECTION_FAMILY_IDS.storageTarget,
+    PROJECTION_FAMILY_IDS.queryCatalog,
   );
+  const storage = projectionPayload<{
+    entities: Authored[];
+    relations: Authored[];
+  }>(result, PROJECTION_FAMILY_IDS.storageTarget);
 
   const checks: [
     string,
@@ -423,6 +426,14 @@ test('X9 compile, activation and request admission refuse the same invalid decla
       'legacyRoute',
     ],
     [
+      'retired blockless alias',
+      (_s, p) => {
+        delete p.documentPosting;
+        p.lifecycle = 'retired';
+      },
+      'legacyRoute',
+    ],
+    [
       'old wire on stock capability',
       (_s, p) => {
         p.documentPosting.bindingVersion = 'documentPosting/v1';
@@ -449,6 +460,7 @@ test('X9 compile, activation and request admission refuse the same invalid decla
     if (post.documentPosting) entry.documentPosting = post.documentPosting;
     else delete entry.documentPosting;
     entry.readBackQueryId = post.readBack.targetId;
+    entry.lifecycle = post.lifecycle;
     const failure = compileApplication(
       compilerInput(Buffer.from(canonicalize(state))),
     );
@@ -494,6 +506,30 @@ test('X9 compile, activation and request admission refuse the same invalid decla
   const state = JSON.parse(
     new TextDecoder().decode(bytes),
   ) as VersionedNormalizedApplicationPackage;
+  const costLinkId = operation.documentPosting.roles.costObject;
+  const misclassified = structuredClone(storage);
+  const relation = misclassified.relations.find(
+    (r) => r.relationId === costLinkId,
+  )!;
+  misclassified.entities.find(
+    (e) => e.entityId === relation.targetEntityId,
+  )!.legalEntity.familyClassification = 'tenantShared';
+  const nullable = structuredClone(storage);
+  nullable.relations.find(
+    (r) => r.relationId === costLinkId,
+  )!.relationColumn.nullable = true;
+  for (const invalid of [misclassified, nullable]) {
+    assert.equal(
+      documentPostingReleaseProblem(state, originalCatalog, queries, invalid)
+        ?.reason,
+      'role.costObject',
+    );
+  }
+  const missingReadBack = {
+    queries: queries.queries.filter(
+      (query) => query.queryId !== operation.readBack.targetId,
+    ),
+  };
   const forged = structuredClone(originalCatalog);
   delete forged.operations.find(
     (op) => op.operationId === operation.operationId,
@@ -505,6 +541,15 @@ test('X9 compile, activation and request admission refuse the same invalid decla
     );
     assert.equal(
       documentPostingReleaseProblem(state, forged, queries, plan)?.reason,
+      'catalog',
+    );
+    assert.equal(
+      documentPostingReleaseProblem(
+        state,
+        originalCatalog,
+        missingReadBack,
+        plan,
+      )?.reason,
       'catalog',
     );
   }
