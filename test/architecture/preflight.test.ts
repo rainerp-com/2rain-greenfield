@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
-  mkdirSync,
+  cpSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -18,6 +18,7 @@ import {
   steps,
 } from '../../scripts/preflight.mjs';
 import { buildModeSwitch } from '../../scripts/build-mode.mjs';
+import { COVERAGE_DECISIONS_PACKET_DIRECTORY } from '../helpers/language-coverage-decisions.js';
 
 /**
  * CI-8. `pnpm preflight` finds, without PostgreSQL, the mechanical reds lanes
@@ -190,10 +191,11 @@ test('a stale language-coverage digest, decision or observation snapshot is name
   const dir = mkdtempSync(join(tmpdir(), 'ci-8-coverage-'));
   const digestsPath = join(dir, 'digests.json');
   const packets = join(dir, 'decisions');
-  mkdirSync(packets);
+  cpSync(COVERAGE_DECISIONS_PACKET_DIRECTORY, packets, { recursive: true });
   const run = (buildMode: 'off' | 'on', extra: Record<string, string> = {}) => {
     const env: Record<string, string | undefined> = {
       ...process.env,
+      PREFLIGHT_DECISIONS_DIRECTORY: packets,
       PREFLIGHT_DIGESTS_PATH: digestsPath,
       ...extra,
     };
@@ -247,12 +249,15 @@ test('a stale language-coverage digest, decision or observation snapshot is name
       writeFileSync(basePath, JSON.stringify(base));
       const newKind = run('on', {
         PREFLIGHT_DECISIONS_PATH: basePath,
-        PREFLIGHT_DECISIONS_DIRECTORY: packets,
       });
       assert.equal(newKind.status, 1);
       assert.match(
         newKind.stderr,
         /LANGUAGE_COVERAGE_PREFLIGHT_NEW_OBLIGATION_KIND/u,
+      );
+      assert.deepEqual(
+        newKind.stderr.split('\n').filter((line) => line.startsWith('  - ')),
+        [`  - ${removed}`],
       );
       // The packet's own file reviews the kind: green again, base untouched.
       writeFileSync(
@@ -261,7 +266,6 @@ test('a stale language-coverage digest, decision or observation snapshot is name
       );
       const reviewed = run('on', {
         PREFLIGHT_DECISIONS_PATH: basePath,
-        PREFLIGHT_DECISIONS_DIRECTORY: packets,
       });
       assert.equal(reviewed.status, 0, reviewed.stderr);
     }
@@ -299,7 +303,7 @@ test('a stale language-coverage digest, decision or observation snapshot is name
         rationale: { unobserved: 'A later packet reviewed this.' },
       }),
     );
-    const moved = run('off', { PREFLIGHT_DECISIONS_DIRECTORY: packets });
+    const moved = run('off');
     assert.equal(moved.status, 1);
     assert.match(
       moved.stderr,

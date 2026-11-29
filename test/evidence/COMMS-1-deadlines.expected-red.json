@@ -185,7 +185,7 @@
     {
       "name": "comms-reminder-first-valid-in-gap",
       "claim": "A missing local time resolves at the first valid instant after the gap.",
-      "file": "packages/domain/src/billing/calendar.ts",
+      "file": "packages/canonical-model/src/civil-calendar.ts",
       "original": "      ms = hi;",
       "replacement": "      ms = wall - firstOffset;",
       "test": {
@@ -203,7 +203,7 @@
     {
       "name": "comms-reminder-earlier-offset",
       "claim": "Repeated derived civil times resolve to the earlier instant.",
-      "file": "packages/domain/src/billing/calendar.ts",
+      "file": "packages/canonical-model/src/civil-calendar.ts",
       "original": "ms = Math.min(...candidates);",
       "replacement": "ms = Math.max(...candidates);",
       "test": {

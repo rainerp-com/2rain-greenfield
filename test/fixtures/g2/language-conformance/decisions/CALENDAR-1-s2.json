@@ -1,8 +1,8 @@
 {
   "packet": "CALENDAR-1-s2",
   "rationale": {
-    "unobserved": "Calendar source, axis, fact and revision contracts are exercised by tenant Calendar releases and the first-party Location fixture.",
-    "observedOutsideRelationScope": "First-party releases omit the optional Calendar member."
+    "unobserved": "The coverage samples omit Calendar declarations. Tenant Calendar and Location tests exercise revision version and predecessor, query tier and company scope, the time axis, point and interval granularity, interval boundaries and typed-point zone contracts.",
+    "observedOutsideRelationScope": "The first-party coverage samples observe calendar.$presence as absent on their surfaces."
   },
   "obligationKinds": [
     "authoredLanguage:$.surfaces[].calendar.$presence",
