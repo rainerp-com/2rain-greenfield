@@ -72,8 +72,7 @@ DECLARE
       WHERE op->>'lifecycle'='active' AND op#>>'{progress,action}'='apply'
         AND b#>>'{link,id}'=posted.link_id AND b IN (SELECT value FROM jsonb_array_elements(current_bindings)))
       THEN RETURN NULL; END IF;
-    consumed := consumed + posted.quantity;
-  END LOOP;
+    consumed := consumed + posted.quantity; END LOOP;
   RETURN jsonb_build_object('measureId',measure->>'id','sourceLineId',source_id,'sourceParentId',parent_id,
     'unit',unit,'cap',trim_scale(cap)::text,'consumed',trim_scale(consumed)::text,'remaining',trim_scale(cap-consumed)::text);
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RETURN NULL; END $$;
