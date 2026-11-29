@@ -35,6 +35,8 @@ export const BOOKING_FULFILMENT_READER = 6;
 /** G19: a class kind or a class command in the operation catalog. It tops the
  * operation ladder, so a reader below it refuses a class binding by name. */
 export const BOOKING_CLASS_OPERATION_READER = 16;
+export const BOOKING_RESOURCE_BLOCK_OPERATION_READER = 17;
+export const BOOKING_RESOURCE_BLOCK_QUERY_READER = 9;
 const id = z
   .string()
   .max(180)
@@ -50,6 +52,15 @@ const commitment = z.strictObject({
   slotRevision: id,
   slotId: id,
   resourceEntity: id,
+  resourceBlocks: z
+    .strictObject({
+      fieldId: id,
+      values: z
+        .array(id)
+        .nonempty()
+        .refine((values) => new Set(values).size === values.length),
+    })
+    .optional(),
   ownerEntity: id,
   ownerReadPermission: id,
   resourceReadPermission: id,
@@ -134,8 +145,31 @@ export function hasBookingClasses(value: unknown): boolean {
   );
 }
 
+/** One active binding declares the predicate for every use of its resource type. */
+export function hasBookingResourceBlocks(value: unknown): boolean {
+  return (
+    record(value) &&
+    Array.isArray(value.operations) &&
+    value.operations.some(
+      (op) =>
+        record(op) &&
+        op.lifecycle === 'active' &&
+        record(op.booking) &&
+        op.booking.resourceBlocks !== undefined,
+    )
+  );
+}
+
+export function bookingAvailabilityReaderFloor(operations: unknown): number {
+  return hasBookingResourceBlocks(operations)
+    ? BOOKING_RESOURCE_BLOCK_QUERY_READER
+    : BOOKING_AVAILABILITY_QUERY_READER;
+}
+
 export function bookingReaderFloor(value: unknown): number {
   const bindings = bookingCatalogTerms(value);
+  if (hasBookingResourceBlocks(value))
+    return BOOKING_RESOURCE_BLOCK_OPERATION_READER;
   if (!bindings.length) return 0;
   if (bindings.some(([, binding]) => classBinding(binding)))
     return BOOKING_CLASS_OPERATION_READER;
@@ -219,6 +253,7 @@ export function bookingDeclarationProblem(
   pkg: VersionedNormalizedApplicationPackage,
 ): string | undefined {
   const configs = new Map<string, string>();
+  const resourcePredicates = new Map<string, string>();
   const memberTypes = new Map<string, string>();
   for (const query of pkg.queries) {
     if (
@@ -293,6 +328,41 @@ export function bookingDeclarationProblem(
     if (!isPack || !parsed.success || pkg.languageVersion !== 'v6')
       return operation.operationId;
     const b = parsed.data;
+    if (b.resourceBlocks && operation.lifecycle === 'active') {
+      const { fieldId, values } = b.resourceBlocks;
+      const signature = JSON.stringify([fieldId, [...values].sort()]);
+      const prior = resourcePredicates.get(b.resourceEntity);
+      const field = pkg.fields.find(
+        (f) => f.fieldId === fieldId && f.entity.targetId === b.resourceEntity,
+      );
+      const availability = pkg.queries.filter(
+        (q) =>
+          q.sourceEntity.targetId === b.resourceEntity &&
+          'readModel' in q &&
+          q.readModel?.capability.targetId === BOOKING_AVAILABILITY_CAPABILITY,
+      );
+      if (
+        (prior !== undefined && prior !== signature) ||
+        !field ||
+        field.lifecycle !== 'active' ||
+        field.presence !== 'required' ||
+        !['internal', 'public'].includes(field.classification) ||
+        field.fieldType.kind !== 'enumFieldType' ||
+        !values.every(
+          (v) =>
+            field.fieldType.kind === 'enumFieldType' &&
+            field.fieldType.options.some((o) => o.optionId === v),
+        ) ||
+        !availability.length ||
+        availability.some(
+          (q) =>
+            !('selections' in q) ||
+            !q.selections.some((s) => s.field.targetId === fieldId),
+        )
+      )
+        return operation.operationId;
+      resourcePredicates.set(b.resourceEntity, signature);
+    }
     if (
       !pkg.capabilityRequirements.some(
         (req) =>

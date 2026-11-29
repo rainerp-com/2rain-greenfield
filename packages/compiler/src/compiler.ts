@@ -13,12 +13,14 @@ import { compileDateTimeFields } from './date-time.js';
 import { compileLogicalFields } from './logical-fields.js';
 import {
   BOOKING_USAGE_QUERY_READER,
-  BOOKING_AVAILABILITY_QUERY_READER,
+  bookingAvailabilityReaderFloor,
   hasBookingAvailability,
   hasBookingUsage,
   bookingReaderFloor,
   BOOKING_CLASS_OPERATION_READER,
+  BOOKING_RESOURCE_BLOCK_OPERATION_READER,
   hasBookingClasses,
+  hasBookingResourceBlocks,
   bookingDeclarationProblem,
   bookingCatalogTerms,
   bookingUsageCatalogTerms,
@@ -1773,7 +1775,7 @@ function decorateV3ProjectionPlans(
                     ? BOOKING_USAGE_QUERY_READER
                     : 0,
                   hasBookingAvailability(packageRevision)
-                    ? BOOKING_AVAILABILITY_QUERY_READER
+                    ? bookingAvailabilityReaderFloor(packageRevision)
                     : 0,
                   hasOptionalDependencies
                     ? OPTIONAL_DEPENDENCY_QUERY_READER
@@ -2482,33 +2484,35 @@ function verifyCompleteness(
     // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
     // document-posting reader (DOCUMENT-POSTING), then the open-item reader
     // (OPEN-ITEM-1).
-    (hasBookingClasses(packageRevision)
-      ? operationFloor !== BOOKING_CLASS_OPERATION_READER
-      : hasOpenItemPostings(packageRevision)
-        ? operationFloor !== OPEN_ITEM_POSTING_READER
-        : declaresDocumentTaxes(packageRevision)
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitionGuards(packageRevision).size > 0
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : hasDocumentPosting(packageRevision)
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : declaresOpenItems(packageRevision)
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotalsRaiseOperationFloor(packageRevision)
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : hasRecordTemplateBinding(packageRevision)
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : hasBookingOperations(packageRevision)
-                      ? operationFloor !== bookingReaderFloor(packageRevision)
-                      : declaredRules &&
-                        operationFloor !==
-                          requiredFormulaValidationOperationReader(
-                            declaredRules,
-                          )) ||
+    (hasBookingResourceBlocks(packageRevision)
+      ? operationFloor !== BOOKING_RESOURCE_BLOCK_OPERATION_READER
+      : hasBookingClasses(packageRevision)
+        ? operationFloor !== BOOKING_CLASS_OPERATION_READER
+        : hasOpenItemPostings(packageRevision)
+          ? operationFloor !== OPEN_ITEM_POSTING_READER
+          : declaresDocumentTaxes(packageRevision)
+            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+            : lineTransitionGuards(packageRevision).size > 0
+              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+              : hasDocumentPosting(packageRevision)
+                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                : declaresOpenItems(packageRevision)
+                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                  : lineTotalsRaiseOperationFloor(packageRevision)
+                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                    : hasRecordTemplateBinding(packageRevision)
+                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                      : hasBookingOperations(packageRevision)
+                        ? operationFloor !== bookingReaderFloor(packageRevision)
+                        : declaredRules &&
+                          operationFloor !==
+                            requiredFormulaValidationOperationReader(
+                              declaredRules,
+                            )) ||
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
     (hasBookingAvailability(packageRevision)
-      ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
+      ? queryFloor !== bookingAvailabilityReaderFloor(packageRevision)
       : lineTotalsOf(packageRevision).rollups.size > 0
         ? queryFloor !== ROLLUP_QUERY_READER
         : hasBookingUsage(packageRevision) ||
@@ -2539,7 +2543,32 @@ function verifyCompleteness(
   const byFamily = new Map(
     emitted.map((entry) => [entry.reference.familyId, entry.payload] as const),
   );
-  const bookingProblem = bookingDeclarationProblem(packageRevision);
+  const emittedStorage = byFamily.get(
+    PROJECTION_FAMILY_IDS.storageTarget,
+  ) as StorageTargetPayload;
+  const bookingProblem =
+    bookingDeclarationProblem(packageRevision) ??
+    packageRevision.operations.find((op) => {
+      if (
+        op.lifecycle !== 'active' ||
+        !('booking' in op) ||
+        !op.booking?.resourceBlocks
+      )
+        return false;
+      const { resourceEntity, resourceBlocks } = op.booking;
+      return (
+        !isStorageTargetV1(emittedStorage) ||
+        !emittedStorage.entities.some(
+          (entity) =>
+            entity.entityId === resourceEntity &&
+            entity.columns.some(
+              (column) =>
+                column.canonicalFieldId === resourceBlocks.fieldId &&
+                column.fieldContract.fieldKind === 'enumFieldType',
+            ),
+        )
+      );
+    })?.operationId;
   if (
     bookingProblem ||
     canonicalize(bookingUsageCatalogTerms(packageRevision)) !==
@@ -2564,9 +2593,6 @@ function verifyCompleteness(
       ),
     );
   }
-  const emittedStorage = byFamily.get(
-    PROJECTION_FAMILY_IDS.storageTarget,
-  ) as StorageTargetPayload;
   // DOCUMENT-POSTING: every block checked against its registered engine, and
   // carried into the operation catalog byte-equal.
   const documentPostingProblem = documentPostingDeclarationProblem(

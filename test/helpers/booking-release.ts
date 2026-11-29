@@ -11,6 +11,8 @@ import {
   BOOKING_AVAILABILITY_BINDING,
   BOOKING_AVAILABILITY_CAPABILITY,
   BOOKING_AVAILABILITY_QUERY_READER,
+  BOOKING_RESOURCE_BLOCK_QUERY_READER,
+  BOOKING_RESOURCE_BLOCK_OPERATION_READER,
   parseAuthoredApplicationPackageJson,
 } from '../../packages/canonical-model/src/index.js';
 import {
@@ -52,6 +54,7 @@ export function bookingRelease(
   /** BOOKING-2 refusals: no booking operation binds the type, or the
    * availability read reuses the resource's own read permission. */
   availabilityFault?: 'unbound' | 'sharedPermission',
+  block?: 'active' | 'hidden' | 'unknownValue' | 'conflict',
 ) {
   const source = parseAuthoredApplicationPackageJson(
     JSON.stringify(applicationBeforeStockCountWorkflow().authored),
@@ -61,6 +64,17 @@ export function bookingRelease(
   const read = source.permissions.find(
     (p) => p.permissionId === detail.permission.targetId,
   )!;
+  const resourceDetail = block
+    ? source.queries.find(
+        (q) => q.queryId === 'northstar.app:query.price_list_get',
+      )!
+    : detail;
+  assert.ok(resourceDetail.queryType === 'get');
+  const resourceRead = source.permissions.find(
+    (p) => p.permissionId === resourceDetail.permission.targetId,
+  )!;
+  const fieldId = 'northstar.app:field.price_list_status';
+  const blockedValue = 'northstar.app:option.price_list_status_inactive';
   const lookup = source.operations.find(
     (op) => op.operationId === 'northstar.app:operation.item_update',
   )!;
@@ -82,7 +96,7 @@ export function bookingRelease(
         ? [
             steward,
             { ...read, permissionId: usagePermission },
-            { ...read, permissionId: availabilityPermission },
+            { ...resourceRead, permissionId: availabilityPermission },
           ]
         : [steward];
   const binding = {
@@ -90,9 +104,21 @@ export function bookingRelease(
     declarationRevision: 'northstar.app:revision.bookable',
     slotRevision: 'northstar.app:revision.slot',
     slotId: 'northstar.app:slot.time',
-    resourceEntity: item,
+    resourceEntity: resourceDetail.sourceEntity.targetId,
+    ...(block
+      ? {
+          resourceBlocks: {
+            fieldId,
+            values: [
+              block === 'unknownValue'
+                ? 'northstar.app:option.unknown'
+                : blockedValue,
+            ],
+          },
+        }
+      : {}),
     ownerEntity: item,
-    resourceReadPermission: read.permissionId,
+    resourceReadPermission: resourceRead.permissionId,
     ownerReadPermission: read.permissionId,
     operation: 'correctActuals',
     kind: 'unit',
@@ -124,18 +150,21 @@ export function bookingRelease(
   const availability = {
     ...query,
     queryId: availabilityQuery,
+    sourceEntity: resourceDetail.sourceEntity,
     permission:
       availabilityFault === 'sharedPermission'
         ? detail.permission
         : ref('permissionReference', availabilityPermission),
-    selections: detail.selections.map((s, i) => ({
-      ...s,
-      selectionId: 'northstar.app:selection.availability_' + String(i),
-    })),
+    selections: resourceDetail.selections
+      .filter((s) => block !== 'hidden' || s.field.targetId !== fieldId)
+      .map((s, i) => ({
+        ...s,
+        selectionId: 'northstar.app:selection.availability_' + String(i),
+      })),
     readModel: {
       capability: ref('capabilityReference', BOOKING_AVAILABILITY_CAPABILITY),
       binding: BOOKING_AVAILABILITY_BINDING,
-      queries: { resource: ref('queryReference', detailQuery) },
+      queries: { resource: ref('queryReference', resourceDetail.queryId) },
       resultFields: { availability: availabilityField },
     },
   };
@@ -165,7 +194,27 @@ export function bookingRelease(
     operations:
       mode === 'query' || availabilityFault === 'unbound'
         ? source.operations
-        : [...source.operations, operation],
+        : [
+            ...source.operations,
+            operation,
+            ...(block === 'conflict'
+              ? [
+                  {
+                    ...operation,
+                    operationId: 'northstar.app:operation.other_correction',
+                    booking: {
+                      ...binding,
+                      resourceBlocks: {
+                        fieldId,
+                        values: [
+                          'northstar.app:option.price_list_status_active',
+                        ],
+                      },
+                    },
+                  },
+                ]
+              : []),
+          ],
     queries:
       mode === 'query'
         ? [...source.queries, query]
@@ -228,7 +277,20 @@ export function bookingRelease(
       ],
     },
   );
-  if (ordinaryCorrection || availabilityFault) {
+  if (
+    ordinaryCorrection ||
+    availabilityFault ||
+    (block && block !== 'active')
+  ) {
+    if (block && compiled.status === 'failed')
+      assert.ok(
+        compiled.diagnostics.some(
+          (d) =>
+            JSON.stringify(d).includes(':operation.') &&
+            JSON.stringify(d).includes('$.operations.booking'),
+        ),
+        JSON.stringify(compiled.diagnostics),
+      );
     assert.equal(compiled.status, 'failed');
     if (availabilityFault)
       assert.ok(
@@ -249,12 +311,21 @@ export function bookingRelease(
           ? PROJECTION_FAMILY_IDS.operationCatalog
           : PROJECTION_FAMILY_IDS.queryCatalog),
     )?.requiredRuntimeCapability.minimumVersion,
-    mode === 'operation'
-      ? BOOKING_FULFILMENT_READER
-      : mode === 'availability'
-        ? BOOKING_AVAILABILITY_QUERY_READER
-        : BOOKING_USAGE_QUERY_READER,
+    block
+      ? BOOKING_RESOURCE_BLOCK_QUERY_READER
+      : mode === 'operation'
+        ? BOOKING_FULFILMENT_READER
+        : mode === 'availability'
+          ? BOOKING_AVAILABILITY_QUERY_READER
+          : BOOKING_USAGE_QUERY_READER,
   );
+  if (block)
+    assert.equal(
+      compiled.bundle.releaseManifest.projections.find(
+        (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+      )?.requiredRuntimeCapability.minimumVersion,
+      BOOKING_RESOURCE_BLOCK_OPERATION_READER,
+    );
   return {
     schemaVersion: 'northstar.web:compiled-application-release/v2',
     bootstrap: serializeRelease(prior.bootstrap),

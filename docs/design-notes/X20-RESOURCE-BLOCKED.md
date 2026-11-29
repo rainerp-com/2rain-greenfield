@@ -11,7 +11,7 @@ Declare one optional predicate per resource entity in the release, shared by eve
 Bind a stable field ID and a nonempty set of stored values. Equality is a one-value set. Start with a required
 enum on the resource's own row, including a materialized lifecycle state. This gives the decision one lockable
 source. Validate the field, value IDs, operand read policy and storage column at compile time. Reject conflicting
-declarations. An absent predicate allows booking. An unresolvable declared operand refuses the decision.
+declarations. An absent predicate allows booking. A missing or unknown stored value blocks new occupancy. A named writer returns `booking.invalidResourceBlock`; a class omits that member.
 Pin the active release and fence. Resolve the entity, field and physical names from verified artifacts.
 
 ## Writer decisions
@@ -25,8 +25,8 @@ Pin the active release and fence. Resolve the entity, field and physical names f
 | Start, including late start | Refuse a new handover on the target or any named place. |
 | Swap, assignUnit | Check the destination. Allow release or replacement of a blocked source. A failed replacement keeps its original pin or use leg. |
 | Record existing | Check every newly imported planned remainder, including the actual destination of a swap. Refuse a mixed import atomically if its remainder is blocked. Accept reviewed historical legs and already-out possession with an elapsed agreement under the existing recovery checks. |
-| Class hold, extension, confirmation and pick | Check the class itself and affected pins. Omit blocked members from whole-window witnesses. Confirm only if the expiring promise can be served. Recheck an auto-pick after locking and retry a stale selection. |
-| Release, return, expiry, no-show, cancel, correct actuals, record outage | Keep release, factual evidence and repair paths available. Apply ordinary history, scope and capacity checks. |
+| Class hold, extension, confirmation and pick | Check the class itself and affected pins. Omit blocked members from whole-window witnesses. Refuse an anonymous confirm if it increases deficiency against the same class without the claim. Recheck an auto-pick after locking and retry a stale selection. |
+| Release, return, pause, resume, expiry, no-show, cancel, correct actuals, record outage | Keep release, factual evidence and repair paths available. Apply ordinary history, scope and capacity checks. |
 
 Run new checks after authorized receipt replay, including the import's source-key replay, and inside the writer's
 decision block. Compare proposed demand with the stored revision. A refusal preserves the original allocation.
@@ -57,23 +57,18 @@ wins first, its hold stands and the later status edit makes the conflict visible
 `lock_record_allocations`. The module archive path calls it before locking its record. Taking diaries from a
 status-row trigger would invert the writer's order.
 
-G19 follows member → class and held-kit edges. A class diary lock stabilizes membership but does not lock every
-member's module row. For production, under the locked diary closure, gather all members consulted by any
-affected solver plus pins, kit endpoints and owning ancestors. Lock the union once in endpoint order, bound
-its size, recheck discovery and reread values. A changed set retries. Use this for unnamed admission and direct
-or kit writes affecting a sibling's promise. Side-table, linked and computed operands require their own protocol.
+G19 follows member → class and held-kit edges. The class diary stabilizes membership. The writer
+locks named endpoints and ancestors once in their existing order, including pins that will mirror a change.
+It reads every affected class's blocked member set in one statement after those locks and uses that array
+for both solves. A status edit takes only its own module row and always succeeds under ordinary edit authority.
+Speculative auto-assignment uses the same eligibility rule and returns `booking.tryAgain` if its pick goes down
+before the endpoint lock. An outage on a blocked member with no affected commitment has no status conflict.
 
-## Scope of the proof and reader floor
+The compiled operation catalog carries the predicate on an active resource binding. All declarations for the
+same entity agree. Its reader floor gates pointer activation, and an availability release with a predicate
+also requires the new query reader. The compiler checks the stored enum column, its option IDs, field
+classification and selection under each availability read permission. Availability resolves never-booked
+records directly, after the resource and availability grants.
 
-Two fixture-only cases use the real hold and assignUnit entry points. One observes the holder's backend blocking
-the waiter, its committed refusal and a later receipt replay. The other tests class admission, named refusal,
-empty auto-pick and a healthy replacement. The class test is sequential. The full endpoint union and availability
-result are design work for the next slice. This skeleton consumes no reader rung. The production declaration
-needs an operation-catalog floor and the changed availability contract a query-catalog floor, allocated at merge.
-
-## Questions for the design read
-
-1. Does the bounded union of member and ancestor rows cover every solver input without inverting any module writer's lock order?
-2. Should a status edit preserve every commitment and expose live shortfalls until a dispatcher authorizes a repair?
-3. Should confirm and start recheck serviceability, and should an import with only already-out possession survive a current block?
-4. Do the proposed reader floors and scoped blocked flag cover unregistered targets, kits and classes with hidden members?
+A status has no dates. Dated leave or maintenance uses the class-member outage command. A dated outage for a
+standalone unit and authoring this predicate in Customize are separate slices.

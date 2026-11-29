@@ -26,6 +26,11 @@ test('the compiler admits availability only over a bound resource type behind it
   bookingRelease('availability', false, 'sharedPermission');
 });
 
+test('resource blocking requires an own-row choice selected under availability and agrees across slots', () => {
+  for (const fault of ['hidden', 'unknownValue', 'conflict'] as const)
+    bookingRelease('availability', false, undefined, fault);
+});
+
 const archivedQuery = `
 import { readFile } from 'node:fs/promises';
 import { ObservabilityMetrics } from './packages/observability/src/index.ts';
@@ -86,6 +91,52 @@ test(
                     : /query-catalog requires version 5/u,
                 );
               }
+            },
+          );
+        }
+      },
+    );
+  },
+);
+
+test(
+  'the preceding reader serves the prior release and refuses a resource block before serving a query',
+  { skip: !process.env.CI },
+  async () => {
+    await withArchivedCustomizationRuntime(
+      '64f6c8231e066d677649bf38bd895912304ffa9c',
+      async (run) => {
+        for (const blocked of [false, true]) {
+          await withBookingApplication(
+            bookingRelease(
+              'availability',
+              false,
+              undefined,
+              blocked ? 'active' : undefined,
+            ),
+            async (f) => {
+              const answer = (await run(archivedQuery, {
+                databaseUrl: f.databaseUrl,
+                identity: f.app.runtime.identity,
+                recordId: demoItem,
+              })) as {
+                outcome: string;
+                id?: string;
+                code?: string;
+                message?: string;
+              };
+              if (blocked) {
+                assert.equal(
+                  answer.code,
+                  'UNSUPPORTED_RUNTIME_CAPABILITY',
+                  JSON.stringify(answer),
+                );
+                assert.match(
+                  answer.message ?? '',
+                  /operation-catalog requires version 17|query-catalog requires version 9/u,
+                );
+              } else
+                assert.deepEqual(answer, { outcome: 'exact', id: demoItem });
             },
           );
         }

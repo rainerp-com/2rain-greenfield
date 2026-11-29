@@ -49,12 +49,14 @@ import {
   CONNECTOR_PAYLOAD,
   BOOKING_OPERATION_READER,
   BOOKING_USAGE_QUERY_READER,
-  BOOKING_AVAILABILITY_QUERY_READER,
+  bookingAvailabilityReaderFloor,
   hasBookingAvailability,
   hasBookingUsage,
   bookingReaderFloor,
   BOOKING_CLASS_OPERATION_READER,
+  BOOKING_RESOURCE_BLOCK_OPERATION_READER,
   hasBookingClasses,
+  hasBookingResourceBlocks,
 } from '@north-star/canonical-model';
 import { layoutBindingsProblem } from './layout-admission.js';
 import { servingPointersSql } from './verified-release-generation.js';
@@ -1121,25 +1123,27 @@ function definitionFromSnapshotRows(
       'Open item posting disagrees with its declaration.',
     );
   if (
-    hasBookingClasses(operation.payload)
-      ? operationFloor !== BOOKING_CLASS_OPERATION_READER
-      : hasOpenItemPostings(declarations.definition)
-        ? operationFloor !== OPEN_ITEM_POSTING_READER
-        : documentTaxes
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitions
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : documentPosting
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : openItems
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotals.operation
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : templates
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : booking
-                      ? operationFloor !== expectedBookingFloor
-                      : operationFloor >= BOOKING_OPERATION_READER
+    hasBookingResourceBlocks(operation.payload)
+      ? operationFloor !== BOOKING_RESOURCE_BLOCK_OPERATION_READER
+      : hasBookingClasses(operation.payload)
+        ? operationFloor !== BOOKING_CLASS_OPERATION_READER
+        : hasOpenItemPostings(declarations.definition)
+          ? operationFloor !== OPEN_ITEM_POSTING_READER
+          : documentTaxes
+            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+            : lineTransitions
+              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+              : documentPosting
+                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                : openItems
+                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                  : lineTotals.operation
+                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                    : templates
+                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                      : booking
+                        ? operationFloor !== expectedBookingFloor
+                        : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
@@ -1164,7 +1168,7 @@ function definitionFromSnapshotRows(
     isRecord(query.payload) ? query.payload.queries : undefined,
   );
   const featureFloor = hasBookingAvailability(query.payload)
-    ? BOOKING_AVAILABILITY_QUERY_READER
+    ? bookingAvailabilityReaderFloor(operation.payload)
     : lineTotals.query
       ? ROLLUP_QUERY_READER
       : optionalDependencies
