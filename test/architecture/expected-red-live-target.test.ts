@@ -12,19 +12,29 @@ import test from 'node:test';
  *
  * WHAT IS RECOGNISED. The statement enclosing `original` is classified as one
  * of: a function (name + argument types), a trigger or policy (name + table),
- * a view, a table's row-level-security switch, or a REVOKE (object, grantee,
- * privilege, columns). It is superseded by a later CREATE [OR REPLACE] or DROP
- * of the same function / trigger / view, a later CREATE / ALTER / DROP POLICY
- * of the same policy, a later ENABLE / DISABLE of the same RLS switch, a later
- * REVOKE covering the same privilege from the same grantee, a DROP of the
- * function a REVOKE names, or a DROP TABLE of the table a trigger, policy, RLS
- * switch or REVOKE hangs on.
+ * a view, a table's row-level-security switch, a REVOKE (object, grantee,
+ * privilege, columns), a named table constraint (table + name) or a named
+ * index. It is superseded by a later CREATE [OR REPLACE] or DROP of the same
+ * function / trigger / view, a later CREATE / ALTER / DROP POLICY of the same
+ * policy, a later ENABLE / DISABLE of the same RLS switch, a later REVOKE
+ * covering the same privilege from the same grantee, a DROP of the function a
+ * REVOKE names, a later ALTER TABLE ... DROP / ADD CONSTRAINT of the same
+ * constraint, a later DROP / CREATE INDEX of the same index name, or a DROP
+ * TABLE of the table a trigger, policy, RLS switch, REVOKE, constraint or index
+ * hangs on.
  *
- * WHAT IT CANNOT SEE. Objects created by dynamic SQL inside DO blocks, names
- * resolved through search_path (names compare as written), and statements of
- * any other kind (they are counted as unclassified and never refused). It
- * proves the target is not statically superseded; only a controls run proves
- * the mutation reds.
+ * A constraint is keyed only when `CONSTRAINT <name>` opens the SAME top-level
+ * table element (CREATE TABLE) or the SAME ALTER TABLE action (ADD CONSTRAINT)
+ * that holds `original`. An unnamed CHECK is never attached to a neighbour's
+ * name; it stays unclassified.
+ *
+ * WHAT IT CANNOT SEE. Objects created or dropped by dynamic SQL inside DO
+ * blocks, names resolved through search_path (names compare as written; index
+ * names compare without schema), and statements of any other kind (GRANT,
+ * INSERT seed rows, ALTER FUNCTION, unnamed constraints). Those entries are
+ * unclassified, and the repository test PINS their exact list: a new
+ * unclassified entry fails until a reviewer adds it. The gate proves the target
+ * is not statically superseded; only a controls run proves the mutation reds.
  */
 
 export interface Statement {
@@ -57,7 +67,9 @@ export function splitStatements(sql: string): Statement[] {
       }
       index += 1;
     } else if (char === '$') {
-      const tag = /^\$[A-Za-z_]*\$/u.exec(sql.slice(index))?.[0];
+      const tag = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/u.exec(
+        sql.slice(index),
+      )?.[0];
       if (tag === undefined) index += 1;
       else {
         const close = sql.indexOf(tag, index + tag.length);
@@ -86,6 +98,89 @@ function normalise(text: string): string {
     .replaceAll(/\s+/gu, ' ')
     .trim()
     .toLowerCase();
+}
+
+/**
+ * The text with comments blanked to spaces and the contents of string literals
+ * and dollar quotes blanked to `x`, offset for offset, so parentheses, commas
+ * and keywords can be scanned without being fooled by quoted text.
+ */
+function mask(text: string): string {
+  let out = '';
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index] ?? '';
+    const next = text[index + 1];
+    let end = index + 1;
+    let keep = 0;
+    if (char === '-' && next === '-') {
+      const newline = text.indexOf('\n', index);
+      end = newline === -1 ? text.length : newline;
+    } else if (char === '/' && next === '*') {
+      const close = text.indexOf('*/', index + 2);
+      end = close === -1 ? text.length : close + 2;
+    } else if (char === "'") {
+      end = index + 1;
+      while (end < text.length) {
+        if (text[end] === "'") {
+          if (text[end + 1] === "'") end += 2;
+          else break;
+        } else end += 1;
+      }
+      end += 1;
+      keep = 1;
+    } else if (char === '$') {
+      const tag = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/u.exec(
+        text.slice(index),
+      )?.[0];
+      if (tag !== undefined) {
+        const close = text.indexOf(tag, index + tag.length);
+        end = close === -1 ? text.length : close + tag.length;
+        keep = tag.length;
+      }
+    }
+    if (end === index + 1 && keep === 0) out += char;
+    else if (keep === 0) out += ' '.repeat(end - index);
+    else {
+      const body = Math.max(0, end - index - 2 * keep);
+      out +=
+        text.slice(index, index + keep) +
+        'x'.repeat(body) +
+        text.slice(end - keep, end);
+    }
+    index = end;
+  }
+  return out.slice(0, text.length);
+}
+
+interface Span {
+  readonly from: number;
+  readonly to: number;
+}
+
+/** Top-level comma-separated spans of masked[from, to), each trimmed of whitespace. */
+function topLevelSpans(masked: string, from: number, to: number): Span[] {
+  const spans: Span[] = [];
+  let depth = 0;
+  let start = from;
+  const push = (end: number) => {
+    let a = start;
+    let b = end;
+    while (a < b && /\s/u.test(masked[a] ?? '')) a += 1;
+    while (b > a && /\s/u.test(masked[b - 1] ?? '')) b -= 1;
+    if (a < b) spans.push({ from: a, to: b });
+  };
+  for (let index = from; index < to; index += 1) {
+    const char = masked[index];
+    if (char === '(') depth += 1;
+    if (char === ')') depth -= 1;
+    if (char === ',' && depth === 0) {
+      push(index);
+      start = index + 1;
+    }
+  }
+  push(to);
+  return spans;
 }
 
 const NAME = String.raw`((?:"[^"]+"|[a-z_][a-z0-9_$]*)(?:\.(?:"[^"]+"|[a-z_][a-z0-9_$]*))?)`;
@@ -207,6 +302,140 @@ function functionRefs(list: string): string[] {
   });
 }
 
+/** An index name without its schema (an index lives in its table's schema). */
+const bareName = (name: string): string =>
+  unquote(name.trim()).replace(/^.*\./u, '');
+
+/** The key one ALTER TABLE action touches, and whether it (re)establishes it. */
+function alterActionKey(
+  table: string,
+  action: string,
+): { key: string; defines: boolean } | undefined {
+  const sql = normalise(action);
+  let match: RegExpExecArray | null;
+  if (
+    (match = new RegExp(`^add constraint ${NAME}(?:\\s|\\(|$)`, 'u').exec(sql))
+  )
+    return {
+      key: `constraint ${table}.${unquote(at(match, 1))}`,
+      defines: true,
+    };
+  if (
+    (match = new RegExp(
+      `^drop constraint (?:if exists )?${NAME}(?:\\s|$)`,
+      'u',
+    ).exec(sql))
+  )
+    return {
+      key: `constraint ${table}.${unquote(at(match, 1))}`,
+      defines: false,
+    };
+  if (
+    (match = /^(enable|disable|force|no force) row level security$/u.exec(sql))
+  )
+    return {
+      key: `${at(match, 1).endsWith('force') ? 'force-rls' : 'rls'} ${table}`,
+      defines: true,
+    };
+  return undefined;
+}
+
+/** The constraint key of one CREATE TABLE element, only when `constraint <name>` opens it. */
+function tableElementKey(table: string, element: string): string | undefined {
+  const match = new RegExp(`^constraint ${NAME}(?:\\s|\\(|$)`, 'u').exec(
+    normalise(element),
+  );
+  return match === null
+    ? undefined
+    : `constraint ${table}.${unquote(at(match, 1))}`;
+}
+
+/**
+ * A column-level `CONSTRAINT <name> CHECK (...)` inside a column element: keyed
+ * only when the original lies wholly between that CONSTRAINT keyword and the
+ * close of its own CHECK parentheses.
+ */
+function columnCheckKey(
+  table: string,
+  lower: string,
+  span: Span,
+  from: number,
+  to: number,
+): string | undefined {
+  const pattern = new RegExp(`\\bconstraint\\s+${NAME}\\s+check\\s*\\(`, 'gu');
+  const element = lower.slice(span.from, span.to);
+  for (const match of element.matchAll(pattern)) {
+    const start = span.from + match.index;
+    const open = start + match[0].length - 1;
+    const { close } = balanced(lower, open);
+    if (from >= start && to <= close + 1)
+      return `constraint ${table}.${unquote(match[1] ?? '')}`;
+  }
+  return undefined;
+}
+
+/**
+ * For a CREATE TABLE or ALTER TABLE statement, the keys of exactly the
+ * element(s) or action(s) that `original` (at [from, to) in the statement)
+ * overlaps; [] when any overlapped one carries no key. Undefined for other
+ * statements (their whole-statement keys apply).
+ */
+export function definesAt(
+  text: string,
+  from: number,
+  to: number,
+): string[] | undefined {
+  const masked = mask(text);
+  const lower = masked.toLowerCase();
+  const ws = String.raw`\s+`;
+  const SPACED_NAME = NAME.replaceAll(' ', '');
+  // The original's own extent, without the separators it may carry.
+  let a = from;
+  let b = to;
+  while (a < b && /[\s,]/u.test(text[a] ?? '')) a += 1;
+  while (b > a && /[\s,]/u.test(text[b - 1] ?? '')) b -= 1;
+  let header: RegExpExecArray | null;
+  let spans: Span[];
+  let keyOf: (span: Span) => string | undefined;
+  if (
+    (header = new RegExp(
+      `^\\s*alter${ws}table${ws}(?:if${ws}exists${ws})?(?:only${ws})?${SPACED_NAME}\\s+`,
+      'u',
+    ).exec(lower))
+  ) {
+    const table = unquote(at(header, 1));
+    const end = lower.lastIndexOf(';');
+    spans = topLevelSpans(
+      masked,
+      header[0].length,
+      end === -1 ? masked.length : end,
+    );
+    keyOf = (span) => {
+      const key = alterActionKey(
+        table,
+        masked.slice(span.from, span.to).toLowerCase(),
+      );
+      return key?.defines === true ? key.key : undefined;
+    };
+  } else if (
+    (header = new RegExp(
+      `^\\s*create${ws}(?:unlogged${ws})?table${ws}(?:if${ws}not${ws}exists${ws})?${SPACED_NAME}\\s*\\(`,
+      'u',
+    ).exec(lower))
+  ) {
+    const table = unquote(at(header, 1));
+    const open = header[0].length - 1;
+    spans = topLevelSpans(masked, open + 1, balanced(masked, open).close);
+    keyOf = (span) =>
+      tableElementKey(table, masked.slice(span.from, span.to).toLowerCase()) ??
+      columnCheckKey(table, lower, span, a, b);
+  } else return undefined;
+  const hit = spans.filter((span) => span.from < b && a < span.to);
+  if (hit.length === 0) return [];
+  const keys = hit.map(keyOf);
+  return keys.every((key) => key !== undefined) ? (keys as string[]) : [];
+}
+
 export function effect(text: string): Effect {
   const sql = normalise(text);
   let match: RegExpExecArray | null;
@@ -276,12 +505,63 @@ export function effect(text: string): Effect {
     return { defines: [], supersedes: [`view ${unquote(at(match, 1))}`] };
   if (
     (match = new RegExp(
-      `^alter table (?:if exists )?(?:only )?${NAME} (enable|disable|force|no force) row level security`,
+      `^alter table (?:if exists )?(?:only )?${NAME} `,
       'u',
     ).exec(sql))
   ) {
-    const key = `${at(match, 2).endsWith('force') ? 'force-rls' : 'rls'} ${unquote(at(match, 1))}`;
+    // Every action's key; the statement supersedes them all.
+    const masked = normalise(mask(text));
+    const head = new RegExp(
+      `^alter table (?:if exists )?(?:only )?${NAME} `,
+      'u',
+    ).exec(masked);
+    const table = unquote(at(match, 1));
+    const keys: string[] = [];
+    const defines: string[] = [];
+    for (const action of splitTopLevel(
+      masked.slice(head?.[0].length ?? masked.length).replace(/;$/u, ''),
+    )) {
+      const key = alterActionKey(table, action);
+      if (key === undefined) continue;
+      keys.push(key.key);
+      if (key.defines) defines.push(key.key);
+    }
+    return { defines, supersedes: keys, object: defines.join(', ') };
+  }
+  if (
+    (match = new RegExp(
+      `^create (?:unique )?index (?:concurrently )?(?:if not exists )?${NAME} on (?:only )?${NAME}`,
+      'u',
+    ).exec(sql))
+  ) {
+    const key = `index ${bareName(at(match, 1))} on ${unquote(at(match, 2))}`;
     return { defines: [key], supersedes: [key], object: key };
+  }
+  if (
+    (match =
+      /^drop index (?:concurrently )?(?:if exists )?(.*?)(?: cascade| restrict)?;?$/u.exec(
+        sql,
+      ))
+  )
+    return {
+      defines: [],
+      supersedes: splitTopLevel(at(match, 1)).map(
+        (name) => `index ${bareName(name)}`,
+      ),
+    };
+  if (
+    (match = new RegExp(
+      `^create (?:unlogged )?table (?:if not exists )?${NAME}\\s*\\(`,
+      'u',
+    ).exec(sql))
+  ) {
+    const table = unquote(at(match, 1));
+    const masked = normalise(mask(text));
+    const open = masked.indexOf('(', at(match, 0).length - 1);
+    const keys = splitTopLevel(balanced(masked, open).inner)
+      .map((element) => tableElementKey(table, element))
+      .filter((key): key is string => key !== undefined);
+    return { defines: keys, supersedes: keys, object: `table ${table}` };
   }
   if (
     (match = /^drop table (?:if exists )?(.*?)(?: cascade| restrict)?;?$/u.exec(
@@ -338,9 +618,18 @@ function covers(later: string, earlier: string): boolean {
       earlier.startsWith(`policy ${name}.`) ||
       earlier === `rls ${name}` ||
       earlier === `force-rls ${name}` ||
-      earlier.startsWith(`revoke on-table ${name} `)
+      earlier.startsWith(`revoke on-table ${name} `) ||
+      earlier.startsWith(`constraint ${name}.`) ||
+      (earlier.startsWith('index ') && earlier.endsWith(` on ${name}`))
     );
   }
+  // drop index n (it names no table) covers the index n on any table
+  if (
+    later.startsWith('index ') &&
+    !later.includes(' on ') &&
+    earlier.startsWith(`${later} on `)
+  )
+    return true;
   // a revoke of ALL, or of a whole-table privilege, covers a narrower revoke
   const revoke = /^revoke (\S+ \S+) (\S+) (\S+)(?: \((.*)\))?$/u.exec(later);
   const prior = /^revoke (\S+ \S+) (\S+) (\S+)(?: \((.*)\))?$/u.exec(earlier);
@@ -401,7 +690,10 @@ export function analyse(
       (migration) => migration.path === entry.file,
     );
     const migration = parsed[fileIndex];
-    if (migration === undefined) continue;
+    assert.ok(
+      migration !== undefined,
+      `${entry.name}: ${entry.file} is not a migration the scan read (name must match NNNN_*.sql)`,
+    );
     const at = migration.sql.indexOf(entry.original);
     assert.notEqual(
       at,
@@ -412,7 +704,15 @@ export function analyse(
       (statement) => at >= statement.start && at < statement.end,
     );
     const statement = migration.statements[statementIndex];
-    if (statement === undefined || statement.effect.defines.length === 0) {
+    const defines =
+      statement === undefined
+        ? []
+        : (definesAt(
+            statement.text,
+            at - statement.start,
+            at - statement.start + entry.original.length,
+          ) ?? statement.effect.defines);
+    if (statement === undefined || defines.length === 0) {
       unclassified.push(entry.name);
       continue;
     }
@@ -424,15 +724,13 @@ export function analyse(
       const from = file === fileIndex ? statementIndex + 1 : 0;
       for (const later of laterMigration.statements.slice(from)) {
         const hit = later.effect.supersedes.some((key) =>
-          statement.effect.defines.some((defined) => covers(key, defined)),
+          defines.some((defined) => covers(key, defined)),
         );
         if (!hit) continue;
         redefinedIn ??= laterMigration.path;
         // The live definition is the last later statement that re-establishes
         // one of the keys; a final drop with nothing after it leaves none.
-        liveIn = later.effect.defines.some((key) =>
-          statement.effect.defines.includes(key),
-        )
+        liveIn = later.effect.defines.some((key) => defines.includes(key))
           ? laterMigration.path
           : undefined;
       }
@@ -441,7 +739,7 @@ export function analyse(
       offenders.push({
         entry: entry.name,
         file: entry.file,
-        object: statement.effect.object ?? statement.effect.defines.join(', '),
+        object: defines.join(', '),
         redefinedIn,
         liveIn: liveIn ?? 'nothing (it is dropped)',
       });
@@ -470,19 +768,54 @@ function repositoryEntries(): ManifestEntry[] {
   return entries;
 }
 
+/** Classified migration-targeted entries on this tip. */
+const CLASSIFIED = 324;
+
+/**
+ * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
+ * round 1): 5 GRANT, 4 DO-block dynamic SQL, 3 INSERT seed rows, 1 ALTER
+ * FUNCTION, 2 unnamed constraints (an unnamed FOREIGN KEY, an unnamed ADD
+ * EXCLUDE).
+ */
+const PINNED_UNCLASSIFIED = [
+  'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
+  'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
+  'ledger-balanced-definer', // ALTER FUNCTION ... SECURITY DEFINER (0074)
+  'ledger-chart-execute', // GRANT (0074)
+  'ledger-core-role-pin', // INSERT seed (0071)
+  'ledger-forced-rls', // DO-block dynamic SQL (0071)
+  'ledger-internal-execute', // GRANT (0071)
+  'ledger-no-table-grant', // GRANT (0071)
+  'ledger-op-execute', // GRANT (0074)
+  'ledger-put-execute', // GRANT (0074)
+  'tax-forced-rls', // DO-block dynamic SQL (0072)
+  'tax-function-execute', // DO-block dynamic SQL (0072)
+  'tax-no-table-grant', // DO-block dynamic SQL (0072)
+  'tax-starter-pinned', // INSERT seed (0072)
+  'unit-exclusion', // unnamed ADD EXCLUDE (0059 booking_commitments)
+];
+
 test('every migration-targeted expected-red control mutates the live definition', () => {
   const entries = repositoryEntries();
   const verdict = analyse(repositoryMigrations(), entries);
-  // Zero input is its own vacuity vector: the scan must have read and
-  // classified a real population, or it proves nothing.
-  assert.ok(
-    entries.length >= 200,
-    `only ${entries.length} migration-targeted entries were read`,
+  // Zero input is its own vacuity vector, and so is a regression that moves
+  // entries out of the classified population: both counts are exact. An entry
+  // that the gate cannot classify is never refused, so the unclassified list
+  // is pinned by name; a new one (DO-block dynamic SQL, GRANT, INSERT seed,
+  // ALTER FUNCTION, an unnamed constraint, a mis-split statement) fails here
+  // until a reviewer confirms by hand that nothing later supersedes it and
+  // adds it below. A new classified entry only moves CLASSIFIED.
+  assert.deepEqual(
+    [...verdict.unclassified].sort(),
+    PINNED_UNCLASSIFIED,
+    'a migration-targeted control the gate cannot classify: review it by hand, then pin it',
   );
-  assert.ok(
-    verdict.classified >= 150,
-    `only ${verdict.classified} entries were classified`,
+  assert.equal(
+    verdict.classified,
+    CLASSIFIED,
+    'the classified population moved; if entries were added or removed, update CLASSIFIED',
   );
+  assert.equal(entries.length, CLASSIFIED + PINNED_UNCLASSIFIED.length);
   assert.deepEqual(
     verdict.offenders.map(
       (offender) =>
@@ -665,5 +998,167 @@ test('semicolons inside dollar quotes, strings and comments do not split a state
   assert.equal(
     signature('at timestamp with time zone, n int'),
     'timestamp with time zone,integer',
+  );
+});
+
+// --- CONTROL-ROT-2 fix round 1: constraints and indexes. ---------------------
+
+test('the pre-fix pur-2b entry (0023 digest-version CHECK) is refused against the real migrations, live in 0028', () => {
+  const verdict = analyse(repositoryMigrations(), [
+    {
+      name: 'migration-does-not-admit-version-four (as it stood at 30bd1bd)',
+      file: 'db/migrations/0023_inventory_stock_count_companion_digest_version.sql',
+      original: '  CHECK (input_digest_version IN (1, 2, 3, 4));',
+    },
+  ]);
+  assert.deepEqual(
+    verdict.offenders.map((offender) => [
+      offender.object,
+      offender.redefinedIn,
+      offender.liveIn,
+    ]),
+    [
+      [
+        'constraint platform.semantic_operation_receipts.semantic_operation_receipts_input_digest_version',
+        'db/migrations/0027_receipt_posting.sql',
+        'db/migrations/0028_sale_fulfillment.sql',
+      ],
+    ],
+  );
+});
+
+test('a named constraint is superseded by a later DROP CONSTRAINT, DROP+ADD, or DROP TABLE', () => {
+  const table =
+    'CREATE TABLE platform.t (\n  id int,\n  CONSTRAINT t_shape CHECK (id > 0),\n  CHECK (id < 9)\n);';
+  assert.deepEqual(
+    refused(
+      [base(table), later('ALTER TABLE platform.t DROP CONSTRAINT t_shape;')],
+      'CHECK (id > 0)',
+    ),
+    ['db/migrations/0002_b.sql'],
+  );
+  assert.equal(
+    refused([base(table), later('DROP TABLE platform.t;')], 'CHECK (id > 0)')
+      .length,
+    1,
+  );
+  assert.equal(
+    refused(
+      [base(table), later('ALTER TABLE platform.t DROP CONSTRAINT t_other;')],
+      'CHECK (id > 0)',
+    ).length,
+    0,
+  );
+  // The pur-2b shape: ADD CONSTRAINT, then a later DROP + ADD of the same name.
+  const add =
+    'ALTER TABLE platform.r\n  ADD CONSTRAINT r_version\n  CHECK (v IN (1, 2));';
+  const verdict = analyse(
+    [
+      base(add),
+      later(
+        'ALTER TABLE platform.r\n  DROP CONSTRAINT r_version;\nALTER TABLE platform.r\n  ADD CONSTRAINT r_version\n  CHECK (v IN (1, 2, 3));',
+      ),
+    ],
+    [entry('  CHECK (v IN (1, 2));')],
+  );
+  assert.deepEqual(
+    verdict.offenders.map((offender) => offender.liveIn),
+    ['db/migrations/0002_b.sql'],
+  );
+  // A single DROP X, ADD X statement (0042's form) re-establishes it.
+  assert.deepEqual(
+    analyse(
+      [
+        base(add),
+        later(
+          'ALTER TABLE platform.r DROP CONSTRAINT r_version, ADD CONSTRAINT r_version CHECK (v IN (1));',
+        ),
+      ],
+      [entry('CHECK (v IN (1, 2))')],
+    ).offenders.map((offender) => offender.liveIn),
+    ['db/migrations/0002_b.sql'],
+  );
+});
+
+test('an unnamed CHECK is not attached to a neighbouring constraint name; a column-level named CHECK is keyed', () => {
+  const table =
+    'CREATE TABLE platform.t (\n  id int CHECK (id <> 5),\n  n int NOT NULL CONSTRAINT t_n CHECK (n >= 0),\n  CONSTRAINT t_shape CHECK (id > 0),\n  CHECK (id < 9)\n);';
+  const dropShape = later(
+    'ALTER TABLE platform.t DROP CONSTRAINT t_shape, DROP CONSTRAINT t_n;',
+  );
+  // The unnamed table CHECK after t_shape and the unnamed column CHECK stay unclassified.
+  for (const original of ['CHECK (id < 9)', 'CHECK (id <> 5)']) {
+    const verdict = analyse([base(table), dropShape], [entry(original)]);
+    assert.deepEqual(verdict.unclassified, ['control'], original);
+    assert.equal(verdict.offenders.length, 0, original);
+  }
+  // A span crossing a named and an unnamed element is not classified either.
+  assert.deepEqual(
+    analyse(
+      [base(table), dropShape],
+      [entry('CHECK (id > 0),\n  CHECK (id < 9)')],
+    ).unclassified,
+    ['control'],
+  );
+  // `n int NOT NULL CONSTRAINT t_n CHECK (...)`: the CHECK is t_n's.
+  assert.equal(refused([base(table), dropShape], 'CHECK (n >= 0)').length, 1);
+  // ...but NOT NULL before the CONSTRAINT keyword is not t_n's.
+  assert.deepEqual(
+    analyse([base(table), dropShape], [entry('n int NOT NULL')]).unclassified,
+    ['control'],
+  );
+  // An unnamed ADD action next to a named DROP in the same ALTER is unclassified.
+  assert.deepEqual(
+    analyse(
+      [
+        base(
+          'ALTER TABLE platform.t DROP CONSTRAINT t_old,\n  ADD EXCLUDE USING gist (k WITH =) WHERE (live);',
+        ),
+      ],
+      [entry('WHERE (live)')],
+    ).unclassified,
+    ['control'],
+  );
+});
+
+test('a named index is superseded by a later DROP INDEX (schema-qualified or not) or DROP TABLE', () => {
+  const index =
+    "CREATE UNIQUE INDEX t_key ON platform.t (a, b)\n  WHERE kind IN ('x', 'y');";
+  assert.deepEqual(
+    refused(
+      [base(index), later('DROP INDEX platform.t_key;')],
+      "WHERE kind IN ('x', 'y')",
+    ),
+    ['db/migrations/0002_b.sql'],
+  );
+  assert.equal(
+    refused([base(index), later('DROP INDEX IF EXISTS t_key;')], 'WHERE kind')
+      .length,
+    1,
+  );
+  assert.equal(
+    refused([base(index), later('DROP TABLE platform.t;')], 'WHERE kind')
+      .length,
+    1,
+  );
+  assert.equal(
+    refused([base(index), later('DROP INDEX platform.t_other;')], 'WHERE kind')
+      .length,
+    0,
+  );
+  assert.equal(analyse([base(index)], [entry('WHERE kind')]).classified, 1);
+});
+
+test('dollar-quote tags with digits do not split a statement; a manifest file the scan did not read is an error', () => {
+  const sql =
+    'CREATE FUNCTION f() RETURNS text AS $fn1$ SELECT 1; SELECT 2; $fn1$ LANGUAGE sql;\nSELECT 3;';
+  assert.equal(splitStatements(sql).length, 2);
+  assert.throws(
+    () =>
+      analyse(
+        [base('SELECT 1;')],
+        [{ name: 'control', file: 'db/migrations/1_bad.sql', original: 'x' }],
+      ),
+    /is not a migration the scan read/u,
   );
 });
