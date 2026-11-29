@@ -131,7 +131,11 @@ import {
   parseFormulaValidationBindings,
 } from '../../canonical-model/src/formula-validation-projection.js';
 import { withCalculatedDisplay } from '../../runtime/src/calculated-display.js';
-import { observeValidationRefusals } from '../../runtime/src/formula-validation.js';
+import {
+  MALFORMED_AGGREGATE_VALUE,
+  observeValidationRefusals,
+  type ValidationAggregateValue,
+} from '../../runtime/src/formula-validation.js';
 import type {
   AuthorizeRecordCompany,
   RegisteredOperationDefinition,
@@ -159,6 +163,7 @@ import type {
   SemanticQueryExecutor,
   SemanticQueryResultEnvelope,
   SemanticRecordDto,
+  QueryPolicyNarrowingGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
   QUERY_BOUNDARY_PERMISSION_ID,
@@ -172,7 +177,11 @@ import type {
   ImmutableJsonValue,
   LegalEntityReadScope,
 } from '../../runtime/src/request-runtime-view.js';
-import { authorizeCurrentPolicy } from '../../runtime/src/request-runtime-view.js';
+import {
+  authorizeCurrentPolicy,
+  LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
+  legalEntityReadScopePolicyInput,
+} from '../../runtime/src/request-runtime-view.js';
 import {
   encodeSharedListCursor,
   SHARED_LIST_RESULT_VERSION,
@@ -344,6 +353,7 @@ export class PostgresModuleRuntimeInterpreter
         releaseId: string,
       ) => CurrentPolicyGateway | Promise<CurrentPolicyGateway>)
     | undefined;
+  readonly #queryPolicyNarrowing: QueryPolicyNarrowingGateway | undefined;
 
   constructor(
     private readonly pool: Pool,
@@ -364,6 +374,12 @@ export class PostgresModuleRuntimeInterpreter
         releaseId: string,
       ) => CurrentPolicyGateway | Promise<CurrentPolicyGateway>;
       /**
+       * G13 fix round (B3): the query policy narrowing the read ingress
+       * applies, when one is configured. A get withholds its totals under
+       * any narrowing, so a rule reading a total finds it unreadable too.
+       */
+      readonly queryPolicyNarrowing?: QueryPolicyNarrowingGateway;
+      /**
        * Capability-declared write invariants, supplied by product assembly.
        * Every production construction site passes them; an architecture test
        * (module-write-invariants) refuses one that does not.
@@ -383,6 +399,7 @@ export class PostgresModuleRuntimeInterpreter
     this.#documentNumbers = options.documentNumbers ?? 'sequence';
     this.#workflowRunId = options.workflowRunId;
     this.#validationReadPolicy = options.validationReadPolicy;
+    this.#queryPolicyNarrowing = options.queryPolicyNarrowing;
     this.#pinnedStorageTargets = new ValidatedPinnedStorageTargetCache(
       observePinnedStorageTargetCache,
     );
@@ -1235,6 +1252,18 @@ export class PostgresModuleRuntimeInterpreter
                     );
                   }
                 }
+                // B2: the header's totals now count every inserted line.
+                if (ordinal > 0)
+                  await requireCreatedTotalsValidation(
+                    client,
+                    request,
+                    currentStorage,
+                    currentEntity,
+                    input,
+                    verifier,
+                    authorizedValidationReads,
+                    authorizeAggregate,
+                  );
               }
               return Object.freeze({
                 memberRows,
@@ -1493,24 +1522,38 @@ export class PostgresModuleRuntimeInterpreter
   ): Promise<boolean> {
     if (this.#documentNumbers === 'verificationSentinel') return true;
     if (!this.#validationReadPolicy) return false;
+    // G13 fix round (B3): the get withholds a total whenever a query policy
+    // narrowing applies to its reader; the rule's read does the same.
+    if (this.#queryPolicyNarrowing) return false;
     const { view } = request;
     try {
       const policy = await this.#validationReadPolicy(view.release.releaseId);
-      for (const [permission, kind] of [
-        [QUERY_BOUNDARY_PERMISSION_ID, 'semanticQueryPolicyInput'],
-        [permissionId, 'registeredSemanticQueryPolicyInput'],
+      const queryInput = (kind: string) => ({
+        kind,
+        queryId,
+        schemaVersion: QUERY_POLICY_INPUT_VERSION,
+        requestId: view.requestId,
+        arguments: legalEntityId ? { legalEntityId } : {},
+      });
+      for (const [permission, input] of [
+        [QUERY_BOUNDARY_PERMISSION_ID, queryInput('semanticQueryPolicyInput')],
+        [permissionId, queryInput('registeredSemanticQueryPolicyInput')],
+        // B3: the company read scope a get's company-scoped read needs, for
+        // the record's own company (X3 A4's check).
+        ...(legalEntityId
+          ? ([
+              [
+                LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
+                legalEntityReadScopePolicyInput(view, legalEntityId),
+              ],
+            ] as const)
+          : []),
       ] as const) {
         const decision = await authorizeCurrentPolicy(
           policy,
           view,
           permission,
-          {
-            kind,
-            queryId,
-            schemaVersion: QUERY_POLICY_INPUT_VERSION,
-            requestId: view.requestId,
-            arguments: legalEntityId ? { legalEntityId } : {},
-          },
+          input,
         );
         if (
           decision.decision !== 'ALLOW' ||
@@ -2032,6 +2075,9 @@ async function requireFormulaValidation(
   authorizedValidationReads: ReadonlySet<string>,
   prior?: RawRecord,
   authorizeAggregate?: AggregateReadAuthorizer,
+  // B2: a create evaluated again over its inserted lines reads its totals
+  // from this stored row, while every other operand stays the create's own.
+  aggregateRecord?: RawRecord,
 ): Promise<void> {
   const watched = new Map(
     bindings.flatMap(({ watchedFields }) => Object.entries(watchedFields)),
@@ -2122,13 +2168,61 @@ async function requireFormulaValidation(
       input,
       bindings,
       authorizeAggregate,
-      prior,
+      prior ?? aggregateRecord,
     ),
   })[0];
   if (first)
     throw failure(first.code, first.message, first.ruleId, {
       fieldAnchors: JSON.stringify(first.fieldAnchors),
     });
+}
+
+/**
+ * G13 fix round (B2): a create that inserts lines in the same write (a
+ * record template's members, the lines entered with it) evaluates the rules
+ * that read its totals AGAIN once every line is inserted, before commit, so
+ * a rule never passes on the no-children value of a record that has lines.
+ */
+async function requireCreatedTotalsValidation(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  verifying: boolean,
+  authorizedValidationReads: ReadonlySet<string>,
+  authorizeAggregate: AggregateReadAuthorizer,
+): Promise<void> {
+  const bindings = validationBindingsFor(request, input).filter(
+    (binding) => binding.aggregates?.length,
+  );
+  if (!bindings.length) return;
+  const formula = request.view.projections.formulaRule;
+  const record = await loadRawRecord(
+    client,
+    entity,
+    input.recordId,
+    false,
+    [],
+    true,
+  );
+  if (!record)
+    throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
+  await requireFormulaValidation(
+    client,
+    request,
+    storage,
+    entity,
+    input,
+    bindings,
+    formula && verifying
+      ? formulaVerificationBusinessDate(formula.payload)
+      : null,
+    authorizedValidationReads,
+    undefined,
+    authorizeAggregate,
+    record,
+  );
 }
 
 /** G13: may the writer read these children in this company? */
@@ -2154,7 +2248,7 @@ async function loadValidationAggregates(
   bindings: readonly BoundFormulaValidation[],
   authorize: AggregateReadAuthorizer | undefined,
   prior?: RawRecord,
-): Promise<Readonly<Record<string, string | null>>> {
+): Promise<Readonly<Record<string, ValidationAggregateValue>>> {
   const aggregates = new Map<string, BoundValidationAggregate>();
   for (const binding of bindings)
     for (const aggregate of binding.aggregates ?? [])
@@ -2167,7 +2261,7 @@ async function loadValidationAggregates(
       : typeof input.systemInput?.value === 'string'
         ? input.systemInput.value
         : null;
-  const out: Record<string, string | null> = {};
+  const out: Record<string, ValidationAggregateValue> = {};
   for (const aggregate of aggregates.values()) {
     if (
       !(await authorize(
@@ -2232,6 +2326,11 @@ async function loadValidationAggregates(
     const row = result.rows[0];
     if (!row)
       throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
+    // B5: a malformed child makes the operand malformed, never a count.
+    if (row.rollup_total_0 === MALFORMED_AGGREGATE_TEXT) {
+      out[aggregate.fieldId] = MALFORMED_AGGREGATE_VALUE;
+      continue;
+    }
     // A total that does not fit its precision is refused by name.
     out[aggregate.fieldId] =
       withRollupValues(prior, [plan], row).rollupValues?.[aggregate.fieldId] ??
@@ -7988,6 +8087,52 @@ function aggregateFilterSql(
   return walk(filter.predicate);
 }
 
+/**
+ * G13 fix round (B5): the stored integers a filter compares, which the
+ * validation evaluator bounds (at most 40 characters). A child holding one
+ * outside that bound is malformed: the aggregate is refused, never counted.
+ * `null` when the filter compares no stored integer.
+ */
+function aggregateFilterMalformedSql(
+  filter: NonNullable<RollupReadPlan['filter']>,
+  alias: string,
+): string | null {
+  const columns = new Set<string>();
+  const visit = (term: ValidationPredicate): void => {
+    switch (term.kind) {
+      case 'not':
+        visit(term.term);
+        return;
+      case 'all':
+      case 'any':
+        term.terms.forEach(visit);
+        return;
+      case 'required':
+        return;
+      case 'comparison':
+        for (const operand of [term.left, term.right]) {
+          if (operand.kind !== 'field' || operand.select !== 'value') continue;
+          const entry = filter.columns.get(operand.fieldId);
+          if (entry?.kind === 'integer') columns.add(entry.column);
+        }
+    }
+  };
+  visit(filter.predicate);
+  if (!columns.size) return null;
+  return `(${[...columns]
+    .sort()
+    .map(
+      (column) =>
+        `coalesce(char_length(${qualified(alias, column)}::text) > ${String(VALIDATION_INTEGER_TEXT_LIMIT)}, false)`,
+    )
+    .join(' OR ')})`;
+}
+
+/** The validation evaluator's bound on an integer operand's text. */
+const VALIDATION_INTEGER_TEXT_LIMIT = 40;
+/** The text an aggregate reads when a counted child is malformed (B5). */
+const MALFORMED_AGGREGATE_TEXT = 'malformed';
+
 /** A window end's SQL value: the record's date or instant, moved. */
 type WindowAnchorSql = (end: AggregateWindowEnd) => string;
 
@@ -8034,8 +8179,15 @@ function rollupExpression(
         ? `CASE WHEN count(*) = count(${amount}) THEN coalesce(sum(${amount}), 0) END`
         : `CASE WHEN count(*) = count(${amount}) THEN ${plan.operator}(${amount}) END`;
   const conditions: string[] = [];
+  const malformed = plan.filter
+    ? aggregateFilterMalformedSql(plan.filter, line)
+    : null;
   if (plan.filter)
-    conditions.push(aggregateFilterSql(plan.filter, line, values));
+    conditions.push(
+      malformed
+        ? `(${aggregateFilterSql(plan.filter, line, values)} OR ${malformed})`
+        : aggregateFilterSql(plan.filter, line, values),
+    );
   const anchors: string[] = [];
   if (plan.window) {
     const child = qualified(line, plan.window.column);
@@ -8067,7 +8219,11 @@ function rollupExpression(
           values,
           line,
         );
-  const subquery = `(SELECT ${value}
+  // B5: a malformed child (kept by the OR above) refuses the whole aggregate.
+  const selected = malformed
+    ? `CASE WHEN bool_or(${malformed}) THEN '${MALFORMED_AGGREGATE_TEXT}' ELSE (${value})::text END`
+    : value;
+  const subquery = `(SELECT ${selected}
          FROM north_star_module.${quoted(plan.lines.physicalTableName)} AS ${quoted(line)}
         WHERE ${qualified(line, 'tenant_id')} = ${qualified(ROLLUP_RECORD_ALIAS, 'tenant_id')}
           AND ${qualified(line, 'environment_id')} = ${qualified(ROLLUP_RECORD_ALIAS, 'environment_id')}
@@ -8090,6 +8246,13 @@ function withRollupValues(
       const value = row[`rollup_total_${String(index)}`];
       if (value === null || value === undefined) return [plan.fieldId, null];
       const text = String(value);
+      // B5: a child the filter compares is outside the evaluator's bound.
+      if (text === MALFORMED_AGGREGATE_TEXT)
+        throw failure(
+          'MODULE_ROLLUP_VALUE_MALFORMED',
+          'a total filter compares a stored value outside the validation bound',
+          plan.fieldId,
+        );
       const whole = text.replace(/^-/u, '').split('.')[0]!.replace(/^0+/u, '');
       // Obligation 5: a total that does not fit its declared precision is
       // refused by name, never shown truncated.

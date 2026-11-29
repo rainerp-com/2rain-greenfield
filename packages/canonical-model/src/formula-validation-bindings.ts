@@ -16,6 +16,7 @@ import {
   aggregateValueOverNoChildren,
   bindAggregateFilter,
   bindAggregateWindow,
+  windowAnchorIds,
   type CompiledAggregateFilter,
   type CompiledAggregateWindow,
 } from './filtered-aggregates.js';
@@ -817,6 +818,23 @@ export function bindLiteralValidation(
     };
   }
 
+  // G13 fix round (B1): a total's window runs between dates of this record,
+  // so changing either end changes the total: each end is watched, and an
+  // update that moves it runs the rule.
+  const watched = new Map(dependencies);
+  for (const aggregate of aggregates.values())
+    for (const end of windowAnchorIds(aggregate.window)) {
+      const field = fields.get(end);
+      const type = field && formulaFieldType(field, revision);
+      if (!type)
+        return {
+          status: 'refused',
+          message:
+            'A rule reads a total whose window runs between required dates of this record.',
+        };
+      watched.set(end, type);
+    }
+
   return {
     status: 'bound',
     binding: {
@@ -832,7 +850,7 @@ export function bindLiteralValidation(
       allowedSinks: ['operationRefusal'],
       explanation: 'configuredMessageAndFieldAnchors',
       watchedFields: Object.fromEntries(
-        [...dependencies].sort(([left], [right]) =>
+        [...watched].sort(([left], [right]) =>
           left < right ? -1 : left > right ? 1 : 0,
         ),
       ),

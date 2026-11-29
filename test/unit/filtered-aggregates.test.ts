@@ -22,7 +22,11 @@ import {
 } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import { parseFormulaValidationBindings } from '../../packages/canonical-model/src/formula-validation-projection.js';
 import { aggregateReadQuery } from '../../packages/canonical-model/src/filtered-aggregates.js';
-import { observeValidationRefusals } from '../../packages/runtime/src/formula-validation.js';
+import {
+  MALFORMED_AGGREGATE_VALUE,
+  observeValidationRefusals,
+  type ValidationAggregateValue,
+} from '../../packages/runtime/src/formula-validation.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
 import * as customization from '../../packages/customization/src/index.js';
 import {
@@ -203,6 +207,65 @@ test('G13 binder: a filter over another record type, a text ordered comparison a
   );
 });
 
+test('G13 fix round B4: a filter literal outside its declared scale is refused at binding (hours < 1.001 at scale 2)', () => {
+  const malformed = workOrderAuthored();
+  declaration(malformed, OPEN_VISITS).filter = {
+    kind: 'comparison',
+    schemaVersion: 'v6',
+    operator: 'lessThan',
+    left: {
+      kind: 'field',
+      schemaVersion: 'v6',
+      fieldId: v('hours'),
+      select: 'value',
+    },
+    right: {
+      kind: 'literal',
+      schemaVersion: 'v6',
+      scalar: {
+        kind: 'decimal',
+        value: '1.001',
+        precision: 18,
+        scale: 2,
+        currency: null,
+        unit: null,
+      },
+    },
+  };
+  refuses(
+    malformed,
+    'A filter compares with a well-formed value: its digits fit its declared precision and scale.',
+    'the SQL filter would count a child against a literal the language refuses',
+  );
+  // The same comparison with a literal that fits its scale binds.
+  const fits = workOrderAuthored();
+  declaration(fits, OPEN_VISITS).filter = structuredClone(
+    declaration(malformed, OPEN_VISITS).filter,
+  );
+  declaration(fits, OPEN_VISITS).filter.right.scalar.value = '1.25';
+  assert.equal(bind(fits).status, 'bound');
+});
+
+test('G13 fix round B6: a total over records a server writer inserts itself (inventory movements) is refused at binding', () => {
+  const NS = 'northstar.app';
+  const posted = workOrderAuthored();
+  (posted.rollups as Authored[]).push({
+    schemaVersion: 'v6',
+    fieldId: `${NS}:field.inventory_transaction_line_movement_count`,
+    entityId: `${NS}:entity.inventory_transaction_line`,
+    label: 'Movements',
+    relationId: `${NS}:relation.inventory_movement_transaction_line`,
+    operator: 'count',
+    maximumLines: 1,
+    materialize: 'onRead',
+  });
+  refuses(
+    posted,
+    'A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum.',
+    'the posting writer inserts movements without holding the line maximum',
+  );
+});
+
 test('G13 reader: a compiled aggregate round-trips; an unknown key, a sum spelled out, a count with an aggregand are malformed', () => {
   const rollups = [...bound(workOrderAuthored()).rollups.get(ORDER)!];
   const text = JSON.parse(JSON.stringify(rollups)) as Record<string, unknown>[];
@@ -243,7 +306,7 @@ const rule = (authored: Authored) => {
   return result;
 };
 
-test('G13 validation: a rule reads a total of its record, typed by its precision; the total is never a watched field', () => {
+test("G13 validation: a rule reads a total of its record, typed by its precision; the total is never a watched field, its window's ends are (fix round B1)", () => {
   const result = rule(workOrderAuthored({ rule: true }));
   assert.ok(result.status === 'bound', JSON.stringify(result));
   const [aggregate] = result.binding.aggregates ?? [];
@@ -257,8 +320,11 @@ test('G13 validation: a rule reads a total of its record, typed by its precision
     currency: null,
     unit: null,
   });
+  // B1: moving the window's end (the start) moves the total, so it runs the
+  // rule; the total itself is never watched.
   assert.deepEqual(Object.keys(result.binding.watchedFields), [
     o('hour_limit'),
+    o('start'),
   ]);
   // The pinned projection reads it back exactly.
   const [parsed] = parseFormulaValidationBindings({
@@ -304,7 +370,7 @@ test('G13 validation: a rule over totals alone is refused (it would never run on
 
 function runtime(
   binding: BoundFormulaValidation,
-  aggregateValues: Record<string, string | null> | undefined,
+  aggregateValues: Record<string, ValidationAggregateValue> | undefined,
 ) {
   return observeValidationRefusals([binding], {
     operationId: ORDER_UPDATE,
@@ -333,6 +399,17 @@ test('G13 runtime: a rule decides on the total; a total the writer may not read 
     runtime(result.binding, undefined)[0]?.code,
     'MODULE_VALIDATION_OPERAND_UNREADABLE',
     'an unreadable total must refuse as unreadable',
+  );
+});
+
+test('G13 fix round B5: a total over a child outside the evaluator bound refuses as malformed, never as a count', () => {
+  const result = rule(workOrderAuthored({ rule: true }));
+  assert.ok(result.status === 'bound');
+  assert.equal(
+    runtime(result.binding, { [RECENT_HOURS]: MALFORMED_AGGREGATE_VALUE })[0]
+      ?.code,
+    'MODULE_VALIDATION_OPERAND_MALFORMED',
+    'a malformed total must refuse as malformed',
   );
 });
 

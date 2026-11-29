@@ -6,8 +6,8 @@
       "name": "g13-filter-applied",
       "claim": "A filtered aggregate counts only the children whose filter is TRUE (open visits, not done ones).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    conditions.push(aggregateFilterSql(plan.filter, line, values));",
-      "replacement": "    void plan.filter;",
+      "original": "        : aggregateFilterSql(plan.filter, line, values),",
+      "replacement": "        : 'TRUE',",
       "test": {
         "files": ["test/postgres/filtered-aggregates.test.ts"],
         "namePattern": "^G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order$"
@@ -132,8 +132,8 @@
       "name": "g13-unreadable-not-absent",
       "claim": "A total the write could not read in full is unreadable (the rule refuses), never absent (which would pass) and never a partial value.",
       "file": "packages/runtime/src/formula-validation.ts",
-      "original": "          : unreadableTotal;",
-      "replacement": "          : ({ status: 'absent' } as const);",
+      "original": "        if (!Object.hasOwn(totals, aggregate.fieldId)) return unreadableTotal;",
+      "replacement": "        if (!Object.hasOwn(totals, aggregate.fieldId))\n          return { status: 'absent' } as const;",
       "test": {
         "files": ["test/unit/filtered-aggregates.test.ts"],
         "namePattern": "^G13 runtime: a rule decides on the total; a total the writer may not read refuses as unreadable, never as a partial value$"
@@ -143,6 +143,114 @@
           "file": "test/unit/filtered-aggregates.test.ts",
           "name": "G13 runtime: a rule decides on the total; a total the writer may not read refuses as unreadable, never as a partial value",
           "expected": "an unreadable total must refuse as unreadable"
+        }
+      ]
+    },
+    {
+      "name": "g13-window-ends-watched",
+      "claim": "Fix round B1: a total's window ends join the rule's watched fields, so moving only the start runs the rule (5 h limit, 9 h in the moved window: refused).",
+      "file": "packages/canonical-model/src/formula-validation-bindings.ts",
+      "original": "      watched.set(end, type);",
+      "replacement": "      void type;",
+      "test": {
+        "files": ["test/postgres/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/filtered-aggregates.test.ts",
+          "name": "G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order",
+          "expected": "moving the window's end alone did not run the rule"
+        }
+      ]
+    },
+    {
+      "name": "g13-template-lines-counted",
+      "claim": "Fix round B2: a create that inserts template-member and entered lines evaluates its total rules again after every line is inserted, before commit (allowed 1, two lines: refused).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "                if (ordinal > 0)",
+      "replacement": "                if (ordinal < 0)",
+      "test": {
+        "files": ["test/postgres/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 fix round B2: a templated create whose member and entered lines exceed its allowed lines is refused before commit; within them it commits and counts both$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/filtered-aggregates.test.ts",
+          "name": "G13 fix round B2: a templated create whose member and entered lines exceed its allowed lines is refused before commit; within them it commits and counts both",
+          "expected": "a create with two lines committed under one allowed line"
+        }
+      ]
+    },
+    {
+      "name": "g13-rule-read-company-scope",
+      "claim": "Fix round B3: a rule's child read also needs the company read scope a get needs, in the record's company; without it the rule refuses as unreadable, never decides.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        ...(legalEntityId\n          ? ([",
+      "replacement": "        ...(null\n          ? ([",
+      "test": {
+        "files": ["test/postgres/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/filtered-aggregates.test.ts",
+          "name": "G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order",
+          "expected": "a rule read visits outside the writer's company read scope"
+        }
+      ]
+    },
+    {
+      "name": "g13-filter-literal-well-formed",
+      "claim": "Fix round B4: a filter literal outside its declared precision and scale (1.001 at scale 2) is refused at binding, so SQL never counts against a value the language refuses.",
+      "file": "packages/canonical-model/src/filtered-aggregates.ts",
+      "original": "        if (!sameValidationValue(right.scalar, right.scalar))",
+      "replacement": "        if (false)",
+      "test": {
+        "files": ["test/unit/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 fix round B4: a filter literal outside its declared scale is refused at binding \\(hours < 1\\.001 at scale 2\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/filtered-aggregates.test.ts",
+          "name": "G13 fix round B4: a filter literal outside its declared scale is refused at binding (hours < 1.001 at scale 2)",
+          "expected": "the SQL filter would count a child against a literal the language refuses"
+        }
+      ]
+    },
+    {
+      "name": "g13-malformed-total-refuses",
+      "claim": "Fix round B5: a total computed over a child outside the evaluator's operand bound is malformed (the rule refuses), never counted or absent.",
+      "file": "packages/runtime/src/formula-validation.ts",
+      "original": "        if (total === MALFORMED_AGGREGATE_VALUE) return malformed;",
+      "replacement": "        if (total === MALFORMED_AGGREGATE_VALUE) return { status: 'absent' };",
+      "test": {
+        "files": ["test/unit/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 fix round B5: a total over a child outside the evaluator bound refuses as malformed, never as a count$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/filtered-aggregates.test.ts",
+          "name": "G13 fix round B5: a total over a child outside the evaluator bound refuses as malformed, never as a count",
+          "expected": "a malformed total must refuse as malformed"
+        }
+      ]
+    },
+    {
+      "name": "g13-direct-writer-refused",
+      "claim": "Fix round B6: a total over records a server writer inserts itself (inventory movements, which the posting writer inserts without the line maximum) is refused at binding.",
+      "file": "packages/canonical-model/src/filtered-aggregates.ts",
+      "original": "  if (directlyWrittenEntityIds(revision).has(relation.sourceEntity.targetId))",
+      "replacement": "  if (false)",
+      "test": {
+        "files": ["test/unit/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 fix round B6: a total over records a server writer inserts itself \\(inventory movements\\) is refused at binding$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/filtered-aggregates.test.ts",
+          "name": "G13 fix round B6: a total over records a server writer inserts itself (inventory movements) is refused at binding",
+          "expected": "the posting writer inserts movements without holding the line maximum"
         }
       ]
     }

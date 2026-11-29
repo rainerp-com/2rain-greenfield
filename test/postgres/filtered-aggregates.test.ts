@@ -19,7 +19,11 @@ import { escapeIdentifier } from 'pg';
 
 import { registeredSemanticQueryFromPinnedView } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
-import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { startRuntime } from '../helpers/customization-fixture.js';
 import {
@@ -31,6 +35,7 @@ import {
   RECENT_HOURS,
   v,
   VISIT_LIST,
+  compileWorkOrders,
   workOrderApplication,
   workOrderAuthored,
 } from '../helpers/filtered-aggregates-fixture.js';
@@ -38,8 +43,19 @@ import {
   canonical,
   lockWaiters,
   outcome,
+  arrange,
   tableHolding,
+  withRental,
 } from '../helpers/line-totals-suite.js';
+import {
+  ALLOWED_LINES,
+  h,
+  l,
+  LINE_COUNT,
+  TEMPLATE_FORM,
+} from '../helpers/line-totals-fixture.js';
+import { openCustomizeService } from '../../apps/api/src/composition-root.js';
+import { draftTemplateBinding } from '../../packages/customization/src/record-template-binding.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -232,6 +248,13 @@ test(
           const covered = await update(current, { [o('hour_limit')]: '5' });
           assert.equal(covered.outcome, 'succeeded', JSON.stringify(covered));
           current = covered.readBack!;
+          // B1: moving only the window's end (the start, to 03-04: 9 h in
+          // the window) runs the rule, though the limit is unchanged.
+          assert.match(
+            await outcome(update(current, { [o('start')]: '2026-03-04' })),
+            /MODULE_VALIDATION_REFUSED/u,
+            "moving the window's end alone did not run the rule",
+          );
           // Moving the start moves the window the rule reads: from 03-04 the
           // window is 02-25..03-03, holding the 7 h and 2 h visits (9 h).
           assert.match(
@@ -355,6 +378,42 @@ test(
             /MODULE_VALIDATION_REFUSED/u,
             "a grant in the order's own company did not let the rule decide",
           );
+
+          // B3: the visits' read granted in North, but North's company read
+          // scope denied: the rule cannot read the visits a get could not
+          // show, so a limit that covers them (10 >= 9) is still refused as
+          // unreadable; with the scope granted again it is accepted.
+          const scopeGrants = await pool.query<{
+            role_id: string;
+            resource_id: string;
+          }>(
+            `UPDATE platform.current_policy_permission_grants SET revoked_at = clock_timestamp()
+              WHERE tenant_id = $1 AND environment_id = $2 AND permission_id = $3
+                AND revoked_at IS NULL
+            RETURNING role_id, resource_id`,
+            [tenantId, environmentId, LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID],
+          );
+          assert.ok(scopeGrants.rowCount);
+          assert.match(
+            await outcome(update(current, { [o('hour_limit')]: '10' })),
+            /MODULE_VALIDATION_OPERAND_UNREADABLE/u,
+            "a rule read visits outside the writer's company read scope",
+          );
+          for (const grant of scopeGrants.rows)
+            await pool.query(
+              `INSERT INTO platform.current_policy_permission_grants
+                 (tenant_id, environment_id, role_id, permission_id, resource_id)
+               VALUES ($1, $2, $3, $4, $5)`,
+              [
+                tenantId,
+                environmentId,
+                grant.role_id,
+                LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
+                grant.resource_id,
+              ],
+            );
+          const scoped = await update(current, { [o('hour_limit')]: '10' });
+          assert.equal(scoped.outcome, 'succeeded', JSON.stringify(scoped));
         } finally {
           await runtime.close();
         }
@@ -363,3 +422,144 @@ test(
     );
   },
 );
+
+test(
+  'G13 fix round B2: a templated create whose member and entered lines exceed its allowed lines is refused before commit; within them it commits and counts both',
+  { timeout: 900_000 },
+  async () => {
+    await withRental(
+      'filtered-aggregates-template',
+      { template: true, maximumLines: 200, lineCount: true },
+      async (world, _pool, install) => {
+        // The binding is activated through the Customize service, whose
+        // admission has the verifier connection template verification needs.
+        const opened = await openCustomizeService({
+          databaseUrl: install.databaseUrl,
+          tenantSlug: 'filtered-aggregates-template',
+          compiledApplication: install.compiledApplication as never,
+        });
+        try {
+          const offers = (await opened.service.targets()).templateBindings!;
+          const offer = offers.find(
+            (entry) => entry.frame.formId === TEMPLATE_FORM,
+          );
+          assert.ok(offer, 'the rental form offers no template binding');
+          const drafted = await opened.service.draft(
+            draftTemplateBinding(offers, {
+              formId: TEMPLATE_FORM,
+              contextId: null,
+              required: false,
+              lifecycle: 'active',
+              fields: offer.columns.map((column) => ({
+                fieldId: column.fieldId,
+                copyEligible: true,
+              })),
+            }),
+            'visualBuilder',
+          );
+          assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+          await opened.service.approve(drafted.patchId);
+          await opened.service.activate(drafted.patchId);
+        } finally {
+          await opened.close();
+        }
+        const library = world.runtime.recordTemplates;
+        const run = <T>(work: (view: RequestRuntimeView) => Promise<T>) =>
+          world.runtime.entry.run(manager, work);
+        const target = { company: COMPANY, form: TEMPLATE_FORM };
+        const review = await run((view) =>
+          library.review(view, target, null, 0, {
+            version: 1,
+            label: 'Standard hire',
+            columns: [{ fieldId: l('item'), caption: 'Item' }],
+            members: [
+              {
+                key: 'delivery',
+                kind: 'row',
+                caption: 'Delivery',
+                cells: { [l('item')]: 'Delivery' },
+              },
+            ],
+          }),
+        );
+        const published = await run((view) =>
+          library.publish(view, review.reviewId, review.digest),
+        );
+        await run((view) =>
+          library.assign(view, target, 'wholeType', 0, published.revisionId),
+        );
+        // One template member and one entered line: two lines.
+        const create = async (allowed: string) => {
+          const input = {
+            recordId: randomUUID(),
+            legalEntityId: COMPANY,
+            relations: {},
+            values: {
+              [h('name')]: `Templated hire ${allowed}`,
+              [h('currency')]: 'USD',
+              [ALLOWED_LINES]: allowed,
+            },
+            templateLines: [
+              {
+                recordId: randomUUID(),
+                values: {
+                  [l('item')]: 'Excavator',
+                  [l('days')]: '2',
+                  [l('daily_rate')]: '15',
+                },
+              },
+            ],
+          };
+          const key = randomUUID();
+          await run((view) =>
+            library.prepareCreate(view, TEMPLATE_FORM, key, input),
+          );
+          return {
+            input,
+            result: await world.invoke('custom_rental_contract_create', input, {
+              idempotencyKey: key,
+            }),
+          };
+        };
+        const over = await create('1');
+        assert.match(
+          JSON.stringify(over.result),
+          /MODULE_VALIDATION_REFUSED/u,
+          'a create with two lines committed under one allowed line',
+        );
+        const within = await create('2');
+        assert.equal(
+          within.result.outcome,
+          'succeeded',
+          JSON.stringify(within.result),
+        );
+        const page = await arrange(world).header(within.input.recordId);
+        assert.equal(
+          canonical(page.values[LINE_COUNT]),
+          '2',
+          JSON.stringify(page),
+        );
+      },
+    );
+  },
+);
+
+test('G13 fix round B6: a count of inventory movements (which the posting writer inserts itself) never reaches an install: the release refuses to compile', () => {
+  const authored = workOrderAuthored();
+  (authored.rollups as Record<string, unknown>[]).push({
+    schemaVersion: 'v6',
+    fieldId: `${NS}:field.inventory_transaction_line_movement_count`,
+    entityId: `${NS}:entity.inventory_transaction_line`,
+    label: 'Movements',
+    relationId: `${NS}:relation.inventory_movement_transaction_line`,
+    operator: 'count',
+    maximumLines: 1,
+    materialize: 'onRead',
+  });
+  const compiled = compileWorkOrders(authored);
+  assert.ok(compiled.status === 'failed', 'a movement count compiled');
+  assert.match(
+    JSON.stringify(compiled.diagnostics),
+    /records the server writes itself/u,
+  );
+});

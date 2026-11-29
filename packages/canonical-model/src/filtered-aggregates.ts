@@ -1,7 +1,8 @@
 import type { FormulaValidationFieldType } from './formula-validation-bindings.js';
-import type {
-  ValidationOperand,
-  ValidationPredicate,
+import {
+  sameValidationValue,
+  type ValidationOperand,
+  type ValidationPredicate,
 } from './formula-validation.js';
 import type {
   AggregateOperator,
@@ -109,7 +110,7 @@ export function aggregateDeclaration(
  * point at the record through one active declared link.
  */
 export function aggregateShape(
-  revision: Pick<PackageV6, 'relations'>,
+  revision: Pick<PackageV6, 'relations' | 'entities' | 'operations'>,
   declaration: RollupDeclaration,
 ): AggregateShape | Refusal {
   const relation = revision.relations.find(
@@ -123,6 +124,16 @@ export function aggregateShape(
       status: 'refused',
       message:
         'A total reads the lines of one parent-scoped relation of its record type, or the records that link to it through one declared link.',
+    };
+  // G13 fix round (B6): the line maximum is enforced on the generic child
+  // writes only. A server writer that inserts children itself never checks
+  // it, so a total over children such a writer inserts is refused until that
+  // writer enforces the cap.
+  if (directlyWrittenEntityIds(revision).has(relation.sourceEntity.targetId))
+    return {
+      status: 'refused',
+      message:
+        'A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum.',
     };
   const source = relation.ownership === 'parentScopedChild' ? 'lines' : 'link';
   const operator = declaration.operator;
@@ -138,6 +149,51 @@ export function aggregateShape(
       declaration.filter !== undefined ||
       declaration.window !== undefined,
   };
+}
+
+/**
+ * G13 fix round (B6): the record types a server writer inserts into directly,
+ * bypassing the generic child create that holds a total's line maximum, as
+ * the revision declares them: every record type of a module that declares a
+ * registered capability operation (its capability's code may write the
+ * module's records: postings, receipts, fulfilment, counts, approvals,
+ * settlements, books), and every declared open item, open-item line and
+ * open-item application (the core inserts them, OPEN-ITEM-1).
+ */
+export function directlyWrittenEntityIds(
+  revision: Pick<PackageV6, 'relations' | 'entities' | 'operations'>,
+): ReadonlySet<string> {
+  const capabilityModules = new Set(
+    revision.operations
+      .filter(
+        (operation) => operation.effect.kind === 'registeredCapabilityEffect',
+      )
+      .map((operation) => operation.module.targetId),
+  );
+  const out = new Set<string>(
+    revision.entities
+      .filter((entity) => capabilityModules.has(entity.module.targetId))
+      .map((entity) => entity.entityId),
+  );
+  const roles = revision as {
+    openItems?: readonly {
+      readonly entityId: string;
+      readonly lines?: { readonly relationId: string } | undefined;
+    }[];
+    openItemApplications?: readonly { readonly entityId: string }[];
+  };
+  for (const item of roles.openItems ?? []) {
+    out.add(item.entityId);
+    const lines = item.lines
+      ? revision.relations.find(
+          (relation) => relation.relationId === item.lines!.relationId,
+        )
+      : undefined;
+    if (lines) out.add(lines.sourceEntity.targetId);
+  }
+  for (const application of roles.openItemApplications ?? [])
+    out.add(application.entityId);
+  return out;
 }
 
 /** The child fields an aggregate reads (the aggregand, filter and window). */
@@ -306,6 +362,11 @@ export function bindAggregateFilter(
           return 'A filter reads the lines it counts, not a related record.';
         if (!sameType(left, right.scalar))
           return 'A filter compares a field with a value of the same type, currency and unit.';
+        // G13 fix round (B4): the literal is well formed for its declared
+        // type and scale, by the validation language's own check, so the
+        // SQL filter never counts against a value the language refuses.
+        if (!sameValidationValue(right.scalar, right.scalar))
+          return 'A filter compares with a well-formed value: its digits fit its declared precision and scale.';
         if (
           term.left.kind === 'field' &&
           term.left.select === 'textLength' &&

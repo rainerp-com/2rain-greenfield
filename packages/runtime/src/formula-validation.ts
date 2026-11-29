@@ -23,10 +23,19 @@ interface ValidationMutation {
   readonly pathValues?: Readonly<Record<string, RawValues | null>>;
   /**
    * G13: each total a rule reads, as computed in the write: a decimal text,
-   * `null` when absent, and missing when the writer may not read it.
+   * `null` when absent, `MALFORMED_AGGREGATE_VALUE` when a child it counts
+   * holds a value outside the evaluator's bound (fix round B5), and missing
+   * when the writer may not read it.
    */
-  readonly aggregateValues?: Readonly<Record<string, string | null>>;
+  readonly aggregateValues?: Readonly<Record<string, ValidationAggregateValue>>;
 }
+
+/** G13 fix round (B5): a total computed over a malformed child. */
+export const MALFORMED_AGGREGATE_VALUE = Object.freeze({
+  malformed: true,
+} as const);
+export type ValidationAggregateValue =
+  string | null | typeof MALFORMED_AGGREGATE_VALUE;
 
 interface RuleRefusal {
   readonly ruleId: string;
@@ -156,9 +165,15 @@ export function observeValidationRefusals(
       if (aggregate) {
         if (operand.select !== 'value') return malformed;
         const totals = mutation.aggregateValues ?? {};
-        return Object.hasOwn(totals, aggregate.fieldId)
-          ? readField(totals, aggregate.fieldId, aggregate.valueType)
-          : unreadableTotal;
+        if (!Object.hasOwn(totals, aggregate.fieldId)) return unreadableTotal;
+        const total = totals[aggregate.fieldId];
+        // B5: a total over a malformed child is malformed, never a count.
+        if (total === MALFORMED_AGGREGATE_VALUE) return malformed;
+        return readField(
+          { [aggregate.fieldId]: total ?? null },
+          aggregate.fieldId,
+          aggregate.valueType,
+        );
       }
       if (operand.fieldId === BUSINESS_DATE_FIELD_ID) {
         return mutation.businessDate === null
