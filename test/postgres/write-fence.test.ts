@@ -133,15 +133,19 @@ test(
               'table',
               `${NS}:entity.custom_rental_contract_lines`,
             );
+            const { tenantId, environmentId } = world.runtime.identity;
+            // The tenant's own environment only: release verification
+            // arranges its records in a verification environment.
             const lineCount = async () =>
               Number(
                 (
                   await pool.query<{ n: string }>(
-                    `SELECT count(*) AS n FROM north_star_module.${lines}`,
+                    `SELECT count(*) AS n FROM north_star_module.${lines}
+                      WHERE tenant_id = $1 AND environment_id = $2`,
+                    [tenantId, environmentId],
                   )
                 ).rows[0]?.n,
               );
-            const { tenantId, environmentId } = world.runtime.identity;
 
             // (B) swap first. The blocker holds the write's idempotency
             // serializer, which the trust service takes before the fence.
