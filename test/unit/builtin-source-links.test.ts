@@ -147,6 +147,23 @@ test('built-in header links compile with the target company in both foreign key 
     }
   }
 });
+test('scalar references on order pages leave room for a linked record', () => {
+  for (const source of ['purchase_order', 'sales_order']) {
+    const applied = valid([job(), link(source, 'custom_job', 'Job')]);
+    const page = (applied.authored.surfaces as Authored[]).find(
+      (s) => s.surfaceId === 'northstar.app:surface.' + source + '_detail',
+    )!;
+    assert.ok(
+      page.composition.fields.some(
+        (column: Authored) =>
+          column.field === 'northstar.app:relation.' + source + '_job' &&
+          column.reference?.query.targetId ===
+            'northstar.app:query.custom_job_get',
+      ),
+      'order page omitted its scoped job label',
+    );
+  }
+});
 test('the first built-in order link keeps the existing surface reader floor', () => {
   for (const patches of [
     [job()],

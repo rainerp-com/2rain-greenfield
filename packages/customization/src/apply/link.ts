@@ -196,11 +196,22 @@ export function addLink(
   // The record's get states each shown related record in one read, so the
   // schema allows four per record page; links past four stay stored and are
   // still picked on the form, and are not added to the page's default view.
-  const showOnPage =
-    fields.filter((field) => field.reference).length <
-      RECORD_RELATED_DISPLAY_LIMIT &&
-    fields.length < RECORD_FIELD_DISPLAY_LIMIT;
   const actions = composition.actions as Json[];
+  const displayed = new Set([
+    ...fields.map((field) => field.field),
+    ...actions.flatMap((action) => {
+      const record = (action.navigate as Json | undefined)?.record as
+        Json | undefined;
+      return record?.source === 'record' ? [record.field] : [];
+    }),
+  ]);
+  // Scalar reference fields resolve their own labels, outside the get's relationTargets.
+  const shownRelations = existing.filter((relation) =>
+    displayed.has(relation.relationId),
+  );
+  const showOnPage =
+    shownRelations.length < RECORD_RELATED_DISPLAY_LIMIT &&
+    fields.length < RECORD_FIELD_DISPLAY_LIMIT;
   if (showOnPage)
     fields.push({ ...column, reference: reference(targetLabel.getQueryId) });
   if (showOnPage && actions.length < RECORD_ACTION_DISPLAY_LIMIT)
