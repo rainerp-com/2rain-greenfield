@@ -5,6 +5,10 @@ import {
   addressComponents,
 } from '@north-star/canonical-model';
 import {
+  hasTransitionGuards,
+  TRANSITION_GUARD_OPERATION_READER,
+} from '../../canonical-model/src/formula-validation-bindings.js';
+import {
   DOCUMENT_TAX_OPERATION_READER,
   declaresDocumentTaxes,
 } from '../../canonical-model/src/document-tax.js';
@@ -2488,33 +2492,36 @@ function verifyCompleteness(
       Number(Boolean(declaredRules || declaredDisplays)) ||
     // The line-totals reader (ADR-0094) is the highest operation floor, then
     // the record template reader; each claims every reader below it.
-    // X12: a derived chain's reader tops the ladder, then the open-item
-    // posting reader (G12), then the document-tax reader (TAX-2), then the
-    // line-transition reader (LINE-ROWS-1), then the document-posting reader
-    // (DOCUMENT-POSTING), then the open-item reader (OPEN-ITEM-1).
-    (lineTotalsReaderFloors(packageRevision)?.chained
-      ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-      : hasOpenItemPostings(packageRevision)
-        ? operationFloor !== OPEN_ITEM_POSTING_READER
-        : declaresDocumentTaxes(packageRevision)
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitionGuards(packageRevision).size > 0
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : hasDocumentPosting(packageRevision)
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : declaresOpenItems(packageRevision)
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotalsRaiseOperationFloor(packageRevision)
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : hasRecordTemplateBinding(packageRevision)
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : hasBookingOperations(packageRevision)
-                      ? operationFloor !== bookingReaderFloor(packageRevision)
-                      : declaredRules &&
-                        operationFloor !==
-                          requiredFormulaValidationOperationReader(
-                            declaredRules,
-                          )) ||
+    // X3: the transition-guard reader tops the ladder (A11), then X12's
+    // derived-chain reader, then the open-item posting reader (G12), then the
+    // document-tax reader (TAX-2), then the line-transition reader
+    // (LINE-ROWS-1), then the document-posting reader (DOCUMENT-POSTING), then
+    // the open-item reader (OPEN-ITEM-1).
+    (hasTransitionGuards(packageRevision)
+      ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
+      : lineTotalsReaderFloors(packageRevision)?.chained
+        ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+        : hasOpenItemPostings(packageRevision)
+          ? operationFloor !== OPEN_ITEM_POSTING_READER
+          : declaresDocumentTaxes(packageRevision)
+            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+            : lineTransitionGuards(packageRevision).size > 0
+              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+              : hasDocumentPosting(packageRevision)
+                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                : declaresOpenItems(packageRevision)
+                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                  : lineTotalsRaiseOperationFloor(packageRevision)
+                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                    : hasRecordTemplateBinding(packageRevision)
+                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                      : hasBookingOperations(packageRevision)
+                        ? operationFloor !== bookingReaderFloor(packageRevision)
+                        : declaredRules &&
+                          operationFloor !==
+                            requiredFormulaValidationOperationReader(
+                              declaredRules,
+                            )) ||
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
     // X12: the derived-total reader tops the query ladder.

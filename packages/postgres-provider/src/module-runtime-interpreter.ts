@@ -164,7 +164,11 @@ import type {
   ImmutableJsonValue,
   LegalEntityReadScope,
 } from '../../runtime/src/request-runtime-view.js';
-import { authorizeCurrentPolicy } from '../../runtime/src/request-runtime-view.js';
+import {
+  authorizeCurrentPolicy,
+  LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
+  legalEntityReadScopePolicyInput,
+} from '../../runtime/src/request-runtime-view.js';
 import {
   encodeSharedListCursor,
   SHARED_LIST_RESULT_VERSION,
@@ -1445,12 +1449,31 @@ export class PostgresModuleRuntimeInterpreter
           requestId: view.requestId,
           arguments: args,
         });
+      // X3 A4 (G16 too, shared resolver): a direct company-scoped get also
+      // needs the company read scope for that company, so the linked read
+      // does as well, for the locked owner, at the same policy epoch, and
+      // before any target SQL (an unauthorized read is never issued).
+      let companyReadable: boolean | undefined;
+      const companyReadScope = async () => {
+        if (companyReadable !== undefined) return companyReadable;
+        if (company === null) return (companyReadable = false);
+        const decision = await authorizeCurrentPolicy(
+          policy,
+          view,
+          LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
+          legalEntityReadScopePolicyInput(view, company),
+        );
+        return (companyReadable =
+          decision.decision === 'ALLOW' &&
+          decision.policyVersion === request.policyVersion);
+      };
       for (const [queryId, permissionId] of reads) {
         // A company-scoped get is checked exactly as a direct get of it in
         // the source record's company would be; without one it stays unread.
         const scope = registeredSemanticQueryFromPinnedView(view, queryId)
           ?.legalEntityScope?.operand.parameterId;
         if (scope && company === null) continue;
+        if (scope && !(await companyReadScope())) continue;
         const args: Record<string, string> =
           scope && company !== null ? { [scope]: company } : {};
         const boundary = await allow(
@@ -1891,6 +1914,22 @@ async function prepareMutation(
   // Prior image, for every effect that consumes an existing record. This is
   // what stops a mutation of already-terminal evidence.
   requirePrecondition(request.definition.precondition, prior.values, 'prior');
+  // X3: a transition guard reads the STORED row, locked FOR UPDATE above
+  // (bindings present), and its links in the row's own company, inside this
+  // move's transaction and before the UPDATE; a refusal writes nothing.
+  if (kind === 'transitionStateEffect' && bindings.length)
+    await requireFormulaValidation(
+      client,
+      request,
+      storage,
+      entity,
+      input,
+      bindings,
+      pinnedBusinessDate,
+      authorizedValidationReads,
+      prior,
+      true,
+    );
   if (kind === 'updateRecordEffect') {
     // Projected image, a SEPARATE obligation. Without it an update could move
     // a record INTO the guarded state -- the prior image passes, and the row
@@ -2009,7 +2048,15 @@ async function requireFormulaValidation(
   pinnedBusinessDate: string | null,
   authorizedValidationReads: ReadonlySet<string>,
   prior?: RawRecord,
+  transitionGuard = false,
 ): Promise<void> {
+  // X3 A1: every binding decided on a move is TRUE-only, whatever an older
+  // payload says (the compiler emits the policy; the runtime enforces it).
+  if (transitionGuard)
+    bindings = bindings.map((binding) => ({
+      ...binding,
+      resultPolicy: 'trueOnly' as const,
+    }));
   const watched = new Map(
     bindings.flatMap(({ watchedFields }) => Object.entries(watchedFields)),
   );
@@ -2076,10 +2123,35 @@ async function requireFormulaValidation(
       ).rows[0]?.business_date ??
       null)
     : null;
+  // X3 A9: governed file evidence, read for the stored (locked) record in
+  // its own company scope; a staged upload or another record's file never
+  // counts. Only a guard on a stored row reads it.
+  const evidence: Record<string, boolean> = {};
+  const evidenceFields = bindings.flatMap((binding) => binding.evidence ?? []);
+  if (transitionGuard && prior && evidenceFields.length) {
+    const scope = entity.legalEntity
+      ? await readRecordCompany(client, entity, prior.recordId)
+      : 'shared';
+    for (const item of evidenceFields) {
+      if (Object.hasOwn(evidence, item.fieldId)) continue;
+      const present = await client.query<{ present: boolean }>(
+        'SELECT north_star_internal.transition_guard_evidence($1,$2,$3,$4,$5::jsonb) AS present',
+        [
+          entity.entityId,
+          scope,
+          prior.recordId,
+          item.fieldId,
+          JSON.stringify(item.definition),
+        ],
+      );
+      evidence[item.fieldId] = present.rows[0]?.present === true;
+    }
+  }
   const first = observeValidationRefusals(bindings, {
     operationId: request.definition.operationId,
     businessDate,
     values,
+    evidence,
     ...(await loadFormulaPaths(
       client,
       storage,
@@ -2089,14 +2161,22 @@ async function requireFormulaValidation(
       authorizedValidationReads,
       prior,
     )),
-    ...(previousValues
+    // X3: a guard is decided on the stored row every time, never skipped as
+    // "nothing watched changed".
+    ...(previousValues && !transitionGuard
       ? { previousValues, updatedFieldIds: Object.keys(input.patch) }
       : {}),
   })[0];
   if (first)
-    throw failure(first.code, first.message, first.ruleId, {
-      fieldAnchors: JSON.stringify(first.fieldAnchors),
-    });
+    throw failure(
+      // X3: false, unknown, unreadable and malformed all refuse the move
+      // with one code, so an unreadable linked operand never passes and the
+      // refusal tells nothing about another company's row.
+      transitionGuard ? 'MODULE_TRANSITION_GUARD_REFUSED' : first.code,
+      first.message,
+      first.ruleId,
+      { fieldAnchors: JSON.stringify(first.fieldAnchors) },
+    );
 }
 
 async function loadFormulaPaths(
@@ -2137,10 +2217,6 @@ async function loadFormulaPaths(
     if (recordId === undefined) continue;
     if (prior) previousRelationKeys[relationId] = recordId;
     relationKeys[relationId] = recordId;
-    if (recordId === null) {
-      pathValues[relationId] = null;
-      continue;
-    }
     const target = requiredEntity(storage, relation.targetEntityId);
     // G16: RLS fences only the tenant and environment, so a company-owned
     // target is read here in the source record's own company, and only over
@@ -2161,6 +2237,26 @@ async function loadFormulaPaths(
           ? input.systemInput.value
           : null;
       if (company === null) continue;
+    }
+    // X3 A5: authority is decided BEFORE absence. An empty link reads as
+    // absent only when every operand through it is readable; otherwise it
+    // is unreadable exactly as a populated unreadable link, so an empty link
+    // tells a denied writer nothing.
+    const relationPaths = pathsByRelation.get(relationId) ?? [];
+    if (
+      relationPaths.some(
+        (path) =>
+          path.targetEntityId !== target.entityId ||
+          !authorizedQueries.has(path.readQueryId) ||
+          !target.columns.some(
+            ({ canonicalFieldId }) => canonicalFieldId === path.fieldId,
+          ),
+      )
+    )
+      continue;
+    if (recordId === null) {
+      pathValues[relationId] = null;
+      continue;
     }
     const selected = new Map<string, string>();
     for (const path of pathsByRelation.get(relationId) ?? []) {

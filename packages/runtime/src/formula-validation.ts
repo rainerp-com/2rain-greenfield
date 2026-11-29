@@ -21,6 +21,8 @@ interface ValidationMutation {
   readonly previousRelationKeys?: Readonly<Record<string, string | null>>;
   readonly relationKeys?: Readonly<Record<string, string | null>>;
   readonly pathValues?: Readonly<Record<string, RawValues | null>>;
+  /** X3 A9: per evidence field, whether a published version is present. */
+  readonly evidence?: Readonly<Record<string, boolean>>;
 }
 
 interface RuleRefusal {
@@ -140,6 +142,16 @@ export function observeValidationRefusals(
           ? readField(related, path.fieldId, path.fieldType)
           : unreadable;
       }
+      if (
+        binding.evidence?.some(({ fieldId }) => fieldId === operand.fieldId)
+      ) {
+        const present = mutation.evidence?.[operand.fieldId];
+        return present === undefined
+          ? unreadable
+          : present
+            ? { status: 'present', scalar: { kind: 'boolean', value: true } }
+            : { status: 'absent' };
+      }
       if (operand.fieldId === BUSINESS_DATE_FIELD_ID) {
         return mutation.businessDate === null
           ? unreadable
@@ -150,7 +162,14 @@ export function observeValidationRefusals(
       }
       return resolved.get(operand.fieldId) ?? unreadable;
     });
-    if (evaluated.status === 'evaluated' && evaluated.value !== 'false')
+    // X3 A1: a guard (TRUE-only) admits only TRUE; unknown refuses. Every
+    // other rule keeps three-valued acceptance (unknown admits).
+    if (
+      evaluated.status === 'evaluated' &&
+      (binding.resultPolicy === 'trueOnly'
+        ? evaluated.value === 'true'
+        : evaluated.value !== 'false')
+    )
       continue;
     refusals.push({
       ruleId: rule.ruleId,

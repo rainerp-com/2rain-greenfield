@@ -1,5 +1,6 @@
 import {
   bindLiteralValidation,
+  isTransitionGuard,
   type BoundFormulaValidation,
 } from '../../canonical-model/src/formula-validation-bindings.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
@@ -19,6 +20,7 @@ import {
   resolveLegalEntityRelationSemantics,
 } from './conformance.js';
 import { hashCanonical } from './hash.js';
+import { guardableMachineIds } from './workflows.js';
 
 export const FORMULA_RULE_PAYLOAD_VERSION =
   'northstar.formula-rule-payload/v1' as const;
@@ -64,6 +66,7 @@ export function compileLiteralFormulaRules(
   );
   const byEntity = new Map<string, CompiledFormulaBinding[]>();
   const seenRuleIds = new Set<string>();
+  let guardable: ReadonlySet<string> | undefined;
   const bindings: CompiledFormulaBinding[] = [];
   for (const rule of revision.formulaRules) {
     const result = bindLiteralValidation(rule, revision);
@@ -139,6 +142,37 @@ export function compileLiteralFormulaRules(
     };
     seenRuleIds.add(rule.ruleId);
     bindings.push(binding);
+    if (isTransitionGuard(rule, revision)) {
+      // X3 A2: a guard is admitted only when EVERY machine whose move it
+      // binds is moved by the generic transition writer alone (decided per
+      // exact machine: all edges generic, no declared block, no kernel
+      // writer). A capability executor or the posting definer moving it
+      // would skip the guard. A guard joins no write witness.
+      guardable ??= guardableMachineIds(revision);
+      for (const id of rule.boundOperationIds) {
+        const effect = operations.get(id)?.effect;
+        const machine =
+          effect?.kind === 'transitionStateEffect'
+            ? revision.stateMachines.find(
+                (candidate) =>
+                  candidate.lifecycle !== 'retired' &&
+                  candidate.entity.targetId === rule.targetId &&
+                  candidate.transitions.some(
+                    ({ transitionId }) =>
+                      transitionId === effect.transition.targetId,
+                  ),
+              )
+            : undefined;
+        if (!machine || !guardable.has(machine.machineId))
+          return {
+            status: 'refused',
+            subjectId: rule.ruleId,
+            message:
+              'A transition guard needs a lifecycle that only its own actions move.',
+          };
+      }
+      continue;
+    }
     const entityBindings = byEntity.get(rule.targetId) ?? [];
     entityBindings.push(binding);
     byEntity.set(rule.targetId, entityBindings);

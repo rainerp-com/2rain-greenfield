@@ -96,6 +96,7 @@ const suiteDefinitions = [
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
       'test/unit/workflow-triggers.test.ts',
       'test/unit/workspace-contract.test.ts',
+      'test/unit/x3-guarded-moves.test.ts',
     ],
     script: 'test:unit',
   },
