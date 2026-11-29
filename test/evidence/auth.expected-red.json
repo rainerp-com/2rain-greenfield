@@ -122,12 +122,12 @@
       "original": "          : (options.authenticateRequest ?? (async () => null)),",
       "replacement": "          : (options.authenticateRequest ?? (async () => identities.runtime)),",
       "test": {
-        "files": ["test/postgres/composed-application.test.ts"],
+        "files": ["test/postgres/composed-application-verification.test.ts"],
         "namePattern": "composed product activates through the kernel"
       },
       "kills": [
         {
-          "file": "test/postgres/composed-application.test.ts",
+          "file": "test/postgres/composed-application-verification.test.ts",
           "name": "a composed runtime with no verified identity integration fails request entry closed",
           "expected": "Missing expected rejection"
         }
@@ -140,17 +140,17 @@
       "original": "      denialRecorder,",
       "replacement": "      undefined,",
       "test": {
-        "files": ["test/postgres/composed-application.test.ts"],
+        "files": ["test/postgres/composed-application-verification.test.ts"],
         "namePattern": "composed product activates through the kernel"
       },
       "kills": [
         {
-          "file": "test/postgres/composed-application.test.ts",
+          "file": "test/postgres/composed-application-verification.test.ts",
           "name": "posting authorization binds authoritative entity scope and preserves committed truth across read revocation",
           "expected": "\\d+ !== \\d+"
         },
         {
-          "file": "test/postgres/composed-application.test.ts",
+          "file": "test/postgres/composed-application-verification.test.ts",
           "name": "current grants enforce allow, read-only, revocation, scope and denial evidence on one pinned runtime",
           "expected": "\\d+ !== \\d+"
         }
@@ -163,12 +163,12 @@
       "original": "      if (capabilityAuthorization) {\n        await authorizeRequired(",
       "replacement": "      if (false && capabilityAuthorization) {\n        await authorizeRequired(",
       "test": {
-        "files": ["test/postgres/composed-application.test.ts"],
+        "files": ["test/postgres/composed-application-verification.test.ts"],
         "namePattern": "composed product activates through the kernel"
       },
       "kills": [
         {
-          "file": "test/postgres/composed-application.test.ts",
+          "file": "test/postgres/composed-application-verification.test.ts",
           "name": "posting authorization binds authoritative entity scope and preserves committed truth across read revocation",
           "expected": "1 !== 0"
         }
@@ -181,12 +181,12 @@
       "original": "        capabilityAuthorization?.decisionInput ??",
       "replacement": "        (capabilityAuthorization ? request.input : undefined) ??",
       "test": {
-        "files": ["test/postgres/composed-application.test.ts"],
+        "files": ["test/postgres/composed-application-verification.test.ts"],
         "namePattern": "composed product activates through the kernel"
       },
       "kills": [
         {
-          "file": "test/postgres/composed-application.test.ts",
+          "file": "test/postgres/composed-application-verification.test.ts",
           "name": "posting authorization binds authoritative entity scope and preserves committed truth across read revocation",
           "expected": "current policy denied operation northstar.app:operation.inventory_transaction_post"
         }
@@ -199,12 +199,12 @@
       "original": "      if (error instanceof SemanticQueryPolicyDeniedError) {\n        return postingResult(request, posted, null);\n      }",
       "replacement": "      if (error instanceof SemanticQueryPolicyDeniedError) {\n        throw error;\n      }",
       "test": {
-        "files": ["test/postgres/composed-application.test.ts"],
+        "files": ["test/postgres/composed-application-verification.test.ts"],
         "namePattern": "composed product activates through the kernel"
       },
       "kills": [
         {
-          "file": "test/postgres/composed-application.test.ts",
+          "file": "test/postgres/composed-application-verification.test.ts",
           "name": "posting authorization binds authoritative entity scope and preserves committed truth across read revocation",
           "expected": "current policy denied query northstar.app:query.inventory_transaction_get"
         }
@@ -217,12 +217,12 @@
       "original": "      if (!(error instanceof LegalEntityReadScopePolicyDeniedError))\n        throw error;\n      await this.#recordDenied(view, request.queryId, error.policyVersion);",
       "replacement": "      throw error;\n      await this.#recordDenied(view, request.queryId, error.policyVersion);",
       "test": {
-        "files": ["test/postgres/composed-application.test.ts"],
+        "files": ["test/postgres/composed-application-verification.test.ts"],
         "namePattern": "composed product activates through the kernel"
       },
       "kills": [
         {
-          "file": "test/postgres/composed-application.test.ts",
+          "file": "test/postgres/composed-application-verification.test.ts",
           "name": "current grants enforce allow, read-only, revocation, scope and denial evidence on one pinned runtime",
           "expected": "current policy denied legal-entity read scope"
         }

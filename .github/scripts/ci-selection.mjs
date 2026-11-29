@@ -8,7 +8,9 @@ import console from 'node:console';
 // selects full until its coverage has been reviewed.
 const billingQuote = [
   'test/integration/billing-quote.test.ts',
-  'test/postgres/billing-terms.test.ts',
+  'test/postgres/billing-terms-compiler.test.ts',
+  'test/postgres/billing-terms-cycle-journeys.test.ts',
+  'test/postgres/billing-terms-quote-gateways.test.ts',
 ];
 export const sourceCoverage = new Map([
   ...['calendar', 'cover', 'fraction', 'occurrences', 'quote', 'terms'].map(

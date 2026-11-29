@@ -502,9 +502,12 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
       `${producer.id} evidence path is absent from CI job ${producer.ciJob}`,
     );
     const body = loadProducerImplementation(producer, rootScripts, webScripts);
-    if (producer.id === 'postgres-composed') {
+    if (producer.id.startsWith('postgres-composed')) {
       // The leased suite prepares a fresh run from CI's token itself.
-      assert.match(body, /bash scripts\/run-suite\.sh postgres-composed -- /u);
+      assert.match(
+        body,
+        new RegExp(`bash scripts/run-suite\\.sh ${producer.id} -- `, 'u'),
+      );
       assert.match(
         readFileSync('scripts/run-suite.sh', 'utf8'),
         /node --import tsx "\$REPOSITORY_ROOT\/test\/helpers\/prepare-reachability-evidence\.ts" "\$SUITE"/u,
@@ -675,7 +678,7 @@ test('a one-file shard is held to the single-file ceiling, not the budget', () =
 
 test('every file selected by the former general PostgreSQL glob belongs to exactly one shard', () => {
   const oldGeneralGlob =
-    'test/postgres/**/!(billing-drafts|commercial-totals|composed-application|counter-sale|customer-credit|engine-role-binding|expected-receipts|fulfillment|g16-linked-reads|inventory-backdate-policy|inventory-backup-restore|inventory-dimension-set-replay|inventory-documents|inventory-onhand|inventory-posting|inventory-reconciliation|inventory-stock-count|inventory-stock-counts|inventory-storage|inventory-terminal-state|inventory-valuation|item-stock|line-rows|open-item-posting|open-items|document-tax-issue|order-lists|order-lists-supply|order-pages|packing-retrieval|payables|period-lock-commands|price-lists|purchase-approvals|purchase-order-ending|receivables|receiving-authorization|replenishment|stock-serializer|workflow-engine-fact).test.ts';
+    'test/postgres/**/!(billing-drafts|commercial-totals|composed-application-advancement|composed-application-relation-install|composed-application-verification|counter-sale|customer-credit|document-tax-issue|engine-role-binding|expected-receipts|fulfillment|g16-linked-reads|inventory-backdate-policy|inventory-backup-restore|inventory-dimension-set-replay|inventory-documents|inventory-onhand|inventory-posting|inventory-reconciliation|inventory-stock-count|inventory-stock-counts|inventory-storage|inventory-terminal-state|inventory-valuation|item-stock|line-rows|open-item-posting|open-items|order-lists|order-lists-supply|order-pages|packing-retrieval|payables|period-lock-commands|price-lists|purchase-approvals|purchase-order-ending|receivables|receiving-authorization|replenishment|stock-serializer|workflow-engine-fact).test.ts';
   const shards = postgresShardIds.map(getReachabilityProducer);
   const files = globSync(oldGeneralGlob);
   assert.ok(files.length > 0);
@@ -795,7 +798,18 @@ test('the Playwright producers run every browser spec in exactly one job and rep
   );
   assert.ok(composed.length > 0, 'no composed-application journey was found');
   const customizationJobs = new Map([
-    ['customize.composed-application.spec.ts', 'browser-customization'],
+    [
+      'customize-journey-screens.composed-application.spec.ts',
+      'browser-customization',
+    ],
+    [
+      'customize-journey-fields.composed-application.spec.ts',
+      'browser-customization-fields',
+    ],
+    [
+      'customize-journey-orders.composed-application.spec.ts',
+      'browser-customization-orders',
+    ],
     ['customize-formulas.composed-application.spec.ts', 'browser-rules'],
     ['customize-inspection.composed-application.spec.ts', 'browser-rules'],
     ['customize-rules.composed-application.spec.ts', 'browser-rules'],
@@ -872,6 +886,14 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
       security: { result: 'success' },
       postgres: { result: 'success' },
       'postgres-composed': { result: 'success', outputs: { replay } },
+      'postgres-composed-relation-install': {
+        result: 'success',
+        outputs: { replay: 'success' },
+      },
+      'postgres-composed-advancement': {
+        result: 'success',
+        outputs: { replay: 'success' },
+      },
     };
     jobs[jobName].result = result;
     const run = spawnSync(
