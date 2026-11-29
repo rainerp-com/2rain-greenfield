@@ -222,7 +222,13 @@ CREATE POLICY workflow_scoped_worker ON platform.workflow_date_registrations TO 
     AND environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid)
   WITH CHECK (tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid
     AND environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid);
-GRANT SELECT, INSERT, UPDATE ON platform.workflow_date_registrations TO north_star_workflow_worker;
+GRANT SELECT, INSERT ON platform.workflow_date_registrations TO north_star_workflow_worker;
+GRANT UPDATE (
+  status, reason, anchor, archived, record_revision, schedule_digest, anchor_at, due_at,
+  time_zone, day_boundary, calendar_id, calendar_version, tzdb_version, boundary_rule,
+  entered_at, anchor_revision, source_change_document_id, source, cause_workflow_id,
+  cause_depth, release_id, fence, derived_at, fired_at
+) ON platform.workflow_date_registrations TO north_star_workflow_worker;
 CREATE RULE workflow_date_registrations_reject_delete AS ON DELETE TO platform.workflow_date_registrations
   DO INSTEAD INSERT INTO platform.immutable_release_write_guard VALUES ('workflow_date_registrations');
 
