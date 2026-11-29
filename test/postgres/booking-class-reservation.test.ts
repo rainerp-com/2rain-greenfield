@@ -112,7 +112,7 @@ const run = async (only: string): Promise<void> => {
           'example.booking:operation.' + verb.toLowerCase() + '_' + kind;
         const key = randomUUID();
         let grantId: string | null = null;
-        if (verb !== 'hold') {
+        if (!['hold', 'holdTracked'].includes(verb)) {
           grantId = randomUUID();
           await issuer.query(
             'SELECT platform.attest_booking_approval($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,$10)',
@@ -536,6 +536,92 @@ const run = async (only: string): Promise<void> => {
           await ok('hold', hold(54, 61, '15:00-16:00'), 'unit');
           assert.equal((await places(a.bookingId))[0]!.state, 'cancelled');
         })();
+      if (
+        only ===
+        'a named place moves, releases, hands over and returns with its claim, and a plain shortfall is proven'
+      )
+        await (async () => {
+          for (const unit of [81, 82, 83])
+            assert.ok(!(await member('addMember', 80, unit)).refused);
+          const claim = await ok(
+            'holdTracked',
+            hold(60, 80, '09:00-11:00', '2'),
+          );
+          let at = await ok('assignUnit', assign(60, claim, 81));
+          // Move the place from 81 to 82, then release it.
+          at = await ok('assignUnit', assign(60, at, 82, 81));
+          assert.equal(at.unitId, resource(82));
+          assert.deepEqual(
+            (await places(claim.bookingId)).map((p) => p.state).sort(),
+            ['cancelled', 'hold'],
+          );
+          at = await ok('releaseUnit', {
+            ...terms(60, at),
+            resourceId: resource(82),
+            reason: 'reassign',
+          });
+          assert.equal(
+            (await places(claim.bookingId)).filter(
+              (p) => p.state !== 'cancelled',
+            ).length,
+            0,
+            'a released place stayed on its unit',
+          );
+          at = await ok('assignUnit', assign(60, at, 81));
+          at = await ok('assignUnit', assign(60, at, 83));
+          // Lengthening the claim carries its named units with it.
+          at = await ok('changeInterval', {
+            ...terms(60, at),
+            interval: local('09:00-12:00'),
+          });
+          assert.equal(
+            (await apply('hold', hold(62, 81, '11:00-12:00'), 'unit')).refused,
+            'booking.noLongerAvailable',
+            'a lengthened claim left its named unit free',
+          );
+          at = await ok('confirm', terms(60, at));
+          // Hand over both named units at 09:30 and take them back at 10:30.
+          await clock('2030-02-12T16:30Z');
+          at = await ok('start', terms(60, at));
+          assert.deepEqual(
+            (await places(claim.bookingId))
+              .filter((p) => p.state !== 'cancelled')
+              .map((p) => p.state),
+            ['inUse', 'inUse'],
+          );
+          await clock('2030-02-12T17:30Z');
+          at = await ok('return', { ...terms(60, at), reason: 'back' });
+          assert.equal(at.state, 'returned');
+          const { rows } = await left.query<{ usage: unknown }>(
+            'SELECT platform.booking_owner_usage($1,1,$2,$3,$4,$5,NULL,NULL,128) AS usage',
+            [
+              release,
+              'example.booking:query.usage',
+              owner(60),
+              '2030-02-12T00:00Z',
+              '2030-02-13T00:00Z',
+            ],
+          );
+          const snapshot = bookingServiceUse(rows[0]!.usage);
+          assert.equal(snapshot.engagements.length, 1);
+          assert.deepEqual(
+            snapshot.engagements[0]!.legs.map((l) => l.quantity),
+            ['2'],
+            'a class handover was billed per named unit',
+          );
+          // Nine interchangeable members: the tenth place is proven missing, not a search limit.
+          const nine = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+          for (const unit of nine)
+            assert.ok(!(await member('addMember', 20, unit)).refused);
+          await ok('hold', hold(64, 20, '13:00-14:00', '5'));
+          const answer = await one(20, utc('13:00-14:00'));
+          assert.equal(answer.available, '4');
+          assert.equal(answer.limit, false);
+          assert.equal(
+            (await apply('hold', hold(66, 20, '13:00-14:00', '5'))).refused,
+            'booking.classCapacityTaken',
+          );
+        })();
     } finally {
       issuer.release();
       right.release();
@@ -551,5 +637,6 @@ for (const name of [
   'an outage records, releases the places on its unit and marks the unhomed one short',
   'admission closes the component over places and reports rotating segments',
   'two dispatchers serialize on the class row; a due claim releases its places',
+  'a named place moves, releases, hands over and returns with its claim, and a plain shortfall is proven',
 ])
   test(name, () => run(name));

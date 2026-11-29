@@ -213,7 +213,8 @@ DECLARE
   units uuid[]; unit_company uuid[]; n_units integer; n integer:=0; rec record;
   lo timestamptz[]:='{}'; hi timestamptz[]:='{}'; claims uuid[]:='{}'; cand_start integer[]:='{}'; cand_len integer[]:='{}'; cand integer[]:='{}';
   last_end timestamptz[]; au integer[]; ci integer[]; saved timestamptz[]; best_assign integer[];
-  assigned integer:=0; best integer:=0; p integer; u integer; k integer; pick integer; bf timestamptz; steps integer:=0;
+  assigned integer:=0; best integer:=0; p integer; u integer; k integer; q integer; pick integer; bf timestamptz; steps integer:=0;
+  bound integer:=0; covering integer; reach boolean[];
   place_limit constant integer:=256; step_limit constant integer:=20000; BEGIN
   span:=coalesce(focus,'empty'::tstzrange)*future;
   IF NOT isempty(extra) THEN span:=CASE WHEN isempty(span) THEN extra ELSE range_merge(span,extra) END; END IF;
@@ -258,7 +259,18 @@ DECLARE
       IF last_end[u]<=lo[p] AND (bf IS NULL OR last_end[u]>bf) THEN pick:=u; bf:=last_end[u]; END IF; END LOOP;
     IF pick>0 THEN au[p]:=pick; last_end[pick]:=hi[p]; assigned:=assigned+1; END IF; END LOOP;
   best:=assigned; best_assign:=au;
+  -- Pigeonhole bound: the places covering one instant need distinct members, each from
+  -- its own candidates. When greedy's shortfall meets the bound it is the answer, so a
+  -- plain shortfall (N+1 places on N interchangeable members) needs no search.
   IF best<n THEN
+    FOR p IN 1..n LOOP
+      covering:=0; reach:=array_fill(false,ARRAY[greatest(n_units,1)]);
+      FOR q IN 1..n LOOP
+        IF lo[q]<=lo[p] AND hi[q]>lo[p] THEN
+          covering:=covering+1;
+          FOR k IN 1..cand_len[q] LOOP reach[cand[cand_start[q]+k-1]]:=true; END LOOP; END IF; END LOOP;
+      bound:=greatest(bound,covering-(SELECT count(*)::integer FROM unnest(reach) r WHERE r)); END LOOP; END IF;
+  IF best<n AND n-best>bound THEN
     -- Depth-first: each place takes a candidate or stays unserved; prune when the
     -- places left cannot beat the best found. Places on one unit arrive in start order,
     -- so a unit is free for a place exactly when its last end precedes the place's start.
