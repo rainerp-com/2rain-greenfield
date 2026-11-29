@@ -15,7 +15,7 @@ import {
   OPEN_ITEM_CAPABILITIES,
   OpenItemOperationBinding,
 } from '../../canonical-model/src/open-item.js';
-import {ProgressOperation} from '../../canonical-model/src/progress.js';
+import { ProgressOperation } from '../../canonical-model/src/progress.js';
 import { authorizedDateTimeWorkingCompany } from './date-time-working-company.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
 import {

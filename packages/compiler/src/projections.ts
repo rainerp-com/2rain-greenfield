@@ -26,7 +26,11 @@ import {
   OPEN_ITEM_OPERATION_READER,
   type BoundOpenItems,
 } from '../../canonical-model/src/open-item.js';
-import {declaresProgress,PROGRESS_OPERATION_READER,bindProgress} from '../../canonical-model/src/progress.js';
+import {
+  declaresProgress,
+  PROGRESS_OPERATION_READER,
+  bindProgress,
+} from '../../canonical-model/src/progress.js';
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
 import {
   REPORT_ANALYSIS_READER,

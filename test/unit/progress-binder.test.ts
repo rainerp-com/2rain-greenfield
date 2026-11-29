@@ -6,7 +6,11 @@ import {
   progressCatalogMatches,
 } from '../../packages/canonical-model/src/index.js';
 import { progressFixture } from '../fixtures/progress-quantity.js';
-import type { Authored } from '../helpers/line-totals-fixture.js';
+import { customPermissionBindings } from '../../packages/customization/src/index.js';
+import {
+  compileRental,
+  type Authored,
+} from '../helpers/line-totals-fixture.js';
 
 function normalized(authored: Authored) {
   return normalizeApplicationPackage(authored);
@@ -86,7 +90,8 @@ test('progress refuses unguarded generic writers, counted transitions, non-leaf 
         );
         m.transitions.push({
           ...m.transitions[0],
-          orderKey:999, transitionId: 'northstar.app:transition.other',
+          orderKey: 999,
+          transitionId: 'northstar.app:transition.other',
         });
       },
       /Every transition/u,
@@ -170,4 +175,17 @@ test('progress refuses unguarded generic writers, counted transitions, non-leaf 
       'refused',
       id,
     );
+});
+
+test('a tenant progress declaration compiles both transition seats at operation rung 17', () => {
+  const authored = progressFixture();
+  const result = compileRental(authored, customPermissionBindings(authored));
+  assert.ok(
+    result.status === 'compiled',
+    JSON.stringify(result.status === 'failed' && result),
+  );
+  const catalog = result.bundle.releaseManifest.projections.find((p) =>
+    p.familyId.endsWith('.operation-catalog'),
+  );
+  assert.equal(catalog?.requiredRuntimeCapability.minimumVersion, 17);
 });

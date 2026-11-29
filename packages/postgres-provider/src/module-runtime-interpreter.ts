@@ -856,6 +856,8 @@ export class PostgresModuleRuntimeInterpreter
     ];
     let selection:
       (TemplateApplicationSelection & { applied: boolean }) | null = null;
+    const progress = request.definition.progress;
+    let writeSource: (() => Promise<SemanticRecordDto>) | undefined;
     const receipt =
       await this.#trust.executeIdempotentAcceptedMutation<SemanticRecordDto | null>(
         request.context,
@@ -916,6 +918,14 @@ export class PostgresModuleRuntimeInterpreter
             : null;
           const accepted = await withModuleRuntimeRole(client, async () => {
             try {
+              if (progress?.action === 'floor')
+                await lockProgressSourceParents(
+                  client,
+                  currentStorage,
+                  currentEntity,
+                  parsedInput.recordId,
+                  progress.measures.map((m) => m.sourceParentRelation),
+                );
               await requireActiveCreateLegalEntity(
                 client,
                 currentStorage,
@@ -1036,17 +1046,32 @@ export class PostgresModuleRuntimeInterpreter
                 invocationId: randomUUID(),
                 outboxId: randomUUID(),
               };
-              const mutationResult = await executeMutationOnClient(
-                client,
-                currentStorage,
+              const expanded = expandDateTimeInputs(
                 currentEntity,
-                request,
-                expandDateTimeInputs(
-                  currentEntity,
-                  expandAddressInputs(currentEntity, preparation.input),
-                ),
-                request.readBackDefinition.selections,
+                expandAddressInputs(currentEntity, preparation.input),
               );
+              const write = () =>
+                executeMutationOnClient(
+                  client,
+                  currentStorage,
+                  currentEntity,
+                  request,
+                  expanded,
+                  request.readBackDefinition.selections,
+                );
+              // The source floor needs the accepted receipt before the real
+              // UPDATE. Project precisely the row that receipt will return
+              // with the physical table's types and the usual read mapping.
+              if (progress?.action === 'floor') writeSource = write;
+              const mutationResult = writeSource
+                ? await projectProgressSourceEdit(
+                    client,
+                    currentEntity,
+                    expanded,
+                    request.definition.effect.kind === 'archiveRecordEffect',
+                    request.readBackDefinition.selections,
+                  )
+                : await write();
               const memberRows: Record<string, string> = {};
               if (selection && surface) {
                 const body = selection.binding.body;
@@ -1265,6 +1290,53 @@ export class PostgresModuleRuntimeInterpreter
           return {
             command: accepted.command,
             mutationResult: accepted.mutationResult,
+            ...(progress && {
+              afterReceipt: async (connection: PoolClient) => {
+                try {
+                  if (progress.action === 'floor') {
+                    await connection.query(
+                      'SELECT platform.progress_floor($1,$2,$3::uuid[])',
+                      [
+                        request.view.release.releaseId,
+                        request.definition.operationId,
+                        [parsedInput.recordId],
+                      ],
+                    );
+                    const stored = await withModuleRuntimeRole(
+                      connection,
+                      writeSource!,
+                    );
+                    if (
+                      canonicalize(stored) !==
+                      canonicalize(accepted.mutationResult)
+                    )
+                      throw failure(
+                        'PROGRESS_SOURCE_CHANGED',
+                        'The stored source disagrees with its accepted revision.',
+                      );
+                  } else {
+                    const sql =
+                      progress.action === 'apply'
+                        ? 'SELECT platform.progress_apply($1,$2,$3,$4)'
+                        : 'SELECT platform.progress_undo($1,$2,$3,$4)';
+                    await connection.query(sql, [
+                      request.view.release.releaseId,
+                      request.definition.operationId,
+                      request.idempotencyKey,
+                      parsedInput.recordId,
+                    ]);
+                  }
+                } catch (error) {
+                  throw translateModuleProviderError(
+                    error,
+                    currentStorage,
+                    currentEntity.entityId,
+                    this.#providerErrorMappings,
+                    request.view.projections.surface.payload,
+                  );
+                }
+              },
+            }),
           };
         },
         request.definition.effect.kind === 'archiveRecordEffect'
@@ -2273,6 +2345,79 @@ function acceptedCommand(
     releaseContentHash: request.view.release.contentHash,
     releaseId: request.view.release.releaseId,
   });
+}
+
+// Resolve every parent before taking a source-line lock (including the
+// prior-row lock taken by validation or derived quantities).
+async function lockProgressSourceParents(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  id: string,
+  relationIds: readonly string[],
+) {
+  const parents: { type: string; id: string; company: string }[] = [];
+  for (const relationId of new Set(relationIds)) {
+    const relation = storage.relations.find(
+      (r) =>
+        r.relationId === relationId && r.sourceEntityId === entity.entityId,
+    );
+    if (!relation)
+      throw failure(
+        'PROGRESS_ENDPOINT_UNAVAILABLE',
+        'Progress endpoint unavailable.',
+      );
+    const row = (
+      await client.query<{ id: string; company: string }>(
+        `SELECT ${quoted(relation.relationColumn.physicalName)} AS id,legal_entity_id AS company FROM north_star_module.${quoted(entity.physicalTableName)} WHERE record_id=$1`,
+        [id],
+      )
+    ).rows[0];
+    if (row) parents.push({ ...row, type: relation.targetEntityId });
+  }
+  for (const parent of parents.sort(
+    (a, b) =>
+      compareEntry([a.type, a.id], [b.type, b.id]) ||
+      compareEntry([a.id, a.id], [b.id, b.id]),
+  )) {
+    const table = requiredEntity(storage, parent.type);
+    const result = await client.query(
+      `SELECT 1 FROM north_star_module.${quoted(table.physicalTableName)} WHERE record_id=$1 AND legal_entity_id=$2 AND archived_at IS NULL FOR NO KEY UPDATE`,
+      [parent.id, parent.company],
+    );
+    if (!result.rowCount)
+      throw failure(
+        'PROGRESS_ENDPOINT_UNAVAILABLE',
+        'Progress endpoint unavailable.',
+      );
+  }
+}
+
+async function projectProgressSourceEdit(
+  client: PoolClient,
+  entity: StorageEntity,
+  input: MutationInput,
+  archive: boolean,
+  selections: readonly { readonly fieldId: string }[],
+) {
+  const patch: Record<string, unknown> = {
+    [entity.optimisticRevision.column]: input.expectedRevision! + 1,
+  };
+  if (archive) patch[entity.archive.archivedAtColumn] = 'epoch';
+  for (const [fieldId, value] of Object.entries(input.patch)) {
+    const column = entity.columns.find((c) => c.canonicalFieldId === fieldId);
+    if (!column)
+      throw failure('MODULE_FIELD_UNSUPPORTED', `unknown field ${fieldId}`);
+    patch[column.physicalName] = databaseValue(value);
+  }
+  const table = quoted(entity.physicalTableName);
+  const from = `(SELECT (jsonb_populate_record(r,$3::jsonb)).* FROM north_star_module.${table} r WHERE record_id=$1 AND revision=$2 AND archived_at IS NULL FOR NO KEY UPDATE OF r) projected`;
+  const result = await client.query<QueryResultRow>(
+    selectSql(entity, [], '', [], [], from),
+    [input.recordId, input.expectedRevision, JSON.stringify(patch)],
+  );
+  requireMutation(result.rowCount);
+  return toDto(entity, rawRecord(entity, result.rows[0]!), selections);
 }
 
 async function executeMutationOnClient(
@@ -7468,6 +7613,7 @@ function selectSql(
   // record through ROLLUP_RECORD_ALIAS; without them the statement is
   // unchanged.
   extraExpressions: readonly string[] = [],
+  from = `north_star_module.${quoted(entity.physicalTableName)}`,
 ): string {
   const names = new Set([
     entity.recordIdentity.column,
@@ -7497,7 +7643,7 @@ function selectSql(
   }
   columns.push(...extraExpressions);
   return `SELECT ${columns.join(', ')}
-            FROM north_star_module.${quoted(entity.physicalTableName)}${
+            FROM ${from}${
               extraExpressions.length
                 ? ` AS ${quoted(ROLLUP_RECORD_ALIAS)}`
                 : ''
@@ -9059,6 +9205,14 @@ export function translateModuleProviderError(
   if (error instanceof ModuleRuntimeInterpreterError) return error;
   const code = providerErrorProperty(error, 'code');
   const constraint = providerErrorProperty(error, 'constraint');
+  const message = providerErrorProperty(error, 'message');
+  if (code === 'P0001' && message && /^PROGRESS_[A-Z_]+$/u.test(message))
+    return failure(message, message);
+  if (code === '40P01' || code === '40001')
+    return failure(
+      'MODULE_WRITE_RETRYABLE',
+      'Concurrent write conflict. Retry the operation.',
+    );
   if (code === '23505') {
     // A compound operation can also write a child row. PostgreSQL reports
     // the index that actually rejected it; map that name on the pinned release.

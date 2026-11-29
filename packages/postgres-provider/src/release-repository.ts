@@ -20,7 +20,11 @@ import {
   OPEN_ITEM_POSTING_READER,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
-import {declaresProgress,PROGRESS_OPERATION_READER,progressCatalogMatches} from '../../canonical-model/src/progress.js';
+import {
+  declaresProgress,
+  PROGRESS_OPERATION_READER,
+  progressCatalogMatches,
+} from '../../canonical-model/src/progress.js';
 import {
   LINE_TRANSITION_OPERATION_READER,
   lineTransitionGuards,
