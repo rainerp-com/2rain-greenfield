@@ -160,27 +160,36 @@ test(
             return id;
           };
           const cost = await createHeader();
-          const draft = async (qty: string) => {
+          const draft = async (
+            qty: string,
+            second?: { quantity: string; cost: string },
+          ) => {
             const id = await createHeader(),
               line = randomUUID();
-            const r = await world.invoke(f.name + '_line_create', {
-              recordId: line,
-              legalEntityId: COMPANY,
-              values: {
-                [field(f.name + '_line_number')]: '1',
-                [field(f.name + '_line_side')]:
-                  ns + 'option.' + f.name + '_line_side_debit',
-                [f.block.roles.quantity]: qty,
-                [f.block.roles.unit]: 'EA',
-              },
-              relations: {
-                [f.block.lines.relation]: id,
-                [f.block.roles.item]: item,
-                [f.block.roles.location]: location,
-                [f.block.roles.costObject]: cost,
-              },
-            });
-            assert.equal(r.outcome, 'succeeded');
+            const rows = [
+              { id: line, quantity: qty, cost },
+              ...(second ? [{ id: randomUUID(), ...second }] : []),
+            ];
+            for (const [index, row] of rows.entries()) {
+              const r = await world.invoke(f.name + '_line_create', {
+                recordId: row.id,
+                legalEntityId: COMPANY,
+                values: {
+                  [field(f.name + '_line_number')]: String(index + 1),
+                  [field(f.name + '_line_side')]:
+                    ns + 'option.' + f.name + '_line_side_debit',
+                  [f.block.roles.quantity]: row.quantity,
+                  [f.block.roles.unit]: 'EA',
+                },
+                relations: {
+                  [f.block.lines.relation]: id,
+                  [f.block.roles.item]: item,
+                  [f.block.roles.location]: location,
+                  [f.block.roles.costObject]: row.cost,
+                },
+              });
+              assert.equal(r.outcome, 'succeeded');
+            }
             assert.equal(
               (
                 await world.invoke(f.name + '_ready', {
@@ -190,7 +199,7 @@ test(
               ).outcome,
               'succeeded',
             );
-            return { id, line };
+            return { id, line, rows };
           };
           const review = (record: string) =>
             runtime.entry.run(manager, (view) =>
@@ -560,15 +569,19 @@ test(
           await t.test(
             'a fact write collision rolls back stock and approval',
             async () => {
-              const small = await draft('1'),
+              const before = await counts();
+              const small = await draft('1', {
+                  quantity: '0.5',
+                  cost: await createHeader(),
+                }),
                 signed = await review(small.id);
               await pool.query(`CREATE FUNCTION public.fail_issue_fact() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE unique_violation; END $$;
-          CREATE TRIGGER fail_issue_fact BEFORE INSERT ON platform.inventory_movement_facts FOR EACH ROW EXECUTE FUNCTION public.fail_issue_fact()`);
+          CREATE TRIGGER fail_issue_fact BEFORE INSERT ON platform.inventory_movement_facts FOR EACH ROW WHEN (NEW.quantity_delta=-0.5) EXECUTE FUNCTION public.fail_issue_fact()`);
               try {
                 await assert.rejects(post(signed));
                 assert.deepEqual(
                   await counts(),
-                  { facts: 1, posts: 1, moves: 1 },
+                  before,
                   'a failed fact write leaked stock',
                 );
               } finally {
@@ -580,6 +593,22 @@ test(
                 (await post(signed)).outcome,
                 'succeeded',
                 'failed issue spent its approval',
+              );
+              const facts = await pool.query(
+                'SELECT source_line_id, cost_object_record_id, trim_scale(quantity_delta)::text AS quantity FROM platform.inventory_movement_facts WHERE source_record_id=$1 ORDER BY source_line_id',
+                [small.id],
+              );
+              assert.deepEqual(
+                facts.rows,
+                small.rows
+                  .map((row) => ({
+                    source_line_id: row.id,
+                    cost_object_record_id: row.cost,
+                    quantity: '-' + row.quantity,
+                  }))
+                  .sort((a, b) =>
+                    a.source_line_id.localeCompare(b.source_line_id),
+                  ),
               );
             },
           );
