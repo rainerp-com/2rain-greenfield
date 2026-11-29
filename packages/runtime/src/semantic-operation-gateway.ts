@@ -1,3 +1,4 @@
+import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
 import {
   parseCompiledDerivedFields,
@@ -380,7 +381,7 @@ export function requiresIssueReview(
   return (
     !!definition &&
     isRegisteredCapabilityOperation(definition) &&
-    (definition.documentPosting?.bindingVersion === 'documentStock/v1' ||
+    (declaresDocumentStock(definition) ||
       (!!definition.openItem && isOpenItemIssue(definition.openItem)))
   );
 }
@@ -546,7 +547,7 @@ export class SemanticOperationMediationAuthority {
     }
     if (
       isRegisteredCapabilityOperation(definition) &&
-      definition.documentPosting?.bindingVersion === 'documentStock/v1' &&
+      declaresDocumentStock(definition) &&
       reviewed !== reviewedGrant
     )
       throw new SemanticOperationConfirmationRequiredError(operationId);
@@ -557,7 +558,7 @@ export class SemanticOperationMediationAuthority {
         : {}),
       grantId:
         isRegisteredCapabilityOperation(definition) &&
-        (definition.documentPosting?.bindingVersion === 'documentStock/v1' ||
+        (declaresDocumentStock(definition) ||
           this.singleUseCapabilities.has(definition.effect.capability.targetId))
           ? randomUUID()
           : null,

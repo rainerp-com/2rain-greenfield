@@ -5,7 +5,10 @@ import { parseCompiledApplication } from '../../packages/postgres-provider/src/c
 import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/inventory-posting-capability-executor.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { stockIssueFixture } from '../helpers/document-stock-fixture.js';
+import {
+  stockIssueApplication,
+  stockIssueFixture,
+} from '../helpers/document-stock-fixture.js';
 import type { Authored } from '../helpers/open-item-fixture.js';
 import {
   compilerInput,
@@ -23,6 +26,7 @@ import { engineTransitionMoves } from '../../packages/canonical-model/src/engine
 import {
   legacyInventoryRoute,
   STOCK_ISSUE_OPERATION_READER,
+  STOCK_RETURN_OPERATION_READER,
 } from '../../packages/canonical-model/src/inventory-document-posting.js';
 
 import {
@@ -704,5 +708,26 @@ test('X9 preserves the shipped application and shell release roots and catalog b
     shell.releaseRoot,
     JSON.parse(readFileSync('apps/web/release/shell.compiled.json', 'utf8'))
       .releaseRoot,
+  );
+});
+
+test('a full return names the posted issue operation and raises the operation reader', () => {
+  const fixture = stockIssueApplication(true);
+  const release = parseCompiledApplication(fixture.application).application;
+  const projection = release.compiled.bundle.releaseManifest.projections.find(
+    (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  assert.equal(
+    projection?.requiredRuntimeCapability.minimumVersion,
+    STOCK_RETURN_OPERATION_READER,
+  );
+  assert.equal(fixture.storage.documentStock?.version, 6);
+  const fullReturn = fixture.fullReturn!;
+  assert.equal(fullReturn.block.issueOperation, fixture.operation.operationId);
+  assert.deepEqual(
+    fixture.storage.documentStock.operations.find(
+      (o) => o.operationId === fullReturn.operation.operationId,
+    )?.block,
+    fullReturn.block,
   );
 });

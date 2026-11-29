@@ -1,5 +1,4 @@
 import { InventoryPostingError } from './inventory-posting-error.js';
-import { DOCUMENT_STOCK_DEPENDENCY_ROOT } from '../../compiler/src/document-stock-dependencies.js';
 import { type StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   type IssueReviewRequest,
@@ -133,7 +132,16 @@ export class DocumentStockExecutor {
     for (const [index, l] of image.lines.entries()) {
       const revisions = JSON.parse(witnesses[index]!) as number[];
       for (const [type, id, revision] of [
-        [b.line, l.id, Number(l.revision)],
+        ...(b.original && image.original
+          ? [
+              [
+                b.original.link.target,
+                image.original.record,
+                image.original.revision,
+              ] as const,
+            ]
+          : []),
+        [b.line, l.id, b.original ? revisions[3] : Number(l.revision)],
         [b.item.target, l.itemId, revisions[0]],
         [b.location.target, l.locationId, revisions[1]],
         [b.cost.target, l.costId, revisions[2]],
@@ -172,7 +180,10 @@ export class DocumentStockExecutor {
         expectedRevision: image.revision,
         arguments: { company: request.company, lineSetDigest: image.digest },
       },
-      summary: 'Issue stock effective ' + image.effectiveAt,
+      summary:
+        (binding.original
+          ? 'Return all issued stock effective '
+          : 'Issue stock effective ') + image.effectiveAt,
       columns: ['Item', 'Location', 'Quantity', 'Base unit', 'Cost object'],
       rows: image.lines.map((l) => [
         l.itemId,
@@ -266,6 +277,12 @@ export class DocumentStockExecutor {
         p.image.digest,
         channel,
         JSON.stringify({
+          ...(p.image.original
+            ? {
+                originalTransaction: p.image.original.transaction,
+                originalRecord: p.image.original.record,
+              }
+            : {}),
           lines: p.image.lines,
           lineEntity: p.binding.line.entityId,
           costEntity: p.binding.cost.target.entityId,
@@ -279,7 +296,7 @@ export class DocumentStockExecutor {
         documentStock: p.binding,
         capabilityId: INVENTORY_POSTING_CAPABILITY_ID,
         capabilityVersion: INVENTORY_POSTING_CAPABILITY_VERSION,
-        dependencySetRoot: DOCUMENT_STOCK_DEPENDENCY_ROOT,
+        dependencySetRoot: this.storage.documentStock!.dependencySetRoot,
         releaseContentHash: this.service.releaseContentHash,
         releaseId: this.service.releaseId,
         storageTarget: this.storage,

@@ -32,5 +32,20 @@
         }
       ]
     }
+  },
+  "documentMembers": {
+    "movementEntity": "inventory_movement",
+    "movement": {
+      "field": "inventory_movement_posting_role",
+      "transfer": "inventory_posting_role_transfer",
+      "issue": "inventory_posting_role_issue",
+      "return": "inventory_posting_role_return"
+    },
+    "transaction": {
+      "field": "inventory_transaction_type",
+      "transfer": "inventory_transaction_type_transfer",
+      "issue": "inventory_transaction_type_issue",
+      "return": "inventory_transaction_type_return"
+    }
   }
 }

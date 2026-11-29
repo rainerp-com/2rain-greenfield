@@ -99,14 +99,70 @@ export function stockIssueFixture(
   return { app, block, operation };
 }
 
+/** A second, separately confirmed document with just one link to its issue. */
+export function addFullReturn(
+  f: ReturnType<typeof stockIssueFixture>,
+  name: string,
+) {
+  const returnName = 'custom_material_return';
+  const copy = <T>(value: T): T =>
+    JSON.parse(JSON.stringify(value).replaceAll(name, returnName));
+  const app = f.app;
+  for (const [collection, key] of Object.entries({
+    entities: 'entityId',
+    fields: 'fieldId',
+    operations: 'operationId',
+    queries: 'queryId',
+    permissions: 'permissionId',
+    stateMachines: 'machineId',
+    storageMappings: 'storageMappingId',
+    surfaces: 'surfaceId',
+    assertions: 'assertionId',
+  })) {
+    const records: Authored[] = app[collection];
+    for (const row of records.filter(
+      (r) => r[key].includes(name) && !r[key].includes(name + '_line'),
+    )) {
+      const cloned = copy(row);
+      if (typeof cloned.orderKey === 'number') cloned.orderKey += 500;
+      records.push(cloned);
+    }
+  }
+  const operation = app.operations.find(
+    (o: Authored) => o.operationId === copy(f.operation.operationId),
+  );
+  const block = operation.documentPosting;
+  const link = structuredClone(
+    app.relations.find(
+      (r: Authored) => r.relationId === f.block.roles.costObject,
+    ),
+  );
+  link.relationId = 'northstar.app:relation.' + returnName + '_original';
+  link.sourceEntity.targetId = block.header.entity;
+  link.targetEntity.targetId = f.block.header.entity;
+  app.relations.push(link);
+  block.bindingVersion = 'documentStock/v2';
+  block.effect = 'return';
+  block.issueOperation = f.operation.operationId;
+  block.roles = {
+    effectiveAt: block.roles.effectiveAt,
+    originalIssue: link.relationId,
+  };
+  delete block.lines;
+  return { operation, block, name: returnName };
+}
+
 /** The installable fixture keeps the same policy bindings as the renamed document. */
-export function stockIssueApplication() {
+export function stockIssueApplication(withReturn = false) {
   const name = 'custom_material_slip';
   const { app, block, operation } = stockIssueFixture(name);
   // One declared cost object can be another record of the header's own type.
   app.relations.find(
     (r: Authored) => r.relationId === block.roles.costObject,
   ).targetEntity.targetId = block.header.entity;
+  const fullReturn = withReturn
+    ? addFullReturn({ app, block, operation }, name)
+    : undefined;
   const bootstrap = parseCompiledApplication(
     JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
   ).bootstrap;
@@ -120,6 +176,27 @@ export function stockIssueApplication() {
     'apps/web/release/app.authored.json',
     app.package.packageId,
   );
+  const bindings = JSON.parse(
+    JSON.stringify(acknowledgement).replaceAll('bookkeeping_draft', name),
+  ) as typeof acknowledgement;
+  const copyBindings = <T>(rows: readonly T[]) =>
+    fullReturn
+      ? [
+          ...rows,
+          ...rows
+            .filter(
+              (r) =>
+                JSON.stringify(r).includes(name) &&
+                !JSON.stringify(r).includes(name + '_line'),
+            )
+            .map(
+              (r) =>
+                JSON.parse(
+                  JSON.stringify(r).replaceAll(name, fullReturn.name),
+                ) as T,
+            ),
+        ]
+      : rows;
   const result = compileApplicationRelease(
     {
       ...input,
@@ -129,9 +206,11 @@ export function stockIssueApplication() {
         normalizationProfileVersion: input.profile.normalizationProfileVersion,
       },
     },
-    JSON.parse(
-      JSON.stringify(acknowledgement).replaceAll('bookkeeping_draft', name),
-    ),
+    {
+      ...bindings,
+      entries: copyBindings(bindings.entries),
+      evaluatorBindings: copyBindings(bindings.evaluatorBindings ?? []),
+    },
   );
   assert.ok(
     result.status === 'compiled',
@@ -143,6 +222,7 @@ export function stockIssueApplication() {
   );
   return {
     name,
+    fullReturn,
     operation,
     block,
     storage,

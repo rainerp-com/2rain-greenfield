@@ -1,4 +1,4 @@
-import { STOCK_COMPANION_FAMILY } from '../../canonical-model/src/inventory-document-posting.js';
+import { stockDocumentMembers } from '../../canonical-model/src/inventory-document-posting.js';
 import { documentStockDependencies } from './document-stock-dependencies.js';
 import type { ReportRevision } from '../../canonical-model/src/schemas.js';
 import { createHash } from 'node:crypto';
@@ -648,40 +648,28 @@ export function lowerStorageTargetV1(
   const storageFields = stockIssue
     ? packageRevision.fields.map((field) => {
         if (field.fieldType.kind !== 'enumFieldType') return field;
-        const role = resolvePinnedInventoryMovementFieldRole(
-          packageRevision.package.packageId,
-          field.entity.targetId,
-          field.fieldId,
+        const pins = stockDocumentMembers(packageRevision.package.namespace);
+        const member = [pins.movement, pins.transaction].find(
+          (p) => p.field === field.fieldId,
         );
-        const family = resolvePinnedLegalEntityFamily(
-          packageRevision.package.packageId,
-          field.entity.targetId,
-        );
-        if (
-          role !== 'postingRole' &&
-          (family.status !== 'classified' ||
-            family.familyId !== STOCK_COMPANION_FAMILY)
-        )
-          return field;
-        // The companion kind and movement role share the engine's transfer
-        // option. Derive the sibling ID from that enum's registered member.
-        const peer = field.fieldType.options.find((o) =>
-          o.optionId.endsWith('_transfer'),
+        if (!member) return field;
+        const peer = field.fieldType.options.find(
+          (o) => o.optionId === member.transfer,
         );
         if (!peer) return field;
-        const option = {
+        const effects: ('issue' | 'return')[] =
+          stockIssue.version === 6 ? ['issue', 'return'] : ['issue'];
+        const options = effects.map((effect, index) => ({
           ...peer,
-          label: 'issue',
-          orderKey: peer.orderKey + 1000,
-          optionId: CanonicalIdSchema.parse(
-            peer.optionId.replace(/_transfer$/, '_issue'),
-          ),
-        };
+          label: effect,
+          orderKey: peer.orderKey + 1000 + index,
+          optionId: CanonicalIdSchema.parse(member[effect]),
+        }));
         return {
           ...field,
           fieldType: {
             ...field.fieldType,
-            options: [...field.fieldType.options, option],
+            options: [...field.fieldType.options, ...options],
           },
         };
       })

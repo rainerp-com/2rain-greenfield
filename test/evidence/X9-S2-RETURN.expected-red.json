@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "packet": "X9-S2-RETURN",
+  "entries": [
+    {
+      "name": "x9-return-source",
+      "claim": "One original transaction can be fully compensated only once.",
+      "file": "db/migrations/0091_document_stock_return.sql",
+      "original": "CREATE UNIQUE INDEX inventory_full_return_source",
+      "replacement": "CREATE INDEX inventory_full_return_source",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "competing full returns and retries restore every movement exactly once",
+          "expected": "two return records compensated one issue"
+        }
+      ]
+    },
+    {
+      "name": "x9-return-basis",
+      "claim": "Review uses the frozen quantity after the source line changes.",
+      "file": "packages/postgres-provider/src/document-stock.ts",
+      "original": "trim_scale(-f.quantity_delta)::text AS quantity",
+      "replacement": "trim_scale(l.${q(b.quantity)})::text AS quantity",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "the full return reviews stored quantity and attribution after an edit",
+          "expected": "return used edited source operands"
+        }
+      ]
+    },
+    {
+      "name": "x9-return-scope",
+      "claim": "The stored movement basis withholds a location for which the caller has no current grant.",
+      "file": "db/migrations/0091_document_stock_return.sql",
+      "original": "IF issue IS NULL OR EXISTS (SELECT FROM jsonb_array_elements(route->'reads')",
+      "replacement": "IF issue IS NULL OR false AND EXISTS (SELECT FROM jsonb_array_elements(route->'reads')",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an inaccessible original location withholds the entire return",
+          "expected": "unreadable location exposed the return basis"
+        }
+      ]
+    },
+    {
+      "name": "x9-return-grant",
+      "claim": "Only a server-reviewed return can mint its own human grant.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "declaresDocumentStock(definition) &&\n      reviewed !== reviewedGrant",
+      "replacement": "definition.documentPosting?.bindingVersion === 'documentStock/v1' &&\n      reviewed !== reviewedGrant",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "a full return requires a separate reviewed grant",
+          "expected": "unreviewed return grant was minted"
+        }
+      ]
+    },
+    {
+      "name": "x9-return-posted",
+      "claim": "A return requires the issue in its posted state under the stored company.",
+      "file": "packages/postgres-provider/src/document-stock.ts",
+      "original": "h.${q(original.state)}=$6",
+      "replacement": "($6::text IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "the issue must still be posted in the stored company",
+          "expected": "a non-posted original was returned"
+        }
+      ]
+    }
+  ]
+}

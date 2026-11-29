@@ -74,6 +74,7 @@ export interface DocumentPostingEngine {
   /** The guarded state update records a transition in the posting transaction. */
   readonly recordsTransitions?: true;
   readonly capabilityId: string;
+  readonly returnRoles?: Readonly<Record<string, DocumentPostingRole>>;
   readonly roles: Readonly<Record<string, DocumentPostingRole>>;
 }
 
@@ -261,10 +262,14 @@ export function documentPostingDeclarationProblem(
     );
     if (!parsed.success) return refuse('binding');
     const b = parsed.data;
-    const engine = context.engines.find((e) => e.capabilityId === b.engine);
-    if (!engine) return refuse('engineUnregistered');
-    if (engine.bindingVersion !== b.bindingVersion)
-      return refuse('bindingVersion');
+    const candidates = context.engines.filter(
+      (e) => e.capabilityId === b.engine,
+    );
+    const engine = candidates.find(
+      (e) => e.bindingVersion === b.bindingVersion,
+    );
+    if (!candidates.length) return refuse('engineUnregistered');
+    if (!engine) return refuse('bindingVersion');
     // 1. The engine's own confirmation-class capability operation.
     if (
       operation.effect.kind !== 'registeredCapabilityEffect' ||
@@ -287,38 +292,65 @@ export function documentPostingDeclarationProblem(
       (e) => e.entityId === b.header.entity && e.lifecycle === 'active',
     );
     if (!header) return refuse('header');
-    const relation = pkg.relations.find(
-      (r) => r.relationId === b.lines.relation && r.lifecycle === 'active',
-    );
-    // 3. Lines: a required, parent-scoped child of the header that carries
-    // the header's company.
-    if (
-      !relation ||
-      relation.ownership !== 'parentScopedChild' ||
-      relation.required !== true ||
-      relation.targetEntity.targetId !== header.entityId ||
-      relation.sourceEntity.targetId === header.entityId ||
-      !context.companyScopedRelation(relation.relationId)
-    )
-      return refuse('lines');
-    const lineEntityId = relation.sourceEntity.targetId;
-    if (
-      !pkg.entities.some(
-        (e) => e.entityId === lineEntityId && e.lifecycle === 'active',
+    let lineEntityId = header.entityId;
+    let roles = engine.roles;
+    if ('issueOperation' in b) {
+      const original = pkg.operations.find(
+        (o) => o.operationId === b.issueOperation && o.lifecycle === 'active',
+      );
+      const issue =
+        original &&
+        'documentPosting' in original &&
+        DocumentPostingBinding.safeParse(original.documentPosting);
+      const link = pkg.relations.find(
+        (r) => r.relationId === b.roles.originalIssue,
+      );
+      if (
+        !engine.returnRoles ||
+        !issue ||
+        !issue.success ||
+        !('effect' in issue.data) ||
+        issue.data.effect !== 'issue' ||
+        issue.data.engine !== b.engine ||
+        issue.data.header.entity === header.entityId ||
+        link?.targetEntity.targetId !== issue.data.header.entity
       )
-    )
-      return refuse('lines');
+        return refuse('originalIssue');
+      roles = engine.returnRoles;
+    } else {
+      const relation = pkg.relations.find(
+        (r) => r.relationId === b.lines.relation && r.lifecycle === 'active',
+      );
+      // 3. Lines: a required, parent-scoped child of the header that carries
+      // the header's company.
+      if (
+        !relation ||
+        relation.ownership !== 'parentScopedChild' ||
+        relation.required !== true ||
+        relation.targetEntity.targetId !== header.entityId ||
+        relation.sourceEntity.targetId === header.entityId ||
+        !context.companyScopedRelation(relation.relationId)
+      )
+        return refuse('lines');
+      lineEntityId = relation.sourceEntity.targetId;
+      if (
+        !pkg.entities.some(
+          (e) => e.entityId === lineEntityId && e.lifecycle === 'active',
+        )
+      )
+        return refuse('lines');
+    }
     // 2. Roles: exactly the engine's set, each an active field of its value
     // class, required where the role is; every option bound, distinct, and
     // an option of its own field.
-    const declared = Object.keys(engine.roles).sort();
+    const declared = Object.keys(roles).sort();
     const bound = Object.keys(b.roles).sort();
     if (JSON.stringify(declared) !== JSON.stringify(bound))
       return refuse('roles');
     const boundSources = new Set<string>();
     const optionKeys: string[] = [];
     for (const key of declared) {
-      const role = engine.roles[key]!;
+      const role = roles[key]!;
       const owner = role.scope === 'header' ? header.entityId : lineEntityId;
       if (role.valueClass === 'link') {
         const link = pkg.relations.find((r) => r.relationId === b.roles[key]);
