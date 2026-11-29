@@ -11,8 +11,9 @@ import { digest } from './terms.js';
  * A line is LIVE while its supplier row is not released (withdrawn by a
  * refresh, or its document voided) and, while its document is still a
  * draft, while its source fence equals the current read. An issued line
- * always counts: it is a sent document. A stale draft line is withdrawn and
- * its cents are drafted again on current evidence.
+ * always counts: it is a sent document. A stale draft line (its source
+ * moved, or the line or its draft was edited or archived by hand) is
+ * withdrawn and its cents are drafted again on current evidence.
  */
 export interface BillingSourceFence {
   /** The billed record and its revision as the quote read it. */
@@ -33,6 +34,9 @@ export interface BillingCoverageLine {
   readonly cents: string;
   readonly issued: boolean;
   readonly released: boolean;
+  /** A draft line edited or archived by hand, or on an archived draft: its
+   * cents are no longer what the draft carries (never set once issued). */
+  readonly edited?: boolean | undefined;
   readonly fence: BillingSourceFence;
 }
 
@@ -76,7 +80,8 @@ export function liveCoverage(
   const stale: BillingCoverageLine[] = [];
   for (const line of coverage.lines) {
     if (line.released) continue;
-    if (!line.issued && !sameFence(line.fence, current)) stale.push(line);
+    if (!line.issued && (line.edited || !sameFence(line.fence, current)))
+      stale.push(line);
     else live.push(line);
   }
   return { live, stale };
