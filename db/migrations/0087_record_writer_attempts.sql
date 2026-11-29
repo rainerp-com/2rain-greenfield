@@ -25,8 +25,7 @@ GRANT EXECUTE ON FUNCTION platform.begin_record_writer_attempt(uuid,text) TO nor
 
 CREATE FUNCTION north_star_internal.refuse_rehearsal_commit()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  RAISE EXCEPTION 'import.rehearsalCannotCommit';
-END $$;
+  RAISE EXCEPTION 'import.rehearsalCannotCommit'; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.refuse_rehearsal_commit() FROM PUBLIC;
 CREATE CONSTRAINT TRIGGER record_writer_rehearsal_fence
   AFTER INSERT ON platform.record_writer_attempts DEFERRABLE INITIALLY DEFERRED
@@ -38,16 +37,13 @@ CREATE CONSTRAINT TRIGGER record_writer_rehearsal_fence
 -- grant has to find its exact mode, attempt, tenant, environment and principal.
 CREATE FUNCTION north_star_internal.require_grant_attempt()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE marker platform.record_writer_attempts;
-BEGIN
+DECLARE marker platform.record_writer_attempts; BEGIN
   SELECT * INTO marker FROM platform.record_writer_attempts WHERE transaction_id = pg_current_xact_id();
   IF OLD.attempt_bound <> FOUND OR
      (FOUND AND (OLD.grant_mode, OLD.attempt_id, OLD.tenant_id, OLD.environment_id, OLD.principal_id)
                 IS DISTINCT FROM (marker.mode, marker.attempt_id, marker.tenant_id, marker.environment_id, marker.principal_id)) THEN
-    RAISE EXCEPTION 'import.grantAttemptMismatch';
-  END IF;
-  RETURN NEW;
-END $$;
+    RAISE EXCEPTION 'import.grantAttemptMismatch'; END IF;
+  RETURN NEW; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.require_grant_attempt() FROM PUBLIC;
 
 ALTER TABLE platform.booking_approval_grants
