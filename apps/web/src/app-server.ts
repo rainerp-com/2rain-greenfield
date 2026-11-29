@@ -261,7 +261,13 @@ async function handleRequest(
           ? await readFormSubmission(request)
           : undefined;
       const html = await entry.run({ headers: request.headers }, (view) =>
-        addressSettings(view, gateways.addresses!, gateways.queryGateway, form),
+        addressSettings(
+          view,
+          gateways.addresses!,
+          gateways.queryGateway,
+          SURFACE_STYLESHEET.href,
+          form,
+        ),
       );
       response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       response.end(html);

@@ -1,3 +1,4 @@
+// postgres-suite: postgres-commercial
 /**
  * TAX-2 slice 2 through the REAL open-item executor on PostgreSQL: the
  * open-item fixture's fee note and credit note declare tax with the
@@ -13,7 +14,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { type TestContext } from 'node:test';
 
-import { escapeIdentifier, type Pool } from 'pg';
+import { escapeIdentifier, type Pool, type PoolClient } from 'pg';
 
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.js';
@@ -265,6 +266,7 @@ async function run(
       [component(GST, 'ca', '5', '100'), component(PST, 'ca-bc', '7', '0')],
     ],
     ['TEST-GST', [component(GST, 'ca', '5', '100')]],
+    ['TEST-HALF', [component(GST, 'ca', '5', '50')]],
   ] as const)
     await pool.query('SELECT north_star_internal.tax_put_code($1,$2,$3,$4)', [
       tenant,
@@ -315,6 +317,7 @@ async function run(
 
   let lineNumber = 0;
   interface DraftLine {
+    readonly lineId?: string;
     readonly amount: string;
     readonly code: string;
     readonly reason?: string;
@@ -323,6 +326,7 @@ async function run(
   const draftNote = async (
     lines: readonly DraftLine[],
     company: string = COMPANY,
+    documentDate = '2026-03-15',
   ) => {
     const result = await world.invoke('custom_fee_note_create', {
       recordId: randomUUID(),
@@ -330,7 +334,7 @@ async function run(
       values: {
         [note('name')]: 'Visit',
         [note('currency')]: 'CAD',
-        [note('document_date')]: '2026-03-15',
+        [note('document_date')]: documentDate,
       },
       relations: { [NOTE_ACCOUNT]: account },
     });
@@ -338,7 +342,7 @@ async function run(
     const id = result.readBack!.recordId;
     for (const entry of lines) {
       const added = await world.invoke('custom_fee_note_lines_create', {
-        recordId: randomUUID(),
+        recordId: entry.lineId ?? randomUUID(),
         legalEntityId: company,
         values: {
           [line('line_number')]: String(++lineNumber),
@@ -411,6 +415,375 @@ async function run(
           companyB,
           'the assessment did not take the stored company',
         );
+      },
+    );
+    const waitForWaiter = async (blocker: number) => {
+      const deadline = performance.now() + 15_000;
+      while (performance.now() < deadline) {
+        const { rows } = await pool.query<{ pid: number }>(
+          'SELECT pid FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))',
+          [blocker],
+        );
+        if (rows[0]) return rows[0].pid;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.fail('PostgreSQL did not observe the expected lock wait');
+    };
+    const backendPid = async (client: PoolClient) =>
+      (await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid'))
+        .rows[0]!.pid;
+
+    await t.test(
+      'a close waiting on issue sees the committed recovery at the exclusive end',
+      async () => {
+        const bill = await draftNote(
+          [{ amount: '100.00', code: 'TEST-GST' }],
+          companyB,
+          '2026-09-01',
+        );
+        const registration = (
+          await pool.query<{ id: string }>(
+            `SELECT registration_id AS id FROM platform.tax_registrations
+         WHERE (tenant_id, environment_id, company_id, jurisdiction_id) = ($1,$2,$3,'ca')`,
+            [tenant, environment, companyB],
+          )
+        ).rows[0]!.id;
+        const close = async (effectiveTo: string, commit = false) => {
+          const writer = await pool.connect();
+          try {
+            await writer.query('BEGIN');
+            await writer.query(
+              'SELECT north_star_internal.tax_put_registration($1,$2,$3,$4)',
+              [
+                tenant,
+                environment,
+                { registrationId: registration, effectiveTo },
+                await receipt('putRegistration'),
+              ],
+            );
+            if (commit) await writer.query('COMMIT');
+          } finally {
+            await writer.query('ROLLBACK');
+            writer.release();
+          }
+        };
+        const counter = await pool.connect();
+        try {
+          // Issue reaches numbering after it has assessed the bill and locked R.
+          await counter.query('BEGIN');
+          await counter.query(
+            'LOCK TABLE platform.open_item_number_counters IN SHARE MODE',
+          );
+          const issuing = issue('fee_note', bill, '105.00');
+          const issuePid = await waitForWaiter(await backendPid(counter));
+          const closing = close('2026-06-30').then(
+            () => 'closed',
+            (error: Error) => error.message,
+          );
+          await waitForWaiter(issuePid);
+          await counter.query('COMMIT');
+          assert.equal(await issuing, 'succeeded');
+          assert.equal(
+            (await assessment(NOTE, bill))?.components[0]?.recoverable,
+            '5.00',
+          );
+          assert.equal(
+            await closing,
+            'tax.registrationEndBeforeAssessed',
+            'ending a cited registration must refuse after the issue commits',
+          );
+          await assert.rejects(
+            close('2026-09-01'),
+            /tax\.registrationEndBeforeAssessed/u,
+          );
+          await close('2026-09-02', true);
+        } finally {
+          await counter.query('ROLLBACK');
+          counter.release();
+        }
+      },
+    );
+
+    await t.test(
+      'an issue refuses a code that first appears during its lock scan',
+      async () => {
+        const bill = await draftNote([
+          { amount: '1.00', code: 'TEST-GST' },
+          { amount: '1.00', code: 'TEST-LATE' },
+        ]);
+        const catalog = await pool.connect();
+        try {
+          await catalog.query('BEGIN');
+          await catalog.query(
+            `SELECT FROM platform.tax_catalog_codes
+          WHERE (tenant_id, environment_id, code) = ($1,$2,'TEST-GST') FOR UPDATE`,
+            [tenant, environment],
+          );
+          const issuing = issue('fee_note', bill, '2.10');
+          await waitForWaiter(await backendPid(catalog));
+          await catalog.query(
+            'SELECT north_star_internal.tax_put_code($1,$2,$3,$4)',
+            [
+              tenant,
+              environment,
+              {
+                code: 'TEST-LATE',
+                label: 'Late GST',
+                active: true,
+                version: {
+                  effectiveFrom: '2026-01-01',
+                  components: [component(GST, 'ca', '5', '100')],
+                },
+              },
+              await receipt('putCode'),
+            ],
+          );
+          await catalog.query('COMMIT');
+          assert.match(await issuing, /tax\.codeUnavailable/u);
+          assert.equal(await assessment(NOTE, bill), undefined);
+          assert.equal(await issue('fee_note', bill, '2.10'), 'succeeded');
+        } finally {
+          await catalog.query('ROLLBACK');
+          catalog.release();
+        }
+      },
+    );
+
+    await t.test(
+      'a registration added during the lock scan must be locked on retry',
+      async () => {
+        const bill = await draftNote(
+          [{ amount: '1.00', code: 'TEST-GST-PST' }],
+          companyB,
+        );
+        const catalog = await pool.connect();
+        try {
+          await catalog.query('BEGIN');
+          await catalog.query(
+            `SELECT FROM platform.tax_registrations
+          WHERE (tenant_id, environment_id, company_id, jurisdiction_id) = ($1,$2,$3,'ca') FOR UPDATE`,
+            [tenant, environment, companyB],
+          );
+          const issuing = issue('fee_note', bill, '1.12');
+          await waitForWaiter(await backendPid(catalog));
+          await catalog.query(
+            `INSERT INTO platform.tax_registrations(tenant_id,environment_id,registration_id,company_id,jurisdiction_id,
+          registration_number,effective_from,receipt_id) VALUES ($1,$2,gen_random_uuid(),$3,'ca-bc','BC-1','2026-01-01',$4)`,
+            [tenant, environment, companyB, await receipt('putRegistration')],
+          );
+          await catalog.query('COMMIT');
+          assert.match(await issuing, /tax\.registrationChanged/u);
+          assert.equal(await assessment(NOTE, bill), undefined);
+          assert.equal(await issue('fee_note', bill, '1.12'), 'succeeded');
+        } finally {
+          await catalog.query('ROLLBACK');
+          catalog.release();
+        }
+      },
+    );
+
+    await t.test('the two PST cents go to the first two line IDs', async () => {
+      const ids = [randomUUID(), randomUUID(), randomUUID()].sort();
+      const bill = await draftNote(
+        ids.toReversed().map((lineId) => ({
+          lineId,
+          code: 'TEST-GST-PST',
+          amount: '0.10',
+        })),
+      );
+      assert.equal(await issue('fee_note', bill, '0.34'), 'succeeded');
+      const { rows } = await pool.query<{
+        id: string;
+        pst: string;
+        gst: string;
+        total: string;
+      }>(
+        `SELECT line_id AS id, pst::text, gst::text, sum(pst) OVER ()::text AS total
+           FROM (SELECT p.line_id,
+                 max(p.non_recoverable) FILTER (WHERE component_id = $4) AS pst,
+                 max(p.non_recoverable) FILTER (WHERE component_id = $5) AS gst
+               FROM platform.document_tax_line_components p
+               JOIN platform.document_tax_assessments a USING (tenant_id, environment_id, assessment_id)
+               WHERE (a.tenant_id, a.environment_id, a.record_id) = ($1,$2,$3)
+               GROUP BY p.line_id) costs ORDER BY id`,
+        [tenant, environment, bill, PST, GST],
+      );
+      assert.deepEqual(
+        rows,
+        ids.map((id, i) => ({
+          id,
+          pst: i < 2 ? '0.01' : '0.00',
+          gst: '0.00',
+          total: '0.02',
+        })),
+        'the two PST cents must follow ascending line ID',
+      );
+    });
+
+    await t.test(
+      'partial recovery and exemptions preserve each line share',
+      async () => {
+        const ids = [randomUUID(), randomUUID(), randomUUID()] as const;
+        const bill = await draftNote([
+          { lineId: ids[0], code: 'TEST-HALF', amount: '100.00' },
+          { lineId: ids[1], code: 'TEST-GST', amount: '100.00' },
+          {
+            lineId: ids[2],
+            code: 'TEST-HALF',
+            amount: '100.00',
+            exempt: GST,
+            reason: 'Exempt purchase',
+          },
+        ]);
+        assert.equal(await issue('fee_note', bill, '310.00'), 'succeeded');
+        const head = await assessment(NOTE, bill);
+        assert.equal(head?.components[0]?.recoverable, '7.50');
+        const { rows } = await pool.query<{ id: string; cost: string }>(
+          `SELECT line_id AS id, non_recoverable::text AS cost FROM platform.document_tax_line_components
+         WHERE (tenant_id, environment_id, assessment_id, component_id) = ($1,$2,$3,$4)`,
+          [tenant, environment, head!.assessment_id, GST],
+        );
+        assert.deepEqual(
+          ids.map((id) => rows.find((row) => row.id === id)?.cost),
+          ['2.50', '0.00', '0.00'],
+        );
+      },
+    );
+
+    await t.test(
+      'scale four preview and stored costs sum to the rounded component',
+      async () => {
+        // The fixture open-item type uses cents. Exercise the general assessor
+        // and the public preview at scale four under the same company context.
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          const role = randomUUID();
+          await client.query(
+            'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
+            [tenant, environment, role, 'tax-evidence-reader'],
+          );
+          await client.query(
+            `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+          VALUES ($1,$2,$3,'northstar.tax:permission.document_tax_read','northstar.tax:capability.tax_catalog')`,
+            [tenant, environment, role],
+          );
+          await client.query(
+            `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+          VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)`,
+            [tenant, environment, issuer, role, COMPANY],
+          );
+          await client.query(
+            `SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),
+          set_config('north_star.principal_id',$3,true)`,
+            [tenant, environment, issuer],
+          );
+          const ids = [randomUUID(), randomUUID(), randomUUID()].sort();
+          const lines = ['0.1001', '0.1035', '0.1021'].map((base, i) => ({
+            lineId: ids[i],
+            code: 'TEST-GST-PST',
+            base,
+          }));
+          type Part = { componentId: string; nonRecoverable: string };
+          const preview = (
+            await client.query<{ parts: Part[] }>(
+              `SELECT platform.document_tax_preview($1,'input','charge','CAD',NULL,'2026-03-15',4,$2,'[]')->'parts' AS parts`,
+              [COMPANY, JSON.stringify(lines)],
+            )
+          ).rows[0]!;
+          const stored = (
+            await client.query<{
+              parts: Part[];
+              components: {
+                componentId: string;
+                tax: string;
+                recoverable: string;
+              }[];
+            }>(
+              `SELECT figures->'lines' AS parts, figures->'components' AS components FROM
+           north_star_internal.tax_assess_document($1,$2,$3,$4,'input','charge','CAD',NULL,'2026-03-15',4,$5,'[]') AS figures`,
+              [
+                COMPANY,
+                NOTE,
+                randomUUID(),
+                randomUUID(),
+                JSON.stringify(lines),
+              ],
+            )
+          ).rows[0]!;
+          const costs = (parts: Part[]) =>
+            parts
+              .filter((p) => p.componentId === PST)
+              .map((p) => p.nonRecoverable);
+          assert.deepEqual(
+            costs(preview.parts),
+            ['0.0070', '0.0072', '0.0072'],
+            'the largest fractional remainder must receive the scale-four unit',
+          );
+          assert.deepEqual(costs(stored.parts), costs(preview.parts));
+          const pst = stored.components.find((c) => c.componentId === PST)!;
+          assert.deepEqual([pst.tax, pst.recoverable], ['0.0214', '0.0000']);
+        } finally {
+          await client.query('ROLLBACK');
+          client.release();
+        }
+      },
+    );
+    await t.test(
+      'a withdrawn claim and another company leave the registration free to close',
+      async () => {
+        const billLines = [{ amount: '100.00', code: 'TEST-GST' }];
+        const live = await draftNote(billLines, companyB, '2026-09-01');
+        const withdrawn = await draftNote(billLines, COMPANY, '2026-09-01');
+        for (const bill of [live, withdrawn]) {
+          assert.equal(await issue('fee_note', bill, '105.00'), 'succeeded');
+          assert.equal(
+            (await assessment(NOTE, bill))?.components[0]?.recoverable,
+            '5.00',
+          );
+        }
+        assert.equal(
+          await outcome(
+            world.invoke('custom_fee_note_action_void', {
+              recordId: withdrawn,
+              expectedRevision: (await stored('fee_note', withdrawn)).revision,
+              arguments: {},
+            }),
+          ),
+          'succeeded',
+        );
+        assert.equal(
+          (await assessment(NOTE, withdrawn))?.withdrawn,
+          true,
+          'the void must withdraw the company A claim',
+        );
+        const { rows } = await pool.query<{ registration_id: string }>(
+          `SELECT registration_id FROM platform.tax_registrations
+         WHERE (tenant_id, environment_id, company_id, jurisdiction_id) = ($1,$2,$3,'ca')`,
+          [tenant, environment, COMPANY],
+        );
+        await assert.doesNotReject(
+          pool.query(
+            'SELECT north_star_internal.tax_put_registration($1,$2,$3,$4)',
+            [
+              tenant,
+              environment,
+              {
+                registrationId: rows[0]!.registration_id,
+                effectiveTo: '2026-06-30',
+              },
+              await receipt('putRegistration'),
+            ],
+          ),
+          'company B must not block ending company A registration',
+        );
+        const after = await draftNote(billLines, COMPANY, '2026-09-01');
+        assert.equal(await issue('fee_note', after, '105.00'), 'succeeded');
+        assert.equal(
+          (await assessment(NOTE, after))?.components[0]?.recoverable,
+          '0.00',
+        );
+        assert.equal((await assessment(NOTE, live))?.withdrawn, false);
       },
     );
     return;

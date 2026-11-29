@@ -1,4 +1,7 @@
-import { normalizeBillingPlan } from '../../../canonical-model/src/billing-normalization.js';
+import {
+  billingPricingPlan,
+  normalizeBillingPlan,
+} from '../../../canonical-model/src/billing-normalization.js';
 import { canonicalizeAndHash } from '../../../canonical-model/src/canonicalize.js';
 import {
   BillingPlanSchema,
@@ -15,13 +18,16 @@ export function compileRatePlan(input: unknown) {
   const p = normalizeBillingPlan(BillingPlanSchema.parse(input));
   p.slots.sort((a, b) => (a.id < b.id ? -1 : 1));
   p.components.sort((a, b) => (a.id < b.id ? -1 : 1));
-  return { plan: p, digest: digest(p) };
+  return { plan: p, digest: digest(billingPricingPlan(p)) };
 }
 // Validate the whole immutable price version before it can be selected. A
 // caller publishing new prices can append this value without editing its predecessor.
 export function publishRateTable(plan: BillingPlan, input: unknown) {
   const t = BillingRateTableSchema.parse(input);
-  if (t.planDigest !== digest(plan) || t.currency !== plan.currency)
+  if (
+    t.planDigest !== digest(billingPricingPlan(plan)) ||
+    t.currency !== plan.currency
+  )
     throw new Error('Rate table plan version or currency mismatch');
   if (t.effectiveEnd && instant(t.effectiveEnd) <= instant(t.effectiveFrom))
     throw new Error('Empty rate validity');

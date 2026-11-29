@@ -1,3 +1,4 @@
+// postgres-suite: postgres-commercial
 /**
  * BILLING-1 s3b on PostgreSQL: a tenant-built agreement billed weekly in
  * advance has its charges drafted as lines of a tenant-declared receivable
