@@ -1,6 +1,7 @@
 # X10-DISPLAY-LIMITS
 
 - **Status:** BUILT. Code tip a0d3285 on `packet/X10-DISPLAY-LIMITS`. Not Critical (no posting/RLS/grant path touched).
+- **CI tier:** full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46241661423 (TRAIN-AJ train full)
 - **Evidence:** https://github.com/rainerp-com/2rain-greenfield/actions/runs/46227947142 (evidence.yml, mode=files at a0d3285: `customization-display-limits`, `customization`, `repository-hygiene`). Result recorded below once read. Locally the new test passes; 10 older tests in `customization.test.ts` fail here only because a helper runs `git show <sha>` that this shallow clone lacks (same failures without my change).
 - **Adds:** a record type may hold any number of links and fields. `addLink` no longer refuses at 4 links / 16 columns; a link past a display bound stays stored, queryable and on the form, just not in the default view. A lifecycle's status column replaces the last non-title value column of a full list instead of refusing. Test: 10 links + 40 fields compile, the default list shows 16 columns (title first), the record page shows 4 related records.
 - **Limits kept (schema bounds, protect page payload and per-read joins):** list 16 columns, record page 48 entries / 24 actions / 4 related records per get (`surface-composition.ts` "at most four related records"), form 64 fields, change set 16 patches, 24 fields in `addRecordType`. Now named constants in `apply.ts`; the AI drafter rule text says so.
