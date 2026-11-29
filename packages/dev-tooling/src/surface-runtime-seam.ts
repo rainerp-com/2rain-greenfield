@@ -61,6 +61,8 @@ const planSlotAnchors = Object.freeze({
   activity: 'activity rail',
   breadcrumb: 'breadcrumb',
   bulkActions: 'bulk bar',
+  calendarEntries: 'dated entries and continuation links',
+  dateNavigator: 'date navigator',
   stageSelector: 'stage selector',
   mapCanvas: 'map canvas',
   stopList: 'stop list',
