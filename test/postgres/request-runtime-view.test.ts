@@ -1,3 +1,4 @@
+// postgres-suite: postgres-28 (estimate 183 s)
 import { POPUP_READER } from '../../packages/canonical-model/src/popup-actions.js';
 import { DOCUMENT_TEMPLATES_SURFACE_FLOOR } from '../../packages/canonical-model/src/documents.js';
 import assert from 'node:assert/strict';

@@ -183,13 +183,14 @@ push first.
 
 ## PostgreSQL shard time budget (CI-9)
 
-`test/helpers/postgres-shard-estimates.json` records an estimated CI time per
-`test/postgres` file (the median of two or three full runs) and a budget for the
-sum of one shard. `test/architecture/test-reachability.test.ts` (the `reachability`
-step of `pnpm preflight`) fails by shard name when a shard's files sum past the
-budget. A file with no recorded estimate counts the stated default, never zero.
-When a packet adds or grows a `test/postgres` file, record its seconds from the
-`reachability-postgres-N` artifact of a full run (`files[].durationMs`), and if its
-shard is full, move a file to a lighter shard in `package.json` and
-`test/helpers/reachability-producers.ts`, identically (shard 3 is the catch-all
-glob: a file moved out of it is added to its exclusion list in both).
+Each `test/postgres` file's first line names its suite and its estimated CI time
+(the median of two or three full runs): `// postgres-suite: postgres-<n> (estimate
+<seconds> s)` (HOT-FILES-1, `test/helpers/postgres-suites.ts`). That tag is the only
+place membership is written: `package.json` runs a suite through
+`test/helpers/run-postgres-suite.ts <id>` and the reachability producers take their
+files from the tags. `test/helpers/postgres-shard-estimates.json` keeps the budget
+bounds. `test/architecture/test-reachability.test.ts` (the `reachability` step of
+`pnpm preflight`) fails by shard name when a shard's files sum past the budget, and
+refuses an untagged, doubly tagged or malformed file. When a packet adds or grows a
+`test/postgres` file, take its seconds from the `reachability-postgres-N` artifact of
+a full run (`files[].durationMs`); if its shard is full, change the shard in the tag.

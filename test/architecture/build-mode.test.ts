@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -27,6 +33,14 @@ import {
   expectedMigrationNames,
   pinnedMigrationNames,
 } from '../helpers/migration-list.js';
+import {
+  applyCoverageDigests,
+  composeCoverageDecisions,
+  deriveCoverageDecisions,
+  extractCoverageDigests,
+  readReviewedCoverageDecisions,
+  type ReviewedCoverageDecisions,
+} from '../helpers/language-coverage-decisions.js';
 import { recordClaimExitCode } from './record-claim-fidelity.js';
 
 function withTree<T>(files: Record<string, string>, run: (root: string) => T) {
@@ -304,4 +318,151 @@ test('BUILD-MODE-1 languageCoverageDigestRegeneration: a new value is regenerate
     regenerateCoverageDecisions(unlisted, after, observedAfter).ok,
     false,
   );
+});
+
+test('HOT-FILES-1: packet coverage files compose onto the reviewed base without editing it', () => {
+  const current = ledger('digest-1', [
+    { axis: '$.relations[].kind', values: ['a', 'b'] },
+    { axis: '$.fields[].type', values: ['text'] },
+    { axis: '$.fields[].unit', values: ['kg'] },
+  ]);
+  const base: ReviewedCoverageDecisions = {
+    acceptedButUnhonoredObligationIds: [],
+    decisions: [
+      {
+        category: 'observedRelationScope',
+        decisionName: 'relations',
+        rationale: 'Base relations.',
+        revisitCondition: 'revisit relations',
+      },
+      {
+        category: 'observedOutsideRelationScope',
+        decisionName: 'outside',
+        rationale: 'Base outside.',
+        revisitCondition: 'revisit outside',
+      },
+      {
+        category: 'unobserved',
+        decisionName: 'unobserved',
+        rationale: 'Base unobserved.',
+        revisitCondition: 'revisit unobserved',
+      },
+    ],
+    obligationKinds: [
+      'authoredLanguage:$.fields[].type',
+      'authoredLanguage:$.relations[].kind',
+    ],
+    version: 'northstar.language-coverage-decisions/v1',
+  };
+  const observed = new Set(['authoredLanguage:$.relations[].kind="a"']);
+  // The new kind is refused until a reviewed list names it.
+  assert.equal(deriveCoverageDecisions(base, current, observed).ok, false);
+  // Two packets, each its own file: both reviewed the same kind, each adds a
+  // sentence. Order is the file-name order; the base text is kept verbatim.
+  const composed = composeCoverageDecisions(base, [
+    {
+      packet: 'A-PACKET',
+      obligationKinds: ['authoredLanguage:$.fields[].unit'],
+      rationale: { unobserved: 'A adds the unit axis.' },
+    },
+    {
+      packet: 'B-PACKET',
+      obligationKinds: ['authoredLanguage:$.fields[].unit'],
+      rationale: {
+        unobserved: 'B also reviewed it.',
+        observedRelationScope: 'B on relations.',
+      },
+    },
+  ]);
+  assert.deepEqual(
+    composed.decisions.map(({ rationale }) => rationale),
+    [
+      'Base relations. B on relations.',
+      'Base outside.',
+      'Base unobserved. A adds the unit axis. B also reviewed it.',
+    ],
+  );
+  assert.deepEqual(composed.obligationKinds, [
+    'authoredLanguage:$.fields[].type',
+    'authoredLanguage:$.fields[].unit',
+    'authoredLanguage:$.relations[].kind',
+  ]);
+  const derived = deriveCoverageDecisions(composed, current, observed);
+  assert.ok(derived.ok);
+  // The generated part round-trips: strict mode reads exactly what build
+  // mode derives, so a committed digests file is the same evaluator document.
+  assert.deepEqual(
+    applyCoverageDigests(composed, extractCoverageDigests(derived.document)),
+    derived.document,
+  );
+  // The derived document is what the real evaluator accepts; a sentence
+  // added later moves the decision identity, which the evaluator refuses
+  // against the old digests.
+  evaluate(derived.document, current, observed);
+  const later = composeCoverageDecisions(composed, [
+    { packet: 'C', rationale: { unobserved: 'C later.' } },
+  ]);
+  assert.throws(
+    () =>
+      evaluate(
+        applyCoverageDigests(later, extractCoverageDigests(derived.document)),
+        current,
+        observed,
+      ),
+    /LANGUAGE_COVERAGE_STALE_DECISION_IDENTITY/u,
+  );
+});
+
+test('HOT-FILES-1: a malformed packet file or a base carrying a digest is refused by name', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hot-files-coverage-'));
+  try {
+    const packets = join(dir, 'decisions');
+    mkdirSync(packets);
+    const basePath = join(dir, 'base.json');
+    const base = {
+      acceptedButUnhonoredObligationIds: [],
+      decisions: (
+        [
+          'observedRelationScope',
+          'observedOutsideRelationScope',
+          'unobserved',
+        ] as const
+      ).map((category) => ({
+        category,
+        decisionName: category,
+        rationale: 'r',
+        revisitCondition: 'c',
+      })),
+      obligationKinds: [],
+      version: 'northstar.language-coverage-decisions/v1',
+    };
+    const read = () =>
+      readReviewedCoverageDecisions(dir, {
+        base: 'base.json',
+        digests: 'digests.json',
+        packets: 'decisions',
+      });
+    writeFileSync(basePath, JSON.stringify(base));
+    assert.equal(read().decisions.length, 3);
+    writeFileSync(join(packets, 'X.json'), JSON.stringify({ packet: 'Y' }));
+    assert.throws(
+      read,
+      /LANGUAGE_COVERAGE_PACKET_DECISION_INVALID: decisions\/X\.json/u,
+    );
+    writeFileSync(
+      join(packets, 'X.json'),
+      JSON.stringify({ packet: 'X', rationale: { nonsense: 'x' } }),
+    );
+    assert.throws(read, /rationale\.nonsense/u);
+    writeFileSync(
+      join(packets, 'X.json'),
+      JSON.stringify({ packet: 'X', ledgerDigest: 'x' }),
+    );
+    assert.throws(read, /unknown ledgerDigest/u);
+    rmSync(join(packets, 'X.json'));
+    writeFileSync(basePath, JSON.stringify({ ...base, ledgerDigest: 'x' }));
+    assert.throws(read, /LANGUAGE_COVERAGE_BASE_CARRIES_DIGEST/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
