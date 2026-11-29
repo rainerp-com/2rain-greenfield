@@ -9,12 +9,14 @@
       "original": "  if (relations.length === 1) {\n",
       "replacement": "  if (relations.length === -1) {\n",
       "test": {
-        "files": ["test/postgres/composed-application.test.ts"],
+        "files": [
+          "test/postgres/composed-application-relation-install.test.ts"
+        ],
         "namePattern": "^relation install advances"
       },
       "kills": [
         {
-          "file": "test/postgres/composed-application.test.ts",
+          "file": "test/postgres/composed-application-relation-install.test.ts",
           "name": "relation install advances a released company table with nullable storage, scoped FK and index, exact grants and governed writes",
           "expected": "ELEMENT_TARGET_MISSING"
         }
@@ -27,12 +29,14 @@
       "original": "    case 'addForeignKey': {\n      const relation = target.relations.find(\n        (item) => item.foreignKey.physicalName === element.physicalObjectName,\n      );\n",
       "replacement": "    case 'addForeignKey': {\n      let relation = target.relations.find(\n        (item) => item.foreignKey.physicalName === element.physicalObjectName,\n      );\n      if (relation?.relationId === 'northstar.app:relation.purchase_order_line_installed_reference') {\n        relation = { ...relation, foreignKey: { ...relation.foreignKey, sourceColumns: relation.foreignKey.sourceColumns.filter((column) => column !== 'legal_entity_id'), targetColumns: relation.foreignKey.targetColumns.filter((column) => column !== 'legal_entity_id') } };\n        await client.query(`CREATE UNIQUE INDEX relation_install_scope_control ON north_star_module.${quoted(requiredEntity(target, relation.targetEntityId).physicalTableName)} (${relation.foreignKey.targetColumns.map(quoted).join(', ')})`);\n      }\n",
       "test": {
-        "files": ["test/postgres/composed-application.test.ts"],
+        "files": [
+          "test/postgres/composed-application-relation-install.test.ts"
+        ],
         "namePattern": "^relation install advances"
       },
       "kills": [
         {
-          "file": "test/postgres/composed-application.test.ts",
+          "file": "test/postgres/composed-application-relation-install.test.ts",
           "name": "relation install advances a released company table with nullable storage, scoped FK and index, exact grants and governed writes",
           "expected": "altered managed constraint|the added FK retains company scope"
         }
@@ -45,12 +49,14 @@
       "original": "      if (\n        entity.legalEntity &&\n        !entity.factStorage &&\n        !entity.periodLock &&\n        entityOwnedMutableColumnNames(target, entity).includes(\n          column.physicalName,\n        )\n      ) {\n        await client.query(\n          `GRANT UPDATE (${quoted(column.physicalName)})\n             ON north_star_module.${quoted(entity.physicalTableName)}\n             TO north_star_module_runtime`,\n        );\n      }\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/composed-application.test.ts"],
+        "files": [
+          "test/postgres/composed-application-relation-install.test.ts"
+        ],
         "namePattern": "^relation install advances"
       },
       "kills": [
         {
-          "file": "test/postgres/composed-application.test.ts",
+          "file": "test/postgres/composed-application-relation-install.test.ts",
           "name": "relation install advances a released company table with nullable storage, scoped FK and index, exact grants and governed writes",
           "expected": "missing managed column grant"
         }

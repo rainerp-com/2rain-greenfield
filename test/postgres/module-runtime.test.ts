@@ -1,4 +1,4 @@
-// postgres-suite: postgres-3 (estimate 71 s)
+// postgres-suite: postgres-40 (estimate 71 s)
 import { activateFixtureRelease } from '../helpers/verified-fixture-release.js';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';

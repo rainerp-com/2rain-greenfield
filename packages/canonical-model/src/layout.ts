@@ -1,4 +1,3 @@
-import { SURFACE_READER_RUNGS } from './reader-rungs.js';
 import { z } from 'zod';
 import type { CalculatedDisplayField } from './calculated-display-schema.js';
 import { canonicalize, canonicalizeAndHash } from './canonicalize.js';
@@ -8,8 +7,8 @@ import type {
   SurfaceForm,
 } from './schemas.js';
 
-export const LAYOUT_READER = SURFACE_READER_RUNGS.layout;
-export const REPLAYED_LAYOUT_READER = SURFACE_READER_RUNGS.replayedLayout;
+export const LAYOUT_READER = 28;
+export const REPLAYED_LAYOUT_READER = 34;
 export const CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS = [
   'item',
   'location',

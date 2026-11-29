@@ -1,4 +1,4 @@
-// postgres-suite: postgres-16 (estimate 250 s)
+// postgres-suite: postgres-20 (estimate 250 s)
 /**
  * BILLING-1 s3a-i (rule 12): the rate-plan cases B01-B03 and the priced
  * rule cases run end to end on the real in-app path -- draftFromRequest,

@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "G12-DOCUMENT-POST-s1",
+  "entries": [
+    {
+      "name": "g12-retry",
+      "claim": "One issue per document survives a new revision and request.",
+      "file": "db/migrations/0083_ledger_open_item_post.sql",
+      "original": "WHERE entry_kind = 'posting' AND reason_code IN ('openItem.issue','openItem.void');",
+      "replacement": "WHERE false;",
+      "test": {
+        "files": ["test/postgres/open-item-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-posting.test.ts",
+          "name": "retry and a later revision share one issue backstop",
+          "expected": "the journal accepted a second issue"
+        }
+      ]
+    },
+    {
+      "name": "g12-mirror",
+      "claim": "A void cancels the actual issued lines.",
+      "file": "db/migrations/0083_ledger_open_item_post.sql",
+      "original": "CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END",
+      "replacement": "l.side",
+      "test": {
+        "files": ["test/postgres/open-item-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-posting.test.ts",
+          "name": "void restores the original lines after an account retires",
+          "expected": "void did not mirror every stored issue line"
+        }
+      ]
+    },
+    {
+      "name": "g12-company",
+      "claim": "The entry and disposition belong to the same company.",
+      "file": "db/migrations/0083_ledger_open_item_post.sql",
+      "original": "FOREIGN KEY (tenant_id, environment_id, entry_id, company_id, currency_code)\n    REFERENCES platform.ledger_entries (tenant_id, environment_id, entry_id, company_id, currency_code)",
+      "replacement": "FOREIGN KEY (tenant_id, environment_id, entry_id) REFERENCES platform.ledger_entries",
+      "test": {
+        "files": ["test/postgres/open-item-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-posting.test.ts",
+          "name": "a disposition cannot attach another company’s journal",
+          "expected": "a disposition pointed at another company’s entry"
+        }
+      ]
+    },
+    {
+      "name": "g12-balanced",
+      "claim": "A balanced journal agrees with the issued subtotal.",
+      "file": "db/migrations/0083_ledger_open_item_post.sql",
+      "original": "IF subtotal IS DISTINCT FROM doc.subtotal OR doc.subtotal IS DISTINCT FROM doc.total THEN",
+      "replacement": "IF subtotal IS DISTINCT FROM doc.total THEN",
+      "test": {
+        "files": ["test/postgres/open-item-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-posting.test.ts",
+          "name": "the stored subtotal reconciles before balanced legs are accepted",
+          "expected": "an inconsistent subtotal produced a balanced journal"
+        }
+      ]
+    },
+    {
+      "name": "g12-closed",
+      "claim": "A closed-period issue refuses even without journal legs.",
+      "file": "db/migrations/0083_ledger_open_item_post.sql",
+      "original": "IF day <= period.closed_through THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/open-item-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-posting.test.ts",
+          "name": "closed books name the closed-through date on issue and void",
+          "expected": "closed books admitted a zero issue"
+        }
+      ]
+    },
+    {
+      "name": "g12-disposition",
+      "claim": "Commit requires the consumed grant’s disposition.",
+      "file": "db/migrations/0083_ledger_open_item_post.sql",
+      "original": "RAISE EXCEPTION 'openItemPost.missingDisposition';",
+      "replacement": "RETURN NULL;",
+      "test": {
+        "files": ["test/postgres/open-item-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-posting.test.ts",
+          "name": "the grant refuses a missing disposition at commit",
+          "expected": "a grant committed without its disposition"
+        }
+      ]
+    },
+    {
+      "name": "g12-mixed",
+      "claim": "An unposted receipt cannot settle a posted charge.",
+      "file": "db/migrations/0083_ledger_open_item_post.sql",
+      "original": "THEN RAISE EXCEPTION 'openItemPost.unpostedEnd';",
+      "replacement": "THEN RETURN NULL;",
+      "test": {
+        "files": ["test/postgres/open-item-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-posting.test.ts",
+          "name": "role, business date, zero and books-start dispositions",
+          "expected": "mixed application ends committed"
+        }
+      ]
+    }
+  ]
+}

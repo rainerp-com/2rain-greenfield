@@ -9,12 +9,12 @@
       "original": "REVOKE ALL ON platform.billing_rate_tables, platform.billing_list_assignments FROM north_star_runtime;",
       "replacement": "REVOKE ALL ON platform.billing_list_assignments FROM north_star_runtime;",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^the serving role has no direct billing table privileges$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "the serving role has no direct billing table privileges",
           "expected": "direct billing privilege on billing_rate_tables"
         }
@@ -99,12 +99,12 @@
       "original": "    return f?.fieldType.kind === 'textFieldType' && f.presence === 'required'",
       "replacement": "    return f?.fieldType.kind === 'textFieldType' && true",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^the plan binds its customer and currency by declared role, not by field name$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "the plan binds its customer and currency by declared role, not by field name",
           "expected": "optional notes cannot be the customer"
         }
@@ -117,12 +117,12 @@
       "original": "    text(currency)?.maximumLength !== 3 ||",
       "replacement": "    text(currency) === undefined ||",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^the plan binds its customer and currency by declared role, not by field name$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "the plan binds its customer and currency by declared role, not by field name",
           "expected": "a currency holds one three-letter code"
         }
@@ -135,12 +135,12 @@
       "original": "    interval.customerFieldId === interval.currencyFieldId ||",
       "replacement": "    false ||",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^the plan binds its customer and currency by declared role, not by field name$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "the plan binds its customer and currency by declared role, not by field name",
           "expected": "one field cannot carry both roles"
         }
@@ -153,12 +153,12 @@
       "original": "    evidence.serviceEnd = serviceUseEnd(",
       "replacement": "    void serviceUseEnd(",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-cycle-journeys.test.ts"],
         "namePattern": "^an equipment hire reviews possession Booking stamped on its production clock through the released quote query$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-cycle-journeys.test.ts",
           "name": "an equipment hire reviews possession Booking stamped on its production clock through the released quote query",
           "expected": "a live hire past its end is open"
         }
@@ -369,12 +369,12 @@
       "original": "      const provider = serviceUseProvider(model?.binding);",
       "replacement": "      const provider = serviceUseProvider(model?.binding) ?? serviceUseProvider('northstar.booking:protocol.owner_usage_v1');",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^any read model implementing the service\\-use protocol is an evidence source, and its provider checks the subject$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "any read model implementing the service-use protocol is an evidence source, and its provider checks the subject",
           "expected": "evidence: the query implements the service-use protocol"
         }
@@ -387,12 +387,12 @@
       "original": "      (field(quantity)?.presence !== 'required' ||",
       "replacement": "      (false ||",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^a bound record quantity is a required exact number on the billed record$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "a bound record quantity is a required exact number on the billed record",
           "expected": "an optional quantity cannot bind"
         }
@@ -405,12 +405,12 @@
       "original": "        usage.legalEntityScope?.cardinality !== 'exactlyOne' ||",
       "replacement": "        false ||",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^any read model implementing the service\\-use protocol is an evidence source, and its provider checks the subject$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "any read model implementing the service-use protocol is an evidence source, and its provider checks the subject",
           "expected": "evidence: the usage query is scoped to one company"
         }
@@ -423,12 +423,12 @@
       "original": "        model.queries.owner?.targetId !== source?.queryId ||",
       "replacement": "        false ||",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^any read model implementing the service\\-use protocol is an evidence source, and its provider checks the subject$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "any read model implementing the service-use protocol is an evidence source, and its provider checks the subject",
           "expected": "evidence: the usage query reads the billing owner query"
         }
@@ -441,12 +441,12 @@
       "original": "        op.booking.ownerEntity === query.sourceEntity.targetId &&",
       "replacement": "        true &&",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^any read model implementing the service\\-use protocol is an evidence source, and its provider checks the subject$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "any read model implementing the service-use protocol is an evidence source, and its provider checks the subject",
           "expected": "evidence: the slot owner is the billing entity"
         }
@@ -459,12 +459,12 @@
       "original": "        op.booking.fulfilmentMode === 'tracked' &&",
       "replacement": "        true &&",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^any read model implementing the service\\-use protocol is an evidence source, and its provider checks the subject$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "any read model implementing the service-use protocol is an evidence source, and its provider checks the subject",
           "expected": "evidence: the slot is tracked"
         }
@@ -477,12 +477,12 @@
       "original": "            c.kind === 'time' ||",
       "replacement": "            false ||",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^period meter bindings require distinct selected boundaries, canonical units and a single stream$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "period meter bindings require distinct selected boundaries, canonical units and a single stream",
           "expected": "a meter source has no time component"
         }
@@ -495,12 +495,12 @@
       "original": "              (c.allowanceBasis.kind !== 'perCycle' ||",
       "replacement": "              (false ||",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^period meter bindings require distinct selected boundaries, canonical units and a single stream$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "period meter bindings require distinct selected boundaries, canonical units and a single stream",
           "expected": "a meter source uses a per-cycle allowance"
         }
@@ -693,12 +693,12 @@
       "original": "      declared(permissionId)?.action === 'read' &&",
       "replacement": "      true &&",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^the quote and terms permissions are bound by their declared role, not by name$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "the quote and terms permissions are bound by their declared role, not by name",
           "expected": "the quote grant is a read"
         }
@@ -711,12 +711,12 @@
       "original": "      ['create', 'update', 'transition'].includes(",
       "replacement": "      ['create', 'update', 'transition', 'read'].includes(",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^the quote and terms permissions are bound by their declared role, not by name$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "the quote and terms permissions are bound by their declared role, not by name",
           "expected": "the terms grant is a write"
         }
@@ -819,12 +819,12 @@
       "original": "          !boundQuotes.has(q.queryId) &&",
       "replacement": "          false &&",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^the quote and terms permissions are bound by their declared role, not by name$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "the quote and terms permissions are bound by their declared role, not by name",
           "expected": "no other query reads under the quote grant"
         }
@@ -837,12 +837,12 @@
       "original": "          !boundWrites.has(o.operationId) &&",
       "replacement": "          false &&",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^the quote and terms permissions are bound by their declared role, not by name$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "the quote and terms permissions are bound by their declared role, not by name",
           "expected": "no operation outside the terms writes holds the terms grant"
         }
@@ -873,12 +873,12 @@
       "original": "      interval?.quantityFieldId !== undefined &&",
       "replacement": "      false &&",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^a bound record quantity is a required exact number on the billed record$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "a bound record quantity is a required exact number on the billed record",
           "expected": "an evidence source rates its legs, not a record quantity"
         }
@@ -891,12 +891,12 @@
       "original": "      if (p.components.some((c) => c.kind === 'fixed' && c.perQuantity))",
       "replacement": "      if (false)",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^period meter bindings require distinct selected boundaries, canonical units and a single stream$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "period meter bindings require distinct selected boundaries, canonical units and a single stream",
           "expected": "a meter source has no per-quantity fee"
         }
@@ -945,12 +945,12 @@
       "original": "          !boundQuotes.has(q.queryId) &&",
       "replacement": "          q.queryId !== b.quoteQueryId &&",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^the quote and terms permissions are bound by their declared role, not by name$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "the quote and terms permissions are bound by their declared role, not by name",
           "expected": "two bound plans share the quote and terms grants"
         }
@@ -963,12 +963,12 @@
       "original": "          !boundWrites.has(o.operationId) &&",
       "replacement": "          !writes.includes(o.operationId) &&",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^the quote and terms permissions are bound by their declared role, not by name$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "the quote and terms permissions are bound by their declared role, not by name",
           "expected": "two bound plans share the quote and terms grants"
         }
@@ -1001,7 +1001,7 @@
       "test": {
         "files": [
           "test/integration/billing-rules.test.ts",
-          "test/postgres/billing-terms.test.ts"
+          "test/postgres/billing-terms-cycle-journeys.test.ts"
         ],
         "namePattern": "^(B2: keepPaidPeriod keeps an opened cycle whole after an early end, and no cycle opens after it|an advance fee bills its opened cycles on the agreed interval through the released quote query, and an early return keeps them)$"
       },
@@ -1012,7 +1012,7 @@
           "expected": "\\+ +'11129'\\n- +'30000'"
         },
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-cycle-journeys.test.ts",
           "name": "an advance fee bills its opened cycles on the agreed interval through the released quote query, and an early return keeps them",
           "expected": "- +'3000'"
         }
@@ -1328,8 +1328,8 @@
       "name": "billing-pricing-reader",
       "claim": "A fee minimum term, a discount or a percentage component takes the pricing reader: rung 56 (timing only) refuses it by name.",
       "file": "packages/canonical-model/src/billing.ts",
-      "original": ": priced\n      ? BILLING_PRICING_READER",
-      "replacement": ": false\n      ? BILLING_PRICING_READER",
+      "original": ": priced\n        ? BILLING_PRICING_READER",
+      "replacement": ": false\n        ? BILLING_PRICING_READER",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "^B2 minimum: refusals and the pricing reader$"
@@ -1490,8 +1490,8 @@
       "name": "billing-advance-time-reader",
       "claim": "Advance time takes reader 59: rung 57 refuses it by name.",
       "file": "packages/canonical-model/src/billing.ts",
-      "original": "return advanceTime",
-      "replacement": "return false",
+      "original": ": advanceTime\n      ? BILLING_ADVANCE_TIME_READER",
+      "replacement": ": false\n      ? BILLING_ADVANCE_TIME_READER",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "^B2 time: refusals, one commercial quantity, and the advance-time reader$"

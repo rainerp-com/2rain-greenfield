@@ -1,35 +1,34 @@
-import { CHARGE_READER_RUNGS } from './reader-rungs.js';
 import { z } from 'zod';
 import { SERVICE_USE_PROTOCOL } from './service-evidence.js';
 import { canonicalize } from './canonicalize.js';
 
 export const BILLING_CALCULATION_VERSION = 'northstar.billing-calculation/v2';
-export const BILLING_READER = CHARGE_READER_RUNGS.chargePlans;
-export const BILLING_INTERVAL_READER = CHARGE_READER_RUNGS.agreedInterval;
-export const BILLING_ALLOCATION_READER = CHARGE_READER_RUNGS.chargeAllocation;
-export const BILLING_ARREARS_READER = CHARGE_READER_RUNGS.closedCycleReview;
+export const BILLING_READER = 30;
+export const BILLING_INTERVAL_READER = 36;
+export const BILLING_ALLOCATION_READER = 41;
+export const BILLING_ARREARS_READER = 45;
 export const BILLING_CYCLE_CALCULATION = 'northstar.billing-calculation/v3';
 /** Rate rules (combination, per-rate partials, a cap as a multiple of a
  * rate, per-quantity fees, record quantities, early return) and the
  * service-use evidence source. A plan that declares none of them keeps v2/v3
  * and its earlier reader. Provisional: renumbered at merge. */
-export const BILLING_RULES_READER = CHARGE_READER_RUNGS.rateRules;
+export const BILLING_RULES_READER = 54;
 export const BILLING_RULES_CALCULATION = 'northstar.billing-calculation/v4';
 /** Per-component timing (B2): a recurring fixed fee may bill in advance under
  * keepPaidPeriod. A plan that states no timing keeps v2-v4 and its earlier
  * reader. Assigned at TRAIN-Z (55 is WORKFLOW-3 s1). */
-export const BILLING_TIMING_READER = CHARGE_READER_RUNGS.componentTiming;
+export const BILLING_TIMING_READER = 56;
 export const BILLING_TIMING_CALCULATION = 'northstar.billing-calculation/v5';
 /** Pricing adjustments under calculation v5 (BILLING-1 s3a-ii-b): a minimum
  * term on a recurring fixed fee, percent discounts, percentage components and
  * percentage slots. Rung 56 admits timing only, so a plan that declares any of
  * these takes its own rung. Provisional: renumbered at merge. */
-export const BILLING_PRICING_READER = CHARGE_READER_RUNGS.pricingAdjustments;
+export const BILLING_PRICING_READER = 57;
 /** Time billed in advance under calculation v5 (BILLING-1 s3a-ii-c): rung 57
  * refuses a time component declared in advance, so a plan that declares one
  * takes its own rung. 59, assigned at TRAIN-AC (provisional 58; WORKFLOW-3
  * s1b's engine-fact trigger took 58). */
-export const BILLING_ADVANCE_TIME_READER = CHARGE_READER_RUNGS.advanceTime;
+export const BILLING_ADVANCE_TIME_READER = 59;
 // Rung 59 also admits amount discounts (slice f, same packet): rung 57
 // parses only percent discounts.
 /** G1: a role read beyond a stored value of the billed record (a customer
@@ -37,7 +36,21 @@ export const BILLING_ADVANCE_TIME_READER = CHARGE_READER_RUNGS.advanceTime;
  * calculation is unchanged; only the read is new, so a release that reads
  * every role as before keeps its bytes and reader. Rung 60, assigned at
  * TRAIN-AE (57-59 are BILLING-1 s3a-ii-b/c and WORKFLOW-3 s1b). */
-export const BILLING_ROLE_SOURCE_READER = CHARGE_READER_RUNGS.roleSources;
+export const BILLING_ROLE_SOURCE_READER = 60;
+/** Cumulative meter readings on the billed record beside an interval or
+ * service-use source (BILLING-G8): time and metered use on one plan. Rung 59
+ * refuses the key, and so does rung 60, so a plan that declares it takes its
+ * own rung. Rung 64, kept at TRAIN-AF (61-63 are LINE-ROWS-1; gaps are
+ * allowed). */
+export const BILLING_METER_READINGS_READER = 64;
+/** BILLING-1 s3b: a plan whose charges are drafted as lines of a declared
+ * receivable document type (`bindings.drafts`). Older readers refuse it by
+ * name: they would quote it statelessly, ignoring what is already drafted.
+ * Rung 68 (claimed as 65; renumbered above LINE-ROWS-1 at TRAIN-AH). */
+export const BILLING_DRAFT_READER = 68;
+/** The Generate charges operation's capability (s3b). */
+export const BILLING_GENERATE_CAPABILITY =
+  'northstar.billing:capability.generate';
 export const BILLING_QUOTE_CAPABILITY = 'northstar.billing:capability.quote';
 export const BILLING_TERMS_CAPABILITY = 'northstar.billing:capability.terms';
 export const billingPeriods = [
@@ -272,6 +285,31 @@ export const BillingPlanSchema = z
             }),
           ])
           .optional(),
+        // BILLING-G8: cumulative readings of each meter stream, as reading
+        // and instant field pairs on the billed record (pickup, checkpoints,
+        // return). A pair with either value empty is not a reading yet.
+        meterReadings: z
+          .array(
+            z.strictObject({
+              streamId: id,
+              unit: id,
+              readings: z
+                .array(
+                  z.strictObject({ readingFieldId: id, instantFieldId: id }),
+                )
+                .min(1)
+                .max(16),
+            }),
+          )
+          .min(1)
+          .max(8)
+          .optional(),
+        // s3b: Generate charges drafts this plan's due charges as lines of a
+        // declared receivable document type with lines (resolved by the
+        // compiler, never by name). Absent keeps every earlier plan's bytes.
+        drafts: z
+          .strictObject({ generateOperationId: id, documentEntityId: id })
+          .optional(),
         publishOperationId: id,
         overrideOperationId: id,
         assignmentOperationId: id,
@@ -395,6 +433,25 @@ export const BillingPlanSchema = z
       }
     }
     if (used.size !== slots.size) issue('Unused or unknown billing slots');
+    // BILLING-G8: every declared reading stream is one meter's stream and
+    // unit, and every meter beside readings has its stream declared.
+    const readings = plan.bindings?.meterReadings;
+    if (readings) {
+      const meters = plan.components.filter((c) => c.kind === 'meter');
+      const key = (s: { streamId: string; unit: string }) =>
+        JSON.stringify([s.streamId, s.unit]);
+      const declared = new Set(readings.map(key));
+      if (
+        declared.size !== readings.length ||
+        new Set(readings.map((r) => r.streamId)).size !== readings.length ||
+        readings.some((r) => !meters.some((m) => key(m) === key(r))) ||
+        meters.some((m) => !declared.has(key(m)))
+      )
+        issue('Meter readings declare each meter stream once');
+      // A periodMeter record is one cycle's readings: two meter sources.
+      if (plan.bindings?.arrearsSource?.kind === 'periodMeter')
+        issue('Meter readings replace a period meter source');
+    }
     // Calculation v5 (B2 timing, then the s3a-ii-b pricing keys). Only a
     // recurring fixed fee bills in advance; every other admitted key is rated.
     // Any v5 key requires stated timing (no implicit timing under v5).
@@ -662,6 +719,24 @@ export function hasBillingAmountDiscount(plan: unknown): boolean {
   );
 }
 
+/** Whether a plan declares meter readings on its source (BILLING-G8, the
+ * meter-readings reader). It reads the stored JSON shape. */
+export function hasBillingMeterReadings(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.bindings) &&
+    plan.bindings.meterReadings !== undefined
+  );
+}
+
+/** Whether a plan's charges are drafted as document lines (s3b). It reads
+ * the stored JSON shape, as hasBillingRules does. */
+export function hasBillingDrafts(plan: unknown): boolean {
+  return (
+    isRecord(plan) && isRecord(plan.bindings) && isRecord(plan.bindings.drafts)
+  );
+}
+
 /** Whether a plan needs calculation v5: timing or a pricing key. */
 export function hasBillingV5Keys(plan: unknown): boolean {
   return hasBillingTiming(plan) || hasBillingPricing(plan);
@@ -686,6 +761,7 @@ export function billingReleaseTerms(
   const advanceTime = list.some(
     (p) => hasBillingAdvanceTime(p) || hasBillingAmountDiscount(p),
   );
+  const meterReadings = list.some(hasBillingMeterReadings);
   return {
     agreed,
     calculation: !agreed
@@ -701,7 +777,16 @@ export function billingReleaseTerms(
       Array.isArray(roleBindings) && roleBindings.length > 0
         ? BILLING_ROLE_SOURCE_READER
         : 0,
-      billingPlanFloor(agreed, arrears, rules, timed, priced, advanceTime),
+      list.some(hasBillingDrafts) ? BILLING_DRAFT_READER : 0,
+      billingPlanFloor(
+        agreed,
+        arrears,
+        rules,
+        timed,
+        priced,
+        advanceTime,
+        meterReadings,
+      ),
     ),
   };
 }
@@ -713,20 +798,23 @@ function billingPlanFloor(
   timed: boolean,
   priced: boolean,
   advanceTime: boolean,
+  meterReadings: boolean,
 ): number {
-  return advanceTime
-    ? BILLING_ADVANCE_TIME_READER
-    : priced
-      ? BILLING_PRICING_READER
-      : timed
-        ? BILLING_TIMING_READER
-        : rules
-          ? BILLING_RULES_READER
-          : arrears
-            ? BILLING_ARREARS_READER
-            : agreed
-              ? BILLING_ALLOCATION_READER
-              : BILLING_READER;
+  return meterReadings
+    ? BILLING_METER_READINGS_READER
+    : advanceTime
+      ? BILLING_ADVANCE_TIME_READER
+      : priced
+        ? BILLING_PRICING_READER
+        : timed
+          ? BILLING_TIMING_READER
+          : rules
+            ? BILLING_RULES_READER
+            : arrears
+              ? BILLING_ARREARS_READER
+              : agreed
+                ? BILLING_ALLOCATION_READER
+                : BILLING_READER;
 }
 
 /** The release loader's admission of billing (BILLING_PLAN_MISMATCH): the
@@ -761,7 +849,19 @@ export function billingReleaseMismatch(
       surfaceFloor >= BILLING_ALLOCATION_READER &&
       !hasCalculation) ||
     (Boolean(declared) && surfaceFloor < floor) ||
-    // HOT-FILES-1: every billing rung, from the one registry.
-    (!declared && Object.values(CHARGE_READER_RUNGS).includes(surfaceFloor))
+    (!declared &&
+      [
+        BILLING_READER,
+        BILLING_INTERVAL_READER,
+        BILLING_ALLOCATION_READER,
+        BILLING_ARREARS_READER,
+        BILLING_RULES_READER,
+        BILLING_TIMING_READER,
+        BILLING_PRICING_READER,
+        BILLING_ADVANCE_TIME_READER,
+        BILLING_ROLE_SOURCE_READER,
+        BILLING_METER_READINGS_READER,
+        BILLING_DRAFT_READER,
+      ].includes(surfaceFloor))
   );
 }

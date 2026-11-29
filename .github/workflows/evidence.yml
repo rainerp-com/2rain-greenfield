@@ -23,6 +23,13 @@ name: Evidence on demand
 # says whether each differs from the committed file, and uploads both as the
 # artifact schema-snapshots-<full sha>. It never pushes or commits. The label
 # job regen-snapshot stays pull-request only.
+#
+# EVIDENCE-FILES-1: `-f mode=files -f ref=<full sha> -f files="test/postgres/a.test.ts [b ...]"`
+# runs only those test files (at most 5, one job each, 20-minute bound) with the
+# repo's own runner and environment, prints the full node:test output (every
+# failing assertion, actual vs expected, stack) and uploads it as the artifact
+# files-output-<full sha>-<n>. A path outside test/, not a .ts file, or absent at
+# the ref fails the select job at once, before any install. It never pushes.
 on:
   pull_request:
     types: [labeled, synchronize, opened, reopened]
@@ -37,10 +44,15 @@ on:
         type: string
         required: false
         default: ''
+      files:
+        description: mode=files only. Up to 5 test file paths under test/ separated by spaces, e.g. test/postgres/line-rows.test.ts
+        type: string
+        required: false
+        default: ''
       mode:
-        description: controls runs the expected-red controls; snapshots regenerates the schema snapshots and uploads them
+        description: controls runs the expected-red controls; snapshots regenerates the schema snapshots and uploads them; files runs only the test files named in `files`
         type: choice
-        options: [controls, snapshots]
+        options: [controls, snapshots, files]
         default: controls
 
 permissions:
@@ -289,5 +301,98 @@ jobs:
           path: |
             db/schema.snapshot.json
             test/postgres/fresh-tenant-full-replay-schema.snapshot.json
+          if-no-files-found: error
+          retention-days: 7
+
+  select-files:
+    name: Validate the test files to run
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'files'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      files: ${{ steps.validate.outputs.files }}
+      head_sha: ${{ steps.validate.outputs.head_sha }}
+    steps:
+      - name: Check out the commit under test
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      # The input reaches the script through the environment only. Every path
+      # must sit under test/, be a plain .ts path and exist at the ref.
+      - name: Refuse paths outside test/ or missing at the ref
+        id: validate
+        env:
+          FILES: ${{ inputs.files }}
+        run: |
+          set -euo pipefail
+          read -r -a list <<<"$FILES"
+          if [ "${#list[@]}" -eq 0 ]; then
+            echo "::error::mode=files needs the files input (space-separated paths under test/)."; exit 1
+          fi
+          if [ "${#list[@]}" -gt 5 ]; then
+            echo "::error::mode=files runs at most 5 files; got ${#list[@]}."; exit 1
+          fi
+          for f in "${list[@]}"; do
+            if ! [[ "$f" =~ ^test/[A-Za-z0-9._/-]+\.ts$ ]] || [[ "$f" == *..* ]]; then
+              echo "::error::Refused '$f': a path must be a .ts file under test/ with no '..'."; exit 1
+            fi
+            if [ ! -f "$f" ]; then
+              echo "::error::Refused '$f': no such file at $(git rev-parse --short=12 HEAD)."; exit 1
+            fi
+          done
+          echo "head_sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+          printf 'files=%s\n' "$(printf '%s\n' "${list[@]}" | node -e 'const l=require("fs").readFileSync(0,"utf8").split("\n").filter(Boolean);console.log(JSON.stringify(l))')" >>"$GITHUB_OUTPUT"
+
+  files:
+    name: run ${{ matrix.file }}
+    needs: select-files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        file: ${{ fromJSON(needs.select-files.outputs.files) }}
+    steps:
+      - name: Check out the commit under test
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.select-files.outputs.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+      # Same runner flags as the test:postgres:* scripts, with the spec reporter
+      # so every failure prints in full on the console and in the artifact.
+      - name: Run the file
+        timeout-minutes: 18
+        env:
+          TEST_FILE: ${{ matrix.file }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          set +e
+          node --import tsx --test --test-concurrency=1 --test-reporter=spec "$TEST_FILE" 2>&1 |
+            tee "$RUNNER_TEMP/out/output.log"
+          status="${PIPESTATUS[0]}"
+          echo "exit status: $status" | tee -a "$RUNNER_TEMP/out/output.log"
+          exit "$status"
+      - name: Name the artifact
+        if: success() || failure()
+        id: art
+        env:
+          TEST_FILE: ${{ matrix.file }}
+        run: echo "name=$(echo "$TEST_FILE" | tr '/' '_')" >>"$GITHUB_OUTPUT"
+      - name: Retain the full test output
+        if: success() || failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: files-output-${{ needs.select-files.outputs.head_sha }}-${{ steps.art.outputs.name }}
+          path: ${{ runner.temp }}/out/output.log
           if-no-files-found: error
           retention-days: 7

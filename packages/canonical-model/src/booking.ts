@@ -1,4 +1,3 @@
-import { OPERATION_READER_RUNGS, QUERY_READER_RUNGS } from './reader-rungs.js';
 import { z } from 'zod';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import {
@@ -17,11 +16,22 @@ export const BOOKING_USAGE_CAPABILITY =
   'northstar.booking:capability.owner_usage';
 export const BOOKING_USAGE_BINDING =
   'northstar.booking:protocol.owner_usage_v1';
-export const BOOKING_USAGE_QUERY_READER = QUERY_READER_RUNGS.ownerUsage;
-export const BOOKING_OPERATION_READER =
-  OPERATION_READER_RUNGS.commitmentOperation;
-export const BOOKING_FULFILMENT_READER =
-  OPERATION_READER_RUNGS.heldResourceFulfilment;
+export const BOOKING_USAGE_QUERY_READER = 5;
+/** BOOKING-2: which bookable records are free over a window, or how much of a
+ * pool remains. A Q2 get on the resource entity; the highest query feature. */
+export const BOOKING_AVAILABILITY_CAPABILITY =
+  'northstar.booking:capability.availability';
+export const BOOKING_AVAILABILITY_BINDING =
+  'northstar.booking:protocol.availability_v1';
+export const BOOKING_AVAILABILITY_QUERY_READER = 8;
+/** Extra candidates one availability read may name beside its anchor record. */
+export const BOOKING_AVAILABILITY_MAX_AMONG = 15;
+const BOOKING_READ_CAPABILITIES: Readonly<Record<string, string>> = {
+  [BOOKING_USAGE_CAPABILITY]: 'owner',
+  [BOOKING_AVAILABILITY_CAPABILITY]: 'resource',
+};
+export const BOOKING_OPERATION_READER = 5;
+export const BOOKING_FULFILMENT_READER = 6;
 const id = z
   .string()
   .max(180)
@@ -109,6 +119,8 @@ export function hasBookingOperations(value: unknown): boolean {
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** The released terms of every Booking read (owner usage and availability),
+ * compared between the package and its compiled query catalog. */
 export function bookingUsageCatalogTerms(value: unknown): unknown[] {
   if (!record(value) || !Array.isArray(value.queries)) return [];
   const queries = value.queries.filter(record);
@@ -123,23 +135,42 @@ export function bookingUsageCatalogTerms(value: unknown): unknown[] {
   ];
   return queries.flatMap((q) => {
     const model = q.readModel;
-    if (
-      !record(model) ||
-      !record(model.capability) ||
-      model.capability.targetId !== BOOKING_USAGE_CAPABILITY
-    )
-      return [];
-    const owner =
-      record(model.queries) && record(model.queries.owner)
-        ? model.queries.owner.targetId
+    const capability =
+      record(model) && record(model.capability)
+        ? model.capability.targetId
         : undefined;
-    const source = queries.find((candidate) => candidate.queryId === owner);
+    const key =
+      typeof capability === 'string'
+        ? BOOKING_READ_CAPABILITIES[capability]
+        : undefined;
+    if (!record(model) || !key) return [];
+    const dependency =
+      record(model.queries) && record(model.queries[key])
+        ? model.queries[key].targetId
+        : undefined;
+    const source = queries.find(
+      (candidate) => candidate.queryId === dependency,
+    );
     return [[terms(q), model, source ? terms(source) : null]];
   });
 }
 
+function bookingReadCapability(value: unknown, capability: string) {
+  return bookingUsageCatalogTerms(value).some(
+    (entry) =>
+      Array.isArray(entry) &&
+      record(entry[1]) &&
+      record(entry[1].capability) &&
+      entry[1].capability.targetId === capability,
+  );
+}
+
 export function hasBookingUsage(value: unknown): boolean {
-  return bookingUsageCatalogTerms(value).length > 0;
+  return bookingReadCapability(value, BOOKING_USAGE_CAPABILITY);
+}
+
+export function hasBookingAvailability(value: unknown): boolean {
+  return bookingReadCapability(value, BOOKING_AVAILABILITY_CAPABILITY);
 }
 
 /** The provider may use only the released entities and the read permissions
@@ -149,6 +180,14 @@ export function bookingDeclarationProblem(
 ): string | undefined {
   const configs = new Map<string, string>();
   for (const query of pkg.queries) {
+    if (
+      'readModel' in query &&
+      query.readModel?.capability.targetId === BOOKING_AVAILABILITY_CAPABILITY
+    ) {
+      const problem = bookingAvailabilityProblem(pkg, query);
+      if (problem) return problem;
+      continue;
+    }
     if (
       query.tier === 'q2' &&
       (!('readModel' in query) ||
@@ -332,6 +371,67 @@ export function bookingDeclarationProblem(
     }
   }
   return undefined;
+}
+
+type PackageQuery = VersionedNormalizedApplicationPackage['queries'][number];
+
+/** An availability read: a Q2 get on a record type that an active booking
+ * operation binds as its resource, over a distinct Q0 get of that same type,
+ * behind its own read permission and declared capability. */
+function bookingAvailabilityProblem(
+  pkg: VersionedNormalizedApplicationPackage,
+  query: PackageQuery,
+): string | undefined {
+  if (!('readModel' in query) || !query.readModel) return query.queryId;
+  const model = query.readModel;
+  const entity = query.sourceEntity.targetId;
+  const source = pkg.queries.find(
+    (q) => q.queryId === model.queries.resource?.targetId,
+  );
+  const bound = pkg.operations.filter(
+    (op) =>
+      op.lifecycle === 'active' &&
+      'booking' in op &&
+      op.booking &&
+      op.booking.resourceEntity === entity &&
+      op.effect.kind === 'registeredCapabilityEffect' &&
+      op.effect.capability.targetId === BOOKING_CAPABILITY,
+  );
+  return model.binding !== BOOKING_AVAILABILITY_BINDING ||
+    !model.resultFields.availability ||
+    Object.keys(model.resultFields).length !== 1 ||
+    Object.keys(model.queries).length !== 1 ||
+    query.queryType !== 'get' ||
+    query.tier !== 'q2' ||
+    query.lifecycle !== 'active' ||
+    query.filter.kind !== 'booleanPredicate' ||
+    !query.filter.value ||
+    !source ||
+    source.queryType !== 'get' ||
+    source.tier !== 'q0' ||
+    source.lifecycle !== 'active' ||
+    ('readModel' in source && source.readModel) ||
+    source.filter.kind !== 'booleanPredicate' ||
+    !source.filter.value ||
+    source.sourceEntity.targetId !== entity ||
+    source.permission.targetId === query.permission.targetId ||
+    bound.length === 0 ||
+    !pkg.permissions.some(
+      (p) =>
+        p.permissionId === query.permission.targetId &&
+        p.action === 'read' &&
+        p.resource.targetId === entity &&
+        p.lifecycle === 'active',
+    ) ||
+    !pkg.capabilityRequirements.some(
+      (c) =>
+        c.capabilityId === BOOKING_AVAILABILITY_CAPABILITY &&
+        c.capabilityVersion === 1 &&
+        c.lifecycle === 'active' &&
+        c.supportStatus === 'supported',
+    )
+    ? query.queryId
+    : undefined;
 }
 
 export function bookingCatalogTerms(value: unknown): [unknown, unknown][] {

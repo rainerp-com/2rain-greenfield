@@ -2279,13 +2279,30 @@ async function executeMutationOnClient(
       await setArchiveState(client, storage, entity, input, false);
       break;
     case 'transitionStateEffect':
-      await requireExistingParentGuards(
-        client,
-        storage,
-        entity,
-        input.recordId,
-        request.parentGuards,
-      );
+      // LINE-ROWS-1 (G6): a line's own move is guarded by the header states
+      // its compiled catalog entry names, not by the header's editable state
+      // (which guards the line's edits). The header row is still read under
+      // FOR SHARE and must be active.
+      if (
+        definition.effect.kind === 'transitionStateEffect' &&
+        'parentStates' in definition &&
+        definition.parentStates
+      )
+        await requireParentStates(
+          client,
+          storage,
+          entity,
+          input.recordId,
+          definition.parentStates,
+        );
+      else
+        await requireExistingParentGuards(
+          client,
+          storage,
+          entity,
+          input.recordId,
+          request.parentGuards,
+        );
       await transitionRecordState(client, entity, request.definition, input);
       break;
   }
@@ -2685,6 +2702,79 @@ async function requireExistingParentGuards(
       parentGuards,
     );
   }
+}
+
+/**
+ * LINE-ROWS-1 (G6): the header of a line row is active and in one of the
+ * compiled states, read FOR SHARE before the line moves. A guard naming a
+ * relation the entity does not own refuses the whole move.
+ */
+async function requireParentStates(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  recordId: string,
+  guard: {
+    readonly relationId: string;
+    readonly stateFieldId: string;
+    readonly stateIds: readonly string[];
+  },
+): Promise<void> {
+  const relation = storage.relations.find(
+    (candidate) =>
+      candidate.relationId === guard.relationId &&
+      candidate.sourceEntityId === entity.entityId &&
+      candidate.ownership === 'parentScopedChild',
+  );
+  if (!relation)
+    throw failure(
+      'MODULE_RELATION_UNSUPPORTED',
+      'a line transition names a relation its entity does not own',
+      guard.relationId,
+    );
+  const found = await client.query<QueryResultRow>(
+    `SELECT ${quoted(relation.relationColumn.physicalName)} AS parent_record_id
+       FROM north_star_module.${quoted(entity.physicalTableName)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND ${quoted(entity.recordIdentity.column)} = $1
+      LIMIT 1`,
+    [recordId],
+  );
+  if (found.rowCount !== 1)
+    throw failure(
+      'MODULE_RECORD_NOT_FOUND',
+      'module record was not found while resolving its header',
+    );
+  const header = requiredEntity(storage, relation.targetEntityId);
+  const values: unknown[] = [];
+  const result = await client.query<QueryResultRow>(
+    selectSql(
+      header,
+      [
+        `${quoted(header.recordIdentity.column)} = ${parameter(values, requiredUuid(found.rows[0]!.parent_record_id, 'parentRecordId'))}`,
+      ],
+      'LIMIT 1 FOR SHARE',
+    ),
+    values,
+  );
+  const parent = result.rows[0] ? rawRecord(header, result.rows[0]) : null;
+  if (!parent)
+    throw failure(
+      'MODULE_RELATION_TARGET_NOT_FOUND',
+      'relation target was not found',
+    );
+  const state = parent.values[guard.stateFieldId];
+  if (
+    parent.archivedAt !== null ||
+    typeof state !== 'string' ||
+    !guard.stateIds.includes(state)
+  )
+    throw failure(
+      'MODULE_OPERATION_PRECONDITION_REFUSED',
+      'the header is not in a state in which its lines move',
+      guard.relationId,
+    );
 }
 
 async function requireRelationTarget(

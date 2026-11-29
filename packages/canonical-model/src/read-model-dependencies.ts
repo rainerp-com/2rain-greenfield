@@ -1,4 +1,3 @@
-import { QUERY_READER_RUNGS } from './reader-rungs.js';
 /**
  * Query-catalog reader rung for a catalog that declares any read-model
  * dependency `required: false`. A reader below it parses read models strictly,
@@ -6,8 +5,7 @@ import { QUERY_READER_RUNGS } from './reader-rungs.js';
  * Rungs on this capability: 2 read models, 3 list sums, 4 calculated displays,
  * 5 booking owner usage, 6 optional read-model dependencies. Allocate from origin/main at integration.
  */
-export const OPTIONAL_DEPENDENCY_QUERY_READER =
-  QUERY_READER_RUNGS.optionalDependency;
+export const OPTIONAL_DEPENDENCY_QUERY_READER = 6;
 
 /**
  * Whether any query in a normalized definition or a query-catalog payload

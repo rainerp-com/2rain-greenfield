@@ -1,5 +1,19 @@
 import { z } from 'zod';
 import { BillingRateTableSchema } from './billing.js';
+
+/** A review refusal that Generate can report as a named input error. */
+export class BillingReviewRefusal extends Error {
+  constructor(
+    readonly code:
+      | 'billing.invalidServicePeriod'
+      | 'billing.checkpointRequiresCutoverEvidence'
+      | 'billing.customerChanged',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 const id = z.string().min(1).max(160);
 const time = z.iso.datetime({ precision: 3 });
 const value = z.string().regex(/^(0|[1-9]\d{0,17})(\.\d{1,9})?$/u);
@@ -61,6 +75,20 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
       opening: z.strictObject({ at: time, reading: value }),
       closing: z.strictObject({ at: time, reading: value }),
     })
+    .optional(),
+  // BILLING-G8: cumulative readings of a meter stream beside an interval or
+  // service-use source. Absent on every earlier plan, so their bytes stay.
+  meterReadings: z
+    .array(
+      z.strictObject({
+        ...revision,
+        streamId: id,
+        unit: id,
+        at: time,
+        reading: value,
+      }),
+    )
+    .max(256)
     .optional(),
   usage: z
     .array(

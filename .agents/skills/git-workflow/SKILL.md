@@ -11,7 +11,7 @@ description: Branches, commits, the frozen SHA, integration, pushing, worktrees
 - `main` holds accepted work only and always matches `origin/main`.
 - A vertical lives on `packet/<id>` cut from current `main` (never stacked), in its own
   `git worktree add ../<repo>-<id> packet/<id>`; remove the worktree on
-  integration. Two lanes at most (`AGENTS.md` §3).
+  integration.
 - Direct commits to `main` are for doctrine and record housekeeping only, and
   carry a `Doctrine-only: <reason>` trailer when they touch anything outside
   `docs/`, `.agents/`, `AGENTS.md`, `CLAUDE.md`, `learnings.md`.
@@ -39,7 +39,8 @@ description: Branches, commits, the frozen SHA, integration, pushing, worktrees
 (`review-tiers`).
 
 1. `git fetch`; if `main` moved, merge `main` into the packet branch (or rebase
-   if unreviewed), push, let CI run.
+   if unreviewed). Build mode: then `node scripts/renumber-migrations.mjs` and
+   `node scripts/renumber-rungs.mjs` (`build-mode.md`). Push, let CI run.
 2. Integrate with **`git merge --no-ff packet/<id>` into `main`** — the packet
    tip is the SECOND parent; `scripts/check-review-record.sh` covers the merge
    through it. Never fast-forward, never squash, never reset `main`.
@@ -66,8 +67,7 @@ description: Branches, commits, the frozen SHA, integration, pushing, worktrees
   `git stash list --format='%H %gs'`, `git stash apply <sha>`, then drop it by
   tag. Anything worth keeping gets a ref (`preserved/<name>` tag), not a stash
   slot.
-- Remove stale worktrees; `git worktree list` should show the two lanes and the
-  orchestrator's `main`.
+- Remove stale worktrees.
 
 ## Pre-tenant re-baseline (ADR-0066)
 

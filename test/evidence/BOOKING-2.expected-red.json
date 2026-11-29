@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "packet": "BOOKING-2",
+  "entries": [
+    {
+      "name": "booking-availability-hold-live",
+      "claim": "A live hold takes capacity in the availability read.",
+      "file": "db/migrations/0080_booking_availability.sql",
+      "original": "c.resource_key=d.resource_key AND c.state IN ('hold','confirmed','inUse')",
+      "replacement": "c.resource_key=d.resource_key AND c.state IN ('confirmed','inUse')",
+      "test": {
+        "files": ["test/postgres/booking-availability.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-availability.test.ts",
+          "name": "a pool of three with two committed in the window returns one, and a hold counts as taken",
+          "expected": "a live hold was read as free"
+        },
+        {
+          "file": "test/postgres/booking-availability.test.ts",
+          "name": "two companies in one tenant: the answer is anonymous and another company cannot read it",
+          "expected": "a held company record was read as free"
+        },
+        {
+          "file": "test/postgres/booking-availability.test.ts",
+          "name": "a hold expires at its deadline even before the sweeper runs",
+          "expected": "a live hold before its deadline was read as free"
+        }
+      ]
+    },
+    {
+      "name": "booking-availability-expiry-equality",
+      "claim": "A hold is free from its deadline on, even before the sweeper retires it.",
+      "file": "db/migrations/0080_booking_availability.sql",
+      "original": "AND NOT (c.state='hold' AND c.deadline<=as_of)",
+      "replacement": "AND NOT (c.state='hold' AND c.deadline<as_of)",
+      "test": {
+        "files": ["test/postgres/booking-availability.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-availability.test.ts",
+          "name": "a hold expires at its deadline even before the sweeper runs",
+          "expected": "a hold at its deadline was still read as taken"
+        }
+      ]
+    },
+    {
+      "name": "booking-availability-cancelled-frees",
+      "claim": "A cancelled commitment frees its capacity in the availability read.",
+      "file": "db/migrations/0080_booking_availability.sql",
+      "original": "c.resource_key=d.resource_key AND c.state IN ('hold','confirmed','inUse')",
+      "replacement": "c.resource_key=d.resource_key AND c.state IN ('hold','confirmed','inUse','cancelled')",
+      "test": {
+        "files": ["test/postgres/booking-availability.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-availability.test.ts",
+          "name": "a pool of three with two committed in the window returns one, and a hold counts as taken",
+          "expected": "a cancelled hold still took capacity"
+        },
+        {
+          "file": "test/postgres/booking-availability.test.ts",
+          "name": "of three units with two committed, only the third is free, and a cancelled commitment frees its unit",
+          "expected": "a cancelled commitment still took its unit"
+        }
+      ]
+    },
+    {
+      "name": "booking-availability-company-read",
+      "claim": "The availability read is required in the resource's own company, so one company cannot read another's.",
+      "file": "db/migrations/0080_booking_availability.sql",
+      "original": "    PERFORM north_star_internal.booking_require_permission(t,e,principal,company,q->>'permissionId',entity);",
+      "replacement": "    PERFORM 1;",
+      "test": {
+        "files": ["test/postgres/booking-availability.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-availability.test.ts",
+          "name": "two companies in one tenant: the answer is anonymous and another company cannot read it",
+          "expected": "a company0 reader saw company1 availability"
+        }
+      ]
+    },
+    {
+      "name": "booking-availability-overdue-carry",
+      "claim": "Overdue possession keeps its unit taken after the planned end.",
+      "file": "db/migrations/0080_booking_availability.sql",
+      "original": "CASE WHEN c.state='inUse' AND upper(c.occupied_interval)<=as_of THEN",
+      "replacement": "CASE WHEN false THEN",
+      "test": {
+        "files": ["test/postgres/booking-availability.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-availability.test.ts",
+          "name": "overdue possession stays taken after its planned end",
+          "expected": "an overdue unit was read as free"
+        }
+      ]
+    },
+    {
+      "name": "booking-availability-pool-capacity",
+      "claim": "A pool's availability uses its effective-dated capacity.",
+      "file": "db/migrations/0080_booking_availability.sql",
+      "original": "CASE WHEN d.kind='unit' THEN 1 ELSE coalesce(",
+      "replacement": "CASE WHEN true THEN 1 ELSE coalesce(",
+      "test": {
+        "files": ["test/postgres/booking-availability.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-availability.test.ts",
+          "name": "a pool of three with two committed in the window returns one, and a hold counts as taken",
+          "expected": "the pool ignored its dated capacity"
+        }
+      ]
+    }
+  ]
+}

@@ -1,13 +1,25 @@
+import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
   lineTotalsReaderFloors,
   LINE_TOTALS_OPERATION_READER,
   ROLLUP_QUERY_READER,
 } from '../../canonical-model/src/line-totals.js';
+import {
+  DOCUMENT_TAX_OPERATION_READER,
+  hasDocumentTaxes,
+} from '../../canonical-model/src/document-tax.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import {
   declaresOpenItems,
+  hasOpenItemPostings,
+  openItemPostingCatalogMatches,
+  OPEN_ITEM_POSTING_READER,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
+import {
+  LINE_TRANSITION_OPERATION_READER,
+  lineTransitionGuards,
+} from '../../canonical-model/src/line-rows.js';
 import {
   DOCUMENT_POSTING_OPERATION_READER,
   documentPostingCatalogTerms,
@@ -55,6 +67,8 @@ import {
 } from './board-admission.js';
 import {
   BOOKING_USAGE_QUERY_READER,
+  BOOKING_AVAILABILITY_QUERY_READER,
+  hasBookingAvailability,
   hasBookingUsage,
   bookingReaderFloor,
   bookingCatalogTerms,
@@ -1121,6 +1135,16 @@ function verifyCompiledRelease(
     );
     const declared = documentPostingCatalogTerms(layoutDefinition);
     if (
+      !openItemPostingCatalogMatches(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        catalog,
+      )
+    )
+      throw integrity(
+        'DOCUMENT_POSTING_PROJECTION_CONTRACT_MISMATCH',
+        'Open item posting disagrees with its declaration.',
+      );
+    if (
       canonicalize(declared) !==
         canonicalize(documentPostingCatalogTerms(catalog)) ||
       (declared.length > 0 &&
@@ -1141,6 +1165,32 @@ function verifyCompiledRelease(
       throw integrity(
         'DOCUMENT_POSTING_PROJECTION_CONTRACT_MISMATCH',
         'document-posting operations disagree with the released declarations',
+      );
+    // LINE-ROWS-1: every line transition's compiled header guard is the one
+    // the stored definition derives, both ways, so forged catalog bytes can
+    // neither widen the header states nor point at another state field.
+    const byOperation = ([left]: unknown[], [right]: unknown[]) =>
+      String(left) < String(right) ? -1 : 1;
+    const derivedGuards = [
+      ...lineTransitionGuards(
+        parseNormalizedApplicationPackageJson(revision.desiredState),
+      ),
+    ].sort(byOperation);
+    const catalogGuards = (
+      Array.isArray(catalog?.operations)
+        ? (catalog.operations as unknown[])
+        : []
+    )
+      .flatMap((operation) =>
+        isRecord(operation) && Object.hasOwn(operation, 'parentStates')
+          ? [[operation.operationId, operation.parentStates]]
+          : [],
+      )
+      .sort(byOperation);
+    if (canonicalize(derivedGuards) !== canonicalize(catalogGuards))
+      throw integrity(
+        'LINE_TRANSITION_PROJECTION_CONTRACT_MISMATCH',
+        'line transition header guards disagree with the released declarations',
       );
   }
   if (hasReports) {
@@ -1322,33 +1372,46 @@ function verifyFormulaProjectionReference(
     );
   if (
     references.length !== Number(Boolean(declaring)) ||
-    // DOCUMENT-POSTING: the document-posting reader tops the ladder.
-    (hasDocumentPosting(normalized)
-      ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-      : openItems
-        ? operationFloor !== OPEN_ITEM_OPERATION_READER
-        : lineTotals.operation
-          ? operationFloor !== LINE_TOTALS_OPERATION_READER
-          : hasRecordTemplateBinding(normalized)
-            ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-            : hasBookingOperations(normalized)
-              ? operationFloor !== bookingReaderFloor(normalized)
-              : rules.length
-                ? operationFloor !==
-                  requiredFormulaValidationOperationReader(rules)
-                : operationFloor >= LITERAL_VALIDATION_OPERATION_READER) ||
+    // G12: the open-item posting reader tops the ladder, then the document-tax
+    // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
+    // document-posting reader (DOCUMENT-POSTING).
+    (hasOpenItemPostings(normalized)
+      ? operationFloor !== OPEN_ITEM_POSTING_READER
+      : hasDocumentTaxes(normalized)
+        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+        : lineTransitionGuards(
+              parseNormalizedApplicationPackageJson(revision.desiredState),
+            ).size > 0
+          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+          : hasDocumentPosting(normalized)
+            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+            : openItems
+              ? operationFloor !== OPEN_ITEM_OPERATION_READER
+              : lineTotals.operation
+                ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                : hasRecordTemplateBinding(normalized)
+                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                  : hasBookingOperations(normalized)
+                    ? operationFloor !== bookingReaderFloor(normalized)
+                    : rules.length
+                      ? operationFloor !==
+                        requiredFormulaValidationOperationReader(rules)
+                      : operationFloor >=
+                        LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
-    (lineTotals.query
-      ? queryFloor !== ROLLUP_QUERY_READER
-      : declaresOptionalReadModelDependency(
-            isRecord(normalized) ? normalized.queries : undefined,
-          )
-        ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
-        : hasBookingUsage(normalized)
-          ? queryFloor !== BOOKING_USAGE_QUERY_READER
-          : displays.length
-            ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
-            : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
+    (hasBookingAvailability(normalized)
+      ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
+      : lineTotals.query
+        ? queryFloor !== ROLLUP_QUERY_READER
+        : declaresOptionalReadModelDependency(
+              isRecord(normalized) ? normalized.queries : undefined,
+            )
+          ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
+          : hasBookingUsage(normalized)
+            ? queryFloor !== BOOKING_USAGE_QUERY_READER
+            : displays.length
+              ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
+              : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
     (declaring &&
       (reference?.instanceId !==
         `${declaring.package.namespace}:projection.formula-rule` ||

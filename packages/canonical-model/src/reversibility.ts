@@ -1,4 +1,3 @@
-import { AGENT_READER_RUNGS } from './reader-rungs.js';
 /**
  * The reversibility declaration (AI-UNDO-1 slice 2; AI review, "The proposed
  * reversibility declaration").
@@ -37,7 +36,7 @@ export const REVERSIBILITY_DECLARATION_VERSION =
  * The agent-discovery reader floor that carries the declaration: a reader
  * below it refuses a release that has one, by family and version (rule 13).
  */
-export const REVERSIBILITY_AGENT_READER = AGENT_READER_RUNGS.reversibility;
+export const REVERSIBILITY_AGENT_READER = 5;
 
 export type ReversibilityUndo = 'exact' | 'residue' | 'compensate' | 'none';
 export type ReversibilityReach = 'record' | 'internal' | 'outward';

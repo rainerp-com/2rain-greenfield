@@ -1,4 +1,3 @@
-import { SURFACE_READER_RUNGS } from './reader-rungs.js';
 import { z } from 'zod';
 import {
   baseLayout,
@@ -14,7 +13,7 @@ import type {
   SurfaceDocumentEditor,
 } from './schemas.js';
 
-export const POPUP_READER = SURFACE_READER_RUNGS.popup;
+export const POPUP_READER = 40;
 const version = z.literal('v6');
 const id = z
   .string()

@@ -156,13 +156,13 @@ export const DRAFTER_KINDS = {
     input: member('addRecordType'),
     hidden: ['companyAccessIndex'],
     guidance:
-      'A new kind of record with its own list, page and form. The first field is its name and must be type "text". A choice field lists its options. Field types: number is a whole number; decimal is an exact number with a scale (digits after the point); money is an amount with a currency, either fixed (one code for every record, such as a CAD deposit) or stored (each record names its own: add a field of type currency and point the money field at it by fieldLabel); quantity is an exact amount in a unit with a scale (weight in kg, hours in h); longText is notes or a description in paragraphs. These kinds are for your own record types and their line tables, not built-in ones; on a line table declare them when the line table is created. Use companyOwnership "entityOwned" for company-scoped documents or for links to a company-owned target. A later member of the same change set refers to it as northstar.app:entity.custom_<label in lowercase, punctuation and spaces replaced by underscores>.',
+      'A new kind of record with its own list, page and form. The first field is its name and must be type "text". A choice field lists its options. Field types: number is a whole number; decimal is an exact number with a scale (digits after the point); money is an amount with a currency, either fixed (one code for every record, such as a CAD deposit) or stored (each record names its own: add a field of type currency and point the money field at it by fieldLabel); quantity is an exact amount in a unit with a scale (weight in kg, hours in h); longText is notes or a description in paragraphs. These kinds are for your own record types and their line tables, not built-in ones; a line field is declared with the line table or added later with entity = the header record type ID followed by _lines. Use companyOwnership "entityOwned" for company-scoped documents or for links to a company-owned target. A later member of the same change set refers to it as northstar.app:entity.custom_<label in lowercase, punctuation and spaces replaced by underscores>.',
   },
   addField: {
     input: member('addField'),
     hidden: ['screens'],
     guidance:
-      'A new field on an existing record type, or on one created earlier in the change set. entity is a record type ID listed below. Field types: number is a whole number; decimal is an exact number with a scale (digits after the point); money is an amount with a currency, either fixed (one code for every record, such as a CAD deposit) or stored (each record names its own: add a field of type currency and point the money field at it by fieldLabel); quantity is an exact amount in a unit with a scale (weight in kg, hours in h); longText is notes or a description in paragraphs. These kinds are for your own record types and their line tables, not built-in ones; on a line table declare them when the line table is created.',
+      'A new field on an existing record type, or on one created earlier in the change set. entity is a record type ID listed below. Field types: number is a whole number; decimal is an exact number with a scale (digits after the point); money is an amount with a currency, either fixed (one code for every record, such as a CAD deposit) or stored (each record names its own: add a field of type currency and point the money field at it by fieldLabel); quantity is an exact amount in a unit with a scale (weight in kg, hours in h); longText is notes or a description in paragraphs. These kinds are for your own record types and their line tables, not built-in ones; a line field is declared with the line table or added later with entity = the header record type ID followed by _lines.',
   },
   addChoice: {
     input: member('addChoice'),
@@ -176,12 +176,22 @@ export const DRAFTER_KINDS = {
   addLink: {
     input: member('addLink'),
     guidance:
-      'A link from a record type created earlier in this same change set to a listed linkable record type or to another record type of the change set. Optional unless required is true.',
+      'A link from a record type created earlier in this same change set, or from the lines of a line table added earlier in this same change set (entity = the header record type ID followed by _lines; each line then links to one record, such as a unit or an item), to a listed linkable record type or to another record type of the change set. Optional unless required is true. A line carries at most four links.',
   },
   declareLifecycle: {
     input: member('declareLifecycle'),
     guidance:
-      "Named states and actions on a tenant record type; actions change the record's own status only. Roles: success, attention, blocked, inProgress. from, to and initial are state labels.",
+      "Named states and actions on a tenant record type, or on its lines (entity = the header record type ID followed by _lines) when each line moves on its own; actions change the record's own status only, and a line moves while its header is in a state with an action. Roles: success, attention, blocked, inProgress. from, to and initial are state labels.",
+  },
+  extendLifecycle: {
+    input: member('extendLifecycle'),
+    guidance:
+      'Grow an existing lifecycle: new states (appended) and new actions between existing or new states, by label. Never rename, remove or reorder an existing state or action. At most twelve states in all.',
+  },
+  declareDocumentTax: {
+    input: member('declareDocumentTax'),
+    guidance:
+      'Charge sales tax (GST, HST, VAT, sales or input tax) on a listed taxable document type. It adds a required "Tax code" on each line (a code of the tax catalog), a "Tax" total on the document that the platform assesses and writes at issue from the catalog rates, optionally a "Tax point" date (taxPoint) and line exemption fields (lineExemptions). Never compute tax or rates yourself. A credit-side document sets taxPoint true. Only for the taxable document types listed below; for any other record type return unsupported. Needs no other member.',
   },
   arrangeLayout: {
     input: member('arrangeLayout'),
@@ -252,7 +262,7 @@ export const DRAFTER_KINDS = {
   addDateTimeField: {
     input: member('addDateTimeField'),
     guidance:
-      'A date-and-time field (an instant with its time zone) on a tenant record type, including one created earlier in the change set. target is {kind: "tenantRecordType", recordTypeId: the entity ID}; fieldId is northstar.app:field.custom_<record type local>_<label in lowercase with underscores>.',
+      'A date-and-time field (an instant with its time zone) on a tenant record type or on its lines (each line its own start or end: recordTypeId = the header record type ID followed by _lines), including one created earlier in the change set. target is {kind: "tenantRecordType", recordTypeId: the entity ID}; fieldId is northstar.app:field.custom_<record type local>_<label in lowercase with underscores>.',
   },
   addAddressField: {
     input: DRAFTER_SELECTION_SCHEMAS.addAddressField,

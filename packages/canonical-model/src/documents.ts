@@ -1,8 +1,6 @@
-import { SURFACE_READER_RUNGS } from './reader-rungs.js';
-export const DOCUMENT_FILES_SURFACE_FLOOR = SURFACE_READER_RUNGS.documentFiles;
+export const DOCUMENT_FILES_SURFACE_FLOOR = 27;
 // Allocate from origin/main again at integration.
-export const DOCUMENT_TEMPLATES_SURFACE_FLOOR =
-  SURFACE_READER_RUNGS.documentTemplates;
+export const DOCUMENT_TEMPLATES_SURFACE_FLOOR = 38;
 export const DOCUMENT_TEMPLATE_MAX_ROWS = 100;
 export const DOCUMENT_TEMPLATE_RENDERER = 'pdfkit-0.17.2/quickjs/v1';
 export const DOCUMENTS_PROJECTION_FAMILY =

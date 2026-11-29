@@ -34,6 +34,7 @@ import {
 } from '../helpers/node-reporter-core.mjs';
 import {
   estimateShards,
+  packShards,
   shardsOverBudget,
   type ShardEstimates,
 } from '../helpers/postgres-shard-budget.js';
@@ -508,9 +509,12 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
       `${producer.id} evidence path is absent from CI job ${producer.ciJob}`,
     );
     const body = loadProducerImplementation(producer, rootScripts, webScripts);
-    if (producer.id === 'postgres-composed') {
+    if (producer.id.startsWith('postgres-composed')) {
       // The leased suite prepares a fresh run from CI's token itself.
-      assert.match(body, /bash scripts\/run-suite\.sh postgres-composed -- /u);
+      assert.match(
+        body,
+        new RegExp(`bash scripts/run-suite\\.sh ${producer.id} -- `, 'u'),
+      );
       assert.match(
         readFileSync('scripts/run-suite.sh', 'utf8'),
         /node --import tsx "\$REPOSITORY_ROOT\/test\/helpers\/prepare-reachability-evidence\.ts" "\$SUITE"/u,
@@ -751,6 +755,25 @@ test('every PostgreSQL test file runs in exactly one suite, named by its own tag
   assert.throws(
     () =>
       parsePostgresSuiteTag(
+        'test/postgres/f.test.ts',
+        'import x;\n// postgres-suite: postgres-sales\n',
+        true,
+      ),
+    /POSTGRES_SUITE_TAG_NOT_FIRST/u,
+  );
+  // A performance file need not carry a tag, so check it runs somewhere:
+  // dropping page-budget's tag must red here, not only in check:reachability.
+  for (const file of globSync('test/performance/**/*.test.ts')) {
+    assert.ok(
+      reachabilityProducers.some(({ argv }) =>
+        (argv as readonly string[]).includes(file),
+      ),
+      `${file} runs in no producer`,
+    );
+  }
+  assert.throws(
+    () =>
+      parsePostgresSuiteTag(
         'test/postgres/b.test.ts',
         '// postgres-suite: postgres-1 (estimate 1 s)\n// postgres-suite: postgres-2 (estimate 1 s)\n',
         true,
@@ -884,7 +907,18 @@ test('the Playwright producers run every browser spec in exactly one job and rep
   );
   assert.ok(composed.length > 0, 'no composed-application journey was found');
   const customizationJobs = new Map([
-    ['customize.composed-application.spec.ts', 'browser-customization'],
+    [
+      'customize-journey-screens.composed-application.spec.ts',
+      'browser-customization',
+    ],
+    [
+      'customize-journey-fields.composed-application.spec.ts',
+      'browser-customization-fields',
+    ],
+    [
+      'customize-journey-orders.composed-application.spec.ts',
+      'browser-customization-orders',
+    ],
     ['customize-formulas.composed-application.spec.ts', 'browser-rules'],
     ['customize-inspection.composed-application.spec.ts', 'browser-rules'],
     ['customize-rules.composed-application.spec.ts', 'browser-rules'],
@@ -961,6 +995,14 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
       security: { result: 'success' },
       postgres: { result: 'success' },
       'postgres-composed': { result: 'success', outputs: { replay } },
+      'postgres-composed-relation-install': {
+        result: 'success',
+        outputs: { replay: 'success' },
+      },
+      'postgres-composed-advancement': {
+        result: 'success',
+        outputs: { replay: 'success' },
+      },
     };
     jobs[jobName].result = result;
     const run = spawnSync(
@@ -1221,4 +1263,23 @@ test('a failed browser job keeps Playwright traces (CI-7)', () => {
     job,
     /- name: Retain browser failure traces\n {8}if: failure\(\)\n {8}uses: actions\/upload-artifact@[0-9a-f]{40} # v4\n {8}with:\n {10}name: browser-failure-traces-\$\{\{ github\.sha \}\}\n {10}path: apps\/web\/test-results\/\n/u,
   );
+});
+
+test('packShards places every file once and keeps fixed shards', () => {
+  const estimates: ShardEstimates = {
+    budgetSeconds: 100,
+    singleFileShardCeilingSeconds: 200,
+    unrecordedFileSeconds: 10,
+    files: { a: 90, b: 60, c: 50, d: 40, e: 5 },
+  };
+  const bins = packShards(
+    estimates,
+    ['a', 'b', 'c', 'd'],
+    3,
+    new Map([[3, ['e']]]),
+  );
+  assert.equal(bins.length, 3);
+  assert.deepEqual(bins.flat().sort(), ['a', 'b', 'c', 'd', 'e']);
+  assert.ok(bins[2]?.includes('e'));
+  assert.throws(() => packShards(estimates, ['a'], 0));
 });

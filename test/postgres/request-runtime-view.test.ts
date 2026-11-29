@@ -1,8 +1,4 @@
-// postgres-suite: postgres-8 (estimate 183 s)
-import {
-  SURFACE_READER_MAXIMUM,
-  SURFACE_READER_RUNGS,
-} from '../../packages/canonical-model/src/reader-rungs.js';
+// postgres-suite: postgres-28 (estimate 183 s)
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -12,11 +8,14 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 
 import pg from 'pg';
-import { BILLING_ROLE_SOURCE_READER } from '../../packages/canonical-model/src/billing.js';
 import { LINE_CREATE_VALUES_SURFACE_FLOOR } from '../../packages/canonical-model/src/surface-workspace.js';
 import { REVERSIBILITY_AGENT_READER } from '../../packages/canonical-model/src/reversibility.js';
 import { compiledAppViewV3 } from '../agent/compiled-view.js';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import {
+  SURFACE_READER_MAXIMUM,
+  SURFACE_READER_RUNGS,
+} from '../../packages/canonical-model/src/reader-rungs.js';
 import { STOCK_COUNT_PRECEDING_READER } from '../helpers/application-before-stock-count-workflow.js';
 import {
   archivedStockCountQuery,
@@ -511,20 +510,16 @@ test('the capability comparison binds the family to its capability, then compare
   );
 
   // HOT-FILES-1: rungs 22-34 as literals (some predate constants) and every
-  // declared rung from the one registry, so a new rung needs no edit here.
+  // registered surface rung from the one registry, so a new rung needs no
+  // edit here.
   const surfaceFloors = [
     ...new Set([
       ...Array.from({ length: 13 }, (_, index) => 22 + index),
       ...Object.values(SURFACE_READER_RUNGS),
     ]),
   ].sort((left, right) => left - right);
-  // Each capability owns its own rung: a renumbering collision at a merge
-  // would let one feature's floor stand in for another's.
-  assert.equal(
-    new Set(surfaceFloors).size,
-    surfaceFloors.length,
-    'two capabilities share a surface rung',
-  );
+  // HOT-FILES-1: a renumbering collision (two capabilities on one rung) is
+  // refused by test/unit/reader-rung-registry.test.ts.
   for (const reader of surfaceFloors) {
     for (const floor of surfaceFloors) {
       const refusal = unsupportedRuntimeCapability(
@@ -1211,7 +1206,7 @@ test('G1-P5 pins one immutable release while policy and pointer authority remain
               ],
               {
                 capabilityId: 'northstar.runtime:capability.surface-manifest',
-                maximumSupportedVersion: BILLING_ROLE_SOURCE_READER,
+                maximumSupportedVersion: SURFACE_READER_MAXIMUM,
               },
             );
           },
@@ -1236,7 +1231,7 @@ test('G1-P5 pins one immutable release while policy and pointer authority remain
                 ),
               'UNSUPPORTED_RUNTIME_CAPABILITY',
               new RegExp(
-                `requires version 999 and this runtime supports ${BILLING_ROLE_SOURCE_READER}`,
+                `requires version 999 and this runtime supports ${SURFACE_READER_MAXIMUM}`,
               ),
             );
           },
@@ -1267,7 +1262,7 @@ test('G1-P5 pins one immutable release while policy and pointer authority remain
                 ),
               'UNSUPPORTED_RUNTIME_CAPABILITY',
               new RegExp(
-                `requires version 999 and this runtime supports ${BILLING_ROLE_SOURCE_READER}`,
+                `requires version 999 and this runtime supports ${SURFACE_READER_MAXIMUM}`,
               ),
             );
           },

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-6 (estimate 456 s)
+// postgres-suite: postgres-11 (estimate 456 s)
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import { LEGACY_WORKFLOW_SDK_VERSION } from '../../packages/postgres-provider/src/workflow-sdk-version.js';
 import assert from 'node:assert/strict';

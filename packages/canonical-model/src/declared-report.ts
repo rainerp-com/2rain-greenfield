@@ -1,4 +1,3 @@
-import { SURFACE_READER_RUNGS } from './reader-rungs.js';
 import { canonicalize, canonicalizeAndHash } from './canonicalize.js';
 import {
   ReportBodyV1Schema,
@@ -344,7 +343,7 @@ export function reportBindingProblem(
   );
 }
 
-export const DECLARED_REPORT_READER = SURFACE_READER_RUNGS.declaredReport;
+export const DECLARED_REPORT_READER = 44;
 export function reportQueryId(reportId: string) {
   return reportId
     .replace(':report.custom_', ':query.custom_report_')

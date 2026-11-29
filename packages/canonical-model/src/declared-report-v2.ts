@@ -1,4 +1,3 @@
-import { SURFACE_READER_RUNGS } from './reader-rungs.js';
 import { canonicalize, canonicalizeAndHash } from './canonicalize.js';
 import {
   ReportBodyV2Schema,
@@ -25,10 +24,10 @@ const live = (row: Row | undefined): row is Row =>
  * age dimensions, declared links and line grain, min/max/average/distinct and
  * approved measure references). Assigned at the main-compat merge (50 is
  * WORKFLOW-2's record-created trigger reader). */
-export const REPORT_ANALYSIS_READER = SURFACE_READER_RUNGS.reportAnalysis;
+export const REPORT_ANALYSIS_READER = 51;
 /** A released named measure (trial or approved). Separable from v2 reports:
  * a measure can be released before any report binds it. */
-export const REPORT_MEASURE_READER = SURFACE_READER_RUNGS.reportMeasure;
+export const REPORT_MEASURE_READER = 52;
 /** Reader policy's group ceiling (ADR-0089 R3), checked against zero fill. */
 export const REPORT_GROUP_CEILING = 500;
 

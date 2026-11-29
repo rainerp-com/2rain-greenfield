@@ -55,6 +55,7 @@ const suiteDefinitions = [
       'test/unit/customize-screen.test.ts',
       'test/unit/date-time-field.test.ts',
       'test/unit/dev-environment.test.ts',
+      'test/unit/document-tax-customize.test.ts',
       'test/unit/field-validation.test.ts',
       'test/unit/fixture-process.test.ts',
       'test/unit/formula-validation.test.ts',
@@ -63,6 +64,7 @@ const suiteDefinitions = [
       'test/unit/language-conformance-ledger.test.ts',
       'test/unit/language-coverage-credit.test.ts',
       'test/unit/line-logical-field.test.ts',
+      'test/unit/line-rows.test.ts',
       'test/unit/line-totals.test.ts',
       'test/unit/location-definition.test.ts',
       'test/unit/logical-field.test.ts',
@@ -80,6 +82,7 @@ const suiteDefinitions = [
       'test/unit/sales-definition.test.ts',
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
+      'test/unit/tax-catalog-bindings.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
       'test/unit/workflow-triggers.test.ts',
       'test/unit/workspace-contract.test.ts',
@@ -120,6 +123,7 @@ const suiteDefinitions = [
     discoveryPattern: 'test/integration/**/*.test.ts',
     expectedFiles: [
       'test/integration/billing-booking-possession.test.ts',
+      'test/integration/billing-drafts.test.ts',
       'test/integration/billing-quote.test.ts',
       'test/integration/billing-release.test.ts',
       'test/integration/billing-rules.test.ts',
@@ -161,6 +165,7 @@ const suiteDefinitions = [
       'test/architecture/dependency-boundaries.test.ts',
       'test/architecture/evidence-on-demand.test.ts',
       'test/architecture/ledger-journal-core.test.ts',
+      'test/architecture/main-push.test.ts',
       'test/architecture/module-conformance-runtime.test.ts',
       'test/architecture/module-press-law.test.ts',
       'test/architecture/pilot-identity-boundary.test.ts',
@@ -170,6 +175,7 @@ const suiteDefinitions = [
       'test/architecture/record-state-writers.test.ts',
       'test/architecture/release-activation-boundary.test.ts',
       'test/architecture/release-persistence-boundary.test.ts',
+      'test/architecture/renumber.test.ts',
       'test/architecture/repository-hygiene.test.ts',
       'test/architecture/request-runtime-view-boundary.test.ts',
       'test/architecture/surface-data-binding.test.ts',
@@ -355,7 +361,7 @@ test('every PostgreSQL test file runs in exactly one suite script, the one its t
     );
   }
   // The general shards and the aggregates still cover every shard script.
-  for (let shard = 1; shard <= 20; shard += 1) {
+  for (let shard = 1; shard <= 50; shard += 1) {
     assert.ok(
       scripts[`test:postgres:${String(shard)}`]?.includes(
         POSTGRES_SUITE_RUNNER,
@@ -781,7 +787,39 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:18',
     'corepack pnpm test:postgres:19',
     'corepack pnpm test:postgres:20',
+    'corepack pnpm test:postgres:21',
+    'corepack pnpm test:postgres:22',
+    'corepack pnpm test:postgres:23',
+    'corepack pnpm test:postgres:24',
+    'corepack pnpm test:postgres:25',
+    'corepack pnpm test:postgres:26',
+    'corepack pnpm test:postgres:27',
+    'corepack pnpm test:postgres:28',
+    'corepack pnpm test:postgres:29',
+    'corepack pnpm test:postgres:30',
+    'corepack pnpm test:postgres:31',
+    'corepack pnpm test:postgres:32',
+    'corepack pnpm test:postgres:33',
+    'corepack pnpm test:postgres:34',
+    'corepack pnpm test:postgres:35',
+    'corepack pnpm test:postgres:36',
+    'corepack pnpm test:postgres:37',
+    'corepack pnpm test:postgres:38',
+    'corepack pnpm test:postgres:39',
+    'corepack pnpm test:postgres:40',
+    'corepack pnpm test:postgres:41',
+    'corepack pnpm test:postgres:42',
+    'corepack pnpm test:postgres:43',
+    'corepack pnpm test:postgres:44',
+    'corepack pnpm test:postgres:45',
+    'corepack pnpm test:postgres:46',
+    'corepack pnpm test:postgres:47',
+    'corepack pnpm test:postgres:48',
+    'corepack pnpm test:postgres:49',
+    'corepack pnpm test:postgres:50',
     'corepack pnpm test:postgres:composed',
+    'corepack pnpm test:postgres:composed-relation-install',
+    'corepack pnpm test:postgres:composed-advancement',
     'corepack pnpm test:postgres:commercial',
     'corepack pnpm test:postgres:sales',
     'corepack pnpm test:postgres:inventory:balances',
@@ -793,6 +831,8 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:browser:inventory',
     'corepack pnpm test:browser:composed',
     'corepack pnpm test:browser:customization',
+    'corepack pnpm test:browser:customization-fields',
+    'corepack pnpm test:browser:customization-orders',
     'corepack pnpm test:browser:rules',
     'corepack pnpm check:reachability',
   ];
@@ -802,9 +842,12 @@ test('CI runs every scaffold gate from a frozen install', () => {
   }
   assert.match(workflow, /^permissions:\n {2}contents: read$/mu);
   assert.match(workflow, /^ {2}quality:$/mu);
+  assert.match(workflow, /^ {2}architecture:$/mu);
   assert.match(workflow, /^ {2}performance:$/mu);
   assert.match(workflow, /^ {2}postgres:$/mu);
   assert.match(workflow, /^ {2}postgres-composed:$/mu);
+  assert.match(workflow, /^ {2}postgres-composed-relation-install:$/mu);
+  assert.match(workflow, /^ {2}postgres-composed-advancement:$/mu);
   assert.match(workflow, /^ {2}postgres-commercial:$/mu);
   assert.match(workflow, /^ {2}postgres-sales:$/mu);
   assert.match(workflow, /^ {2}postgres-inventory:$/mu);

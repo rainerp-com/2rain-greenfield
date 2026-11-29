@@ -1,4 +1,3 @@
-import { SURFACE_READER_RUNGS } from './reader-rungs.js';
 import {
   recordTemplateOffers,
   templateBindingConflict,
@@ -17,8 +16,7 @@ import {
   searchChildProblem,
 } from './picker-eligibility.js';
 
-export const LINE_CREATE_VALUES_SURFACE_FLOOR =
-  SURFACE_READER_RUNGS.lineCreateValues;
+export const LINE_CREATE_VALUES_SURFACE_FLOOR = 35;
 
 /** Typed declarations also prove their cross-entity and contextual references. */
 export function validateSurfaceWorkspaces(
@@ -1038,6 +1036,57 @@ export function validateSurfaceWorkspaces(
       fail(
         surface.surfaceId,
         'an editor must offer a picker for each required header relation',
+      );
+    // LINE-ROWS-1: a line's create-time links, each an active reference of
+    // the line row to the picker's entity. A required one must be offered,
+    // or every new line would be refused only at save.
+    const lineEntityId = lineQuery!.sourceEntity.targetId;
+    const lineInputIds = new Set(
+      editor.lineFields.map((field) => String(field.fieldId)),
+    );
+    for (const input of editor.lineRelations ?? []) {
+      const relation = model.relations.find(
+        (candidate) => candidate.relationId === input.fieldId,
+      );
+      const picker = queries.get(input.reference.queryId);
+      const pickerFields = [
+        ...input.reference.labelFieldIds,
+        ...(input.reference.detailFieldIds ?? []),
+      ];
+      if (
+        lineInputIds.has(input.fieldId) ||
+        input.fieldId === editor.parentRelationId ||
+        relation?.sourceEntity.targetId !== lineEntityId ||
+        relation.ownership !== 'reference' ||
+        relation.lifecycle !== 'active' ||
+        picker?.sourceEntity.targetId !== relation.targetEntity.targetId ||
+        !selects(input.reference.queryId, pickerFields) ||
+        !reads(
+          input.reference.getQueryId,
+          input.reference.queryId,
+          pickerFields,
+        )
+      )
+        fail(
+          surface.surfaceId,
+          'an editor line relation must name an active link of the line and its target List and get',
+        );
+      lineInputIds.add(input.fieldId);
+    }
+    if (
+      model.relations.some(
+        (candidate) =>
+          candidate.sourceEntity.targetId === lineEntityId &&
+          candidate.relationId !== editor.parentRelationId &&
+          candidate.ownership === 'reference' &&
+          candidate.lifecycle === 'active' &&
+          candidate.required &&
+          !lineInputIds.has(candidate.relationId),
+      )
+    )
+      fail(
+        surface.surfaceId,
+        'an editor must offer a picker for each required line relation',
       );
     if (
       fields.get(editor.lineNumberFieldId)?.entity.targetId !==

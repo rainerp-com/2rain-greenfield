@@ -121,7 +121,7 @@ test.afterAll(async () => {
 });
 
 // The opt-in Board and Map run their compact journeys on activated releases in
-// customize.composed-application.spec.ts and planner-map.spec.ts.
+// customize-journey-*.composed-application.spec.ts and planner-map.spec.ts.
 for (const archetype of SURFACE_ARCHETYPES.filter(
   (a) => a !== 'board' && a !== 'map',
 )) {

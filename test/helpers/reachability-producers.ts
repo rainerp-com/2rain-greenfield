@@ -52,6 +52,7 @@ export const reachabilityProducers = [
     'test/unit/customize-screen.test.ts',
     'test/unit/date-time-field.test.ts',
     'test/unit/dev-environment.test.ts',
+    'test/unit/document-tax-customize.test.ts',
     'test/unit/field-validation.test.ts',
     'test/unit/fixture-process.test.ts',
     'test/unit/formula-validation.test.ts',
@@ -60,6 +61,7 @@ export const reachabilityProducers = [
     'test/unit/language-conformance-ledger.test.ts',
     'test/unit/language-coverage-credit.test.ts',
     'test/unit/line-logical-field.test.ts',
+    'test/unit/line-rows.test.ts',
     'test/unit/line-totals.test.ts',
     'test/unit/location-definition.test.ts',
     'test/unit/logical-field.test.ts',
@@ -82,6 +84,7 @@ export const reachabilityProducers = [
     'test/unit/reminder-deadline.test.ts',
     'test/unit/surface-presentation.test.ts',
     'test/unit/workflow-triggers.test.ts',
+    'test/unit/tax-catalog-bindings.test.ts',
   ]),
   nodeProducer('compiler', 'quality', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
@@ -118,7 +121,7 @@ export const reachabilityProducers = [
     'test/agent/operations-agent.test.ts',
     'test/agent/party-discovery.test.ts',
   ]),
-  nodeProducer('architecture', 'quality', 'test:architecture', [
+  nodeProducer('architecture', 'architecture', 'test:architecture', [
     'test/architecture/**/*.test.ts',
   ]),
   nodeProducer(
@@ -130,7 +133,7 @@ export const reachabilityProducers = [
   ),
   // HOT-FILES-1: each PostgreSQL suite's files come from the
   // `// postgres-suite: <id>` tag in the file itself (postgres-suites.ts).
-  ...Array.from({ length: 20 }, (_, index) =>
+  ...Array.from({ length: 50 }, (_, index) =>
     postgresSuiteProducer(
       `postgres-${String(index + 1)}`,
       'postgres',
@@ -141,6 +144,16 @@ export const reachabilityProducers = [
     'postgres-composed',
     'postgres-composed',
     'test:postgres:composed',
+  ),
+  postgresSuiteProducer(
+    'postgres-composed-relation-install',
+    'postgres-composed-relation-install',
+    'test:postgres:composed-relation-install',
+  ),
+  postgresSuiteProducer(
+    'postgres-composed-advancement',
+    'postgres-composed-advancement',
+    'test:postgres:composed-advancement',
   ),
   postgresSuiteProducer(
     'postgres-commercial',
@@ -191,6 +204,16 @@ export const reachabilityProducers = [
     'browser-customization',
     'test:browser:customization',
     'apps/web/playwright.customization.config.ts',
+  ),
+  playwrightProducer(
+    'browser-customization-fields',
+    'test:browser:customization-fields',
+    'apps/web/playwright.customization-fields.config.ts',
+  ),
+  playwrightProducer(
+    'browser-customization-orders',
+    'test:browser:customization-orders',
+    'apps/web/playwright.customization-orders.config.ts',
   ),
   playwrightProducer(
     'browser-rules',
@@ -298,17 +321,6 @@ function nodeProducer(
   };
 }
 
-/** HOT-FILES-1: the script runs test/helpers/run-postgres-suite.ts <id>. */
-export const POSTGRES_SUITE_RUNNER = 'test/helpers/run-postgres-suite.ts';
-
-function postgresSuiteProducer(
-  id: string,
-  ciJob: string,
-  script: string,
-): ReachabilityProducer {
-  return nodeProducer(id, ciJob, script, postgresSuiteFiles(id));
-}
-
 function playwrightProducer(
   id: string,
   script: string,
@@ -327,4 +339,15 @@ function playwrightProducer(
     invocationEvidencePath: `test-results/reachability/${id}.argv.json`,
     implementation: { kind: 'script', manifestPath: 'package.json', script },
   };
+}
+
+/** HOT-FILES-1: the script runs test/helpers/run-postgres-suite.ts <id>. */
+export const POSTGRES_SUITE_RUNNER = 'test/helpers/run-postgres-suite.ts';
+
+function postgresSuiteProducer(
+  id: string,
+  ciJob: string,
+  script: string,
+): ReachabilityProducer {
+  return nodeProducer(id, ciJob, script, postgresSuiteFiles(id));
 }

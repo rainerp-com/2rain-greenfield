@@ -1,6 +1,6 @@
 // BUILD-MODE-1: the one switch file for the pre-tenant gate relaxations.
 //
-// `build-mode.json` at the root of the tree being checked names five switches.
+// `build-mode.json` at the root of the tree being checked names six switches (BUILD-MODE-2 added mergeTimeRenumbering).
 // A switch is on only when the file exists, `enabled` is true, the switch is
 // true, and NORTH_STAR_BUILD_MODE is not "off". A missing file means strict:
 // a fixture tree, or a tree after the hardening pass deletes the file, gets the
@@ -18,6 +18,7 @@ export const BUILD_MODE_SWITCHES = Object.freeze([
   'languageCoverageDigestRegeneration',
   'nameGuardReportOnly',
   'trainCapLifted',
+  'mergeTimeRenumbering',
 ]);
 
 /**

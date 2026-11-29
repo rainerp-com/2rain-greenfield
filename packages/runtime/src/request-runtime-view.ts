@@ -179,7 +179,8 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
   }),
   [REQUEST_RUNTIME_PROJECTION_FAMILIES.agent]: {
     capabilityId: 'northstar.runtime:capability.agent-discovery',
-    // HOT-FILES-1: the highest rung in AGENT_READER_RUNGS (reader-rungs.ts).
+    // HOT-FILES-1: the highest rung in AGENT_READER_RUNGS (reader-rungs.ts); a new
+    // rung is registered there, never written here.
     maximumSupportedVersion: AGENT_READER_MAXIMUM,
   },
   [REQUEST_RUNTIME_PROJECTION_FAMILIES.catalog]: {
@@ -188,7 +189,8 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
   },
   [REQUEST_RUNTIME_PROJECTION_FAMILIES.operation]: {
     capabilityId: 'northstar.runtime:capability.operation-catalog',
-    // HOT-FILES-1: the highest rung in OPERATION_READER_RUNGS.
+    // HOT-FILES-1: the highest rung in OPERATION_READER_RUNGS (reader-rungs.ts); a new
+    // rung is registered there, never written here.
     maximumSupportedVersion: OPERATION_READER_MAXIMUM,
   },
   [REQUEST_RUNTIME_FORMULA_RULE_FAMILY]: {
@@ -197,24 +199,14 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
   },
   [REQUEST_RUNTIME_PROJECTION_FAMILIES.query]: {
     capabilityId: 'northstar.runtime:capability.query-catalog',
-    // HOT-FILES-1: the highest rung in QUERY_READER_RUNGS.
+    // HOT-FILES-1: the highest rung in QUERY_READER_RUNGS (reader-rungs.ts); a new
+    // rung is registered there, never written here.
     maximumSupportedVersion: QUERY_READER_MAXIMUM,
   },
   [REQUEST_RUNTIME_PROJECTION_FAMILIES.surface]: {
     capabilityId: 'northstar.runtime:capability.surface-manifest',
-    // HOT-FILES-1: the highest rung in SURFACE_READER_RUNGS
-    // (packages/canonical-model/src/reader-rungs.ts), which records what each
-    // rung from 27 up reads. Rungs 1-26 and 33 predate constants: 8 declared
-    // workspaces and the shared scoped draft editor, 9 picker eligibility and
-    // typed Task inputs, 10 declared Lists, 11 editor defaults and scoped
-    // pickers, 12-13 List progress, views and row actions, 14 record alerts,
-    // multi-row Tasks and relation columns, 15 composition datasets, 16 draft
-    // create values, 17 List figures and form references, 18 launcher tiles
-    // (WAREHOUSE-MODE), 19 omitted form fields (LOCATIONS), 20 searches
-    // through children (CATALOG-EXTRAS), 21 supply (SUPPLY-WARNINGS), 22 ranked
-    // editor defaults and twelve-step Tasks, 23 declared form fields, 24 saved
-    // List layouts, 25 Today metric cards, 26 header relations and shared
-    // editors, 33 Board lifecycle views and form-based moves.
+    // HOT-FILES-1: the highest rung in SURFACE_READER_RUNGS (reader-rungs.ts); a new
+    // rung is registered there, never written here.
     maximumSupportedVersion: SURFACE_READER_MAXIMUM,
   },
 });

@@ -13,6 +13,7 @@ export const BUILD_MODE_SWITCHES = [
   'languageCoverageDigestRegeneration',
   'nameGuardReportOnly',
   'trainCapLifted',
+  'mergeTimeRenumbering',
 ] as const;
 export type BuildModeSwitchName = (typeof BUILD_MODE_SWITCHES)[number];
 

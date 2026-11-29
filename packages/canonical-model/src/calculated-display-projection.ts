@@ -1,4 +1,3 @@
-import { QUERY_READER_RUNGS } from './reader-rungs.js';
 import { z } from 'zod';
 
 import { canonicalizeAndHash } from './canonicalize.js';
@@ -6,8 +5,7 @@ import { canonicalizeAndHash } from './canonicalize.js';
 import type { BoundCalculatedDisplayField } from './calculated-display-bindings.js';
 import { CalculatedDisplayFieldDefinitionSchema } from './schemas.js';
 
-export const CALCULATED_DISPLAY_QUERY_READER =
-  QUERY_READER_RUNGS.calculatedDisplay;
+export const CALCULATED_DISPLAY_QUERY_READER = 4;
 export const DISPLAY_ARITHMETIC_KERNEL = 'northstar.display-arithmetic/v1';
 
 const decimal = z
