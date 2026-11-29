@@ -1,6 +1,6 @@
 # G12 slice 1 · Silent-harm read
 
-Read rainerp-com/2rain-greenfield from `d53d55e38e1a` through the packet tip. The posting code is at `9536b9925d60e2e843899d959218dd9b3605adb1`.
+Read rainerp-com/2rain-greenfield from `d53d55e38e1a` through the packet tip. The posting code is at `b8fb356cfba2e9c2daeeff66be3b043ba3abbf09`.
 Resolve the full tip with `git ls-remote origin refs/heads/packet/G12-DOCUMENT-POST-s1`.
 Start with the kernel guarantees, the open-item executor, the posting binder and migration 0080.
 Read the active journal writer in 0080 alongside migrations 0071, 0074, 0076 and 0079.
