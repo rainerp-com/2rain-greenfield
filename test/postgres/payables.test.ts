@@ -1057,7 +1057,7 @@ test(
             .revision,
           supplier_total: '10000.00',
         }),
-        refusedWith('INVENTORY_POSTING_INPUT_INVALID'),
+        { code: 'MALFORMED_SEMANTIC_OPERATION_REQUEST' },
       );
       const posted = await operate('vendor_bill_post', await edit('10000'));
       assert.equal(figures(posted).total, '10000.00');
