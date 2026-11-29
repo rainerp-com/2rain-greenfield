@@ -9,12 +9,12 @@
       "original": "(await lockActiveCompany(client, storage, workingCompany))",
       "replacement": "true",
       "test": {
-        "files": ["test/postgres/date-time-field.test.ts"],
+        "files": ["test/postgres/date-time-field-appointment-form.test.ts"],
         "namePattern": "a shared appointment form saves the displayed company and reopens its own zone"
       },
       "kills": [
         {
-          "file": "test/postgres/date-time-field.test.ts",
+          "file": "test/postgres/date-time-field-appointment-form.test.ts",
           "name": "a shared appointment form saves the displayed company and reopens its own zone",
           "expected": "shared capture requires a live working company"
         }
@@ -63,12 +63,14 @@
       "original": "? 'BEGIN ISOLATION LEVEL READ COMMITTED'",
       "replacement": "? 'BEGIN'",
       "test": {
-        "files": ["test/postgres/date-time-field.test.ts"],
+        "files": [
+          "test/postgres/date-time-field-preceding-and-ceiling.test.ts"
+        ],
         "namePattern": "one row over the window-index ceiling refuses the attempt by name while the source release keeps serving, and the build at the ceiling is measured"
       },
       "kills": [
         {
-          "file": "test/postgres/date-time-field.test.ts",
+          "file": "test/postgres/date-time-field-preceding-and-ceiling.test.ts",
           "name": "one row over the window-index ceiling refuses the attempt by name while the source release keeps serving, and the build at the ceiling is measured",
           "expected": "the post-lock count includes the committed crossing row"
         }

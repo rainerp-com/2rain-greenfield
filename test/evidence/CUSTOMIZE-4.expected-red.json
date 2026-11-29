@@ -9,12 +9,14 @@
       "original": "    AND (convert_from(payload, 'UTF8')::jsonb ->> 'kind') IS NOT DISTINCT FROM patch_kind",
       "replacement": "    AND true",
       "test": {
-        "files": ["test/postgres/customization-live.test.ts"],
+        "files": [
+          "test/postgres/customization-live-draft-and-purchase-order.test.ts"
+        ],
         "namePattern": "a drafted change is recorded append-only"
       },
       "kills": [
         {
-          "file": "test/postgres/customization-live.test.ts",
+          "file": "test/postgres/customization-live-draft-and-purchase-order.test.ts",
           "name": "a drafted change is recorded append-only beside its tenant revision and staged release, and nothing goes live",
           "expected": "the database refuses an identifier that differs from the payload"
         }

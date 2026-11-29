@@ -351,6 +351,27 @@ function applyRefusal(
         observed: { fieldId: collision.fieldId, label: collision.label },
       };
   }
+  // TAX-2: a destination field occupying one of the generated tax fields.
+  if (patch.kind === 'declareDocumentTax') {
+    const collision = (target.fields as Member[]).find(
+      (f) =>
+        (f.entity as Member)?.targetId === patch.entity &&
+        ['tax', 'tax point'].includes(String(f.label).toLowerCase()),
+    );
+    if (collision)
+      return {
+        code: 'FIELD_COLLISION',
+        subject: String(collision.fieldId),
+        expected: { entity: patch.entity },
+        observed: { fieldId: collision.fieldId, label: collision.label },
+      };
+    return {
+      code: 'RETIRED_TARGET',
+      subject: patch.entity,
+      expected: { kind: patch.kind, entity: patch.entity },
+      observed: outcome.message,
+    };
+  }
   if (patch.kind === 'addField' || patch.kind === 'addAddressField') {
     const label = patch.kind === 'addField' ? patch.field.label : patch.label;
     const collision = (target.fields as Member[]).find(

@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {
+  openItemAuthored,
+  compileOpenItems,
+  NOTE,
+  line,
+  note,
+  type Authored,
+} from '../helpers/open-item-fixture.js';
 
 import {
   DOCUMENT_POSTING_OPERATION_READER,
@@ -8,6 +16,8 @@ import {
 } from '../../packages/canonical-model/src/document-posting.js';
 import { DOCUMENT_POSTING_ENGINES } from '../../packages/canonical-model/src/document-posting-engines.js';
 import {
+  bindOpenItems,
+  OPEN_ITEM_POSTING_READER,
   CanonicalModelError,
   normalizeApplicationPackage,
   type VersionedNormalizedApplicationPackage,
@@ -392,4 +402,84 @@ test('DOCUMENT-POSTING amendment 10: a recordTransitioned workflow on the postin
     workflowTransitionTargets(unbound).get(draft)?.machineId,
     lifecycle,
   );
+});
+
+test('G12 binds one untaxed posting to a dated receivable and fences its catalog', () => {
+  const { authored, bindings } = openItemAuthored({ posting: true });
+  const compiled = compileOpenItems(authored, bindings);
+  assert.ok(
+    compiled.status === 'compiled',
+    JSON.stringify(compiled.status === 'compiled' ? [] : compiled.diagnostics),
+  );
+  assert.equal(
+    compiled.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+    )?.requiredRuntimeCapability.minimumVersion,
+    OPEN_ITEM_POSTING_READER,
+  );
+  const normalized = normalizeApplicationPackage(authored);
+  const checks: readonly [string, (definition: Authored) => void][] = [
+    [
+      'duplicate type',
+      (v) =>
+        v.openItemPostings.push(
+          v.openItemPostings.find((p: Authored) => p.openItemEntityId === NOTE),
+        ),
+    ],
+    [
+      'foreign field',
+      (v) =>
+        (v.openItemPostings.find(
+          (p: Authored) => p.openItemEntityId === NOTE,
+        ).counterRole.lineRoleFieldId = note('name')),
+    ],
+    [
+      'non-text field',
+      (v) =>
+        (v.openItemPostings.find(
+          (p: Authored) => p.openItemEntityId === NOTE,
+        ).counterRole.lineRoleFieldId = line('amount')),
+    ],
+    [
+      'unknown role',
+      (v) =>
+        v.openItemPostings[0].counterRole.allowedRoleIds.push(
+          'example.test:role.foreign',
+        ),
+    ],
+    [
+      'control role',
+      (v) =>
+        v.openItemPostings[0].counterRole.allowedRoleIds.push(
+          'northstar.ledger:role.customer_credit',
+        ),
+    ],
+    [
+      'tax role',
+      (v) =>
+        v.openItemPostings[0].counterRole.allowedRoleIds.push(
+          'northstar.ledger:role.tax_payable',
+        ),
+    ],
+    [
+      'missing date',
+      (v) =>
+        delete v.openItems.find((i: Authored) => i.entityId === NOTE)
+          .documentDateFieldId,
+    ],
+    [
+      'documentPosting',
+      (v) =>
+        (v.operations.find(
+          (op: Authored) => op.documentPosting,
+        ).documentPosting.header.entity = NOTE),
+    ],
+    ['posting rule', (v) => (v.postingRules = [{ sourceTypeId: NOTE }])],
+    ['taxed item', (v) => (v.documentTaxes = [{ entityId: NOTE }])],
+  ];
+  for (const [name, mutate] of checks) {
+    const changed = structuredClone(normalized);
+    mutate(changed);
+    assert.equal(bindOpenItems(changed).status, 'refused', name);
+  }
 });

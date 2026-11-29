@@ -540,3 +540,39 @@ test('two open-item types of one company never share a prefix (fix N2)', () => {
     'two open-item types were declared under one prefix',
   );
 });
+
+test('the formula projection rung is selected by a line lifecycle, a document posting or an open item alone', async () => {
+  // Merge of main into OPEN-ITEM-1 s3: main's disjunct (lineTransitions ||
+  // documentPosting) and s3's (documentPosting || openItems) are united.
+  const { formulaDeclaredAboveRuleRungs } =
+    await import('../../packages/postgres-provider/src/request-runtime-view-service.js');
+  const none = {
+    lineTransitions: false,
+    documentPosting: false,
+    openItems: false,
+    otherFeature: false,
+    declaresRuleProjection: true,
+  };
+  for (const feature of [
+    'lineTransitions',
+    'documentPosting',
+    'openItems',
+  ] as const) {
+    assert.equal(
+      formulaDeclaredAboveRuleRungs({ ...none, [feature]: true }),
+      true,
+      feature,
+    );
+    // The projection's own declaration still decides.
+    assert.equal(
+      formulaDeclaredAboveRuleRungs({
+        ...none,
+        [feature]: true,
+        declaresRuleProjection: false,
+      }),
+      false,
+      feature,
+    );
+  }
+  assert.equal(formulaDeclaredAboveRuleRungs(none), false);
+});

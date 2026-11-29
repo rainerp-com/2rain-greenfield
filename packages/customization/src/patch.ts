@@ -1,5 +1,6 @@
 import { TemplateBindingPatchSchema } from './record-template-binding.js';
 import { BillingPlanSchema } from '../../canonical-model/src/billing.js';
+import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
 import { MapViewRevisionSchema } from './map-revision.js';
 import { AddReportRevisionSchema } from './report-revision.js';
 import { AddMeasureRevisionSchema } from './measure-revision.js';
@@ -42,6 +43,8 @@ import {
  * Targets are canonical ids, never labels, so re-applying a recorded patch to
  * the base it was authored against is deterministic interpretation.
  */
+export const MAXIMUM_LIFECYCLE_TRANSITIONS = 24;
+
 export const CUSTOMIZATION_PATCH_VERSION =
   'northstar.customization-patch/v1' as const;
 
@@ -235,7 +238,9 @@ const declareLifecycle = z.strictObject({
       }),
     )
     .min(2)
-    .max(8),
+    // LINE-ROWS-1 (G6; owner ruling 2026-11-28): up to twelve states. A
+    // twelve-state process needs more than twelve moves, so 24.
+    .max(MAXIMUM_LIFECYCLE_STATES),
   transitions: z
     .array(
       z.strictObject({
@@ -245,8 +250,37 @@ const declareLifecycle = z.strictObject({
       }),
     )
     .min(1)
-    .max(12),
+    .max(MAXIMUM_LIFECYCLE_TRANSITIONS),
 });
+
+/**
+ * LINE-ROWS-1 (G6; owner ruling 2026-11-28): a declared lifecycle grows
+ * add-only after publish. New states append after the existing ones and new
+ * actions join existing or new states; nothing existing is renamed, removed,
+ * reordered or re-pointed, and the initial state stays. At most twelve
+ * states in all.
+ */
+const extendLifecycle = z
+  .strictObject({
+    kind: z.literal('extendLifecycle'),
+    entity: canonicalId,
+    states: z
+      .array(
+        z.strictObject({
+          label,
+          role: z
+            .enum(['success', 'attention', 'blocked', 'inProgress'])
+            .optional(),
+        }),
+      )
+      .max(MAXIMUM_LIFECYCLE_STATES - 2),
+    transitions: z
+      .array(z.strictObject({ label, from: label, to: label }))
+      .max(MAXIMUM_LIFECYCLE_TRANSITIONS),
+  })
+  .refine((value) => value.states.length + value.transitions.length > 0, {
+    message: 'an extension adds at least one state or action',
+  });
 
 const addLineTable = z.strictObject({
   kind: z.literal('addLineTable'),
@@ -324,6 +358,28 @@ export const AddDateTimeFieldSchema = z.strictObject({
   zoneSource: DateTimeZoneSourceSchema,
 });
 
+// TAX-2: declare document tax on a document type that already carries an
+// issuing role with lines (an open item). The member adds the fields the tax
+// block names, by IDs generated from the entity and fixed labels, and appends
+// the `documentTaxes` entry; the platform assesses tax at issue.
+export const DeclareDocumentTaxSchema = z.strictObject({
+  kind: z.literal('declareDocumentTax'),
+  schemaVersion: z.literal('v6'),
+  entity: canonicalId.describe('A listed taxable document type, by its ID.'),
+  taxPoint: z
+    .boolean()
+    .optional()
+    .describe(
+      'Add an optional "Tax point" date on the document: the date tax is assessed at, else the document date. Required for a credit-side document, which carries the original document\'s date.',
+    ),
+  lineExemptions: z
+    .boolean()
+    .optional()
+    .describe(
+      'Add optional "Exemption reason" and "Exempt components" text fields on each line.',
+    ),
+});
+
 // Price publication and source attachment have separate authority. This
 // authored member carries structural choices only.
 const rateStructure = z
@@ -367,6 +423,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   addLink,
   addLineTable,
   declareLifecycle,
+  extendLifecycle,
+  DeclareDocumentTaxSchema,
   arrangeLayout,
   saveListView,
   DocumentTemplateRevisionSchema.extend({
@@ -505,6 +563,8 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addLink',
   'addLineTable',
   'declareLifecycle',
+  'extendLifecycle',
+  'declareDocumentTax',
   'arrangeLayout',
   'addLayoutRevision',
   'addMapViewRevision',

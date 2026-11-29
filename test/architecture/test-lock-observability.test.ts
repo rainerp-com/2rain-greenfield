@@ -24,6 +24,8 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 
+import { postgresSuiteFiles } from '../helpers/postgres-suites.js';
+
 const lockRunnerPath = 'scripts/run-with-test-lock.mjs';
 const registryPath = 'scripts/test-lock-registry.mjs';
 const matrixRunnerPath = 'scripts/run-matrix.sh';
@@ -1164,7 +1166,7 @@ function governedScripts(): readonly (readonly [string, string])[] {
   // individually leased, CI-invoked scripts. Its outer lease spans their children.
   assert.equal(
     manifest.scripts?.['test:postgres'],
-    "node scripts/run-with-test-lock.mjs exclusive -- bash -c 'corepack pnpm test:postgres:1 && corepack pnpm test:postgres:2 && corepack pnpm test:postgres:3 && corepack pnpm test:postgres:4 && corepack pnpm test:postgres:5 && corepack pnpm test:postgres:6 && corepack pnpm test:postgres:7 && corepack pnpm test:postgres:8 && corepack pnpm test:postgres:9 && corepack pnpm test:postgres:10 && corepack pnpm test:postgres:11 && corepack pnpm test:postgres:12 && corepack pnpm test:postgres:13 && corepack pnpm test:postgres:14 && corepack pnpm test:postgres:15 && corepack pnpm test:postgres:16 && corepack pnpm test:postgres:17 && corepack pnpm test:postgres:18 && corepack pnpm test:postgres:19 && corepack pnpm test:postgres:20'",
+    "node scripts/run-with-test-lock.mjs exclusive -- bash -c 'corepack pnpm test:postgres:1 && corepack pnpm test:postgres:2 && corepack pnpm test:postgres:3 && corepack pnpm test:postgres:4 && corepack pnpm test:postgres:5 && corepack pnpm test:postgres:6 && corepack pnpm test:postgres:7 && corepack pnpm test:postgres:8 && corepack pnpm test:postgres:9 && corepack pnpm test:postgres:10 && corepack pnpm test:postgres:11 && corepack pnpm test:postgres:12 && corepack pnpm test:postgres:13 && corepack pnpm test:postgres:14 && corepack pnpm test:postgres:15 && corepack pnpm test:postgres:16 && corepack pnpm test:postgres:17 && corepack pnpm test:postgres:18 && corepack pnpm test:postgres:19 && corepack pnpm test:postgres:20 && corepack pnpm test:postgres:21 && corepack pnpm test:postgres:22 && corepack pnpm test:postgres:23 && corepack pnpm test:postgres:24 && corepack pnpm test:postgres:25 && corepack pnpm test:postgres:26 && corepack pnpm test:postgres:27 && corepack pnpm test:postgres:28 && corepack pnpm test:postgres:29 && corepack pnpm test:postgres:30 && corepack pnpm test:postgres:31 && corepack pnpm test:postgres:32 && corepack pnpm test:postgres:33 && corepack pnpm test:postgres:34 && corepack pnpm test:postgres:35 && corepack pnpm test:postgres:36 && corepack pnpm test:postgres:37 && corepack pnpm test:postgres:38 && corepack pnpm test:postgres:39 && corepack pnpm test:postgres:40 && corepack pnpm test:postgres:41 && corepack pnpm test:postgres:42 && corepack pnpm test:postgres:43 && corepack pnpm test:postgres:44 && corepack pnpm test:postgres:45 && corepack pnpm test:postgres:46 && corepack pnpm test:postgres:47 && corepack pnpm test:postgres:48 && corepack pnpm test:postgres:49 && corepack pnpm test:postgres:50'",
   );
   assert.equal(
     manifest.scripts?.['test:postgres:inventory'],
@@ -1276,6 +1278,12 @@ export function stripCommentsAndStrings(source: string): string {
 function entryFiles(command: string): string[] {
   const files = new Set<string>();
   addSourceTokens(files, command, '.');
+  // HOT-FILES-1: a PostgreSQL suite script names its producer, not its files;
+  // the runner executes exactly the files that producer's tags name.
+  const suite = /run-postgres-suite\.ts (\S+)$/u.exec(command)?.[1];
+  if (suite !== undefined) {
+    for (const path of postgresSuiteFiles(suite)) files.add(resolve(path));
+  }
   if (command.includes('playwright test')) {
     for (const path of globSync('apps/web/test/browser/**/*.spec.ts')) {
       files.add(resolve(path));

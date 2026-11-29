@@ -1,3 +1,4 @@
+// postgres-suite: postgres-commercial
 /**
  * OPEN-ITEM-1 slice 3, fix round F1 on PostgreSQL: a declared open-item role
  * is one-way. A receipt type built by one change and declared an open item

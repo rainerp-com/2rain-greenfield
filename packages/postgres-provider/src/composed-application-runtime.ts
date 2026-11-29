@@ -117,6 +117,7 @@ import {
   type CurrentPolicyPermissionBinding,
 } from './current-policy.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
+import { TAX_CATALOG_BINDINGS } from './tax-catalog.js';
 
 const compiledApplicationVersion =
   'northstar.web:compiled-application-release/v1' as const;
@@ -1124,6 +1125,8 @@ export async function provisionLocalDemoReleaseAuthorization(
       resourceId: 'northstar.runtime:customization.application',
     },
     ADDRESS_CONNECTOR_CONFIGURE_BINDING,
+    // TAX-2: the local demo's full role holds the tax catalog permissions.
+    ...TAX_CATALOG_BINDINGS,
   ];
   await provisionLocalDemoAuthorization(
     adminPool,

@@ -112,6 +112,7 @@ import {
 } from './module-runtime-interpreter.js';
 import type { ModuleWriteInvariantProvider } from './module-write-invariants.js';
 import { withTrustedRequestTransaction } from './request-context.js';
+import { runThenCleanup } from './run-then-cleanup.js';
 import { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
 
 type ResultSetVersion =
@@ -564,12 +565,13 @@ export class PostgresReleaseVerificationService {
         this.workflowVerifierPool,
       );
       return (async () => {
-        try {
-          await executor.verifyLegalEntityScopeOmissions();
-          return await execute(executor, view);
-        } finally {
-          await executor.archiveProbeRecords();
-        }
+        return runThenCleanup(
+          async () => {
+            await executor.verifyLegalEntityScopeOmissions();
+            return execute(executor, view);
+          },
+          () => executor.archiveProbeRecords(),
+        );
       })();
     });
   }

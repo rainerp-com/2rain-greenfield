@@ -1,0 +1,281 @@
+import type { Pool, PoolClient } from 'pg';
+
+import {
+  authorizeCurrentPolicy,
+  trustedContextForRequestRuntimeView,
+  type CurrentPolicyGateway,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import type { CurrentPolicyPermissionBinding } from './current-policy.js';
+import {
+  withTrustedRequestRead,
+  withTrustedRequestTransaction,
+} from './request-context.js';
+
+/**
+ * TAX-2: the tax catalog's caller (migration 0072, TAX-EVIDENCE-1 s1) and the
+ * document-tax read (0079). The permissions are fixed platform IDs on one
+ * capability; these bindings let the live policy decide them, so a tenant role
+ * can hold them. Every call checks the binding here first, and the SQL checks
+ * the live grant and its scope again (a grant revoked between the two
+ * refuses there).
+ */
+export const TAX_CATALOG_RESOURCE_ID = 'northstar.tax:capability.tax_catalog';
+
+const taxBinding = (
+  action: string,
+  name: string,
+  scopeMode: 'membershipOnly' | 'resource',
+): CurrentPolicyPermissionBinding =>
+  Object.freeze({
+    action,
+    permissionId: `northstar.tax:permission.${name}`,
+    resourceId: TAX_CATALOG_RESOURCE_ID,
+    scopeMode,
+  });
+
+export const TAX_CATALOG_READ_BINDING = taxBinding(
+  'read',
+  'tax_catalog_read',
+  'membershipOnly',
+);
+export const TAX_CATALOG_WRITE_BINDING = taxBinding(
+  'configure',
+  'tax_catalog_write',
+  'membershipOnly',
+);
+export const TAX_REGISTRATION_READ_BINDING = taxBinding(
+  'read',
+  'registration_read',
+  'resource',
+);
+export const TAX_REGISTRATION_WRITE_BINDING = taxBinding(
+  'configure',
+  'registration_write',
+  'resource',
+);
+export const DOCUMENT_TAX_READ_BINDING = taxBinding(
+  'read',
+  'document_tax_read',
+  'resource',
+);
+
+export const TAX_CATALOG_BINDINGS: readonly CurrentPolicyPermissionBinding[] =
+  Object.freeze([
+    TAX_CATALOG_READ_BINDING,
+    TAX_CATALOG_WRITE_BINDING,
+    TAX_REGISTRATION_READ_BINDING,
+    TAX_REGISTRATION_WRITE_BINDING,
+    DOCUMENT_TAX_READ_BINDING,
+  ]);
+
+export class TaxCatalogRefusal extends Error {
+  override readonly name = 'TaxCatalogRefusal';
+  constructor(readonly reason: string) {
+    super(reason);
+  }
+}
+
+export interface TaxCodeInForce {
+  readonly codeId: string;
+  readonly code: string;
+  readonly label: string;
+  readonly version: number;
+  readonly effectiveFrom: string;
+  readonly components: readonly {
+    readonly componentId: string;
+    readonly jurisdictionId: string;
+    readonly ratePercent: string;
+    readonly recoverablePercent: string;
+  }[];
+}
+
+export interface TaxReview {
+  readonly reviewId: string;
+  readonly digest: string;
+  readonly action: 'putCode' | 'putRegistration';
+  readonly proposal: Readonly<Record<string, unknown>>;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+const DAY = /^\d{4}-\d{2}-\d{2}$/u;
+const CODE_COLUMNS = `code_id AS "codeId", code, label, version,
+  effective_from::text AS "effectiveFrom", components`;
+
+/** The SQL refusal reason (`tax.*`), or the error itself when it is not one. */
+function refusal(error: unknown): never {
+  const message = error instanceof Error ? error.message : '';
+  if (/^(?:tax|openItem)\.[A-Za-z]+$/u.test(message))
+    throw new TaxCatalogRefusal(message);
+  throw error;
+}
+
+export class PostgresTaxCatalog {
+  constructor(
+    private readonly pool: Pool,
+    private readonly policy: CurrentPolicyGateway,
+  ) {}
+
+  /** The active codes in force on a day (tenant-shared). */
+  readCodes(view: RequestRuntimeView, day: string) {
+    if (!DAY.test(day)) throw new TaxCatalogRefusal('tax.readUnavailable');
+    return this.read(view, TAX_CATALOG_READ_BINDING, null, async (client) => {
+      const result = await client.query<TaxCodeInForce>(
+        `SELECT ${CODE_COLUMNS} FROM platform.tax_read_codes($1::date)`,
+        [day],
+      );
+      return result.rows;
+    });
+  }
+
+  /** One code's version in force on a day; refuses by name. */
+  readCode(view: RequestRuntimeView, codeId: string, day: string) {
+    if (!UUID.test(codeId) || !DAY.test(day))
+      throw new TaxCatalogRefusal('tax.readUnavailable');
+    return this.read(view, TAX_CATALOG_READ_BINDING, null, async (client) => {
+      const result = await client.query<TaxCodeInForce>(
+        `SELECT ${CODE_COLUMNS} FROM platform.tax_read_code($1::uuid,$2::date)`,
+        [codeId, day],
+      );
+      return result.rows[0]!;
+    });
+  }
+
+  readRegistrations(view: RequestRuntimeView, companyId: string) {
+    if (!UUID.test(companyId))
+      throw new TaxCatalogRefusal('tax.readUnavailable');
+    return this.read(
+      view,
+      TAX_REGISTRATION_READ_BINDING,
+      companyId,
+      async (client) =>
+        (
+          await client.query(
+            `SELECT registration_id AS "registrationId", jurisdiction_id AS "jurisdictionId",
+                    registration_number AS "registrationNumber", effective_from::text AS "effectiveFrom",
+                    effective_to::text AS "effectiveTo"
+               FROM platform.tax_read_registrations($1::uuid)`,
+            [companyId],
+          )
+        ).rows,
+    );
+  }
+
+  /** A document's stored assessment (0079); refuses outside its company. */
+  readDocumentTax(
+    view: RequestRuntimeView,
+    companyId: string,
+    documentEntityId: string,
+    recordId: string,
+  ) {
+    if (!UUID.test(companyId) || !UUID.test(recordId))
+      throw new TaxCatalogRefusal('tax.readUnavailable');
+    return this.read(
+      view,
+      DOCUMENT_TAX_READ_BINDING,
+      companyId,
+      async (client) => {
+        const row = (
+          await client.query<{ r: { companyId: string } }>(
+            'SELECT platform.document_tax_read($1,$2::uuid) AS r',
+            [documentEntityId, recordId],
+          )
+        ).rows[0]!.r;
+        // The company the caller asked under must be the stored one.
+        if (row.companyId !== companyId)
+          throw new TaxCatalogRefusal('tax.readUnavailable');
+        return row;
+      },
+    );
+  }
+
+  /** Step 1 of a confirmation-class change, bound to the view's release and fence. */
+  async review(
+    view: RequestRuntimeView,
+    action: 'putCode' | 'putRegistration',
+    proposal: Readonly<Record<string, unknown>>,
+    companyId: string | null = null,
+  ): Promise<TaxReview> {
+    await this.allow(view, this.writeBinding(action), companyId);
+    return this.write(view, async (client) => {
+      const result = await client.query<{ r: TaxReview }>(
+        'SELECT platform.tax_review($1::uuid,$2::bigint,$3,$4::jsonb) AS r',
+        [
+          view.release.releaseId,
+          view.pointer.fence,
+          action,
+          JSON.stringify(proposal),
+        ],
+      );
+      return result.rows[0]!.r;
+    });
+  }
+
+  /** Step 2: confirm exactly the reviewed digest. */
+  async confirm(
+    view: RequestRuntimeView,
+    reviewed: TaxReview,
+    companyId: string | null = null,
+  ) {
+    if (!UUID.test(reviewed.reviewId))
+      throw new TaxCatalogRefusal('tax.reviewUnavailable');
+    await this.allow(view, this.writeBinding(reviewed.action), companyId);
+    return this.write(view, async (client) => {
+      const result = await client.query<{ r: Record<string, unknown> }>(
+        'SELECT platform.tax_confirm($1::uuid,$2) AS r',
+        [reviewed.reviewId, reviewed.digest],
+      );
+      return result.rows[0]!.r;
+    });
+  }
+
+  private writeBinding(action: 'putCode' | 'putRegistration') {
+    return action === 'putCode'
+      ? TAX_CATALOG_WRITE_BINDING
+      : TAX_REGISTRATION_WRITE_BINDING;
+  }
+
+  private async allow(
+    view: RequestRuntimeView,
+    binding: CurrentPolicyPermissionBinding,
+    companyId: string | null,
+  ) {
+    if (binding.scopeMode === 'resource' && companyId === null)
+      throw new TaxCatalogRefusal('tax.writeDenied');
+    const decision = await authorizeCurrentPolicy(
+      this.policy,
+      view,
+      binding.permissionId,
+      companyId === null ? null : { legalEntityId: companyId },
+    );
+    if (decision.decision !== 'ALLOW')
+      throw new TaxCatalogRefusal(
+        binding.action === 'read' ? 'tax.readUnavailable' : 'tax.writeDenied',
+      );
+  }
+
+  private async read<T>(
+    view: RequestRuntimeView,
+    binding: CurrentPolicyPermissionBinding,
+    companyId: string | null,
+    run: (client: PoolClient) => Promise<T>,
+  ): Promise<T> {
+    await this.allow(view, binding, companyId);
+    return withTrustedRequestRead(
+      this.pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) => run(client).catch(refusal),
+    );
+  }
+
+  private write<T>(
+    view: RequestRuntimeView,
+    run: (client: PoolClient) => Promise<T>,
+  ): Promise<T> {
+    return withTrustedRequestTransaction(
+      this.pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) => run(client).catch(refusal),
+    );
+  }
+}

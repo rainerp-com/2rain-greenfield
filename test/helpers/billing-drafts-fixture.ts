@@ -1,0 +1,188 @@
+/**
+ * BILLING-1 s3b: a tenant-built agreement (the G1 fixture's) billed weekly in
+ * advance, whose charges are drafted as lines of a tenant-declared receivable
+ * "fee note" (the OPEN-ITEM fixture's), through Generate charges. Both record
+ * types are built by Customize patches; the drafts binding and the Generate
+ * operation are given as data, because no Customize member declares them yet
+ * (G2), as the open-item and role-binding fixtures do.
+ *
+ * Agreements and fee notes are a test case only: every block is general
+ * (rule 17), and nothing here is code under packages/.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+import { BILLING_GENERATE_CAPABILITY } from '../../packages/canonical-model/src/billing.js';
+import {
+  canonicalize,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
+import * as customization from '../../packages/customization/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  compileOpenItems,
+  NOTE,
+  NOTE_LINES,
+  openItemAuthored,
+  type Authored,
+} from './open-item-fixture.js';
+import {
+  bindPlan,
+  headerInterval,
+  NS,
+  operation,
+  patches as roleBindingPatches,
+  query,
+} from './role-binding-fixture.js';
+
+export const WEEKLY_PLAN = 'agreement-weekly';
+export const GENERATE = operation('agreement_billing_generate');
+const permission = (local: string) => `${NS}:permission.custom_${local}`;
+const ref = (kind: string, targetId: string) => ({
+  kind,
+  schemaVersion: 'v6',
+  targetId,
+});
+
+/** CAD 30 a day, invoiced every seven days; time in advance (set below). */
+const weeklyPlan = {
+  schemaVersion: 'v6',
+  id: WEEKLY_PLAN,
+  version: '1',
+  currency: 'CAD',
+  serviceUnit: 'agreement',
+  schedule: { kind: 'fixedDays', days: 7 },
+  slots: [{ kind: 'money', id: 'daily', currency: 'CAD', scale: 2 }],
+  components: [
+    {
+      id: 'time',
+      kind: 'time',
+      base: 'serviceInterval',
+      stage: 'beforeMinimum',
+      taxClassification: 'standard',
+      rates: { day: 'daily' },
+    },
+  ],
+};
+
+/** The agreement patches (the account is the open-item fixture's own). */
+const agreementPatches = [
+  ...roleBindingPatches.filter(
+    (patch) =>
+      !(patch.kind === 'addRecordType' && patch.label === 'Account') &&
+      patch.kind !== 'addRatePlanVersion',
+  ),
+  { kind: 'addRatePlanVersion', schemaVersion: 'v6', ratePlan: weeklyPlan },
+];
+
+export function billingDraftsAuthored(): {
+  authored: Authored;
+  bindings: { action: string; permissionId: string; resource: string }[];
+} {
+  const { authored, bindings: given } = openItemAuthored({
+    extraPatches: agreementPatches,
+  });
+  const bindings = [...given] as {
+    action: string;
+    permissionId: string;
+    resource: string;
+  }[];
+  // A rate table proposal is a JSON document longer than the default text.
+  for (const entry of authored.fields as Authored[])
+    if (String(entry.fieldId).endsWith('_billing_proposal'))
+      entry.fieldType.maximumLength = 4000;
+  bindPlan(authored, bindings, WEEKLY_PLAN, 'agreement', headerInterval);
+  // The supplier writes the fee note's company, account, currency and state,
+  // and a line's parent and amount: every other field is optional.
+  for (const entry of authored.fields as Authored[])
+    if (
+      [NOTE, NOTE_LINES].includes(entry.entity?.targetId) &&
+      entry.presence === 'required' &&
+      !String(entry.fieldId).endsWith('_currency') &&
+      !String(entry.fieldId).endsWith('_amount')
+    )
+      entry.presence = 'optional';
+  // Generate: a dedicated create grant on the fee note, reading back the quote.
+  const create = (authored.permissions as Authored[]).find(
+    (p) => p.permissionId === permission('fee_note_create'),
+  );
+  assert.ok(create, 'missing the fee note create permission');
+  const generateP = permission('agreement_billing_generate');
+  authored.permissions.push({ ...create, permissionId: generateP });
+  bindings.push({ action: 'create', permissionId: generateP, resource: NOTE });
+  const update = (authored.operations as Authored[]).find(
+    (o) => o.operationId === operation('agreement_update'),
+  );
+  assert.ok(update, 'missing the agreement update operation');
+  authored.operations.push({
+    ...update,
+    operationId: GENERATE,
+    tier: 'o1',
+    permission: ref('permissionReference', generateP),
+    readBack: ref('queryReference', query('agreement_billing_quote')),
+    effect: {
+      kind: 'registeredCapabilityEffect',
+      schemaVersion: 'v6',
+      capability: ref('capabilityReference', BILLING_GENERATE_CAPABILITY),
+    },
+  });
+  delete authored.operations.at(-1).precondition;
+  authored.capabilityRequirements.push({
+    capabilityId: BILLING_GENERATE_CAPABILITY,
+    capabilityVersion: 1,
+    declaredEffects: ['recordMutation'],
+    kind: 'capabilityRequirement',
+    requiredProjections: [
+      'storage',
+      'policy',
+      'query',
+      'operation',
+      'surface',
+      'agent',
+      'reporting',
+      'verification',
+    ],
+    schemaVersion: 'v6',
+    supportStatus: 'supported',
+  });
+  const plan = (authored.billingPlans as Authored[]).find(
+    (p) => p.id === WEEKLY_PLAN,
+  )!;
+  // Advance time needs its interval source, so it is declared with the
+  // binding (the patch validates the plan alone).
+  plan.components[0].timing = { when: 'advance' };
+  plan.bindings = {
+    ...plan.bindings,
+    arrearsSource: { kind: 'agreedInterval' },
+    drafts: { generateOperationId: GENERATE, documentEntityId: NOTE },
+  };
+  return { authored, bindings };
+}
+
+/** The installable compiled application for the fixture package. */
+export function billingDraftsApplication() {
+  const { bootstrap } = parseCompiledApplication(
+    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  );
+  const { authored, bindings } = billingDraftsAuthored();
+  const compiled = compileOpenItems(authored, bindings);
+  assert.ok(
+    compiled.status === 'compiled',
+    JSON.stringify(compiled.status === 'compiled' ? [] : compiled.diagnostics),
+  );
+  return {
+    schemaVersion: 'northstar.web:compiled-application-release/v1',
+    application: customization.serializeRelease({
+      compiled,
+      normalizedDefinitionBytes: new TextEncoder().encode(
+        canonicalize(
+          normalizeApplicationPackage({
+            ...authored,
+            package: { ...authored.package, provenance: 'firstParty' },
+          }),
+        ),
+      ),
+    }),
+    bootstrap: customization.serializeRelease(bootstrap),
+  };
+}

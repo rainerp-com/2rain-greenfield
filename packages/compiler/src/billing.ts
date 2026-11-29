@@ -1,9 +1,13 @@
 import type { VersionedNormalizedApplicationPackage } from '@north-star/canonical-model';
 import {
+  BILLING_GENERATE_CAPABILITY,
   BILLING_QUOTE_CAPABILITY,
   BILLING_TERMS_CAPABILITY,
   billingEvidenceQuery,
+  type AuthoredBillingPlan,
 } from '../../canonical-model/src/billing.js';
+import { bindOpenItems } from '../../canonical-model/src/open-item.js';
+import { resolveEngineRoleSource } from '../../canonical-model/src/engine-role-source.js';
 import {
   BILLING_PARENT_QUERY_KEY,
   billingPlanRoles,
@@ -22,7 +26,9 @@ export function billingBindingProblem(
   // Every bound plan's quote query and terms writes sit inside the Billing
   // grants: several plans may share one grant pair, as the old names forced.
   const boundQuotes = new Set<string>(),
-    boundWrites = new Set<string>();
+    boundWrites = new Set<string>(),
+    boundGenerates = new Set<string>(),
+    generators = new Set<string>();
   for (const { bindings } of plans)
     if (bindings) {
       boundQuotes.add(bindings.quoteQueryId);
@@ -30,6 +36,8 @@ export function billingBindingProblem(
         .add(bindings.publishOperationId)
         .add(bindings.overrideOperationId)
         .add(bindings.assignmentOperationId);
+      if (bindings.drafts)
+        boundGenerates.add(bindings.drafts.generateOperationId);
     }
   for (const p of plans) {
     const b = p.bindings;
@@ -133,6 +141,44 @@ export function billingBindingProblem(
       if (p.components.some((c) => c.kind === 'fixed' && c.perQuantity))
         return 'BILLING_METER_SOURCE_REQUIRED';
     }
+    // BILLING-G8: cumulative readings beside an interval or service-use
+    // source, as reading and instant pairs on the billed record. A reading is
+    // an exact quantity in its stream's unit, its instant a date-time; every
+    // bound field is distinct and selected by the evidence query. The parse
+    // already ties each declared stream to exactly one meter.
+    const readings = b.meterReadings;
+    if (readings) {
+      const fields = readings.flatMap((m) =>
+        m.readings.flatMap((r) => [r.readingFieldId, r.instantFieldId]),
+      );
+      // Under service use the return moves and the agreed end does not, so
+      // a reading stamped with the agreed end would sit in the wrong cycle
+      // (build review finding 4).
+      if (
+        arrears?.kind === 'periodMeter' ||
+        (billingEvidenceQuery(arrears) !== undefined &&
+          readings.some((m) =>
+            m.readings.some(
+              (r) => r.instantFieldId === b.agreedInterval?.endFieldId,
+            ),
+          )) ||
+        new Set(fields).size !== fields.length ||
+        readings.some((m) =>
+          m.readings.some((r) => {
+            const type = selectedField(source, r.readingFieldId)?.fieldType;
+            return (
+              type?.kind !== 'quantityFieldType' ||
+              type.baseUnit.targetId !== m.unit ||
+              type.scale > 9 ||
+              type.precision - type.scale > 18 ||
+              selectedField(source, r.instantFieldId)?.fieldType.kind !==
+                'dateTimeFieldType'
+            );
+          }),
+        )
+      )
+        return 'BILLING_METER_SOURCE_REQUIRED';
+    }
     const evidence = billingEvidenceQuery(arrears);
     if (evidence) {
       // Any read model that implements the declared service-use protocol can
@@ -174,6 +220,7 @@ export function billingBindingProblem(
       outer?.queryType !== 'get' ||
       !billingPlanRoles(def, p) ||
       (arrears?.kind !== 'periodMeter' &&
+        !readings &&
         p.components.some((c) => c.kind === 'meter'))
     )
       return 'BILLING_SOURCE_FIELDS_REQUIRED';
@@ -209,7 +256,21 @@ export function billingBindingProblem(
       return 'Billing requires distinct registered operations and exact scoped source, terms and explanation queries under the Billing grants.';
     owners.add(b.quoteQueryId);
     writes.forEach((id) => publishers.add(id));
+    if (b.drafts) {
+      if (generators.has(b.drafts.generateOperationId))
+        return 'BILLING_DRAFT_TARGET_INVALID';
+      generators.add(b.drafts.generateOperationId);
+      const problem = billingDraftProblem(def, p, boundGenerates);
+      if (problem) return problem;
+    }
   }
+  for (const op of def.operations)
+    if (
+      op.effect.kind === 'registeredCapabilityEffect' &&
+      op.effect.capability.targetId === BILLING_GENERATE_CAPABILITY &&
+      !generators.has(op.operationId)
+    )
+      return 'Unbound billing generate operation';
   for (const q of def.queries)
     if (
       'readModel' in q &&
@@ -224,4 +285,118 @@ export function billingBindingProblem(
       !publishers.has(op.operationId)
     )
       return 'Unbound billing terms operation';
+}
+
+type V6 = Extract<
+  VersionedNormalizedApplicationPackage,
+  { languageVersion: 'v6' }
+>;
+
+/**
+ * BILLING-1 s3b: a plan's drafts bind to a declared receivable document type
+ * with lines, resolved through its compiled issue binding (never by name).
+ * Billing writes a draft's company, counterparty, currency and state, and a
+ * line's parent and amount, nothing else, so every other required field or
+ * link would refuse each draft at insert. The customer must be a required
+ * link to the counterparty's record type: a typed code is never a party.
+ * Generate is a registered operation of the generate capability that reads
+ * back the plan's quote, under a dedicated create grant on the document type
+ * that no other operation holds (a transition's grant is a holder too, R4).
+ */
+function billingDraftProblem(
+  def: V6,
+  p: AuthoredBillingPlan,
+  boundGenerates: ReadonlySet<string>,
+): string | undefined {
+  const invalid = 'BILLING_DRAFT_TARGET_INVALID';
+  const b = p.bindings!;
+  const drafts = b.drafts!;
+  const bound = bindOpenItems(def);
+  if (bound.status !== 'bound') return invalid;
+  const item = [...bound.binding.operations.values()].find(
+    (binding) =>
+      binding.bindingVersion === 'openItem.issue/v1' &&
+      binding.item.entityId === drafts.documentEntityId,
+  );
+  const document =
+    item?.bindingVersion === 'openItem.issue/v1' ? item.item : undefined;
+  if (
+    !document ||
+    document.direction !== 'receivable' ||
+    document.side !== 'debit' ||
+    !document.lines
+  )
+    return invalid;
+  const lines = document.lines;
+  const counterparty = def.relations.find(
+    (r) => r.relationId === document.counterpartyRelationId,
+  );
+  const source = def.queries.find((q) => q.queryId === b.evidenceQueryId);
+  const customer =
+    source && b.agreedInterval
+      ? resolveEngineRoleSource(
+          def,
+          source.sourceEntity.targetId,
+          b.agreedInterval.customerFieldId,
+        )
+      : undefined;
+  if (
+    !counterparty ||
+    customer?.kind !== 'link' ||
+    !customer.relation.required ||
+    customer.relation.targetEntity.targetId !==
+      counterparty.targetEntity.targetId
+  )
+    return invalid;
+  const written = new Set([
+    document.currencyFieldId,
+    lines.amountFieldId,
+    document.stateFieldId,
+  ]);
+  const writtenLinks = new Set([
+    document.counterpartyRelationId,
+    lines.relationId,
+  ]);
+  const entities = new Set([document.entityId, lines.entityId]);
+  if (
+    def.fields.some(
+      (f) =>
+        entities.has(f.entity.targetId) &&
+        f.lifecycle === 'active' &&
+        f.presence === 'required' &&
+        !written.has(f.fieldId),
+    ) ||
+    def.relations.some(
+      (r) =>
+        entities.has(r.sourceEntity.targetId) &&
+        r.lifecycle === 'active' &&
+        r.required &&
+        !writtenLinks.has(r.relationId),
+    )
+  )
+    return invalid;
+  const op = def.operations.find(
+    (o) => o.operationId === drafts.generateOperationId,
+  );
+  const permission = def.permissions.find(
+    (a) =>
+      a.permissionId === op?.permission.targetId && a.lifecycle === 'active',
+  );
+  if (
+    !op ||
+    op.lifecycle !== 'active' ||
+    op.effect.kind !== 'registeredCapabilityEffect' ||
+    op.effect.capability.targetId !== BILLING_GENERATE_CAPABILITY ||
+    op.readBack.targetId !== b.quoteQueryId ||
+    permission?.action !== 'create' ||
+    permission.resource.targetId !== document.entityId ||
+    def.operations.some(
+      (o) =>
+        o.lifecycle === 'active' &&
+        !boundGenerates.has(o.operationId) &&
+        o.permission.targetId === permission.permissionId,
+    )
+  )
+    return invalid;
+  return undefined;
 }

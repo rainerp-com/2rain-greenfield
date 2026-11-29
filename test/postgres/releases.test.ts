@@ -1,3 +1,4 @@
+// postgres-suite: postgres-3 (estimate 49 s)
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -92,6 +93,7 @@ import {
   normalizedBytes,
 } from '../compiler/helpers.js';
 import { compileReportFixture } from '../helpers/reports-preceding-release.js';
+import { LINE_TRANSITION_OPERATION_READER } from '../../packages/canonical-model/src/line-rows.js';
 import {
   LINE_LOGICAL_FIELD_READER,
   LOGICAL_FIELD_READER,
@@ -2270,6 +2272,133 @@ test('release admission refuses a line logical release below the line rung, and 
       reason,
     );
     stored.mock.restore();
+  }
+});
+
+test('release admission binds every line transition header guard to the stored definition', async (t) => {
+  // LINE-ROWS-1 (guard review Q3): a line move's compiled parentStates is
+  // the one the stored definition derives. Forged bytes that widen the
+  // header states, name another header field, or drop the guard are refused
+  // by name; the floor stays 12, so only this binding can refuse them.
+  const ns = 'northstar.app';
+  const fixture = await compileReportFixture([
+    {
+      kind: 'changeSet',
+      patches: [
+        {
+          kind: 'addRecordType',
+          label: 'Job',
+          companyOwnership: 'entityOwned',
+          fields: [{ label: 'Name', type: 'text', required: true }],
+        },
+        {
+          kind: 'addLineTable',
+          entity: `${ns}:entity.custom_job`,
+          label: 'Tasks',
+          fields: [{ label: 'Description', type: 'text' }],
+        },
+        {
+          kind: 'declareLifecycle',
+          entity: `${ns}:entity.custom_job`,
+          initial: 'Planned',
+          states: [
+            { label: 'Planned' },
+            { label: 'Active' },
+            { label: 'Closed' },
+          ],
+          transitions: [
+            { label: 'Start', from: 'Planned', to: 'Active' },
+            { label: 'Close', from: 'Active', to: 'Closed' },
+          ],
+        },
+        {
+          kind: 'declareLifecycle',
+          entity: `${ns}:entity.custom_job_lines`,
+          initial: 'Booked',
+          states: [{ label: 'Booked' }, { label: 'Out' }],
+          transitions: [{ label: 'Deliver', from: 'Booked', to: 'Out' }],
+        },
+      ],
+    },
+  ] as never);
+  const catalogFamily = PROJECTION_FAMILY_IDS.operationCatalog;
+  const reference = fixture.compiled.bundle.releaseManifest.projections.find(
+    ({ familyId }) => familyId === catalogFamily,
+  )!;
+  assert.equal(
+    reference.requiredRuntimeCapability.minimumVersion,
+    LINE_TRANSITION_OPERATION_READER,
+  );
+  const definition = parseNormalizedApplicationPackageJson(
+    fixture.normalizedDefinitionBytes,
+  );
+  const closed = definition.stateMachines
+    .find(({ entity }) => entity.targetId === `${ns}:entity.custom_job`)!
+    .states.map(({ stateId }) => stateId)
+    .find((stateId) => stateId.endsWith('closed'))!;
+  assert.ok(closed);
+  type Guarded = {
+    parentStates?: { stateFieldId: string; stateIds: string[] };
+  };
+  const forge = (mutate: (guarded: Guarded) => void) =>
+    rewriteProjectionPayload(fixture.compiled, catalogFamily, (payload) => {
+      const guarded = (payload.operations as Guarded[]).filter((operation) =>
+        Object.hasOwn(operation, 'parentStates'),
+      );
+      assert.equal(guarded.length, 1);
+      mutate(guarded[0]!);
+    });
+  const context = await contextFor(requestEntry(), 'session-a');
+  const pool = new pg.Pool();
+  t.after(() => pool.end());
+  const reached = 'A candidate reached the staging transaction';
+  t.mock.method(pool, 'connect', () => {
+    throw new Error(reached);
+  });
+  const repository = new PostgresImmutableReleaseRepository(pool);
+  t.mock.method(repository, 'getAppPackageRevision', async () => ({
+    ...revisionCommand(context, revisionA, fixture.normalizedDefinitionBytes),
+    createdAt: '2026-11-28T00:00:00.000Z',
+  }));
+  const stage = (candidate: CompileSuccess) =>
+    repository.stageTenantReleaseCandidate(context, {
+      appPackageRevisionId: revisionA,
+      compiledRelease: candidate,
+      createdBy: context.principalId,
+      environmentId: context.environmentId,
+      releaseId: releaseA,
+      tenantId: context.tenantId,
+    });
+  // The honest catalog passes admission and reaches the transaction.
+  await assert.rejects(stage(fixture.compiled), { message: reached });
+  for (const [reason, candidate] of [
+    [
+      'a closed header state added',
+      forge((guarded) => {
+        guarded.parentStates!.stateIds = [
+          ...guarded.parentStates!.stateIds,
+          closed,
+        ].sort();
+      }),
+    ],
+    [
+      'another header field named',
+      forge((guarded) => {
+        guarded.parentStates!.stateFieldId = `${ns}:field.custom_job_name`;
+      }),
+    ],
+    [
+      'the guard dropped',
+      forge((guarded) => {
+        delete guarded.parentStates;
+      }),
+    ],
+  ] as const) {
+    await assert.rejects(
+      stage(candidate),
+      { code: 'LINE_TRANSITION_PROJECTION_CONTRACT_MISMATCH' },
+      `a forged parentStates was admitted: ${reason}`,
+    );
   }
 });
 

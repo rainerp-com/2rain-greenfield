@@ -4,6 +4,7 @@ import type {
 } from './schemas.js';
 import { CanonicalModelError, diagnostic } from './diagnostics.js';
 import { pickerEligibilityProblem } from './picker-eligibility.js';
+import { MAXIMUM_LINE_RELATIONS } from './line-rows.js';
 
 /** Closed, cross-reference checked composition. No expression or arbitrary property path executes. */
 export function validateSurfaceCompositions(
@@ -134,8 +135,47 @@ export function validateSurfaceCompositions(
         surface.surfaceId,
       );
       const fields = fieldsFor(queryId);
+      // LINE-ROWS-1: a dataset row's own to-one link (a line's unit), shown
+      // as the label its target's List joins under that List's policy.
+      const rowsEntity = queries.get(queryId)?.sourceEntity.targetId;
+      const rowRelation = (field: string) =>
+        relations
+          ? undefined
+          : model.relations.find(
+              (relation) =>
+                relation.relationId === field &&
+                relation.ownership === 'reference' &&
+                relation.sourceEntity.targetId === rowsEntity,
+            );
+      if (
+        values.filter((column) => rowRelation(column.field)).length >
+        MAXIMUM_LINE_RELATIONS
+      )
+        fail(surface.surfaceId, 'a dataset names at most four row links');
       for (const column of values) {
         const related = relations ? recordRelation(column.field) : undefined;
+        const rowLink = rowRelation(column.field);
+        if (rowLink) {
+          const target =
+            column.reference && queries.get(column.reference.query.targetId);
+          if (
+            !target ||
+            column.format ||
+            column.reference!.query.kind !== 'queryReference' ||
+            target.queryType !== 'list' ||
+            target.sourceEntity.targetId !== rowLink.targetEntity.targetId ||
+            !target.selections.some(
+              (selection) =>
+                selection.field.targetId ===
+                column.reference!.labelField.targetId,
+            )
+          )
+            fail(
+              surface.surfaceId,
+              "a row link column reads its label through the target's List",
+            );
+          continue;
+        }
         if (related) {
           // Read through the related record's own get, under its own policy.
           if (
