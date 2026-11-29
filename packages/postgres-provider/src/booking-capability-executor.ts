@@ -92,6 +92,7 @@ interface BookingDecision {
   placesNamed?: number;
   shortPlaces?: number;
   releasedPlaces?: number;
+  conflictPlaces?: number;
   limit?: boolean;
   unitKey?: string;
   change?: string;
@@ -111,6 +112,7 @@ export function bookingDecision(result: BookingDecision) {
     'placesNamed',
     'shortPlaces',
     'releasedPlaces',
+    'conflictPlaces',
     'limit',
     'unitKey',
     'change',

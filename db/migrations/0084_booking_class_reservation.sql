@@ -92,7 +92,7 @@ DECLARE decision timestamptz; proposed tstzrange; BEGIN
     WHERE d.resource_key=NEW.resource_key;
   proposed:=NEW.occupied_interval*tstzrange(decision,NULL,'[)');
   IF EXISTS (SELECT FROM platform.booking_commitments c WHERE c.resource_key=NEW.resource_key AND c.booking_id<>NEW.booking_id
-    AND c.binding->>'operation'='recordOutage' AND c.state='confirmed' AND c.occupied_interval && proposed)
+    AND c.binding->>'operation'='recordOutage' AND c.state IN ('confirmed','inUse') AND c.occupied_interval && proposed)
     THEN RAISE EXCEPTION 'booking.unitOutage'; END IF;
   IF NEW.parent_id IS NOT NULL AND NOT isempty(proposed) AND EXISTS (SELECT FROM platform.booking_commitments c
     WHERE c.resource_key=NEW.resource_key AND c.booking_id<>NEW.booking_id AND c.state='inUse' AND upper(c.occupied_interval)<=decision)
@@ -1055,6 +1055,28 @@ DECLARE own platform.booking_owner_cursors; f platform.booking_commitments; lead
 -- sequence: release fence, one ascending diary statement (the member's class row comes from
 -- the closure), idempotency key, endpoint tree, policy epoch, every grant in its company,
 -- exact approval, receipt replay, owner revision, ordered owner cursors, post-lock decision.
+-- An outage changes another owner's class claim only when the caller may release a
+-- place of that claim in the owner's own stored company. The answer never names the owner.
+CREATE FUNCTION north_star_internal.booking_outage_owner_allowed(t uuid,e uuid,r uuid,storage jsonb,principal uuid,
+  class_binding jsonb,member_entity text,owner_entity text,owner_record uuid,owner_company uuid,owner_slot text,owner_binding jsonb)
+RETURNS boolean LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE change_op jsonb; BEGIN
+  SELECT opn INTO change_op FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations') opn
+    WHERE opn->>'lifecycle'='active' AND opn#>>'{effect,capability,targetId}'='northstar.booking:capability.commitments'
+      AND opn#>>'{booking,bindingVersion}'='booking.class/v1' AND opn#>>'{booking,operation}'='releaseUnit'
+      AND opn#>>'{booking,ownerEntity}'=owner_entity AND opn#>>'{booking,slotId}'=owner_slot
+      AND opn#>>'{booking,resourceEntity}'=class_binding->>'resourceEntity' AND opn#>>'{booking,memberEntity}'=member_entity
+      AND opn#>>'{booking,declarationRevision}'=owner_binding->>'declarationRevision'
+    ORDER BY opn->>'operationId' LIMIT 1;
+  IF change_op IS NULL OR north_star_internal.booking_endpoint(t,e,storage,owner_entity,owner_record,false)
+    IS DISTINCT FROM owner_company THEN RETURN false; END IF;
+  PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,change_op->>'permissionId',
+    owner_entity,coalesce(change_op->'excludedRoleKeys','[]'));
+  PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,change_op#>>'{booking,ownerReadPermission}',owner_entity);
+  RETURN true;
+EXCEPTION WHEN raise_exception THEN RETURN false; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.booking_outage_owner_allowed(uuid,uuid,uuid,jsonb,uuid,jsonb,text,text,uuid,uuid,text,jsonb) FROM PUBLIC;
+
 CREATE FUNCTION north_star_internal.booking_apply_class(t uuid,e uuid,r uuid,fence_number bigint,op jsonb,key uuid,input jsonb,actor jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
 DECLARE
@@ -1071,7 +1093,7 @@ DECLARE
   prior_fact platform.booking_commitments; fact platform.booking_commitments; place platform.booking_commitments;
   released platform.booking_commitments; prior_answers jsonb; now_answer record; auto boolean:=false; readmit boolean:=false;
   endpoint record; plans jsonb; pins uuid[]; missing jsonb; affected record; change_op jsonb;
-  places integer; parents uuid[]; latest integer; change text; result jsonb; receipt uuid:=gen_random_uuid(); BEGIN
+  places integer; parents uuid[]; denied uuid[]:='{}'; latest integer; change text; result jsonb; receipt uuid:=gen_random_uuid(); BEGIN
   PERFORM north_star_internal.booking_require_isolation();
   IF command IS NULL OR command NOT IN ('assignUnit','releaseUnit','addMember','removeMember','recordOutage')
     OR class_binding->>'kind' IS DISTINCT FROM 'class' OR class_binding->>'memberEntity' IS NULL OR class_binding->>'memberReadPermission' IS NULL
@@ -1253,9 +1275,20 @@ DECLARE
       PERFORM north_star_internal.booking_bind_class(t,e,r,class_key,class_binding);
       prior_answers:=north_star_internal.booking_class_before(ARRAY[class_key],decision,term.occupied);
       -- Physical possession survives the outage. Its overlap is a visible conflict.
+      -- F4: the outage always records. A place whose owner the caller may not change in
+      -- that owner's own company stays on the unit and reads as a conflict with the
+      -- outage (never healthy); only authorized owners lose or re-home places.
+      FOR affected IN SELECT DISTINCT c.booking_id,c.slot_id,c.binding,o.entity_id,o.record_id,o.company_id
+        FROM platform.booking_commitments p JOIN platform.booking_commitments c ON c.booking_id=p.parent_id
+        JOIN platform.booking_owner_cursors o ON o.owner_key=c.owner_key
+        WHERE p.resource_key=unit_diary.resource_key AND p.parent_id IS NOT NULL AND p.state IN ('hold','confirmed')
+          AND p.occupied_interval && term.occupied ORDER BY c.booking_id LOOP
+        IF NOT north_star_internal.booking_outage_owner_allowed(t,e,r,storage,principal,class_binding,unit_diary.entity_id,
+          affected.entity_id,affected.record_id,affected.company_id,affected.slot_id,affected.binding)
+          THEN denied:=denied||affected.booking_id; END IF; END LOOP;
       WITH released_pins AS (UPDATE platform.booking_commitments p SET state='cancelled'
         WHERE p.resource_key=unit_diary.resource_key AND p.parent_id IS NOT NULL AND p.state IN ('hold','confirmed')
-          AND p.occupied_interval && term.occupied RETURNING p.booking_id)
+          AND p.occupied_interval && term.occupied AND NOT (p.parent_id=ANY(denied)) RETURNING p.booking_id)
         SELECT ARRAY(SELECT booking_id FROM released_pins ORDER BY booking_id) INTO pins;
       IF cardinality(pins)>64 THEN RAISE EXCEPTION 'booking.lockSetLimit'; END IF;
       INSERT INTO platform.booking_commitments (tenant_id,environment_id,owner_key,slot_id,resource_key,kind,assigned_unit_key,
@@ -1274,24 +1307,17 @@ DECLARE
       FOR affected IN SELECT c.booking_id,c.revision,c.slot_id,c.binding,o.entity_id,o.record_id,o.company_id
         FROM platform.booking_commitments c JOIN platform.booking_owner_cursors o USING(owner_key)
         WHERE c.booking_id=ANY(parents) ORDER BY c.booking_id LOOP
-        SELECT opn INTO change_op FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations') opn
-          WHERE opn->>'lifecycle'='active' AND opn#>>'{effect,capability,targetId}'='northstar.booking:capability.commitments'
-            AND opn#>>'{booking,bindingVersion}'='booking.class/v1' AND opn#>>'{booking,operation}'='releaseUnit'
-            AND opn#>>'{booking,ownerEntity}'=affected.entity_id AND opn#>>'{booking,slotId}'=affected.slot_id
-            AND opn#>>'{booking,resourceEntity}'=class_binding->>'resourceEntity' AND opn#>>'{booking,memberEntity}'=unit_diary.entity_id
-            AND opn#>>'{booking,declarationRevision}'=affected.binding->>'declarationRevision'
-          ORDER BY opn->>'operationId' LIMIT 1;
-        /* The public refusal never names the inaccessible owner. */ BEGIN
-          IF change_op IS NULL OR north_star_internal.booking_endpoint(t,e,storage,affected.entity_id,affected.record_id,false)
-            IS DISTINCT FROM affected.company_id THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
-          PERFORM north_star_internal.booking_require_permission(t,e,principal,affected.company_id,change_op->>'permissionId',
-            affected.entity_id,coalesce(change_op->'excludedRoleKeys','[]'));
-          PERFORM north_star_internal.booking_require_permission(t,e,principal,affected.company_id,change_op#>>'{booking,ownerReadPermission}',affected.entity_id);
-        EXCEPTION WHEN raise_exception THEN RAISE EXCEPTION 'booking.affectedOwnerDenied'; END;
+        IF affected.booking_id=ANY(denied) OR NOT north_star_internal.booking_outage_owner_allowed(t,e,r,storage,principal,class_binding,
+          unit_diary.entity_id,affected.entity_id,affected.record_id,affected.company_id,affected.slot_id,affected.binding) THEN
+          -- An unauthorized owner with no released pin keeps its claim unchanged; the
+          -- class read reports its unhomed place as a conflict.
+          denied:=denied||affected.booking_id; CONTINUE; END IF;
         UPDATE platform.booking_commitments SET revision=revision+1,
           short_places=short_places+coalesce((missing->>affected.booking_id::text)::integer,0)
           WHERE booking_id=affected.booking_id AND revision=affected.revision;
         IF NOT FOUND THEN RAISE EXCEPTION 'booking.staleRevision'; END IF; END LOOP;
+      parents:=ARRAY(SELECT x FROM unnest(parents) x WHERE NOT (x=ANY(denied)) ORDER BY x);
+      missing:=missing-ARRAY(SELECT x::text FROM unnest(denied) x);
       INSERT INTO platform.booking_class_assignments SELECT t,e,p.parent_id,c.revision,p.booking_id,p.resource_key,'released',input->>'reason',decision
         FROM platform.booking_commitments p JOIN platform.booking_commitments c ON c.booking_id=p.parent_id WHERE p.booking_id=ANY(pins);
       -- Name the released pin in assignment history when that claim lost a place.
@@ -1301,6 +1327,8 @@ DECLARE
         WHERE p.booking_id=ANY(pins) AND missing ? p.parent_id::text;
       result:=north_star_internal.booking_record_set(t,e,ARRAY[fact.booking_id]||parents,fact.booking_id,r,actor,action,key,input,decision,decision,
         jsonb_build_object('releasedPlaces',cardinality(pins),'shortPlaces',(SELECT coalesce(sum(value::integer),0) FROM jsonb_each_text(missing)),
+          'conflictPlaces',(SELECT count(*) FROM platform.booking_commitments p WHERE p.resource_key=unit_diary.resource_key
+            AND p.parent_id IS NOT NULL AND p.state IN ('hold','confirmed') AND p.occupied_interval && term.occupied),
           'limit',NOT now_answer.exact));
       RETURN result; END CASE;
   EXCEPTION WHEN exclusion_violation THEN

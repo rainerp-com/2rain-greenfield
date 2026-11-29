@@ -180,7 +180,7 @@
       "name": "booking-class-affected-owner",
       "claim": "Each affected booking owner requires its own scoped write permission.",
       "file": "db/migrations/0084_booking_class_reservation.sql",
-      "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,affected.company_id,change_op->>'permissionId',\n            affected.entity_id,coalesce(change_op->'excludedRoleKeys','[]'));",
+      "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,change_op->>'permissionId',\n    owner_entity,coalesce(change_op->'excludedRoleKeys','[]'));",
       "replacement": "NULL; -- omit affected owner's write authorization",
       "test": {
         "files": ["test/postgres/booking-class-reservation.test.ts"],

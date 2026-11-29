@@ -50,6 +50,7 @@ interface Result {
   unitId?: string;
   shortPlaces?: number;
   releasedPlaces?: number;
+  conflictPlaces?: number;
   invocationId?: string;
   placesNamed?: number;
 }
@@ -417,15 +418,24 @@ const run = async (only: string): Promise<void> => {
         await refreshPolicy();
         who = fixtureId('ordinary');
         await as(left, who);
+        // The outage always records (F4). Without the other company's write grant its
+        // place stays on the unit and reads as a conflict; the broken unit is never free.
+        const partial = await ok('recordOutage', outage(4, 71, '09:00-10:00'));
         assert.equal(
-          (await apply('recordOutage', outage(4, 71, '09:00-11:00'))).refused,
-          'booking.affectedOwnerDenied',
+          partial.releasedPlaces,
+          0,
           'outage changed another company without its write grant',
         );
+        assert.equal(partial.conflictPlaces, 1);
         assert.equal((await places(claim.bookingId))[0]!.state, 'confirmed');
         who = staff;
         await as(left, who);
-        const result = await ok('recordOutage', outage(4, 71, '09:00-11:00'));
+        assert.equal(
+          (await apply('hold', hold(5, 71, '09:00-10:00'), 'unit')).refused,
+          'booking.unitOutage',
+          'a broken unit accepted a new booking inside its recorded outage',
+        );
+        const result = await ok('recordOutage', outage(6, 71, '10:00-11:00'));
         const events = await admin.query(
           `SELECT v.payload#>>'{ownerScope,value,companyId}' AS company,
           v.payload#>>'{owners,value,0,ownerRef,recordId}' AS owner,jsonb_array_length(v.payload#>'{owners,value}') AS count
@@ -437,7 +447,7 @@ const run = async (only: string): Promise<void> => {
         assert.deepEqual(
           events.rows,
           [
-            { company: company0, owner: owner(4), count: 1 },
+            { company: company0, owner: owner(6), count: 1 },
             { company: company1, owner: owner(3), count: 1 },
           ].sort((a, b) => a.company.localeCompare(b.company)),
         );
