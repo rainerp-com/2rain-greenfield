@@ -1,15 +1,15 @@
 # X39-UNITS-S1 · Save a measured quantity
-Status: in progress on packet/X39-UNITS-S1. Executable tip a4c2054d1. Provisional operation reader 17 and migration 0087.
-Evidence: [PostgreSQL](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305754368) · [controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305413504) · [snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305754012). Proof in progress.
-A declared quantity group saves an exact measured length for a sawmill, volume for a water utility or count for a distributor with the original entry and factor.
-Compiler-provided fixtures exercise related records through ordinary operations for a maintenance shop, packaging business or laboratory and check the result through an independent read.
-Scope and review focus: two renamed tenant fixtures, one direct conversion, release fence, catalogue locks, every writer and archived rollback. First-party pricing, stock posting and UI belong to later slices.
-A6 owner ruling amends ADR-0068: direct owner, reverse owner, direct company, reverse company. Setup rejects a second live rule in either direction for the same scope.
-Before first tenant: run the predecessor binary, forward/rollback and writer races, money/isolation review and the reconciled posting replay. Verification archives its arranged catalogue identities. Test it yourself: run the measured-entry unit test and dispatch the PostgreSQL file.
-Checklist: pending PostgreSQL and mutation evidence.
-1. Tenant, environment, stored company and registered catalogue read grants govern lookup.
-2. Presence follows declared quantity entries. The operation reader ladder supplies the floor.
-4. Missing rules and partial pairs refuse, including nonidentity zero. Optional blanks stay absent.
-6. The operation and both template insertion sites use the prepared mutation. Published decimal template defaults require a contract decision.
-7. Refusal grep matches measured-entry.test.ts and exact-unit-quantity.test.ts. The files run and controls exercise them.
-8. Lookup and opposite-direction setup statements keep every bound SQL parameter.
+Status · Owner-based entry verified. Fixed-code verification and saved decimal template members remain open. Executable tip `f548d6b7b9f6e08b055642bfd21bb71eba2a6594` on `packet/X39-UNITS-S1`. Provisional operation reader 17 and migration 0087.
+Evidence · All five PostgreSQL files and all ten mutation controls passed on the executable tip. [Files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46308391550) · [Controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46308391487) · [Schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305754012).
+A declared quantity group freezes the original entry, exact factor and base for a sawmill measuring lengths, a utility measuring water or a distributor counting cases.
+Compiler-declared scenarios arrange related records through their registered creates and check persisted results through a query for a repair shop, packaging business or laboratory. Verification archives its catalogue fixtures.
+A release swap protects saved measurements, including archived rows, for a clinic, fabrication shop or rental company. Critical review covers lookup locks, read grants, the pointer fence and independent verification.
+A6 owner ruling amends ADR-0068. Precedence is direct owner, reverse owner, direct company, reverse company. Setup refuses a second live rule in either direction for the same scope and unit pair.
+Slice 1 uses test declarations only. Fixed-code verification currently reserves the code across archive. Before first tenant, settle repeat verification, exercise the predecessor binary and complete worker, import and posting replay. First-party stock and pricing follow in later slices.
+checklist: pass for admitted paths. Test it yourself with `node --import tsx --test test/unit/exact-unit-quantity.test.ts test/unit/measured-entry.test.ts`.
+1. Trusted tenant, environment, stored company and actual catalogue grants govern lookup. Hidden, foreign, archived and unknown inputs give the same refusal.
+2. The declaration enables the feature. The reader registry supplies the floor.
+4. Missing conversions refuse even for zero. Partial pairs refuse. An absent optional quantity stays absent.
+6. Create, update, AI and both template insertions use the prepared row. Published templates accept a unit alone and refuse its application. A complete saved decimal member needs a contract decision. Workflow dispatch shares the interpreter.
+7. The two measured PostgreSQL files and two touched unit files cover every test matching a changed refusal. The controls run both unit files.
+8. Both lookup shapes and opposite-direction rule setup retain every bound SQL parameter.
