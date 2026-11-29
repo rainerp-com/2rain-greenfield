@@ -62,6 +62,7 @@ const suiteDefinitions = [
       'test/unit/location-definition.test.ts',
       'test/unit/logical-field.test.ts',
       'test/unit/map-imagery.test.ts',
+      'test/unit/merge-queue.test.ts',
       'test/unit/module-provider-error-mappings.test.ts',
       'test/unit/observability.test.ts',
       'test/unit/openai-model.test.ts',

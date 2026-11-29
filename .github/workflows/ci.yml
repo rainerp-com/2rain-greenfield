@@ -1,10 +1,12 @@
 name: CI
 # GitHub assigns run-name before a diff can be read. An automatic promotion
 # dispatches a named full run and propagates its exact result to the request.
-run-name: CI ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'main' || (github.ref == 'refs/heads/main' || inputs.tier == 'full' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && 'full' || 'quick' }} · ${{ inputs.merge_sha || github.sha }}
+run-name: CI ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'main' || (github.event_name == 'merge_group' || startsWith(github.ref, 'refs/heads/gh-readonly-queue/') || github.ref == 'refs/heads/main' || inputs.tier == 'full' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && 'full' || 'quick' }} · ${{ inputs.merge_sha || github.sha }}
 
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
   push:
     branches:
       - main
@@ -31,7 +33,7 @@ permissions:
 # Main runs one group per commit: pushes run in parallel and none is
 # cancelled or held behind an earlier push. Packet refs cancel superseded runs.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ inputs.merge_sha && format('pr-{0}', inputs.pr_number) || github.ref }}-${{ github.ref == 'refs/heads/main' && !inputs.merge_sha && format('sha-{0}', github.sha) || github.ref != 'refs/heads/main' && inputs.tier || 'auto' }}
+  group: ${{ github.event_name == 'merge_group' && github.ref || format('ci-{0}-{1}-{2}', github.workflow, inputs.merge_sha && format('pr-{0}', inputs.pr_number) || github.ref, github.ref == 'refs/heads/main' && !inputs.merge_sha && format('sha-{0}', github.sha) || github.ref != 'refs/heads/main' && inputs.tier || 'auto') }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' || inputs.merge_sha != '' }}
 
 env:
@@ -61,13 +63,14 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+          # Promotion inputs may select a PR merge. Queue selection always runs from the queue commit.
+          ref: ${{ (github.event_name == 'merge_group' || startsWith(github.ref, 'refs/heads/gh-readonly-queue/')) && github.sha || inputs.merge_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - id: select
         run: node .github/scripts/ci-selection.mjs
       # MAIN-PUSH-1: a push to main whose exact SHA already passed a full
-      # dispatched run skips the full-only jobs. Security scans, quality and
+      # dispatch or merge-group run skips the full-only jobs. Security scans, quality and
       # architecture still run. Any mismatch or lookup failure runs normally.
       - id: reuse
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -93,7 +96,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PACKET_REF: ${{ needs.select.outputs.dispatch_ref }}
           EXPECTED_HEAD: ${{ needs.select.outputs.dispatch_head }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ github.event_name == 'pull_request' && github.event.pull_request.number || '' }}
           MERGE_SHA: ${{ github.event_name == 'pull_request' && github.sha || '' }}
         run: |
           run_id=$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' -X POST "repos/$GH_REPO/actions/workflows/ci.yml/dispatches" \
@@ -307,7 +310,7 @@ jobs:
           retention-days: 7
       - name: Check patch whitespace and repository cleanliness
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
           PR_MERGE: ${{ inputs.merge_sha }}
         run: |
           if [[ -n "$PR_MERGE" ]]; then BASE_SHA=$(git rev-parse HEAD^1); fi
@@ -1303,3 +1306,17 @@ jobs:
         run: corepack pnpm check:reachability
       - name: Summarize test file timings
         run: node --import tsx .github/scripts/report-ci-timings.mjs
+
+  ci-gate:
+    name: CI gate
+    needs: [select, promote, reachability]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - env:
+          CI_JOB_RESULTS: ${{ toJSON(needs) }}
+        run: node .github/scripts/ci-gate.mjs

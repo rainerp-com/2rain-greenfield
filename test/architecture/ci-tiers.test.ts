@@ -661,25 +661,33 @@ test('main pushes run in parallel per commit while packet refs cancel superseded
   // Nothing may hold a main run behind another one.
   assert.deepEqual(Object.keys(keys).sort(), ['cancel-in-progress', 'group']);
   // Evaluate the GitHub expressions; absent inputs compare like ''.
-  const evaluate = (text: string, ref: string, sha: string, inputs = {}) =>
+  const evaluate = (
+    text: string,
+    ref: string,
+    sha: string,
+    inputs = {},
+    event = 'push',
+  ) =>
     String(text).replace(/\$\{\{(.*?)\}\}/gu, (_, expression: string) =>
       String(
         new Function(
           'github',
           'inputs',
           'format',
+          'startsWith',
           `return (${expression
             .replaceAll(/(?<![=!])==(?!=)/gu, '===')
             .replaceAll('!=', '!==')
             .replaceAll('!===', '!==')});`,
         )(
-          { workflow: 'CI', ref, sha },
+          { workflow: 'CI', ref, sha, event_name: event },
           { tier: '', merge_sha: '', pr_number: '', ...inputs },
           (pattern: string, ...args: string[]) =>
             pattern.replace(
               /\{(\d)\}/gu,
               (_m, i: string) => args[Number(i)] ?? '',
             ),
+          (value: string, prefix: string) => value.startsWith(prefix),
         ),
       ),
     );
@@ -705,6 +713,19 @@ test('main pushes run in parallel per commit while packet refs cancel superseded
     policy(packet, 'a', { tier: 'full' }).group,
     policy(packet, 'a', { tier: 'quick' }).group,
   );
+  const queue = 'refs/heads/gh-readonly-queue/main/pr-42-a';
+  assert.equal(evaluate(keys.group, queue, 'a', {}, 'merge_group'), queue);
+  assert.equal(
+    evaluate(keys['cancel-in-progress'], queue, 'a', {}, 'merge_group'),
+    'true',
+  );
+  const title = workflow.match(/^run-name: (.+)$/mu)?.[1];
+  assert.ok(title);
+  assert.equal(
+    evaluate(title, queue, 'a', { tier: 'quick' }, 'workflow_dispatch'),
+    'CI full · a',
+  );
+  assert.equal(evaluate(title, pr, 'a', {}, 'merge_group'), 'CI full · a');
   // A promotion dispatched on main still cancels its own superseded promotion.
   const promoted = { merge_sha: 'm', pr_number: '7', tier: 'full' };
   assert.deepEqual(policy(main, 'a', promoted), {
@@ -712,4 +733,23 @@ test('main pushes run in parallel per commit while packet refs cancel superseded
     cancel: 'true',
   });
   assert.equal(policy(main, 'b', promoted).group, 'ci-CI-pr-7-auto');
+});
+
+test('the required CI gate always reports the conclusions of its three dependencies', () => {
+  const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+  assert.match(
+    workflow,
+    /^ {2}merge_group:\n {4}types: \[checks_requested\]$/mu,
+  );
+  assert.match(
+    workflow,
+    /BASE_SHA: \$\{\{ github\.event\.merge_group\.base_sha \|\| github\.event\.pull_request\.base\.sha \}\}/u,
+  );
+  const gate = workflow.match(/^ {2}ci-gate:\n((?: {4}[^\n]*\n)+)/mu)?.[1];
+  assert.ok(gate);
+  assert.match(gate, /^ {4}name: CI gate$/mu);
+  assert.match(gate, /^ {4}needs: \[select, promote, reachability\]$/mu);
+  assert.match(gate, /^ {4}if: always\(\)$/mu, 'CI gate must use always()');
+  assert.match(gate, /CI_JOB_RESULTS: \$\{\{ toJSON\(needs\) \}\}/u);
+  assert.match(gate, /^ {8}run: node \.github\/scripts\/ci-gate\.mjs$/mu);
 });
