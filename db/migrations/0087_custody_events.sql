@@ -87,8 +87,7 @@ CREATE INDEX custody_position_history ON platform.custody_events
   (tenant_id, environment_id, legal_entity_id, position_id);
 
 CREATE FUNCTION north_star_internal.custody_immutable() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
-BEGIN
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   RAISE EXCEPTION 'custody.immutable';
 END $$;
 
@@ -113,8 +112,7 @@ DECLARE
   t uuid := north_star_internal.trusted_tenant_id();
   e uuid := north_star_internal.trusted_environment_id();
   g platform.custody_grants;
-  party uuid;
-BEGIN
+  party uuid; BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'custody.isolationUnsupported';
   END IF;
@@ -154,8 +152,7 @@ DECLARE
   units integer := (effect->>'quantity')::integer;
   line_cap integer := (effect->>'maximumLines')::integer;
   occupancy bigint;
-  remaining bigint;
-BEGIN
+  remaining bigint; BEGIN
   PERFORM platform.custody_lock(grant_key,company,request_key,digest,effect);
   IF units IS NULL OR units <= 0 OR line_cap IS NULL OR line_cap NOT BETWEEN 2 AND 100000 THEN
     RAISE EXCEPTION 'custody.invalidQuantity';
@@ -214,8 +211,7 @@ END $$;
 -- Every inserted event, including a row inserted outside the writer, must be
 -- the exact consumption of a confirmed grant and have its successful receipt.
 CREATE FUNCTION north_star_internal.custody_verify_event() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-BEGIN
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF NOT EXISTS (
     SELECT FROM platform.custody_grants g
     JOIN platform.custody_grant_uses u ON u.grant_id = g.grant_id AND u.invocation_id = NEW.invocation_id
