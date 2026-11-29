@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "X42-S4",
+  "entries": [
+    {
+      "name": "workflow-child-empty-env",
+      "claim": "A child inherits no supervisor environment or database URL.",
+      "file": "packages/postgres-provider/src/workflow-isolate-child.ts",
+      "original": "    env: {},",
+      "replacement": "    env: process.env,",
+      "test": {
+        "files": ["test/unit/workflow-isolate-child.test.ts"],
+        "namePattern": "a child starts with an empty environment and only the IPC descriptor above stdio"
+      },
+      "kills": [
+        {
+          "file": "test/unit/workflow-isolate-child.test.ts",
+          "name": "a child starts with an empty environment and only the IPC descriptor above stdio",
+          "expected": "the guest inherited supervisor environment variables"
+        }
+      ]
+    },
+    {
+      "name": "workflow-child-one-step",
+      "claim": "An already-buffered second step cannot reuse a spent guest process.",
+      "file": "packages/postgres-provider/src/workflow-isolate-entry.ts",
+      "original": "    break; // A process which has seen step data is spent.",
+      "replacement": "    continue; // Reuse the process for the next request.",
+      "test": {
+        "files": ["test/unit/workflow-isolate-child.test.ts"],
+        "namePattern": "one process accepts only one step even when a second request is already buffered"
+      },
+      "kills": [
+        {
+          "file": "test/unit/workflow-isolate-child.test.ts",
+          "name": "one process accepts only one step even when a second request is already buffered",
+          "expected": "a spent child evaluated another step"
+        }
+      ]
+    },
+    {
+      "name": "workflow-child-tenant-uid",
+      "claim": "The launcher refuses two tenant accounts which share a numeric uid.",
+      "file": "scripts/workflow-isolate/launcher.py",
+      "original": "            and [p.pw_name for p in pwd.getpwall() if p.pw_uid == uid] == [name]",
+      "replacement": "            and True",
+      "test": {
+        "files": ["test/unit/workflow-isolate-uid.test.ts"],
+        "namePattern": "the installed launcher separates tenant accounts, files and processes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/workflow-isolate-uid.test.ts",
+          "name": "the installed launcher separates tenant accounts, files and processes",
+          "expected": "a shared account was accepted for two tenants"
+        }
+      ]
+    }
+  ]
+}

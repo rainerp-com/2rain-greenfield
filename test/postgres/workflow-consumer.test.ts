@@ -1,3 +1,4 @@
+import { selectLocalDemoWorkflowThread } from '../../packages/postgres-provider/src/workflow-isolate-mode.js';
 // postgres-suite: postgres-11 (estimate 456 s)
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import { LEGACY_WORKFLOW_SDK_VERSION } from '../../packages/postgres-provider/src/workflow-sdk-version.js';
@@ -110,6 +111,7 @@ test(
         );
         const runtimePool = rolePool(databaseUrl, 'north_star_runtime', 4);
         try {
+          await selectLocalDemoWorkflowThread(pool, workerPool, runtimePool);
           const { tenantId, environmentId } = runtime.identity;
           const scope = { tenant_id: tenantId, environment_id: environmentId };
           const world = worldOver(runtime, 'postgres');

@@ -986,7 +986,9 @@ export async function scoreWorkflow(
         ),
       ),
     );
-    const run = new InMemoryWorkflowRun(compiled, event);
+    const run = new InMemoryWorkflowRun(compiled, event, undefined, {
+      host: 'local-demo-thread',
+    });
     for (let index = 0; index < 32; index += 1) {
       const step = await run.step();
       if (step.kind !== 'call') {

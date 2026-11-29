@@ -1,3 +1,4 @@
+import { selectLocalDemoWorkflowThread } from '../../packages/postgres-provider/src/workflow-isolate-mode.js';
 // postgres-suite: postgres-commercial
 /**
  * WORKFLOW-3 slice 1b (ADR-0073 A1 engineFactChanged). A rental agreement (a
@@ -229,6 +230,7 @@ test(
         );
         const runtimePool = rolePool(databaseUrl, 'north_star_runtime', 4);
         try {
+          await selectLocalDemoWorkflowThread(pool, workerPool, runtimePool);
           const { tenantId, environmentId } = runtime.identity;
           const scope = { tenant_id: tenantId, environment_id: environmentId };
           const world = worldOver(runtime, 'postgres');

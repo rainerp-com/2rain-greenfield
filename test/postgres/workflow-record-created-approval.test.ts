@@ -1,3 +1,4 @@
+import { selectLocalDemoWorkflowThread } from '../../packages/postgres-provider/src/workflow-isolate-mode.js';
 // postgres-suite: postgres-12 (estimate 249 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -65,6 +66,7 @@ test(
         );
         const runtimePool = rolePool(databaseUrl, 'north_star_runtime', 4);
         try {
+          await selectLocalDemoWorkflowThread(pool, workerPool, runtimePool);
           const { tenantId, environmentId } = runtime.identity;
           const scope = { tenant_id: tenantId, environment_id: environmentId };
           const world = worldOver(runtime, 'postgres');

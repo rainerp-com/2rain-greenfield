@@ -1,3 +1,4 @@
+import { selectLocalDemoWorkflowThread } from '../../packages/postgres-provider/src/workflow-isolate-mode.js';
 // postgres-suite: postgres-29 (estimate 182 s)
 /**
  * WORKFLOW-3 slice 1 (ADR-0073 A1, recordTransitioned; owner O1, orchestrator
@@ -90,6 +91,7 @@ test(
         );
         const runtimePool = rolePool(databaseUrl, 'north_star_runtime', 4);
         try {
+          await selectLocalDemoWorkflowThread(pool, workerPool, runtimePool);
           const { tenantId, environmentId } = runtime.identity;
           const scope = { tenant_id: tenantId, environment_id: environmentId };
           const world = worldOver(runtime, 'postgres');

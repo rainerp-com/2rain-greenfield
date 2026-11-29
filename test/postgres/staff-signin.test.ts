@@ -1,3 +1,7 @@
+import {
+  selectLocalDemoWorkflowThread,
+  workflowIsolateHost,
+} from '../../packages/postgres-provider/src/workflow-isolate-mode.js';
 // postgres-suite: postgres-3 (estimate 8 s)
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -84,6 +88,11 @@ test('staff sessions derive one live scoped principal at entry and again at the 
       identity = new pg.Pool({ ...connection, user: 'north_star_identity' });
     try {
       await assertPilotDatabase(runtime, 'north_star_runtime', realm);
+      await assert.rejects(
+        selectLocalDemoWorkflowThread(pool, runtime, runtime),
+        /Workflow thread requires the claimed demo store/,
+      );
+      assert.equal(workflowIsolateHost(runtime, runtime), 'child-process');
       const lastOwnerChanges = await Promise.allSettled(
         [0, 1].map(() =>
           identity.query(

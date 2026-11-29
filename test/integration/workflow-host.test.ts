@@ -54,6 +54,16 @@ import {
 } from '../fixtures/g2/party/compiler.js';
 import { PARTY_IDS } from '../fixtures/g2/party/definition.js';
 
+class DemoWorkflowRun extends InMemoryWorkflowRun {
+  constructor(
+    ...[workflow, event, snapshot, options]: ConstructorParameters<
+      typeof InMemoryWorkflowRun
+    >
+  ) {
+    super(workflow, event, snapshot, { ...options, host: 'local-demo-thread' });
+  }
+}
+
 const event: WorkflowEvent = {
   type: 'goodsReceiptPosted',
   eventId: '00000000-0000-4000-8000-000000000001',
@@ -180,9 +190,13 @@ const receiptBody = `
 test('generated SDK type-checks against pinned catalogs, then verifies mocked calls in two runs', async () => {
   assert.equal(sdk.release.contentHash, fixtureRelease.releaseRoot);
   const workflow = compile(receiptBody);
-  await verifyWorkflowReplay(workflow, [fixture]);
+  await verifyWorkflowReplay(workflow, [fixture], undefined, {
+    host: 'local-demo-thread',
+  });
   await assert.rejects(
-    verifyWorkflowReplay(workflow, [{ event, effects: [] }]),
+    verifyWorkflowReplay(workflow, [{ event, effects: [] }], undefined, {
+      host: 'local-demo-thread',
+    }),
     /unmocked call at cursor 0/,
   );
   await assert.rejects(
@@ -194,7 +208,7 @@ test('generated SDK type-checks against pinned catalogs, then verifies mocked ca
 test('dispatch refuses ungranted targets and malformed pinned inputs even without lint', async () => {
   for (const kind of ['query', 'operation']) {
     await assert.rejects(
-      new InMemoryWorkflowRun(
+      new DemoWorkflowRun(
         raw(`sdk.${kind}("northstar.test:${kind}.missing", {});`),
         event,
       ).step(),
@@ -202,14 +216,14 @@ test('dispatch refuses ungranted targets and malformed pinned inputs even withou
     );
   }
   await assert.rejects(
-    new InMemoryWorkflowRun(
+    new DemoWorkflowRun(
       raw(`sdk.query(${JSON.stringify(queryId)}, { recordId: "bad" });`),
       event,
     ).step(),
     /recordId must be a UUID/,
   );
   await assert.rejects(
-    new InMemoryWorkflowRun(
+    new DemoWorkflowRun(
       raw(
         `sdk.operation(${JSON.stringify(operationId)}, { recordId: event.receiptId, values: {} });`,
       ),
@@ -240,9 +254,9 @@ test('dispatch refuses ungranted targets and malformed pinned inputs even withou
 
 test('each recorded request and result survives reloading the in-memory journal', async () => {
   const workflow = compile(receiptBody);
-  let run = new InMemoryWorkflowRun(workflow, event);
+  let run = new DemoWorkflowRun(workflow, event);
   const restore = () =>
-    new InMemoryWorkflowRun(
+    new DemoWorkflowRun(
       workflow,
       event,
       JSON.parse(JSON.stringify(run.snapshot())) as WorkflowJournalSnapshot,
@@ -271,14 +285,14 @@ test('each recorded request and result survives reloading the in-memory journal'
   assert.deepEqual(await run.step(), { kind: 'done' });
   assert.deepEqual(await restore().step(), { kind: 'done' });
   assert.throws(
-    () => new InMemoryWorkflowRun(compile('return;'), event, run.snapshot()),
+    () => new DemoWorkflowRun(compile('return;'), event, run.snapshot()),
     /pin mismatch/,
   );
 });
 
 test('a changed request or early exit quarantines the run and survives restoration', async () => {
   const workflow = compile(receiptBody);
-  const baseline = new InMemoryWorkflowRun(workflow, event).snapshot();
+  const baseline = new DemoWorkflowRun(workflow, event).snapshot();
   const now = {
     request: canonicalize({ kind: 'now' }),
     result: canonicalize(day),
@@ -296,7 +310,7 @@ test('a changed request or early exit quarantines the run and survives restorati
     },
   ] as const;
   for (const { prefix, reason, cursor } of cases) {
-    const run: InMemoryWorkflowRun = new InMemoryWorkflowRun(workflow, event, {
+    const run: InMemoryWorkflowRun = new DemoWorkflowRun(workflow, event, {
       ...baseline,
       prefix,
     });
@@ -306,7 +320,7 @@ test('a changed request or early exit quarantines the run and survives restorati
     assert.deepEqual(run.snapshot().prefix, prefix);
     assert.equal(run.snapshot().pending, null);
     assert.deepEqual(
-      await new InMemoryWorkflowRun(workflow, event, run.snapshot()).step(),
+      await new DemoWorkflowRun(workflow, event, run.snapshot()).step(),
       quarantined,
     );
   }
@@ -343,7 +357,7 @@ test('the guest has no network, real clock, random or filesystem APIs even witho
     }
     if (typeof Math.random !== 'undefined') throw new Error('random');
   `);
-  assert.deepEqual(await new InMemoryWorkflowRun(workflow, event).step(), {
+  assert.deepEqual(await new DemoWorkflowRun(workflow, event).step(), {
     kind: 'done',
   });
 });
@@ -354,7 +368,7 @@ test('invalid JSON and repeated dispatch cannot publish a request', async () => 
     `sdk.query(${JSON.stringify(queryId)}, { get recordId() { return event.receiptId; } });`,
     'sdk.sleep(-0);',
   ]) {
-    const run: InMemoryWorkflowRun = new InMemoryWorkflowRun(raw(body), event);
+    const run: InMemoryWorkflowRun = new DemoWorkflowRun(raw(body), event);
     await assert.rejects(run.step(), /invalid or repeated call/);
     assert.equal(run.snapshot().pending, null);
   }
@@ -362,14 +376,11 @@ test('invalid JSON and repeated dispatch cannot publish a request', async () => 
 
 test('the guest heap and cooperative CPU budget refuse large allocations and busy loops', async () => {
   await assert.rejects(
-    new InMemoryWorkflowRun(
-      raw('new ArrayBuffer(8 * 1024 * 1024);'),
-      event,
-    ).step(),
+    new DemoWorkflowRun(raw('new ArrayBuffer(8 * 1024 * 1024);'), event).step(),
     /execution failed/,
   );
   await assert.rejects(
-    new InMemoryWorkflowRun(raw('while (true) {}'), event).step(),
+    new DemoWorkflowRun(raw('while (true) {}'), event).step(),
     /CPU limit exceeded/,
   );
 });
@@ -377,7 +388,7 @@ test('the guest heap and cooperative CPU budget refuse large allocations and bus
 test('the supervisor terminates a busy worker before it publishes a partial response', async () => {
   let armed = false;
   let cancelled = false;
-  const run = new InMemoryWorkflowRun(
+  const run = new DemoWorkflowRun(
     raw('try { sdk.now(); } catch {} while (true) {}'),
     event,
     undefined,
