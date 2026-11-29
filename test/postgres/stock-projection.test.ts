@@ -62,6 +62,12 @@ function assertAbsent(row: SemanticRecordDto, role: string, label: string) {
   assert.equal(declaredCellText(column, row), label);
 }
 
+function assertWithheld(row: SemanticRecordDto, roles: string[]) {
+  const fields = roles.map(metric).sort();
+  assert.deepEqual(row.withheldFieldIds, fields);
+  for (const field of fields) assert.ok(!Object.hasOwn(row.values, field));
+}
+
 for (const supply of [true, false]) {
   test(
     supply
@@ -541,29 +547,93 @@ for (const supply of [true, false]) {
             );
             const activeItem = '71000000-0000-4000-8000-000000000013';
             await part(demand.recordId, '10', '8', 'EA', COMPANY, activeItem);
+            const demandOnlyItem = '71000000-0000-4000-8000-000000000012';
+            const secondDepot = '71000000-0000-4000-8000-000000000022';
+            const demandOnlyLine = await part(
+              (await ticket(COMPANY, secondDepot)).recordId,
+              '1',
+              '15',
+              'BOX',
+              COMPANY,
+              demandOnlyItem,
+            );
             const beforeArchive = await query();
             const active = beforeArchive.records.find(
               (r) => r.values[registry.balances.item] === activeItem,
             );
             assert.ok(active);
             assert.equal(active.values[metric('shortage')], '8');
-            // The writer protects posted movements' item references. Arrange a
-            // historical archived master while its real balance and holds survive.
-            const itemTable = escapeIdentifier(
-              physicalNameFor('table', registry.items.entity),
+            const original = beforeArchive.records.find(
+              (r) => r.values[registry.balances.item] === demandOnlyItem,
             );
-            const retired = await pool.query(
-              `UPDATE north_star_module.${itemTable} SET archived_at=now(), revision=revision+1
-               WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL`,
-              [tenantId, environmentId, item],
-            );
-            assert.equal(retired.rowCount, 1);
+            assert.ok(original);
+            assert.equal(original.values[metric('shortage')], '15');
+            // The writer protects posted references. Model historical archives
+            // while the original balance, holds and open lines survive.
+            async function archiveMasters(entity: string, ids: string[]) {
+              const table = escapeIdentifier(physicalNameFor('table', entity));
+              const result = await pool.query(
+                `UPDATE north_star_module.${table} SET archived_at=now(), revision=revision+1
+                 WHERE tenant_id=$1 AND environment_id=$2 AND record_id=ANY($3::uuid[]) AND archived_at IS NULL`,
+                [tenantId, environmentId, ids],
+              );
+              assert.equal(result.rowCount, ids.length);
+            }
+            await archiveMasters(registry.items.entity, [item, demandOnlyItem]);
             const afterArchive = await query();
             assert.deepEqual(afterArchive.stockCoverage?.withheldFieldIds, []);
+            const retainedDemand = afterArchive.records.find(
+              (r) => r.recordId === original.recordId,
+            );
+            assert.ok(
+              retainedDemand,
+              'demand for an archived item disappeared',
+            );
+            assert.partialDeepStrictEqual(
+              retainedDemand.values[metric('lines')],
+              [
+                {
+                  recordId: demandOnlyLine.recordId,
+                  openQuantity: '15.00',
+                  unit: 'BOX',
+                },
+              ],
+            );
+            const unmeasured = [
+              'onHand',
+              'reserved',
+              'incoming',
+              'projected',
+              'shortage',
+            ];
+            assertWithheld(retainedDemand, [...unmeasured, 'demand']);
             assert.deepEqual(
-              afterArchive.records,
+              afterArchive.records.filter(
+                (r) => r.recordId !== original.recordId,
+              ),
               [active],
               'archived stock withheld an unrelated position',
+            );
+            await archiveMasters(registry.locations.entity, [location]);
+            const afterLocationArchive = await query();
+            const atArchivedLocation = afterLocationArchive.records.find(
+              (r) => r.recordId === active.recordId,
+            );
+            assert.ok(
+              atArchivedLocation,
+              'demand at an archived location disappeared',
+            );
+            assert.equal(atArchivedLocation.values[metric('demand')], '8');
+            assert.deepEqual(
+              atArchivedLocation.values[metric('lines')],
+              active.values[metric('lines')],
+            );
+            assertWithheld(atArchivedLocation, unmeasured);
+            assert.deepEqual(
+              afterLocationArchive.records.filter(
+                (r) => r.recordId !== active.recordId,
+              ),
+              [retainedDemand],
             );
             const archived = await createCompany('CLOSED');
             await move('legal_entity_archive', archived);

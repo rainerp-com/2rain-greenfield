@@ -147,6 +147,24 @@
       ]
     },
     {
+      "name": "x29-stock-masterless-demand",
+      "claim": "Readable demand for an item missing from the master list keeps its position and source quantity with unmeasurable totals withheld.",
+      "file": "packages/postgres-provider/src/stock-projection.ts",
+      "original": "(missingMaster && kind !== 'demand')",
+      "replacement": "missingMaster",
+      "test": {
+        "files": ["test/postgres/stock-projection.test.ts"],
+        "namePattern": "^stock projection nets engine balances and holds in the authorized company and withholds incomplete reads$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-projection.test.ts",
+          "name": "stock projection nets engine balances and holds in the authorized company and withholds incomplete reads",
+          "expected": "demand for an archived item disappeared"
+        }
+      ]
+    },
+    {
       "name": "x29-stock-truncation",
       "claim": "A caller without shared paging can distinguish a partial stock read from a complete one.",
       "file": "packages/postgres-provider/src/stock-projection.ts",

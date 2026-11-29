@@ -195,10 +195,18 @@ export async function readStockProjection(
     }
     const master = rows.get(items.entity)?.get(item);
     const place = location ? rows.get(locations.entity)?.get(location) : null;
-    if (!master || (location && !place)) {
-      const incomplete = byItem.get(item) ?? new Set<Measure>();
-      incomplete.add(kind);
-      byItem.set(item, incomplete);
+    const missingLocation = !!location && !place;
+    const missingMaster = !master || missingLocation;
+    // A readable demand line can identify a missing master only when the
+    // corresponding master read was complete. Never expose a filtered ID.
+    if (
+      (missingMaster && kind !== 'demand') ||
+      (!master && incomplete.has(items.entity)) ||
+      (missingLocation && incomplete.has(locations.entity))
+    ) {
+      const withheld = byItem.get(item) ?? new Set<Measure>();
+      withheld.add(kind);
+      byItem.set(item, withheld);
       return;
     }
     const unusable = !!place && place[locations.status] !== locations.usable;
@@ -214,6 +222,11 @@ export async function readStockProjection(
         withheld: new Set(),
         detail: [],
       };
+      if (missingMaster) {
+        pos.withheld.add('onHand');
+        pos.withheld.add('reserved');
+        if (supplyDeclared) pos.withheld.add('incoming');
+      }
       positions.set(key, pos);
     }
     if (detail !== undefined) pos.detail.push(detail);
@@ -222,7 +235,7 @@ export async function readStockProjection(
       amount === null ||
       (kind !== 'onHand' && amount < 0n) ||
       !unit ||
-      unit !== master[items.unit]
+      unit !== master?.[items.unit]
     )
       pos.withheld.add(kind);
     else pos.totals[kind] += amount;
