@@ -137,7 +137,7 @@ test(
               Number(
                 (
                   await pool.query<{ n: string }>(
-                    `SELECT count(*) AS n FROM ${lines}`,
+                    `SELECT count(*) AS n FROM north_star_module.${lines}`,
                   )
                 ).rows[0]?.n,
               );
@@ -201,7 +201,7 @@ test(
             try {
               await blockerA.query('BEGIN');
               await blockerA.query(
-                `LOCK TABLE ${physicalNameFor('table', `${NS}:entity.custom_rental_contract`)} IN EXCLUSIVE MODE`,
+                `LOCK TABLE north_star_module.${physicalNameFor('table', `${NS}:entity.custom_rental_contract`)} IN EXCLUSIVE MODE`,
               );
               const write = settle(
                 world.invoke(
