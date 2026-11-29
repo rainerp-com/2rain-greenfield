@@ -453,6 +453,10 @@ jobs:
         # unsplittable files (customization, billing-terms, date-time-field,
         # build-eval, 724-776 s) still run alone. postgres-3 stays the
         # catch-all for files of 60 s or less and any new file.
+        # HOT-FILES-1: there is no catch-all any more. A shard's files are the
+        # files whose first line is `// postgres-suite: postgres-<n>`
+        # (test/helpers/postgres-suites.ts); an untagged or unknown-suite file
+        # is refused by the reachability and hygiene tests.
         shard:
           [
             1,
