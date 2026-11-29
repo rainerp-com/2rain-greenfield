@@ -123,7 +123,7 @@ test(
               legalEntityId,
               values: {
                 [accountName]: `Account ${limit}`,
-                [creditLimit]: limit,
+                [creditLimit]: String(limit),
               },
             });
             assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
@@ -138,7 +138,10 @@ test(
             world.invoke('custom_job_create', {
               recordId,
               legalEntityId,
-              values: { [jobName]: `Job ${amount}`, [jobAmount]: amount },
+              values: {
+                [jobName]: `Job ${amount}`,
+                [jobAmount]: String(amount),
+              },
               relations: { [related.relationId]: accountId },
             });
           const absent = (recordId: string) =>
