@@ -1,3 +1,4 @@
+import { requiresIssueReview } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { CompiledLogicalField } from './surface-contract.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import { SavedAddressSchema } from '@north-star/canonical-model';
@@ -497,6 +498,9 @@ export async function loadSurfaceComposition(
       .map(async (action) => {
         try {
           if (
+            action.steps.every(
+              (step) => !requiresIssueReview(view, step.operation.targetId),
+            ) &&
             (await gateways.operationGateway.previewTaskEligibility(
               view,
               action.steps.map((step) => step.operation.targetId),
@@ -3146,7 +3150,7 @@ export async function submitCompositionAction(
         }
         const grant =
           operation.confirmation === 'humanRequired'
-            ? gateways.operationMediation.issueConfirmationGrant(
+            ? gateways.operationMediation.issueOrdinaryGrant(
                 view,
                 operation.operationId,
                 input,

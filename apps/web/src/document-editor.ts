@@ -1,3 +1,4 @@
+import { isOpenItemIssue } from '../../../packages/canonical-model/src/open-item.js';
 import { addressFromForm } from './address-field.js';
 import { renderLayoutSection } from './component-registry.js';
 import { randomUUID } from 'node:crypto';
@@ -13,6 +14,7 @@ import {
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
+  requiresIssueReview,
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type SemanticOperationResultEnvelope,
@@ -2797,12 +2799,11 @@ async function editorResponse(
                   step.operation.confirmation === 'humanRequired' &&
                   !step.grant
                 )
-                  step.grant =
-                    gateways.operationMediation.issueConfirmationGrant(
-                      view,
-                      step.operation.operationId,
-                      step.input,
-                    );
+                  step.grant = gateways.operationMediation.issueOrdinaryGrant(
+                    view,
+                    step.operation.operationId,
+                    step.input,
+                  );
               buffer.notice =
                 '<p>Review the removed persisted lines below. Confirm removal and save to archive them through their governed lifecycle.</p>';
             } else if (
@@ -2938,7 +2939,7 @@ async function editorResponse(
                         key: afterSave.key,
                         grant:
                           operation.confirmation === 'humanRequired'
-                            ? gateways.operationMediation.issueConfirmationGrant(
+                            ? gateways.operationMediation.issueOrdinaryGrant(
                                 view,
                                 operation.operationId,
                                 input,
@@ -3043,6 +3044,19 @@ async function editorResponse(
     // create's own first field (or first problem) has it.
     const focus = paused ? null : buffer.focus;
     buffer.focus = null;
+    const postingRoleFields = new Map<string, readonly string[]>();
+    for (const operation of parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    )) {
+      const issue = 'openItem' in operation ? operation.openItem : undefined;
+      if (!isOpenItemIssue(issue)) continue;
+      const roles = issue.item.posting?.counterRole;
+      if (
+        roles?.lineRoleFieldId &&
+        issue.item.lines?.relationId === definition.parentRelationId
+      )
+        postingRoleFields.set(roles.lineRoleFieldId, roles.allowedRoleIds);
+    }
     const control = async (
       surfaceId: string,
       draft: DraftRow,
@@ -3060,6 +3074,9 @@ async function editorResponse(
         accessibleName,
         focus,
       );
+      const roles = postingRoleFields.get(field.fieldId);
+      if (roles && !base.frozen)
+        return `<select form="draft-editor-form" id="${h(controlId(draft.id, field.fieldId))}" aria-label="${h(accessibleName ?? field.label)}" name="${h(inputName(draft, field.fieldId))}"><option value="">Choose a role</option>${roles.map((role) => `<option value="${h(role)}"${draft.values[field.fieldId] === role ? ' selected' : ''}>${h(role.split('.').at(-1)!.replaceAll('_', ' '))}</option>`).join('')}</select>`;
       if (field.reference?.getQueryId) {
         // Results are shown only as read in this request, under its authority.
         const key = referenceKey(draft.id, field.fieldId);
@@ -3257,8 +3274,10 @@ async function editorResponse(
         (operation) =>
           operation.operationId === definition.saveThen!.operationId,
       );
-      saveThenOffered = followUp?.lifecycle === 'active';
-      if (followUp?.excludedRoleKeys?.length) {
+      saveThenOffered =
+        followUp?.lifecycle === 'active' &&
+        !requiresIssueReview(view, followUp.operationId);
+      if (saveThenOffered && followUp?.excludedRoleKeys?.length) {
         try {
           saveThenOffered =
             (await gateways.operationGateway.previewTaskEligibility(

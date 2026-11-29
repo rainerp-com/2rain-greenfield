@@ -22,6 +22,8 @@ import type {
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
+  requiresIssueReview,
+  type OperationReview,
   evaluateRegisteredOperationPrecondition,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type RegisteredOperationDefinition,
@@ -187,6 +189,7 @@ export type UndoOutcome =
 type StepRef = string | { readonly fromStep: number };
 
 interface PlanStep {
+  readonly issue?: { grant: string; review: OperationReview };
   readonly templateRequest?: { key: string; label: string };
   readonly step: number;
   readonly operation: RegisteredOperationDefinition;
@@ -1665,10 +1668,30 @@ export class OperationsAgentSession {
           },
         };
       }
+      for (const [index, step] of steps.entries()) {
+        if (!requiresIssueReview(view, step.operation.operationId)) continue;
+        if (
+          typeof step.recordId !== 'string' ||
+          step.pinnedRevision === null ||
+          step.arguments !== undefined
+        )
+          throw new ToolInputError(
+            'Issue needs an existing draft. Its amounts and accounts are read for approval.',
+          );
+        const issue =
+          await this.#options.runtime.operationGateway.prepareIssueConfirmation(
+            view,
+            step.operation.operationId,
+            step.recordId,
+            this.#options.companyId,
+          );
+        steps[index] = { ...step, issue };
+      }
       const release = releaseOf(view);
       const digest = planDigest(steps, release, this.#options.companyId);
       const only = steps.length === 1 ? steps[0] : undefined;
       const riskClass: RiskClass =
+        !only?.issue &&
         only?.risk.riskClass === 'reversible' &&
         only.prior &&
         Object.keys(only.prior).length
@@ -1708,15 +1731,26 @@ export class OperationsAgentSession {
                 referenceTargets.has(fieldId) ? 'reference' : fieldKind,
               ]),
           ),
-          effect:
-            (step.templateRequest ? step.templateRequest.label + ' · ' : '') +
-            businessEffect(
-              words,
-              step.operation,
-              step.entity,
-              step.noun ?? null,
-              step.values ?? {},
-            ),
+          effect: step.issue
+            ? [
+                step.issue.review.summary,
+                ...step.issue.review.rows.map((row) =>
+                  row
+                    .map((cell, i) =>
+                      cell ? step.issue!.review.columns[i] + ' ' + cell : '',
+                    )
+                    .filter(Boolean)
+                    .join(', '),
+                ),
+              ].join(' · ')
+            : (step.templateRequest ? step.templateRequest.label + ' · ' : '') +
+              businessEffect(
+                words,
+                step.operation,
+                step.entity,
+                step.noun ?? null,
+                step.values ?? {},
+              ),
           target: refText(step.recordId),
           targetLabel: step.targetLabel ?? null,
           confirmation: step.operation.confirmation,
@@ -2230,17 +2264,18 @@ export class OperationsAgentSession {
             {
               schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
               operationId: step.operation.operationId,
-              input: operationInput,
+              input: step.issue?.review.input ?? operationInput,
               idempotencyKey:
                 step.templateRequest?.key ?? derivedKey(planId, key, step.step),
               confirmationGrant:
-                step.operation.confirmation === 'humanRequired'
-                  ? this.#options.runtime.operationMediation.issueConfirmationGrant(
+                step.issue?.grant ??
+                (step.operation.confirmation === 'humanRequired'
+                  ? this.#options.runtime.operationMediation.issueOrdinaryGrant(
                       view,
                       step.operation.operationId,
                       operationInput,
                     )
-                  : null,
+                  : null),
             },
             this.#options.runtime.operationMediation.issueInvocation(
               view,
@@ -2955,6 +2990,12 @@ function planDigest(
           operationId: step.operation.operationId,
           recordId: step.recordId,
           pinnedRevision: step.pinnedRevision,
+          ...(step.issue
+            ? {
+                reviewedInput: step.issue.review.input,
+                grant: step.issue.grant,
+              }
+            : {}),
           values: step.values ?? null,
           relations: step.relations ?? null,
           patch: step.patch ?? null,

@@ -29,6 +29,8 @@ import {
   type RegisteredCapabilityOperationAuthorizationRequest as Preparation,
   type RegisteredCapabilityOperationExecutionRequest as Execution,
   type RegisteredCapabilityOperationExecutor,
+  type IssueReviewRequest,
+  type OperationReview,
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
@@ -617,12 +619,23 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           isOpenItemIssue(binding) ||
           binding.bindingVersion === 'openItem.void/v1'
         ) {
-          await client.query('SELECT platform.open_item_post($1,$2,$3,$4)', [
-            grant,
-            request.view.release.releaseId,
-            request.definition.operationId,
-            prepared.recordId,
-          ]);
+          await client
+            .query('SELECT platform.open_item_post($1,$2,$3,$4)', [
+              grant,
+              request.view.release.releaseId,
+              request.definition.operationId,
+              prepared.recordId,
+            ])
+            .catch((error: unknown) => {
+              if (
+                error instanceof Error &&
+                /^openItemPost\.(previewChanged|unearnedSuppliedLine)$/u.test(
+                  error.message,
+                )
+              )
+                return refused(error.message);
+              throw error;
+            });
         }
         for (const move of moves)
           await recordTransitions(
@@ -897,6 +910,286 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       return refused('openItem.appliedDiverged');
   }
 
+  async #draftAmounts(
+    client: PoolClient,
+    context: IssueReviewRequest['context'],
+    binding: OpenItemIssueBinding,
+    item: ItemStorage,
+    recordId: string,
+    row: Row,
+  ) {
+    const { scale } = binding.item;
+    const tax = binding.tax;
+    let total: bigint;
+    let taxLines: TaxLine[] = [];
+    let lineRows: readonly { record_id: string; revision: string }[] = [];
+    if (item.lines) {
+      const lineEntity = this.#storage.entity(binding.item.lines!.entityId);
+      const lineText = (fieldId: string | undefined) =>
+        fieldId === undefined
+          ? 'NULL'
+          : `${this.#storage.column(lineEntity, fieldId)}::text`;
+      const lines = await client.query<{
+        record_id: string;
+        revision: string;
+        amount: string | null;
+        tax_code: string | null;
+        exemption_reason: string | null;
+        exempt_components: string | null;
+      }>(
+        `SELECT record_id::text, revision::text, ${item.lines.amount}::text AS amount,
+                  ${tax ? lineText(tax.lineTaxCodeFieldId) : 'NULL'} AS tax_code,
+                  ${lineText(tax?.lineExemptionReasonFieldId)} AS exemption_reason,
+                  ${lineText(tax?.lineExemptComponentsFieldId)} AS exempt_components
+             FROM ${item.lines.table}
+            WHERE tenant_id=$1 AND environment_id=$2 AND ${item.lines.parent}=$3
+              AND archived_at IS NULL
+            ORDER BY record_id`,
+        [context.tenantId, context.environmentId, recordId],
+      );
+      if (lines.rows.length === 0) return refused('openItem.noLines');
+      lineRows = lines.rows;
+      total = 0n;
+      for (const line of lines.rows) {
+        const amount = units(line.amount, scale);
+        if (amount === null) return refused('openItem.lineAmountMissing');
+        if (amount < 0n) return refused('openItem.lineNegative');
+        total += amount;
+      }
+      // TAX-2: every line names its code from its STORED field; a blank
+      // code refuses by name and is never taxed as nothing.
+      if (tax)
+        taxLines = lines.rows.map((line) => {
+          const code = (line.tax_code ?? '').trim();
+          if (code === '') return refused('openItem.lineTaxCodeMissing');
+          const exemption = lineExemptions(
+            line.record_id,
+            line.exemption_reason,
+            line.exempt_components,
+          );
+          if (!exemption.ok) return refused('openItem.taxExemptionInvalid');
+          return {
+            lineId: line.record_id,
+            code,
+            base: decimal(units(line.amount, scale)!, scale),
+            exemptions: exemption.exemptions,
+          };
+        });
+    } else {
+      const amount = units(
+        row[unquote(item.column(binding.item.amountFieldId!))] ?? null,
+        scale,
+      );
+      if (amount === null) return refused('openItem.amountMissing');
+      if (amount < 0n) return refused('openItem.amountNegative');
+      total = amount;
+    }
+    // The dates and currency the assessment reads, from the STORED row
+    // under the header lock, as text (never a client-side date).
+    const stored = tax
+      ? (
+          await client.query<{
+            document_date: string | null;
+            tax_point: string | null;
+            currency: string | null;
+          }>(
+            `SELECT ${item.column(tax.documentDateFieldId)}::text AS document_date,
+                      ${tax.taxPointFieldId ? `${item.column(tax.taxPointFieldId)}::text` : 'NULL'} AS tax_point,
+                      ${item.column(binding.item.currencyFieldId)}::text AS currency
+                 FROM ${item.table}
+                WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+            [context.tenantId, context.environmentId, recordId],
+          )
+        ).rows[0]
+      : undefined;
+    const lineSetDigest = item.lines
+      ? openItemLineSetDigest(
+          lineRows.map((line) => ({
+            recordId: line.record_id,
+            revision: Number(line.revision),
+          })),
+        )
+      : undefined;
+    return { row, total, stored, taxLines, lineRows, lineSetDigest };
+  }
+
+  async prepareIssueReview(
+    request: IssueReviewRequest,
+  ): Promise<OperationReview> {
+    const { definition, view, recordId, company, readBackDefinition, context } =
+      request;
+    const binding = definition.openItem;
+    const scope = readBackDefinition.legalEntityScope;
+    if (
+      !binding ||
+      !isOpenItemIssue(binding) ||
+      !scope ||
+      readBackDefinition.sourceEntityId !== binding.item.entityId ||
+      !UUID.test(recordId) ||
+      !UUID.test(company)
+    )
+      return refused('openItem.unavailable');
+    const visible = await this.context.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: readBackDefinition.queryId,
+      arguments: { [scope.operand.parameterId]: company, recordId },
+    });
+    if (!visible.records.some((record) => record.recordId === recordId))
+      return refused('openItem.unavailable');
+    const item = this.#storage.item(binding.item);
+    return withTrustedRequestTransaction(
+      this.context.pool,
+      context,
+      async (client) => {
+        // Line writers lock their parent FOR SHARE. Hold the conflicting header lock
+        // through the preview so its SQL plan and this revision set describe one draft.
+        const draft = await withModuleRuntimeRole(client, async () => {
+          const row = (
+            await client.query<Row>(
+              `SELECT * FROM ${item.table} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${item.company}=$4 AND archived_at IS NULL FOR NO KEY UPDATE`,
+              [context.tenantId, context.environmentId, recordId, company],
+            )
+          ).rows[0];
+          if (
+            !row ||
+            row[unquote(item.column(binding.item.stateFieldId))] !==
+              binding.item.states.draft
+          )
+            return refused('openItem.unavailable');
+          return this.#draftAmounts(
+            client,
+            context,
+            binding,
+            item,
+            recordId,
+            row,
+          );
+        });
+        const owner = String(draft.row[unquote(item.company)]);
+        const currency = String(
+          draft.row[unquote(item.column(binding.item.currencyFieldId))],
+        );
+        const scale = binding.item.scale;
+        let total = decimal(draft.total, scale);
+        let detail = '';
+        let columns: string[] = [];
+        let rows: string[][] = [];
+        let postingDigest: string | undefined;
+        if (binding.bindingVersion === 'openItem.issue/v2') {
+          const { plan } = (
+            await client.query<{
+              plan: {
+                currency: string;
+                minorUnit: number;
+                total: string;
+                mapVersion: number;
+                disposition: string;
+                postingDigest: string;
+                legs: {
+                  code: string;
+                  label: string;
+                  roleId: string;
+                  qualifier: string | null;
+                  side: 'D' | 'C';
+                  amount: string;
+                }[];
+              };
+            }>(
+              'SELECT platform.open_item_issue_posting_review($1,$2,$3,$4) AS plan',
+              [view.release.releaseId, definition.operationId, recordId, owner],
+            )
+          ).rows[0]!;
+          total = decimal(units(plan.total, scale)!, scale);
+          postingDigest = plan.postingDigest;
+          detail = `Account map ${plan.mapVersion}. ${plan.disposition === 'booksNotStarted' ? 'Books have not started. No journal entry.' : plan.disposition === 'zeroTotal' ? 'Zero total. No journal entry.' : ''}`;
+          columns = [
+            'Account',
+            'Role',
+            'Component',
+            `Debit ${currency}`,
+            `Credit ${currency}`,
+          ];
+          rows = plan.legs.map((leg) => {
+            if (!leg.label || !leg.code)
+              return refused('ledger.accountUnavailable');
+            const amount = decimal(BigInt(leg.amount), plan.minorUnit);
+            return [
+              leg.code + ' ' + leg.label,
+              leg.roleId.split('.').at(-1)!.replaceAll('_', ' '),
+              leg.qualifier ?? '',
+              leg.side === 'D' ? amount : '',
+              leg.side === 'C' ? amount : '',
+            ];
+          });
+        } else if (binding.tax) {
+          const tax = binding.tax;
+          const { assessment } = (
+            await client.query<{
+              assessment: {
+                grandTotal: string;
+                subtotal: string;
+                components: {
+                  componentId: string;
+                  tax: string;
+                  recoverable: string;
+                }[];
+              };
+            }>(
+              'SELECT platform.document_tax_preview($1,$2,$3,$4,$5,$6,$7,$8,$9) AS assessment',
+              [
+                owner,
+                tax.direction,
+                tax.effect,
+                currency,
+                draft.stored?.tax_point,
+                draft.stored?.document_date,
+                scale,
+                JSON.stringify(
+                  draft.taxLines.map(({ lineId, code, base }) => ({
+                    lineId,
+                    code,
+                    base,
+                  })),
+                ),
+                JSON.stringify(
+                  draft.taxLines.flatMap((line) => line.exemptions),
+                ),
+              ],
+            )
+          ).rows[0]!;
+          total = decimal(units(assessment.grandTotal, scale)!, scale);
+          detail = `Subtotal ${currency} ${decimal(units(assessment.subtotal, scale)!, scale)}.`;
+          columns = [
+            'Tax component',
+            `Tax ${currency}`,
+            `Recoverable ${currency}`,
+          ];
+          rows = assessment.components.map((c) => [
+            c.componentId,
+            decimal(units(c.tax, scale)!, scale),
+            decimal(units(c.recoverable, scale)!, scale),
+          ]);
+        }
+        return {
+          input: {
+            recordId,
+            expectedRevision: Number(draft.row.revision),
+            arguments: {
+              total,
+              ...(draft.lineSetDigest
+                ? { lineSetDigest: draft.lineSetDigest }
+                : {}),
+              ...(postingDigest ? { postingDigest } : {}),
+            },
+          },
+          summary: `Total ${currency} ${total}. ${detail}`.trim(),
+          columns,
+          rows,
+        };
+      },
+    );
+  }
+
   async #issue(
     client: PoolClient,
     request: Execution,
@@ -924,111 +1217,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         return refused('openItem.recordChanged');
       if (row[unquote(stateColumn)] !== states.draft)
         return refused('openItem.notDraft');
-      let total: bigint;
-      let taxLines: TaxLine[] = [];
-      let lineRows: readonly { record_id: string; revision: string }[] = [];
-      if (item.lines) {
-        const lineEntity = this.#storage.entity(binding.item.lines!.entityId);
-        const lineText = (fieldId: string | undefined) =>
-          fieldId === undefined
-            ? 'NULL'
-            : `${this.#storage.column(lineEntity, fieldId)}::text`;
-        const lines = await client.query<{
-          record_id: string;
-          revision: string;
-          amount: string | null;
-          tax_code: string | null;
-          exemption_reason: string | null;
-          exempt_components: string | null;
-        }>(
-          `SELECT record_id::text, revision::text, ${item.lines.amount}::text AS amount,
-                  ${tax ? lineText(tax.lineTaxCodeFieldId) : 'NULL'} AS tax_code,
-                  ${lineText(tax?.lineExemptionReasonFieldId)} AS exemption_reason,
-                  ${lineText(tax?.lineExemptComponentsFieldId)} AS exempt_components
-             FROM ${item.lines.table}
-            WHERE tenant_id=$1 AND environment_id=$2 AND ${item.lines.parent}=$3
-              AND archived_at IS NULL
-            ORDER BY record_id`,
-          [
-            request.context.tenantId,
-            request.context.environmentId,
-            prepared.recordId,
-          ],
-        );
-        if (lines.rows.length === 0) return refused('openItem.noLines');
-        if (
-          openItemLineSetDigest(
-            lines.rows.map((line) => ({
-              recordId: line.record_id,
-              revision: Number(line.revision),
-            })),
-          ) !== prepared.arguments.lineSetDigest
-        )
-          return refused('openItem.linesChanged');
-        lineRows = lines.rows;
-        total = 0n;
-        for (const line of lines.rows) {
-          const amount = units(line.amount, scale);
-          if (amount === null) return refused('openItem.lineAmountMissing');
-          if (amount < 0n) return refused('openItem.lineNegative');
-          total += amount;
-        }
-        // TAX-2: every line names its code from its STORED field; a blank
-        // code refuses by name and is never taxed as nothing.
-        if (tax)
-          taxLines = lines.rows.map((line) => {
-            const code = (line.tax_code ?? '').trim();
-            if (code === '') return refused('openItem.lineTaxCodeMissing');
-            const exemption = lineExemptions(
-              line.record_id,
-              line.exemption_reason,
-              line.exempt_components,
-            );
-            if (!exemption.ok) return refused('openItem.taxExemptionInvalid');
-            return {
-              lineId: line.record_id,
-              code,
-              base: decimal(units(line.amount, scale)!, scale),
-              exemptions: exemption.exemptions,
-            };
-          });
-      } else {
-        const amount = units(
-          row[unquote(item.column(binding.item.amountFieldId!))] ?? null,
-          scale,
-        );
-        if (amount === null) return refused('openItem.amountMissing');
-        if (amount < 0n) return refused('openItem.amountNegative');
-        total = amount;
-      }
-      // The figure the person previewed is the figure that is frozen; for a
-      // taxed type it is the grand total, checked once it is assessed.
-      if (!tax && units(prepared.arguments.total, scale) !== total)
-        return refused('openItem.totalChanged');
-      // The dates and currency the assessment reads, from the STORED row
-      // under the header lock, as text (never a client-side date).
-      const stored = tax
-        ? (
-            await client.query<{
-              document_date: string | null;
-              tax_point: string | null;
-              currency: string | null;
-            }>(
-              `SELECT ${item.column(tax.documentDateFieldId)}::text AS document_date,
-                      ${tax.taxPointFieldId ? `${item.column(tax.taxPointFieldId)}::text` : 'NULL'} AS tax_point,
-                      ${item.column(binding.item.currencyFieldId)}::text AS currency
-                 FROM ${item.table}
-                WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-              [
-                request.context.tenantId,
-                request.context.environmentId,
-                prepared.recordId,
-              ],
-            )
-          ).rows[0]
-        : undefined;
-      return { row, total, stored, taxLines, lineRows };
+      return this.#draftAmounts(
+        client,
+        request.context,
+        binding,
+        item,
+        prepared.recordId,
+        row,
+      );
     });
+    if (item.lines && header.lineSetDigest !== prepared.arguments.lineSetDigest)
+      return refused('openItem.linesChanged');
+    if (!tax && units(prepared.arguments.total, scale) !== header.total)
+      return refused('openItem.totalChanged');
     // TAX-2: assessed after the line-set check and before the counter, as
     // the issue's own confirmed grant (the open-item guard refuses any
     // other), from the stored lines, company, dates and currency.

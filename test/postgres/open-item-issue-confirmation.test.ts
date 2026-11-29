@@ -1,0 +1,311 @@
+// postgres-suite: postgres-35 (estimate 190 s)
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { Client } from 'pg';
+import { submitSurfaceRuntimeIntent } from '../../apps/web/src/surface-runtime.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { ISSUE_NOTE, NOTE } from '../helpers/open-item-fixture.js';
+import {
+  issueDraftFixture,
+  prepareTaxCatalog,
+} from '../helpers/issue-draft-fixture.js';
+import {
+  withBillingDraftsWorld,
+  type BillingDraftsWorld,
+  outcome,
+} from '../helpers/billing-drafts-world.js';
+
+const role = (name: string) => 'northstar.ledger:role.' + name;
+function task(
+  w: BillingDraftsWorld,
+  recordId: string,
+  form: Record<string, string> = {},
+  company = COMPANY,
+) {
+  const params = new URLSearchParams({
+    surface: 'northstar.app:surface.custom_fee_note_detail',
+    recordId,
+    'northstar.app:parameter.custom_fee_note_get_legal_entity_scope': company,
+  });
+  return w.world.runtime.entry.run(
+    { headers: { cookie: 'northstar-demo-actor=manager' } },
+    (view) =>
+      submitSurfaceRuntimeIntent(
+        view,
+        '/?' + params,
+        {
+          recordId,
+          operationId: ISSUE_NOTE,
+          idempotencyKey: randomUUID(),
+          ...form,
+        },
+        w.world.runtime,
+      ),
+  );
+}
+function confirmation(html: string) {
+  const grant = /name="confirmationGrant" value="([^"]+)"/u.exec(html)?.[1];
+  const key = /name="idempotencyKey" value="([^"]+)"/u.exec(html)?.[1];
+  assert.ok(grant && key, html.slice(0, 1200));
+  return { confirmationGrant: grant, idempotencyKey: key };
+}
+function table(html: string) {
+  const body = /<tbody>(.*?)<\/tbody>/su.exec(html)?.[1] ?? '';
+  return [...body.matchAll(/<tr>(.*?)<\/tr>/gsu)].map((row) =>
+    [...row[1]!.matchAll(/<td>(.*?)<\/td>/gsu)].map((cell) => cell[1]),
+  );
+}
+test('the Issue task binds exactly the four displayed legs and reopens review after a remap', async (t) => {
+  await withBillingDraftsWorld(
+    'issue-review',
+    {
+      posting: true,
+      tax: 'receivable',
+      lines: [
+        {
+          componentId: 'time',
+          roleId: role('revenue'),
+          taxCode: { code: 'TEST-GST-PST' },
+        },
+      ],
+    },
+    { daily: '30' },
+    async (w) => {
+      await prepareTaxCatalog(w);
+      const accounts = new Map<string, string>();
+      const scope = [w.tenant, w.environment, COMPANY];
+      await w.pool.query(
+        "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES($1,$2,$3,'2020-01-01')",
+        scope,
+      );
+      await w.pool.query(
+        'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES($1,$2,$3)',
+        scope,
+      );
+      for (const [code, kind, label] of [
+        ['1100', 'receivable', 'Receivable'],
+        ['4000', 'revenue', 'Revenue'],
+        ['4050', 'revenue', 'Other revenue'],
+        ['2100', 'tax_payable', 'GST payable'],
+        ['2110', 'tax_payable', 'PST payable'],
+      ] as const) {
+        const id = randomUUID();
+        accounts.set(code, id);
+        await w.pool.query(
+          'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,label) VALUES($1,$2,$3,$4,$5,$6,$7)',
+          [...scope, id, code, role(kind), label],
+        );
+      }
+      const map = async (
+        code: string,
+        kind: string,
+        qualifier: string | null,
+        version: number,
+      ) => {
+        const { table } = w.physical('northstar.app:entity.legal_entity');
+        const revision = Number(
+          (
+            await w.pool.query(
+              `SELECT revision FROM ${table} WHERE record_id=$1`,
+              [COMPANY],
+            )
+          ).rows[0].revision,
+        );
+        assert.equal(
+          await outcome(
+            w.world.invoke('bookkeeping_map_put', {
+              recordId: COMPANY,
+              expectedRevision: revision,
+              arguments: {
+                roleId: role(kind),
+                accountId: accounts.get(code)!,
+                qualifier,
+                expectedVersion: version,
+              },
+            }),
+          ),
+          'succeeded',
+        );
+      };
+      await map('4000', 'revenue', null, 0);
+      await map('2100', 'tax_payable', 'ca.gst', 1);
+      await map('2110', 'tax_payable', 'ca-bc.pst', 2);
+      const { manual, legs } = issueDraftFixture(w);
+      const id = await manual();
+      const original = Client.prototype.query;
+      let previews = 0,
+        taxReads = 0;
+      t.mock.method(
+        Client.prototype,
+        'query',
+        function (this: Client, ...args: Parameters<typeof original>) {
+          const sql = String(args[0]);
+          if (sql.includes('SELECT platform.open_item_issue_posting_review('))
+            previews++;
+          if (sql.includes('SELECT platform.document_tax_preview(')) taxReads++;
+          return Reflect.apply(original, this, args);
+        },
+      );
+      const forged = {
+        postingDigest: '0'.repeat(64),
+        lineSetDigest: '1'.repeat(64),
+        total: '999.99',
+      };
+      const page = await task(w, id, forged);
+      assert.match(page.html, /Total CAD 235\.20/u, page.html.slice(0, 1500));
+      assert.equal(
+        previews,
+        1,
+        'an issue grant must use exactly one posting preview',
+      );
+      const rows = table(page.html);
+      assert.deepEqual(rows, [
+        ['1100 Receivable', 'receivable', '', '235.20', ''],
+        ['4000 Revenue', 'revenue', '', '', '210.00'],
+        ['2110 PST payable', 'tax payable', 'ca-bc.pst', '', '14.70'],
+        ['2100 GST payable', 'tax payable', 'ca.gst', '', '10.50'],
+      ]);
+      const old = confirmation(page.html);
+      await map('4050', 'revenue', null, 3);
+      const changed = await task(w, id, { ...old, ...forged });
+      assert.match(
+        changed.html,
+        /issue details changed/u,
+        changed.html.slice(0, 1500),
+      );
+      assert.deepEqual(await legs(id), [], 'a stale click posted');
+      assert.equal(previews, 2, 'a refused click prepares one replacement');
+      const newRows = table(changed.html);
+      assert.deepEqual(
+        newRows,
+        rows.map((r) =>
+          r[0] === '4000 Revenue' ? ['4050 Other revenue', ...r.slice(1)] : r,
+        ),
+      );
+      const fresh = confirmation(changed.html);
+      assert.notEqual(old.confirmationGrant, fresh.confirmationGrant);
+      await task(w, id, { ...fresh, ...forged });
+      assert.equal(previews, 2, 'confirmation fetched a replacement digest');
+      assert.equal(taxReads, 0, 'a posting also previewed tax');
+      assert.deepEqual(
+        await legs(id),
+        newRows
+          .map(([account, , component, debit, credit]) => [
+            account!.split(' ')[0],
+            component || null,
+            debit ? 'D' : 'C',
+            (debit || credit)!.replace('.', ''),
+          ])
+          .sort(),
+      );
+
+      const second = randomUUID();
+      assert.equal(
+        await outcome(
+          w.world.invoke('legal_entity_create', {
+            recordId: second,
+            relations: {},
+            values: {
+              'northstar.app:field.legal_entity_name': 'Second',
+              'northstar.app:field.legal_entity_code': 'TWO',
+              'northstar.app:field.legal_entity_is_default': false,
+              'northstar.app:field.legal_entity_status':
+                'northstar.app:option.legal_entity_status_active',
+            },
+          }),
+        ),
+        'succeeded',
+      );
+      const foreign = await manual('TEST-GST-PST', undefined, second);
+      const permission = await w.world.runtime.entry.run(
+        { headers: { cookie: 'northstar-demo-actor=manager' } },
+        async (view) => {
+          const { parsePinnedOperationCatalog } =
+            await import('../../packages/runtime/src/semantic-operation-gateway.js');
+          return parsePinnedOperationCatalog(
+            view.projections.operation.payload,
+          ).find((op) => op.operationId === ISSUE_NOTE)!.permissionId;
+        },
+      );
+      const issuer = await w.world.runtime.entry.run(
+        { headers: { cookie: 'northstar-demo-actor=manager' } },
+        async (v) => v.principalId,
+      );
+      const scoped = randomUUID();
+      await w.pool.query(
+        'UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp() WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3',
+        [w.tenant, w.environment, permission],
+      );
+      await w.pool.query(
+        "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'issue_review_clerk')",
+        [w.tenant, w.environment, scoped],
+      );
+      await w.pool.query(
+        'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES($1,$2,$3,$4,$5)',
+        [w.tenant, w.environment, scoped, permission, NOTE],
+      );
+      await w.pool.query(
+        'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES($1,$2,gen_random_uuid(),$3,$4,$5)',
+        [w.tenant, w.environment, issuer, scoped, COMPANY],
+      );
+      const denied = await task(w, foreign, {}, second);
+      assert.doesNotMatch(
+        denied.html,
+        /name="confirmationGrant"|235\.20|GST payable/u,
+      );
+      assert.doesNotMatch(
+        (await task(w, foreign, {}, COMPANY)).html,
+        /name="confirmationGrant"|235\.20/u,
+      );
+    },
+  );
+});
+test('tax-only Issue requires tax read and confirms the grand total', async () => {
+  await withBillingDraftsWorld(
+    'tax-only-review',
+    {
+      tax: 'receivable',
+      lines: [{ componentId: 'time', taxCode: { code: 'TEST-GST-PST' } }],
+    },
+    { daily: '30' },
+    async (w) => {
+      await prepareTaxCatalog(w);
+      const id = await issueDraftFixture(w).manual();
+      const manager = await w.world.runtime.entry.run(
+        { headers: { cookie: 'northstar-demo-actor=manager' } },
+        async (v) => v.principalId,
+      );
+      const rid = randomUUID();
+      await w.pool.query(
+        "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'issue_tax_reader')",
+        [w.tenant, w.environment, rid],
+      );
+      await w.pool.query(
+        "INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES($1,$2,$3,'northstar.tax:permission.document_tax_read','northstar.tax:capability.tax_catalog')",
+        [w.tenant, w.environment, rid],
+      );
+      await w.pool.query(
+        'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES($1,$2,gen_random_uuid(),$3,$4,$5)',
+        [w.tenant, w.environment, manager, rid, COMPANY],
+      );
+      const page = await task(w, id);
+      assert.match(page.html, /Total CAD 235\.20/u, page.html.slice(0, 1500));
+      assert.match(page.html, /Subtotal CAD 210\.00/u);
+      assert.deepEqual(table(page.html), [
+        ['ca-bc.pst', '14.70', '0.00'],
+        ['ca.gst', '10.50', '0.00'],
+      ]);
+      await task(w, id, confirmation(page.html));
+      assert.equal(
+        (
+          await w.pool.query(
+            'SELECT grand_total::text AS total FROM platform.document_tax_assessments WHERE record_id=$1',
+            [id],
+          )
+        ).rows[0]?.total,
+        '235.20',
+      );
+    },
+  );
+});
