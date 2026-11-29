@@ -348,9 +348,12 @@ export interface SemanticQueryExecutor {
    * G13 fix round 2 (B3): the gateway hands its query policy narrowing to its
    * executor when it is built, so a write's rule read of a total consults the
    * SAME narrowing the get withholds its totals under; no separate
-   * setting can stay unset.
+   * setting can stay unset. Fix round 3: `null` states that the read ingress
+   * configures none; an executor never told reads as narrowed (fail closed).
    */
-  observeQueryPolicyNarrowing?(narrowing: QueryPolicyNarrowingGateway): void;
+  observeQueryPolicyNarrowing?(
+    narrowing: QueryPolicyNarrowingGateway | null,
+  ): void;
 }
 
 export interface SemanticQueryDenialRecorder {

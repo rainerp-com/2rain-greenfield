@@ -139,6 +139,10 @@ export function composeServingGateways(
         writeInvariants: options.writeInvariants,
       },
     );
+  // G13 fix round 3 (B3): this composition is the interpreter's read ingress;
+  // it states its narrowing (none when unconfigured), so a rule's read of a
+  // total decides only here. An interpreter never told stays fail-closed.
+  interpreter.observeQueryPolicyNarrowing(options.queryPolicyNarrowing ?? null);
   const operationMediation = capabilityMediationAuthority(
     options.capabilityOperationExecutorFactories ?? [],
   );

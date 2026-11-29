@@ -164,7 +164,10 @@ export function aggregateShape(
  * (their permission's resource and read-back's source); a server writer may
  * insert every record type of the module declaring a write target (its
  * postings, receipts, balances and settings) and every record owned by a
- * write target through parent-scoped lines, at any depth. Every declared open
+ * write target through parent-scoped lines, at any depth. Fix round 3: every
+ * record type with a relation of ANY kind (`reference` too) into a
+ * server-written record type, at any depth (a writer of that record may
+ * insert it, as an amendment of a purchase order line). Every declared open
  * item, open-item line and open-item application too (the core inserts them,
  * OPEN-ITEM-1).
  */
@@ -210,7 +213,6 @@ export function directlyWrittenEntityIds(
     grew = false;
     for (const relation of revision.relations)
       if (
-        relation.ownership === 'parentScopedChild' &&
         out.has(relation.targetEntity.targetId) &&
         !out.has(relation.sourceEntity.targetId)
       ) {

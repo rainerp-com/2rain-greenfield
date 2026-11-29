@@ -357,9 +357,13 @@ export class PostgresModuleRuntimeInterpreter
    * G13 fix round 2 (B3): set by every query gateway built over this
    * interpreter with a policy narrowing (the get's own source, never a
    * separate option). Under it a rule's read of a total is unreadable, as the
-   * get withholds the total.
+   * get withholds the total. Fix round 3 (B3): fail closed. An interpreter
+   * starts `unstated`; only a composition that states its read ingress's
+   * narrowing (none, or one) moves it. A rule reads a total only under a
+   * stated `none`: unstated (a workflow dispatch or any composition built
+   * without the hook) or narrowed is unreadable, never "no narrowing".
    */
-  #queryPolicyNarrowed = false;
+  #queryPolicyNarrowing: 'unstated' | 'none' | 'narrowed' = 'unstated';
 
   constructor(
     private readonly pool: Pool,
@@ -1510,11 +1514,16 @@ export class PostgresModuleRuntimeInterpreter
   /**
    * G13 fix round 2 (B3): a query gateway built over this interpreter with a
    * policy narrowing hands it here, so the rule read below and the get decide
-   * from one narrowing source.
+   * from one narrowing source. Fix round 3: a composition states `null` when
+   * its read ingress configures none. A narrowing once stated stays (a later
+   * `null` never lifts it).
    */
-  observeQueryPolicyNarrowing(narrowing: QueryPolicyNarrowingGateway): void {
-    void narrowing;
-    this.#queryPolicyNarrowed = true;
+  observeQueryPolicyNarrowing(
+    narrowing: QueryPolicyNarrowingGateway | null,
+  ): void {
+    if (narrowing) this.#queryPolicyNarrowing = 'narrowed';
+    else if (this.#queryPolicyNarrowing === 'unstated')
+      this.#queryPolicyNarrowing = 'none';
   }
 
   /**
@@ -1534,7 +1543,8 @@ export class PostgresModuleRuntimeInterpreter
     // G13 fix round 2 (B3): the get withholds a total whenever its query
     // gateway carries a policy narrowing; the rule's read consults that same
     // narrowing (handed over by the gateway) and is unreadable under it.
-    if (this.#queryPolicyNarrowed) return false;
+    // Fix round 3: fail closed; only a stated "no narrowing" reads.
+    if (this.#queryPolicyNarrowing !== 'none') return false;
     const { view } = request;
     try {
       const policy = await this.#validationReadPolicy(view.release.releaseId);

@@ -22,7 +22,13 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   type QueryPolicyNarrowingGateway,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+  SemanticOperationGateway,
+  SemanticOperationMediationAuthority,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { PostgresModuleRuntimeInterpreter } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
+import { TrustedActorEnvelopeIssuer } from '../../packages/postgres-provider/src/trust/trusted-actor-envelope.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { lowerQueryPredicate } from '../../packages/compiler/src/predicate-lowering.js';
@@ -541,6 +547,74 @@ test(
               /MODULE_VALIDATION_OPERAND_UNREADABLE/u,
               'a narrowed rule read refused as a decision, not as unreadable',
             );
+
+            // Fix round 3, B3 fail-closed (G13-check2's case): a fresh
+            // interpreter built as a workflow dispatch builds one (a
+            // validation read policy, no query gateway, no narrowing hook)
+            // under this narrowed deployment. A create with an hour limit of
+            // 0 would pass on zero recent hours; never told the narrowing, it
+            // refuses UNREADABLE. Told "none" (the hook wired), it decides.
+            const dispatched = (stated: boolean) => {
+              const interpreter = new PostgresModuleRuntimeInterpreter(
+                narrowedPool,
+                new TrustedActorEnvelopeIssuer({
+                  async resolve(context) {
+                    return {
+                      approvingHumanId: null,
+                      delegation: null,
+                      executionPrincipal: {
+                        kind: 'HUMAN',
+                        principalId: context.principalId,
+                      },
+                      initiatingHumanId: context.principalId,
+                      subject: null,
+                    };
+                  },
+                }),
+                [],
+                undefined,
+                undefined,
+                {
+                  writeInvariants: [],
+                  validationReadPolicy: async () => narrowed.policy,
+                },
+              );
+              if (stated) interpreter.observeQueryPolicyNarrowing(null);
+              const mediation = new SemanticOperationMediationAuthority();
+              const gateway = new SemanticOperationGateway(
+                narrowed.policy,
+                interpreter,
+                mediation,
+              );
+              return world.runtime.entry.run(manager, (view) =>
+                gateway.invoke(
+                  view,
+                  {
+                    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                    operationId: ORDER_CREATE,
+                    input: {
+                      recordId: randomUUID(),
+                      legalEntityId: COMPANY,
+                      values: {
+                        [o('name')]: 'Unattended job',
+                        [o('start')]: '2026-03-10',
+                        [o('hour_limit')]: '0',
+                      },
+                    },
+                    idempotencyKey: randomUUID(),
+                    confirmationGrant: null,
+                  },
+                  mediation.issueInvocation(view, 'WORKFLOW'),
+                ),
+              );
+            };
+            assert.match(
+              await outcome(dispatched(false)),
+              /MODULE_VALIDATION_OPERAND_UNREADABLE/u,
+              'an interpreter never told the narrowing read the total as unnarrowed',
+            );
+            const decided = await dispatched(true);
+            assert.equal(decided.outcome, 'succeeded', JSON.stringify(decided));
           } finally {
             await narrowedPool.end();
           }
@@ -930,6 +1004,52 @@ test('G13 fix round 2 B6: the six Inventory capability operations moved to Sales
   assert.ok(
     compiled.status === 'failed',
     'moving the capability operations to another module let a movement count compile',
+  );
+  assert.match(
+    JSON.stringify(compiled.diagnostics),
+    /records the server writes itself/u,
+  );
+});
+
+test('G13 fix round 3 B6: purchase order amendments moved alone to Catalog still reference a server-written order line, so an amendment count on the line is refused at compile', () => {
+  const authored = workOrderAuthored();
+  type Entity = { entityId: string; module: { targetId: string } };
+  const amendment = (authored.entities as Entity[]).find(
+    (entity) => entity.entityId === `${NS}:entity.purchase_order_amendment`,
+  );
+  assert.ok(amendment, 'the fixture declares purchase order amendments');
+  // Its own queries, generic operations and surfaces follow it (each belongs
+  // to its record's module); the capability's amend operation stays in
+  // Purchasing. The order key is the next free one in Catalog.
+  const catalog = { ...amendment.module, targetId: `${NS}:module.catalog` };
+  Object.assign(amendment, { module: catalog, orderKey: 70 });
+  type Owned = Record<string, unknown> & { module: { targetId: string } };
+  for (const [members, key, kind] of [
+    [authored.queries, 'queryId', 'query'],
+    [authored.operations, 'operationId', 'operation'],
+    [authored.surfaces, 'surfaceId', 'surface'],
+  ] as const)
+    for (const member of members as Owned[])
+      if (
+        String(member[key]).startsWith(
+          `${NS}:${kind}.purchase_order_amendment_`,
+        )
+      )
+        member.module = catalog;
+  (authored.rollups as Record<string, unknown>[]).push({
+    schemaVersion: 'v6',
+    fieldId: `${NS}:field.purchase_order_line_amendment_count`,
+    entityId: `${NS}:entity.purchase_order_line`,
+    label: 'Amendments',
+    relationId: `${NS}:relation.purchase_order_amendment_order_line`,
+    operator: 'count',
+    maximumLines: 1,
+    materialize: 'onRead',
+  });
+  const compiled = compileWorkOrders(authored);
+  assert.ok(
+    compiled.status === 'failed',
+    'an amendment count over a reference into a server-written order line compiled',
   );
   assert.match(
     JSON.stringify(compiled.diagnostics),

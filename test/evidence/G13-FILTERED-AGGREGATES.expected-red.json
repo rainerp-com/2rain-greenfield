@@ -307,6 +307,42 @@
           "expected": "moving the capability operations to another module let a movement count compile"
         }
       ]
+    },
+    {
+      "name": "g13-rule-read-fails-closed",
+      "claim": "Fix round 3 B3: an interpreter never told its read ingress's narrowing (a workflow dispatch, any composition built without the hook) reads a rule's total as unreadable, never as unnarrowed; only a stated \"none\" decides.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (this.#queryPolicyNarrowing !== 'none') return false;",
+      "replacement": "    if (this.#queryPolicyNarrowing === 'narrowed') return false;",
+      "test": {
+        "files": ["test/postgres/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/filtered-aggregates.test.ts",
+          "name": "G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order",
+          "expected": "an interpreter never told the narrowing read the total as unnarrowed"
+        }
+      ]
+    },
+    {
+      "name": "g13-direct-writer-follows-references",
+      "claim": "Fix round 3 B6: the server-written set follows relations of any kind, reference included, into server-written record types; amendments moved alone to another module still reference a server-written order line, so a count of them is refused.",
+      "file": "packages/canonical-model/src/filtered-aggregates.ts",
+      "original": "      if (\n        out.has(relation.targetEntity.targetId) &&",
+      "replacement": "      if (\n        relation.ownership === 'parentScopedChild' &&\n        out.has(relation.targetEntity.targetId) &&",
+      "test": {
+        "files": ["test/postgres/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 fix round 3 B6: purchase order amendments moved alone to Catalog still reference a server-written order line, so an amendment count on the line is refused at compile$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/filtered-aggregates.test.ts",
+          "name": "G13 fix round 3 B6: purchase order amendments moved alone to Catalog still reference a server-written order line, so an amendment count on the line is refused at compile",
+          "expected": "an amendment count over a reference into a server-written order line compiled"
+        }
+      ]
     }
   ]
 }
