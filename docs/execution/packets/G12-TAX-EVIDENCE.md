@@ -9,4 +9,4 @@ Four new controls and four updated TAX-2 controls failed to establish a green re
 TypeScript, ESLint and Prettier passed. Migration renumbered 0085 -> 0084 on this branch (the loader refuses gaps); X1 also holds 0084, so the integrator renumbers whichever lands second.
 Test it yourself on a contiguous migration stream with `node --import tsx --test test/postgres/document-tax-issue.test.ts`. Three 0.10 lines carry PST costs of 0.01, 0.01 and 0.00 in UUID order.
 Before the first tenant, prove migration and rollback for pre-allocation assessments. Their allocation stays absent until a catch-up can establish the cost.
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46259554787 (TRAIN-AL train full)
