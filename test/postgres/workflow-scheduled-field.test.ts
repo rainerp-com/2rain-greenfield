@@ -783,20 +783,24 @@ test(
                   'ALTER TABLE platform.workflow_date_registrations DROP CONSTRAINT x4_probe_refuses_one_row',
                 );
               }
+              const afterBad = await sources([sentinel, healthy, refused]);
+              // Once the database accepts the row again, it derives normally;
+              // this also drains a stalled claim so the journey goes on.
+              const recovered = await consumer.claim(scope);
+              const afterRecovery = await sources([refused]);
               assert.equal(
                 stalled,
                 null,
                 'one bad stored value stalled every workflow in the tenant',
               );
               assert.equal(fired, 1, 'the healthy job still fires');
-              assert.deepEqual(await sources([sentinel, healthy, refused]), {
+              assert.deepEqual(afterBad, {
                 [`${sentinel} ${COMPANY}`]:
                   'invalid/anchor.out-of-range change document +doc',
                 [`${healthy} ${COMPANY}`]: 'fired/started change document +doc',
               });
-              // Once the database accepts the row again, it derives normally.
-              assert.equal(await consumer.claim(scope), 1);
-              assert.deepEqual(await sources([refused]), {
+              assert.equal(recovered, 1);
+              assert.deepEqual(afterRecovery, {
                 [`${refused} ${COMPANY}`]: 'fired/started change document +doc',
               });
             },
