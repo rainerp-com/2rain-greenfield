@@ -2,6 +2,8 @@
 
 Status: built in build mode (rule 24). It is Critical because it touches money (billing). Branch `packet/BILLING-G8` @ d91265a53, cut from `origin/main` c682adf1e (TRAIN-AC), integrated in TRAIN-AF onto d53d55e38 (after G1-ENGINE-ROLE-BINDING). Surface reader rung 64 (`BILLING_METER_READINGS_READER`, claimed in NUMBER-RESERVATIONS.md; 61-63 are LINE-ROWS-1's, gaps are allowed). No migration. No calculation-version bump.
 
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46218320103
+
 Design and rulings: `docs/design-notes/BILLING-G8.md`.
 
 **Reviews (Mythos 5.2).** Design read: BUILD WITH CHANGES, findings applied (`/home/rvham/2rain-missions/BILLING-G8-design-read.result.txt`). Pre-merge silent-harm review of cb1aec8f1: FIX, four findings (`BILLING-G8-review.result.txt`). One fix round, then the targeted check of 16ac5ecd6: MERGE, one non-blocking note N1 (`BILLING-G8-check.result.txt`). N1 was fixed after it by narrowing (`met.length !== 1` restored in `periodUsage`, so a segment met by more than one possession piece pends; `BILLING-G8-n1.result.txt`).
