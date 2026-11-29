@@ -478,9 +478,15 @@ class ReadSnapshot {
       if (!this.#client || !this.#identity) await this.#open(context);
       const client = this.#client!;
       try {
-        const budget =
-          requestDeadline.getStore() ?? this.deadline?.remainingMilliseconds;
-        if (budget) await setTransactionDeadline(client, budget);
+        const incoming = requestDeadline.getStore();
+        if (this.deadline || incoming) {
+          await setTransactionDeadline(client, () =>
+            Math.min(
+              incoming?.() ?? Infinity,
+              this.deadline?.remainingMilliseconds() ?? Infinity,
+            ),
+          );
+        }
         return await joinedReads.run(this, () =>
           run(this.#roleBound(client, role), this.#held),
         );

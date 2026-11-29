@@ -108,7 +108,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       AND (show_zero OR (detail AND wanted_account=a.account_id AND unit IS NOT NULL))
     LIMIT 501
   ), budget AS (
-    SELECT (SELECT count(*) FROM months)+(SELECT count(*) + count(DISTINCT entry_id) FROM edges)
+    SELECT (SELECT count(*) FROM months)+(SELECT count(*) + count(DISTINCT entry_id)
+      + count(DISTINCT (source_type_id,record_id,source_header_revision)) FILTER
+          (WHERE detail AND day>=since_day AND record_id IS NOT NULL) FROM edges)
       +(SELECT count(*) FROM empty_accounts)+(SELECT count(*) FROM
         (SELECT account_id,currency_code FROM months UNION SELECT account_id,currency_code FROM edges) joined_accounts)<=10000
       AND (SELECT count(*) FROM empty_accounts)<=500 AS ok
