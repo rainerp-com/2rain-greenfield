@@ -1359,7 +1359,7 @@ function renderCommandBar(context: SurfaceComponentContext): string {
       edit +
       secondary.join('') +
       (more
-        ? `<details class="${otherActions ? 'composition-record-actions' : 'action-overflow'}"><summary aria-label="More record actions"><span aria-hidden="true">…</span> More</summary><div class="command-bar">${more}</div></details>`
+        ? `<details class="${otherActions ? 'composition-record-actions' : 'action-overflow'}"><summary aria-label="More record actions"><span aria-hidden="true">…</span> More</summary><div class="action-overflow__menu">${more}</div></details>`
         : '');
     return slotPanel(
       context,

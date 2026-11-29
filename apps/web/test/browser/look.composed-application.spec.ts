@@ -162,6 +162,23 @@ test('the Ledger pages share their content edges and gutters on desktop and phon
                 });
               }
               if (screen === 'po') {
+                if (scheme === 'light') {
+                  const more = page.getByLabel('More record actions', {
+                    exact: true,
+                  });
+                  await more.click();
+                  const menu = page.locator(
+                    '.record-header-commands > details[open]',
+                  );
+                  const items = menu.locator('a, button');
+                  await expect(items.first()).toBeVisible();
+                  for (const item of await items.all())
+                    await item.click({ trial: true });
+                  await page
+                    .locator('.composition-progression-next :is(a,button)')
+                    .click({ trial: true });
+                  await more.click();
+                }
                 const panel = page.locator('[data-assistant-panel]');
                 await page
                   .getByRole('button', { name: 'Assistant', exact: true })

@@ -411,7 +411,7 @@ html:has([data-save-boundary]){scroll-padding-bottom:120px}
 .action-overflow summary::-webkit-details-marker{display:none}
 .action-overflow summary:hover{background:var(--sunk)}
 .action-overflow>summary{min-width:var(--ctl-h);justify-content:center;letter-spacing:.08em}
-.action-overflow[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:calc(100% + 4px);display:grid;gap:8px;min-width:16rem;padding:10px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);box-shadow:var(--shadow-dlg)}
+details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:calc(100% + 4px);display:grid;gap:8px;min-width:16rem;padding:10px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);box-shadow:var(--shadow-dlg)}
 .record-technical{display:grid;gap:4px;padding-top:8px;border-top:1px solid var(--rule)}
 .record-technical .eyebrow{margin:0}
 .record-technical .record-fields{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 12px;margin:0;font-size:12px}
@@ -531,10 +531,9 @@ html:has([data-save-boundary]){scroll-padding-bottom:120px}
 .surface-grid:has(.composition-title):has(.record-header-commands){grid-template-rows:[breadcrumb] auto [title] auto}
 .surface-grid:has(.record-header-commands) .composition-title{grid-row:title;grid-column:1/7}
 .surface-grid:has(.record-header-commands) .record-breadcrumb{grid-row:breadcrumb}
-.record-header-commands{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:flex-end;gap:8px;grid-row:title;grid-column:7/-1;order:-2;align-self:start;min-width:0;z-index:4}
+.record-header-commands{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:flex-end;gap:8px;grid-row:title;grid-column:7/-1;order:-2;align-self:start;min-width:0}
 .record-header-commands form{max-width:100%;margin:0}
-.record-header-commands button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
-.record-header-commands>details{position:relative}
+.record-header-commands :is(button,a){max-width:100%;white-space:normal;overflow-wrap:anywhere}
 /* Generic records place their declared secondary commands in the title row too. */
 .surface-grid:has(.record-section-group):has(.command-bar-slot>.command-bar>.action-overflow){grid-template-rows:[breadcrumb] auto [title] auto}
 .surface-grid:has(.record-section-group):has(.command-bar-slot>.command-bar>.action-overflow) .surface-heading--slot{grid-row:title;grid-column:1/8;margin-bottom:0;align-self:start}
@@ -543,7 +542,12 @@ html:has([data-save-boundary]){scroll-padding-bottom:120px}
 .record-header-commands>details>summary{display:inline-flex;align-items:center;min-height:var(--ctl-h);padding:0 12px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font-size:13px;font-weight:500;cursor:pointer;list-style:none}
 .record-header-commands>details>summary::-webkit-details-marker{display:none}
 .record-header-commands>details>summary{min-width:var(--ctl-h);justify-content:center;gap:6px}
-.record-header-commands>details[open]>.command-bar{position:absolute;right:0;top:calc(100% + 4px);display:grid;gap:6px;min-width:14rem;padding:8px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);box-shadow:var(--shadow-dlg)}
+/* Only the summary sets the disclosure's width. Its panel aligns to the
+   right and grows the title row so the next record action stays reachable. */
+.record-header-commands>details[open]{z-index:20}
+.record-header-commands>details[open]::details-content{display:flex;justify-content:flex-end;contain:inline-size}
+.record-header-commands details[open]>.action-overflow__menu{position:relative;inset:auto;min-width:0;grid-template-columns:minmax(0,1fr);margin-top:4px}
+.record-header-commands>details>.action-overflow__menu{flex:none;width:min(14rem,calc(100vw - 32px));gap:6px;padding:8px}
 .composition-local-actions{display:flex;flex-wrap:wrap;gap:8px}
 .composition-local-actions>div{flex:1 1 16rem}
 .composition-local-actions p{margin:6px 0;color:var(--muted)}
@@ -649,10 +653,9 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
 .composition-technical{grid-column:1/-1;order:90;padding:0;border:0;background:transparent}
 .composition-technical>summary{display:inline-flex;min-height:24px;color:var(--faint);font-size:11px;font-weight:400;cursor:pointer}
 .composition-technical[open]{padding:10px var(--pad-x);border:1px solid var(--rule);background:var(--sheet)}
-.record-header-commands details .command-bar>*{width:100%;justify-content:flex-start}
+.record-header-commands .action-overflow__menu>*{width:100%;justify-content:flex-start}
 .record-header-commands details .primary-action{background:var(--sheet);border-color:var(--rule-2);color:var(--ink)}
-.record-header-commands details .command-bar form{display:block;width:100%}
-.record-header-commands details .command-bar form button{width:100%;justify-content:flex-start}
+.record-header-commands .action-overflow__menu form button{width:100%;justify-content:flex-start}
 
 /* ---------- task dialog: the dialog with its impact line ---------- */
 .composition-task-resume{grid-column:1/-1;display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px var(--pad-x);border:1px solid var(--rule);border-radius:4px;background:var(--sheet)}
