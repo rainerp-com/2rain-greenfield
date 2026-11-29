@@ -194,6 +194,10 @@ export async function executeFulfillmentLifecycle(
           },
         };
       }),
+    undefined,
+    undefined,
+    undefined,
+    // F2: the stock serializer precedes the request key and the fence.
     prepared.itemId && prepared.locationId
       ? async (client) => {
           await acquireStockIdentityLocks(client, [

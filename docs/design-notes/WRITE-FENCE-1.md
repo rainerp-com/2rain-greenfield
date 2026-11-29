@@ -1,5 +1,6 @@
 # WRITE-FENCE-1 — no business write commits under a release that is no longer live
-Status: BUILT (ruled shape: design read `reads/WF1-read.md`, LEAD-C rulings A1-A8).
+Status: BUILT (ruled shape: design read `reads/WF1-read.md`, LEAD-C rulings A1-A8;
+fix round `reads/WF1-review.md`, LEAD-C2 rulings F1-F5, S1, N4).
 Owed from X12-check B1. Critical.
 
 ## The race (B1)
@@ -51,22 +52,51 @@ non-live registration) -> fence -> posting rows. Workflow keeps
 `WORKFLOW_STALE_FENCE` (the interpreter translates the fence refusal for that
 channel) and its policy and run checks under the fence.
 
-## Lock order — one order, everywhere (A5)
+## Lock order — one order, everywhere (A5; fix round LEAD-C2)
 
-    writers: [stock serializer] -> request key (advisory) -> POINTER (SHARE)
+PRINCIPLE: the pointer FOR SHARE is the LAST non-business lock a writer takes
+before its business rows, and the swap holds the pointer FOR UPDATE for the
+shortest time; no transaction waits on an identity, stock or migration lock
+while holding the pointer. The one written order:
+
+    identity / account -> stock serialization -> request key -> authority epoch
+      -> POINTER -> policy epoch -> business rows
+
+    writers:  [stock serializer] -> request key (advisory) -> POINTER (SHARE)
       -> allocations / owner / template rows -> policy epoch (SHARE)
       -> record rows (record before header, ADR-0094 obligation 9) -> evidence
-    swap:    authority epoch (SHARE) -> POINTER (UPDATE) -> policy epoch (SHARE,
-      staff eligibility) -> live-row probe -> CAS
+    posting:  stock serializer -> request key -> POINTER (SHARE) -> posting rows
+    passkey decision: account (UPDATE) -> session (UPDATE) -> POINTER (SHARE)
+    swap:     lock_timeout -> attempt -> approver account (SHARE) -> authority
+      epoch (SHARE) -> POINTER (UPDATE) -> policy epoch (SHARE, staff
+      eligibility) -> live-row probe (migration lock tried ONCE) -> CAS
+    reconciliation: lock_timeout -> attempt -> POINTER (UPDATE); recording
+      the reconciliation age: lock_timeout -> attempt
 
-Recovery used to lock the pointer before the authority epoch and staff activation
-took the policy epoch before the pointer; both now follow the one order. The
-probe first tries the SHARED form of the materializer's migration advisory lock
-(retry on contention, 55P03 past the budget), so an X12 probe holding ACCESS
-SHARE on one table never waits on a materializer holding ACCESS EXCLUSIVE on the
-next. Writers take the pointer only in SHARE mode, compatible with SHARE; every
-wait edge out of the swap points at a writer holding the pointer, and no such
-writer waits on anything the swap holds.
+- F1: a forward staff activation used to hold the pointer FOR UPDATE and then
+  wait for the approver's account FOR SHARE (`staff_activation_member`), while
+  the same approver's passkey decision holds that account FOR UPDATE and waits
+  for the pointer FOR SHARE: a deadlock. The swap now takes the approver's
+  account FOR SHARE first (`platform.staff_activation_lock_approver`, migration
+  0087); the membership and policy-epoch check stays after the pointer.
+- F2: a stock-affecting capability (fulfillment) takes the stock serializer in
+  the trust service's `serializeBeforeRequestKey` hook, before the request key
+  and the fence, so a reservation waiting behind a posting holds no pointer and
+  an unrelated activation does not time out on it. Archive allocation locking
+  stays after the fence (`lockAfterFence`, A3).
+- F3: the X12 probe tries the SHARED form of the materializer's migration
+  advisory lock ONCE under the pointer (an X12 probe holding ACCESS SHARE on one
+  table must never wait on a materializer holding ACCESS EXCLUSIVE on the next).
+  On contention it fails at once with 55P03, the swap rolls back, and the
+  back-off happens outside the transaction (Customize retries the same attempt).
+- N4: reconciliation inspection holds the attempt lock and waits for the
+  pointer; it and the age-recording transaction set the same transaction-local
+  `lock_timeout` before their first lock, so `activate` never blocks unbounded
+  before its timed swap.
+
+Writers take the pointer only in SHARE mode, compatible with SHARE; every wait
+edge out of the swap points at a writer holding the pointer, and no such writer
+waits on anything the swap holds.
 
 ## Isolation (A4)
 
@@ -83,9 +113,16 @@ REPEATABLE READ.
 is `55P03`, already resumable: the attempt stays non-terminal, nothing is
 swapped, the kernel answers `RECONCILING`/retryable and keeps the durable
 five-minute age alarm. Customize retries `activate` with the SAME attempt id at
-250/500/1000/2000 ms, then refuses `CUSTOMIZE_ACTIVATION_WAITING`: "Waiting for
-in-flight changes to finish. Nothing was switched yet; activate this change
-again in a moment."
+250/500/1000/2000 ms. RECONCILING also answers a swap that committed and whose
+acknowledgment was lost (F4), so Customize then reads the attempt's durable
+record (`readSwapEvidence`, under the attempt lock, which an in-flight swap
+holds to its end): only a record with no swap receipt refuses
+`CUSTOMIZE_ACTIVATION_WAITING` ("Waiting for in-flight changes to finish.
+Nothing was switched yet; activate this change again in a moment."). A swap
+receipt resumes the same attempt; a record that cannot be read, or a resumed
+attempt still reconciling, refuses `CUSTOMIZE_ACTIVATION_UNCONFIRMED` ("We could
+not confirm whether the switch happened; checking again. ..."). Activating the
+same change again reuses the approval's attempt id.
 
 ## Refusal and its mapping
 
@@ -94,7 +131,10 @@ no receipt). Trust service: `BusinessWriteFenceError` (`retryable: true`);
 interpreter: `ModuleRuntimeInterpreterError`; posting: `InventoryPostingError`.
 UI: `OPERATION_RELEASE_MOVED` ("App updated, save again"), not a refusal code.
 AI operator: the step is `not-run` and the plan returns `replan` on the current
-release, as for a release change seen before the step.
+release, as for a release change seen before the step. F5: the partial
+`plan.execution` (committed steps, the rest not run) is saved before the release
+view is refreshed; if that read fails the saved execution is reported as it
+stands, and a same-key retry replays it.
 
 ## Verifier exemption (A6)
 
@@ -102,10 +142,11 @@ Release verification arranges records for a candidate that is not live by design
 (the candidate loader reads the pointer unlocked; probe writes commit in their
 own transactions; `lockPointerForVerification` belongs to post-swap
 verification). Its writes are the only unfenced ones, reachable only through
-`PostgresModuleRuntimeInterpreter.forReleaseVerification`, which builds
-`PostgresTrustService.forReleaseVerification`. The `documentNumbers` option is
-gone; no option, binding field or mode disables the fence. The architecture test
-confines both factories to the verification service.
+`PostgresModuleRuntimeInterpreter.forReleaseVerification` and (fix round S1)
+`PostgresSavedFilterExecutor.forReleaseVerification`, each built on
+`PostgresTrustService.forReleaseVerification`. No option, binding field or mode
+disables the fence. The architecture test (write-fence-placement) confines every
+`forReleaseVerification` caller to release-verification-service.ts and test/.
 
 ## Performance
 

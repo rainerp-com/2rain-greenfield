@@ -96,8 +96,8 @@
       "name": "write-fence-swap-no-lock-timeout",
       "claim": "Every swap lock wait is bounded by lock_timeout, so a swap starved by in-flight writes ends as a retryable result (Customize: Waiting for in-flight changes) instead of waiting without bound.",
       "file": "packages/postgres-provider/src/release-activation-service.ts",
-      "original": "        await client.query(\"SELECT set_config('lock_timeout', $1, true)\", [\n          SWAP_LOCK_TIMEOUT,\n        ]);\n",
-      "replacement": "",
+      "original": "        await setSwapLockTimeout(client);\n        // Ruling A4: the swap reads after its pointer lock and must see the\n",
+      "replacement": "        // Ruling A4: the swap reads after its pointer lock and must see the\n",
       "test": {
         "files": ["test/postgres/write-fence.test.ts"],
         "namePattern": "a generic write racing a swap"
@@ -107,6 +107,111 @@
           "file": "test/postgres/write-fence.test.ts",
           "name": "WRITE-FENCE-1: a generic write racing a swap either commits before the swap sees it or refuses after; the swap waits at READ COMMITTED, bounded",
           "expected": "the swap waited on an in-flight write without a bound"
+        }
+      ]
+    },
+    {
+      "name": "wf1-fix-f1-approver-account-after-pointer",
+      "claim": "A forward staff activation takes the approver's staff account FOR SHARE before the authority epoch and the pointer (identity/account before the pointer), so the same approver's passkey decision, which holds that account FOR UPDATE and then takes the pointer FOR SHARE, never deadlocks with it.",
+      "file": "packages/postgres-provider/src/release-activation-service.ts",
+      "original": "        await lockApproverAccount(client, context, record.approving_human_id);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/release-approval.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/release-approval.test.ts",
+          "name": "staff release and Customize proofs bind the approval and verified activation",
+          "expected": "the forward activation deadlocked with the passkey decision"
+        }
+      ]
+    },
+    {
+      "name": "wf1-fix-f2-stock-lock-after-fence",
+      "claim": "A stock-affecting capability takes the stock serializer before the request key and the fence, so a reservation waiting on stock a posting holds does not hold the pointer and an unrelated activation commits meanwhile.",
+      "file": "packages/postgres-provider/src/fulfillment-lifecycle.ts",
+      "original": "    undefined,\n    undefined,\n    undefined,\n    // F2: the stock serializer precedes the request key and the fence.\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/write-fence-world.test.ts"],
+        "namePattern": "a capability executor and inventory posting"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/write-fence-world.test.ts",
+          "name": "WRITE-FENCE-1: a capability executor and inventory posting admitted before a swap refuse after it, even when the release returns; the pilot runtime login is fenced too",
+          "expected": "an activation timed out behind a reservation waiting on stock"
+        }
+      ]
+    },
+    {
+      "name": "wf1-fix-f3-migration-lock-retried-under-pointer",
+      "claim": "The X12 probe tries the shared migration lock once under the pointer and the swap rolls back at once on contention, so a migration of another tenant never holds the pointer FOR UPDATE through a retry loop.",
+      "file": "packages/postgres-provider/src/derived-value-admission.ts",
+      "original": "  if (result.rows[0]?.locked === true) return;\n",
+      "replacement": "  if (result.rows[0]?.locked === true) return;\n  for (let attempt = 1; attempt < 100; attempt += 1) {\n    await new Promise((resolve) => setTimeout(resolve, 50));\n    const retried = await client.query<{ locked: boolean }>(\n      'SELECT pg_try_advisory_xact_lock_shared(hashtext($1)) AS locked',\n      [MODULE_STORAGE_MIGRATION_LOCK.key],\n    );\n    if (retried.rows[0]?.locked === true) return;\n  }\n",
+      "test": {
+        "files": ["test/postgres/write-fence-swap.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/write-fence-swap.test.ts",
+          "name": "WRITE-FENCE-1 fix round: a swap behind a migration lock rolls back at once, and a swap whose acknowledgment was lost is reported unconfirmed",
+          "expected": "the swap retried the migration lock under the pointer"
+        }
+      ]
+    },
+    {
+      "name": "wf1-fix-f4-unreadable-reported-not-switched",
+      "claim": "A RECONCILING swap whose durable receipt cannot be read is reported as unconfirmed; only a durable record with no swap receipt is reported as nothing switched.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": ".catch(() => 'UNREADABLE' as const);",
+      "replacement": ".catch(() => 'NOT_SWAPPED' as const);",
+      "test": {
+        "files": ["test/postgres/write-fence-swap.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/write-fence-swap.test.ts",
+          "name": "WRITE-FENCE-1 fix round: a swap behind a migration lock rolls back at once, and a swap whose acknowledgment was lost is reported unconfirmed",
+          "expected": "a committed swap was reported as \"Nothing was switched yet\""
+        }
+      ]
+    },
+    {
+      "name": "wf1-fix-f5-refresh-before-saving-execution",
+      "claim": "The operations agent saves the partial execution before refreshing the release view after a fence refusal, so a failed refresh cannot lose the committed steps and a same-key retry reports them.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "          releaseMovedWhileSaving = true;\n",
+      "replacement": "          releaseMovedWhileSaving = true;\n          releaseChanged = await this.#run((view) =>\n            Promise.resolve(releaseOf(view)),\n          );\n",
+      "test": {
+        "files": ["test/postgres/agent-tasks.test.ts"],
+        "namePattern": "a plan never runs on a release it was not planned on"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/agent-tasks.test.ts",
+          "name": "a plan never runs on a release it was not planned on",
+          "expected": "the partial execution was not saved before the release view was refreshed"
+        }
+      ]
+    },
+    {
+      "name": "wf1-fix-s1-verifier-factory-outside-verification",
+      "claim": "Every forReleaseVerification factory is reached only from release verification and test/: a production serving path that builds the verifier-only interpreter (unfenced writes) is refused by the architecture test.",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "original": "    new PostgresModuleRuntimeInterpreter(\n      runtimePool,\n",
+      "replacement": "    PostgresModuleRuntimeInterpreter.forReleaseVerification(\n      runtimePool,\n",
+      "test": {
+        "files": ["test/architecture/write-fence-placement.test.ts"],
+        "namePattern": "only release verification and test/ reach"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/write-fence-placement.test.ts",
+          "name": "only release verification and test/ reach the verifier-only constructors",
+          "expected": "reaches a verifier-only constructor outside release verification"
         }
       ]
     }

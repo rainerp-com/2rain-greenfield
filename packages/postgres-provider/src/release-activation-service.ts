@@ -525,6 +525,34 @@ export class PostgresReleaseActivationService {
     }
   }
 
+  /**
+   * Fix round F4: what the durable record says about this attempt's swap,
+   * read under the attempt lock (which any in-flight swap of the attempt
+   * holds to its end, so a swap whose acknowledgment was lost has committed or
+   * rolled back by then). `NOT_SWAPPED` is proof that nothing was switched
+   * for this attempt; a read that fails throws, and the caller must then
+   * report the outcome as unconfirmed, never as not switched.
+   */
+  async readSwapEvidence(
+    context: TrustedRequestContext,
+    command: ActivateReleaseCommand,
+  ): Promise<'SWAPPED' | 'NOT_SWAPPED'> {
+    assertTrustedRequestContext(context);
+    assertAttemptIdentity(command.activationAttemptId);
+    return this.#transaction(this.pool, context, async (client) => {
+      await setSwapLockTimeout(client);
+      const record = await loadAttemptRecord(
+        client,
+        context,
+        command.activationAttemptId,
+      );
+      assertExecutionPrincipal(context, record);
+      return (await loadSwapReceipt(client, command.activationAttemptId))
+        ? 'SWAPPED'
+        : 'NOT_SWAPPED';
+    });
+  }
+
   async inspectReconciliationState(
     context: TrustedRequestContext,
     command: ActivateReleaseCommand,
@@ -616,9 +644,7 @@ export class PostgresReleaseActivationService {
         // compatible lockers behind this FOR UPDATE, so a stream of overlapping
         // writes could starve it; a timeout is 55P03, retryable (RECONCILING),
         // and nothing is swapped.
-        await client.query("SELECT set_config('lock_timeout', $1, true)", [
-          SWAP_LOCK_TIMEOUT,
-        ]);
+        await setSwapLockTimeout(client);
         // Ruling A4: the swap reads after its pointer lock and must see the
         // writes that committed while it waited. Under REPEATABLE READ its
         // snapshot predates the wait and the live-row check sees an empty table.
@@ -650,10 +676,14 @@ export class PostgresReleaseActivationService {
             swapped: existingOutcome.outcome_code === 'SWAPPED',
           };
         }
-        // Ruling A5, ONE lock order for every swap (normal, recovery, staff):
-        // the activation authority epoch, then the pointer, then the policy
-        // epoch (staff eligibility takes it below, after the pointer). Writers
-        // take the pointer before the policy epoch too, so no cycle forms.
+        // Ruling A5 and fix round F1, ONE lock order for every swap (normal,
+        // recovery, staff; docs/design-notes/WRITE-FENCE-1.md): the approver's
+        // staff account, then the activation authority epoch, then the pointer,
+        // then the policy epoch (staff eligibility takes it below, after the
+        // pointer). A passkey decision holds that account before the pointer
+        // too, and writers take the pointer before the policy epoch, so no
+        // cycle forms and the pointer is the last non-business lock.
+        await lockApproverAccount(client, context, record.approving_human_id);
         const epoch = await lockAuthorityEpoch(client, context.tenantId);
         const locked = await lockPointerForReconciliation(client, context);
         if (record.expected_release_id !== null) {
@@ -947,6 +977,10 @@ export class PostgresReleaseActivationService {
     context: TrustedRequestContext,
     command: ActivateReleaseCommand,
   ): Promise<ActivationKernelResult> {
+    // N4: the inspection holds the attempt lock and then waits for the pointer
+    // FOR UPDATE, so its waits are bounded like the swap's (55P03 is
+    // resumable: RECONCILING, nothing decided).
+    await setSwapLockTimeout(client);
     const record = await loadAttemptRecord(
       client,
       context,
@@ -1018,6 +1052,10 @@ export class PostgresReleaseActivationService {
     createIfMissing: boolean,
   ): Promise<DurableReconciliationAge> {
     return this.#transaction(this.pool, context, async (client) => {
+      // N4: recording the reconciliation age waits on the attempt lock, which
+      // an inspection may hold while it waits for the pointer; bounded the
+      // same way, before its first lock.
+      await setSwapLockTimeout(client);
       const locked = await client.query<{
         activation_attempt_id: MintedUuid;
       }>(
@@ -1805,6 +1843,29 @@ async function loadAttemptRecord(
   return requiredRow(
     result.rows[0],
     'activation attempt and canonical approval binding are not visible',
+  );
+}
+
+/** Ruling A8 and N4: transaction-local, the first statement of the transaction. */
+async function setSwapLockTimeout(client: PoolClient): Promise<void> {
+  await client.query("SELECT set_config('lock_timeout', $1, true)", [
+    SWAP_LOCK_TIMEOUT,
+  ]);
+}
+
+/**
+ * Fix round F1: the approver's staff account (if any) FOR SHARE, before the
+ * pointer. A passkey decision by the same approver holds it FOR UPDATE and
+ * then takes the pointer FOR SHARE; taking it after the pointer deadlocked.
+ */
+async function lockApproverAccount(
+  client: PoolClient,
+  context: TrustedRequestContext,
+  approverId: string,
+): Promise<void> {
+  await client.query(
+    'SELECT platform.staff_activation_lock_approver($1, $2, $3)',
+    [context.tenantId, context.environmentId, approverId],
   );
 }
 

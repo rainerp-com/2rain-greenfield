@@ -30,3 +30,25 @@ DECLARE
 REVOKE ALL ON FUNCTION platform.hold_business_write_fence(uuid, uuid, bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.hold_business_write_fence(uuid, uuid, bigint)
   TO north_star_runtime;
+
+-- WRITE-FENCE-1 fix round F1 (the one lock order, design note): identity and
+-- account rows come before the pointer. A passkey decision holds the
+-- approver's staff account FOR UPDATE and then takes the pointer FOR SHARE
+-- (staff_decision_terms); a forward staff activation by the same approver
+-- used to hold the pointer FOR UPDATE and then wait for that account FOR SHARE
+-- (staff_activation_member), a deadlock. The swap now holds the approver's
+-- account FOR SHARE before the authority epoch and the pointer; the membership
+-- and policy-epoch check stays after the pointer (staff_activation_member
+-- re-takes a lock it already holds). Scope from the trusted session only.
+CREATE FUNCTION platform.staff_activation_lock_approver(t uuid, e uuid, actor uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF t IS DISTINCT FROM nullif(current_setting('north_star.tenant_id', true), '')::uuid
+     OR e IS DISTINCT FROM nullif(current_setting('north_star.environment_id', true), '')::uuid THEN
+    RETURN; END IF;
+  PERFORM 1 FROM platform.staff_accounts
+   WHERE tenant_id = t AND environment_id = e AND principal_id = actor
+   FOR SHARE; END $$;
+REVOKE ALL ON FUNCTION platform.staff_activation_lock_approver(uuid, uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.staff_activation_lock_approver(uuid, uuid, uuid)
+  TO north_star_runtime, north_star_activation_verifier;

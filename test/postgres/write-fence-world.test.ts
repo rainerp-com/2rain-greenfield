@@ -5,6 +5,9 @@
  *  (X)  a capability executor (purchase order cancel, through the trust
  *       service) admitted before a swap refuses after it, and succeeds when
  *       retried under the current release.
+ *  (S)  fix round F2: a reservation waiting on stock a posting holds does
+ *       not hold the pointer, so an unrelated activation commits meanwhile;
+ *       the reservation then refuses (retryable) and succeeds when retried.
  *  (P)  inventory posting admitted under R1 refuses after R1 -> R2 -> R1: the
  *       release is live again, the generation is not (ruling A1).
  *  (L)  ruling A2: as the pilot runtime login, which has no UPDATE on the
@@ -17,8 +20,15 @@ import pg from 'pg';
 
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { INVENTORY_POSTING_CAPABILITY_ID } from '../../packages/postgres-provider/src/inventory-posting-service.js';
-import { NAMES, purchaseOrder } from '../agent/arrange.js';
+import { acquireStockIdentityLocks } from '../../packages/postgres-provider/src/stock-serializer.js';
 import {
+  NAMES,
+  openingStock,
+  purchaseOrder,
+  salesOrder,
+} from '../agent/arrange.js';
+import {
+  COMPANY,
   NS,
   seededId,
   withAgentWorlds,
@@ -30,6 +40,7 @@ import {
   settle,
   trustKeyLock,
   waiters,
+  within,
 } from '../helpers/write-fence-race.js';
 
 const stateOf = (record: { values: Record<string, unknown> }) =>
@@ -162,6 +173,82 @@ test(
           expectedRevision: again.revision,
         });
         assert.equal(cancelled.outcome, 'succeeded');
+
+        // (S) fix round F2 (one lock order: stock serialization before the
+        // request key and the pointer). A posting holds the stock serializer
+        // of an item and location (here a blocker session takes exactly that
+        // lock, as the posting does first; a real posting bounds its own
+        // waits at 15 s); a reservation of the same stock waits for it. The
+        // reservation must not hold the pointer while it waits, or an
+        // unrelated activation times out behind it.
+        const notebook = seededId(NAMES.notebook);
+        const calgary = seededId(NAMES.calgary);
+        await openingStock(world, notebook, calgary, '5');
+        const sale = await salesOrder(world, seededId(NAMES.lethbridge), [
+          { item: notebook, quantity: '2', price: '12.5' },
+        ]);
+        const reservation = await world.create(
+          'reservation',
+          {
+            item_id: notebook,
+            location_id: calgary,
+            number: `RSV-${randomUUID().slice(0, 8)}`,
+            quantity: '2',
+            reason: 'Write fence stock order',
+            state: `${NS}:option.reservation_state_draft`,
+            unit_id: 'EA',
+          },
+          { order_line: sale.lines[0]! },
+        );
+        await holding(
+          admin,
+          (blocker) =>
+            acquireStockIdentityLocks(blocker, [
+              {
+                tenantId: scope.tenantId,
+                environmentId: scope.environmentId,
+                legalEntityId: COMPANY,
+                itemId: notebook,
+                locationId: calgary,
+              },
+            ]),
+          async (release) => {
+            const reserve = settle(
+              world.invoke('reservation_reserve', {
+                recordId: reservation.recordId,
+                expectedRevision: reservation.revision,
+              }),
+            );
+            assert.ok(
+              await waiters(admin, 1, reserve),
+              'the reservation did not wait on the stock a posting holds',
+            );
+            const activated = await within(settle(swap()), 120_000);
+            assert.ok(
+              activated !== 'pending' && activated.ok,
+              `an activation timed out behind a reservation waiting on stock (it held the pointer): ${activated === 'pending' ? 'pending' : String(codeOf(activated))}`,
+            );
+            await release();
+            assert.equal(
+              codeOf(await reserve),
+              'MODULE_WRITE_RELEASE_MOVED',
+              'the reservation admitted before the activation was not refused after it',
+            );
+          },
+        );
+        const reserveAgain = await world.read(
+          'reservation',
+          reservation.recordId,
+        );
+        const reserved = await world.invoke('reservation_reserve', {
+          recordId: reservation.recordId,
+          expectedRevision: reserveAgain.revision,
+        });
+        assert.equal(
+          reserved.outcome,
+          'succeeded',
+          `the refused reservation did not succeed when retried: ${JSON.stringify(reserved)}`,
+        );
 
         // (P) inventory posting admitted under R1; the pointer moves to R2
         // and back to R1 (a new fence) before it reaches its fence.

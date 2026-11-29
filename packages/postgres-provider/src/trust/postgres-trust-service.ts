@@ -201,11 +201,19 @@ export class PostgresTrustService {
       client: PoolClient,
       stored: TMutationResult,
     ) => Promise<TMutationResult>,
+    serializeBeforeRequestKey?: BusinessMutation<void>,
   ): Promise<AcceptedMutationReceipt<TMutationResult>> {
     assertExecutionAuthority(context, actorEnvelope);
     validateIdempotencyBinding(binding);
     const fenced = !VERIFIER_TRUST_SERVICES.has(this);
     return withIdempotentTransaction(this.pool, context, async (client) => {
+      // WRITE-FENCE-1 fix round F2 (the one lock order, design note): a
+      // stock-affecting capability takes the canonical stock serializer before
+      // the request key and the pointer, so no writer waits on a stock lock
+      // while holding the pointer FOR SHARE (a swap queued behind that writer
+      // would wait on a posting it has nothing to do with). Allocation, owner
+      // and template locks stay after the fence (`lockAfterFence`).
+      await serializeBeforeRequestKey?.(client);
       await lockIdempotencyBinding(client, context, binding);
       const existing = await findIdempotencyReceipt<TMutationResult>(
         client,

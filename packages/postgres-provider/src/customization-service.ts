@@ -169,6 +169,8 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_ACTIVATION_FAILED'
   // WRITE-FENCE-1: the swap is still waiting for in-flight changes (retryable).
   | 'CUSTOMIZE_ACTIVATION_WAITING'
+  // Fix round F4: a RECONCILING swap whose durable receipt could not be read.
+  | 'CUSTOMIZE_ACTIVATION_UNCONFIRMED'
   | 'CUSTOMIZE_ACTIVATION_UNVERIFIED'
   | 'CUSTOMIZE_RELEASE_REVISION_CONFLICT'
   | 'CUSTOMIZE_ROLLBACK_NOT_REVERSIBLE'
@@ -2650,11 +2652,33 @@ export class PostgresCustomizationService {
         activationAttemptId,
       ).catch(refuseStoredComputationOnRows);
     }
-    if (activated.status === 'RECONCILING' && activated.retryable)
-      throw new CustomizationServiceRefusal(
-        'CUSTOMIZE_ACTIVATION_WAITING',
-        'Waiting for in-flight changes to finish. Nothing was switched yet; activate this change again in a moment.',
-      );
+    if (activated.status === 'RECONCILING' && activated.retryable) {
+      // Fix round F4: RECONCILING also answers a swap that committed and whose
+      // acknowledgment was lost. "Nothing was switched" only on proof: the
+      // durable record of this SAME attempt shows no swap receipt. A durable
+      // swap is resumed with the same attempt (its receipt is returned and
+      // verified); anything unreadable is unconfirmed.
+      const evidence = await kernel
+        .readSwapEvidence(system, { activationAttemptId })
+        .catch(() => 'UNREADABLE' as const);
+      if (evidence === 'NOT_SWAPPED')
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_ACTIVATION_WAITING',
+          'Waiting for in-flight changes to finish. Nothing was switched yet; activate this change again in a moment.',
+        );
+      if (evidence === 'SWAPPED')
+        activated = await activateWithExactSwapTrigger(
+          admin,
+          kernel,
+          system,
+          activationAttemptId,
+        ).catch(refuseStoredComputationOnRows);
+      if (activated.status === 'RECONCILING')
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_ACTIVATION_UNCONFIRMED',
+          'We could not confirm whether the switch happened; checking again. Activate this change again in a moment to see its outcome.',
+        );
+    }
     if (activated.status !== 'SWAPPED_VERIFIED') {
       throw new CustomizationServiceRefusal(
         'CUSTOMIZE_ACTIVATION_FAILED',

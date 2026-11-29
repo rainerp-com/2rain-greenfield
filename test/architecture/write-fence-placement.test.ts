@@ -22,6 +22,12 @@ function sourceFiles(directory: string): string[] {
   );
 }
 
+/** Source without comments: a doc comment that names a factory is no call. */
+const code = (path: string) =>
+  read(path)
+    .replace(/\/\*[\s\S]*?\*\//gu, '')
+    .replace(/^\s*\/\/.*$/gmu, '');
+
 function body(source: string, start: string, end: string): string {
   const from = source.indexOf(start);
   assert.ok(from >= 0, `missing ${start}`);
@@ -48,6 +54,8 @@ test('the trust service fences a receipt miss before any allocation, owner or te
   inOrder(
     method,
     [
+      // Fix round F2: the stock serializer before the request key and fence.
+      'await serializeBeforeRequestKey?.(client);',
       'await lockIdempotencyBinding(',
       'findIdempotencyReceipt',
       'if (existing) {',
@@ -99,28 +107,53 @@ test('inventory posting fences after its receipt miss and before its posting row
   );
 });
 
-test('only release verification reaches the verifier-only constructors', () => {
-  const callers = sourceFiles('packages')
-    .concat(sourceFiles('apps'))
-    .filter((file) => /\.forReleaseVerification\(/u.test(read(file)))
+test('only release verification and test/ reach the verifier-only constructors', () => {
+  // Fix round S1: every `forReleaseVerification` factory outside the trust
+  // service is built on the trust service's own, exactly once, and the only
+  // production caller of any of them is the release verification service
+  // (test/ arranges verification harnesses through them too).
+  const VERIFICATION = `${PROVIDER}/release-verification-service.ts`;
+  const INTERPRETER = `${PROVIDER}/module-runtime-interpreter.ts`;
+  const SAVED_FILTER = `${PROVIDER}/saved-filter-executor.ts`;
+  const TRUST = `${PROVIDER}/trust/postgres-trust-service.ts`;
+  const production = sourceFiles('packages').concat(sourceFiles('apps'));
+  const factories = production
+    .filter((file) => /static forReleaseVerification\(/u.test(read(file)))
     .sort();
-  assert.deepEqual(callers, [
-    `${PROVIDER}/module-runtime-interpreter.ts`,
-    `${PROVIDER}/release-verification-service.ts`,
-  ]);
-  const interpreter = read(`${PROVIDER}/module-runtime-interpreter.ts`);
+  assert.deepEqual(factories, [INTERPRETER, SAVED_FILTER, TRUST].sort());
+  const callers: string[] = [];
+  for (const file of production) {
+    const calls = [
+      ...code(file).matchAll(
+        /([A-Za-z_$][\w$]*)\s*\.\s*forReleaseVerification\b/gu,
+      ),
+    ].map((match) => match[1]);
+    if (!calls.length) continue;
+    callers.push(file);
+    if (file === VERIFICATION) continue;
+    assert.ok(
+      factories.includes(file),
+      `${file} reaches a verifier-only constructor outside release verification`,
+    );
+    assert.deepEqual(
+      calls,
+      ['PostgresTrustService'],
+      `${file}: a verifier factory builds only on the trust service's, once`,
+    );
+  }
+  assert.deepEqual(
+    callers.sort(),
+    [INTERPRETER, VERIFICATION, SAVED_FILTER].sort(),
+  );
   // Ordinary construction builds the fenced trust service; only the static
   // factory swaps in the verifier's, and no option names a document mode.
-  assert.equal(
-    interpreter.match(/PostgresTrustService\.forReleaseVerification\(/gu)
-      ?.length,
-    1,
-  );
-  assert.match(
-    interpreter,
-    /this\.#trust = new PostgresTrustService\(pool\);/u,
-  );
-  assert.doesNotMatch(interpreter, /readonly documentNumbers\?:/u);
+  for (const file of [INTERPRETER, SAVED_FILTER])
+    assert.match(
+      read(file),
+      /this\.#trust = new PostgresTrustService\(pool\);/u,
+      `${file}: the ordinary constructor is not fenced`,
+    );
+  assert.doesNotMatch(read(INTERPRETER), /readonly documentNumbers\?:/u);
 });
 
 test('no business writer takes the pointer FOR SHARE except through the definer', () => {
@@ -153,8 +186,10 @@ test('the swap begins at READ COMMITTED, bounds its lock waits, and locks author
     swap,
     [
       'atIsolation(SWAP_ISOLATION_LEVEL',
-      "set_config('lock_timeout'",
+      'await setSwapLockTimeout(client);',
       'await assertSwapIsolation(client);',
+      // Fix round F1: identity/account before authority epoch and pointer.
+      'await lockApproverAccount(',
       'await lockAuthorityEpoch(',
       'await lockPointerForReconciliation(',
       'await loadCurrentApproverEligibility(',
@@ -164,4 +199,35 @@ test('the swap begins at READ COMMITTED, bounds its lock waits, and locks author
   );
   assert.equal(swap.match(/lockPointerForReconciliation\(/gu)?.length, 1);
   assert.equal(swap.match(/lockAuthorityEpoch\(/gu)?.length, 1);
+  assert.match(
+    body(kernel, 'async function setSwapLockTimeout(', '\n}\n'),
+    /set_config\('lock_timeout', \$1, true\)", \[\s*SWAP_LOCK_TIMEOUT,/u,
+  );
+  // N4: the reconciliation inspection and the age record bound their waits
+  // before their first lock, like the swap.
+  inOrder(
+    body(
+      kernel,
+      'async #inspectForReconciliation(',
+      'async #insertTerminalOutcome(',
+    ),
+    [
+      'await setSwapLockTimeout(client);',
+      'await loadAttemptRecord(',
+      'await lockPointerForReconciliation(',
+    ],
+    'reconciliation inspection',
+  );
+  inOrder(
+    body(
+      kernel,
+      'async #recordDurableReconciliationAge(',
+      'async #finishWithDurableAlarm(',
+    ),
+    [
+      'await setSwapLockTimeout(client);',
+      'platform.lock_release_activation_attempt(',
+    ],
+    'reconciliation age',
+  );
 });

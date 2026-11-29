@@ -320,25 +320,23 @@ export async function assertNoLiveRowsUnderSwap(
  * after another, while a materializer of another tenant may hold ACCESS
  * EXCLUSIVE on one and request the next. The probe first takes the SHARED
  * form of the materializer's migration lock, which the materializer takes
- * exclusively before any DDL, so the two never interleave. It only tries (a
- * blocking wait would queue behind the migration while holding the pointer)
- * and retries on contention; past the budget it ends as lock_not_available
- * (55P03), which the kernel treats as retryable: nothing swapped.
+ * exclusively before any DDL, so the two never interleave.
+ *
+ * Fix round F3: it tries ONCE. The swap holds the pointer FOR UPDATE here, so
+ * any wait or retry loop would hold every writer of the tenant behind a
+ * migration of another tenant; on contention it ends at once as
+ * lock_not_available (55P03), the swap rolls back (retryable, nothing swapped)
+ * and the back-off happens outside the transaction (Customize retries the same
+ * attempt).
  */
 export async function holdSharedMigrationLock(
   client: Pick<PoolClient, 'query'>,
-  attempts = SHARED_MIGRATION_LOCK_ATTEMPTS,
 ): Promise<void> {
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const result = await client.query<{ locked: boolean }>(
-      'SELECT pg_try_advisory_xact_lock_shared(hashtext($1)) AS locked',
-      [MODULE_STORAGE_MIGRATION_LOCK.key],
-    );
-    if (result.rows[0]?.locked === true) return;
-    await new Promise((resolve) =>
-      setTimeout(resolve, MODULE_STORAGE_MIGRATION_LOCK.retryDelayMilliseconds),
-    );
-  }
+  const result = await client.query<{ locked: boolean }>(
+    'SELECT pg_try_advisory_xact_lock_shared(hashtext($1)) AS locked',
+    [MODULE_STORAGE_MIGRATION_LOCK.key],
+  );
+  if (result.rows[0]?.locked === true) return;
   throw Object.assign(
     new Error(
       'a storage migration holds the migration lock; the swap is retried',
@@ -346,8 +344,3 @@ export async function holdSharedMigrationLock(
     { code: '55P03' },
   );
 }
-
-const SHARED_MIGRATION_LOCK_ATTEMPTS = Math.ceil(
-  MODULE_STORAGE_MIGRATION_LOCK.timeoutMilliseconds /
-    MODULE_STORAGE_MIGRATION_LOCK.retryDelayMilliseconds,
-);
