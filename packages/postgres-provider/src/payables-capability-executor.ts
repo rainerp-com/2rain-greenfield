@@ -1,3 +1,4 @@
+import { BILL_COMPARISON_SOURCE } from '../../domain/src/purchasing/workspace.js';
 import {
   settlementCapabilityExecutorFactory,
   type SettlementSpec,
@@ -47,6 +48,15 @@ export const PAYABLES_SETTLEMENT_SPEC: SettlementSpec = Object.freeze({
     // A purchase order line carries no unit; the receipt recorded one.
     unitFrom: 'progress' as const,
     uniqueReference: 'supplier_invoice_number',
+    statedTotal: {
+      field: BILL_COMPARISON_SOURCE.statedTotal,
+      missing: 'PAYABLES_SUPPLIER_TOTAL_MISSING' as const,
+      mismatch: 'PAYABLES_SUPPLIER_TOTAL_MISMATCH' as const,
+      missingMessage:
+        'Enter the supplier invoice total before posting the bill.',
+      mismatchMessage: (stated: string, computed: string) =>
+        `Supplier invoice total ${stated} differs from the computed bill total ${computed}.`,
+    },
   }),
   actions: Object.freeze([
     ['vendor_bill_post', 'post', 'document'],

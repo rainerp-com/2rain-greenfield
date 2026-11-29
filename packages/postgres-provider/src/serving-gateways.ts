@@ -1,3 +1,4 @@
+import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
 import {
   PostgresRecordTemplateLibrary,
   templatePermissionBindings,
@@ -155,6 +156,7 @@ export function composeServingGateways(
       bookingAvailabilityReadModel(runtimePool),
     [BILLING_QUOTE_CAPABILITY]: billingQuoteReadModel(runtimePool),
     [FULFILLMENT_CAPABILITY_ID]: fulfillmentReadModel,
+    [STATED_TOTAL_CAPABILITY]: commercialReadModelWithInventoryCost,
     [COMMERCIAL_CAPABILITY_ID]: commercialReadModelWithInventoryCost,
     [VALUATION_CAPABILITY_ID]: inventoryValuationReadModel,
     // A receipt's lines with what each can still reverse (ORDER-PARITY).
