@@ -41,8 +41,7 @@ DECLARE a platform.inventory_document_grants; facts jsonb; receipt jsonb; BEGIN
     OR EXISTS (SELECT FROM jsonb_array_elements(facts) f WHERE NOT EXISTS (
       SELECT FROM jsonb_array_elements(receipt->'movements') m WHERE m->>'movementId'=f->>'movement_id'))
     OR NOT north_star_internal.inventory_reviewed_movements(a,a.transaction_id,facts) THEN RETURN NULL; END IF;
-  RETURN facts;
-END $$;
+  RETURN facts; END $$;
 
 -- Called during discovery and again under the stock and source locks. Resolve
 -- the issue operation and all required read grants from the current program.
@@ -62,14 +61,12 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     WHERE (member.tenant_id,member.environment_id,member.principal_id)=(t,e,nullif(current_setting('north_star.principal_id',true),'')::uuid)
     AND (member.legal_entity_id IS NULL OR member.legal_entity_id=c) AND member.revoked_at IS NULL AND role.revoked_at IS NULL
     AND g.revoked_at IS NULL AND (g.permission_id,g.resource_id)=(need->>'permissionId',need->>'resourceId'))) THEN RETURN NULL; END IF;
-  RETURN north_star_internal.inventory_issue_basis(t,e,c,issue->>'operationId',issue#>>'{block,header,entity}',record);
-END $$;
+  RETURN north_star_internal.inventory_issue_basis(t,e,c,issue->>'operationId',issue#>>'{block,header,entity}',record); END $$;
 
 CREATE OR REPLACE FUNCTION north_star_internal.inventory_reviewed_movements(a platform.inventory_document_grants,tx uuid,facts jsonb)
 RETURNS boolean LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE plan jsonb; route jsonb; movement jsonb; cols jsonb; matched bigint; stored bigint;
-  effect text; role_option text; reversal_column text; basis jsonb; ns text:=split_part(a.source_entity_id,':',1);
-BEGIN
+  effect text; role_option text; reversal_column text; basis jsonb; ns text:=split_part(a.source_entity_id,':',1); BEGIN
   plan:=north_star_internal.inventory_stock_plan(a.tenant_id,a.environment_id,a.release_id);
   SELECT v INTO route FROM jsonb_array_elements(plan#>'{documentStock,operations}') v WHERE
     v->>'operationId'=a.operation_id AND v#>>'{block,header,entity}'=a.source_entity_id;
@@ -101,8 +98,7 @@ BEGIN
           src.cost_object_record_id,src.base_unit_id,-src.quantity_delta)
         AND (x.effective_at,x.recorded_at,tx,x.source_line_id,'return'::text COLLATE "C",x.movement_id)>
           (src.effective_at,src.recorded_at,src.transaction_id,src.source_line_id,'issue'::text COLLATE "C",src.movement_id)))
-      THEN RETURN false; END IF;
-  END IF;
+      THEN RETURN false; END IF; END IF;
   EXECUTE format('SELECT count(*) FROM north_star_module.%I m
     JOIN jsonb_to_recordset($1) x(movement_id uuid,reversal_of_movement_id uuid,source_line_id uuid,source_line_entity_id text,cost_object_entity_id text,
       cost_object_record_id uuid,item_id uuid,location_id uuid,base_unit_id text,quantity_delta numeric,effective_at timestamptz,
