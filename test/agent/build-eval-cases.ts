@@ -1653,6 +1653,54 @@ export const VALIDATION_FOLLOWUP_CASES: readonly BuildCase[] = [
       relation: 'location_parent',
     },
   },
+  // G16-LINKED-READS slice 1 (rule 12): a related field on a COMPANY-OWNED
+  // link target, read in the job's own company. Written by hand before any
+  // run; not yet in BUILD_CASES (see the addValidation exception).
+  {
+    id: 'V04',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      {
+        kind: 'changeSet',
+        patches: [
+          {
+            kind: 'addRecordType',
+            label: 'Account',
+            companyOwnership: 'entityOwned',
+            fields: [
+              { label: 'Name', type: 'text' },
+              { label: 'Credit limit', type: 'number' },
+            ],
+          },
+          {
+            kind: 'addRecordType',
+            label: 'Job',
+            companyOwnership: 'entityOwned',
+            fields: [
+              { label: 'Name', type: 'text' },
+              { label: 'Amount', type: 'number' },
+            ],
+          },
+          {
+            kind: 'addLink',
+            entity: entity('custom_job'),
+            target: entity('custom_account'),
+            label: 'Account',
+          },
+        ],
+      },
+    ],
+    request: "A job's amount can't be more than its account's credit limit.",
+    expect: {
+      outcome: 'validation',
+      entity: 'custom_job',
+      field: 'custom_job_amount',
+      checks: ['compareFields'],
+      otherField: 'custom_account_credit_limit',
+      relation: 'custom_job_account',
+    },
+  },
 ];
 
 /**
@@ -2618,7 +2666,7 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
     saveListView: noCase('No request saves a filtered or sorted list view.'),
     addMetricCard: noCase('No request adds a metric card to Today.'),
     addValidation: noCase(
-      'V01-V03 are written (VALIDATION_FOLLOWUP_CASES) but not yet in BUILD_CASES.',
+      'V01-V04 are written (VALIDATION_FOLLOWUP_CASES) but not yet in BUILD_CASES.',
     ),
     addCalculatedDisplayField: noCase('No request adds a calculated field.'),
     addPopupActionRevision: noCase('No request adds a record-page button.'),

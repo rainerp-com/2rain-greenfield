@@ -58,6 +58,7 @@ export const reachabilityProducers = [
     'test/unit/field-validation.test.ts',
     'test/unit/fixture-process.test.ts',
     'test/unit/formula-validation.test.ts',
+    'test/unit/g16-linked-reads.test.ts',
     'test/unit/inventory-definition.test.ts',
     'test/unit/inventory-valuation.test.ts',
     'test/unit/language-conformance-ledger.test.ts',
