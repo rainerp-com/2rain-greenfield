@@ -54,6 +54,7 @@ import {
 } from '../../packages/domain/src/bookkeeping/index.js';
 import { inventoryModuleDefinition } from '../../packages/domain/src/inventory/index.js';
 import { withoutStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
+import { withoutStatedTotal } from '../helpers/without-stated-total.js';
 import { purchasingModuleDefinition } from '../../packages/domain/src/purchasing/index.js';
 import { withPurchaseOrderApprovals } from '../../packages/domain/src/purchasing/approvals.js';
 import { salesModuleDefinition } from '../../packages/domain/src/sales/index.js';
@@ -363,8 +364,9 @@ test('compiled navigation stays flat within budget and groups mounted modules be
   // Each half of 22 holds it alone: without the price lists' tiers the
   // counter sale's Tasks still require it; without both, the floor is 21.
   const floorWithout = (counterSales: boolean) => {
+    // The bill comparison displays empty amounts, which independently needs reader 23.
     const source = withoutStockCountWorkflow(
-      composedApplicationWithInventory(),
+      withoutStatedTotal(composedApplicationWithInventory()),
     ) as {
       surfaces: Array<{
         documentEditor?: Record<

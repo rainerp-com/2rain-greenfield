@@ -294,7 +294,7 @@ test('a workflow reads through its granted queries: every field a granted query 
     classOf('party_update', 'party_name').because.includes('readByConsumer'),
   );
   // A field of a type no granted query reads stays record-only.
-  assert.equal(classOf('item_update', 'item_name').reach, 'record');
+  assert.equal(classOf('location_update', 'location_name').reach, 'record');
   assert.equal(
     firstPartyDeclaration()
       .operations.find(
@@ -381,12 +381,13 @@ test('census: the plain edits the derivation alone would let act at once, per op
           local(field.fieldId),
         ]);
   const total = [...act.values()].reduce((sum, list) => sum + list.length, 0);
-  // DOCUMENT-POSTING adds the journal draft's and its lines' plain edits.
-  assert.equal(total, 241);
-  // Today's eleven pairs are all inside it.
+  // G15 consumes 31 formerly record-only fields. X26 adds the draft supplier total.
+  assert.equal(total, 211);
+  assert.ok(
+    act.get('vendor_bill_update')?.includes('vendor_bill_supplier_total'),
+  );
+  // Nine of the eleven owner-declared edits still have record-only reach.
   for (const [operation, field] of [
-    ['item_update', 'item_description'],
-    ['item_update', 'item_name'],
     ['legal_entity_update', 'legal_entity_name'],
     ['location_update', 'location_name'],
     ['party_update', 'party_contact_summary'],
@@ -405,14 +406,17 @@ test('census: the plain edits the derivation alone would let act at once, per op
     'legal_entity_is_default',
   ])
     assert.ok(![...act.values()].some((list) => list.includes(field)), field);
-  // What capability code reads but the release does not declare: these are
-  // A2's shape and need a ruling before any act at once (see the record).
-  for (const field of ['party_credit_limit', 'item_base_unit'])
-    assert.ok(
-      act
-        .get(field.startsWith('party') ? 'party_update' : 'item_update')
-        ?.includes(field),
-      field,
-    );
-  void NS;
+  // The item query named by G15 now exposes these fields to a release consumer.
+  const item = declaration.operations.find(
+    (entry) => entry.operationId === `${NS}:operation.item_update`,
+  )!;
+  for (const name of ['item_name', 'item_description', 'item_base_unit']) {
+    const field = item.fields!.find(
+      (entry) => entry.fieldId === `${NS}:field.${name}`,
+    )!;
+    assert.equal(field.reach, 'internal', name);
+    assert.ok(field.because.includes('readByConsumer'), name);
+  }
+  // Party credit limit is still read by capability code alone (A2 in the record).
+  assert.ok(act.get('party_update')?.includes('party_credit_limit'));
 });

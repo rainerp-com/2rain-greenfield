@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 import type { ComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 
 /** The fresh demo notebook needs a reference price before a sale can quote CAD 12.50. */
 export async function priceDemoNotebook(
@@ -14,7 +13,7 @@ export async function priceDemoNotebook(
       const updated = await runtime.operationGateway.invoke(
         view,
         {
-          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          schemaVersion: 'northstar.semantic-operation-request/v1',
           operationId: 'northstar.app:operation.item_update',
           confirmationGrant: null,
           idempotencyKey: randomUUID(),

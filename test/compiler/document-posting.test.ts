@@ -408,7 +408,9 @@ test('DOCUMENT-POSTING amendment 10: a recordTransitioned workflow on the postin
 });
 
 test('G12 binds one untaxed posting to a dated receivable and fences its catalog', () => {
-  const { authored, bindings } = openItemAuthored({ posting: true });
+  const fixture = openItemAuthored({ posting: true });
+  const authored = withoutCommerceReaders(fixture.authored);
+  const { bindings } = fixture;
   const compiled = compileOpenItems(authored, bindings);
   assert.ok(
     compiled.status === 'compiled',

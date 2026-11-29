@@ -818,11 +818,11 @@ test('sales compiler scenarios execute input refinements and operation/storage e
         38,
         18,
       ),
-      // LOOP-1: a line is never saved without its price.
+      // G15 resolves the stored price even when the caller omits it.
       salesInputField(
         'unit_price',
         'exactDecimalFieldType',
-        true,
+        false,
         null,
         38,
         18,
@@ -856,6 +856,23 @@ test('sales compiler scenarios execute input refinements and operation/storage e
       ),
       // SALES-EXTRAS: the price list that priced the line.
       salesInputField('price_list_id', 'textFieldType', false, 80, null, null),
+      salesInputField('price_basis', 'textFieldType', false, 80, null, null),
+      salesInputField(
+        'price_source_row_id',
+        'textFieldType',
+        false,
+        80,
+        null,
+        null,
+      ),
+      salesInputField(
+        'price_override_actor',
+        'textFieldType',
+        false,
+        240,
+        null,
+        null,
+      ),
     ],
   );
   assert.deepEqual(lineCreate.inputContract.relationInputs, [
