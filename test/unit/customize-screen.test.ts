@@ -122,7 +122,53 @@ test('the Customize screen offers the four kinds and the live state', async () =
     response.html,
     /The standard application, with no customizations/u,
   );
+  assert.match(
+    response.html,
+    /<header[^>]*>.*Back to the application.*<h1>Customize this application<\/h1>.*<\/header>/u,
+  );
+  assert.match(response.html, /href="#record-types-fields"/u);
+  assert.match(
+    response.html,
+    /<section[^>]+id="record-types-fields"><h3>Record types and fields<\/h3><form method="post" data-customize-form="addRecordType"><fieldset class="panel"><legend>A new record type<\/legend>/u,
+  );
   assert.doesNotMatch(response.html, /<script/u);
+});
+
+test('Customize shows a drafted instant in local display format and retains the ISO value', async () => {
+  const createdAt = '2026-11-29T07:45:00.000Z';
+  const service = fakeService([]);
+  const response = await renderCustomizeScreen(
+    {
+      ...service,
+      async status() {
+        return {
+          ...(await service.status()),
+          patches: [
+            {
+              createdAt,
+              patchId,
+              kind: 'addField',
+              displayLabel: 'Reference',
+              state: 'drafted',
+            },
+          ],
+        };
+      },
+    },
+    '/?customize',
+    null,
+  );
+  const expectedLocalTime = new Intl.DateTimeFormat('en', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(createdAt));
+  const row = response.html.match(
+    /<tr[^>]+data-patch-state="drafted"[^>]*>.*?<\/tr>/su,
+  )?.[0];
+  assert.ok(row);
+  assert.ok(
+    row.includes(`<time datetime="${createdAt}">${expectedLocalTime}</time>`),
+  );
 });
 
 test('Customize shows bound workflow source and grants read-only', async () => {
@@ -147,7 +193,7 @@ test('Customize shows bound workflow source and grants read-only', async () => {
     null,
   );
   const section = response.html.match(
-    /<section data-customize-workflows>.*?<\/section>/su,
+    /<section\b[^>]*\bdata-customize-workflows\b[^>]*>.*?<\/section>/su,
   )?.[0];
   assert.ok(section);
   assert.match(section, /A goods receipt is posted/u);
@@ -180,7 +226,10 @@ test('a described record type drafts as one typed patch and shows its plain diff
   );
   assert.equal(response.statusCode, 200);
   assert.match(response.html, /data-customize-result="drafted"/u);
-  assert.match(response.html, /New record type &quot;Equipment&quot;/u);
+  assert.match(
+    response.html,
+    /<section class="panel" data-customize-diff><h2>What this change does<\/h2><pre>New record type &quot;Equipment&quot; with 1 field:\n {2}- Name \(text, required\)<\/pre>/u,
+  );
   assert.match(response.html, /data-customize-action="approve"/u);
   assert.equal(calls.length, 1);
   assert.match(calls[0]!, /^draft visualBuilder /u);
