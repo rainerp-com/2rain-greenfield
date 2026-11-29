@@ -8,6 +8,7 @@ import type {
   CompiledSurfaceField,
   CompiledSurfaceInputField,
 } from './surface-contract.js';
+import { SavedDateTimeSchema } from '@north-star/canonical-model';
 import { renderFormControl } from './component-registry.js';
 import {
   DECIMAL_KINDS,
@@ -190,6 +191,11 @@ interface RenderContext {
    * that priced a line: that record's label, read under current authority.
    */
   readonly display?: string | undefined;
+  /**
+   * An ADR-0087 logical date-time (LINE-ROWS-1): entered as a civil date and
+   * time in the record's zone, never as a UTC instant.
+   */
+  readonly logicalDateTime?: boolean;
 }
 
 /** A non-reference field, routed through the platform's typed controls. */
@@ -224,6 +230,16 @@ export function renderValueControl(context: RenderContext): string {
         ? (canonicalDecimal(raw) ?? raw)
         : raw);
     return `<output id="${h(id)}" class="derived-value" data-derived-from="${h(presentation.referenceFieldId)}"${named}>${shown ? h(shown) : row.values[presentation.referenceFieldId] ? '<span class="derived-empty">—</span>' : '<span class="derived-empty">—</span>'}</output>`;
+  }
+  if (context.logicalDateTime) {
+    // The civil value the server resolves in the company calendar's zone;
+    // a saved capture shows its own civil time and zone.
+    const saved = SavedDateTimeSchema.safeParse(value);
+    const current = saved.success
+      ? saved.data.civil.slice(0, 16)
+      : text(value).slice(0, 16);
+    const zone = saved.success ? saved.data.zone : 'company time';
+    return `<input type="datetime-local" step="60"${shared} name="${h(name)}" value="${h(current)}"><span class="field-unit" data-field-unit>${h(zone)}</span>${error.html}`;
   }
   if (input.kind === 'dateTimeFieldType' && field.dateOnly) {
     // A calendar day (LOOK-1 round 2): stored as that day's midnight UTC,

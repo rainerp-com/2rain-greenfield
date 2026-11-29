@@ -192,8 +192,11 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // and a totalled relation's maximum and header lock (ADR-0094); 9 an
     // operation's open-item binding (OPEN-ITEM-1); 10 its void, unapply and
     // ledger bindings (OPEN-ITEM-1 s2); 11 reads the document-posting binding
-    // (DOCUMENT-POSTING); 12 reads a booking class kind and the class
-    // commands (G19-CLASS-RESERVATION).
+    // (DOCUMENT-POSTING); 12 a line transition's compiled header states
+    // (LINE-ROWS-1); 14 an issue binding's tax block (TAX-2); 15 an open
+    // item's posting at issue and void (G12; 13 is another packet's number,
+    // gaps tolerated); 16 a booking class kind and the class commands
+    // (G19-CLASS-RESERVATION).
     maximumSupportedVersion: BOOKING_CLASS_OPERATION_READER,
   },
   [REQUEST_RUNTIME_FORMULA_RULE_FAMILY]: {
@@ -285,10 +288,16 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // TRAIN-AE).
     // 64 reads cumulative meter readings beside an interval or service-use
     // billing source (BILLING_METER_READINGS_READER, BILLING-G8; kept at
-    // TRAIN-AF; 61-63 are LINE-ROWS-1's). A literal, because the name law
-    // keeps engine names out of this generic file; request-runtime-view.test.ts
-    // pins it to the constant.
-    maximumSupportedVersion: 64,
+    // TRAIN-AF).
+    // LINE-ROWS-1 (renumbered above 64 at TRAIN-AH): LINE_RELATION_READER reads
+    // a line's create-time links and dataset columns naming a link of their
+    // rows; LINE_DATE_TIME_FIELD_READER reads date-time fields on line rows;
+    // LONG_LIFECYCLE_READER reads a record progression of 9-12 lifecycle steps.
+    // BILLING_DRAFT_READER reads a plan whose charges are drafted as document
+    // lines (BILLING-1 s3b; renumbered above LINE-ROWS-1 at TRAIN-AH).
+    // A literal, because the name law keeps engine names out of this generic
+    // file; request-runtime-view.test.ts pins it to the constant.
+    maximumSupportedVersion: 68,
   },
 });
 

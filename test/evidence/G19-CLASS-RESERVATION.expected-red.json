@@ -5,7 +5,7 @@
     {
       "name": "booking-class-member-closure",
       "claim": "A direct booking of a class member is admitted against its class: the member's class row joins the writer's lock set and admission, so direct and unnamed class demand never double-book a member.",
-      "file": "db/migrations/0081_booking_class_reservation.sql",
+      "file": "db/migrations/0084_booking_class_reservation.sql",
       "original": "WHERE cm.unit_key=c.key) edges(next_key))",
       "replacement": "WHERE false AND cm.unit_key=c.key) edges(next_key))",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "booking-class-unnamed-demand",
       "claim": "An unnamed class place consumes one member before dispatch, in the read and in admission.",
-      "file": "db/migrations/0081_booking_class_reservation.sql",
+      "file": "db/migrations/0084_booking_class_reservation.sql",
       "original": "c.quantity::integer-c.short_places-(SELECT count(*)::integer FROM platform.booking_commitments p",
       "replacement": "0*c.quantity::integer-c.short_places-(SELECT count(*)::integer FROM platform.booking_commitments p",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "booking-class-archive-member",
       "claim": "F2: a current class member, pinned or not, cannot be archived out from under the class's promises.",
-      "file": "db/migrations/0081_booking_class_reservation.sql",
+      "file": "db/migrations/0084_booking_class_reservation.sql",
       "original": "    THEN RAISE EXCEPTION 'booking.classMemberActive'; END IF; END $$;",
       "replacement": "    AND false THEN RAISE EXCEPTION 'booking.classMemberActive'; END IF; END $$;",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "booking-class-company-eligibility",
       "claim": "F5: admission and the automatic pick use only members whose company is shared or the owner's, within one tenant.",
-      "file": "db/migrations/0081_booking_class_reservation.sql",
+      "file": "db/migrations/0084_booking_class_reservation.sql",
       "original": "WHERE (x.company IS NULL OR x.company=e.company)",
       "replacement": "WHERE (true OR x.company=e.company)",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "booking-class-place-command",
       "claim": "A class place is changed only by the class commands; a unit command naming a place's booking is refused.",
-      "file": "db/migrations/0081_booking_class_reservation.sql",
+      "file": "db/migrations/0084_booking_class_reservation.sql",
       "original": "IF prior_fact.parent_id IS NOT NULL THEN RAISE EXCEPTION 'booking.classPlaceOperationRequired'; END IF;",
       "replacement": "/* the place guard is removed */",
       "test": {

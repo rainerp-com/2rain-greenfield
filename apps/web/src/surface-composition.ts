@@ -248,6 +248,32 @@ function presentedField(
  * location's status reads "Quarantine", not its option id (LOCATIONS) --
  * and any other field as the text it holds, as before.
  */
+/** A dataset column naming its rows' to-one link, read through the target's List. */
+function isRowLinkColumn(
+  view: RequestRuntimeView,
+  column: SurfaceComposition['fields'][number],
+): boolean {
+  return (
+    column.reference !== undefined &&
+    registeredSemanticQueryFromPinnedView(view, column.reference.query.targetId)
+      ?.queryType === 'list'
+  );
+}
+
+/** The label joins a dataset's row link columns ask its List read for. */
+function rowLinkLabels(
+  view: RequestRuntimeView,
+  columns: SurfaceComposition['fields'],
+) {
+  return columns
+    .filter((column) => isRowLinkColumn(view, column))
+    .map((column) => ({
+      fieldId: column.reference!.labelField.targetId,
+      queryId: column.reference!.query.targetId,
+      relationId: column.field,
+    }));
+}
+
 export function referenceLabel(
   view: RequestRuntimeView,
   fieldId: string,
@@ -310,7 +336,14 @@ export function displayFieldValue(
   if (field?.kind === 'enumFieldType')
     return (
       field.options.find((option) => option.optionId === value)?.label ??
-      text(value)
+      // LINE-ROWS-1: a state this release does not declare (a row moved
+      // under a later release, read after a rollback) says so, never the
+      // bare id.
+      (value === null
+        ? text(value)
+        : fieldId.includes(':derived_state_field.')
+          ? 'Unknown status'
+          : `Unknown choice (${text(value)})`)
     );
   // A flag reads as a word, such as a counter sale's.
   if (field?.kind === 'booleanFieldType' && typeof value === 'boolean')
@@ -381,6 +414,16 @@ async function present(
 ): Promise<Row> {
   const cells: Record<string, string> = {};
   for (const column of columns) {
+    // LINE-ROWS-1: a row's own link, labelled by the target's List in the
+    // same read under that List's policy and company scope.
+    if (isRowLinkColumn(view, column)) {
+      const label = record.relationLabels?.[column.field]?.label ?? null;
+      cells[column.columnId] =
+        label === null
+          ? text(null)
+          : referenceLabel(view, column.reference!.labelField.targetId, label);
+      continue;
+    }
     const value = recordValue(record, column.field);
     if (!column.reference || value === null) {
       cells[column.columnId] =
@@ -560,7 +603,7 @@ export async function loadSurfaceComposition(
               pageSize: registered.maximumResultCount,
               search: '',
               sort: definition.sort ?? [],
-              relationLabels: [],
+              relationLabels: rowLinkLabels(view, definition.columns),
               ...(restriction ? { [restriction.key]: restriction.value } : {}),
               ...(fieldFilters ? { fieldFilters } : {}),
             },

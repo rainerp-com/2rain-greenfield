@@ -69,6 +69,15 @@ export interface DiffDefinition extends LayoutDefinition {
     readonly label: string;
   }[];
   readonly billingPlans?: readonly BillingPlan[];
+  /** TAX-2: document tax declarations (declareDocumentTax). */
+  readonly documentTaxes?: readonly {
+    readonly entityId: string;
+    readonly lineTaxCodeFieldId: string;
+    readonly lineExemptionReasonFieldId?: string | undefined;
+    readonly lineExemptComponentsFieldId?: string | undefined;
+    readonly taxPointFieldId?: string | undefined;
+    readonly taxTotalFieldId: string;
+  }[];
   readonly entities: readonly Json[];
   readonly fields: readonly Json[];
   readonly operations?: readonly Json[];
@@ -189,6 +198,18 @@ export function renderReleaseDiff(input: {
       lines.push(
         `Removes rate plan “${plan.id}” version ${plan.version} from this release.`,
       );
+  const fieldLabel = (definition: DiffDefinition, fieldId: string) =>
+    String(
+      definition.fields.find((field) => field.fieldId === fieldId)?.label ??
+        fieldId,
+    );
+  for (const tax of to.documentTaxes ?? []) {
+    if (from.documentTaxes?.some((t) => t.entityId === tax.entityId)) continue;
+    const name = (fieldId: string) => `“${fieldLabel(to, fieldId)}”`;
+    lines.push(
+      `Adds tax to “${entityLabel(to, tax.entityId)}”: each line names its tax code in ${name(tax.lineTaxCodeFieldId)}; at issue the platform assesses tax from the tax catalog and writes ${name(tax.taxTotalFieldId)}, which nobody enters.${tax.taxPointFieldId ? ` The tax point is ${name(tax.taxPointFieldId)}, else the document date.` : ' The tax point is the document date.'}${tax.lineExemptionReasonFieldId && tax.lineExemptComponentsFieldId ? ` A line may be exempt, with ${name(tax.lineExemptionReasonFieldId)} and ${name(tax.lineExemptComponentsFieldId)}.` : ''}`,
+    );
+  }
   const activeTemplates = (definition: DiffDefinition) =>
     new Map(
       (definition.documentTemplatePointers ?? []).flatMap(

@@ -780,7 +780,7 @@ test('arrears review stops at the next earned cycle and pins the exact late quot
   );
   assert.throws(
     () => reviewArrearsCharges(p, { ...e, periodStart: roll(e.anchor, 1) }),
-    /cutover evidence/,
+    { code: 'billing.checkpointRequiresCutoverEvidence' },
   );
   const next = reviewArrearsCharges(p, {
     ...e,

@@ -60,6 +60,14 @@ export interface OpenItemApplicationDeclaration {
   readonly unapplyOperationId?: string | undefined;
 }
 
+export function postingCounterRole(id: z.ZodType<string>) {
+  return z.strictObject({
+    defaultRoleId: id,
+    allowedRoleIds: z.array(id).min(1).max(32),
+    lineRoleFieldId: id.optional(),
+  });
+}
+
 export function openItemSchemas(canonicalId: z.ZodType<string>) {
   const declaration: z.ZodType<OpenItemDeclaration> = z.strictObject({
     schemaVersion: z.literal('v6'),
@@ -107,6 +115,18 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
     },
   );
   return {
+    openItemPostings: z
+      .array(
+        z.strictObject({
+          id: canonicalId,
+          version: z.int().positive().max(2147483647),
+          openItemEntityId: canonicalId,
+          counterRole: postingCounterRole(canonicalId),
+        }),
+      )
+      .min(1)
+      .max(64)
+      .optional(),
     openItems: z.array(declaration).min(1).max(64).optional(),
     openItemApplications: z.array(application).min(1).max(64).optional(),
   };

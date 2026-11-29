@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
+    "./billing-generate": "./src/billing-generate.ts",
     "./billing-terms": "./src/billing-terms.ts",
     "./booking-owner-usage": "./src/booking-owner-usage.ts",
     "./booking-capability-executor": "./src/booking-capability-executor.ts",

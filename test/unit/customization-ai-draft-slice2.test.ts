@@ -114,7 +114,7 @@ test('the kind descriptions are generated from the patch schemas', () => {
   // The limits stated to the model are the schema's own.
   assert.match(describeDrafterKind('addRecordType'), /\(1 to 24\)/u);
   assert.match(describeDrafterKind('addLineTable'), /\(1 to 15\)/u);
-  assert.match(describeDrafterKind('declareLifecycle'), /\(2 to 8\)/u);
+  assert.match(describeDrafterKind('declareLifecycle'), /\(2 to 12\)/u);
   assert.match(
     describeDrafterKind('saveWorkflow'),
     /workflowId: text matching \^\[a-z\]\[a-z0-9-\]\{0,63\}\$/u,
