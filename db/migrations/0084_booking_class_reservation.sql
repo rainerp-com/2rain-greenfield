@@ -25,19 +25,27 @@ ALTER TABLE platform.booking_resources DROP CONSTRAINT booking_resources_kind_ch
   ADD CONSTRAINT booking_resources_kind_check CHECK (kind IN ('unit','pool','class')),
   ADD CONSTRAINT booking_class_whole_places CHECK (kind <> 'class' OR quantity_scale = 0);
 
-CREATE TABLE platform.booking_class_members (
+-- Membership is kept, never deleted: a removal stamps the class membership revision
+-- that ended it. One class per unit: at most one current row per unit.
+CREATE TABLE platform.booking_class_member_rows (
   tenant_id uuid NOT NULL,
   environment_id uuid NOT NULL,
-  unit_key uuid PRIMARY KEY,
+  unit_key uuid NOT NULL,
   unit_kind text NOT NULL DEFAULT 'unit' CHECK (unit_kind = 'unit'),
   class_key uuid NOT NULL,
   class_kind text NOT NULL DEFAULT 'class' CHECK (class_kind = 'class'),
+  added_revision integer NOT NULL CHECK (added_revision > 0),
+  removed_revision integer CHECK (removed_revision > added_revision),
+  PRIMARY KEY (tenant_id,environment_id,class_key,added_revision),
   FOREIGN KEY (tenant_id,environment_id,unit_key,unit_kind)
     REFERENCES platform.booking_resources (tenant_id,environment_id,resource_key,kind),
   FOREIGN KEY (tenant_id,environment_id,class_key,class_kind)
     REFERENCES platform.booking_resources (tenant_id,environment_id,resource_key,kind)
 );
-CREATE INDEX booking_class_members_class ON platform.booking_class_members (class_key);
+CREATE UNIQUE INDEX booking_class_member_current ON platform.booking_class_member_rows (unit_key) WHERE removed_revision IS NULL;
+CREATE INDEX booking_class_members_class ON platform.booking_class_member_rows (class_key) WHERE removed_revision IS NULL;
+CREATE VIEW platform.booking_class_members AS
+  SELECT tenant_id,environment_id,unit_key,class_key FROM platform.booking_class_member_rows WHERE removed_revision IS NULL;
 
 CREATE TABLE platform.booking_class_membership_changes (
   tenant_id uuid NOT NULL,
@@ -102,10 +110,11 @@ CREATE TRIGGER booking_class_assignments_immutable BEFORE UPDATE OR DELETE OR TR
 
 DO $access$
 DECLARE tab text; BEGIN
-  FOREACH tab IN ARRAY ARRAY['booking_class_members','booking_class_membership_changes','booking_class_assignments'] LOOP
+  FOREACH tab IN ARRAY ARRAY['booking_class_member_rows','booking_class_membership_changes','booking_class_assignments'] LOOP
     EXECUTE format('ALTER TABLE platform.%I ENABLE ROW LEVEL SECURITY',tab);
     EXECUTE format('ALTER TABLE platform.%I FORCE ROW LEVEL SECURITY',tab);
-    EXECUTE format('REVOKE ALL ON platform.%I FROM PUBLIC,north_star_runtime,north_star_module_runtime,north_star_module_materializer,north_star_workflow_worker',tab); END LOOP; END $access$;
+    EXECUTE format('REVOKE ALL ON platform.%I FROM PUBLIC,north_star_runtime,north_star_module_runtime,north_star_module_materializer,north_star_workflow_worker',tab); END LOOP;
+  REVOKE ALL ON platform.booking_class_members FROM PUBLIC,north_star_runtime,north_star_module_runtime,north_star_module_materializer,north_star_workflow_worker; END $access$;
 
 -- A claim's live places follow it in the same statement. A released place stays
 -- cancelled; a place of a terminal claim keeps the terminal state.
@@ -1075,7 +1084,8 @@ DECLARE
       IF command='addMember' THEN
         -- One class per unit: the unit key is the membership's primary key.
         IF EXISTS (SELECT FROM platform.booking_class_members WHERE unit_key=unit_diary.resource_key) THEN RAISE EXCEPTION 'booking.classMemberExists'; END IF;
-        INSERT INTO platform.booking_class_members (tenant_id,environment_id,unit_key,class_key) VALUES (t,e,unit_diary.resource_key,class_diary.resource_key);
+        INSERT INTO platform.booking_class_member_rows (tenant_id,environment_id,unit_key,class_key,added_revision)
+          VALUES (t,e,unit_diary.resource_key,class_diary.resource_key,latest+1);
         change:='added';
       ELSE
         IF NOT EXISTS (SELECT FROM platform.booking_class_members m WHERE (m.unit_key,m.class_key)=(unit_diary.resource_key,class_diary.resource_key))
@@ -1084,7 +1094,7 @@ DECLARE
           AND p.state IN ('hold','confirmed','inUse')) THEN RAISE EXCEPTION 'booking.classMemberAssigned'; END IF;
         -- F2: the class must still keep every promise without this member.
         SELECT * INTO was FROM north_star_internal.booking_class_solve(class_diary.resource_key,decision,tstzrange(decision,NULL,'[)'));
-        DELETE FROM platform.booking_class_members WHERE unit_key=unit_diary.resource_key;
+        UPDATE platform.booking_class_member_rows SET removed_revision=latest+1 WHERE unit_key=unit_diary.resource_key AND removed_revision IS NULL;
         PERFORM north_star_internal.booking_class_admit(class_diary.resource_key,decision,tstzrange(decision,NULL,'[)'),was.deficiency,was.exact);
         change:='removed'; END IF;
       INSERT INTO platform.booking_class_membership_changes VALUES (t,e,class_diary.resource_key,latest+1,unit_diary.resource_key,change,input->>'reason',decision,receipt);
@@ -1121,7 +1131,7 @@ DECLARE
       FOR released IN SELECT p.* FROM platform.booking_commitments p JOIN platform.booking_commitments c
         ON (c.tenant_id,c.environment_id,c.booking_id)=(p.tenant_id,p.environment_id,p.parent_id)
         WHERE p.resource_key=unit_diary.resource_key AND p.parent_id=ANY(parents) AND p.state='cancelled' AND p.occupied_interval && term.occupied
-          AND NOT EXISTS (SELECT FROM platform.booking_class_assignments a WHERE (a.tenant_id,a.environment_id,a.place_id)=(p.tenant_id,p.environment_id,p.booking_id))
+          AND p.revision=c.revision-1
         ORDER BY lower(c.occupied_interval),p.parent_id,p.booking_id LOOP
         EXIT WHEN now_answer.deficiency=0 OR (now_answer.exact AND was.exact AND now_answer.deficiency<=was.deficiency);
         UPDATE platform.booking_commitments SET short_places=short_places+1 WHERE (tenant_id,environment_id,booking_id)=(t,e,released.parent_id);
@@ -1139,7 +1149,7 @@ DECLARE
   EXCEPTION WHEN exclusion_violation THEN
       RETURN jsonb_build_object('refused',CASE WHEN command='assignUnit' THEN 'booking.classUnitTaken' ELSE 'booking.noLongerAvailable' END);
     WHEN unique_violation THEN IF SQLERRM LIKE '%booking_live_owner_slot%' THEN RETURN jsonb_build_object('refused','booking.slotOccupied'); END IF;
-      IF SQLERRM LIKE '%booking_class_members_pkey%' THEN RETURN jsonb_build_object('refused','booking.classMemberExists'); END IF; RAISE;
+      IF SQLERRM LIKE '%booking_class_member_current%' THEN RETURN jsonb_build_object('refused','booking.classMemberExists'); END IF; RAISE;
     WHEN raise_exception THEN IF SQLERRM LIKE 'booking.%' AND SQLERRM <> 'booking.evidenceMismatch' THEN RETURN jsonb_build_object('refused',SQLERRM); END IF; RAISE; END;
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END $$;
 
