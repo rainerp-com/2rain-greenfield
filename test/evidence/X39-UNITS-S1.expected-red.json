@@ -163,6 +163,24 @@
           "expected": "rollback ignored archived measured entries"
         }
       ]
+    },
+    {
+      "name": "x39-replay-configuration",
+      "claim": "A retry returns the accepted receipt before looking up its archived conversion.",
+      "file": "packages/postgres-provider/src/trust/postgres-trust-service.ts",
+      "original": "      if (existing) {",
+      "replacement": "      if (existing) {\n        await mutate(client);",
+      "test": {
+        "files": ["test/postgres/measured-entry.test.ts"],
+        "namePattern": "^Measured entries retain the exact accepted revision in two unrelated records$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/measured-entry.test.ts",
+          "name": "Measured entries retain the exact accepted revision in two unrelated records",
+          "expected": "The accepted request could not be replayed after its prerequisite was archived"
+        }
+      ]
     }
   ]
 }

@@ -1,5 +1,6 @@
 import {
   coupledScenarios,
+  hasCoupledOperation,
   type ArrangedRecord,
   type CoupledRecordWitness,
   type WitnessInput,
@@ -883,6 +884,23 @@ export function releaseVerificationBinding(
   }
   assertFormulaScenarioCoverage(compiledRelease, plan);
   const actual = plan.scenarios.filter((s) => s.kind === 'coupledRecord');
+  if (
+    !compiledRelease.normalizedDefinitionBytes &&
+    compiledRelease.bundle.releaseManifest.projections.some(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+    ) &&
+    hasCoupledOperation(
+      compiledProjectionPayload(
+        compiledRelease,
+        PROJECTION_FAMILY_IDS.operationCatalog,
+      ),
+    )
+  )
+    throw failure(
+      'VERIFICATION_FIXTURE_MISSING',
+      'A coupled operation requires its pinned source definition',
+    );
+
   const expected = compiledRelease.normalizedDefinitionBytes
     ? coupledScenarios(
         parseNormalizedApplicationPackageJson(
@@ -2678,7 +2696,17 @@ class SemanticVerificationExecutor {
       recordId: prerequisite.recordId,
       expectedRevision: 1,
     });
-    const replay = await this.#invokeOperation(op, data, key);
+    const replay = await this.#invokeOperation(op, data, key).catch(
+      (cause: unknown) => {
+        throw Object.assign(
+          failure(
+            'VERIFICATION_FIXTURE_MISMATCH',
+            'The accepted request could not be replayed after its prerequisite was archived',
+          ),
+          { cause },
+        );
+      },
+    );
     const reread = await read(accepted.record);
     if (
       !('records' in reread) ||

@@ -155,3 +155,19 @@ export function coupledScenarios(
     witness: coupledRecordWitness(b),
   }));
 }
+
+/** Older artifacts lack source bytes. A coupled operation still needs its source witness. */
+export function hasCoupledOperation(payload: unknown): boolean {
+  const ops = (
+    payload as {
+      operations?: { inputContract?: { quantityEntries?: unknown } }[];
+    } | null
+  )?.operations;
+  return (
+    Array.isArray(ops) &&
+    ops.some(
+      (op) =>
+        op.inputContract && Object.hasOwn(op.inputContract, 'quantityEntries'),
+    )
+  );
+}

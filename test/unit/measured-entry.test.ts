@@ -84,4 +84,11 @@ test('Two independently named record groups compile executed coupled witnesses',
     { code: 'VERIFICATION_FIXTURE_MISSING' },
     'a missing witness was admitted',
   );
+
+  Reflect.deleteProperty(missing, 'normalizedDefinitionBytes');
+  assert.throws(
+    () => releaseVerificationBinding(missing),
+    { code: 'VERIFICATION_FIXTURE_MISSING' },
+    'a coupled operation lost both its witness and source',
+  );
 });
