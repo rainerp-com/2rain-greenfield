@@ -9,7 +9,8 @@
       "original": "        review.input,\n        reviewedGrant,",
       "replacement": "        (await executor.prepareIssueReview({view,context:trustedContextForRequestRuntimeView(view),definition,readBackDefinition,recordId,company})).input,\n        reviewedGrant,",
       "test": {
-        "files": ["test/postgres/open-item-issue-confirmation.test.ts"]
+        "files": ["test/postgres/open-item-issue-confirmation.test.ts"],
+        "namePattern": "the Issue task binds exactly the four displayed legs and reopens review after a remap"
       },
       "kills": [
         {
@@ -26,7 +27,8 @@
       "original": "    if (requiresIssueReview(view, operationId))",
       "replacement": "    if (false as boolean)",
       "test": {
-        "files": ["test/postgres/open-item-issue-confirmation.test.ts"]
+        "files": ["test/postgres/open-item-issue-confirmation.test.ts"],
+        "namePattern": "the Issue task binds exactly"
       },
       "kills": [
         {
@@ -43,7 +45,8 @@
       "original": "credit: { lined: income, entered: receipt }",
       "replacement": "credit: { lined: income, entered: income }",
       "test": {
-        "files": ["test/unit/open-item-posting-customize.test.ts"]
+        "files": ["test/unit/open-item-posting-customize.test.ts"],
+        "namePattern": "posting role offers follow direction, side and lines"
       },
       "kills": [
         {
@@ -60,7 +63,8 @@
       "original": ": allowedRoleIds.length !== 1",
       "replacement": ": allowedRoleIds.length === 0",
       "test": {
-        "files": ["test/unit/open-item-posting-customize.test.ts"]
+        "files": ["test/unit/open-item-posting-customize.test.ts"],
+        "namePattern": "a line choice needs at least two roles and a fixed posting admits only its default"
       },
       "kills": [
         {
@@ -77,7 +81,8 @@
       "original": "        choice.defaultRoleId,\n        [...choice.allowedRoleIds].sort(),",
       "replacement": "",
       "test": {
-        "files": ["test/unit/open-item-posting-customize.test.ts"]
+        "files": ["test/unit/open-item-posting-customize.test.ts"],
+        "namePattern": "retiring and redeclaring different counter roles preserves ledger rule identity"
       },
       "kills": [
         {
@@ -94,7 +99,8 @@
       "original": "      patch.shape.side !== shape.side ||\n",
       "replacement": "",
       "test": {
-        "files": ["test/unit/open-item-posting-customize.test.ts"]
+        "files": ["test/unit/open-item-posting-customize.test.ts"],
+        "namePattern": "posting replay pins the side of the stable target"
       },
       "kills": [
         {

@@ -917,12 +917,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     item: ItemStorage,
     recordId: string,
     row: Row,
+    expectedLineSetDigest?: unknown,
   ) {
     const { scale } = binding.item;
     const tax = binding.tax;
     let total: bigint;
     let taxLines: TaxLine[] = [];
     let lineRows: readonly { record_id: string; revision: string }[] = [];
+    let lineSetDigest: string | undefined;
     if (item.lines) {
       const lineEntity = this.#storage.entity(binding.item.lines!.entityId);
       const lineText = (fieldId: string | undefined) =>
@@ -947,6 +949,16 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             ORDER BY record_id`,
         [context.tenantId, context.environmentId, recordId],
       );
+      lineSetDigest = openItemLineSetDigest(
+        lines.rows.map((line) => ({
+          recordId: line.record_id,
+          revision: Number(line.revision),
+        })),
+      );
+      if (expectedLineSetDigest !== undefined) {
+        if (lineSetDigest !== expectedLineSetDigest)
+          return refused('openItem.linesChanged');
+      }
       if (lines.rows.length === 0) return refused('openItem.noLines');
       lineRows = lines.rows;
       total = 0n;
@@ -1002,20 +1014,24 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           )
         ).rows[0]
       : undefined;
-    const lineSetDigest = item.lines
-      ? openItemLineSetDigest(
-          lineRows.map((line) => ({
-            recordId: line.record_id,
-            revision: Number(line.revision),
-          })),
-        )
-      : undefined;
     return { row, total, stored, taxLines, lineRows, lineSetDigest };
   }
 
   async prepareIssueReview(
     request: IssueReviewRequest,
   ): Promise<OperationReview> {
+    // A revision may change between the authorized query and the header lock.
+    // Retry the scoped read before producing any plan or minting a grant.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const review = await this.#reviewVisibleDraft(request);
+      if (review) return review;
+    }
+    return refused('openItem.recordChanged');
+  }
+
+  async #reviewVisibleDraft(
+    request: IssueReviewRequest,
+  ): Promise<OperationReview | undefined> {
     const { definition, view, recordId, company, readBackDefinition, context } =
       request;
     const binding = definition.openItem;
@@ -1034,8 +1050,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       queryId: readBackDefinition.queryId,
       arguments: { [scope.operand.parameterId]: company, recordId },
     });
-    if (!visible.records.some((record) => record.recordId === recordId))
-      return refused('openItem.unavailable');
+    const authorized = visible.records.find(
+      (record) => record.recordId === recordId,
+    );
+    if (!authorized) return refused('openItem.unavailable');
     const item = this.#storage.item(binding.item);
     return withTrustedRequestTransaction(
       this.context.pool,
@@ -1056,6 +1074,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               binding.item.states.draft
           )
             return refused('openItem.unavailable');
+          if (Number(row.revision) !== authorized.revision) return undefined;
           return this.#draftAmounts(
             client,
             context,
@@ -1065,6 +1084,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             row,
           );
         });
+        if (!draft) return undefined;
         const owner = String(draft.row[unquote(item.company)]);
         const currency = String(
           draft.row[unquote(item.column(binding.item.currencyFieldId))],
@@ -1224,10 +1244,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         item,
         prepared.recordId,
         row,
+        prepared.arguments.lineSetDigest,
       );
     });
-    if (item.lines && header.lineSetDigest !== prepared.arguments.lineSetDigest)
-      return refused('openItem.linesChanged');
     if (!tax && units(prepared.arguments.total, scale) !== header.total)
       return refused('openItem.totalChanged');
     // TAX-2: assessed after the line-set check and before the counter, as

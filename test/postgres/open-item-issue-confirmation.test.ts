@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { submitSurfaceRuntimeIntent } from '../../apps/web/src/surface-runtime.js';
+import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { ISSUE_NOTE, NOTE } from '../helpers/open-item-fixture.js';
 import {
@@ -235,6 +236,35 @@ test('the Issue task binds exactly the four displayed legs and reopens review af
           .sort(),
       );
 
+      const agentDraft = await manual();
+      const agent = new OperationsAgentSession({
+        runtime: w.world.runtime,
+        companyId: COMPANY,
+        personHeaders: { cookie: 'northstar-demo-actor=manager' },
+        immediateEdits: [],
+        approve: async (card) => {
+          assert.match(card.steps[0]!.effect, /CAD 235\.20/u);
+          assert.deepEqual(card.steps[0]!.review?.rows, newRows);
+          return true;
+        },
+      });
+      const lookup = await agent.call('erp_query', {
+        queryId: 'custom_fee_note_get',
+        arguments: { recordId: agentDraft },
+      });
+      assert.equal(lookup.isError, false, JSON.stringify(lookup));
+      const planned = await agent.call('erp_plan', {
+        intents: [{ operationId: ISSUE_NOTE, target: agentDraft }],
+      });
+      const planId = (planned.content as { planId?: string }).planId;
+      assert.ok(planId, JSON.stringify(planned.content));
+      assert.equal(await previews(), 3, 'approval must display one plan');
+      await agent.call('erp_execute', {
+        planId,
+        executionIdempotencyKey: randomUUID(),
+      });
+      assert.deepEqual(await legs(agentDraft), await legs(id));
+      assert.equal(await previews(), 3, 'agent execution fetched a new plan');
       const second = randomUUID();
       assert.equal(
         await outcome(
@@ -316,6 +346,15 @@ test('tax-only Issue requires tax read and confirms the grand total', async () =
       const manager = await w.world.runtime.entry.run(
         { headers: { cookie: 'northstar-demo-actor=manager' } },
         async (v) => v.principalId,
+      );
+      await w.pool.query(
+        "UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp() WHERE tenant_id=$1 AND environment_id=$2 AND permission_id='northstar.tax:permission.document_tax_read' AND revoked_at IS NULL",
+        [w.tenant, w.environment],
+      );
+      const denied = await task(w, id);
+      assert.doesNotMatch(
+        denied.html,
+        /name="confirmationGrant"|235\.20|210\.00/u,
       );
       const rid = randomUUID();
       await w.pool.query(

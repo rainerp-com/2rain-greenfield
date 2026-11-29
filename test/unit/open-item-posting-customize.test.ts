@@ -134,6 +134,19 @@ test('a line choice needs at least two roles and a fixed posting admits only its
     base.authored,
     choice(NOTE, 'revenue', ['other_income', 'revenue'], true),
   );
+  const editorChoices = changed.surfaces
+    .flatMap((s: Authored) => s.documentEditor?.lineFields ?? [])
+    .find(
+      (f: Authored) =>
+        f.fieldId === rules(changed)[0]!.counterRole.lineRoleFieldId,
+    );
+  assert.deepEqual(editorChoices?.presentation, {
+    kind: 'choice',
+    options: [
+      { value: role('other_income'), label: 'Other income' },
+      { value: role('revenue'), label: 'Revenue' },
+    ],
+  });
   assert.equal(
     rules(changed)[0]!.counterRole.lineRoleFieldId,
     'northstar.app:field.custom_fee_note_lines_posting_role',
@@ -228,12 +241,11 @@ test('fields and a relabelled list compile with the posting active and after rol
   moved.entities.find((e: Authored) => e.entityId === NOTE).label =
     'Rental invoice';
   const pin = customization.preparePatchForRecording(
-    parse(choice()),
+    parse(choice(NOTE, 'revenue', ['revenue', 'other_income'], true)),
     base.authored,
   );
   for (const chain of [[pin], []]) {
     const patched = accepted(moved, ...chain, field, arrange);
-
     const compiled = compileOpenItems(patched, base.bindings);
     assert.equal(
       compiled.status,

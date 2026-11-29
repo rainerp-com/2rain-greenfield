@@ -353,11 +353,12 @@ function applyRefusal(
   if (patch.kind === 'declareOpenItemPosting') {
     const entity = ids.get(patch.entity);
     const collision =
-      patch.shape?.lineEntityId &&
+      patch.shape?.lineRoleFieldId &&
       (target.fields as Member[]).find(
         (f) =>
-          (f.entity as Member)?.targetId === patch.shape?.lineEntityId &&
-          f.label === 'Posting role',
+          f.fieldId === patch.shape?.lineRoleFieldId ||
+          ((f.entity as Member)?.targetId === patch.shape?.lineEntityId &&
+            f.label === 'Posting role'),
       );
     return {
       code: collision
