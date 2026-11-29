@@ -448,9 +448,80 @@ test('X3 A11: a guarded release consumes its rules at the transition-guard reade
     operationConsumesRules({ ...guarded, operationFloor: 16 }),
     true,
   );
+  // FLOOR-EQUALITY-AUDIT: the floor never decides it (a stale floor is
+  // refused by the floor check itself, not by dropping the rule demand).
   assert.equal(
     operationConsumesRules({ ...guarded, operationFloor: 15 }),
+    true,
+  );
+});
+
+test('FLOOR-EQUALITY-AUDIT (a): guards above a higher rung still demand the rule projection', async () => {
+  const { operationConsumesRules } =
+    await import('../../packages/postgres-provider/src/request-runtime-view-service.js');
+  // A synthetic higher rung (booking classes, date maths) lifts the floor
+  // above the guard reader; the guards still consume their rules, so a
+  // release with NO rule projection is refused at serving.
+  for (const operationFloor of [17, 18, 40])
+    assert.equal(
+      operationConsumesRules({
+        transitionGuards: true,
+        lineTransitions: false,
+        otherFeature: true,
+        operationFloor,
+      }),
+      true,
+      'FLOOR-EQUALITY guards above a higher rung',
+    );
+});
+
+test('FLOOR-EQUALITY-AUDIT (b): a guarded projection with no guard binding is refused, whatever rides along', async () => {
+  const { transitionGuardBindingMissing } =
+    await import('../../packages/postgres-provider/src/request-runtime-view-service.js');
+  const definition = {
+    ...revision(),
+    formulaRules: [rule([ship], proofRequired)],
+  };
+  // A projection present but empty, or carrying only a write rule.
+  for (const rules of [[], [rule([update], proofRequired)]])
+    assert.equal(
+      transitionGuardBindingMissing({
+        definition,
+        rules,
+        transitionGuards: true,
+      }),
+      true,
+      'FLOOR-EQUALITY guard binding missing',
+    );
+  assert.equal(
+    transitionGuardBindingMissing({
+      definition,
+      rules: [rule([ship], proofRequired)],
+      transitionGuards: true,
+    }),
     false,
-    'an older operation reader never decides a guard',
+  );
+});
+
+test('FLOOR-EQUALITY-AUDIT (c): a class-booking release with no rules and no guards is still admitted', async () => {
+  const { operationConsumesRules, transitionGuardBindingMissing } =
+    await import('../../packages/postgres-provider/src/request-runtime-view-service.js');
+  for (const operationFloor of [17, 40])
+    assert.equal(
+      operationConsumesRules({
+        transitionGuards: false,
+        lineTransitions: false,
+        otherFeature: true,
+        operationFloor,
+      }),
+      false,
+    );
+  assert.equal(
+    transitionGuardBindingMissing({
+      definition: revision(),
+      rules: [],
+      transitionGuards: false,
+    }),
+    false,
   );
 });

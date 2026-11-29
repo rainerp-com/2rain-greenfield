@@ -4,6 +4,7 @@ import {
 } from '../../canonical-model/src/document-posting.js';
 import {
   hasTransitionGuards,
+  isTransitionGuard,
   TRANSITION_GUARD_OPERATION_READER,
 } from '../../canonical-model/src/formula-validation-bindings.js';
 import {
@@ -16,6 +17,7 @@ import {
   ROLLUP_QUERY_READER,
 } from '../../canonical-model/src/line-totals.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
+import type { FormulaValidationRule } from '../../canonical-model/src/formula-validation-schema.js';
 import {
   declaresOpenItems,
   hasOpenItemPostings,
@@ -1223,6 +1225,18 @@ function definitionFromSnapshotRows(
       const rules = parseFormulaValidationBindings(formulaRule.payload).map(
         ({ rule }) => rule,
       );
+      // FLOOR-EQUALITY-AUDIT: a guarded release serves a non-empty rule
+      // projection that carries a guard binding, whatever other feature
+      // (line transitions, booking, ...) is also declared; otherwise its
+      // moves would commit unguarded.
+      if (
+        transitionGuardBindingMissing({
+          definition: declarations.definition,
+          rules,
+          transitionGuards,
+        })
+      )
+        throw new Error('transition guards have no guard binding');
       if (
         (!lineTransitions &&
           !documentPosting &&
@@ -1312,12 +1326,37 @@ export function operationConsumesRules(features: {
   readonly otherFeature: boolean;
   readonly operationFloor: number;
 }): boolean {
-  if (features.transitionGuards)
-    return features.operationFloor === TRANSITION_GUARD_OPERATION_READER;
+  // FLOOR-EQUALITY-AUDIT: the feature predicate, never the floor. Once a
+  // higher rung (booking classes, date maths) rides along, the floor no longer
+  // equals the guard reader, yet the guards still need their rule projection.
+  if (features.transitionGuards) return true;
   return (
     !features.lineTransitions &&
     !features.otherFeature &&
     features.operationFloor >= LITERAL_VALIDATION_OPERATION_READER
+  );
+}
+
+/**
+ * FLOOR-EQUALITY-AUDIT: whether a guarded release's served rule projection
+ * lacks a guard binding (empty, or no rule bound to a lifecycle move). Decided
+ * on the feature alone, never on the floor or on other declared features.
+ */
+export function transitionGuardBindingMissing(input: {
+  readonly definition: unknown;
+  readonly rules: readonly Pick<FormulaValidationRule, 'boundOperationIds'>[];
+  readonly transitionGuards: boolean;
+}): boolean {
+  if (!input.transitionGuards) return false;
+  const operations = (input.definition as { operations?: unknown } | null)
+    ?.operations;
+  if (!Array.isArray(operations) || input.rules.length === 0) return true;
+  return !input.rules.some((rule) =>
+    isTransitionGuard(rule, {
+      operations: operations as Parameters<
+        typeof isTransitionGuard
+      >[1]['operations'],
+    }),
   );
 }
 

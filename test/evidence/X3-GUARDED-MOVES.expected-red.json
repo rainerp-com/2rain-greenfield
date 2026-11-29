@@ -150,6 +150,23 @@
           "expected": "an alias of Ship stays unguarded"
         }
       ]
+    },
+    {
+      "name": "x3-guards-feature-predicate",
+      "claim": "A guarded release always demands its rule projection at serving, decided on the guard feature and never on floor equality, so a higher rung riding along never admits a guarded release with no rules (its moves would commit unguarded).",
+      "file": "packages/postgres-provider/src/request-runtime-view-service.ts",
+      "original": "if (features.transitionGuards) return true;",
+      "replacement": "if (features.transitionGuards) return features.operationFloor === TRANSITION_GUARD_OPERATION_READER;",
+      "test": {
+        "files": ["test/unit/x3-guarded-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/x3-guarded-moves.test.ts",
+          "name": "FLOOR-EQUALITY-AUDIT (a): guards above a higher rung still demand the rule projection",
+          "expected": "FLOOR-EQUALITY guards above a higher rung"
+        }
+      ]
     }
   ]
 }
