@@ -423,8 +423,8 @@ async function requireAlignment(page: Page, screen: Screen): Promise<void> {
       );
       if (screen !== 'receive') {
         near(
-          'header menu at eyebrow',
-          rect('.composition-record-actions > summary').top,
+          'header commands at eyebrow',
+          rect('.record-header-commands').top,
           rect('.composition-title .eyebrow').top,
         );
         near(

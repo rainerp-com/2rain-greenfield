@@ -27,6 +27,7 @@ import {
 import type { LayoutBody } from '@north-star/canonical-model';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
 import {
+  compositionNextStep,
   renderCompositionAlerts,
   renderCompositionFields,
   renderCompositionActions,
@@ -1058,36 +1059,83 @@ function renderBreadcrumb(context: SurfaceComponentContext): string {
   );
 }
 
+function recordCommands(
+  context: SurfaceComponentContext,
+  record: SemanticRecordDto,
+) {
+  return (context.operations ?? []).filter(
+    (command) =>
+      command.intent === 'command' &&
+      operationAvailableForRecord(command, record) &&
+      (!command.transition ||
+        record.values[command.transition.stateFieldId] ===
+          command.transition.fromStateId) &&
+      !taskOwnsCommand(context, command),
+  );
+}
+
+function progressionSlot(context: SurfaceComponentContext) {
+  const detail = context.surface.layouts?.find(
+    (layout) => layout.body.mode === 'detail',
+  );
+  const layout =
+    detail?.body ??
+    (context.data?.status === 'READY' ? context.data.addressLayout : undefined);
+  if (
+    layout?.blocks.some(
+      (block) =>
+        block.kind === 'progression' && layout.order.includes(block.id),
+    )
+  )
+    return 'sections';
+  return detail ? undefined : 'titleStatus';
+}
+
+function recordNextStep(
+  context: SurfaceComponentContext,
+  data: CompositionData,
+  available?: readonly CompiledSurfaceOperationBinding[],
+) {
+  const progression = context.surface.composition?.presentation?.progression;
+  if (
+    !progression ||
+    (context.data?.status === 'READY' && context.data.compositionTask)
+  )
+    return;
+  const slot = progressionSlot(context);
+  if (!slot || !hasSurfaceSlot(context, slot)) return;
+  const commands = available ?? recordCommands(context, data.record);
+  const operationControl = (id: string) => {
+    const operation = commands.find((command) => command.operationId === id);
+    return operation
+      ? () =>
+          renderCapabilityCommand(context, data.record, operation, {
+            name: `Next action: ${operation.label}`,
+          })
+      : undefined;
+  };
+  return compositionNextStep(
+    context.surface,
+    data,
+    operationControl,
+    // The pinned binding orders its operations by ID. An authored next list supplies its own order.
+    progression.next.length
+      ? []
+      : commands
+          .filter((command) => visibleTransition(context, command))
+          .map((command) => command.operationId),
+  );
+}
+
 function composedProgression(
   context: SurfaceComponentContext,
-  composition: Parameters<typeof renderCompositionProgression>[1],
+  data: CompositionData,
 ) {
-  const record = composition.record;
-  // The progression's next operation is a command this page offers now,
-  // rendered as the command bar renders it, under its own name.
-  const operationControl = (operationId: string, prefix: string) => {
-    const operation = (context.operations ?? []).find(
-      (candidate) =>
-        candidate.operationId === operationId &&
-        candidate.intent === 'command' &&
-        evaluateRegisteredOperationPrecondition(
-          candidate.precondition,
-          record.values,
-        ).outcome === 'holds',
-    );
-    return operation
-      ? renderCapabilityCommand(context, record, operation, {
-          name: `${prefix}: ${operation.label}`,
-        })
-      : null;
-  };
   return renderCompositionProgression(
     context.surface,
-    composition,
+    data,
     context.view,
-    operationControl,
-    // Nothing else is started while a Task is open.
-    !(context.data?.status === 'READY' && context.data.compositionTask),
+    recordNextStep(context, data),
   );
 }
 
@@ -1098,7 +1146,6 @@ function renderTitleStatus(context: SurfaceComponentContext): string {
     context.surface.composition?.presentation
   ) {
     const composition = context.data.composition;
-    const progression = composedProgression(context, composition);
     return slotPanel(
       context,
       renderCompositionHeader(
@@ -1108,9 +1155,9 @@ function renderTitleStatus(context: SurfaceComponentContext): string {
       ) +
         feedbackHtml(context.feedback) +
         renderCompositionAlerts(context.surface, composition) +
-        (context.surface.layouts?.some((l) => l.body.mode === 'detail')
-          ? ''
-          : progression),
+        (progressionSlot(context) === 'titleStatus'
+          ? composedProgression(context, composition)
+          : ''),
       'title-status-slot',
     );
   }
@@ -1157,6 +1204,14 @@ function compositionStatusRole(
     ? record.values[field]
     : (record.relationLabels?.[field]?.recordId ?? null);
   if (raw === null || raw === undefined) return null;
+  return stateRole(context, field, raw);
+}
+
+function stateRole(
+  context: SurfaceComponentContext,
+  field: string,
+  raw: unknown,
+): string | null {
   // A state field belongs to one entity, so the List whose status column
   // reads that same field is that entity's List.
   for (const surface of context.surfaces ?? []) {
@@ -1219,23 +1274,6 @@ function listRecordTitle(
 function renderCommandBar(context: SurfaceComponentContext): string {
   if (context.data?.status === 'READY' && context.data.compositionTask)
     return slotPanel(context, '', 'command-bar-slot');
-  const compositionActions =
-    context.data?.status === 'READY' && context.data.composition
-      ? renderCompositionActions(
-          context.surface,
-          context.data.composition,
-          context.view,
-        )
-      : '';
-  // A document's other tasks and its print link (LOOK-1 round 2).
-  const menu =
-    context.data?.status === 'READY' && context.data.composition
-      ? renderCompositionMenu(
-          context.surface,
-          context.data.composition,
-          context.view,
-        )
-      : '';
   const record = recordFrom(context.data);
   if (context.surface.surfaceRole === 'form') {
     const admission = resolveFormAdmission(context, record);
@@ -1250,21 +1288,28 @@ function renderCommandBar(context: SurfaceComponentContext): string {
 
   const form = relatedSurface(context, 'form');
   const update = operationForIntent(context, 'update');
-  // EVERY granted command, not the first one. The binding may now carry more
-  // than one (`INTENT_RENDERED_ARITY` in surface-contract.ts), and a `find`
-  // here would render one operable control while the rest bound invisibly --
-  // which is the shape of concealing an action the user is entitled to.
-  const commands = record
-    ? (context.operations ?? []).filter(
-        (operation) =>
-          operation.intent === 'command' &&
-          evaluateRegisteredOperationPrecondition(
-            operation.precondition,
-            record.values,
-          ).outcome === 'holds',
+  const commands = record ? recordCommands(context, record) : [];
+  const composition =
+    context.data?.status === 'READY' ? context.data.composition : undefined;
+  const next = composition && recordNextStep(context, composition, commands);
+  const nextActionId =
+    next && 'action' in next ? next.action.actionId : undefined;
+  const compositionActions = composition
+    ? renderCompositionActions(
+        context.surface,
+        composition,
+        context.view,
+        nextActionId,
       )
-    : [];
-  const orderedCommands = [...commands].sort(commandPresentationOrder);
+    : '';
+  const menu = composition
+    ? renderCompositionMenu(
+        context.surface,
+        composition,
+        context.view,
+        nextActionId,
+      )
+    : '';
   const progressiveActions =
     context.surface.composition?.presentation?.recordActions === 'progressive';
   const technical =
@@ -1278,37 +1323,80 @@ function renderCommandBar(context: SurfaceComponentContext): string {
       editor.editableStateIds?.some(
         (state) => record.values[editor.stateFieldId!] === state,
       ));
-  const actions = [
-    context.data?.status === 'READY' ? (context.data.popupButtons ?? '') : '',
+  const edit =
     record &&
     form &&
     update &&
     documentEditable &&
     operationAvailableForRecord(update, record)
       ? `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, record.recordId, false, context))}">Edit</a>`
-      : '',
-    form
-      ? `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, undefined, false, context))}">New</a>`
-      : '',
-    record
-      ? orderedCommands
-          .map((command) => renderCapabilityCommand(context, record, command))
-          .join('')
-      : '',
-    record && !progressiveActions
-      ? renderLifecycleOverflow(context, record, technical)
-      : record
-        ? renderLifecycleOverflow(context, record)
-        : '',
-  ].join('');
-  // Progressive record actions disclose what the record offers; a record that
-  // offers none -- the period lock, whose commands are its composition's --
-  // shows no empty disclosure.
+      : '';
+  const create = form
+    ? `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, undefined, false, context))}">New</a>`
+    : '';
+  const popups =
+    context.data?.status === 'READY' ? (context.data.popupButtons ?? '') : '';
+  if (progressiveActions) {
+    const secondary: string[] = [];
+    const overflow = [popups, create];
+    for (const command of commands) {
+      if (
+        next &&
+        'operationId' in next &&
+        command.operationId === next.operationId
+      )
+        continue;
+      const destination =
+        secondary.length < 2 && visibleTransition(context, command)
+          ? secondary
+          : overflow;
+      destination.push(renderCapabilityCommand(context, record!, command));
+    }
+    overflow.push(record ? renderLifecycleForm(context, record) : '', menu);
+    const otherActions = overflow.join('');
+    const more = otherActions + technical;
+    const controls =
+      edit +
+      secondary.join('') +
+      (more
+        ? `<details class="${otherActions ? 'composition-record-actions' : 'action-overflow'}"><summary aria-label="More record actions"><span aria-hidden="true">…</span> More</summary><div class="command-bar">${more}</div></details>`
+        : '');
+    return slotPanel(
+      context,
+      compositionActions +
+        (controls
+          ? `<div class="record-header-commands" aria-label="Record commands" role="group">${controls}</div>`
+          : ''),
+      'command-bar-slot',
+    );
+  }
+  const actions = commands
+    .sort(commandPresentationOrder)
+    .map((command) => renderCapabilityCommand(context, record!, command))
+    .join('');
+  const lifecycle = record
+    ? renderLifecycleOverflow(context, record, technical)
+    : '';
   return slotPanel(
     context,
-    `${compositionActions}${progressiveActions ? (actions || menu ? `<details class="composition-record-actions"><summary aria-label="Record actions">…</summary><div class="command-bar" aria-label="Record commands">${actions}${menu}${technical}</div></details>` : technical ? `<div class="command-bar" aria-label="Record commands"><details class="action-overflow"><summary aria-label="More actions">…</summary><div class="action-overflow__menu">${technical}</div></details></div>` : '') : `<div class="command-bar" aria-label="Record commands">${actions}${menu}</div>`}`,
+    `${compositionActions}<div class="command-bar" aria-label="Record commands">${popups}${edit}${create}${actions}${lifecycle}${menu}</div>`,
     'command-bar-slot',
   );
+}
+
+/** Unclassified and blocked destinations stay in More. */
+function visibleTransition(
+  context: SurfaceComponentContext,
+  command: CompiledSurfaceOperationBinding,
+): boolean {
+  const transition = command.transition;
+  if (!transition) return false;
+  const role = stateRole(
+    context,
+    transition.stateFieldId,
+    transition.toStateId,
+  );
+  return role !== null && role !== 'blocked';
 }
 
 /**
@@ -1335,6 +1423,35 @@ function commandPresentationRank(
   return 1;
 }
 
+function taskOwnsCommand(
+  context: SurfaceComponentContext,
+  operation: CompiledSurfaceOperationBinding,
+): boolean {
+  // A declared Task owns its operation's input/conditions. A bare command
+  // must not offer a second route which omits those inputs or conditions.
+  // Only a Task of that one step owns it (Place order, Approve, Void): a Task
+  // chaining it with other work -- a counter sale confirms, then reserves,
+  // ships, invoices and takes payment (SALES-EXTRAS) -- is a different piece
+  // of work, and the order's own Confirm stays offered (INTEGRATION).
+  return (
+    context.surface.composition?.actions.some(
+      (action) =>
+        action.steps.length === 1 &&
+        action.steps.some(
+          (step) =>
+            step.operation.targetId === operation.operationId &&
+            step.bindings.some(
+              (binding) =>
+                binding.path.length === 1 &&
+                binding.path[0] === 'recordId' &&
+                binding.value.source === 'record' &&
+                binding.value.field === 'recordId',
+            ),
+        ),
+    ) ?? false
+  );
+}
+
 /**
  * Two effects bind to the `command` intent and they post identical arguments:
  * a registered capability, and a record transition. The FORM is therefore the
@@ -1354,30 +1471,6 @@ function renderCapabilityCommand(
    */
   next?: { readonly name: string },
 ): string {
-  // A declared Task owns its operation's input/conditions. A bare command
-  // must not offer a second route which omits those inputs or conditions.
-  // Only a Task of that one step owns it (Place order, Approve, Void): a Task
-  // chaining it with other work -- a counter sale confirms, then reserves,
-  // ships, invoices and takes payment (SALES-EXTRAS) -- is a different piece
-  // of work, and the order's own Confirm stays offered (INTEGRATION).
-  if (
-    context.surface.composition?.actions.some(
-      (action) =>
-        action.steps.length === 1 &&
-        action.steps.some(
-          (step) =>
-            step.operation.targetId === operation.operationId &&
-            step.bindings.some(
-              (binding) =>
-                binding.path.length === 1 &&
-                binding.path[0] === 'recordId' &&
-                binding.value.source === 'record' &&
-                binding.value.field === 'recordId',
-            ),
-        ),
-    )
-  )
-    return '';
   // Both sides of the merge are load-bearing and they compose exactly.
   // `5g3-sm` distinguishes the standing explanation by effect kind; this
   // packet replaces the `intent=command` hidden input with the operation's own

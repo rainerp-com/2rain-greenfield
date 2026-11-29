@@ -222,7 +222,7 @@ test('a person builds Goods Receipt Inspection with the Customize screen and use
         await expect(
           page.getByRole('cell', { name: 'Width', exact: true }),
         ).toBeVisible();
-        await page.getByLabel('Record actions', { exact: true }).click();
+        await page.getByLabel('More record actions', { exact: true }).click();
         const openReceipt = page.getByRole('link', {
           name: 'Open Goods receipt',
           exact: true,
@@ -233,8 +233,7 @@ test('a person builds Goods Receipt Inspection with the Customize screen and use
           (url) => url.searchParams.get('record') === receipt.recordId,
         );
         await page.goto(detailUrl);
-        await page.getByLabel('Record actions', { exact: true }).click();
-        await page.getByLabel('More actions', { exact: true }).click();
+        await page.getByLabel('More record actions', { exact: true }).click();
         await page
           .getByRole('button', { name: 'Archive', exact: true })
           .click();
@@ -247,7 +246,6 @@ test('a person builds Goods Receipt Inspection with the Customize screen and use
           ),
         ).toBeVisible();
         await page.goto(detailUrl);
-        await page.getByLabel('Record actions', { exact: true }).click();
         await page.getByRole('link', { name: 'Edit', exact: true }).click();
         await page
           .getByLabel('Line 1 measured value', { exact: true })
@@ -273,12 +271,14 @@ test('a person builds Goods Receipt Inspection with the Customize screen and use
         await expect(page.locator('.composition-business-status')).toHaveText(
           'Pending',
         );
-        await page.getByLabel('Record actions', { exact: true }).click();
+        await page.getByLabel('More record actions', { exact: true }).click();
         await expect(
           page.getByRole('button', { name: 'Quarantine', exact: true }),
         ).toBeVisible();
         await expect(
-          page.getByRole('button', { name: 'Release', exact: true }),
+          page.getByRole('button', {
+            name: /^(?:Next action: )?Release$/u,
+          }),
         ).toHaveCount(0);
         await page
           .getByRole('button', { name: 'Quarantine', exact: true })
@@ -289,12 +289,14 @@ test('a person builds Goods Receipt Inspection with the Customize screen and use
         await expect(page.locator('.composition-business-status')).toHaveText(
           'Quarantined',
         );
-        await page.getByLabel('Record actions', { exact: true }).click();
         await expect(
-          page.getByRole('button', { name: 'Release', exact: true }),
+          page.getByRole('button', {
+            name: 'Next action: Release',
+            exact: true,
+          }),
         ).toBeVisible();
         await page
-          .getByRole('button', { name: 'Release', exact: true })
+          .getByRole('button', { name: 'Next action: Release', exact: true })
           .click();
         await page
           .getByRole('button', { name: 'Confirm Release', exact: true })
@@ -838,7 +840,7 @@ process.stdout.write(JSON.stringify(applicationBeforeStockCountWorkflow().releas
           await expect(page.locator('.composition-business-status')).toHaveText(
             'Pending',
           );
-          await page.getByLabel('Record actions', { exact: true }).click();
+          await page.getByLabel('More record actions', { exact: true }).click();
           await page
             .getByRole('link', { name: 'Open Goods receipt', exact: true })
             .click();

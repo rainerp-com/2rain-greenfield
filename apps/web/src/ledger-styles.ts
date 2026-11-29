@@ -412,7 +412,6 @@ html:has([data-save-boundary]){scroll-padding-bottom:120px}
 .action-overflow summary:hover{background:var(--sunk)}
 .action-overflow>summary{min-width:var(--ctl-h);justify-content:center;letter-spacing:.08em}
 .action-overflow[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:calc(100% + 4px);display:grid;gap:8px;min-width:16rem;padding:10px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);box-shadow:var(--shadow-dlg)}
-.composition-record-actions .action-overflow[open]>.action-overflow__menu{position:static;min-width:0;padding:6px 0 0;border:0;box-shadow:none}
 .record-technical{display:grid;gap:4px;padding-top:8px;border-top:1px solid var(--rule)}
 .record-technical .eyebrow{margin:0}
 .record-technical .record-fields{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 12px;margin:0;font-size:12px}
@@ -529,19 +528,22 @@ html:has([data-save-boundary]){scroll-padding-bottom:120px}
 .composition-title{grid-column:1/-1}
 /* The record's other commands sit at the header's right (spec: secondary
    actions beside the title, never the primary); opened, they drop down. */
-.surface-grid:has(.composition-title):has(.composition-record-actions){grid-template-rows:[breadcrumb] auto [title] auto}
-.surface-grid:has(.composition-record-actions) .composition-title{grid-row:title;padding-inline-end:calc(var(--ctl-h) + var(--gap))}
-.surface-grid:has(.composition-record-actions) .record-breadcrumb{grid-row:breadcrumb}
-.composition-record-actions{position:relative;grid-row:title;grid-column:1/-1;order:-2;justify-self:end;align-self:start;z-index:4}
+.surface-grid:has(.composition-title):has(.record-header-commands){grid-template-rows:[breadcrumb] auto [title] auto}
+.surface-grid:has(.record-header-commands) .composition-title{grid-row:title;grid-column:1/7}
+.surface-grid:has(.record-header-commands) .record-breadcrumb{grid-row:breadcrumb}
+.record-header-commands{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:flex-end;gap:8px;grid-row:title;grid-column:7/-1;order:-2;align-self:start;min-width:0;z-index:4}
+.record-header-commands form{max-width:100%;margin:0}
+.record-header-commands button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.record-header-commands>details{position:relative}
 /* Generic records place their declared secondary commands in the title row too. */
 .surface-grid:has(.record-section-group):has(.command-bar-slot>.command-bar>.action-overflow){grid-template-rows:[breadcrumb] auto [title] auto}
 .surface-grid:has(.record-section-group):has(.command-bar-slot>.command-bar>.action-overflow) .surface-heading--slot{grid-row:title;grid-column:1/8;margin-bottom:0;align-self:start}
 .surface-grid:has(.record-section-group) .command-bar-slot>.command-bar:has(>.action-overflow){grid-row:title;grid-column:8/-1;justify-content:flex-end;align-self:start}
 .surface-grid:has(.record-section-group) .command-bar>.action-overflow{margin-left:0}
-.composition-record-actions>summary{display:inline-flex;align-items:center;min-height:var(--ctl-h);padding:0 12px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font-size:13px;font-weight:500;cursor:pointer;list-style:none}
-.composition-record-actions>summary::-webkit-details-marker{display:none}
-.composition-record-actions>summary{min-width:var(--ctl-h);justify-content:center;letter-spacing:.08em}
-.composition-record-actions[open]>.command-bar{position:absolute;right:0;top:calc(100% + 4px);display:grid;gap:6px;min-width:14rem;padding:8px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);box-shadow:var(--shadow-dlg)}
+.record-header-commands>details>summary{display:inline-flex;align-items:center;min-height:var(--ctl-h);padding:0 12px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font-size:13px;font-weight:500;cursor:pointer;list-style:none}
+.record-header-commands>details>summary::-webkit-details-marker{display:none}
+.record-header-commands>details>summary{min-width:var(--ctl-h);justify-content:center;gap:6px}
+.record-header-commands>details[open]>.command-bar{position:absolute;right:0;top:calc(100% + 4px);display:grid;gap:6px;min-width:14rem;padding:8px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);box-shadow:var(--shadow-dlg)}
 .composition-local-actions{display:flex;flex-wrap:wrap;gap:8px}
 .composition-local-actions>div{flex:1 1 16rem}
 .composition-local-actions p{margin:6px 0;color:var(--muted)}
@@ -582,7 +584,9 @@ html:has([data-save-boundary]){scroll-padding-bottom:120px}
 @container ledger (min-width:1181px){
 .surface-grid:has(.composition-rail){grid-template-columns:minmax(0,1fr) var(--rail-w);grid-auto-flow:row dense;align-items:start;row-gap:0}
 .surface-grid:has(.composition-rail)>.surface-slot>*,.surface-grid:has(.composition-rail) .composition-header>*{grid-column:1;margin-bottom:var(--gap)}
-.surface-grid:has(.composition-rail) :is(.composition-title,.record-breadcrumb,.composition-alert,.composition-progression,.composition-record-actions,.composition-back){grid-column:1/-1}
+.surface-grid:has(.composition-rail) :is(.composition-title,.record-breadcrumb,.composition-alert,.composition-progression,.composition-back){grid-column:1/-1}
+.surface-grid:has(.composition-rail):has(.record-header-commands) .composition-title{grid-column:1}
+.surface-grid:has(.composition-rail) .record-header-commands{grid-column:2}
 /* Under a line's product its SKU and unit read as values (LOOK-1 round 3):
    the labels are for screen readers, the values mono, dot-separated. */
 td[data-cell-role=primary]>.composition-cell-secondary>span .composition-cell-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
@@ -645,10 +649,10 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
 .composition-technical{grid-column:1/-1;order:90;padding:0;border:0;background:transparent}
 .composition-technical>summary{display:inline-flex;min-height:24px;color:var(--faint);font-size:11px;font-weight:400;cursor:pointer}
 .composition-technical[open]{padding:10px var(--pad-x);border:1px solid var(--rule);background:var(--sheet)}
-.composition-record-actions .command-bar>*{width:100%;justify-content:flex-start}
-.composition-record-actions .primary-action{background:var(--sheet);border-color:var(--rule-2);color:var(--ink)}
-.composition-record-actions .command-bar form{display:block;width:100%}
-.composition-record-actions .command-bar form button,.composition-record-actions .action-overflow summary{width:100%;justify-content:flex-start}
+.record-header-commands details .command-bar>*{width:100%;justify-content:flex-start}
+.record-header-commands details .primary-action{background:var(--sheet);border-color:var(--rule-2);color:var(--ink)}
+.record-header-commands details .command-bar form{display:block;width:100%}
+.record-header-commands details .command-bar form button{width:100%;justify-content:flex-start}
 
 /* ---------- task dialog: the dialog with its impact line ---------- */
 .composition-task-resume{grid-column:1/-1;display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px var(--pad-x);border:1px solid var(--rule);border-radius:4px;background:var(--sheet)}
@@ -778,6 +782,8 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
    it into the opened drawer; closed, the drawer is invisible and skipped.
    Native <details>, no script (ADR-0036). */
 @container ledger (max-width:900px){
+.record-header-commands :is(button,a),.record-header-commands>details>summary{min-height:44px}
+.composition-progression-next .composition-local-actions,.composition-progression-next form,.composition-progression-next a.button,.composition-progression-next button{width:100%}
 .app-shell{display:block;background:none}
 .sidebar{position:fixed;z-index:60;top:48px;bottom:0;left:0;width:min(300px,86vw);height:auto;padding:12px 10px calc(12px + env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px));box-shadow:var(--shadow-dlg);visibility:hidden}
 .shell-menu{display:block;position:fixed;z-index:61;top:8px;left:max(10px,env(safe-area-inset-left,0px));visibility:visible}
@@ -876,7 +882,6 @@ table.draft-lines.form-fields{border-top:0}
 .composition-progression-phone{display:block;margin:0;padding:0 16px 10px;color:var(--muted);font-size:12px}
 .composition-progression-phone:has(+.composition-progression-next){display:none}
 .composition-header-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
-.composition-progression-next .composition-local-actions,.composition-progression-next form,.composition-progression-next a.button,.composition-progression-next button{width:100%}
 .data-table-wrap tr[data-presented-row=true]{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .data-table-wrap tr[data-presented-row=true] td{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
 .data-table-wrap tr[data-presented-row=true] td[data-cell-role=primary]{grid-column:1/-1}
