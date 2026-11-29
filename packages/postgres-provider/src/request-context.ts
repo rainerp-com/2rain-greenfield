@@ -1,3 +1,4 @@
+import { lockRelationGraphs } from './acyclic-relation.js';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -46,6 +47,7 @@ export async function withTrustedRequestTransaction<T>(
   run: (client: PoolClient) => Promise<T>,
   remainingMilliseconds?: () => number,
   onCommitStart?: () => void,
+  relationLocks?: readonly string[],
 ): Promise<T> {
   assertTrustedRequestContext(context);
   // A transaction of its own never runs beside a held read snapshot on the
@@ -60,6 +62,8 @@ export async function withTrustedRequestTransaction<T>(
         run,
         remainingMilliseconds,
         onCommitStart,
+        undefined,
+        relationLocks,
       ),
     );
   return runTrustedTransaction(
@@ -68,6 +72,8 @@ export async function withTrustedRequestTransaction<T>(
     run,
     remainingMilliseconds,
     onCommitStart,
+    undefined,
+    relationLocks,
   );
 }
 
@@ -77,9 +83,17 @@ export async function withIdempotentTransaction<T>(
   pool: Pool,
   context: TrustedRequestContext,
   run: (client: PoolClient) => Promise<T>,
+  relationLocks?: readonly string[],
 ): Promise<T> {
   try {
-    return await withTrustedRequestTransaction(pool, context, run);
+    return await withTrustedRequestTransaction(
+      pool,
+      context,
+      run,
+      undefined,
+      undefined,
+      relationLocks,
+    );
   } catch (error) {
     if (!(error instanceof Error)) throw error;
     const state =
@@ -91,7 +105,14 @@ export async function withIdempotentTransaction<T>(
         : 'code' in error && error.code;
     if (state !== '40P01') throw error;
   }
-  return withTrustedRequestTransaction(pool, context, run);
+  return withTrustedRequestTransaction(
+    pool,
+    context,
+    run,
+    undefined,
+    undefined,
+    relationLocks,
+  );
 }
 
 /** Only the separately provisioned verifier process has this login. */
@@ -161,6 +182,7 @@ async function runTrustedTransaction<T>(
   remainingMilliseconds = requestDeadline.getStore(),
   onCommitStart?: () => void,
   role = 'north_star_runtime',
+  relationLocks?: readonly string[],
 ): Promise<T> {
   const client = await pool.connect();
   let hasPrimaryError = false;
@@ -174,6 +196,8 @@ async function runTrustedTransaction<T>(
     if (remainingMilliseconds)
       await setTransactionDeadline(client, remainingMilliseconds);
     await assertRuntimeLoginRole(client, role);
+    if (relationLocks?.length)
+      await lockRelationGraphs(client, context, relationLocks);
     await setTrustedIdentity(client, context);
     result = await run(client);
     remainingMilliseconds?.();

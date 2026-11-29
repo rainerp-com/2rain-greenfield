@@ -378,6 +378,11 @@
         "resource": "northstar.app:entity.location"
       },
       {
+        "action": "update",
+        "permissionId": "northstar.app:permission.location_move",
+        "resource": "northstar.app:entity.location"
+      },
+      {
         "action": "read",
         "permissionId": "northstar.app:permission.location_read",
         "resource": "northstar.app:entity.location"

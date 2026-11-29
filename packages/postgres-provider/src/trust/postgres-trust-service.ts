@@ -180,76 +180,82 @@ export class PostgresTrustService {
       client: PoolClient,
       stored: TMutationResult,
     ) => Promise<TMutationResult>,
+    relationLocks?: readonly string[],
   ): Promise<AcceptedMutationReceipt<TMutationResult>> {
     assertExecutionAuthority(context, actorEnvelope);
     validateIdempotencyBinding(binding);
-    return withIdempotentTransaction(this.pool, context, async (client) => {
-      // Stock-affecting domain capabilities must establish the canonical stock
-      // serializer before any request-key or row lock. Ordinary trust callers
-      // omit this hook and retain the existing transaction order.
-      await serializeBeforeIdempotency?.(client);
-      await lockIdempotencyBinding(client, context, binding);
-      await authorizeBeforeReplay?.(client);
-      const existing = await findIdempotencyReceipt<TMutationResult>(
-        client,
-        context,
-        binding,
-      );
-      if (existing) {
-        if (
-          existing.principal_id.toLowerCase() !==
-          context.principalId.toLowerCase()
-        ) {
-          throw new TrustEvidenceError(
-            'SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT',
-            'idempotency key is already bound to another principal',
-          );
+    return withIdempotentTransaction(
+      this.pool,
+      context,
+      async (client) => {
+        // Stock-affecting domain capabilities must establish the canonical stock
+        // serializer before any request-key or row lock. Ordinary trust callers
+        // omit this hook and retain the existing transaction order.
+        await serializeBeforeIdempotency?.(client);
+        await lockIdempotencyBinding(client, context, binding);
+        await authorizeBeforeReplay?.(client);
+        const existing = await findIdempotencyReceipt<TMutationResult>(
+          client,
+          context,
+          binding,
+        );
+        if (existing) {
+          if (
+            existing.principal_id.toLowerCase() !==
+            context.principalId.toLowerCase()
+          ) {
+            throw new TrustEvidenceError(
+              'SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT',
+              'idempotency key is already bound to another principal',
+            );
+          }
+          if (existing.input_digest !== binding.inputDigest) {
+            throw new TrustEvidenceError(
+              'SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT',
+              'idempotency key is already bound to different canonical input',
+            );
+          }
+          return Object.freeze({
+            changeDocumentId: existing.change_document_id,
+            correlationId: existing.correlation_id,
+            domainEventId: existing.domain_event_id,
+            invocationId: existing.invocation_id,
+            mutationResult: readReplay
+              ? await readReplay(client, existing.mutation_result)
+              : existing.mutation_result,
+            outboxId: existing.outbox_id,
+            recordedAt: existing.recorded_at.toISOString(),
+          });
         }
-        if (existing.input_digest !== binding.inputDigest) {
-          throw new TrustEvidenceError(
-            'SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT',
-            'idempotency key is already bound to different canonical input',
-          );
-        }
-        return Object.freeze({
-          changeDocumentId: existing.change_document_id,
-          correlationId: existing.correlation_id,
-          domainEventId: existing.domain_event_id,
-          invocationId: existing.invocation_id,
-          mutationResult: readReplay
-            ? await readReplay(client, existing.mutation_result)
-            : existing.mutation_result,
-          outboxId: existing.outbox_id,
-          recordedAt: existing.recorded_at.toISOString(),
-        });
-      }
-      await assertPinnedRelease(client, context, binding);
-      await client.query(
-        "SELECT set_config('north_star.creation_action', $1, true)",
-        [binding.actionId],
-      );
-      const attempted = await mutate(client);
-      assertCommandMatchesIdempotencyBinding(attempted.command, binding);
-      const prepared = prepareInvocation(attempted.command, 'SUCCEEDED');
-      const changes = redactBusinessChanges(attempted.command.change.changes);
-      validateAcceptedMutation(attempted.command);
-      const eventPayload = redactEvidenceMetadata(
-        attempted.command.event.payload,
-      );
-      const receipt = await persistAcceptedEvidence(
-        client,
-        context,
-        actorEnvelope,
-        attempted.command,
-        prepared,
-        changes,
-        eventPayload,
-        attempted.mutationResult,
-      );
-      await insertIdempotencyReceipt(client, context, binding, receipt);
-      await attempted.afterReceipt?.(client);
-      return receipt;
-    });
+        await assertPinnedRelease(client, context, binding);
+        await client.query(
+          "SELECT set_config('north_star.creation_action', $1, true)",
+          [binding.actionId],
+        );
+        const attempted = await mutate(client);
+        assertCommandMatchesIdempotencyBinding(attempted.command, binding);
+        const prepared = prepareInvocation(attempted.command, 'SUCCEEDED');
+        const changes = redactBusinessChanges(attempted.command.change.changes);
+        validateAcceptedMutation(attempted.command);
+        const eventPayload = redactEvidenceMetadata(
+          attempted.command.event.payload,
+        );
+        const receipt = await persistAcceptedEvidence(
+          client,
+          context,
+          actorEnvelope,
+          attempted.command,
+          prepared,
+          changes,
+          eventPayload,
+          attempted.mutationResult,
+        );
+        await insertIdempotencyReceipt(client, context, binding, receipt);
+        await attempted.afterReceipt?.(client);
+        return receipt;
+      },
+      relationLocks,
+    );
   }
 
   async recordNonAcceptedInvocation(

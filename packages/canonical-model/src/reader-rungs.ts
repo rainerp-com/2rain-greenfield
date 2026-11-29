@@ -19,6 +19,7 @@
  * A rung number with no constant here either predates constants (recorded
  * where it was introduced) or was never taken.
  */
+import { ACYCLIC_RELATION_OPERATION_READER } from './acyclic-relation.js';
 import { ADDRESS_FIELD_READER, ADDRESS_MAP_READER } from './address.js';
 import {
   BILLING_ADVANCE_TIME_READER,
@@ -155,6 +156,7 @@ export const SURFACE_READER_RUNGS = rungTable({
 
 /** operation-catalog reader rungs. */
 export const OPERATION_READER_RUNGS = rungTable({
+  ACYCLIC_RELATION_OPERATION_READER,
   BOOKING_FULFILMENT_READER,
   BOOKING_OPERATION_READER,
   CROSS_FIELD_VALIDATION_OPERATION_READER,

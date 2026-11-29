@@ -1679,6 +1679,7 @@ function operationIntent(value: unknown): SurfaceOperationIntent | null {
       return 'create';
     case 'restoreRecordEffect':
       return 'restore';
+    case 'moveRelationEffect':
     case 'transitionStateEffect':
       return 'command';
     case 'updateRecordEffect':

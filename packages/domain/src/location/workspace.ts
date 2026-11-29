@@ -95,8 +95,7 @@ export function locationWorkspace(namespace: string): Record<string, unknown> {
         datasetId: id('dataset', 'location_children'),
         presentation: {
           selection: 'none',
-          description:
-            'Locations inside this one. A location is placed inside another when it is created.',
+          description: 'Locations currently inside this one.',
         },
         label: 'Locations inside',
         orderKey: 10,
@@ -116,6 +115,43 @@ export function locationWorkspace(namespace: string): Record<string, unknown> {
       },
     ],
     actions: [
+      {
+        actionId: id('action', 'location_move'),
+        label: 'Move location',
+        orderKey: 20,
+        description:
+          'Choose the containing location. Stock stays at its posted location.',
+        conditions: [],
+        inputs: [
+          {
+            inputId: id('input', 'location_destination'),
+            label: 'Inside',
+            type: 'reference',
+            required: true,
+            orderKey: 10,
+            query: ref('queryReference', id('query', 'location_list')),
+            labelField: ref('fieldReference', field('name')),
+            excludeRecord: true,
+          },
+        ],
+        steps: [
+          {
+            stepId: id('step', 'location_move'),
+            operation: ref(
+              'operationReference',
+              id('operation', 'location_move'),
+            ),
+            bindings: [
+              bind(['recordId'], { source: 'record', field: 'recordId' }),
+              bind(['expectedRevision'], {
+                source: 'record',
+                field: 'revision',
+              }),
+              bind(['targetId'], input('destination')),
+            ],
+          },
+        ],
+      },
       {
         actionId: id('action', 'location_change_status'),
         label: 'Change status',

@@ -8,6 +8,7 @@ import {
 } from './surface-composition.js';
 import { validateSurfaceLists } from './surface-list.js';
 import { validateSurfaceLaunchers } from './surface-launcher.js';
+import { validateAcyclicRelations } from './acyclic-relation.js';
 import { validateUniqueScopes } from './unique-scope.js';
 import { validateFieldNumbering } from './field-numbering.js';
 import { validateSurfaceWorkspaces } from './surface-workspace.js';
@@ -228,6 +229,7 @@ function parseNormalizedApplicationPackageJsonUncached(
   validateSurfaceLists(normalized);
   validateSurfaceLaunchers(normalized);
   validateUniqueScopes(normalized);
+  validateAcyclicRelations(normalized);
   validateFieldNumbering(normalized);
   enforceValueBounds(normalized);
   validateNormalizedDerivation(normalized);
@@ -803,6 +805,7 @@ export function normalizeApplicationPackage(
   validateSurfaceLists(normalized);
   validateSurfaceLaunchers(normalized);
   validateUniqueScopes(normalized);
+  validateAcyclicRelations(normalized);
   validateFieldNumbering(normalized);
   enforceValueBounds(normalized);
   const normalizedBytes = new TextEncoder().encode(canonicalize(normalized));

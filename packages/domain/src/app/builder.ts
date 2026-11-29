@@ -124,6 +124,7 @@ const MODULE_REGISTRY = Object.freeze([
     create: (namespace: string) =>
       locationModuleDefinition(namespace, {
         hierarchy: true,
+        movable: true,
         inventoryStatus: true,
       }),
     moduleName: 'location',

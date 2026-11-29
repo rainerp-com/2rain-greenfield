@@ -98,6 +98,7 @@ export function locationModuleDefinition(
      * can only name one that already exists, so the containment never loops.
      */
     readonly hierarchy?: boolean;
+    readonly movable?: boolean;
   } = {},
 ): Record<string, unknown> {
   const definitionIds = ids(namespace);
@@ -253,7 +254,35 @@ export function locationModuleDefinition(
       },
     ],
     normalizationProfileVersion,
-    operations: entityOperations(definitionIds, 'location', entityIds.location),
+    operations: [
+      ...entityOperations(definitionIds, 'location', entityIds.location),
+      ...(options.movable
+        ? [
+            {
+              confirmation: 'none',
+              effect: {
+                kind: 'moveRelationEffect',
+                schemaVersion: version,
+                entity: reference('entityReference', entityIds.location),
+                relationId: definitionIds.relationIds.parent,
+              },
+              kind: 'operationDefinition',
+              module: reference('moduleReference', moduleId),
+              operationId: `${namespace}:operation.location_move`,
+              permission: reference(
+                'permissionReference',
+                `${namespace}:permission.location_move`,
+              ),
+              readBack: reference(
+                'queryReference',
+                `${namespace}:query.location_get`,
+              ),
+              schemaVersion: version,
+              tier: 'o0',
+            },
+          ]
+        : []),
+    ],
     package: {
       kind: 'packageDefinition',
       namespace,
@@ -262,11 +291,21 @@ export function locationModuleDefinition(
       schemaVersion: version,
       version: '1.0.0',
     },
-    permissions: entityPermissions(
-      definitionIds,
-      'location',
-      entityIds.location,
-    ),
+    permissions: [
+      ...entityPermissions(definitionIds, 'location', entityIds.location),
+      ...(options.movable
+        ? [
+            {
+              action: 'update',
+              kind: 'permissionDefinition',
+              label: 'Move location',
+              permissionId: `${namespace}:permission.location_move`,
+              resource: reference('entityReference', entityIds.location),
+              schemaVersion: version,
+            },
+          ]
+        : []),
+    ],
     queries: [
       ...entityQueries(
         definitionIds,
@@ -287,6 +326,7 @@ export function locationModuleDefinition(
       ? [
           {
             // A parent with locations inside it cannot be archived first.
+            ...(options.movable ? { acyclic: true } : {}),
             archiveBehavior: 'restrict',
             cardinality: 'manyToOne',
             foreignKeyActions: {

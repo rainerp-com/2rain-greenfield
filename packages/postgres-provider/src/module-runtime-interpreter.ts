@@ -1,3 +1,10 @@
+import {
+  activeWriteCompanies,
+  currentEdge,
+  graphColumns,
+  completeAncestorChain,
+  writeEdge,
+} from './acyclic-relation.js';
 import { z } from 'zod';
 import {
   recordCreations,
@@ -828,6 +835,26 @@ export class PostgresModuleRuntimeInterpreter
     authorize?: AuthorizeRecordCompany,
   ): Promise<SemanticOperationResultEnvelope> {
     let policyVersion = request.policyVersion;
+    const effect = request.definition.effect;
+    const graphIds = parsePinnedOperationCatalog(
+      request.view.projections.operation.payload,
+    ).flatMap((op) =>
+      op.lifecycle === 'active' &&
+      op.effect.kind === 'moveRelationEffect' &&
+      op.effect.entity.targetId === effect.entity.targetId
+        ? [op.effect.relationId]
+        : [],
+    );
+    const graphWrite =
+      graphIds.length > 0 &&
+      [
+        'createRecordEffect',
+        'archiveRecordEffect',
+        'restoreRecordEffect',
+        'moveRelationEffect',
+      ].includes(effect.kind);
+    const sharedWrite =
+      graphIds.length > 0 && effect.kind !== 'createRecordEffect';
     const surfacePayload = request.view.projections.surface.payload;
     const parsedInput = parseMutationInput(
       request.definition,
@@ -916,6 +943,36 @@ export class PostgresModuleRuntimeInterpreter
             : null;
           const accepted = await withModuleRuntimeRole(client, async () => {
             try {
+              if (graphWrite && effect.kind !== 'archiveRecordEffect') {
+                for (const relationId of graphIds) {
+                  if (
+                    effect.kind === 'moveRelationEffect' &&
+                    relationId !== effect.relationId
+                  )
+                    continue;
+                  const columns = graphColumns(
+                    currentStorage,
+                    currentEntity,
+                    relationId,
+                  );
+                  const parent =
+                    effect.kind === 'restoreRecordEffect'
+                      ? await currentEdge(client, columns, parsedInput.recordId)
+                      : (parsedInput.relations[relationId] ?? null);
+                  if (
+                    !(await completeAncestorChain(
+                      client,
+                      columns,
+                      parsedInput.recordId,
+                      parent,
+                    ))
+                  )
+                    throw failure(
+                      'MODULE_RELATION_TARGET_UNAVAILABLE',
+                      'relation target is unavailable',
+                    );
+                }
+              }
               await requireActiveCreateLegalEntity(
                 client,
                 currentStorage,
@@ -1325,6 +1382,35 @@ export class PostgresModuleRuntimeInterpreter
             storage,
             request.definition.effect.entity.targetId,
           );
+          if (sharedWrite) {
+            if (!authorize)
+              throw failure(
+                'MODULE_RECORD_COMPANY_AUTHORIZATION_REQUIRED',
+                'shared changes require current operation authority',
+              );
+            const companies = await withModuleRuntimeRole(client, () =>
+              activeWriteCompanies(client, storage),
+            );
+            const epoch = await lockedPolicyVersion(client, request);
+            // Empty directory still needs a declared operation grant.
+            for (const company of companies.length ? companies : [null]) {
+              policyVersion = await withRecordCompanyPolicyClient(
+                this.pool,
+                client,
+                request.context,
+                () => authorize(company),
+              );
+              if (
+                isCurrentPolicyVersion(policyVersion) &&
+                policyVersion !== epoch
+              )
+                throw failure(
+                  'MODULE_RECORD_COMPANY_AUTHORIZATION_REQUIRED',
+                  'shared change policy is no longer current',
+                );
+            }
+            return;
+          }
           if (!authorize) {
             if (entity.legalEntity)
               throw failure(
@@ -1366,6 +1452,7 @@ export class PostgresModuleRuntimeInterpreter
               : null;
           });
         },
+        graphWrite ? graphIds : undefined,
       );
     return Object.freeze({
       kind: 'semanticOperationResult',
@@ -1800,6 +1887,8 @@ async function prepareMutation(
   if (!prior) {
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
   }
+  if (kind === 'moveRelationEffect' && prior.archivedAt !== null)
+    throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
   if (kind === 'archiveRecordEffect') {
     await client.query(
       'SELECT north_star_internal.require_record_archivable($1,$2)',
@@ -1850,30 +1939,46 @@ async function prepareMutation(
         input.patch,
       );
   }
+  const move = request.definition.effect;
   const changes =
-    kind === 'updateRecordEffect'
-      ? updateChanges(request.definition.inputContract, prior, input.patch)
-      : // A transition's change document records the state move, not an
-        // archive flip. The old and new states are both compiled, so the
-        // document cannot disagree with what the UPDATE pinned.
-        kind === 'transitionStateEffect' &&
-          request.definition.effect.kind === 'transitionStateEffect'
-        ? [
-            Object.freeze({
-              classification: 'INTERNAL' as const,
-              fieldId: auditFieldId(request.definition.effect.stateFieldId),
-              newState: valueState(request.definition.effect.toStateId),
-              oldState: valueState(request.definition.effect.fromStateId),
-            }),
-          ]
-        : [
-            Object.freeze({
-              classification: 'INTERNAL' as const,
-              fieldId: 'archiveStatus',
-              newState: valueState(kind === 'archiveRecordEffect'),
-              oldState: valueState(kind !== 'archiveRecordEffect'),
-            }),
-          ];
+    move.kind === 'moveRelationEffect'
+      ? [
+          {
+            classification: 'INTERNAL' as const,
+            fieldId: auditFieldId(move.relationId),
+            oldState: valueState(
+              await currentEdge(
+                client,
+                graphColumns(storage, entity, move.relationId),
+                input.recordId,
+              ),
+            ),
+            newState: valueState(input.relations[move.relationId] ?? null),
+          },
+        ]
+      : kind === 'updateRecordEffect'
+        ? updateChanges(request.definition.inputContract, prior, input.patch)
+        : // A transition's change document records the state move, not an
+          // archive flip. The old and new states are both compiled, so the
+          // document cannot disagree with what the UPDATE pinned.
+          kind === 'transitionStateEffect' &&
+            request.definition.effect.kind === 'transitionStateEffect'
+          ? [
+              Object.freeze({
+                classification: 'INTERNAL' as const,
+                fieldId: auditFieldId(request.definition.effect.stateFieldId),
+                newState: valueState(request.definition.effect.toStateId),
+                oldState: valueState(request.definition.effect.fromStateId),
+              }),
+            ]
+          : [
+              Object.freeze({
+                classification: 'INTERNAL' as const,
+                fieldId: 'archiveStatus',
+                newState: valueState(kind === 'archiveRecordEffect'),
+                oldState: valueState(kind !== 'archiveRecordEffect'),
+              }),
+            ];
   // Releases already exercised before this rule may have archived empty
   // strings. Clear them in the same statement that makes the row live.
   const restored =
@@ -2285,6 +2390,17 @@ async function executeMutationOnClient(
 ): Promise<SemanticRecordDto> {
   const definition = request.definition;
   switch (definition.effect.kind) {
+    case 'moveRelationEffect':
+      requireMutation(
+        await writeEdge(
+          client,
+          graphColumns(storage, entity, definition.effect.relationId),
+          input.recordId,
+          input.expectedRevision,
+          input.relations[definition.effect.relationId] ?? null,
+        ),
+      );
+      break;
     case 'createRecordEffect':
       await insertRecord(client, storage, entity, input, request.parentGuards);
       break;
@@ -8082,6 +8198,23 @@ export function parseMutationInput(
   const input = requireRecord(value, 'operation input');
   const recordId = requiredUuid(input.recordId, 'recordId');
   switch (definition.effect.kind) {
+    case 'moveRelationEffect':
+      assertAllowedKeys(input, contract.closedArgumentKeys);
+      return {
+        expectedRevision: requiredRevision(input.expectedRevision),
+        patch: {},
+        recordId,
+        systemInput: null,
+        relations:
+          input.targetId === null
+            ? {}
+            : {
+                [definition.effect.relationId]: requiredUuid(
+                  input.targetId,
+                  'targetId',
+                ),
+              },
+      };
     case 'createRecordEffect':
       assertAllowedKeys(input, contract.closedArgumentKeys);
       return validateMutationInput(

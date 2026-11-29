@@ -1,3 +1,4 @@
+export * from './acyclic-relation.js';
 export * from './board.js';
 export * from './unique-scope.js';
 export * from './record-template.js';

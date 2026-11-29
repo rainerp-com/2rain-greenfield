@@ -102,19 +102,30 @@ interface RegisteredOperationDefinitionBase {
 }
 
 export interface RegisteredRecordOperationDefinition extends RegisteredOperationDefinitionBase {
-  readonly effect: {
-    readonly entity: {
-      readonly kind: string;
-      readonly schemaVersion: string;
-      readonly targetId: string;
-    };
-    readonly kind:
-      | 'archiveRecordEffect'
-      | 'createRecordEffect'
-      | 'restoreRecordEffect'
-      | 'updateRecordEffect';
-    readonly schemaVersion: string;
-  };
+  readonly effect:
+    | {
+        readonly entity: {
+          readonly kind: string;
+          readonly schemaVersion: string;
+          readonly targetId: string;
+        };
+        readonly kind:
+          | 'archiveRecordEffect'
+          | 'createRecordEffect'
+          | 'restoreRecordEffect'
+          | 'updateRecordEffect';
+        readonly schemaVersion: string;
+      }
+    | {
+        readonly kind: 'moveRelationEffect';
+        readonly entity: {
+          readonly kind: string;
+          readonly targetId: string;
+          readonly schemaVersion: string;
+        };
+        readonly relationId: string;
+        readonly schemaVersion: 'v6';
+      };
   readonly tier: 'o0';
 }
 
@@ -1765,7 +1776,17 @@ export function assertPinnedOperationDefinition(
     // Load-bearing O0 fence: capability admission must never make an entity-
     // less record effect valid. The complete entity reference remains required
     // inside this record-only arm.
-    assertExactKeys(value.effect, ['entity', 'kind', 'schemaVersion'], invalid);
+    const move = value.effect.kind === 'moveRelationEffect';
+    assertExactKeys(
+      value.effect,
+      ['entity', 'kind', 'schemaVersion', ...(move ? ['relationId'] : [])],
+      invalid,
+    );
+    if (move) {
+      assertCanonicalId(value.effect.relationId, 'effect.relationId', invalid);
+      if (!hasInputContract || value.effect.schemaVersion !== 'v6')
+        throw invalid('a move requires a closed revision and relation operand');
+    }
     if (
       value.tier !== 'o0' ||
       !isRecord(value.effect.entity) ||
@@ -1773,6 +1794,7 @@ export function assertPinnedOperationDefinition(
         'archiveRecordEffect',
         'createRecordEffect',
         'restoreRecordEffect',
+        'moveRelationEffect',
         'updateRecordEffect',
       ].includes(String(value.effect.kind)) ||
       typeof value.effect.schemaVersion !== 'string'
@@ -1843,6 +1865,7 @@ export interface PinnedRelationInput {
  */
 /** The effect kinds a pinned operation may declare. */
 export type PinnedOperationEffectKind =
+  | 'moveRelationEffect'
   | 'archiveRecordEffect'
   | 'createRecordEffect'
   | 'registeredCapabilityEffect'
@@ -1924,6 +1947,17 @@ export function parsePinnedOperationInputContract(
   ) {
     throw fail('pinned operation input contract has an invalid shape');
   }
+  if (
+    effectKind === 'moveRelationEffect' &&
+    (version !== 'northstar.module-input-contract/v1' ||
+      [...closedArgumentKeys].sort().join(',') !==
+        'expectedRevision,recordId,targetId' ||
+      !Array.isArray(contract.fields) ||
+      contract.fields.length ||
+      !Array.isArray(contract.writableFieldIds) ||
+      contract.writableFieldIds.length)
+  )
+    throw fail('a move requires only its revision, record and relation target');
   if (closedArgumentKeys.includes('relations') !== createEffect) {
     throw fail('pinned relation argument key and operation effect disagree');
   }

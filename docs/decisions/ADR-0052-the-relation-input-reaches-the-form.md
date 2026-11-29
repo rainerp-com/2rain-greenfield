@@ -342,3 +342,18 @@ only honest behaviour.
   and need no coercion.
 - **Whether a relation should ever be updatable.** §4 declines to buy it now; it
   does not rule it out.
+
+## Amendment of 2026-11-29 — Moving an acyclic self-reference
+
+A release may declare an optional, restrictive many-to-one self-reference acyclic
+and bind one O0 move operation to it. The closed operands are the record,
+expected revision and one target UUID. An explicit null detaches the record.
+The current reader requires operation rung 17 for this declaration. Existing
+create and update contracts retain their released bytes.
+
+The compiler refuses company ownership, parent uniqueness, line ownership and
+derived dependencies on the movable edge. Graph writes serialize by tenant,
+environment and relation before acquiring record or request locks. A fresh
+bounded ancestor walk in READ COMMITTED must reach a live root. The move checks
+its declared grant across every active company and records the previous and
+new target with the revision. Posted facts retain their identities and values.

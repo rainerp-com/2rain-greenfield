@@ -680,6 +680,7 @@ const authoredV3FieldDefinition = normalizedV3FieldDefinition.extend({
 });
 
 const normalizedRelationDefinition = z.strictObject({
+  acyclic: z.literal(true).optional(),
   archiveBehavior: z.enum(['restrict', 'retainReference']),
   // ADR-0041 section 1: cardinality is restricted to the value the storage
   // lowerer implements. `oneToOne` and `oneToMany` have no executing semantics,
@@ -2748,6 +2749,12 @@ const authoredV4QueryDefinition = z.union([
 ]);
 
 const operationEffect = z.discriminatedUnion('kind', [
+  z.strictObject({
+    entity: CanonicalReferenceSchema,
+    kind: z.literal('moveRelationEffect'),
+    relationId: CanonicalIdSchema,
+    schemaVersion: z.literal('v6'),
+  }),
   z.strictObject({
     entity: CanonicalReferenceSchema,
     kind: z.literal('createRecordEffect'),

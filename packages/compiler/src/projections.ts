@@ -1,3 +1,7 @@
+import {
+  ACYCLIC_RELATION_OPERATION_READER,
+  declaresRelationMove,
+} from '@north-star/canonical-model';
 import { lowerDeclaredReports } from './declared-reports.js';
 import {
   DOCUMENT_TAX_OPERATION_READER,
@@ -390,36 +394,38 @@ export function lowerBaseProjectionPayloads(
   // reader (TAX-2, an issue's tax block), then the line-transition reader
   // (LINE-ROWS-1), then the document-posting reader (DOCUMENT-POSTING), then
   // the open-item reader (OPEN-ITEM-1).
-  const operationFloor = lineTotals.chained
-    ? DERIVED_CHAIN_OPERATION_READER
-    : hasOpenItemPostings(verificationPackageRevision)
-      ? OPEN_ITEM_POSTING_READER
-      : declaresDocumentTaxes(verificationPackageRevision)
-        ? DOCUMENT_TAX_OPERATION_READER
-        : lineTransitionGuards(verificationPackageRevision).size > 0
-          ? LINE_TRANSITION_OPERATION_READER
-          : hasDocumentPosting(verificationPackageRevision)
-            ? DOCUMENT_POSTING_OPERATION_READER
-            : declaresOpenItems(verificationPackageRevision)
-              ? OPEN_ITEM_OPERATION_READER
-              : lineTotals.derived.size ||
-                  lineTotals.createOnly.size ||
-                  lineTotals.totalled.size ||
-                  zeroComparesStoredMoney(verificationPackageRevision)
-                ? LINE_TOTALS_OPERATION_READER
-                : hasRecordTemplateBinding(verificationPackageRevision)
-                  ? RECORD_TEMPLATE_OPERATION_READER
-                  : hasBookingOperations(verificationPackageRevision)
-                    ? bookingReaderFloor(verificationPackageRevision)
-                    : formulaRules
-                      ? requiredFormulaValidationOperationReader(
-                          formulaRules.bindings.map(({ rule }) => rule),
-                        )
-                      : 'operationRoleNarrowings' in
-                            verificationPackageRevision &&
-                          verificationPackageRevision.operationRoleNarrowings
-                        ? 2
-                        : 1;
+  const operationFloor = declaresRelationMove(verificationPackageRevision)
+    ? ACYCLIC_RELATION_OPERATION_READER
+    : lineTotals.chained
+      ? DERIVED_CHAIN_OPERATION_READER
+      : hasOpenItemPostings(verificationPackageRevision)
+        ? OPEN_ITEM_POSTING_READER
+        : declaresDocumentTaxes(verificationPackageRevision)
+          ? DOCUMENT_TAX_OPERATION_READER
+          : lineTransitionGuards(verificationPackageRevision).size > 0
+            ? LINE_TRANSITION_OPERATION_READER
+            : hasDocumentPosting(verificationPackageRevision)
+              ? DOCUMENT_POSTING_OPERATION_READER
+              : declaresOpenItems(verificationPackageRevision)
+                ? OPEN_ITEM_OPERATION_READER
+                : lineTotals.derived.size ||
+                    lineTotals.createOnly.size ||
+                    lineTotals.totalled.size ||
+                    zeroComparesStoredMoney(verificationPackageRevision)
+                  ? LINE_TOTALS_OPERATION_READER
+                  : hasRecordTemplateBinding(verificationPackageRevision)
+                    ? RECORD_TEMPLATE_OPERATION_READER
+                    : hasBookingOperations(verificationPackageRevision)
+                      ? bookingReaderFloor(verificationPackageRevision)
+                      : formulaRules
+                        ? requiredFormulaValidationOperationReader(
+                            formulaRules.bindings.map(({ rule }) => rule),
+                          )
+                        : 'operationRoleNarrowings' in
+                              verificationPackageRevision &&
+                            verificationPackageRevision.operationRoleNarrowings
+                          ? 2
+                          : 1;
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
@@ -2973,17 +2979,19 @@ function operationInputContract(
           ...(templateCreate ? ['templateLines'] : []),
           'values',
         ]
-      : effectKind === 'updateRecordEffect'
-        ? ['expectedRevision', 'patch', 'recordId']
-        : capabilityRecordScope
-          ? // Posting commands hydrate content from their staged draft. A
-            // declared capability Task may additionally carry scalar arguments.
-            [
-              ...(capabilityArguments ? ['arguments'] : []),
-              'expectedRevision',
-              'recordId',
-            ]
-          : ['expectedRevision', 'recordId'];
+      : effectKind === 'moveRelationEffect'
+        ? ['expectedRevision', 'recordId', 'targetId']
+        : effectKind === 'updateRecordEffect'
+          ? ['expectedRevision', 'patch', 'recordId']
+          : capabilityRecordScope
+            ? // Posting commands hydrate content from their staged draft. A
+              // declared capability Task may additionally carry scalar arguments.
+              [
+                ...(capabilityArguments ? ['arguments'] : []),
+                'expectedRevision',
+                'recordId',
+              ]
+            : ['expectedRevision', 'recordId'];
   return {
     closedArgumentKeys,
     fields: writesFields

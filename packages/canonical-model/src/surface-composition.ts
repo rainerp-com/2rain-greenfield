@@ -1018,6 +1018,7 @@ export function validateSurfaceCompositions(
             ![
               'recordId',
               'expectedRevision',
+              'targetId',
               'legalEntityId',
               'values',
               'relations',
@@ -1049,6 +1050,14 @@ export function validateSurfaceCompositions(
             binding.path.length !== 1
           )
             fail(surface.surfaceId, 'system inputs are scalar');
+          if (
+            root === 'targetId' &&
+            (effect.kind !== 'moveRelationEffect' || binding.path.length !== 1)
+          )
+            fail(
+              surface.surfaceId,
+              'the target operand belongs to a declared relation move',
+            );
           if (['values', 'patch', 'relations'].includes(root)) {
             if (binding.path.length !== 2 || !('entity' in effect))
               fail(
