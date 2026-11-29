@@ -222,8 +222,13 @@ test(
               record: uiTarget,
               [id('parameter', 'sheet_get_legal_entity_scope')]: COMPANY,
             });
+          const gateways = {
+            queryGateway: runtime.queryGateway,
+            operationGateway: runtime.operationGateway,
+            operationMediation: runtime.operationMediation,
+          };
           const page = await runtime.entry.run(cookie('manager'), (view) =>
-            renderSurfaceRuntimeWithData(view, pageUrl, runtime),
+            renderSurfaceRuntimeWithData(view, pageUrl, gateways),
           );
           assert.equal(page.statusCode, 200);
           assert.ok(
@@ -232,7 +237,7 @@ test(
           );
           const post = (input: Record<string, string>) =>
             runtime.entry.run(cookie('manager'), (view) =>
-              submitSurfaceRuntimeIntent(view, pageUrl, input, runtime),
+              submitSurfaceRuntimeIntent(view, pageUrl, input, gateways),
             );
           const review = await post({ lineFill: fill.id });
           assert.equal(review.statusCode, 200);
