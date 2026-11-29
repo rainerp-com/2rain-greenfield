@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
+import { canonicalize } from '@north-star/canonical-model';
 import {
+  registeredQueryFromPinnedView,
   type SemanticQueryGateway,
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../runtime/src/semantic-query-gateway.js';
@@ -20,8 +22,13 @@ import {
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
-import { RecordImportInputError, CSV_LIMITS } from './record-import-csv.js';
 import {
+  RecordImportInputError,
+  readImportCsv,
+  type CsvLimits,
+} from './record-import-csv.js';
+import {
+  bindImportColumns,
   importRecordValues,
   importResultDigest,
   type ScalarImportField,
@@ -36,11 +43,11 @@ interface ScalarRehearsal {
   readonly revision: number;
   readonly attemptId: string;
   readonly operationId: string;
-  readonly columns: readonly (ScalarImportField | null)[];
-  readonly rows: readonly {
-    readonly cells: readonly string[];
-    readonly recordId: string;
-  }[];
+  readonly fields: readonly ScalarImportField[];
+  readonly choices: readonly (string | null)[];
+  readonly artifact: Uint8Array;
+  readonly limits?: Partial<CsvLimits>;
+  readonly recordIds: readonly string[];
   readonly firstRow: number;
   readonly provisional: readonly (readonly string[])[];
 }
@@ -69,17 +76,25 @@ export async function rehearseScalarRecordRows(
   view: RequestRuntimeView,
   companyScope: LegalEntityReadScope,
   job: ScalarRehearsal,
-): Promise<RehearsalRow[]> {
+) {
   const companies = legalEntityIdsFromIssuedReadScope(companyScope, view);
   if (
     companies.length !== 1 ||
     !Number.isSafeInteger(job.firstRow) ||
     job.firstRow < 1 ||
-    job.rows.length === 0 ||
-    job.firstRow + job.rows.length - 1 > CSV_LIMITS.records
+    job.recordIds.length === 0 ||
+    new Set(job.recordIds).size !== job.recordIds.length
   )
     throw new ImportTargetUnavailableError();
   const company = companies[0]!;
+  const csv = await readImportCsv([job.artifact], job.limits);
+  const { columns, digest: mappingHash } = bindImportColumns(
+    csv.headers,
+    job.fields,
+    job.choices,
+  );
+  if (job.firstRow + job.recordIds.length - 1 > csv.rows.length)
+    throw new ImportTargetUnavailableError();
   const definition = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   ).find((operation) => operation.operationId === job.operationId);
@@ -87,142 +102,191 @@ export async function rehearseScalarRecordRows(
     definition?.effect.kind !== 'createRecordEffect' ||
     definition.lifecycle !== 'active' ||
     !definition.inputContract ||
-    job.columns.some(
+    columns.some(
       (field) =>
         field &&
-        !definition.inputContract?.writableFieldIds.includes(field.fieldId),
+        (!definition.inputContract?.writableFieldIds.includes(field.fieldId) ||
+          !definition.inputContract.fields.some(
+            (input) =>
+              input.fieldId === field.fieldId &&
+              input.fieldKind === field.type.kind,
+          )),
     )
   )
     throw new ImportTargetUnavailableError();
   const systemInput = definition.inputContract.systemInput;
+  const readDefinition = registeredQueryFromPinnedView(
+    view,
+    definition.readBackQueryId,
+  );
+  if (readDefinition?.queryType !== 'get')
+    throw new ImportTargetUnavailableError();
+  const scopeOperand = readDefinition.legalEntityScope;
+  const readArguments = scopeOperand
+    ? {
+        [scopeOperand.operand.parameterId]:
+          scopeOperand.cardinality === 'exactlyOne' ? company : [company],
+      }
+    : {};
+  const executionContext =
+    systemInput && !scopeOperand ? { legalEntityReadScope: companyScope } : {};
   const context = trustedContextForRequestRuntimeView(view);
   const invocation = mediation.issueInvocation(view, 'IMPORT');
-  return rehearseRecordWrites(pool, context, job.attemptId, async (client) => {
-    await verifyLegalEntityReadScope(
-      policy,
-      companyScope,
-      view,
-      job.operationId,
-    );
-    const findings: RehearsalRow[] = [];
-    for (const [index, source] of job.rows.entries()) {
-      const row = job.firstRow + index;
-      await client.query('SAVEPOINT import_source_row');
-      const read = () =>
-        queries.invoke(
-          view,
-          {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId: definition.readBackQueryId,
-            arguments: { recordId: source.recordId },
-          },
-          systemInput ? { legalEntityReadScope: companyScope } : {},
-        );
-      try {
-        // Exercise the target's current read permission before a uniqueness
-        // or validation refusal can describe one of its fields.
-        const prior = await read();
-        if (prior.outcome !== 'not-found')
-          throw new ImportTargetUnavailableError();
-        const values = importRecordValues(
-          job.columns,
-          source.cells,
-          row,
-          company,
-        );
-        const input = {
-          recordId: source.recordId,
-          values,
-          ...(systemInput ? { [systemInput.argumentKey]: company } : {}),
-        };
-        const result = await gateway.invoke(
-          view,
-          {
-            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-            operationId: job.operationId,
-            input,
-            confirmationGrant: null,
-            idempotencyKey: recordWriterRequestKey(
-              'rehearsal',
-              job.jobId,
-              job.revision,
-              row,
-              1,
-            ),
-          },
-          invocation,
-        );
-        if (
-          result.outcome !== 'succeeded' ||
-          !result.trust ||
-          result.readBack?.recordId !== source.recordId
-        )
-          throw new ImportTargetUnavailableError();
-        const readBack = await read();
-        if (
-          readBack.outcome !== 'exact' ||
-          readBack.records.length !== 1 ||
-          readBack.records[0]?.recordId !== source.recordId
-        )
-          throw new ImportTargetUnavailableError();
-        const readProvisional = job.provisional
-          .filter((path) => path[0] === 'readBack')
-          .map((path) => ['records', '0', ...path.slice(1)]);
-        const digest = createHash('sha256')
-          .update(importResultDigest(result, job.provisional))
-          .update(importResultDigest(readBack, readProvisional))
-          .digest('hex');
-        findings.push({ row, outcome: 'ok', digest });
-      } catch (error) {
-        await client.query('ROLLBACK TO SAVEPOINT import_source_row');
-        if (error instanceof RecordImportInputError) {
-          findings.push({
-            row,
-            outcome: 'refused',
-            code: error.code,
-            subjectId: error.fieldId ?? null,
-            column: error.column,
-            fieldAnchors: error.fieldId ? [error.fieldId] : [],
-            message: error.message,
-          });
-        } else if (
-          error instanceof ModuleRuntimeInterpreterError &&
-          !error.providerMetadata
-        ) {
-          const rawAnchors: unknown = error.details.fieldAnchors
-            ? JSON.parse(error.details.fieldAnchors)
-            : [];
-          const anchors = Array.isArray(rawAnchors)
-            ? rawAnchors.filter(
-                (id): id is string =>
-                  typeof id === 'string' &&
-                  definition.inputContract!.writableFieldIds.includes(id),
-              )
-            : [];
-          if (
-            error.subjectId &&
-            definition.inputContract!.writableFieldIds.includes(
-              error.subjectId,
-            ) &&
-            !anchors.includes(error.subjectId)
-          )
-            anchors.push(error.subjectId);
-          const index = job.columns.findIndex(
-            (field) => field !== null && anchors.includes(field.fieldId),
+  const rows = await rehearseRecordWrites(
+    pool,
+    context,
+    job.attemptId,
+    async (client) => {
+      await verifyLegalEntityReadScope(
+        policy,
+        companyScope,
+        view,
+        job.operationId,
+      );
+      const findings: RehearsalRow[] = [];
+      for (const [index, recordId] of job.recordIds.entries()) {
+        const row = job.firstRow + index;
+        await client.query('SAVEPOINT import_source_row');
+        const read = () =>
+          queries.invoke(
+            view,
+            {
+              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+              queryId: definition.readBackQueryId,
+              arguments: { recordId, ...readArguments },
+            },
+            executionContext,
           );
-          findings.push({
+        try {
+          // Exercise the target's current read permission before a uniqueness
+          // or validation refusal can describe one of its fields.
+          const prior = await read();
+          if (prior.outcome !== 'not-found')
+            throw new ImportTargetUnavailableError();
+          const values = importRecordValues(
+            columns,
+            csv.rows[row - 1]!,
             row,
-            outcome: 'refused',
-            code: error.code,
-            subjectId: error.subjectId,
-            column: index === -1 ? null : index + 1,
-            fieldAnchors: anchors,
-            message: error.message,
-          });
-        } else throw error;
+            company,
+          );
+          const input = {
+            recordId,
+            values,
+            ...(systemInput ? { [systemInput.argumentKey]: company } : {}),
+          };
+          const result = await gateway.invoke(
+            view,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId: job.operationId,
+              input,
+              confirmationGrant: null,
+              idempotencyKey: recordWriterRequestKey(
+                'rehearsal',
+                job.jobId,
+                job.revision,
+                row,
+                1,
+              ),
+            },
+            invocation,
+          );
+          if (
+            result.outcome !== 'succeeded' ||
+            !result.trust ||
+            result.readBack?.recordId !== recordId
+          )
+            throw new ImportTargetUnavailableError();
+          const readBack = await read();
+          if (
+            readBack.outcome !== 'exact' ||
+            readBack.records.length !== 1 ||
+            readBack.records[0]?.recordId !== recordId
+          )
+            throw new ImportTargetUnavailableError();
+          const readProvisional = job.provisional
+            .filter((path) => path[0] === 'readBack')
+            .map((path) => ['records', '0', ...path.slice(1)]);
+          const digest = createHash('sha256')
+            .update(importResultDigest(result, job.provisional))
+            .update(importResultDigest(readBack, readProvisional))
+            .digest('hex');
+          findings.push({ row, outcome: 'ok', digest });
+        } catch (error) {
+          await client.query('ROLLBACK TO SAVEPOINT import_source_row');
+          if (error instanceof RecordImportInputError) {
+            findings.push({
+              row,
+              outcome: 'refused',
+              code: error.code,
+              subjectId: error.fieldId ?? null,
+              column: error.column,
+              fieldAnchors: error.fieldId ? [error.fieldId] : [],
+              message: error.message,
+            });
+          } else if (
+            error instanceof ModuleRuntimeInterpreterError &&
+            !error.providerMetadata
+          ) {
+            const rawAnchors: unknown = error.details.fieldAnchors
+              ? JSON.parse(error.details.fieldAnchors)
+              : [];
+            const anchors = Array.isArray(rawAnchors)
+              ? rawAnchors.filter(
+                  (id): id is string =>
+                    typeof id === 'string' &&
+                    definition.inputContract!.writableFieldIds.includes(id),
+                )
+              : [];
+            if (
+              error.subjectId &&
+              definition.inputContract!.writableFieldIds.includes(
+                error.subjectId,
+              ) &&
+              !anchors.includes(error.subjectId)
+            )
+              anchors.push(error.subjectId);
+            const index = columns.findIndex(
+              (field) => field !== null && anchors.includes(field.fieldId),
+            );
+            findings.push({
+              row,
+              outcome: 'refused',
+              code: error.code,
+              subjectId: error.subjectId,
+              column: index === -1 ? null : index + 1,
+              fieldAnchors: anchors,
+              message: error.message,
+            });
+          } else throw error;
+        }
+        await client.query('RELEASE SAVEPOINT import_source_row');
       }
-      await client.query('RELEASE SAVEPOINT import_source_row');
-    }
-    return findings;
-  });
+      return findings;
+    },
+  );
+  // Only a complete successful rehearsal can supply the six terms for a
+  // decision. Bind stable record IDs and row order even if a target declares
+  // generated receipt fields provisional.
+  const commitInput = rows.every((row) => row.outcome === 'ok')
+    ? {
+        jobId: job.jobId,
+        revision: job.revision,
+        artifactSha256: csv.sha256,
+        mappingHash,
+        rowCount: rows.length,
+        rehearsalResultDigest: createHash('sha256')
+          .update(
+            canonicalize(
+              rows.map((row, index) => [
+                row.row,
+                job.recordIds[index],
+                row.digest,
+              ]),
+            ),
+          )
+          .digest('hex'),
+      }
+    : null;
+  return { rows, commitInput };
 }

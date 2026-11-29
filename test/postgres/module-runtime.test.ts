@@ -72,8 +72,7 @@ import {
   rehearseRecordWrites,
   recordWriterRequestKey,
 } from '../../packages/postgres-provider/src/record-writer-transaction.js';
-import { readImportCsv } from '../../packages/postgres-provider/src/record-import-csv.js';
-import { bindImportColumns } from '../../packages/postgres-provider/src/record-import-mapping.js';
+import type { ScalarImportField } from '../../packages/postgres-provider/src/record-import-mapping.js';
 import { rehearseScalarRecordRows } from '../../packages/postgres-provider/src/record-import-rehearsal.js';
 import { TrustEvidenceError } from '../../packages/postgres-provider/src/trust/postgres-trust-service.js';
 import { TrustedActorEnvelopeIssuer } from '../../packages/postgres-provider/src/trust/trusted-actor-envelope.js';
@@ -568,23 +567,19 @@ test('three CSV creates rehearse through the press, preserve the duplicate field
     async ({ view, namespace, operations, interpreter, runtimePool }) => {
       const number = namespace + ':field.master_number';
       const name = namespace + ':field.master_name';
-      const csv = await readImportCsv([
-        Buffer.from(
-          'Customer Code,Trading Name\r\nC-001,"Apex, West"\r\nc-001,Apex Service\r\nC-003,North Works\r\n',
-        ),
-      ]);
-      const { columns } = bindImportColumns(
-        csv.headers,
-        [number, name].map((fieldId, index) => ({
+      const artifact = Buffer.from(
+        'Customer Code,Trading Name\r\nC-001,"Apex, West"\r\nc-001,Apex Service\r\nC-003,North Works\r\n',
+      );
+      const fields: ScalarImportField[] = [number, name].map(
+        (fieldId, index) => ({
           fieldId,
-          label: csv.headers[index]!,
+          label: ['Number', 'Name'][index]!,
           type: {
             kind: 'textFieldType',
             schemaVersion: 'v1',
             maximumLength: 240,
           },
-        })),
-        [number, name],
+        }),
       );
       const policy = new AllowPolicy();
       const scope = await issueLegalEntityReadScope(policy, view, [
@@ -592,27 +587,37 @@ test('three CSV creates rehearse through the press, preserve the duplicate field
       ]);
       const queries = new SemanticQueryGateway(policy, interpreter);
       const mediation = operationMediationByGateway.get(operations)!;
-      const rows = csv.rows.map((cells) => ({ recordId: randomUUID(), cells }));
+      const recordIds = [randomUUID(), randomUUID(), randomUUID()];
       const job = {
         attemptId: randomUUID(),
         jobId: randomUUID(),
         firstRow: 1,
         revision: 1,
         operationId: namespace + ':operation.master_create',
-        rows,
-        columns,
-        provisional: [],
+        recordIds,
+        artifact,
+        fields,
+        choices: [number, name],
+        provisional: [
+          'changeDocumentId',
+          'domainEventId',
+          'invocationId',
+          'outboxId',
+        ].map((key) => ['trust', key]),
       };
-      const results = await rehearseScalarRecordRows(
-        runtimePool,
-        operations,
-        queries,
-        mediation,
-        policy,
-        view,
-        scope,
-        job,
-      );
+      const rehearse = (candidate: typeof job) =>
+        rehearseScalarRecordRows(
+          runtimePool,
+          operations,
+          queries,
+          mediation,
+          policy,
+          view,
+          scope,
+          candidate,
+        );
+      const { rows: results, commitInput } = await rehearse(job);
+      assert.equal(commitInput, null);
       assert.deepEqual(
         results.map((result) => [result.row, result.outcome]),
         [
@@ -627,7 +632,26 @@ test('three CSV creates rehearse through the press, preserve the duplicate field
         [second.code, second.subjectId, second.column, second.fieldAnchors],
         ['MODULE_UNIQUE_VIOLATION', number, 1, [number]],
       );
-      for (const { recordId } of rows)
+      const corrected = {
+        ...job,
+        revision: 2,
+        artifact: Buffer.from(artifact.toString().replace('c-001', 'C-002')),
+      };
+      const accepted = await rehearse({
+        ...corrected,
+        attemptId: randomUUID(),
+      });
+      assert.ok(accepted.commitInput);
+      assert.equal(accepted.commitInput.rowCount, 3);
+      assert.equal(
+        accepted.commitInput.artifactSha256,
+        createHash('sha256').update(corrected.artifact).digest('hex'),
+      );
+      assert.deepEqual(
+        (await rehearse({ ...corrected, attemptId: randomUUID() })).commitInput,
+        accepted.commitInput,
+      );
+      for (const recordId of recordIds)
         assert.equal(
           (await query(queries, view, 'master_get', { recordId }, namespace))
             .outcome,
@@ -641,8 +665,16 @@ test('three CSV creates rehearse through the press, preserve the duplicate field
           client.query(
             'SELECT invocation_id FROM platform.semantic_operation_receipts WHERE idempotency_key=ANY($1::uuid[])',
             [
-              rows.map((_, index) =>
-                recordWriterRequestKey('rehearsal', job.jobId, 1, index + 1, 1),
+              [1, 2].flatMap((revision) =>
+                recordIds.map((_, index) =>
+                  recordWriterRequestKey(
+                    'rehearsal',
+                    job.jobId,
+                    revision,
+                    index + 1,
+                    1,
+                  ),
+                ),
               ),
             ],
           ),
