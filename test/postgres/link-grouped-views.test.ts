@@ -397,29 +397,12 @@ test(
             },
           );
 
-          const table = physicalNameFor('table', stopEntity);
-          const name = physicalNameFor('column', stopName);
-          await pool.query(
-            `INSERT INTO north_star_module."${table}"
-              (tenant_id,environment_id,legal_entity_id,record_id,"${name}")
-              SELECT $1,$2,$3,gen_random_uuid(),'Over budget ' || n FROM generate_series(1, 513) n`,
-            [identity.tenantId, identity.environmentId, COMPANY],
-          );
-          const broad = await mapRead();
-          assert.equal(broad.mapCoverage?.partial, true);
-          const filtered = await mapRead(a.recordId);
-          assert.deepEqual(
-            filtered.records.map((r) => r.recordId),
-            [first.recordId, second.recordId],
-          );
-          assert.equal((await mapRead(b)).records.length, 0);
-
           const query = ns + 'query.custom_truck_list';
           const permission = query
             .replace(':query.', ':permission.')
             .replace(/_list$/u, '_read');
-          const revoked = await pool.query(
-            'UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp() WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3',
+          const revoked = await pool.query<{ role_id: string }>(
+            'UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp() WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL RETURNING role_id',
             [identity.tenantId, identity.environmentId, permission],
           );
           assert.ok(revoked.rowCount);
@@ -442,9 +425,34 @@ test(
             deniedReport.groups.map((r) => [r.keys[0], r.cells[0]?.value]),
             [
               [RESTRICTED_KEY, '4'],
-              [null, '514'],
+              [null, '1'],
             ],
           );
+          await pool.query(
+            'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND role_id=ANY($4::uuid[])',
+            [
+              identity.tenantId,
+              identity.environmentId,
+              permission,
+              revoked.rows.map((r) => r.role_id),
+            ],
+          );
+          const table = physicalNameFor('table', stopEntity);
+          const name = physicalNameFor('column', stopName);
+          await pool.query(
+            `INSERT INTO north_star_module."${table}"
+              (tenant_id,environment_id,legal_entity_id,record_id,"${name}")
+              SELECT $1,$2,$3,gen_random_uuid(),'Over budget ' || n FROM generate_series(1, 513) n`,
+            [identity.tenantId, identity.environmentId, COMPANY],
+          );
+          const broad = await mapRead();
+          assert.equal(broad.mapCoverage?.partial, true);
+          const filtered = await mapRead(a.recordId);
+          assert.deepEqual(
+            filtered.records.map((r) => r.recordId),
+            [first.recordId, second.recordId],
+          );
+          assert.equal((await mapRead(b)).records.length, 0);
         } finally {
           await opened.close();
           await app.close();
