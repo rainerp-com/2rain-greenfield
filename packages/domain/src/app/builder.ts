@@ -606,18 +606,64 @@ function withDeclaredLists<
     surfaces: Record<string, unknown>[];
   },
 >(application: T): T {
+  const nodeList = application.queries.find(
+    (q) => q.queryId === APPLICATION_NAMESPACE + ':query.location_list',
+  );
+  const stockList = application.queries.find(
+    (q) => q.queryId === APPLICATION_NAMESPACE + ':query.item_stock_list',
+  );
+  const rootQueryId = APPLICATION_NAMESPACE + ':query.location_tree_options';
+  const parameterId =
+    APPLICATION_NAMESPACE +
+    ':parameter.location_tree_options_legal_entity_scope';
+  const choices =
+    nodeList && stockList
+      ? [
+          {
+            ...nodeList,
+            queryId: rootQueryId,
+            parameters: [
+              {
+                kind: 'queryParameterDefinition',
+                schemaVersion: 'v6',
+                orderKey: 10,
+                parameterId,
+              },
+            ],
+            legalEntityScope: {
+              kind: 'queryLegalEntityScope',
+              schemaVersion: 'v6',
+              cardinality: 'exactlyOne',
+              operand: {
+                kind: 'queryParameterReference',
+                schemaVersion: 'v6',
+                parameterId,
+              },
+            },
+            selections: (nodeList.selections as Record<string, unknown>[]).map(
+              (s, index) => ({
+                ...s,
+                selectionId:
+                  APPLICATION_NAMESPACE +
+                  ':selection.location_tree_options_' +
+                  String(index + 1),
+              }),
+            ),
+          },
+        ]
+      : [];
   return {
     ...application,
-    queries: declareApprovalReadModels(
-      APPLICATION_NAMESPACE,
-      application.queries,
-    ).map((query) =>
+    queries: declareApprovalReadModels(APPLICATION_NAMESPACE, [
+      ...application.queries,
+      ...choices,
+    ]).map((query) =>
       query.queryId === `${APPLICATION_NAMESPACE}:query.item_stock_list`
         ? {
             ...query,
             subtreeFigures: {
               label: 'Warehouse or location',
-              queryId: `${APPLICATION_NAMESPACE}:query.location_list`,
+              queryId: rootQueryId,
               labelFieldId: `${APPLICATION_NAMESPACE}:field.location_name`,
               relationId: `${APPLICATION_NAMESPACE}:relation.location_parent`,
               unitFieldId: `${APPLICATION_NAMESPACE}:field.item_base_unit`,

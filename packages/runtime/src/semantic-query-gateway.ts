@@ -1346,7 +1346,11 @@ export async function authorizeDependentRead(
   return {
     decision: 'ALLOW',
     policyVersion: decision.policyVersion,
-    predicateAccepted: predicateReceipt.outcome === 'accepted',
+    predicateAccepted:
+      predicateReceipt.outcome === 'accepted' &&
+      (!scope?.scopeShared ||
+        (dependent.filter.kind === 'booleanPredicate' &&
+          dependent.filter.value === true)),
     sourceEntityId: dependent.sourceEntityId,
   };
 }

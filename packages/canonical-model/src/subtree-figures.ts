@@ -85,7 +85,7 @@ export function validateSubtreeFigures(
         refuse(id);
     };
     requires(q.queryId, [tree.unitFieldId], true);
-    requires(tree.queryId, [tree.labelFieldId], false);
+    requires(tree.queryId, [tree.labelFieldId], true);
     const node = query(tree.queryId);
     const edge = model.relations.find((r) => r.relationId === tree.relationId);
     if (

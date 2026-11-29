@@ -5484,7 +5484,7 @@ function listFiguresPlan(
         !legalEntityReadScopeRequirement(rows) ||
         !sum.rows.matchFieldId ||
         (sum.within &&
-          (sum.within.queryId !== declaration.queryId ||
+          (entityOf(sum.within.queryId).entityId !== node.entityId ||
             sum.within.referenceFieldId !== bound.nodeFieldId)) ||
         sum.sum === 'remaining' ||
         (sum.sum === 'related') !== Boolean(bound.related) ||
@@ -5893,6 +5893,8 @@ function listFiguresFromSql(
     return `${expression} AS ${quoted(`sum_${String(index)}`)}`;
   });
   const latestColumns = plan.latest.map((figure, index) => {
+    if (plan.subtree)
+      return `NULL::text AS ${quoted(`latest_${String(index)}`)}`;
     const rowsAlias = `table_latest_${String(index)}_rows`;
     const parentAlias = `table_latest_${String(index)}_parent`;
     return `(SELECT ${qualified(parentAlias, figure.valueColumn)}::text

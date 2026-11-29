@@ -75,6 +75,7 @@ import type {
   SemanticOperationMediationAuthority,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
+  SemanticQueryPolicyDeniedError,
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryResultEnvelope,
@@ -1463,21 +1464,45 @@ async function declaredListData(
   let rootSelector;
   if (tree && data.status === 'READY') {
     const query = registeredSemanticQueryFromPinnedView(view, tree.queryId);
-    if (query?.queryType === 'list') {
+    const company = legalEntitySelectionForSurface(binding, url);
+    if (
+      query?.queryType === 'list' &&
+      query.legalEntityScope &&
+      company.length === 1
+    ) {
       try {
-        const choices = await queryGateway.invoke(view, {
-          queryId: query.queryId,
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-          arguments: { limit: query.maximumResultCount },
-        });
-        if (choices.outcome === 'exact')
-          rootSelector = {
-            label: tree.label,
-            options: choices.records.map((row) => ({
+        const options: { id: string; label: string }[] = [];
+        let cursor: string | null = null;
+        do {
+          const choices: SemanticQueryResultEnvelope =
+            await queryGateway.invoke(view, {
+              queryId: query.queryId,
+              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+              arguments: {
+                [query.legalEntityScope.operand.parameterId]: company[0]!,
+                includeArchived: false,
+                list: {
+                  schemaVersion: SHARED_LIST_QUERY_VERSION,
+                  cursor,
+                  matchMode: 'substring',
+                  pageSize: query.maximumResultCount,
+                  relationLabels: [],
+                  search: '',
+                  sort: [],
+                },
+              },
+            });
+          if (choices.outcome !== 'exact') break;
+          const page = requireSharedListResult(choices);
+          options.push(
+            ...page.records.map((row) => ({
               id: row.recordId,
               label: String(row.values[tree.labelFieldId] ?? row.recordId),
             })),
-          };
+          );
+          cursor = page.listCoverage.nextCursor;
+          if (!cursor) rootSelector = { label: tree.label, options };
+        } while (cursor);
       } catch (error) {
         if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
       }

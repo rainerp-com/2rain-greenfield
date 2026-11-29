@@ -1,6 +1,16 @@
 // postgres-suite: postgres-3 (estimate 44 s)
 import { randomUUID } from 'node:crypto';
 import { lockWaiters } from '../helpers/line-totals-suite.js';
+import { readFileSync } from 'node:fs';
+import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
+import { provisionInventoryScope } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { SurfaceListSchema } from '../../packages/canonical-model/src/schemas.js';
+import {
+  declaredListArguments,
+  readDeclaredListState,
+} from '../../apps/web/src/list-declaration.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { copyRelationFixtureRow } from '../helpers/composed-application-suite.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -669,16 +679,25 @@ test(
         west = await shelf(f, 'WEST'),
         a = await shelf(f, 'SHELF-A'),
         b = await shelf(f, 'SHELF-B');
-      const move = async (child: typeof a, parent: typeof east) => {
-        const result = await f.invoke('location_move', {
-          recordId: child.recordId,
-          expectedRevision: child.revision,
-          targetId: parent.recordId,
-        });
+      const move = async (
+        child: typeof a,
+        parent: typeof east,
+        key = randomUUID(),
+      ) => {
+        const result = await f.invoke(
+          'location_move',
+          {
+            recordId: child.recordId,
+            expectedRevision: child.revision,
+            targetId: parent.recordId,
+          },
+          key,
+        );
         assert.ok(result.readBack, JSON.stringify(result));
         return result.readBack;
       };
-      const moved = await move(a, east);
+      const originalKey = randomUUID();
+      const moved = await move(a, east, originalKey);
       await move(b, east);
       await receive(f, east.recordId, '2');
       await receive(f, a.recordId, '7');
@@ -720,7 +739,29 @@ test(
           units(await amount(west.recordId)) +
           units(await amount(f.location)),
       );
+      const stock = await figures(west.recordId);
+      assert.equal(stock.Unit, 'EA');
+      assert.deepEqual(
+        [stock.Incoming, stock.Projected],
+        ['—', '—'],
+        'an unbound input withholds the projection',
+      );
       const secondary = (await f.measure('second_company')).companyId as string;
+      const releaseRoot = await f.app.runtime.entry.run(
+        { headers: {} },
+        (view) => view.release.contentHash,
+      );
+      await provisionInventoryScope(
+        f.pool,
+        f.app.runtime.identity,
+        releaseRoot,
+        {
+          ...COMPOSED_APPLICATION_INVENTORY_SCOPE,
+          legalEntityId: secondary,
+          entityCode: 'ENTRY-SECOND',
+          entityName: 'Second company',
+        },
+      );
       await receive(f, a.recordId, '11', secondary);
       assert.equal(
         await amount(west.recordId),
@@ -728,16 +769,104 @@ test(
         'a second company on the same shelf is isolated',
       );
       assert.equal(await amount(west.recordId, secondary), '11');
-      const denied = async (root: string) => {
-        const r = await read(
-          url(f, 'item_stock_list', { ...scoped(f, 'item_stock_list'), root }),
+      const authored = JSON.parse(
+        readFileSync(
+          new URL('../../apps/web/release/app.authored.json', import.meta.url),
+          'utf8',
+        ),
+      ) as { surfaces: { surfaceId: string; list?: unknown }[] };
+      const list = SurfaceListSchema.parse(
+        authored.surfaces.find(
+          (s) => s.surfaceId === ns + ':surface.item_stock_list',
+        )!.list,
+      );
+      const readRoot = (root: string) =>
+        f.app.runtime.entry.run({ headers: {} }, (view) =>
+          f.app.runtime.queryGateway.invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: ns + ':query.item_stock_list',
+            arguments: declaredListArguments(
+              list,
+              {
+                ...readDeclaredListState(list, new URL(f.app.baseUrl)),
+                rootRecordId: root,
+              },
+              {
+                mode: 'page',
+                now: new Date(),
+                queryId: ns + ':query.item_stock_list',
+                scopeArguments: scoped(f, 'item_stock_list'),
+              },
+            ),
+          }),
         );
-        return [r.status, rows(r.html).size];
-      };
-      const unknown = await denied(randomUUID());
-      assert.equal(unknown[1], 0);
+      const active = await readRoot(west.recordId);
+      assert.equal(active.outcome, 'exact');
+      const unknown = await readRoot(randomUUID());
+      assert.equal(unknown.outcome, 'unsupported');
+      const target = (await governedStorageTarget()).entities.find(
+        (e) => e.entityId === ns + ':entity.location',
+      )!;
+      const foreign = randomUUID();
+      await copyRelationFixtureRow(
+        f.pool,
+        target.physicalTableName,
+        west.recordId,
+        { tenant_id: randomUUID(), record_id: foreign },
+      );
+      assert.equal(
+        JSON.stringify(await readRoot(foreign)),
+        JSON.stringify(unknown),
+        'foreign root refusal bytes',
+      );
       await f.measure('deny', undefined, undefined, 'location_read');
-      assert.deepEqual(await denied(west.recordId), unknown);
+      assert.equal(
+        JSON.stringify(await readRoot(west.recordId)),
+        JSON.stringify(unknown),
+        'unreadable root refusal bytes',
+      );
+      await f.measure('allow', undefined, undefined, 'location_read');
+      await f.measure(
+        'deny',
+        undefined,
+        undefined,
+        'posted_stock_balance_read',
+      );
+      assert.equal(
+        JSON.stringify(await readRoot(west.recordId)),
+        JSON.stringify(unknown),
+        'withheld contributor withholds all derived totals',
+      );
+      await f.measure(
+        'allow',
+        undefined,
+        undefined,
+        'posted_stock_balance_read',
+      );
+      const narrowed = await f.pool.query(
+        'UPDATE platform.current_policy_memberships SET legal_entity_id=$1 WHERE tenant_id=$2 AND environment_id=$3 AND legal_entity_id IS NULL AND revoked_at IS NULL',
+        [
+          f.scope,
+          f.app.runtime.identity.tenantId,
+          f.app.runtime.identity.environmentId,
+        ],
+      );
+      assert.ok(narrowed.rowCount);
+      const retry = () =>
+        f.invoke(
+          'location_move',
+          {
+            recordId: a.recordId,
+            expectedRevision: a.revision,
+            targetId: east.recordId,
+          },
+          originalKey,
+        );
+      await assert.rejects(
+        retry,
+        /denied/i,
+        'a replay checks current authority for every active company',
+      );
     });
   },
 );

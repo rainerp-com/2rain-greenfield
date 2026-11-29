@@ -1106,12 +1106,31 @@ export class SemanticOperationGateway {
             policyVersion,
             parentGuards: parentGuardsFromCatalog(operationCatalog),
           }),
-          async (company) =>
-            (
-              await authorizeOperation(
-                company === null ? {} : { legalEntityId: company },
-              )
-            ).policyVersion,
+          async (company) => {
+            const scope = company === null ? {} : { legalEntityId: company };
+            const decision = await authorizeOperation(scope);
+            if (definition.effect.kind === 'moveRelationEffect') {
+              const operands = isRecord(request.input) ? request.input : {};
+              for (const recordId of [operands.recordId, operands.targetId]) {
+                if (typeof recordId !== 'string') continue;
+                const input = {
+                  arguments: { ...scope, recordId },
+                  queryId: readBackDefinition.queryId,
+                  requestId: view.requestId,
+                  schemaVersion: 'northstar.semantic-query-policy-input/v1',
+                };
+                await authorizeRequired(QUERY_BOUNDARY_PERMISSION_ID, {
+                  ...input,
+                  kind: 'semanticQueryPolicyInput',
+                });
+                await authorizeRequired(readBackDefinition.permissionId, {
+                  ...input,
+                  kind: 'registeredSemanticQueryPolicyInput',
+                });
+              }
+            }
+            return decision.policyVersion;
+          },
         );
       }
       const createCompany =
