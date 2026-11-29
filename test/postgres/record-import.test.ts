@@ -22,6 +22,9 @@ test(
       'record-import',
       async ({ connection: c, pool }) => {
         const databaseUrl = `postgresql://${c.user}@${c.host}:${c.port}/${c.database}`;
+        await pool.query(
+          "ALTER DATABASE postgres SET north_star.isolated_document_demo = 'on'",
+        );
         const app = await startComposedApplication({
           databaseUrl,
           tenantSlug: 'import-fixture',
