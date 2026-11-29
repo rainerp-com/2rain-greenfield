@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "X41-RETURNABLES-S1",
+  "entries": [
+    {
+      "name": "custody-last-unit",
+      "claim": "Returns and forfeitures share the same locked quantity ceiling.",
+      "file": "db/migrations/0087_custody_events.sql",
+      "original": "IF remaining IS NULL OR units > remaining THEN",
+      "replacement": "IF remaining IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/custody-events.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/custody-events.test.ts",
+          "name": "a return and forfeit compete for the last unit",
+          "expected": "two operations retired the same unit"
+        }
+      ]
+    },
+    {
+      "name": "custody-scoped-lot",
+      "claim": "A lot belongs to the company that issued it.",
+      "file": "db/migrations/0087_custody_events.sql",
+      "original": "= (t,e,company,(effect->>'lotId')::uuid,obligor,'issue')",
+      "replacement": "= (t,e,v.legal_entity_id,(effect->>'lotId')::uuid,obligor,'issue')",
+      "test": {
+        "files": ["test/postgres/custody-events.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/custody-events.test.ts",
+          "name": "a foreign lot and a missing lot have identical refusals",
+          "expected": "a foreign lot was distinguishable from an unknown lot"
+        }
+      ]
+    },
+    {
+      "name": "custody-immutable",
+      "claim": "Even a privileged table update cannot rewrite the custody history.",
+      "file": "db/migrations/0087_custody_events.sql",
+      "original": "RAISE EXCEPTION 'custody.immutable';",
+      "replacement": "IF TG_OP = 'UPDATE' THEN RETURN NULL; END IF;\n  RAISE EXCEPTION 'custody.immutable';",
+      "test": {
+        "files": ["test/postgres/custody-events.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/custody-events.test.ts",
+          "name": "event rows refuse mutation and require their own consumed grant and receipt",
+          "expected": "a recorded event was editable"
+        }
+      ]
+    },
+    {
+      "name": "custody-verified-event",
+      "claim": "Each event requires the successful receipt of its own consumed grant.",
+      "file": "db/migrations/0087_custody_events.sql",
+      "original": ") THEN RAISE EXCEPTION 'custody.unverified'; END IF;",
+      "replacement": ") THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/custody-events.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/custody-events.test.ts",
+          "name": "event rows refuse mutation and require their own consumed grant and receipt",
+          "expected": "an event committed without its receipt"
+        }
+      ]
+    }
+  ]
+}
