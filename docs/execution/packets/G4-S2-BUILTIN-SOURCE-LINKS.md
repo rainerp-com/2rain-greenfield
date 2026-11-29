@@ -8,5 +8,5 @@ PostgreSQL rejected a cross-company job and restricted archive of a linked job. 
 The surface reader floor measured 43 before and after the first order link. The compiled relation uses existing keys. This packet needs no rung or migration.
 Four files passed and all five controls detected their mutations. [PostgreSQL and architecture runs](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46285149848) · [Expected-red controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46285149980)
 To try it, open a purchase order create form in company A, choose an A job, and check its label on the order, in the list and in the CSV export.
-Party awaits a list block. Layer-A sources and new built-in-to-built-in links stay excluded. Editing a saved link belongs to X23.
+Party awaits a list block. Layer-A sources and new built-in-to-built-in links stay excluded. Editing a saved link belongs to X23, so orders and records saved before a link is added keep it empty until X23 ships. Review: Fable pre-check CLEAN, formal review MERGE (G4-S2-BUILTIN-SOURCE-LINKS-review.result.txt).
 The independent Critical read and the train’s full run are owed. Review focus is company isolation in FK lowering and label reads, plus the shared-catalog conflict refusal. Isolation is also in the pre-first-tenant hardening read.
