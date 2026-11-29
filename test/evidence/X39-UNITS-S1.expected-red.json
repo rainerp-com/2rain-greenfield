@@ -145,6 +145,24 @@
           "expected": "a bound record type lost its executable witness"
         }
       ]
+    },
+    {
+      "name": "x39-archived-rollback",
+      "claim": "Archiving a measured entry cannot remove rollback protection.",
+      "file": "db/migrations/0087_frozen_quantity_probe.sql",
+      "original": "AND %I IS NOT NULL)',tab,col)",
+      "replacement": "AND %I IS NOT NULL AND archived_at IS NULL)',tab,col)",
+      "test": {
+        "files": ["test/postgres/measured-entry.test.ts"],
+        "namePattern": "^Measured entries retain the exact accepted revision in two unrelated records$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/measured-entry.test.ts",
+          "name": "Measured entries retain the exact accepted revision in two unrelated records",
+          "expected": "rollback ignored archived measured entries"
+        }
+      ]
     }
   ]
 }
