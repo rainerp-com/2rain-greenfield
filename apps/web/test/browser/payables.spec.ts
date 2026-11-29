@@ -69,6 +69,9 @@ test('a received purchase order is billed, paid in part and credited for the res
     await page
       .getByLabel('Supplier invoice number', { exact: true })
       .fill('INV-5501');
+    await page
+      .getByLabel('Supplier invoice total', { exact: true })
+      .fill('59.88');
     await finish('Bill');
     await page.goto(orderUrl);
     const bills = dataset('purchasing_bills').locator('tbody tr');
@@ -111,7 +114,7 @@ test('a received purchase order is billed, paid in part and credited for the res
     await expect(page.locator('.composition-header h1')).toHaveText(
       /BILL-\d{6}/u,
     );
-    await expect(fact('Total')).toHaveText('59.88');
+    await expect(fact('Computed total')).toHaveText('59.88');
     await expect(fact('Balance')).toHaveText('59.88');
     await expect(fact('Supplier invoice number')).toHaveText('INV-5501');
     // The bill names its order (PAYABLES increment 3).

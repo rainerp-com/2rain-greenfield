@@ -346,6 +346,7 @@ export async function seedInventoryLandedValuation(f: Fixture) {
     {
       state: `${ns}:option.vendor_bill_state_draft`,
       bill_date: new Date().toISOString(),
+      supplier_total: '2000.00', // Two lines of 10 × 99 plus 20 in charges.
       supplier_invoice_number: `LAND-${randomUUID()}`,
     },
     { order: order.recordId },

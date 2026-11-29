@@ -77,6 +77,7 @@ function payablesKit(fixture: Fixture) {
   const purchase = async (
     lines: readonly { quantity: string; cost: string | null }[],
     release = true,
+    plain = false,
   ) => {
     const header = await fixture.create('purchase_order', {
       supplier_party_id: fixture.customer,
@@ -86,10 +87,10 @@ function payablesKit(fixture: Fixture) {
       notes: null,
       payment_terms: `${ns}:option.purchase_order_payment_terms_net_30`,
       // Freight taxed at its frozen 5%; an untaxed other fee.
-      freight_amount: '25',
+      freight_amount: plain ? null : '25',
       freight_tax_code_id: fixture.taxCode,
       freight_tax_rate_percent: '5',
-      other_fee_amount: '10',
+      other_fee_amount: plain ? null : '10',
       other_fee_tax_code_id: null,
       other_fee_tax_rate_percent: null,
     });
@@ -103,9 +104,9 @@ function payablesKit(fixture: Fixture) {
             item_id: fixture.item,
             ordered_quantity: line.quantity,
             unit_price: line.cost,
-            discount_percent: '10',
-            tax_code_id: fixture.taxCode,
-            tax_rate_percent: '5',
+            discount_percent: plain ? null : '10',
+            tax_code_id: plain ? null : fixture.taxCode,
+            tax_rate_percent: plain ? null : '5',
           },
           { order: header.recordId },
         ),
@@ -123,6 +124,7 @@ function payablesKit(fixture: Fixture) {
     orderLineId: string,
     received: string,
     correcting?: { receiptId: string; movementId: string },
+    receiptCost?: string,
   ) => {
     const header = await fixture.create(
       'goods_receipt',
@@ -148,9 +150,9 @@ function payablesKit(fixture: Fixture) {
         item_id: fixture.item,
         quantity: received,
         unit_id: 'EA',
-        cost_status: `${ns}:option.goods_receipt_line_cost_status_absent`,
-        unit_cost: null,
-        currency: null,
+        cost_status: `${ns}:option.goods_receipt_line_cost_status_${receiptCost === undefined ? 'absent' : 'known'}`,
+        unit_cost: receiptCost ?? null,
+        currency: receiptCost === undefined ? null : 'CAD',
         reversal_of_movement_id: correcting?.movementId ?? null,
       },
       { receipt: header.recordId, order_line: orderLineId },
@@ -159,6 +161,7 @@ function payablesKit(fixture: Fixture) {
   };
   const draftBill = (
     orderId: string,
+    stated: string | null = null,
     supplierInvoice: string | null = null,
     billDate = new Date().toISOString(),
   ) =>
@@ -167,12 +170,20 @@ function payablesKit(fixture: Fixture) {
       {
         state: `${ns}:option.vendor_bill_state_draft`,
         bill_date: billDate,
+        supplier_total: stated,
         supplier_invoice_number: supplierInvoice,
       },
       { order: orderId },
     );
-  const bill = async (orderId: string, supplierInvoice: string | null = null) =>
-    operate('vendor_bill_post', await draftBill(orderId, supplierInvoice));
+  const bill = async (
+    orderId: string,
+    stated: string | null = null,
+    supplierInvoice: string | null = null,
+  ) =>
+    operate(
+      'vendor_bill_post',
+      await draftBill(orderId, stated, supplierInvoice),
+    );
   const settle = async (
     kind: 'payment' | 'credit',
     billId: string,
@@ -470,6 +481,7 @@ test(
         'vendor_bill_post',
         await draftBill(
           a.header.recordId,
+          '59.88',
           'INV-7001',
           '2026-01-01T00:00:00.000Z',
         ),
@@ -537,11 +549,11 @@ test(
       // (PY-F), whatever its case or spacing.
       await receive(a.header.recordId, lineA!.recordId, '1');
       await assert.rejects(
-        bill(a.header.recordId, ' inv-7001 '),
+        bill(a.header.recordId, '11.81', ' inv-7001 '),
         refusedWith('PAYABLES_DUPLICATE_SUPPLIER_INVOICE'),
       );
       // 1 × 12.50 less 10% = 11.25, tax 0.5625 → 0.56.
-      const second = await bill(a.header.recordId, 'INV-7002');
+      const second = await bill(a.header.recordId, '11.81', 'INV-7002');
       assert.deepEqual(figures(second), {
         subtotal: '11.25',
         charges: '0.00',
@@ -626,7 +638,7 @@ test(
       assert.equal(state(voided, 'vendor_bill'), 'void');
       assert.equal(figures(voided).balance, '0.00');
       assert.equal(await toBill(a.header.recordId), '1');
-      const rebilled = await bill(a.header.recordId, 'INV-7002');
+      const rebilled = await bill(a.header.recordId, '11.81', 'INV-7002');
       assert.deepEqual(
         [figures(rebilled).subtotal, figures(rebilled).total],
         ['11.25', '11.81'],
@@ -718,8 +730,8 @@ test(
       const b = await purchase([{ quantity: '2', cost: '8' }]);
       await receive(b.header.recordId, b.lines[0]!.recordId, '2');
       const drafts = [
-        await draftBill(b.header.recordId),
-        await draftBill(b.header.recordId),
+        await draftBill(b.header.recordId, '51.37'),
+        await draftBill(b.header.recordId, '51.37'),
       ];
       const racing = await Promise.allSettled(
         drafts.map((draft) => operate('vendor_bill_post', draft)),
@@ -742,17 +754,26 @@ test(
       // to exactly what was received.
       const c = await purchase([{ quantity: '3', cost: '2' }]);
       await receive(c.header.recordId, c.lines[0]!.recordId, '1');
-      const pending = await draftBill(c.header.recordId);
-      const [posted] = await Promise.all([
+      const pending = await draftBill(c.header.recordId, '38.14');
+      const [posting, receiving] = await Promise.allSettled([
         operate('vendor_bill_post', pending),
         receive(c.header.recordId, c.lines[0]!.recordId, '1'),
       ]);
-      const [line] = await billLines(posted.recordId);
-      const billedUnits = Number(
-        quantity(value(line!, 'vendor_bill_line', 'quantity')),
-      );
-      assert.ok([1, 2].includes(billedUnits));
-      assert.equal(Number(await toBill(c.header.recordId)), 2 - billedUnits);
+      assert.equal(receiving.status, 'fulfilled');
+      if (posting.status === 'fulfilled') {
+        const [line] = await billLines(posting.value.recordId);
+        assert.equal(
+          quantity(value(line!, 'vendor_bill_line', 'quantity')),
+          '1',
+        );
+        assert.equal(await toBill(c.header.recordId), '1');
+      } else {
+        assert.ok(
+          refusedWith('PAYABLES_SUPPLIER_TOTAL_MISMATCH')(posting.reason),
+        );
+        assert.deepEqual(await billLines(pending.recordId), []);
+        assert.equal(await toBill(c.header.recordId), '2');
+      }
 
       // Per line, as the post bills: after a receipt correction leaves the
       // first line billed above what was received (2 over 1), the second
@@ -769,7 +790,7 @@ test(
         '2',
       );
       await receive(d.header.recordId, second!.recordId, '1');
-      await bill(d.header.recordId);
+      await bill(d.header.recordId, '58.93');
       assert.equal(await toBill(d.header.recordId), '0');
       await receive(d.header.recordId, first!.recordId, '-1', {
         receiptId: receivedFirst.recordId,
@@ -831,7 +852,7 @@ test(
 
       // The post bills the second line's unit alone, without the charges the
       // order's first bill carried: 1 × 4 less 10% = 3.60, tax 0.18.
-      const corrected = await bill(d.header.recordId);
+      const corrected = await bill(d.header.recordId, '3.78');
       assert.deepEqual(figures(corrected), {
         subtotal: '3.60',
         charges: '0.00',
@@ -894,7 +915,7 @@ test(
         f.lines[0]!.recordId,
         '2',
       );
-      const billedF = await bill(f.header.recordId);
+      const billedF = await bill(f.header.recordId, '45.70');
       await receive(f.header.recordId, f.lines[0]!.recordId, '-2', {
         receiptId: receivedF.recordId,
         movementId: await movementOf(receivedF.recordId),
@@ -930,6 +951,342 @@ test(
           ],
         ),
         /:state\.purchase_order_cancelled$/u,
+      );
+    });
+  },
+);
+
+test(
+  'X26 supplier amount, partial invoice and one-cent difference leave a draft with no lines',
+  { timeout: 300_000 },
+  async () => {
+    await withOrderEntryFixture(async (fixture) => {
+      const {
+        purchase,
+        receive,
+        draftBill,
+        operate,
+        reread,
+        billLines,
+        state,
+        figures,
+        value,
+        query,
+      } = payablesKit(fixture);
+      const { header, lines } = await purchase(
+        [{ quantity: '1000', cost: '10' }],
+        true,
+        true,
+      );
+      await receive(
+        header.recordId,
+        lines[0]!.recordId,
+        '600',
+        undefined,
+        '9.75',
+      );
+      await receive(header.recordId, lines[0]!.recordId, '400');
+      const draft = await draftBill(header.recordId, '10400.00');
+      const preview = async () =>
+        (
+          await query('bill_comparison_get', {
+            recordId: draft.recordId,
+            includeArchived: false,
+          })
+        ).records[0]!.values;
+      const shown = await preview();
+      assert.equal(shown[`${ns}:metric.computed_total`], '10000.00');
+      assert.equal(shown[`${ns}:metric.total_difference`], '400.00');
+      assert.match(
+        String(shown[`${ns}:metric.receipt_prices`]),
+        /receipt CAD 9\.75, PO CAD 10/u,
+      );
+      assert.match(
+        String(shown[`${ns}:metric.receipt_prices`]),
+        /receipt unstated, PO CAD 10/u,
+      );
+      const edit = async (amount: string | null) => {
+        const before = await reread('vendor_bill', draft.recordId);
+        return (
+          await fixture.invoke('vendor_bill_update', {
+            recordId: draft.recordId,
+            expectedRevision: before.revision,
+            patch: { [`${ns}:field.vendor_bill_supplier_total`]: amount },
+          })
+        ).readBack!;
+      };
+      const mismatch = async (
+        record: SemanticRecordDto,
+        amount: string,
+        diagnostic: string,
+      ) => {
+        await assert.rejects(
+          operate('vendor_bill_post', record),
+          (error) =>
+            refusedWith('PAYABLES_SUPPLIER_TOTAL_MISMATCH')(error) &&
+            error instanceof Error &&
+            error.message.includes(amount) &&
+            error.message.includes('10000.00'),
+          diagnostic,
+        );
+        const after = await reread('vendor_bill', draft.recordId);
+        assert.equal(state(after, 'vendor_bill'), 'draft');
+        assert.equal(after.revision, record.revision);
+        assert.deepEqual(await billLines(record.recordId), []);
+        assert.equal(figures(after).total, null);
+      };
+      await mismatch(
+        draft,
+        '10400.00',
+        'a supplier price difference escaped the exact total check',
+      );
+      await mismatch(
+        await edit('6000.00'),
+        '6000.00',
+        'a partial invoice posted all received quantities',
+      );
+      await mismatch(
+        await edit('9999.99'),
+        '9999.99',
+        'one cent was silently accepted',
+      );
+      await assert.rejects(
+        fixture.invoke('vendor_bill_post', {
+          recordId: draft.recordId,
+          expectedRevision: (await reread('vendor_bill', draft.recordId))
+            .revision,
+          supplier_total: '10000.00',
+        }),
+        refusedWith('INVENTORY_POSTING_INPUT_INVALID'),
+      );
+      const posted = await operate('vendor_bill_post', await edit('10000.00'));
+      assert.equal(figures(posted).total, '10000.00');
+      assert.equal(
+        money(value(posted, 'vendor_bill', 'supplier_total')),
+        '10000.00',
+      );
+      assert.equal((await preview())[`${ns}:metric.total_difference`], '0.00');
+      await assert.rejects(
+        edit('9999.99'),
+        (error: unknown) =>
+          (error as { code?: string }).code ===
+          'MODULE_OPERATION_PRECONDITION_REFUSED',
+      );
+      await operate('vendor_bill_void', posted);
+      const replacement = await draftBill(header.recordId, '6000');
+      await assert.rejects(
+        operate('vendor_bill_post', replacement),
+        refusedWith('PAYABLES_SUPPLIER_TOTAL_MISMATCH'),
+      );
+      assert.deepEqual(await billLines(replacement.recordId), []);
+    });
+  },
+);
+
+test(
+  'X26 missing supplier total refuses even a zero bill',
+  { timeout: 300_000 },
+  async () => {
+    await withOrderEntryFixture(async (fixture) => {
+      const {
+        purchase,
+        receive,
+        draftBill,
+        operate,
+        billLines,
+        figures,
+        query,
+      } = payablesKit(fixture);
+      const { header, lines } = await purchase(
+        [{ quantity: '1', cost: '0' }],
+        true,
+        true,
+      );
+      await receive(header.recordId, lines[0]!.recordId, '1');
+      const empty = await draftBill(header.recordId);
+      const shown = (
+        await query('bill_comparison_get', {
+          recordId: empty.recordId,
+          includeArchived: false,
+        })
+      ).records[0]!.values;
+      assert.equal(shown[`${ns}:metric.computed_total`], '0.00');
+      assert.equal(shown[`${ns}:metric.total_difference`], null);
+      await assert.rejects(
+        operate('vendor_bill_post', empty),
+        refusedWith('PAYABLES_SUPPLIER_TOTAL_MISSING'),
+        'a missing supplier amount was accepted as zero',
+      );
+      assert.deepEqual(await billLines(empty.recordId), []);
+      const zero = await operate(
+        'vendor_bill_post',
+        await draftBill(header.recordId, '0.00'),
+      );
+      assert.equal(figures(zero).total, '0.00');
+    });
+  },
+);
+
+test(
+  'X26 compares the saved draft with freight, fees and tax included',
+  { timeout: 300_000 },
+  async () => {
+    await withOrderEntryFixture(async (fixture) => {
+      const {
+        purchase,
+        receive,
+        draftBill,
+        operate,
+        billLines,
+        figures,
+        query,
+      } = payablesKit(fixture);
+      const { header, lines } = await purchase([
+        { quantity: '2', cost: '12.50' },
+      ]);
+      await receive(header.recordId, lines[0]!.recordId, '2');
+      const beforeCharges = await draftBill(header.recordId, '22.50');
+      const read = (
+        await query('bill_comparison_get', {
+          recordId: beforeCharges.recordId,
+          includeArchived: false,
+        })
+      ).records[0]!.values;
+      assert.equal(read[`${ns}:metric.computed_total`], '59.88');
+      assert.equal(read[`${ns}:metric.total_difference`], '-37.38');
+      await assert.rejects(
+        operate('vendor_bill_post', beforeCharges),
+        refusedWith('PAYABLES_SUPPLIER_TOTAL_MISMATCH'),
+        'the comparison ignored charges and tax',
+      );
+      assert.deepEqual(await billLines(beforeCharges.recordId), []);
+      const posted = await operate(
+        'vendor_bill_post',
+        await draftBill(header.recordId, '59.88'),
+      );
+      assert.equal(figures(posted).total, '59.88');
+    });
+  },
+);
+
+test(
+  'X26 posts using the revised draft amount with only its identity and revision',
+  { timeout: 300_000 },
+  async () => {
+    await withOrderEntryFixture(async (fixture) => {
+      const { purchase, receive, draftBill, operate, figures } =
+        payablesKit(fixture);
+      const { header, lines } = await purchase(
+        [{ quantity: '1000', cost: '10' }],
+        true,
+        true,
+      );
+      await receive(header.recordId, lines[0]!.recordId, '1000');
+      const draft = await draftBill(header.recordId, '10400.00');
+      const edited = (
+        await fixture.invoke('vendor_bill_update', {
+          recordId: draft.recordId,
+          expectedRevision: draft.revision,
+          patch: { [`${ns}:field.vendor_bill_supplier_total`]: '10000.00' },
+        })
+      ).readBack!;
+      await assert.rejects(
+        operate('vendor_bill_post', draft),
+        refusedWith('INVENTORY_TRANSACTION_STATE_CONFLICT'),
+      );
+      let posted: SemanticRecordDto | undefined;
+      await assert.doesNotReject(async () => {
+        posted = await operate('vendor_bill_post', edited);
+      }, 'post failed to use the saved supplier amount');
+      assert.equal(figures(posted!).total, '10000.00');
+    });
+  },
+);
+
+test(
+  'X26 company-scoped posting conceals a foreign bill and refuses a foreign order',
+  { timeout: 300_000 },
+  async () => {
+    await withOrderEntryFixture(async (fixture) => {
+      const { purchase, draftBill, operate, reread, state } =
+        payablesKit(fixture);
+      const company = await fixture.create(
+        'legal_entity',
+        {
+          name: 'Second company',
+          code: 'X26B',
+          is_default: false,
+          status: `${ns}:option.legal_entity_status_active`,
+        },
+        {},
+        false,
+      );
+      const order = await fixture.create(
+        'purchase_order',
+        {
+          supplier_party_id: fixture.customer,
+          order_date: new Date().toISOString(),
+          currency: 'CAD',
+          payment_terms: `${ns}:option.purchase_order_payment_terms_net_30`,
+        },
+        {},
+        true,
+        randomUUID(),
+        company.recordId,
+      );
+      const ours = await purchase([{ quantity: '1', cost: '10' }], true, true);
+      const ownBill = await draftBill(ours.header.recordId, '10');
+      const values = {
+        state: `${ns}:option.vendor_bill_state_draft`,
+        bill_date: new Date().toISOString(),
+        supplier_total: '10.00',
+      };
+      await assert.rejects(
+        fixture.create(
+          'vendor_bill',
+          values,
+          { order: ours.header.recordId },
+          true,
+          randomUUID(),
+          company.recordId,
+        ),
+      );
+      const foreign = await fixture.create(
+        'vendor_bill',
+        values,
+        { order: order.recordId },
+        true,
+        randomUUID(),
+        company.recordId,
+      );
+      const limited = await fixture.pool.query(
+        'UPDATE platform.current_policy_memberships SET legal_entity_id=$3 WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id IS NULL',
+        [
+          fixture.app.runtime.identity.tenantId,
+          fixture.app.runtime.identity.environmentId,
+          fixture.scope,
+        ],
+      );
+      assert.ok(limited.rowCount);
+      const message = async (id: string) => {
+        try {
+          await operate('vendor_bill_post', {
+            recordId: id,
+            revision: foreign.revision,
+          });
+        } catch (error) {
+          assert.ok(refusedWith('INVENTORY_POSTING_INPUT_INVALID')(error));
+          return (error as Error).message;
+        }
+        assert.fail('foreign or unknown bill posted');
+      };
+      assert.equal(
+        await message(foreign.recordId),
+        await message(randomUUID()),
+      );
+      assert.equal(
+        state(await reread('vendor_bill', ownBill.recordId), 'vendor_bill'),
+        'draft',
       );
     });
   },

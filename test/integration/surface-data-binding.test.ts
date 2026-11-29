@@ -10707,6 +10707,11 @@ function statingGateways(
           ? stating(stated.fulfillment)
           : async ({ result }) => result,
         'northstar.sales:capability.commercial': stating(stated.commercial),
+        'northstar.settlement:capability.stated_total': stating((key, row) =>
+          key === 'computed_total'
+            ? (row.values[`${f.ns}:field.vendor_bill_total`] ?? null)
+            : null,
+        ),
         'northstar.purchasing:capability.receiving': stating(stated.receiving),
         'northstar.inventory:capability.valuation': stating(undefined),
       },
@@ -12076,7 +12081,7 @@ test('PAYABLES: the order lists its bills and offers billing only while the orde
     `/?${new URLSearchParams({
       surface: `${ns}:surface.vendor_bill_detail`,
       record: recordId,
-      [`${ns}:parameter.vendor_bill_get_legal_entity_scope`]: scope,
+      [`${ns}:parameter.bill_comparison_get_legal_entity_scope`]: scope,
     })}`;
   const offeredOn = (html: string) =>
     ['bill_record_payment', 'bill_record_credit', 'bill_void'].filter((local) =>
@@ -12394,7 +12399,7 @@ test('PAYABLES (PY-G): each order line shows its three-way match as the read mod
   const billPath = `/?${new URLSearchParams({
     surface: id('surface', 'vendor_bill_detail'),
     record: bill,
-    [id('parameter', 'vendor_bill_get_legal_entity_scope')]: scope,
+    [id('parameter', 'bill_comparison_get_legal_entity_scope')]: scope,
   }).toString()}`;
   const fact = (html: string) =>
     /<div><dt>Purchase order<\/dt><dd>([^<]*)<\/dd><\/div>/u.exec(html)?.[1];
@@ -12407,7 +12412,7 @@ test('PAYABLES (PY-G): each order line shows its three-way match as the read mod
   assert.equal(fact(page.html), 'PO-000042');
   // The bill's own get stated its order, the one relation the page names.
   assert.deepEqual(
-    gets.find((read) => read.queryId === id('query', 'vendor_bill_get'))
+    gets.find((read) => read.queryId === id('query', 'bill_comparison_get'))
       ?.relationTargets,
     [id('relation', 'vendor_bill_order')],
   );
