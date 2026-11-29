@@ -74,6 +74,57 @@ test('custody event storage', async (t) => {
             [tenantId, environmentId, releaseId],
           )
         ).rows[0]!.fence;
+        // The approved physical mapping is a chunk of the release. The test's
+        // projection tables expose changes independently of the custody journal.
+        const chunk = JSON.stringify({
+          entities: ['position', 'event'].map((name) => ({
+            entityId: 'example.office:entity.' + name,
+            physicalTableName: 'test_' + name,
+            confirmedFact: true,
+          })),
+        });
+        const chunkHash = createHash('sha256').update(chunk).digest('hex'),
+          manifest = 'e'.repeat(64);
+        await admin.query(
+          `INSERT INTO platform.release_artifact_blobs VALUES ($1,'projectionChunk','fixture','application/vnd.northstar.canonical+json',
+          convert_to($2::text,'UTF8'),octet_length($2::text)), ($3,'projectionManifest','fixture','application/vnd.northstar.canonical+json',convert_to('{}','UTF8'),2)`,
+          [chunkHash, chunk, manifest],
+        );
+        await admin.query(
+          `INSERT INTO platform.tenant_release_artifact_links VALUES ($1,$2,$3,$4,'projectionChunk'),($1,$2,$3,$5,'projectionManifest')`,
+          [tenantId, environmentId, releaseId, chunkHash, manifest],
+        );
+        await admin.query(
+          `INSERT INTO platform.tenant_release_projection_links(tenant_id,environment_id,release_id,projection_instance_id,projection_family_id,projection_manifest_hash)
+          VALUES ($1,$2,$3,'storage','northstar.compiler:projection-family.storage-target',$4)`,
+          [tenantId, environmentId, releaseId, manifest],
+        );
+        await admin.query(
+          `INSERT INTO platform.tenant_release_chunk_links(tenant_id,environment_id,release_id,projection_instance_id,chunk_id,chunk_hash)
+          VALUES ($1,$2,$3,'storage','payload',$4)`,
+          [tenantId, environmentId, releaseId, chunkHash],
+        );
+        await admin.query(`CREATE TABLE north_star_module.test_position (tenant_id uuid,environment_id uuid,legal_entity_id uuid,
+          record_id uuid PRIMARY KEY, archived_at timestamptz, direction text)`);
+        await admin.query(`CREATE TABLE north_star_module.test_event (tenant_id uuid,environment_id uuid,legal_entity_id uuid,
+          record_id uuid PRIMARY KEY, lot uuid, parent uuid, delta integer)`);
+        await admin.query(`CREATE TABLE north_star_module.test_source (tenant_id uuid,environment_id uuid,legal_entity_id uuid,
+          record_id uuid PRIMARY KEY,revision bigint DEFAULT 1,archived_at timestamptz)`);
+        const role = randomUUID();
+        const grant = 'example.office:permission.write',
+          resource = 'example.office:entity.line';
+        await admin.query(
+          "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,'clerk')",
+          [tenantId, environmentId, role],
+        );
+        await admin.query(
+          'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id) VALUES ($1,$2,$3,$4,$5)',
+          [tenantId, environmentId, randomUUID(), principalId, role],
+        );
+        await admin.query(
+          'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,$4,$5)',
+          [tenantId, environmentId, role, grant, resource],
+        );
         const epoch =
           (
             await admin.query<{ version: string }>(
@@ -120,7 +171,38 @@ test('custody event storage', async (t) => {
           const actionId = 'example.office:operation.' + action;
           const date =
             options.date ?? (action === 'issue' ? '2026-11-01' : '2026-11-02');
+          const owner = options.company ?? company;
+          const lineId = options.lineId ?? randomUUID();
+          await admin.query(
+            'INSERT INTO north_star_module.test_source (tenant_id,environment_id,legal_entity_id,record_id) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
+            [tenantId, environmentId, owner, lineId],
+          );
           const effect = {
+            eventType: 'example.office:entity.event',
+            writePermission: 'example.office:permission.write',
+            reads: [
+              {
+                table: 'test_source',
+                id: lineId,
+                revision: 1,
+                order: 1,
+                owned: true,
+                permission: 'example.office:permission.write',
+                resource,
+              },
+            ],
+            projection: {
+              position: {
+                table: 'test_position',
+                cells: { direction: options.direction ?? 'out' },
+              },
+              event: {
+                table: 'test_event',
+                cells: { delta: action === 'issue' ? quantity : -quantity },
+                positionColumn: 'parent',
+                lotColumn: 'lot',
+              },
+            },
             positionType: 'example.office:entity.position',
             partyType: 'example.office:entity.account',
             holderId,
@@ -132,7 +214,7 @@ test('custody event storage', async (t) => {
             sourceType: 'example.office:entity.order',
             sourceId,
             lineType: 'example.office:entity.line',
-            lineId: options.lineId ?? randomUUID(),
+            lineId,
             action,
             quantity,
             lotId,
@@ -151,7 +233,6 @@ test('custody event storage', async (t) => {
           const inputDigest = createHash('sha256')
             .update(JSON.stringify(effect))
             .digest('hex');
-          const owner = options.company ?? company;
           await issuer.query(
             'SELECT platform.custody_attest($1,$2,$3,$4,$5,$5,$6,$7,$8,$9,$10,$11,$12,$13)',
             [

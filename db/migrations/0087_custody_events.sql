@@ -102,6 +102,46 @@ CREATE FUNCTION platform.custody_attest(
   ON CONFLICT (grant_id) DO NOTHING
 $$;
 
+-- Record tables used by the ordinary query reader have only SELECT policies for
+-- these two declared types. The writer installs the exact rows from the approved
+-- mapping; a table name in invocation input is never an authority to write.
+CREATE FUNCTION north_star_internal.custody_project(g platform.custody_grants,
+  entity text, projection jsonb, id uuid, cells jsonb, existing boolean) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE tab text := projection->>'table'; cols text; present boolean;
+  data jsonb := cells || jsonb_build_object('tenant_id',g.tenant_id,'environment_id',g.environment_id,
+      'legal_entity_id',g.legal_entity_id,'record_id',id); BEGIN
+  IF NOT EXISTS (SELECT FROM platform.tenant_release_projection_links link
+    JOIN platform.tenant_release_chunk_links c USING (tenant_id,environment_id,release_id,projection_instance_id)
+    JOIN platform.release_artifact_blobs b ON b.content_hash=c.chunk_hash AND b.artifact_kind='projectionChunk',
+      LATERAL jsonb_array_elements(convert_from(b.canonical_bytes,'UTF8')::jsonb->'entities') entries(v)
+    WHERE (link.tenant_id,link.environment_id,link.release_id)=(g.tenant_id,g.environment_id,g.release_id)
+      AND link.projection_family_id='northstar.compiler:projection-family.storage-target'
+      AND v @> jsonb_build_object('entityId',entity,'physicalTableName',tab,'confirmedFact',true))
+    THEN RAISE EXCEPTION 'custody.unavailable'; END IF;
+  IF existing THEN
+    EXECUTE format('SELECT true FROM north_star_module.%I AS p WHERE
+      (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4)
+      AND archived_at IS NULL AND to_jsonb(p) @> $5 FOR NO KEY UPDATE',tab)
+      INTO present USING g.tenant_id,g.environment_id,g.legal_entity_id,id,data;
+    IF present IS DISTINCT FROM true THEN RAISE EXCEPTION 'custody.unavailable'; END IF;
+  ELSE
+    SELECT string_agg(format('%I',key),',' ORDER BY key) INTO cols FROM jsonb_object_keys(data) keys(key);
+    EXECUTE format('INSERT INTO north_star_module.%1$I (%2$s)
+      SELECT %2$s FROM jsonb_populate_record(NULL::north_star_module.%1$I,$1)',tab,cols) USING data; END IF; END $$;
+
+CREATE FUNCTION platform.custody_permitted(company uuid, permission text, resource text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.current_policy_memberships m
+    JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+    JOIN platform.current_policy_permission_grants pg USING (tenant_id,environment_id,role_id)
+    WHERE (m.tenant_id,m.environment_id,m.principal_id)=(north_star_internal.trusted_tenant_id(),
+      north_star_internal.trusted_environment_id(),nullif(current_setting('north_star.principal_id',true),'')::uuid)
+      AND (m.legal_entity_id IS NULL OR m.legal_entity_id=company)
+      AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND pg.revoked_at IS NULL
+      AND (pg.permission_id,pg.resource_id)=(permission,resource))
+$$;
+
 -- A source reader authorizes all operands at the attested policy epoch and
 -- rechecks its source revisions under the party lock before appending.
 CREATE FUNCTION platform.custody_lock(grant_key uuid, company uuid, request_key uuid,
@@ -111,7 +151,7 @@ DECLARE
   t uuid := north_star_internal.trusted_tenant_id();
   e uuid := north_star_internal.trusted_environment_id();
   g platform.custody_grants;
-  party uuid; BEGIN
+  party uuid; operand jsonb; probe boolean; BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'custody.isolationUnsupported'; END IF;
   SELECT * INTO g FROM platform.custody_grants a
@@ -124,13 +164,27 @@ DECLARE
     (p.tenant_id,p.environment_id,p.release_id,p.fence) = (t,e,g.release_id,g.fence) FOR SHARE;
   IF NOT FOUND OR 'northstar.current-policy/' || platform.lock_current_policy_epoch(t,e)
       IS DISTINCT FROM g.policy_version THEN RAISE EXCEPTION 'custody.unavailable'; END IF;
+  IF NOT platform.custody_permitted(company,effect->>'writePermission',effect->>'lineType')
+     OR jsonb_typeof(effect->'reads') IS DISTINCT FROM 'array' OR jsonb_array_length(effect->'reads')=0
+     OR jsonb_typeof(effect->'projection') IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'custody.unavailable'; END IF;
   -- Keep this key byte-for-byte identical to the open-item counterparty key.
   FOR party IN SELECT DISTINCT id FROM unnest(ARRAY[
       (effect->>'holderId')::uuid,(effect->>'obligorId')::uuid]) AS ids(id) ORDER BY id
   LOOP
     IF party IS NULL THEN RAISE EXCEPTION 'custody.unavailable'; END IF;
     PERFORM pg_advisory_xact_lock(hashtextextended(
-      'northstar.openitem:counterparty:' || t::text || ':' || e::text || ':' || company::text || ':' || party::text, 0)); END LOOP; END $$;
+      'northstar.openitem:counterparty:' || t::text || ':' || e::text || ':' || company::text || ':' || party::text, 0)); END LOOP;
+  -- The issuer got every operand through its own pinned read. Lock the same
+  -- stored revisions (header before lines) after the epoch and party locks.
+  FOR operand IN SELECT v FROM jsonb_array_elements(effect->'reads') inputs(v)
+      ORDER BY (v->>'order')::integer,v->>'table',v->>'id' LOOP
+    IF NOT platform.custody_permitted(company,operand->>'permission',operand->>'resource') THEN
+      RAISE EXCEPTION 'custody.unavailable'; END IF;
+    EXECUTE format('SELECT true FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2
+      AND record_id=$3 AND revision=$4 AND archived_at IS NULL AND %s FOR SHARE',
+      operand->>'table', CASE WHEN (operand->>'owned')::boolean THEN 'legal_entity_id=$5' ELSE '$5::uuid IS NOT NULL' END)
+      INTO probe USING t,e,(operand->>'id')::uuid,(operand->>'revision')::bigint,company;
+    IF probe IS DISTINCT FROM true THEN RAISE EXCEPTION 'custody.unavailable'; END IF; END LOOP; END $$;
 
 CREATE FUNCTION platform.custody_append(grant_key uuid, company uuid, request_key uuid,
   digest text, effect jsonb) RETURNS TABLE(event_id uuid, position_id uuid, invocation_id uuid)
@@ -148,7 +202,7 @@ DECLARE
   units integer := (effect->>'quantity')::integer;
   line_cap integer := (effect->>'maximumLines')::integer;
   occupancy bigint;
-  remaining bigint; BEGIN
+  remaining bigint; fresh boolean := false; g platform.custody_grants; projection jsonb; BEGIN
   PERFORM platform.custody_lock(grant_key,company,request_key,digest,effect);
   IF units IS NULL OR units <= 0 OR line_cap IS NULL OR line_cap NOT BETWEEN 2 AND 100000 THEN
     RAISE EXCEPTION 'custody.invalidQuantity'; END IF;
@@ -168,6 +222,7 @@ DECLARE
         INTO occupancy FROM platform.custody_events v WHERE
         (v.tenant_id,v.environment_id,v.legal_entity_id,v.position_id) = (t,e,company,position.position_id); END IF;
     IF position.position_id IS NULL OR position.maximum_lines <> line_cap OR occupancy + units + 1 > line_cap THEN
+      fresh := true;
       INSERT INTO platform.custody_positions (tenant_id,environment_id,legal_entity_id,position_type,
         party_type,holder_id,kind_type,kind_id,direction,count_unit,page,maximum_lines)
       VALUES (t,e,company,effect->>'positionType',effect->>'partyType',holder,effect->>'kindType',kind,
@@ -196,6 +251,13 @@ DECLARE
   VALUES (t,e,company,event_id,position_id,lot.event_id,obligor,grant_key,invocation_id,who,
     effect->>'sourceType',(effect->>'sourceId')::uuid,effect->>'lineType',(effect->>'lineId')::uuid,
     action_name,units,effect->'effectiveAt',effect->>'reason');
+  SELECT * INTO STRICT g FROM platform.custody_grants WHERE grant_id=grant_key;
+  projection := g.effect->'projection';
+  PERFORM north_star_internal.custody_project(g,effect->>'positionType',projection->'position',
+      position_id,projection->'position'->'cells',NOT fresh);
+    PERFORM north_star_internal.custody_project(g,effect->>'eventType',projection->'event',event_id,
+      (projection->'event'->'cells') || jsonb_build_object(projection->'event'->>'positionColumn',position_id,
+        projection->'event'->>'lotColumn',lot.event_id),false);
   RETURN NEXT; END $$;
 
 -- Every inserted event, including a row inserted outside the writer, must be
@@ -239,10 +301,11 @@ DO $access$ DECLARE target text; BEGIN
     EXECUTE format('ALTER TABLE platform.%I FORCE ROW LEVEL SECURITY',target);
     EXECUTE format('CREATE TRIGGER custody_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.%I
       FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.custody_immutable()',target); END LOOP; END $access$;
-REVOKE ALL ON FUNCTION north_star_internal.custody_immutable(), north_star_internal.custody_verify_event(),
+REVOKE ALL ON FUNCTION platform.custody_permitted(uuid,text,text), north_star_internal.custody_project(platform.custody_grants,text,jsonb,uuid,jsonb,boolean),
+  north_star_internal.custody_immutable(), north_star_internal.custody_verify_event(),
   platform.custody_lock(uuid,uuid,uuid,text,jsonb), platform.custody_append(uuid,uuid,uuid,text,jsonb),
   platform.custody_attest(uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,text,uuid,text,text,jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.custody_attest(uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,text,uuid,text,text,jsonb)
   TO north_star_approval_issuer;
-GRANT EXECUTE ON FUNCTION platform.custody_lock(uuid,uuid,uuid,text,jsonb), platform.custody_append(uuid,uuid,uuid,text,jsonb)
+GRANT EXECUTE ON FUNCTION platform.custody_permitted(uuid,text,text),platform.custody_lock(uuid,uuid,uuid,text,jsonb), platform.custody_append(uuid,uuid,uuid,text,jsonb)
   TO north_star_runtime;
