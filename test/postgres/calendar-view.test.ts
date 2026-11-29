@@ -82,9 +82,18 @@ test(
             axis,
             factFieldIds: [],
           });
+          const changedAt = 'northstar.app:field.location_status_changed_at';
+          const location = targets.find((t) =>
+            t.points.some((p) => p.point.fieldId === changedAt),
+          )!;
+          const changes = draftCalendarRevision(location, 'Location changes', {
+            startFieldId: changedAt,
+            axis,
+            factFieldIds: [],
+          });
           const patch = await draft({
             kind: 'changeSet',
-            patches: [rev, typed, due],
+            patches: [rev, typed, due, changes],
           });
           await withArchivedCustomizationRuntime(
             'f980c37c2b41e389c534b15ad2d05854827b3cca',
@@ -160,6 +169,42 @@ test(
             assert.equal(response.status, 200);
             return response.text();
           };
+          for (const [code, instant] of [
+            ['PRE', '2026-03-08T09:59:00.000Z'],
+            ['POST', '2026-03-08T10:01:00.000Z'],
+          ] as const) {
+            const recordId = randomUUID();
+            const created = await world.invoke('location_create', {
+              recordId,
+              relations: {},
+              values: {
+                'northstar.app:field.location_code': 'DST-' + code,
+                'northstar.app:field.location_name': 'Depot ' + code,
+                'northstar.app:field.location_type':
+                  'northstar.app:option.warehouse',
+              },
+            });
+            assert.ok(
+              created.outcome === 'succeeded' && created.readBack,
+              JSON.stringify(created),
+            );
+            const updated = await world.invoke('location_update', {
+              recordId,
+              expectedRevision: created.readBack.revision,
+              patch: {
+                [changedAt]: instant,
+                'northstar.app:field.location_status':
+                  'northstar.app:option.location_status_quarantine',
+                'northstar.app:field.location_status_reason': 'Inspection',
+              },
+            });
+            assert.equal(updated.outcome, 'succeeded', JSON.stringify(updated));
+          }
+          const depots = await served(changes.surfaceId, '2026-03-08');
+          assert.match(depots, /Depot PRE/u);
+          assert.match(depots, /Depot POST/u);
+          assert.match(depots, /01:59:00 (?:GMT|UTC)[−-]8/u);
+          assert.match(depots, /03:01:00 (?:GMT|UTC)[−-]7/u);
           const appointments = await served(typed.surfaceId, '2026-03-08');
           assert.match(appointments, /01:59:00 (?:GMT|UTC)[−-]8/u);
           assert.match(appointments, /03:01:00 (?:GMT|UTC)[−-]7/u);

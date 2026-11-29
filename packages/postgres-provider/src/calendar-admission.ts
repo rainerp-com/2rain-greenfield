@@ -87,6 +87,7 @@ export function calendarBindingsProblem(
       listQuery?.lifecycle !== 'active' ||
       getQuery?.lifecycle !== 'active' ||
       listQuery?.tier !== body.listQuery.tier ||
+      (listQuery.tier === 'q1' && !listQuery.filterPlan) ||
       (row(listQuery?.legalEntityScope).cardinality ?? 'none') !==
         body.listQuery.companyScope ||
       listQuery?.readModel ||
