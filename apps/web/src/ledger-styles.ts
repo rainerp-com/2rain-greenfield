@@ -257,8 +257,7 @@ body.customize-page{display:block;padding:0;overflow-wrap:anywhere}
 .customize-page>.demo-identity{padding-inline:min(var(--gutter),4vw)}
 .customize-page>.demo-identity :is(select,button){height:44px;min-height:44px}
 /* Keep the fixed Assistant control below the compact content scrollport. */
-.customize-page:has(>.assistant-toggle--floating){display:flex;flex-direction:column;height:100dvh;min-height:0;padding-block-end:calc(44px + 32px + env(safe-area-inset-bottom,0px))}
-.customize-page:has(>.assistant-toggle--floating) main{min-height:0;overflow:auto;padding-block-end:var(--gap);scroll-padding-block:var(--gap)}
+.customize-page:has(>.assistant-toggle--floating){padding-block-end:calc(44px + 32px + env(safe-area-inset-bottom,0px))}
 .customize-page>.assistant-toggle--floating{bottom:calc(16px + env(safe-area-inset-bottom,0px))}
 .customize-table,.customize-table tbody,.customize-table tbody :is(tr,th,td){display:block}
 .customize-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
