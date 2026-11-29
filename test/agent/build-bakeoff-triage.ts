@@ -9,6 +9,7 @@
  *
  *   node --import tsx test/agent/build-bakeoff-triage.ts --drafts <file> --out <dir> [--models a,b]
  */
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -65,11 +66,17 @@ const matches = (aliases: readonly string[], label: string) => {
 function scripted(input: unknown): DraftingModel {
   return {
     modelId: 'saved',
-    next: () =>
-      Promise.resolve({
-        text: '',
-        toolCalls: [{ id: 'saved', name: DRAFT_CUSTOMIZATION_TOOL, input }],
-      }),
+    next: (request) =>
+      Promise.resolve(
+        choosesKinds(request)
+          ? kindChoice([input])
+          : {
+              text: '',
+              toolCalls: [
+                { id: 'saved', name: DRAFT_CUSTOMIZATION_TOOL, input },
+              ],
+            },
+      ),
   };
 }
 

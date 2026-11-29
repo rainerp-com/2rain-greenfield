@@ -1,10 +1,12 @@
 name: CI
 # GitHub assigns run-name before a diff can be read. An automatic promotion
 # dispatches a named full run and propagates its exact result to the request.
-run-name: CI ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'main' || (github.ref == 'refs/heads/main' || inputs.tier == 'full' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && 'full' || 'quick' }} · ${{ inputs.merge_sha || github.sha }}
+run-name: CI ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'main' || (github.event_name == 'merge_group' || startsWith(github.ref, 'refs/heads/gh-readonly-queue/') || github.ref == 'refs/heads/main' || inputs.tier == 'full' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && 'full' || 'quick' }} · ${{ inputs.merge_sha || github.sha }}
 
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
   push:
     branches:
       - main
@@ -31,7 +33,7 @@ permissions:
 # Main runs one group per commit: pushes run in parallel and none is
 # cancelled or held behind an earlier push. Packet refs cancel superseded runs.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ inputs.merge_sha && format('pr-{0}', inputs.pr_number) || github.ref }}-${{ github.ref == 'refs/heads/main' && !inputs.merge_sha && format('sha-{0}', github.sha) || github.ref != 'refs/heads/main' && inputs.tier || 'auto' }}
+  group: ${{ github.event_name == 'merge_group' && github.ref || format('ci-{0}-{1}-{2}', github.workflow, inputs.merge_sha && format('pr-{0}', inputs.pr_number) || github.ref, github.ref == 'refs/heads/main' && !inputs.merge_sha && format('sha-{0}', github.sha) || github.ref != 'refs/heads/main' && inputs.tier || 'auto') }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' || inputs.merge_sha != '' }}
 
 env:
@@ -61,13 +63,14 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+          # Promotion inputs may select a PR merge. Queue selection always runs from the queue commit.
+          ref: ${{ (github.event_name == 'merge_group' || startsWith(github.ref, 'refs/heads/gh-readonly-queue/')) && github.sha || inputs.merge_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - id: select
         run: node .github/scripts/ci-selection.mjs
       # MAIN-PUSH-1: a push to main whose exact SHA already passed a full
-      # dispatched run skips the full-only jobs. Security scans, quality and
+      # dispatch or merge-group run skips the full-only jobs. Security scans, quality and
       # architecture still run. Any mismatch or lookup failure runs normally.
       - id: reuse
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -93,7 +96,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PACKET_REF: ${{ needs.select.outputs.dispatch_ref }}
           EXPECTED_HEAD: ${{ needs.select.outputs.dispatch_head }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ github.event_name == 'pull_request' && github.event.pull_request.number || '' }}
           MERGE_SHA: ${{ github.event_name == 'pull_request' && github.sha || '' }}
         run: |
           run_id=$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' -X POST "repos/$GH_REPO/actions/workflows/ci.yml/dispatches" \
@@ -307,7 +310,7 @@ jobs:
           retention-days: 7
       - name: Check patch whitespace and repository cleanliness
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
           PR_MERGE: ${{ inputs.merge_sha }}
         run: |
           if [[ -n "$PR_MERGE" ]]; then BASE_SHA=$(git rev-parse HEAD^1); fi
@@ -453,6 +456,10 @@ jobs:
         # unsplittable files (customization, billing-terms, date-time-field,
         # build-eval, 724-776 s) still run alone. postgres-3 stays the
         # catch-all for files of 60 s or less and any new file.
+        # HOT-FILES-1: there is no catch-all any more. A shard's files are the
+        # files whose first line is `// postgres-suite: postgres-<n>`
+        # (test/helpers/postgres-suites.ts); an untagged or unknown-suite file
+        # is refused by the reachability and hygiene tests.
         shard:
           [
             1,
@@ -691,9 +698,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The commercial document workflows (orders, receipts, invoices, bills)
-  # install the composed release in most tests, so they run beside the other
-  # PostgreSQL tests, under the same bound.
+  # The commercial document workflows install the composed release in most
+  # tests, so they run beside the other PostgreSQL tests, under the same bound.
+  # CI-13: split by each file's `// postgres-suite:` tag -- postgres-commercial
+  # holds sales, receivables and open items; postgres-commercial-2 holds
+  # purchasing, payables and billing.
   postgres-commercial:
     needs: select
     if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
@@ -722,6 +731,37 @@ jobs:
         with:
           name: reachability-postgres-commercial-${{ github.sha }}
           path: test-results/reachability/postgres-commercial.json
+          if-no-files-found: error
+          retention-days: 7
+
+  postgres-commercial-2:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: PostgreSQL commercial workflows 2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Run commercial workflow PostgreSQL tests (part 2)
+        run: corepack pnpm test:postgres:commercial-2
+      - name: Retain commercial part 2 PostgreSQL executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-postgres-commercial-2-${{ github.sha }}
+          path: test-results/reachability/postgres-commercial-2.json
           if-no-files-found: error
           retention-days: 7
 
@@ -1255,6 +1295,7 @@ jobs:
       - postgres-composed-relation-install
       - postgres-composed-advancement
       - postgres-commercial
+      - postgres-commercial-2
       - postgres-sales
       - postgres-inventory
       - postgres-inventory-counts
@@ -1303,3 +1344,17 @@ jobs:
         run: corepack pnpm check:reachability
       - name: Summarize test file timings
         run: node --import tsx .github/scripts/report-ci-timings.mjs
+
+  ci-gate:
+    name: CI gate
+    needs: [select, promote, reachability]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - env:
+          CI_JOB_RESULTS: ${{ toJSON(needs) }}
+        run: node .github/scripts/ci-gate.mjs

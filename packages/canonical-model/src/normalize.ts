@@ -421,6 +421,12 @@ export function normalizeApplicationPackage(
         ),
       }),
     ...(authored.languageVersion === 'v6' &&
+      authored.derivedTotals && {
+        derivedTotals: [...authored.derivedTotals].sort((left, right) =>
+          compareCodeUnits(left.fieldId, right.fieldId),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.createOnlyFields && {
         createOnlyFields: [...authored.createOnlyFields].sort((left, right) =>
           compareCodeUnits(left.fieldId, right.fieldId),

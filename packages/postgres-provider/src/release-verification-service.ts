@@ -3533,8 +3533,14 @@ function derivedOperandValues(
       : String(1000 + (bytes.readUInt16BE(0) % 9000));
   };
   const largest = (fieldId: string) => (scaleOf(fieldId) > 0 ? 10 : 10_000);
+  // X12: a derived operand is bounded by its own derivation, and its stored
+  // operands are what verification writes (the order is acyclic).
+  const derivedById = new Map(derived.map((field) => [field.fieldId, field]));
   const bound = (term: CompiledDerivedField['expression']): number => {
-    if (term.kind === 'field') return largest(term.fieldId);
+    if (term.kind === 'field') {
+      const inner = derivedById.get(term.fieldId);
+      return inner ? bound(inner.expression) : largest(term.fieldId);
+    }
     if (term.kind === 'decimalLiteral') return Math.abs(Number(term.value));
     const left = bound(term.left);
     const right = bound(term.right);
@@ -3544,8 +3550,11 @@ function derivedOperandValues(
     term: CompiledDerivedField['expression'],
     into: Set<string>,
   ): Set<string> => {
-    if (term.kind === 'field') into.add(term.fieldId);
-    else if (term.kind === 'arithmetic') {
+    if (term.kind === 'field') {
+      const inner = derivedById.get(term.fieldId);
+      if (inner) operandsOf(inner.expression, into);
+      else into.add(term.fieldId);
+    } else if (term.kind === 'arithmetic') {
       operandsOf(term.left, into);
       operandsOf(term.right, into);
     }

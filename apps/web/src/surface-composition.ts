@@ -1,7 +1,7 @@
 import type { CompiledLogicalField } from './surface-contract.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import { SavedAddressSchema } from '@north-star/canonical-model';
-import { recordZoneText } from './date-time-field.js';
+import { displayInstant, recordZoneText } from './date-time-field.js';
 import { readCivilDate } from '../../../packages/runtime/src/civil-date.js';
 import { randomUUID } from 'node:crypto';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
@@ -34,6 +34,7 @@ import {
   type CompiledSurfaceField,
   type CompiledSurfaceInputField,
 } from './surface-contract.js';
+import { compactCardFacts } from './compact-card.js';
 import { escapeHtml as h } from './html.js';
 import { moneyText } from './list-declaration.js';
 import {
@@ -63,6 +64,8 @@ const childFailure = (error: CompositionData['children'][number]['error']) =>
     : compositionMessage('COMPOSITION_CHILD_FAILED', 'alert');
 
 type Column = SurfaceComposition['fields'][number];
+const columnPriority = (column: Column) =>
+  column.presentation?.priority ?? column.orderKey;
 type Action = SurfaceComposition['actions'][number];
 type Value = Action['steps'][number]['bindings'][number]['value'];
 
@@ -379,13 +382,7 @@ export function displayFieldValue(
     field?.kind === 'dateTimeFieldType' &&
     Number.isFinite(Date.parse(result))
   )
-    return (
-      new Intl.DateTimeFormat('en', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-        timeZone: 'UTC',
-      }).format(new Date(result)) + ' UTC'
-    );
+    return displayInstant(result, 'UTC') + ' UTC';
   return result;
 }
 
@@ -1307,9 +1304,7 @@ function renderPresentedChild(
 ): string {
   const definition = child.definition;
   const columns = [...definition.columns].sort(
-    (a, b) =>
-      (a.presentation?.priority ?? a.orderKey) -
-      (b.presentation?.priority ?? b.orderKey),
+    (a, b) => columnPriority(a) - columnPriority(b),
   );
   const primary = columns.find(
     (column) => column.presentation?.role === 'primary',
@@ -1344,25 +1339,38 @@ function renderPresentedChild(
     progressTotal && progressDone
       ? `<th scope="col" class="composition-progress-heading">Progress</th>`
       : '';
+  const titleColumn = primary ?? displayed[0];
+  // The progress figure follows its primary column. Secondary columns share
+  // the same three places as ordinary facts; disclosed details stay disclosed.
+  const cardFact =
+    definition.presentation?.compact === 'scrollTable'
+      ? () => ''
+      : compactCardFacts(
+          columns.flatMap((column) => {
+            if (column === titleColumn)
+              return progressHeading ? ['progress'] : [];
+            return primary && detail.includes(column) ? [] : [column.columnId];
+          }),
+        );
   const progressCell = (row: Row) => {
     if (!progressTotal || !progressDone) return '';
     const total = decimalOf(row.record, progressTotal.field);
     const done = decimalOf(row.record, progressDone.field);
     if (total === null || done === null)
-      return `<td data-cell-role="progress" data-column-label="Progress">—</td>`;
+      return `<td data-cell-role="progress" data-column-label="Progress"${cardFact('progress')}>—</td>`;
     const state =
       !POSITIVE_DECIMAL.test(done) || !POSITIVE_DECIMAL.test(total)
         ? 'none'
         : compareDecimals(done, total) >= 0
           ? 'complete'
           : 'partial';
-    return `<td data-cell-role="progress" data-column-label="Progress"><span class="line-progress" data-progress="${state}">${POSITIVE_DECIMAL.test(total) ? `<progress value="${h(done)}" max="${h(total)}">${h(done)} of ${h(total)}</progress>` : ''}<span><b>${h(row.cells[progressDone.columnId] ?? done)}</b> of ${h(row.cells[progressTotal.columnId] ?? total)}</span></span></td>`;
+    return `<td data-cell-role="progress" data-column-label="Progress"${cardFact('progress')}><span class="line-progress" data-progress="${state}">${POSITIVE_DECIMAL.test(total) ? `<progress value="${h(done)}" max="${h(total)}">${h(done)} of ${h(total)}</progress>` : ''}<span><b>${h(row.cells[progressDone.columnId] ?? done)}</b> of ${h(row.cells[progressTotal.columnId] ?? total)}</span></span></td>`;
   };
-  const cells = (row: Row, values: Column[]) =>
+  const cells = (row: Row, values: Column[], ranked = false) =>
     values
       .map(
         (column) =>
-          `<span><span class="composition-cell-label">${h(column.label)}</span> ${h(row.cells[column.columnId] ?? '—')}</span>`,
+          `<span${ranked ? cardFact(column.columnId) : ''}><span class="composition-cell-label">${h(column.label)}</span> ${h(row.cells[column.columnId] ?? '—')}</span>`,
       )
       .join('');
   const hasActions =
@@ -1419,7 +1427,7 @@ function renderPresentedChild(
                     .map((action) => actionLink(action, rowData, view))
                     .join('')}</td>`
                 : '';
-              return `<tr data-compact-card="true" data-presented-row="true" data-record-id="${h(row.record.recordId)}" ${selected ? 'data-selected="true"' : ''}>${displayed.map((column) => `<td data-column-label="${h(column.label)}" data-column-priority="${column.presentation?.priority ?? column.orderKey}" data-cell-role="${column.presentation?.role ?? 'value'}">${column === primary ? `<strong>${h(row.cells[column.columnId] ?? '—')}</strong><div class="composition-cell-secondary">${cells(row, secondary)}</div>${detail.length ? `<details class="composition-cell-details" data-cell-role="detail"><summary>Supporting details</summary><div class="composition-cell-secondary">${cells(row, detail)}</div></details>` : ''}` : h(row.cells[column.columnId] ?? '—')}</td>${column === actionsAfter ? actionCell : ''}${column === primary ? progressCell(row) : ''}`).join('')}</tr>`;
+              return `<tr data-compact-card="true" data-presented-row="true" data-record-id="${h(row.record.recordId)}" ${selected ? 'data-selected="true"' : ''}>${displayed.map((column) => `<td data-column-label="${h(column.label)}" data-column-priority="${column.presentation?.priority ?? column.orderKey}" data-cell-role="${column.presentation?.role ?? (column === titleColumn && !definition.presentation?.compact ? 'title' : 'value')}"${column === titleColumn ? '' : cardFact(column.columnId)}>${column === primary ? `<strong>${h(row.cells[column.columnId] ?? '—')}</strong><div class="composition-cell-secondary">${cells(row, secondary, true)}</div>${detail.length ? `<details class="composition-cell-details" data-cell-role="detail"><summary>Supporting details</summary><div class="composition-cell-secondary">${cells(row, detail)}</div></details>` : ''}` : h(row.cells[column.columnId] ?? '—')}</td>${column === actionsAfter ? actionCell : ''}${column === primary ? progressCell(row) : ''}`).join('')}</tr>`;
             })
             .join('')}</tbody></table></div>`;
   return `<section id="${h(definition.datasetId)}" class="panel data-panel composition-collection" data-composition-dataset="${h(definition.datasetId)}" data-resolution="${child.status}"${definition.presentation?.rail ? ' data-composition-rail' : ''}><div class="composition-collection-heading"><h2>${h(definition.label)}</h2>${definition.presentation?.description ? `<details><summary>About these quantities</summary><p class="composition-description">${h(definition.presentation.description)}</p></details>` : ''}</div>${body}</section>`;
@@ -1630,6 +1638,13 @@ export function renderCompositionChildren(
           : presented;
       }
       const columns = ordered(child.definition.columns);
+      const primary =
+        columns.find((column) => column.presentation?.role === 'primary') ??
+        columns[0];
+      const cardFact = compactCardFacts(
+        columns.filter((column) => column !== primary),
+        columnPriority,
+      );
       return `<section class="panel data-panel" data-composition-dataset="${h(child.definition.datasetId)}" data-resolution="${child.status}"><h2>${h(child.definition.label)}</h2>${
         child.status === 'failed'
           ? childFailure(child.error)
@@ -1644,7 +1659,7 @@ export function renderCompositionChildren(
                     `select:${child.definition.datasetId}`,
                     row.record.recordId,
                   );
-                  return `<tr data-compact-card="true" data-record-id="${h(row.record.recordId)}"><td data-column-label="Select" data-column-priority="0"><a href="${h(url.pathname + url.search)}" ${data.selected?.recordId === row.record.recordId ? 'aria-current="true"' : ''}>${data.selected?.recordId === row.record.recordId ? 'Selected' : 'Select'}</a></td>${columns.map((column, index) => `<td data-column-label="${h(column.label)}" data-column-priority="${index + 1}">${h(row.cells[column.columnId] ?? '—')}</td>`).join('')}</tr>`;
+                  return `<tr data-compact-card="true" data-record-id="${h(row.record.recordId)}"><td data-column-label="Select" data-column-priority="0" data-cell-role="select"><a href="${h(url.pathname + url.search)}" ${data.selected?.recordId === row.record.recordId ? 'aria-current="true"' : ''}>${data.selected?.recordId === row.record.recordId ? 'Selected' : 'Select'}</a></td>${columns.map((column, index) => `<td data-column-label="${h(column.label)}" data-column-priority="${column.presentation?.priority ?? index + 1}"${column === primary ? ' data-cell-role="title"' : cardFact(column)}>${h(row.cells[column.columnId] ?? '—')}</td>`).join('')}</tr>`;
                 })
                 .join('')}</tbody></table></div>`
       }</section>`;
@@ -2763,10 +2778,15 @@ export async function submitCompositionAction(
     if (!taskRowsDeclared || !prepared || !rowsDataset) return '';
     const { primary } = rowColumns();
     const quantities = figures ? rowColumns().quantities : [];
+    const cardFact = compactCardFacts<Column | (typeof perRowInputs)[number]>(
+      [...quantities.filter((column) => !figureClass(column)), ...perRowInputs],
+      (column) =>
+        'columnId' in column ? columnPriority(column) : column.orderKey,
+    );
     return `<div class="data-table-wrap composition-task-rows-review"><table><caption>${h(`${rowsDataset.definition.label} (${String(prepared.rows.length)})`)}</caption><thead><tr><th scope="col">${h(primary?.label ?? '')}</th>${quantities.map((column) => `<th scope="col" class="composition-quantity${figureClass(column)}">${h(column.label)}</th>`).join('')}${perRowInputs.map((input) => `<th scope="col"${input.presentation?.kind === 'derived' ? ' class="composition-task-derived"' : ''}>${h(input.label)}</th>`).join('')}</tr></thead><tbody>${prepared.rows
       .map((rowId) => {
         const row = frozenRow(rowId);
-        return `<tr data-compact-card="true" data-task-row="${h(rowId)}"><td data-cell-role="primary" data-column-label="${h(primary?.label ?? '')}"><strong>${h(row ? rowName(rowsDataset.definition, row) : '—')}</strong></td>${quantities.map((column) => `<td data-cell-role="quantity" class="${figureClass(column).trim()}" data-column-label="${h(column.label)}">${h(row?.cells[column.columnId] ?? '—')}</td>`).join('')}${perRowInputs.map((input) => `<td data-column-label="${h(input.label)}">${h(prepared.rowInputs[rowId]?.[input.inputId] || '—')}</td>`).join('')}</tr>`;
+        return `<tr data-compact-card="true" data-task-row="${h(rowId)}"><td data-cell-role="primary" data-column-label="${h(primary?.label ?? '')}"><strong>${h(row ? rowName(rowsDataset.definition, row) : '—')}</strong></td>${quantities.map((column) => `<td data-cell-role="quantity" class="${figureClass(column).trim()}" data-column-label="${h(column.label)}"${cardFact(column)}>${h(row?.cells[column.columnId] ?? '—')}</td>`).join('')}${perRowInputs.map((input) => `<td data-column-label="${h(input.label)}"${cardFact(input)}>${h(prepared.rowInputs[rowId]?.[input.inputId] || '—')}</td>`).join('')}</tr>`;
       })
       .join('')}</tbody></table></div>`;
   };
@@ -3286,6 +3306,10 @@ export async function submitCompositionAction(
         (child) => child.definition.datasetId === taskRowsDeclared.datasetId,
       );
       const { primary, secondary, quantities } = rowColumns();
+      const cardFact = compactCardFacts(
+        [...secondary, ...quantities.filter((column) => !figureClass(column))],
+        columnPriority,
+      );
       const errorId = 'composition-task-rows-error';
       const numericRowInput = (input: (typeof perRowInputs)[number]) =>
         input.type === 'quantity' ||
@@ -3304,7 +3328,7 @@ export async function submitCompositionAction(
           const context = secondary[0]
             ? `, ${secondary[0].label} ${cells[secondary[0].columnId] ?? '—'}`
             : '';
-          return `<tr data-compact-card="true" data-task-row="${h(rowId)}"><td data-cell-role="primary" data-column-label="${h(primary?.label ?? '')}"><strong>${h(name)}</strong>${secondary.length ? `<div class="composition-cell-secondary">${secondary.map((column) => `<span><span class="composition-cell-label">${h(column.label)}</span> ${h(cells[column.columnId] ?? '—')}</span>`).join('')}</div>` : ''}</td>${quantities.map((column) => `<td data-cell-role="quantity" class="${figureClass(column).trim()}" data-column-label="${h(column.label)}">${h(cells[column.columnId] ?? '—')}</td>`).join('')}${perRowInputs
+          return `<tr data-compact-card="true" data-task-row="${h(rowId)}"><td data-cell-role="primary" data-column-label="${h(primary?.label ?? '')}"><strong>${h(name)}</strong>${secondary.length ? `<div class="composition-cell-secondary">${secondary.map((column) => `<span${cardFact(column)}><span class="composition-cell-label">${h(column.label)}</span> ${h(cells[column.columnId] ?? '—')}</span>`).join('')}</div>` : ''}</td>${quantities.map((column) => `<td data-cell-role="quantity" class="${figureClass(column).trim()}" data-column-label="${h(column.label)}"${cardFact(column)}>${h(cells[column.columnId] ?? '—')}</td>`).join('')}${perRowInputs
             .map((input) => {
               const key = rowField(input.inputId, rowId);
               const problem = rowErrors.get(key);
@@ -3315,7 +3339,7 @@ export async function submitCompositionAction(
               if (input.presentation?.kind === 'derived')
                 return `<td class="composition-task-derived" data-column-label="${h(input.label)}"><output class="derived-value" data-derived-input>${h(cells[input.presentation.column.columnId] ?? '—')}</output>${message}</td>`;
               const numeric = numericRowInput(input);
-              return `<td data-column-label="${h(input.label)}"${numeric ? ' data-cell-kind="number"' : ''}><input name="${h(key)}" value="${h(current.rowInputs[rowId]?.[input.inputId] ?? '')}" aria-label="${h(`${input.label}, ${name}${context}`)}"${numeric ? ' inputmode="decimal" autocomplete="off"' : ''}${problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : ''}>${message}</td>`;
+              return `<td data-cell-role="input" data-column-label="${h(input.label)}"${numeric ? ' data-cell-kind="number"' : ''}><input name="${h(key)}" value="${h(current.rowInputs[rowId]?.[input.inputId] ?? '')}" aria-label="${h(`${input.label}, ${name}${context}`)}"${numeric ? ' inputmode="decimal" autocomplete="off"' : ''}${problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : ''}>${message}</td>`;
             })
             .join('')}</tr>`;
         })

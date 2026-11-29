@@ -1643,7 +1643,7 @@ function navigationRuleIds(result: {
 // UI-CUSTOM-1: a declared tone in a declared list keeps the grammar. Read as
 // text, as the token block is: the rules the browser receives.
 const LEDGER_STYLES_PATH = 'apps/web/src/ledger-styles.ts';
-const COMPACT_BLOCK = '@container ledger (max-width:800px){';
+const COMPACT_BLOCK = '@container ledger (max-width:900px){';
 
 interface StyleRule {
   readonly selectors: readonly string[];
@@ -1657,14 +1657,23 @@ function ledgerStyleRules(): StyleRule[] {
     resolve(process.cwd(), LEDGER_STYLES_PATH),
     'utf8',
   );
-  const compactAt = source.indexOf(COMPACT_BLOCK);
-  assert.ok(compactAt > 0, 'the compact projection block not found');
-  let depth = 1;
-  let compactEnd = compactAt + COMPACT_BLOCK.length;
-  for (; compactEnd < source.length && depth > 0; compactEnd += 1) {
-    if (source[compactEnd] === '{') depth += 1;
-    if (source[compactEnd] === '}') depth -= 1;
+  // The stylesheet may open the compact query more than once (the shell, then
+  // Customize); a rule is compact when it sits inside any of those blocks.
+  const compactRanges: (readonly [number, number])[] = [];
+  for (
+    let compactAt = source.indexOf(COMPACT_BLOCK);
+    compactAt >= 0;
+    compactAt = source.indexOf(COMPACT_BLOCK, compactAt + 1)
+  ) {
+    let depth = 1;
+    let compactEnd = compactAt + COMPACT_BLOCK.length;
+    for (; compactEnd < source.length && depth > 0; compactEnd += 1) {
+      if (source[compactEnd] === '{') depth += 1;
+      if (source[compactEnd] === '}') depth -= 1;
+    }
+    compactRanges.push([compactAt, compactEnd]);
   }
+  assert.ok(compactRanges.length > 0, 'the compact projection block not found');
   const rules: StyleRule[] = [];
   for (const match of source
     .replaceAll(/\/\*[\s\S]*?\*\//gu, (comment) => ' '.repeat(comment.length))
@@ -1673,7 +1682,9 @@ function ledgerStyleRules(): StyleRule[] {
       selectors: match[1]!.split(',').map((s) => s.trim()),
       body: match[2]!,
       index: match.index,
-      compact: match.index > compactAt && match.index < compactEnd,
+      compact: compactRanges.some(
+        ([start, end]) => match.index > start && match.index < end,
+      ),
     });
   return rules;
 }
@@ -1760,6 +1771,19 @@ test('UI-CUSTOM-1: muted text on a tinted row reads at AA in both themes, and th
       `muted text below AA on a ${scheme} tinted row`,
     );
   }
+  const cardStyle = rules.find(
+    (rule) =>
+      rule.compact &&
+      rule.selectors.includes(
+        '.data-table-wrap:not([data-compact=scrollTable]) tr[data-compact-card=true]',
+      ) &&
+      rule.body.includes('background:'),
+  );
+  assert.match(
+    cardStyle?.body ?? '',
+    /background:var\(--card-ground,var\(--sheet\)\)/u,
+  );
+  assert.match(cardStyle?.body ?? '', /box-shadow:var\(--card-marker,none\)/u);
   // The tint outranks the row hover and comes after it.
   const hover = rules.find((rule) =>
     rule.selectors.includes('.data-table-wrap tbody tr:hover td'),
@@ -1792,7 +1816,11 @@ test('UI-CUSTOM-1: muted text on a tinted row reads at AA in both themes, and th
         ),
     );
     assert.ok(card, `the ${subjectId} tint is lost as a card`);
-    assert.match(card.body, /background:var\(--status-[a-z]+-ground\)/u);
+    assert.match(card.body, /--card-ground:var\(--status-[a-z]+-ground\)/u);
+    assert.match(
+      card.body,
+      /--card-marker:inset 3px 0 0 var\(--status-[a-z]+-ink\)/u,
+    );
     assert.equal(
       outranks(
         card.selectors[0]!,

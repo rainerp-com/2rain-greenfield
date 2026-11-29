@@ -19,6 +19,7 @@ import {
   addDocumentDeclaration,
   applyDocumentTemplate,
 } from './apply/document.js';
+import { addDerivedValue } from './apply/derived-value.js';
 import { declareDocumentTax } from './apply/document-tax.js';
 import { addDateTimeField, addField } from './apply/field.js';
 import { addLayoutRevision } from './apply/layout.js';
@@ -28,6 +29,10 @@ import { addLink, checkCreateTimeLinks } from './apply/link.js';
 import { arrangeLayout, saveListView } from './apply/list-view.js';
 import { addMapPlacement, addMapViewRevision } from './apply/map.js';
 import { addMetricCard } from './apply/metric-card.js';
+import {
+  declareOpenItem,
+  declareOpenItemApplication,
+} from './apply/open-item.js';
 import { narrowPermission } from './apply/permission.js';
 import { addPopupActionRevision } from './apply/popup.js';
 import { addPresentationRevision } from './apply/presentation.js';
@@ -284,6 +289,10 @@ export function applyOne(
       return saveListView(authored, patch);
     case 'addMetricCard':
       return addMetricCard(authored, patch);
+    case 'declareOpenItem':
+      return declareOpenItem(authored, patch);
+    case 'declareOpenItemApplication':
+      return declareOpenItemApplication(authored, patch);
     case 'addDocumentTemplateRevision':
     case 'retireDocumentTemplate':
       return applyDocumentTemplate(authored, patch);
@@ -292,6 +301,8 @@ export function applyOne(
     case 'addDocumentField':
     case 'addUploadCategory':
       return addDocumentDeclaration(authored, patch);
+    case 'addDerivedValue':
+      return addDerivedValue(authored, patch);
     case 'addCalculatedDisplayField':
       return addCalculatedDisplayField(authored, patch);
     case 'addValidation':

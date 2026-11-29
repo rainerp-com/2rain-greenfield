@@ -26,7 +26,8 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_REPORT_CONFLICT'
   | 'CUSTOMIZE_LAYOUT_CONFLICT'
   | 'CUSTOMIZE_POPUP_CONFLICT'
-  | 'CUSTOMIZE_PRESENTATION_CONFLICT';
+  | 'CUSTOMIZE_PRESENTATION_CONFLICT'
+  | 'CUSTOMIZE_OPEN_ITEM_CONFLICT';
 
 export interface CustomizationRefusal {
   readonly code: CustomizationRefusalCode;

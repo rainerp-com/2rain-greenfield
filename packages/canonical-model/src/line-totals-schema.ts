@@ -39,6 +39,28 @@ export interface RollupDeclaration {
   readonly materialize: 'onRead' | 'stored';
 }
 
+/**
+ * X12: a header value computed on read from its totals, its stored decimals
+ * and its other derived totals (subtotal less discount plus freight). It has
+ * no column: like a total, it is computed in the get that reads it.
+ */
+export interface DerivedTotalDeclaration {
+  readonly schemaVersion: 'v6';
+  readonly fieldId: string;
+  readonly entityId: string;
+  readonly label: string;
+  readonly expression: DerivedTerm;
+  readonly rounding: 'halfAwayFromZero';
+  readonly precision: number;
+  readonly scale: number;
+  readonly absentAs?:
+    | readonly {
+        readonly fieldId: string;
+        readonly value: string;
+      }[]
+    | undefined;
+}
+
 export interface CreateOnlyFieldDeclaration {
   readonly schemaVersion: 'v6';
   readonly fieldId: string;
@@ -85,6 +107,21 @@ export function lineTotalsSchemas(
     maximumLines: z.int().min(1).max(100_000),
     materialize: z.enum(['onRead', 'stored']),
   });
+  const derivedTotal: z.ZodType<DerivedTotalDeclaration> = z.strictObject({
+    schemaVersion: z.literal('v6'),
+    fieldId: canonicalId,
+    entityId: canonicalId,
+    label,
+    expression: term,
+    rounding: z.literal('halfAwayFromZero'),
+    precision: z.int().min(1).max(38),
+    scale: z.int().min(0).max(36),
+    absentAs: z
+      .array(z.strictObject({ fieldId: canonicalId, value: decimal }))
+      .min(1)
+      .max(16)
+      .optional(),
+  });
   const createOnly: z.ZodType<CreateOnlyFieldDeclaration> = z.strictObject({
     schemaVersion: z.literal('v6'),
     fieldId: canonicalId,
@@ -93,6 +130,7 @@ export function lineTotalsSchemas(
   return {
     derivedDecimals: z.array(derivedDecimal).min(1).max(128).optional(),
     rollups: z.array(rollup).min(1).max(64).optional(),
+    derivedTotals: z.array(derivedTotal).min(1).max(64).optional(),
     createOnlyFields: z.array(createOnly).min(1).max(256).optional(),
   };
 }

@@ -4,6 +4,7 @@
  * now converts from choices (address, map, files, and a board on a record
  * type created in the same change set).
  */
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import assert from 'node:assert/strict';
 import { BillingPlanSchema } from '../../packages/canonical-model/src/billing.js';
 import { readFileSync } from 'node:fs';
@@ -53,6 +54,8 @@ function scripted(
   return {
     modelId: 'scripted',
     next(request) {
+      if (choosesKinds(request))
+        return Promise.resolve(kindChoice(inputs.slice(index)));
       seen.push({
         conversation: [...request.conversation],
         system: request.system,

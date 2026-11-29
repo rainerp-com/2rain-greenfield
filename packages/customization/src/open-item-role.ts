@@ -1,0 +1,475 @@
+import {
+  CanonicalIdSchema,
+  OPEN_ITEM_APPLY_CAPABILITY,
+  OPEN_ITEM_ISSUE_CAPABILITY,
+  OPEN_ITEM_UNAPPLY_CAPABILITY,
+  OPEN_ITEM_VOID_CAPABILITY,
+} from '@north-star/canonical-model';
+import { z } from 'zod';
+
+/**
+ * OPEN-ITEM-1 slice 3: two Customize members that give a tenant-built record
+ * type the open-item role from inside the app (no definition-file edit).
+ *
+ * `declareOpenItem` names a record type's roles (counterparty link, currency,
+ * number, dates, figures, lines or an entered amount, the five states and
+ * the issue and void actions) and its number series. Applying it turns the
+ * generated issue and void actions into the core's person-confirmed
+ * operations, makes update, archive and restore draft-only, assigns the
+ * number at issue per company, makes the currency create-only and keeps the
+ * core-written figures out of every editor.
+ *
+ * `declareOpenItemApplication` names a record type that moves amounts from a
+ * credit-side open item to a debit-side one of the same direction. Its create
+ * becomes the core's apply, its archive the core's unapply, its update and
+ * restore go, and every field but the amount becomes optional (only the core
+ * writes it).
+ *
+ * The compiler's binder (`bindOpenItems`) still checks every role; these
+ * members refuse, typed, what applying would make unsafe or silently change:
+ * a second declaration of one record type (its direction, side and number
+ * series are fixed once declared), a number field that already counts in a
+ * series, an application across directions or sides.
+ */
+const id = CanonicalIdSchema;
+
+export const DeclareOpenItemSchema = z.strictObject({
+  kind: z.literal('declareOpenItem'),
+  /** A tenant record type, company owned, with its lifecycle declared. */
+  entity: id,
+  direction: z.enum(['receivable', 'payable']),
+  side: z.enum(['debit', 'credit']),
+  /** The required link to the counterparty (a relation ID). */
+  counterparty: id,
+  currencyField: id,
+  numberField: id,
+  documentDateField: id.optional(),
+  dueDateField: id.optional(),
+  subtotalField: id,
+  totalField: id,
+  appliedField: id,
+  balanceField: id,
+  /** An item with lines: the line table's parent link and its amount field. */
+  lines: z.strictObject({ relation: id, amountField: id }).optional(),
+  /** A line-less item: its entered amount. */
+  amountField: id.optional(),
+  /** State IDs of the record type's lifecycle. */
+  states: z.strictObject({
+    draft: id,
+    open: id,
+    partiallySettled: id,
+    settled: id,
+    void: id,
+  }),
+  /** The lifecycle's draft -> open transition (a transition ID). */
+  issue: id,
+  /** The lifecycle's open -> void transition, when it can be voided. */
+  void: id.optional(),
+  /** The series every issued number counts in, per company. */
+  numbering: z.strictObject({
+    prefix: z.string().regex(/^[A-Z][A-Z0-9]{0,7}$/u),
+    minimumDigits: z.int().min(1).max(12).optional(),
+    start: z.int().min(1).max(1_000_000_000).optional(),
+  }),
+});
+
+export const DeclareOpenItemApplicationSchema = z.strictObject({
+  kind: z.literal('declareOpenItemApplication'),
+  /** A tenant record type, company owned, that is not itself an open item. */
+  entity: id,
+  /** Its required link to the credit-side item the amount comes from. */
+  source: id,
+  /** Its required link to the debit-side item the amount settles. */
+  target: id,
+  amountField: id,
+});
+
+export type DeclareOpenItem = z.infer<typeof DeclareOpenItemSchema>;
+export type DeclareOpenItemApplication = z.infer<
+  typeof DeclareOpenItemApplicationSchema
+>;
+
+type Json = Record<string, unknown>;
+
+const version = 'v6' as const;
+const ref = (kind: string, targetId: string) => ({
+  kind,
+  schemaVersion: version,
+  targetId,
+});
+
+/** The refusal of a second declaration (upgrade replay reads it as a collision). */
+export const OPEN_ITEM_ROLE_DECLARED =
+  'This record type already has its open-item role: its direction, side and number series are fixed once declared.';
+
+/** A refusal message; the caller wraps it in CUSTOMIZE_OPEN_ITEM_CONFLICT. */
+export type OpenItemRoleProblem = string;
+
+function rows(authored: Json, key: string): Json[] {
+  const value = authored[key];
+  return Array.isArray(value) ? (value as Json[]) : [];
+}
+
+function targetOf(value: unknown): string | undefined {
+  return value && typeof value === 'object'
+    ? ((value as Json).targetId as string | undefined)
+    : undefined;
+}
+
+function isTenantLocal(canonical: string): boolean {
+  return (canonical.split(':')[1] ?? '')
+    .split('.')
+    .slice(1)
+    .join('.')
+    .startsWith('custom_');
+}
+
+function entityLocal(entityId: string): string {
+  return (entityId.split(':')[1] ?? '').split('.').slice(1).join('.');
+}
+
+/** Common checks: a live, company-owned tenant record type not yet declared. */
+function declarable(
+  authored: Json,
+  entityId: string,
+): OpenItemRoleProblem | Json {
+  const entity = rows(authored, 'entities').find(
+    (entry) => entry.entityId === entityId,
+  );
+  if (!entity || !isTenantLocal(entityId) || entity.lifecycle === 'retired')
+    return 'Choose a record type you built.';
+  if (entity.companyOwnership !== 'entityOwned')
+    return 'An open item or application belongs to one company: choose a company-owned record type.';
+  if (
+    rows(authored, 'openItems').some((entry) => entry.entityId === entityId) ||
+    rows(authored, 'openItemApplications').some(
+      (entry) => entry.entityId === entityId,
+    )
+  )
+    return OPEN_ITEM_ROLE_DECLARED;
+  return entity;
+}
+
+function fieldOf(authored: Json, entityId: string, fieldId: string) {
+  return rows(authored, 'fields').find(
+    (entry) => entry.fieldId === fieldId && targetOf(entry.entity) === entityId,
+  );
+}
+
+function operationOf(authored: Json, operationId: string) {
+  return rows(authored, 'operations').find(
+    (entry) => entry.operationId === operationId,
+  );
+}
+
+/** A person-confirmed core operation in place of a generated one. */
+function toCore(operation: Json, capabilityId: string): void {
+  operation.effect = {
+    capability: ref('capabilityReference', capabilityId),
+    kind: 'registeredCapabilityEffect',
+    schemaVersion: version,
+  };
+  operation.tier = 'o1';
+  operation.confirmation = 'humanRequired';
+  delete operation.precondition;
+}
+
+function requireCapabilities(authored: Json, ids: readonly string[]): void {
+  const present = rows(authored, 'capabilityRequirements');
+  const missing = ids.filter(
+    (capabilityId) =>
+      !present.some((entry) => entry.capabilityId === capabilityId),
+  );
+  authored.capabilityRequirements = [
+    ...present,
+    ...missing.map((capabilityId) => ({
+      capabilityId,
+      capabilityVersion: 1,
+      declaredEffects: ['recordMutation'],
+      kind: 'capabilityRequirement',
+      requiredProjections: [
+        'storage',
+        'policy',
+        'query',
+        'operation',
+        'surface',
+        'agent',
+        'reporting',
+        'verification',
+      ],
+      schemaVersion: version,
+      supportStatus: 'supported',
+    })),
+  ];
+}
+
+/** The generated operation that moves the record across `transitionId`. */
+function transitionOperation(
+  authored: Json,
+  entityId: string,
+  transitionId: string,
+): Json | undefined {
+  const namespace = String((authored.package as Json).namespace);
+  return rows(authored, 'operations').find((entry) => {
+    const effect = entry.effect as Json | undefined;
+    return (
+      effect?.kind === 'transitionStateEffect' &&
+      targetOf(effect.transition) === transitionId &&
+      entry.lifecycle !== 'retired' &&
+      String(entry.operationId).startsWith(
+        `${namespace}:operation.${entityLocal(entityId)}_action_`,
+      )
+    );
+  });
+}
+
+export function applyDeclareOpenItem(
+  authored: Json,
+  patch: DeclareOpenItem,
+): OpenItemRoleProblem | null {
+  const entity = declarable(authored, patch.entity);
+  if (typeof entity === 'string') return entity;
+  const namespace = String((authored.package as Json).namespace);
+  const local = entityLocal(patch.entity);
+  if ((patch.lines === undefined) === (patch.amountField === undefined))
+    return 'Name either the line table (lines) or an entered amount (amountField), not both.';
+  const roleFields = [
+    patch.currencyField,
+    patch.numberField,
+    patch.documentDateField,
+    patch.dueDateField,
+    patch.subtotalField,
+    patch.totalField,
+    patch.appliedField,
+    patch.balanceField,
+    patch.amountField,
+  ].filter((fieldId) => fieldId !== undefined);
+  for (const fieldId of roleFields)
+    if (!fieldOf(authored, patch.entity, fieldId))
+      return `The field ${fieldId} is not a field of this record type.`;
+  const number = fieldOf(authored, patch.entity, patch.numberField)!;
+  // Re-pointing a field that already counts in a series would restart or
+  // fork its numbers: refused, never silently replaced.
+  if (number.numbering !== undefined)
+    return 'The number field already counts in a number series: choose a field without numbering.';
+  const machine = rows(authored, 'stateMachines').find(
+    (entry) => targetOf(entry.entity) === patch.entity,
+  );
+  if (!machine)
+    return 'Declare the record type’s lifecycle (draft, open, partially settled, settled, void) first.';
+  const stateIds = new Set(
+    ((machine.states as Json[] | undefined) ?? []).map((entry) =>
+      String(entry.stateId),
+    ),
+  );
+  for (const stateId of Object.values(patch.states))
+    if (!stateIds.has(stateId))
+      return `The state ${stateId} is not a state of this record type’s lifecycle.`;
+  const issue = transitionOperation(authored, patch.entity, patch.issue);
+  if (!issue)
+    return 'The issue action is a transition of this record type’s lifecycle.';
+  const voiding =
+    patch.void === undefined
+      ? undefined
+      : transitionOperation(authored, patch.entity, patch.void);
+  if (patch.void !== undefined && !voiding)
+    return 'The void action is a transition of this record type’s lifecycle.';
+  const machineId = String(machine.machineId);
+  const verbs = ['update', 'archive', 'restore'].map((verb) =>
+    operationOf(authored, `${namespace}:operation.${local}_${verb}`),
+  );
+  if (verbs.some((entry) => !entry))
+    return 'The record type keeps its generated update, archive and restore.';
+
+  number.numbering = {
+    kind: 'documentSequence',
+    sequenceId: `${namespace}:sequence.${entityLocal(patch.numberField)}`,
+    prefix: patch.numbering.prefix,
+    minimumDigits: patch.numbering.minimumDigits ?? 6,
+    start: patch.numbering.start ?? 1,
+    assignOn: { transitionId: patch.issue },
+    scope: 'legalEntity',
+  };
+  // Update, archive and restore act on a draft only.
+  for (const operation of verbs)
+    operation!.precondition = {
+      field: ref(
+        'fieldReference',
+        `${namespace}:derived_state_field.${machineId.split(':')[1]}`,
+      ),
+      kind: 'fieldComparisonPredicate',
+      operator: 'equals',
+      schemaVersion: version,
+      value: {
+        kind: 'textValue',
+        schemaVersion: version,
+        value: patch.states.draft,
+      },
+    };
+  toCore(issue, OPEN_ITEM_ISSUE_CAPABILITY);
+  if (voiding) toCore(voiding, OPEN_ITEM_VOID_CAPABILITY);
+  // A core-written figure is nobody's input, so no editor offers it.
+  const written = new Set<string>([
+    patch.numberField,
+    patch.subtotalField,
+    patch.totalField,
+    patch.appliedField,
+    patch.balanceField,
+  ]);
+  for (const surface of rows(authored, 'surfaces')) {
+    const editor = surface.documentEditor as Json | undefined;
+    if (!editor) continue;
+    for (const key of ['headerFields', 'lineFields', 'createValues'])
+      if (Array.isArray(editor[key]))
+        editor[key] = (editor[key] as Json[]).filter(
+          (entry) => !written.has(String(entry.fieldId)),
+        );
+  }
+  requireCapabilities(authored, [
+    OPEN_ITEM_ISSUE_CAPABILITY,
+    ...(voiding ? [OPEN_ITEM_VOID_CAPABILITY] : []),
+  ]);
+  // The currency is fixed when the document is created.
+  authored.createOnlyFields = [
+    ...rows(authored, 'createOnlyFields').filter(
+      (entry) => entry.fieldId !== patch.currencyField,
+    ),
+    {
+      schemaVersion: version,
+      fieldId: patch.currencyField,
+      entityId: patch.entity,
+    },
+  ];
+  authored.openItems = [
+    ...rows(authored, 'openItems'),
+    {
+      schemaVersion: version,
+      entityId: patch.entity,
+      direction: patch.direction,
+      side: patch.side,
+      counterpartyRelationId: patch.counterparty,
+      currencyFieldId: patch.currencyField,
+      numberFieldId: patch.numberField,
+      ...(patch.documentDateField === undefined
+        ? {}
+        : { documentDateFieldId: patch.documentDateField }),
+      ...(patch.dueDateField === undefined
+        ? {}
+        : { dueDateFieldId: patch.dueDateField }),
+      subtotalFieldId: patch.subtotalField,
+      totalFieldId: patch.totalField,
+      appliedFieldId: patch.appliedField,
+      balanceFieldId: patch.balanceField,
+      ...(patch.lines === undefined
+        ? {}
+        : {
+            lines: {
+              relationId: patch.lines.relation,
+              amountFieldId: patch.lines.amountField,
+            },
+          }),
+      ...(patch.amountField === undefined
+        ? {}
+        : { amountFieldId: patch.amountField }),
+      states: { machineId, ...patch.states },
+      issue: {
+        operationId: String(issue.operationId),
+        transitionId: patch.issue,
+      },
+      ...(voiding
+        ? {
+            void: {
+              operationId: String(voiding.operationId),
+              transitionId: patch.void!,
+            },
+          }
+        : {}),
+    },
+  ];
+  return null;
+}
+
+export function applyDeclareOpenItemApplication(
+  authored: Json,
+  patch: DeclareOpenItemApplication,
+): OpenItemRoleProblem | null {
+  const entity = declarable(authored, patch.entity);
+  if (typeof entity === 'string') return entity;
+  const namespace = String((authored.package as Json).namespace);
+  const local = entityLocal(patch.entity);
+  if (!fieldOf(authored, patch.entity, patch.amountField))
+    return `The field ${patch.amountField} is not a field of this record type.`;
+  const relations = rows(authored, 'relations');
+  const end = (relationId: string) => {
+    const relation = relations.find((entry) => entry.relationId === relationId);
+    if (
+      !relation ||
+      targetOf(relation.sourceEntity) !== patch.entity ||
+      relation.required !== true
+    )
+      return undefined;
+    return rows(authored, 'openItems').find(
+      (entry) => entry.entityId === targetOf(relation.targetEntity),
+    );
+  };
+  const source = end(patch.source);
+  const target = end(patch.target);
+  if (!source || source.side !== 'credit')
+    return 'The source is a required link to a credit-side open item declared earlier.';
+  if (!target || target.side !== 'debit')
+    return 'The target is a required link to a debit-side open item declared earlier.';
+  // A payable-side document never settles a receivable one.
+  if (source.direction !== target.direction)
+    return 'An application stays within one direction: a payable never settles a receivable.';
+  const other = relations.find(
+    (relation) =>
+      targetOf(relation.sourceEntity) === patch.entity &&
+      relation.required === true &&
+      relation.lifecycle !== 'retired' &&
+      relation.relationId !== patch.source &&
+      relation.relationId !== patch.target,
+  );
+  if (other)
+    return 'The core writes only the company, both ends and the amount: every other link of an application type is optional.';
+  const operationId = (verb: string) =>
+    `${namespace}:operation.${local}_${verb}`;
+  const create = operationOf(authored, operationId('create'));
+  const archive = operationOf(authored, operationId('archive'));
+  if (!create || !archive)
+    return 'The record type keeps its generated create and archive.';
+
+  // Only the core writes an application: every field but the amount is
+  // optional (the record type's name included).
+  for (const field of rows(authored, 'fields'))
+    if (
+      targetOf(field.entity) === patch.entity &&
+      field.fieldId !== patch.amountField &&
+      field.presence === 'required'
+    )
+      field.presence = 'optional';
+  // Capability owned: its create becomes the apply, its archive the unapply,
+  // and its other generic writes go.
+  const generic = ['update', 'restore'].map(operationId);
+  authored.operations = rows(authored, 'operations').filter(
+    (entry) => !generic.includes(String(entry.operationId)),
+  );
+  toCore(create, OPEN_ITEM_APPLY_CAPABILITY);
+  toCore(archive, OPEN_ITEM_UNAPPLY_CAPABILITY);
+  requireCapabilities(authored, [
+    OPEN_ITEM_APPLY_CAPABILITY,
+    OPEN_ITEM_UNAPPLY_CAPABILITY,
+  ]);
+  authored.openItemApplications = [
+    ...rows(authored, 'openItemApplications'),
+    {
+      schemaVersion: version,
+      entityId: patch.entity,
+      sourceRelationId: patch.source,
+      targetRelationId: patch.target,
+      amountFieldId: patch.amountField,
+      applyOperationId: String(create.operationId),
+      unapplyOperationId: String(archive.operationId),
+    },
+  ];
+  return null;
+}
