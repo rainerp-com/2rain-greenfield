@@ -2,6 +2,11 @@ import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import type { Pool, PoolClient } from 'pg';
+import {
+  issueRecordWriterChildView,
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
 import { assertUuid } from '../../platform-runtime/src/trust/contracts.js';
 
 import {
@@ -91,6 +96,58 @@ async function join<T>(
     return await pending;
   } finally {
     delete writer.pending;
+  }
+}
+
+/** Keep a distinct outbox/occurrence batch for each row of the same action.
+ * Only this host can bind a child request to its parent's transaction. */
+export async function withRecordWriterChildRequest<T>(
+  view: RequestRuntimeView,
+  run: (child: RequestRuntimeView) => Promise<T>,
+): Promise<T> {
+  const parent = held.getStore();
+  if (
+    !parent?.active ||
+    parent.pending ||
+    parent.context !== trustedContextForRequestRuntimeView(view)
+  )
+    throw new Error('A row needs its own active host request');
+  const work = async () => {
+    const viewForRow = await issueRecordWriterChildView(view);
+    const child: HeldWriter = {
+      pool: parent.pool,
+      client: parent.client,
+      active: true,
+      context: trustedContextForRequestRuntimeView(viewForRow),
+    };
+    const client = parent.client;
+    await client.query('SAVEPOINT record_writer_request');
+    try {
+      await client.query("SELECT set_config('north_star.request_id',$1,true)", [
+        child.context.requestId,
+      ]);
+      const result = await held.run(child, () => run(viewForRow));
+      if (child.pending) throw new Error('A row outlived its request');
+      await client.query("SELECT set_config('north_star.request_id',$1,true)", [
+        parent.context.requestId,
+      ]);
+      await client.query('RELEASE SAVEPOINT record_writer_request');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK TO SAVEPOINT record_writer_request');
+      await client.query('RELEASE SAVEPOINT record_writer_request');
+      throw error;
+    } finally {
+      child.active = false;
+      await child.pending;
+    }
+  };
+  const pending = work();
+  parent.pending = pending;
+  try {
+    return await pending;
+  } finally {
+    delete parent.pending;
   }
 }
 

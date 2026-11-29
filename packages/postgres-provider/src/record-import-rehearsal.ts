@@ -35,6 +35,7 @@ import {
 } from './record-import-mapping.js';
 import {
   rehearseRecordWrites,
+  withRecordWriterChildRequest,
   recordWriterRequestKey,
   type RecordWriterMode,
 } from './record-writer-transaction.js';
@@ -154,7 +155,6 @@ export async function evaluateScalarRecordRows(
     definition.readBackQueryId,
     Boolean(systemInput),
   );
-  const invocation = mediation.issueInvocation(view, 'IMPORT');
   await verifyLegalEntityReadScope(policy, companyScope, view, job.operationId);
   const rows: RehearsalRow[] = [];
   const links: {
@@ -184,22 +184,24 @@ export async function evaluateScalarRecordRows(
         values,
         ...(systemInput ? { [systemInput.argumentKey]: company } : {}),
       };
-      const result = await gateway.invoke(
-        view,
-        {
-          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-          operationId: job.operationId,
-          input,
-          confirmationGrant: null,
-          idempotencyKey: recordWriterRequestKey(
-            mode,
-            job.jobId,
-            job.revision,
-            row,
-            1,
-          ),
-        },
-        invocation,
+      const result = await withRecordWriterChildRequest(view, (child) =>
+        gateway.invoke(
+          child,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId: job.operationId,
+            input,
+            confirmationGrant: null,
+            idempotencyKey: recordWriterRequestKey(
+              mode,
+              job.jobId,
+              job.revision,
+              row,
+              1,
+            ),
+          },
+          mediation.issueInvocation(child, 'IMPORT'),
+        ),
       );
       if (
         result.outcome !== 'succeeded' ||

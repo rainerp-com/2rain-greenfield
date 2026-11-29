@@ -179,6 +179,20 @@ test(
           const receipt = await read(correct.jobId);
           assert.ok(receipt.stage === 'committed');
           assert.equal(receipt.records.length, 3);
+          const sealed = await pool.query(
+            `SELECT occ.record_id FROM platform.record_creation_occurrences occ
+             JOIN platform.record_creation_batches b USING(tenant_id,environment_id,writer_xid,request_id,action_id)
+             JOIN platform.trust_outbox o USING(tenant_id,environment_id,outbox_id,domain_event_id,request_id,action_id)
+             JOIN platform.record_import_receipts r USING(tenant_id,environment_id)
+             CROSS JOIN LATERAL jsonb_array_elements(r.row_links) l
+             WHERE r.job_id=$1 AND occ.record_id=(l->>'recordId')::uuid AND o.invocation_id=(l->>'invocationId')::uuid
+             ORDER BY (l->>'row')::integer`,
+            [correct.jobId],
+          );
+          assert.deepEqual(
+            sealed.rows.map((r) => r.record_id),
+            receipt.records.map((r) => r.recordId),
+          );
           // Lose the successful HTTP response and submit the original terms again.
           assert.deepEqual(await submit(confirm), correct);
           assert.deepEqual(await read(correct.jobId), receipt);
