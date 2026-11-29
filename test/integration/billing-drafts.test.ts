@@ -12,6 +12,8 @@ import {
   chargeSetOf,
   coverageEvidence,
   EMPTY_BILLING_COVERAGE,
+  reusableDraft,
+  sameFence,
   type BillingCoverage,
   type BillingSourceFence,
 } from '../../packages/domain/src/billing/charge-set.js';
@@ -65,7 +67,14 @@ function plan(
   };
 }
 type Plan = ReturnType<typeof plan>;
-function table(p: Plan, version: string, value: string, from = old, at = old) {
+function table(
+  p: Plan,
+  version: string,
+  value: string,
+  from = old,
+  at = old,
+  customerId?: string,
+) {
   return {
     schemaVersion: 'northstar.billing-rate-table/v1',
     publishedAt: at,
@@ -73,7 +82,7 @@ function table(p: Plan, version: string, value: string, from = old, at = old) {
     planDigest: compileRatePlan(p).digest,
     currency: 'CAD',
     effectiveFrom: from,
-    selector: { kind: 'base' },
+    selector: customerId ? { kind: 'customer', customerId } : { kind: 'base' },
     values: { d: value },
   };
 }
@@ -84,7 +93,14 @@ class Service {
   revision = 1;
   end: number | null = null;
   issued = new Set<string>();
+  customer = 'account';
+  quantity = '1';
+  /** The service-use counter: moves on a return or a corrected pickup
+   * without moving the record's revision. */
+  cursor = 1;
   documents: string[] = [];
+  counterparty = new Map<string, string>();
+  supplements: readonly string[] = [];
   #sets = 0;
   #lines = 0;
   constructor(
@@ -92,71 +108,107 @@ class Service {
     public tables: unknown[],
   ) {}
   get fence(): BillingSourceFence {
-    return { recordId: 'agreement', revision: this.revision };
+    return {
+      recordId: 'agreement',
+      revision: this.revision,
+      cursor: String(this.cursor),
+    };
   }
   review(asOf: number) {
-    const state = coverageEvidence(this.coverage, this.fence, start);
+    const state = coverageEvidence(
+      this.coverage,
+      this.fence,
+      start,
+      this.customer,
+    );
     const end = this.end === null ? null : day(this.end);
-    const review = reviewArrearsCharges(compileRatePlan(this.p).plan, {
-      schemaVersion: 'northstar.billing-quote-evidence/v1',
-      release: 'r',
-      sourceQueryId: 's',
-      sourceRevision: String(this.revision),
-      cursor: String(this.revision),
-      serviceId: 'agreement',
-      companyId: 'co',
-      tenantId: 't',
-      environmentId: 'e',
-      customerId: 'account',
-      serviceUnit: 'each',
-      currency: 'CAD',
-      anchor: start,
-      zone: 'America/Edmonton',
-      asOf: day(asOf),
-      periodStart: state.periodStart,
-      serviceEnd: end,
-      basis: 'agreed',
-      bands: [
-        {
-          id: 'band',
-          quantity: '1',
-          intervals: [{ id: 'leg', revision: '1', start, end }],
-        },
-      ],
-      usage: [],
-      pauses: [],
-      assignments: [],
-      tables: this.tables as never,
-      allocations: state.allocations,
-      ...(state.termPins.length && { termPins: state.termPins }),
-    });
-    return review;
+    const review = reviewArrearsCharges(
+      compileRatePlan(this.p).plan,
+      {
+        schemaVersion: 'northstar.billing-quote-evidence/v1',
+        release: 'r',
+        sourceQueryId: 's',
+        sourceRevision: String(this.revision),
+        cursor: String(this.revision),
+        serviceId: 'agreement',
+        companyId: 'co',
+        tenantId: 't',
+        environmentId: 'e',
+        customerId: this.customer,
+        serviceUnit: 'each',
+        currency: 'CAD',
+        anchor: start,
+        zone: 'America/Edmonton',
+        asOf: day(asOf),
+        periodStart: state.periodStart,
+        serviceEnd: end,
+        basis: 'agreed',
+        bands: [
+          {
+            id: 'band',
+            quantity: this.quantity,
+            intervals: [{ id: 'leg', revision: '1', start, end }],
+          },
+        ],
+        usage: [],
+        pauses: [],
+        assignments: [],
+        tables: this.tables as never,
+        allocations: state.allocations,
+        ...(state.termPins.length && { termPins: state.termPins }),
+      },
+      undefined,
+      { checkpoint: true },
+    );
+    return { review, checkpoint: state.periodStart };
   }
   /** One Generate: returns the drafted [from, to, cents] or a status. */
   generate(asOf: number) {
-    const review = this.review(asOf);
+    const { review, checkpoint } = this.review(asOf);
     if (review.status !== 'due') return review.status;
+    // A re-reviewed cycle is already checkpointed: only a cycle that closes
+    // after the checkpoint is a new closed cycle.
+    const closed =
+      review.cycle !== null &&
+      Date.parse(review.cycle.end) > Date.parse(checkpoint);
     const set = chargeSetOf(
       review.quote.lines,
-      review.cycle !== null,
+      closed,
       this.coverage,
       this.fence,
     );
     if (set.status !== 'draft') return set.status;
-    const open = this.documents.find(
-      (d) =>
-        !this.issued.has(d) &&
-        this.coverage.lines.some((l) => l.documentId === d && !l.released),
+    this.supplements = set.supplements;
+    // Only an open draft of the same counterparty, currency and company is
+    // reused (design read fix 4).
+    const open = reusableDraft(
+      this.documents
+        .filter(
+          (d) =>
+            !this.issued.has(d) &&
+            this.coverage.lines.some((l) => l.documentId === d && !l.released),
+        )
+        .map((d) => ({
+          documentId: d,
+          counterpartyId: this.counterparty.get(d)!,
+          currency: 'CAD',
+          companyId: 'co',
+        })),
+      { counterpartyId: this.customer, currency: 'CAD', companyId: 'co' },
     );
     const document = open ?? `D${String(this.documents.length + 1)}`;
-    if (!open) this.documents.push(document);
+    if (!open) {
+      this.documents.push(document);
+      this.counterparty.set(document, this.customer);
+    }
     const chargeSetId = `CS${String(++this.#sets)}`;
     this.coverage = {
       revision: this.coverage.revision + 1,
       termPins: review.quote.terms,
+      pinsCustomerId: this.customer,
       chargeSets: [
         ...this.coverage.chargeSets,
-        { chargeSetId, cycleEnd: review.cycle?.end ?? null },
+        { chargeSetId, cycleEnd: closed ? review.cycle!.end : null },
       ],
       lines: [
         ...this.coverage.lines.map((l) =>
@@ -168,6 +220,7 @@ class Service {
           chargeSetId,
           componentId: l.componentId,
           occurrence: l.occurrence,
+          periodStart: l.periodStart,
           periodEnd: l.periodEnd,
           cents: l.cents,
           issued: false,
@@ -188,7 +241,7 @@ class Service {
     const lines = this.coverage.lines.filter(
       (l) => l.documentId === document && !l.released,
     );
-    if (lines.some((l) => l.fence.revision !== this.revision))
+    if (lines.some((l) => !sameFence(l.fence, this.fence)))
       return 'openItem.lineSourceChanged';
     this.issued.add(document);
     this.coverage = {
@@ -198,6 +251,15 @@ class Service {
       ),
     };
     return lines.reduce((sum, l) => sum + BigInt(l.cents), 0n).toString();
+  }
+  /** Void: every supplied row of the document is released. */
+  void(document: string) {
+    this.coverage = {
+      ...this.coverage,
+      lines: this.coverage.lines.map((l) =>
+        l.documentId === document ? { ...l, released: true } : l,
+      ),
+    };
   }
 }
 
@@ -253,7 +315,8 @@ test('s3b: arrears progresses past the first cycle through the checkpoint', () =
   assert.deepEqual(s.generate(7), [['D1', 0, 7, '21000']]);
   // The next review starts at the checkpoint: the final cycle [7, 8).
   assert.deepEqual(s.generate(8), [['D1', 7, 8, '3000']]);
-  assert.equal(s.generate(9), 'notDue');
+  // Past the last cycle, it is reviewed again (design read fix 1): nothing.
+  assert.equal(s.generate(9), 'nothingDue');
 });
 
 test('s3b: a negative difference refuses, never a negative line', () => {
@@ -266,7 +329,81 @@ test('s3b: a negative difference refuses, never a negative line', () => {
   s.revision = 2;
   s.end = 9;
   assert.equal(s.generate(8), 'refused');
-  // Shortened behind the checkpoint, the review itself refuses (fail closed).
+  // Shortened behind the checkpoint: the last cycle under the new end is
+  // reviewed, and the 210.00 too much stays a visible refusal.
   s.end = 3;
-  assert.throws(() => s.generate(8), /Invalid billing prefix/);
+  assert.equal(s.generate(8), 'refused');
+});
+
+/** The read's arrears service: CAD 30 a day, weekly, ended day 21, three
+ * weeks issued at 210.00 each (D1, D2, D3). */
+function issuedArrears() {
+  const p = plan({ timing: 'arrears' });
+  const s = new Service(p, [table(p, 't1', '30')]);
+  s.end = 21;
+  assert.deepEqual(s.generate(7), [['D1', 0, 7, '21000']]);
+  assert.equal(s.issue('D1'), '21000');
+  assert.deepEqual(s.generate(14), [['D2', 7, 14, '21000']]);
+  assert.equal(s.issue('D2'), '21000');
+  assert.deepEqual(s.generate(21), [['D3', 14, 21, '21000']]);
+  assert.equal(s.issue('D3'), '21000');
+  assert.equal(s.generate(22), 'nothingDue');
+  return s;
+}
+
+test('s3b fix 1 and finding 8: a voided week after the last cycle is billed again, under its own period', () => {
+  const s = issuedArrears();
+  s.void('D2');
+  // 210.00 again, labelled [7, 14) (not the next line's), not a supplement.
+  assert.deepEqual(s.generate(23), [['D4', 7, 14, '21000']]);
+  assert.deepEqual(s.supplements, []);
+  assert.equal(s.generate(23), 'nothingDue');
+});
+
+test('s3b fix 1: a return corrected after the last cycle is reviewed, the excess refused', () => {
+  const s = issuedArrears();
+  // Corrected to day 17: owed 510.00, billed 630.00: a visible refusal.
+  s.revision = 2;
+  s.end = 17;
+  assert.equal(s.generate(23), 'refused');
+});
+
+test('s3b fix 1 and 7: a quantity change after the last cycle drafts a supplement', () => {
+  const s = issuedArrears();
+  s.revision = 2;
+  s.quantity = '2';
+  const drafted = s.generate(23);
+  assert.ok(Array.isArray(drafted));
+  assert.deepEqual(
+    drafted.map((l) => l[3]),
+    ['63000'],
+  );
+  // It adds no period: it corrects the issued ones, linked to them.
+  assert.deepEqual(s.supplements, ['D1', 'D2', 'D3']);
+  assert.equal(s.generate(23), 'nothingDue');
+});
+
+test('s3b fix 2: a service-use change fences the draft without a record revision', () => {
+  const p = plan();
+  const s = new Service(p, [table(p, 't1', '30')]);
+  assert.deepEqual(s.generate(0), [['D1', 0, 7, '21000']]);
+  // The pickup is corrected in Booking: the record's revision is unchanged.
+  s.cursor = 2;
+  assert.equal(s.issue('D1'), 'openItem.lineSourceChanged');
+});
+
+test('s3b fix 3: another customer starts with no pins, or refuses while an issued line is live', () => {
+  const p = plan();
+  const tables = [table(p, 't1', '30'), table(p, 'b1', '24', old, old, 'b')];
+  const s = new Service(p, tables);
+  assert.deepEqual(s.generate(0), [['D1', 0, 7, '21000']]);
+  // The link is corrected to B before issue: B's override, 168.00.
+  s.revision = 2;
+  s.customer = 'b';
+  assert.deepEqual(s.generate(1), [['D2', 0, 7, '16800']]);
+  assert.equal(s.issue('D2'), '16800');
+  // Back to A while B's week is issued: refused by name (void first).
+  s.revision = 3;
+  s.customer = 'account';
+  assert.throws(() => s.generate(2), { code: 'billing.customerChanged' });
 });

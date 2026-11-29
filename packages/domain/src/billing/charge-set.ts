@@ -19,6 +19,10 @@ export interface BillingSourceFence {
   /** The billed record and its revision as the quote read it. */
   readonly recordId: string;
   readonly revision: number;
+  /** The review's evidence cursor (design read fix 2): service use has its
+   * own counter, so a return or a corrected pickup moves it without moving
+   * the billed record's revision. The agreed interval's is the revision. */
+  readonly cursor: string;
   /** For a billed line: its parent (G1 note b: the record ID AND revision). */
   readonly parent?:
     { readonly recordId: string; readonly revision: number } | undefined;
@@ -30,6 +34,7 @@ export interface BillingCoverageLine {
   readonly chargeSetId: string;
   readonly componentId: string;
   readonly occurrence: string;
+  readonly periodStart: string;
   readonly periodEnd: string;
   readonly cents: string;
   readonly issued: boolean;
@@ -43,8 +48,12 @@ export interface BillingCoverageLine {
 export interface BillingCoverage {
   /** Bumped by every Generate that writes; compared under the row lock. */
   readonly revision: number;
-  /** Every term pin a review of this service used; it never shrinks. */
+  /** Every term pin a review of this service used; it never shrinks while
+   * the customer stays the same. */
   readonly termPins: NonNullable<BillingQuoteEvidence['termPins']>;
+  /** The customer the pins were chosen for (design read fix 3): a table is
+   * selected per customer, so another customer's pins are never carried. */
+  readonly pinsCustomerId: string | null;
   readonly chargeSets: readonly {
     readonly chargeSetId: string;
     readonly cycleEnd: string | null;
@@ -55,6 +64,7 @@ export interface BillingCoverage {
 export const EMPTY_BILLING_COVERAGE: BillingCoverage = Object.freeze({
   revision: 0,
   termPins: [],
+  pinsCustomerId: null,
   chargeSets: [],
   lines: [],
 });
@@ -63,6 +73,7 @@ export function sameFence(a: BillingSourceFence, b: BillingSourceFence) {
   return (
     a.recordId === b.recordId &&
     a.revision === b.revision &&
+    a.cursor === b.cursor &&
     (a.parent?.recordId ?? null) === (b.parent?.recordId ?? null) &&
     (a.parent?.revision ?? null) === (b.parent?.revision ?? null)
   );
@@ -97,8 +108,19 @@ export function coverageEvidence(
   coverage: BillingCoverage,
   current: BillingSourceFence,
   anchor: string,
+  customerId: string,
 ) {
   const { live, stale } = liveCoverage(coverage, current);
+  // Another customer starts with no pins; a live issued line was sent to the
+  // earlier customer, so it must be voided first (design read fix 3).
+  const sameCustomer =
+    coverage.pinsCustomerId === null || coverage.pinsCustomerId === customerId;
+  if (!sameCustomer && live.some((line) => line.issued))
+    throw Object.assign(
+      new Error('The service has issued charges for another customer'),
+      { code: 'billing.customerChanged' },
+    );
+  const termPins = sameCustomer ? coverage.termPins : [];
   const linesOf = new Map<string, BillingCoverageLine[]>();
   for (const line of coverage.lines)
     linesOf.set(line.chargeSetId, [
@@ -139,12 +161,13 @@ export function coverageEvidence(
     periodStart,
     allocations,
     stale: stale.map((line) => line.lineId).sort(),
-    termPins: coverage.termPins,
+    termPins,
+    customerId,
   });
   return {
     periodStart,
     allocations,
-    termPins: coverage.termPins,
+    termPins,
     stale: stale.map((line) => line.lineId).sort(),
     revision: coverage.revision,
     digest: stateDigest,
@@ -231,27 +254,33 @@ export function chargeSetOf(
         entry.componentId === line.componentId &&
         entry.occurrence === line.occurrence,
     );
-    const covered = prior.reduce(
-      (m, entry) => Math.max(m, Date.parse(entry.periodEnd)),
-      Number.NEGATIVE_INFINITY,
+    // An occurrence is rated cumulatively from its own start, so a period
+    // released before the line's own period is a gap too.
+    const gaps = uncovered(
+      Math.min(
+        Date.parse(line.servicePeriodStart),
+        ...prior.map((entry) => Date.parse(entry.periodStart)),
+      ),
+      Date.parse(line.servicePeriodEnd),
+      prior,
     );
-    const end = Date.parse(line.servicePeriodEnd);
-    // A difference that adds no new period corrects an issued one.
-    const issued = prior.filter((entry) => entry.issued);
-    const issuedThrough = issued.reduce(
-      (m, entry) => Math.max(m, Date.parse(entry.periodEnd)),
-      Number.NEGATIVE_INFINITY,
-    );
-    if (issued.length && end <= issuedThrough)
-      for (const entry of issued) supplements.add(entry.documentId);
+    // The difference fills the periods no live line covers: a new period,
+    // or a released one (void, withdrawn) re-billed under its OWN label,
+    // never the next period's (design read finding 8). With no uncovered
+    // period it corrects covered ones: a supplement of the issued documents
+    // among them (ADR-0083); on drafts only, it simply joins the draft.
+    const first = gaps[0],
+      last = gaps.at(-1);
+    if (!first || !last)
+      for (const entry of prior)
+        if (entry.issued) supplements.add(entry.documentId);
     drafted.push({
       componentId: line.componentId,
       occurrence: line.occurrence,
-      periodStart:
-        covered > Date.parse(line.servicePeriodStart) && covered < end
-          ? new Date(covered).toISOString()
-          : line.servicePeriodStart,
-      periodEnd: line.servicePeriodEnd,
+      periodStart: first
+        ? new Date(first[0]).toISOString()
+        : line.servicePeriodStart,
+      periodEnd: last ? new Date(last[1]).toISOString() : line.servicePeriodEnd,
       cents: line.differenceCents,
       currency: line.currency,
       taxClassification: line.taxClassification,
@@ -265,4 +294,68 @@ export function chargeSetOf(
     supplements: [...supplements].sort(),
     withdraw: stale.map((line) => line.lineId).sort(),
   };
+}
+
+/** The parts of [from, to) no live line covers, in order. */
+function uncovered(
+  from: number,
+  to: number,
+  prior: readonly BillingCoverageLine[],
+): [number, number][] {
+  const spans = prior
+    .map((entry) => [
+      Date.parse(entry.periodStart),
+      Date.parse(entry.periodEnd),
+    ])
+    .sort((a, b) => a[0]! - b[0]!);
+  const out: [number, number][] = [];
+  let at = from;
+  for (const [s, e] of spans) {
+    if (s! > at && at < to) out.push([at, Math.min(s!, to)]);
+    if (e! > at) at = e!;
+  }
+  if (at < to) out.push([at, to]);
+  return out;
+}
+
+/**
+ * The open draft a Generate may add to (design read fix 4): a draft one of
+ * the service's live charge sets names, whose counterparty, currency and
+ * company equal the review's. Any other draft is never reused: its lines
+ * are stale and the charges go on a new draft.
+ */
+export function reusableDraft(
+  drafts: readonly {
+    readonly documentId: string;
+    readonly counterpartyId: string;
+    readonly currency: string;
+    readonly companyId: string;
+  }[],
+  review: {
+    readonly counterpartyId: string;
+    readonly currency: string;
+    readonly companyId: string;
+  },
+): string | undefined {
+  return drafts.find(
+    (d) =>
+      d.counterpartyId === review.counterpartyId &&
+      d.currency === review.currency &&
+      d.companyId === review.companyId,
+  )?.documentId;
+}
+
+/**
+ * Design read fix 6: live coverage of the billed record under a plan id the
+ * active release does not declare. A replaced plan would otherwise start
+ * with no coverage and bill every period again (ADR-0083: "refuse unknown
+ * coverage"). Two active plans on one record type keep their own coverage.
+ */
+export function unknownCoveragePlans(
+  livePlanIds: readonly string[],
+  activePlanIds: ReadonlySet<string>,
+): string[] {
+  return [...new Set(livePlanIds)]
+    .filter((id) => !activePlanIds.has(id))
+    .sort();
 }

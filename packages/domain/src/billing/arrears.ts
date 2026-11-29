@@ -54,6 +54,43 @@ export function dueArrearsCycle(
   return next.closed ? { start: iso(next.start), end: iso(next.end) } : null;
 }
 
+/**
+ * BILLING-1 s3b (design read fix 1): the cycle a stateful review starts at.
+ * The checkpoint (the latest live charge set's cycle end) is kept while a
+ * cycle closes after it; otherwise the review rates again the last cycle
+ * that closes at or before the CURRENT service end (the review instant for
+ * an open-ended service), or the anchor when none has closed. So a voided
+ * period, a corrected return or a quantity change after the last cycle is
+ * still reviewed: re-rated from the anchor against the live allocations, a
+ * zero difference writes nothing. A checkpoint past a shortened end is never
+ * reviewed from (the review would refuse the prefix).
+ */
+export function reviewPeriodStart(
+  plan: BillingPlan,
+  evidence: Pick<
+    BillingQuoteEvidence,
+    'zone' | 'anchor' | 'asOf' | 'serviceEnd' | 'periodStart'
+  >,
+): string {
+  const anchor = instant(evidence.anchor);
+  const end =
+    evidence.serviceEnd === null ? null : instant(evidence.serviceEnd);
+  const horizon = Math.min(instant(evidence.asOf), end ?? Infinity);
+  const closed =
+    horizon > anchor
+      ? occurrences(
+          new BillingCalendar(anchor, evidence.zone),
+          plan.schedule,
+          horizon,
+          end,
+        ).filter((o) => o.closed)
+      : [];
+  const last = closed.at(-1);
+  const checkpoint = instant(evidence.periodStart);
+  if (last && checkpoint < last.end) return evidence.periodStart;
+  return iso(last ? last.start : anchor);
+}
+
 /** B2: the advance cycles owed at the review instant, for every advance fee.
  * They are owed whether or not an earlier review saw them (a late first
  * review still owes every opened cycle), and none opens at or after the
@@ -103,6 +140,8 @@ export function reviewArrearsCharges(
   plan: BillingPlan,
   evidence: BillingQuoteEvidence,
   input?: ServiceUseInput,
+  /** s3b: `periodStart` is a coverage checkpoint (reviewPeriodStart). */
+  options?: { readonly checkpoint?: boolean },
 ) {
   // The protocol shape is enforced where it is consumed, so any provider's
   // decoder is held to it (northstar.service-use/v1).
@@ -128,6 +167,9 @@ export function reviewArrearsCharges(
       term && minimumTermEnd(evidence, term),
     );
   }
+  // The service end is current here (actual use moved it above).
+  if (options?.checkpoint)
+    evidence.periodStart = reviewPeriodStart(plan, evidence);
   const cycle = dueArrearsCycle(plan, evidence);
   const timed = plan.components.some(
     (c) => isAdvanceFee(c) || isAdvanceTime(c),
