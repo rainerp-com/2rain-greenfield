@@ -1,11 +1,13 @@
 // postgres-suite: postgres-3 (estimate 17 s)
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { createServer, request } from 'node:http';
+import { identityHandler } from '../../apps/api/src/staff-identity-http.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import pg from 'pg';
 import { scoped, StaffIdentity } from '../../apps/api/src/staff-identity.js';
-import { digest, secret } from '../../apps/api/src/staff-protocol.js';
+import { csrf, digest, secret } from '../../apps/api/src/staff-protocol.js';
 import {
   staffRequestEntry,
   withTrustedRequestTransaction,
@@ -188,6 +190,15 @@ test('an owner links one live scoped account and record with durable attribution
             { code: '42501' },
           );
         }
+        const companyOwner = await account('staff-owner');
+        await db.query(
+          'UPDATE platform.current_policy_memberships SET legal_entity_id=$1 WHERE principal_id=$2',
+          [randomUUID(), companyOwner.principal],
+        );
+        await assert.rejects(
+          assign(subject, first, companyOwner.token),
+          refused,
+        );
         await assert.rejects(assign(subject, first, member.token), refused);
         await assert.rejects(assign(subject, first, secret()), refused);
         await assert.rejects(assign(subject, randomUUID()), refused);
@@ -201,7 +212,58 @@ test('an owner links one live scoped account and record with durable attribution
           assign(subject, await record(t, e, 'supplier')),
           refused,
         );
-        await assign(subject, first);
+        const server = createServer(identityHandler(admin));
+        try {
+          await new Promise<void>((done) =>
+            server.listen(0, '127.0.0.1', done),
+          );
+          const address = server.address();
+          assert.ok(address && typeof address === 'object');
+          const flow = secret();
+          const post = (
+            recordId: string,
+            token = owner.token,
+            csrfValue = csrf(flow),
+          ) =>
+            new Promise<{ status: number | undefined; body: string }>(
+              (done, reject) => {
+                const req = request(
+                  {
+                    hostname: '127.0.0.1',
+                    port: address.port,
+                    path: '/link-record',
+                    method: 'POST',
+                    headers: {
+                      host: new URL(realm.identityOrigin).host,
+                      origin: realm.identityOrigin,
+                      'content-type': 'application/json',
+                      cookie: `__Host-identity-flow=${flow}; __Host-identity-session=${token}`,
+                      'x-erp-csrf': csrfValue,
+                    },
+                  },
+                  (res) => {
+                    let body = '';
+                    res.setEncoding('utf8').on('data', (chunk: string) => {
+                      body += chunk;
+                    });
+                    res.on('end', () => done({ status: res.statusCode, body }));
+                  },
+                );
+                req.on('error', reject);
+                req.end(JSON.stringify({ subject, record: recordId }));
+              },
+            );
+          const missing = await post(randomUUID());
+          assert.equal(missing.status, 403);
+          assert.deepEqual(await post(foreign), missing);
+          assert.deepEqual(await post(other), missing);
+          assert.deepEqual(await post(first, member.token), missing);
+          assert.deepEqual(await post(first, owner.token, 'invalid'), missing);
+          assert.equal((await post(first)).status, 200);
+        } finally {
+          await new Promise<void>((done) => server.close(() => done()));
+        }
+
         await assert.rejects(
           assign(subject, second),
           refused,

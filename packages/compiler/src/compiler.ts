@@ -124,6 +124,7 @@ import {
 import {
   buildStorageTransitionEnvelope,
   buildStorageTransitionEnvelopeFromLegacyTargets,
+  AccountLinkDeclarationError,
   validatePhysicalMappingRecords,
   type StorageTargetPayloadV1,
 } from './storage.js';
@@ -649,24 +650,40 @@ function compileApplicationInternal(
         input.expectedActiveRelease.storageTargetCanonicalBytes,
       )
     : null;
-  const basePlans = decorateV3ProjectionPlans(
-    lowerBaseProjectionPayloads(
-      projectionDispatchRevision(packageRevision),
-      isStorageTargetV1(previousStorageTarget) ? previousStorageTarget : null,
-      packageRevision,
-      input.profile.compilerSemanticProfileVersion,
-      formula.status === 'compiled' ? formula.payload : null,
-      displays.fields,
-      documents?.payload,
-      address?.payload,
-      dateTime?.payload,
-      logical?.payload,
-    ),
-    packageRevision,
-  );
+  let basePlans: ProjectionPayloadPlan[];
   try {
+    basePlans = decorateV3ProjectionPlans(
+      lowerBaseProjectionPayloads(
+        projectionDispatchRevision(packageRevision),
+        isStorageTargetV1(previousStorageTarget) ? previousStorageTarget : null,
+        packageRevision,
+        input.profile.compilerSemanticProfileVersion,
+        formula.status === 'compiled' ? formula.payload : null,
+        displays.fields,
+        documents?.payload,
+        address?.payload,
+        dateTime?.payload,
+        logical?.payload,
+      ),
+      packageRevision,
+    );
     appendWorkflowProjection(basePlans, packageRevision);
   } catch (error) {
+    if (error instanceof AccountLinkDeclarationError)
+      return failure(
+        [
+          {
+            ...compilerDiagnostic(
+              'COMPILER_TYPE_INVALID',
+              'typeCheck',
+              '$.entities.accountLinkTarget',
+              error.subject,
+            ),
+            rule: error.message,
+          },
+        ],
+        maximumDiagnostics,
+      );
     if (error instanceof WorkflowTriggerBindingError)
       return failure(
         [

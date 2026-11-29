@@ -113,6 +113,7 @@ import {
   PROJECTION_FAMILY_IDS,
   PROJECTION_MANIFEST_VERSION,
   RELEASE_MANIFEST_VERSION,
+  compileAccountLinkTarget,
   type CompileSuccess,
   type ContentAddressedArtifact,
   type ProjectionManifestEnvelope,
@@ -942,10 +943,29 @@ function verifyCompiledRelease(
           'projection chunk metadata does not bind the referenced bytes',
         );
       }
-      decodeCanonicalObject(
+      const payload = decodeCanonicalObject(
         chunkArtifact.canonicalBytes,
         'PROJECTION_CHUNK_NOT_CANONICAL',
       );
+      if (
+        reference.familyId === PROJECTION_FAMILY_IDS.storageTarget &&
+        (hasAccountTarget || Object.hasOwn(payload, 'accountLinkTarget'))
+      ) {
+        const expected = compileAccountLinkTarget(
+          parseNormalizedApplicationPackageJson(revision.desiredState),
+        );
+        if (
+          projectionManifest.chunks.length !== 1 ||
+          Object.hasOwn(payload, 'accountLinkTarget') !==
+            (expected !== undefined) ||
+          canonicalize(expected ?? null) !==
+            canonicalize(payload.accountLinkTarget ?? null)
+        )
+          throw integrity(
+            'ACCOUNT_LINK_TARGET_BINDING_MISMATCH',
+            'The storage target must match the released account link declaration.',
+          );
+      }
       projectionPayloadBytes.push(chunkArtifact.canonicalBytes);
       reachable.add(descriptor.contentHash);
       chunks.push({

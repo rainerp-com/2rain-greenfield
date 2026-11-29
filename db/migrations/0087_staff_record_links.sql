@@ -36,6 +36,7 @@ DECLARE target jsonb; eligible jsonb; related text := ''; present boolean; BEGIN
   IF target IS NULL THEN RETURN NULL; END IF;
   eligible := target->'eligibility';
   IF eligible IS NOT NULL THEN
+    IF eligible->'optionsDeclared' IS DISTINCT FROM 'true'::jsonb THEN RETURN NULL; END IF;
     related := format(' AND EXISTS (SELECT FROM north_star_module.%I q
       WHERE (q.tenant_id,q.environment_id)=(p.tenant_id,p.environment_id)
       AND q.%I=p.%I AND q.%I IS NULL AND to_jsonb(q) @> $4 FOR SHARE OF q)',
