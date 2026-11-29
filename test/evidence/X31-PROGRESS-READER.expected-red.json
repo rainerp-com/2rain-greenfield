@@ -16,11 +16,6 @@
           "file": "test/postgres/progress-quantity.test.ts",
           "name": "withhold the whole staging row for every missing read grant",
           "expected": "unreadable consumption produced a staging row"
-        },
-        {
-          "file": "test/postgres/progress-quantity.test.ts",
-          "name": "scope staging to the requested and stored company with one unavailable body",
-          "expected": "read grants in company A admitted company B"
         }
       ]
     },
@@ -28,8 +23,8 @@
       "name": "x31-progress-read-company",
       "claim": "The acting company must equal the stored source company.",
       "file": "db/migrations/0088_progress_remaining.sql",
-      "original": "IF actual_company <> acting_company THEN RETURN NULL; END IF;",
-      "replacement": "IF false THEN RETURN NULL; END IF;",
+      "original": "AND s.legal_entity_id=$4",
+      "replacement": "AND $4::uuid IS NOT NULL",
       "test": {
         "files": ["test/postgres/progress-quantity.test.ts"]
       },
@@ -45,8 +40,8 @@
       "name": "x31-progress-read-refusal",
       "claim": "An inaccessible ID and an unknown ID have byte-identical refusal bodies.",
       "file": "db/migrations/0088_progress_remaining.sql",
-      "original": "IF actual_company <> acting_company THEN RETURN NULL; END IF;",
-      "replacement": "IF actual_company <> acting_company THEN RETURN '{\"unavailable\":true}'::jsonb; END IF;",
+      "original": ",'northstar.runtime:scope.legal-entity'))\n    THEN RETURN NULL; END IF;",
+      "replacement": ",'northstar.runtime:scope.legal-entity'))\n    THEN RETURN '{}'::jsonb; END IF;",
       "test": {
         "files": ["test/postgres/progress-quantity.test.ts"]
       },
@@ -54,7 +49,12 @@
         {
           "file": "test/postgres/progress-quantity.test.ts",
           "name": "scope staging to the requested and stored company with one unavailable body",
-          "expected": "foreign and unknown SQL bodies differed"
+          "expected": "read grants in company A admitted company B"
+        },
+        {
+          "file": "test/postgres/progress-quantity.test.ts",
+          "name": "direct progress reads require both runtime grants",
+          "expected": "a missing runtime grant admitted a staging row"
         }
       ]
     },
@@ -72,6 +72,57 @@
           "file": "test/postgres/progress-quantity.test.ts",
           "name": "archiving a source parent cannot strand consumed lines",
           "expected": "archive stranded a consumed source parent"
+        }
+      ]
+    },
+    {
+      "name": "x31-progress-read-runtime-grants",
+      "claim": "SQL requires both the runtime boundary and the company read scope.",
+      "file": "db/migrations/0088_progress_remaining.sql",
+      "original": "AND north_star_internal.ledger_may(acting_company,'northstar.runtime:permission.legal-entity-read-scope'",
+      "replacement": "OR north_star_internal.ledger_may(acting_company,'northstar.runtime:permission.legal-entity-read-scope'",
+      "test": {
+        "files": ["test/postgres/progress-quantity.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-quantity.test.ts",
+          "name": "direct progress reads require both runtime grants",
+          "expected": "a missing runtime grant admitted a staging row"
+        }
+      ]
+    },
+    {
+      "name": "x31-progress-read-historical-link",
+      "claim": "Every live original must match a current authorized posting binding.",
+      "file": "db/migrations/0088_progress_remaining.sql",
+      "original": "THEN RETURN NULL; END IF;\n    consumed := consumed + posted.quantity;",
+      "replacement": "THEN NULL; END IF;\n    consumed := consumed + posted.quantity;",
+      "test": {
+        "files": ["test/postgres/progress-quantity.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-quantity.test.ts",
+          "name": "live consumption requires its posting-release binding in the current reader",
+          "expected": "unmatched historical consumption produced a staging row"
+        }
+      ]
+    },
+    {
+      "name": "x31-progress-read-unknown-company",
+      "claim": "An unknown company and a missing source have the same progress refusal.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "error.code === 'MODULE_LEGAL_ENTITY_READ_SCOPE_NOT_FOUND'",
+      "replacement": "error.code === 'MODULE_LEGAL_ENTITY_READ_SCOPE_REQUIRED'",
+      "test": {
+        "files": ["test/postgres/progress-quantity.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-quantity.test.ts",
+          "name": "an unknown company and a missing line share the progress refusal",
+          "expected": "unknown company changed the progress refusal body"
         }
       ]
     }

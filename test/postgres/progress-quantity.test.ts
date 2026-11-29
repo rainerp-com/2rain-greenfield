@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import type { PoolClient } from 'pg';
+import {
+  parseCompiledApplication,
+  rolePool,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { progressRemainingReadModel } from '../../packages/postgres-provider/src/progress-remaining.js';
+import { registeredQueryFromPinnedView } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { customPermissionBindings } from '../../packages/customization/src/index.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
@@ -48,16 +55,14 @@ test(
       'progress-quantity',
       async ({ connection: c, pool }) => {
         const authored = progressFixture();
-        const runtime = await startRuntime(
-          `postgresql://${c.user}@${c.host}:${c.port}/${c.database}`,
-          'progress-quantity',
-          {
-            compiledApplication: rentalApplication(
-              authored,
-              customPermissionBindings(authored),
-            ),
-          },
+        const databaseUrl = `postgresql://${c.user}@${c.host}:${c.port}/${c.database}`;
+        const initial = rentalApplication(
+          authored,
+          customPermissionBindings(authored),
         );
+        const runtime = await startRuntime(databaseUrl, 'progress-quantity', {
+          compiledApplication: initial,
+        });
         try {
           const world = worldOver(runtime, String(c.database));
           const create = async (
@@ -158,9 +163,13 @@ test(
           const manager = {
             headers: { cookie: 'northstar-demo-actor=manager' },
           };
-          const read = (recordId: string, company = COMPANY as string) =>
-            runtime.entry.run(manager, (view) =>
-              runtime.queryGateway.invoke(view, {
+          const read = (
+            recordId: string,
+            company = COMPANY as string,
+            serving = runtime,
+          ) =>
+            serving.entry.run(manager, (view) =>
+              serving.queryGateway.invoke(view, {
                 schemaVersion: 'northstar.semantic-query-request/v1',
                 queryId,
                 arguments: {
@@ -183,21 +192,37 @@ test(
           const sqlRead = async (
             recordId: string,
             company: string = COMPANY,
+            probe?: {
+              revoke?: string;
+              afterRead?: (conn: PoolClient) => Promise<void>;
+            },
           ) => {
             const conn = await pool.connect();
             try {
               await conn.query('BEGIN');
+              if (probe?.revoke) {
+                const revoked = await conn.query(
+                  'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL',
+                  [pin.tenant, pin.environment, probe.revoke],
+                );
+                assert.ok(revoked.rowCount, probe.revoke);
+              }
               await conn.query('SET LOCAL ROLE north_star_runtime');
               await conn.query(
                 "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
                 [pin.tenant, pin.environment, pin.actor],
               );
-              return (
+              const answer = (
                 await conn.query<{ answer: Record<string, string> | null }>(
                   'SELECT platform.progress_remaining($1,$2,$3,$4,$5) AS answer',
                   [pin.release, pin.fence, queryId, company, recordId],
                 )
               ).rows[0]!.answer;
+              if (probe?.afterRead) {
+                await conn.query('RESET ROLE');
+                await probe.afterRead(conn);
+              }
+              return answer;
             } finally {
               await conn.query('ROLLBACK');
               conn.release();
@@ -338,6 +363,116 @@ test(
                   [scoped.rows.map((r) => r.membership_id)],
                 );
               }
+            },
+          );
+          await t.test(
+            'direct progress reads require both runtime grants',
+            async () => {
+              const src = await source();
+              assert.equal((await sqlRead(src))?.remaining, '10');
+              for (const permission of [
+                'semantic-query-boundary',
+                'legal-entity-read-scope',
+              ]) {
+                assert.equal(
+                  await sqlRead(src, COMPANY, {
+                    revoke: 'northstar.runtime:permission.' + permission,
+                  }),
+                  null,
+                  'a missing runtime grant admitted a staging row: ' +
+                    permission,
+                );
+              }
+            },
+          );
+          await t.test(
+            'denied contributor grants never open either source table',
+            async () => {
+              const src = await source();
+              const sourceLocks =
+                (expected: number) => async (conn: PoolClient) => {
+                  const locks = await conn.query(
+                    "SELECT DISTINCT relation FROM pg_locks WHERE pid=pg_backend_pid() AND mode='AccessShareLock' AND granted AND relation IN ($1::regclass,$2::regclass)",
+                    [table(sourceType), table(sourceType + '_lines')],
+                  );
+                  assert.equal(
+                    locks.rowCount,
+                    expected,
+                    'source or parent access differed from the grant decision',
+                  );
+                };
+              await sqlRead(src, COMPANY, { afterRead: sourceLocks(2) });
+              for (const record of [src, randomUUID()]) {
+                await sqlRead(record, COMPANY, {
+                  revoke: id('permission', visit + '_lines_read'),
+                  afterRead: sourceLocks(0),
+                });
+              }
+            },
+          );
+          await t.test(
+            'a cap edit between the two reads withholds the stale staging row',
+            async () => {
+              const src = await source();
+              await move(await draft(src, '4'));
+              const first = await read(src);
+              assert.equal(first.outcome, 'exact');
+              const revision = first.records[0]!.revision;
+              const edit = await world.invoke(sourceType + '_lines_update', {
+                recordId: src,
+                expectedRevision: revision,
+                patch: { [field(sourceType + '_lines_hours')]: '8' },
+              });
+              assert.equal(edit.outcome, 'succeeded');
+              const readerPool = rolePool(databaseUrl, 'north_star_runtime', 1);
+              try {
+                const staged = await runtime.entry.run(manager, (view) => {
+                  const definition = registeredQueryFromPinnedView(
+                    view,
+                    queryId,
+                  )!;
+                  return progressRemainingReadModel(readerPool)({
+                    view,
+                    definition,
+                    gateway: runtime.queryGateway,
+                    result: first,
+                    arguments: {
+                      recordId: src,
+                      [definition.legalEntityScope!.operand.parameterId]:
+                        COMPANY,
+                    },
+                  });
+                });
+                assert.deepEqual(staged, await read(randomUUID()));
+                const fresh = await read(src);
+                assert.equal(fresh.records[0]?.revision, revision + 1);
+                assert.equal(
+                  (
+                    fresh.records[0]?.values[
+                      field(sourceType + '_remaining')
+                    ] as { remaining: string }
+                  ).remaining,
+                  '4',
+                );
+              } finally {
+                await readerPool.end();
+              }
+            },
+          );
+          await t.test(
+            'an unknown company and a missing line share the progress refusal',
+            async () => {
+              const missing = randomUUID();
+              const expected = await read(missing);
+              assert.equal(expected.outcome, 'not-found');
+              const observed = await read(missing, randomUUID()).catch(
+                (error: Error) => ({ message: error.message }),
+              );
+              assert.equal(
+                JSON.stringify(observed),
+                JSON.stringify(expected),
+                'unknown company changed the progress refusal body',
+              );
             },
           );
           await t.test(
@@ -737,6 +872,71 @@ test(
                 await pool.query(
                   'DROP FUNCTION IF EXISTS public.progress_test_hold()',
                 );
+              }
+            },
+          );
+          await t.test(
+            'live consumption requires its posting-release binding in the current reader',
+            async () => {
+              const dropped = await source(),
+                repointed = await source(),
+                undone = await source();
+              await move(await draft(dropped, '4'));
+              await move(await draft(repointed, '4', 'hours', visit));
+              const cancelled = await draft(undone, '4', 'hours', visit);
+              await move(cancelled);
+              await move(cancelled, 'reopen', 2);
+              // Drop the visit contributor but reuse its link ID for tickets.
+              const next = structuredClone(authored);
+              const [ticketLink, visitLink] = next.progressLinks;
+              next.progressLinks = [{ ...ticketLink, id: visitLink.id }];
+              const reader = next.queries.find(
+                (q: { queryId: string }) => q.queryId === queryId,
+              );
+              delete reader.readModel.queries[visitLink.targetHeaderType];
+              delete reader.readModel.queries[visitLink.targetLineType];
+              const successor = rentalApplication(
+                next,
+                customPermissionBindings(next),
+                parseCompiledApplication(initial).application,
+              );
+              const advanced = await startRuntime(
+                databaseUrl,
+                'progress-quantity',
+                {
+                  compiledApplication: {
+                    schemaVersion:
+                      'northstar.web:compiled-application-release/v2',
+                    bootstrap: initial.bootstrap,
+                    applications: [initial.application, successor.application],
+                  },
+                },
+              );
+              try {
+                assert.notEqual(
+                  advanced.activeReleaseId,
+                  pin.release,
+                  JSON.stringify(advanced.customizationUpgrade),
+                );
+                const unavailable = await read(randomUUID(), COMPANY, advanced);
+                assert.equal(unavailable.outcome, 'not-found');
+                for (const src of [repointed, dropped])
+                  assert.deepEqual(
+                    await read(src, COMPANY, advanced),
+                    unavailable,
+                    'unmatched historical consumption produced a staging row',
+                  );
+                const released = await read(undone, COMPANY, advanced);
+                assert.equal(
+                  (
+                    released.records[0]?.values[
+                      field(sourceType + '_remaining')
+                    ] as { remaining: string }
+                  ).remaining,
+                  '10',
+                );
+              } finally {
+                await advanced.close();
               }
             },
           );
