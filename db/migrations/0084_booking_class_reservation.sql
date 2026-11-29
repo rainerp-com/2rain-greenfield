@@ -1181,7 +1181,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
   IF EXISTS (SELECT FROM platform.booking_class_members m JOIN platform.booking_resources u ON u.resource_key=m.unit_key
     WHERE (u.tenant_id,u.environment_id,u.entity_id,u.record_id)=
       (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record))
-    AND false THEN RAISE EXCEPTION 'booking.classMemberActive'; END IF; END $$;
+    THEN RAISE EXCEPTION 'booking.classMemberActive'; END IF; END $$;
 
 -- ---- The availability read (Q3, F6) ----
 -- A class answers how many ADDITIONAL places can serve the whole window for an owner of
