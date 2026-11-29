@@ -974,7 +974,11 @@ export class SemanticOperationGateway {
           )
             throw new LineFillRefusal('lineFill.sourceUnavailable');
         };
-        for (const op of [update, create]) {
+        for (const op of [
+          { operationId: binding.id, permissionId: update.permissionId },
+          update,
+          create,
+        ]) {
           const input = {
             input: { legalEntityId: company },
             operationId: op.operationId,

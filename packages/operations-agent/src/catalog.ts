@@ -275,6 +275,8 @@ export function describeEffect(
   const effect = (operation as unknown as { effect?: Record<string, unknown> })
     .effect;
   const name = localName(entity);
+  if ('lineFill' in operation && operation.lineFill)
+    return `adds the reviewed template lines to one ${name} record`;
   switch (effect?.kind) {
     case 'createRecordEffect':
       return `creates one ${name} record (a draft unless its state says otherwise)`;

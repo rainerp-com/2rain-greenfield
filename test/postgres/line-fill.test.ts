@@ -105,7 +105,18 @@ test(
             { code: 'lineFill.stalePreview' },
             'changed source was committed without fresh review',
           );
+          const unchangedCells = await preview(target);
+          await world.invoke('custom_pattern_update', {
+            recordId: source,
+            expectedRevision: 1,
+            patch: { [field('pattern_name')]: 'Renamed pattern' },
+          });
+          await assert.rejects(
+            world.invoke('custom_sheet_fill', unchangedCells.input),
+            { code: 'lineFill.stalePreview' },
+          );
           const confirmed = await preview(target);
+          assert.deepEqual(confirmed.rows, unchangedCells.rows);
           const key = randomUUID();
           const receipt = await world.invoke(
             'custom_sheet_fill',
@@ -191,7 +202,7 @@ test(
           );
           assert.equal(count.rows[0].n, 2);
           const frozen = await sheet(source);
-          await world.invoke('custom_sheet_close', {
+          await world.invoke('custom_sheet_action_close', {
             recordId: frozen,
             expectedRevision: 1,
           });

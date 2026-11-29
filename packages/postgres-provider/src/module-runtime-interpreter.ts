@@ -970,7 +970,25 @@ export class PostgresModuleRuntimeInterpreter
           await assertWorkflowWriteFence(client, writer, this.#workflowRunId);
         return withModuleRuntimeRole(client, async () => {
           await assertLineFillEmpty(client, request, scope);
-          const preview = await readLineFillPreview(client, request, scope);
+          const preview = await readLineFillPreview(
+            client,
+            request,
+            scope,
+          ).catch((err: unknown) => {
+            // A once-reviewable source can become unrepresentable before confirmation.
+            if (
+              (err instanceof LineFillRefusal &&
+                [
+                  'lineFill.missingOperand',
+                  'lineFill.nonpositiveBatch',
+                  'lineFill.roundsToZero',
+                ].includes(err.code)) ||
+              (err instanceof ModuleRuntimeInterpreterError &&
+                err.code.startsWith('MODULE_FIELD_VALUE_'))
+            )
+              throw new LineFillRefusal('lineFill.stalePreview');
+            throw err;
+          });
           if (canonicalize(preview.input) !== canonicalize(input))
             throw new LineFillRefusal('lineFill.stalePreview');
           const line = requiredEntity(scope.storage, binding.targetLineEntity);
@@ -1064,7 +1082,7 @@ export class PostgresModuleRuntimeInterpreter
             {
               changes: [
                 {
-                  fieldId: auditFieldId(binding.targetLines),
+                  fieldId: auditFieldId(binding.id + '.generatedLines'),
                   classification: 'INTERNAL',
                   oldState: { state: 'ABSENT' },
                   newState: valueState(generated),
@@ -1089,6 +1107,7 @@ export class PostgresModuleRuntimeInterpreter
               outboxId: randomUUID(),
             },
             this.#workflowRunId ?? null,
+            'line-fill-o1',
           );
           return { command, mutationResult: { lineFill, readBack } };
         });
@@ -2725,10 +2744,11 @@ function acceptedCommand(
     outboxId: string;
   },
   causationId: string | null,
+  requestKind = 'generic-o0',
 ): AcceptedMutationCommand {
   const metadata: EvidenceMetadataInput = Object.freeze({
     operationId: classified('INTERNAL', request.definition.operationId),
-    requestKind: classified('INTERNAL', 'generic-o0'),
+    requestKind: classified('INTERNAL', requestKind),
   });
   return Object.freeze({
     actionId: request.definition.operationId,
