@@ -4,6 +4,8 @@ import {
 } from '../../packages/postgres-provider/src/inventory-valuation-read-model.js';
 import type { SurfaceComposition } from '../../packages/canonical-model/src/index.js';
 import { documentEditor } from '../../apps/web/src/document-editor.js';
+import { boardSlots } from '../../apps/web/src/board.js';
+import { readMapSlots } from '../../apps/web/src/map-view.js';
 import {
   resolveWorkspaceEntry,
   workspaceSearch,
@@ -106,6 +108,7 @@ import {
   readCompiledSurfaceDataBinding,
   readCompiledSurfaceManifest,
   type CompiledSurfaceDataBinding,
+  type CompiledSurfaceDefinition,
 } from '../../apps/web/src/surface-contract.js';
 import {
   FIXTURE_IDS,
@@ -583,6 +586,118 @@ test('human-confirmed forms render the authoritative operation read-back without
 
 const EVERY_KIND_FORM = `${FIXTURE_IDS.namespace}:surface.master_form`;
 
+test('Board facts and Map stops render calendar dates through the shared field formatter', async () => {
+  const compiled = compileFixture(
+    everyFieldKindModule(),
+    COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+  );
+  const view = await issuedView(
+    runtimeEntry(compiled, new RecordingPolicy('ALLOW'), {
+      a: identity(tenantA, environmentA, principalA),
+    }),
+    'a',
+  );
+  const record = readCompiledSurfaceManifest(view).surfaces.find(
+    (surface) =>
+      surface.surfaceId === `${FIXTURE_IDS.namespace}:surface.master_record`,
+  )!;
+  const name = FIXTURE_IDS.fieldIds.parentName;
+  const date = EVERY_KIND_FIELD_IDS.due;
+  const row = {
+    recordId: randomUUID(),
+    entityId: FIXTURE_IDS.entityIds.parent,
+    archived: false,
+    revision: 1,
+    values: {
+      [name]: 'Visit',
+      [date]: '2026-12-15T00:00:00.000Z',
+      stage: 'open',
+    },
+  };
+  const revisionId = randomUUID();
+  const gateways = {
+    queryGateway: {
+      previewEligibility: async () => 'eligible',
+      invoke: async () => ({
+        outcome: 'exact',
+        records: [row],
+        boardCoverage: { revisionId, scanLimitReached: false },
+        mapCoverage: {
+          revisionId,
+          pageSize: 20,
+          stops: [
+            {
+              recordId: row.recordId,
+              ordinal: 1,
+              group: null,
+              point: null,
+              provenance: 'User pin',
+            },
+          ],
+        },
+      }),
+    },
+  } as unknown as SurfaceRuntimeGateways;
+  const board = await boardSlots({
+    view,
+    surface: { label: 'Work board' },
+    owner: {
+      dataSourceQueryId: 'list',
+      list: {
+        columns: [],
+        views: [{ viewId: 'all', label: 'All' }],
+        filters: [],
+        defaultSort: [],
+      },
+    },
+    record,
+    board: {
+      revisionId,
+      body: {
+        grouping: { state: { fieldId: 'stage' }, moves: [] },
+        listQuery: { queryId: 'list' },
+        title: { fieldId: name },
+        facts: [{ fieldId: date }],
+      },
+    },
+    stages: [
+      { stateId: 'open', label: 'Open' },
+      { stateId: 'done', label: 'Done' },
+    ],
+    factLabel: () => 'Due',
+    binding: { query: { maximumResultCount: 50 } },
+    url: new URL('http://localhost/?view=all'),
+    scope: {},
+    company: null,
+    gateways,
+  } as unknown as Parameters<typeof boardSlots>[0]);
+  assert.match(board.columns, /<dt>Due<\/dt><dd>Dec 15, 2026<\/dd>/u);
+  assert.match(board.savedViews, /aria-current="page"><span>All<\/span>/u);
+  assert.match(board.stageSelector, /aria-current="true"><span>Open<\/span>/u);
+  const map = await readMapSlots(
+    view,
+    {
+      label: 'Work map',
+      map: {
+        revisionId,
+        body: {
+          recordSurfaceId: record.surfaceId,
+          defaultScope: { kind: 'collection' },
+          label: { fieldId: date },
+        },
+      },
+    } as unknown as CompiledSurfaceDefinition,
+    [record],
+    new URL('http://localhost/'),
+    {},
+    'company',
+    gateways,
+    (id) => '/?record=' + id,
+  );
+  assert.match(map.stopList, />1\. Dec 15, 2026<\/a>/u);
+  assert.doesNotMatch(board.columns + map.stopList, /2026-12-15T00:00:00/u);
+});
+
 async function everyKindFormHtml(
   compilerSemanticProfileVersion: CompilerSemanticProfileVersion,
   seed?: (executor: InMemoryGenericExecutor) => string,
@@ -823,6 +938,7 @@ test('a capability command is artifact-bound, render-minted, and deliberately co
         surface.surfaceId === `${FIXTURE_IDS.namespace}:surface.master_record`,
     );
   assert.ok(recordSurface && Array.isArray(recordSurface.slots));
+  recordSurface.label = 'Master detail';
   recordSurface.slots.push({
     content: {
       kind: 'opaqueSurfaceContentReference',
@@ -841,12 +957,10 @@ test('a capability command is artifact-bound, render-minted, and deliberately co
   const executor = new InMemoryGenericExecutor();
   const recordId = executor.seed(tenantA, 'Draft');
   const gateways = semanticGateways(policy, executor);
-  const view = await issuedView(
-    runtimeEntry(compiled, policy, {
-      a: identity(tenantA, environmentA, principalA),
-    }),
-    'a',
-  );
+  const entry = runtimeEntry(compiled, policy, {
+    a: identity(tenantA, environmentA, principalA),
+  });
+  const view = await issuedView(entry, 'a');
   const recordUrl = `/?surface=${encodeURIComponent(`${FIXTURE_IDS.namespace}:surface.master_record`)}&record=${encodeURIComponent(recordId)}`;
   const rendered = await renderSurfaceRuntimeWithData(
     view,
@@ -879,7 +993,41 @@ test('a capability command is artifact-bound, render-minted, and deliberately co
   assert.match(preview.html, /data-confirmation-step="preview"/);
   assert.match(preview.html, /data-predicted-effects="registered-capability"/);
   assert.match(preview.html, new RegExp(`<code>${capabilityId}</code>`));
+  assert.match(preview.html, /<p class="eyebrow">Master<\/p>/u);
+  assert.match(preview.html, /<p>Check the details, then confirm\.<\/p>/u);
+  assert.match(
+    preview.html,
+    /<button class="primary-action" type="submit">Confirm /u,
+  );
+  const escapedUrl = recordUrl.replaceAll('&', '&amp;');
+  assert.ok(
+    preview.html.includes(`<form method="post" action="${escapedUrl}">`),
+  );
+  const cancel = /<a class="secondary-action" href="([^"]+)">Cancel<\/a>/u.exec(
+    preview.html,
+  );
+  assert.equal(cancel?.[1], escapedUrl);
   assert.equal(hiddenValue(preview.html, 'idempotencyKey'), renderedKey);
+  assert.equal(hiddenValue(preview.html, 'recordId'), recordId);
+  assert.equal(hiddenValue(preview.html, 'operationId'), operationId);
+  assert.equal(hiddenValue(preview.html, 'expectedRevision'), '1');
+  assert.ok(hiddenValue(preview.html, 'confirmationGrant'));
+  const server = createSurfaceRuntimeServer(entry, gateways);
+  try {
+    const base = await listen(server);
+    const returned = await fetch(
+      new URL(cancel![1]!.replaceAll('&amp;', '&'), base),
+      {
+        headers: { authorization: 'a' },
+      },
+    );
+    assert.equal(returned.status, 200);
+    const html = await returned.text();
+    assert.match(html, /data-surface-archetype="record"/u);
+    assert.doesNotMatch(html, /data-confirmation-step=/u);
+  } finally {
+    server.close();
+  }
   assert.equal(executor.operationCalls.length, 0);
 });
 
