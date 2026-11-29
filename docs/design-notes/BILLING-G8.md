@@ -96,3 +96,5 @@ The total is 372.00. Arrears time bills 8 days, so the allowance is 64 h, the bi
    - the compiler field rules.
 5. The ruling: the 10-day/day-8 case earns 80 h; a held term earns its held days.
 6. Reader 64 floor, the release mismatch, and existing pins unchanged.
+
+7. N1 (targeted review, non-blocking) fixed: `met.length !== 1` restored in `periodUsage` (meter-readings.ts) so a segment met by more than one possession piece pends instead of being rated against one allowance.

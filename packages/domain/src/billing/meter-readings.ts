@@ -76,11 +76,12 @@ export function periodUsage(
     const met = clip(pieces, a.at, b.at);
     if (!met.length) continue;
     if (!clip(met, start, end).length) continue;
-    // One piece (two pieces, as in a swap, cannot both cover the segment),
+    // Exactly one piece (a swap or an overlap pends),
     // inside the period, with neither reading on a junction between legs.
     const from = Math.max(a.at, bounds.pickup),
       to = Math.min(b.at, bounds.lastReturn);
     if (
+      met.length !== 1 ||
       met[0]!.start > from ||
       met[0]!.end < to ||
       met[0]!.start < start ||
