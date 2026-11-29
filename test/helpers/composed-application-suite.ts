@@ -5208,7 +5208,8 @@ export function assertSalesVerificationCoverage(
     sales_order: 30,
     // SALES-PARITY: list price, discount, tax code and frozen rate;
     // SALES-EXTRAS: the price list that priced it.
-    sales_order_line: 17,
+    // G15 records the price basis, source row and override actor.
+    sales_order_line: 20,
     sales_order_shipped: 10,
     // SALES-PARITY: carrier, reference type and reference, then six ship-to lines.
     shipment: 29,
@@ -5244,7 +5245,8 @@ export function assertPayablesVerificationCoverage(
   );
   for (const [local, count] of Object.entries({
     // PAYABLES: the vendor bill documents, shaped as the receivables ones.
-    vendor_bill: 23,
+    // X26 freezes the amount stated by the supplier.
+    vendor_bill: 24,
     vendor_bill_line: 17,
     vendor_payment: 17,
     vendor_credit: 15,

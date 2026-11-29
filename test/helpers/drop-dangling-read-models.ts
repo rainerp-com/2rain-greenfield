@@ -13,6 +13,18 @@ export function dropDanglingReadModels(
     const targetId = (value as Record<string, unknown>).targetId;
     return typeof targetId === 'string' ? targetId : null;
   };
+  // Removing a module also removes the value declarations owned by its fields.
+  if (
+    Array.isArray(definition.resolvedValues) &&
+    Array.isArray(definition.fields)
+  ) {
+    const fieldIds = new Set(definition.fields.map((field) => field.fieldId));
+    const kept = definition.resolvedValues.filter((rule) =>
+      fieldIds.has(rule.fieldId),
+    );
+    if (kept.length) definition.resolvedValues = kept;
+    else delete definition.resolvedValues;
+  }
   const queries = definition.queries as Array<Record<string, unknown>>;
   const present = new Set(queries.map((query) => String(query.queryId)));
   const plainGet = new Map<string, string>();
