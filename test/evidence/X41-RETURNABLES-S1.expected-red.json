@@ -69,6 +69,23 @@
           "expected": "an event committed without its receipt"
         }
       ]
+    },
+    {
+      "name": "custody-read-grant",
+      "claim": "The writer rechecks the current read grant for every bound operand.",
+      "file": "db/migrations/0087_custody_events.sql",
+      "original": "IF NOT platform.custody_permitted(company,operand->>'permission',operand->>'resource') THEN",
+      "replacement": "IF false AND NOT platform.custody_permitted(company,operand->>'permission',operand->>'resource') THEN",
+      "test": {
+        "files": ["test/postgres/custody-events.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/custody-events.test.ts",
+          "name": "a foreign lot and a missing lot have identical refusals",
+          "expected": "an unreadable operand was distinguishable from an unknown lot"
+        }
+      ]
     }
   ]
 }

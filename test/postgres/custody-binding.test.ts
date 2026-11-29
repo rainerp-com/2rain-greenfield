@@ -69,7 +69,7 @@ test(
                 local,
                 {
                   name: 'Movement ' + day,
-                  [count]: quantity,
+                  [count]: String(quantity),
                   [date]: {
                     schemaVersion: 'northstar.date-time-value/v1',
                     civil: day + 'T10:00:00',

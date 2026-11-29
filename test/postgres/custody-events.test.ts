@@ -163,6 +163,7 @@ test('custody event storage', async (t) => {
             date?: string;
             cap?: number;
             skipReceipt?: boolean;
+            readPermission?: string;
           } = {},
         ) => {
           const grant = randomUUID(),
@@ -187,7 +188,8 @@ test('custody event storage', async (t) => {
                 revision: 1,
                 order: 1,
                 owned: true,
-                permission: 'example.office:permission.write',
+                permission:
+                  options.readPermission ?? 'example.office:permission.write',
                 resource,
               },
             ],
@@ -382,6 +384,14 @@ test('custody event storage', async (t) => {
             const other = await post('issue', 1, undefined, {
               company: randomUUID(),
             });
+            const local = await post('issue', 1);
+            await assert.rejects(
+              post('return', 1, local.event_id, {
+                readPermission: 'example.office:permission.hidden',
+              }),
+              { message: 'custody.unavailable' },
+              'an unreadable operand was distinguishable from an unknown lot',
+            );
             for (const id of [other.event_id, randomUUID()]) {
               await assert.rejects(
                 post('return', 1, id),

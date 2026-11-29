@@ -408,92 +408,107 @@ class CustodyExecutor implements RegisteredCapabilityOperationExecutor {
       ],
     );
     const args = [grant, companyId, idempotencyKey, inputDigest, p.effect];
-    const result = await new PostgresTrustService(
-      this.service.pool,
-    ).executeIdempotentAcceptedMutation(
-      req.context,
-      actor,
-      { actionId, idempotencyKey, inputDigest, releaseId, releaseContentHash },
-      async (client) => {
-        const row = (
-          await client.query<{
-            event_id: string;
-            invocation_id: string;
-            position_id: string;
-          }>('SELECT * FROM platform.custody_append($1,$2,$3,$4,$5)', args)
-        ).rows[0]!;
-        const metadata = {
-          event: { classification: 'INTERNAL' as const, value: row.event_id },
-          position: {
-            classification: 'INTERNAL' as const,
-            value: row.position_id,
-          },
-        };
-        return {
-          mutationResult: { eventId: row.event_id },
-          command: {
-            actionId,
-            releaseId,
-            releaseContentHash,
-            invocationId: row.invocation_id,
-            channel: req.channel,
-            correlationId: randomUUID(),
-            causationId: null,
-            metadata,
-            policy: {
-              decision: 'ALLOW',
-              schemaVersion: POLICY_DECISION_EVIDENCE_VERSION,
-              policyVersion: req.policyVersion,
-              evaluatorVersion: req.policyEvaluatorVersion,
-              relevantInputs: metadata,
+    const result = await new PostgresTrustService(this.service.pool)
+      .executeIdempotentAcceptedMutation(
+        req.context,
+        actor,
+        {
+          actionId,
+          idempotencyKey,
+          inputDigest,
+          releaseId,
+          releaseContentHash,
+        },
+        async (client) => {
+          const row = (
+            await client.query<{
+              event_id: string;
+              invocation_id: string;
+              position_id: string;
+            }>('SELECT * FROM platform.custody_append($1,$2,$3,$4,$5)', args)
+          ).rows[0]!;
+          const metadata = {
+            event: { classification: 'INTERNAL' as const, value: row.event_id },
+            position: {
+              classification: 'INTERNAL' as const,
+              value: row.position_id,
             },
-            change: {
-              recordId: p.effect.sourceId,
-              recordType: p.effect.sourceType,
-              revision:
-                p.input.arguments.parentRevision ?? p.input.expectedRevision,
-              changeDocumentId: randomUUID(),
-              changes: [
-                {
-                  fieldId: 'custodyEvent',
-                  classification: 'INTERNAL',
-                  oldState: { state: 'ABSENT' },
-                  newState: { state: 'VALUE', value: row.event_id },
-                },
-              ],
+          };
+          return {
+            mutationResult: { eventId: row.event_id },
+            command: {
+              actionId,
+              releaseId,
+              releaseContentHash,
+              invocationId: row.invocation_id,
+              channel: req.channel,
+              correlationId: randomUUID(),
+              causationId: null,
+              metadata,
+              policy: {
+                decision: 'ALLOW',
+                schemaVersion: POLICY_DECISION_EVIDENCE_VERSION,
+                policyVersion: req.policyVersion,
+                evaluatorVersion: req.policyEvaluatorVersion,
+                relevantInputs: metadata,
+              },
+              change: {
+                recordId: p.effect.sourceId,
+                recordType: p.effect.sourceType,
+                revision:
+                  p.input.arguments.parentRevision ?? p.input.expectedRevision,
+                changeDocumentId: randomUUID(),
+                changes: [
+                  {
+                    fieldId: 'custodyEvent',
+                    classification: 'INTERNAL',
+                    oldState: { state: 'ABSENT' },
+                    newState: { state: 'VALUE', value: row.event_id },
+                  },
+                ],
+              },
+              event: {
+                eventType: actionId.replace(':operation.', ':event.'),
+                eventSchemaVersion: 'northstar.custody/v1',
+                eventId: randomUUID(),
+                payload: metadata,
+              },
+              outbox: {
+                outboxId: randomUUID(),
+                deduplicationKey: row.invocation_id,
+              },
             },
-            event: {
-              eventType: actionId.replace(':operation.', ':event.'),
-              eventSchemaVersion: 'northstar.custody/v1',
-              eventId: randomUUID(),
-              payload: metadata,
-            },
-            outbox: {
-              outboxId: randomUUID(),
-              deduplicationKey: row.invocation_id,
-            },
-          },
-        };
-      },
-      undefined,
-      async (client) => {
-        await client.query(
-          'SELECT platform.custody_lock($1,$2,$3,$4,$5)',
-          args,
-        );
-      },
-    );
-    const back = await this.service.queryGateway.invoke(req.view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: req.readBackDefinition.queryId,
-      arguments: req.authorization.readBackArguments,
-    });
+          };
+        },
+        undefined,
+        async (client) => {
+          await client.query(
+            'SELECT platform.custody_lock($1,$2,$3,$4,$5)',
+            args,
+          );
+        },
+      )
+      .catch((error: unknown) => {
+        if (error instanceof Error && error.message === 'custody.unavailable')
+          return unavailable();
+        throw error;
+      });
+    const back = await this.service.queryGateway
+      .invoke(req.view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: req.readBackDefinition.queryId,
+        arguments: req.authorization.readBackArguments,
+      })
+      .catch((error: unknown) => {
+        if (error instanceof SemanticQueryPolicyDeniedError) return null;
+        throw error;
+      });
     return {
       kind: 'semanticOperationResult',
       schemaVersion: SEMANTIC_OPERATION_RESULT_VERSION,
       operationId: actionId,
       outcome: 'succeeded',
-      readBack: back.records[0] ?? null,
+      readBack: back?.records[0] ?? null,
       unsupportedReason: null,
       trust: {
         invocationId: result.invocationId,
