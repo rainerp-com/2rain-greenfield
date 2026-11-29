@@ -1,0 +1,48 @@
+A L1a      applied+compiled
+A L1b      unsupported  {"message":"Add these fields to your own record types for now.","missingCapability":"decimal, money, quantity, currency and long-text fields on built-in record types","status":"unsupported","patchIndex":1}
+A L2a      unsupported  {"message":"A record page can show four links and a list can show sixteen columns.","missingCapability":"additional links on this record type","status":"unsupported","patchIndex":1}
+A L2w      applied+compiled
+A L2b      unsupported  {"message":"Choose a tenant record type with its own list and record page.","missingCapability":"links on this source record type","status":"unsupported","patchIndex":2}
+A L2c      invalid  {"issues":["patches.1.states: Too big: expected array to have <=8 items"],"status":"invalid"}
+A L3a      applied+compiled
+A L3b      applied+compiled
+A L3w      applied+compiled
+A L4a      applied+compiled
+A L4d      applied, compile threw  ["CANON_VALIDATION_BINDING_UNSUPPORTED | $.formulaRules[0] | Choose a visible field of the same type, currency and unit through one declared relation."]
+A L5a      applied+compiled
+A L5c      applied, compile threw  ["CANON_VALIDATION_BINDING_UNSUPPORTED | $.formulaRules[0] | Choose a visible field of the same type, currency and unit through one declared relation."]
+A L6a      applied+compiled
+A L6b      refused  {"code":"CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET","message":"Lines cannot have date-time fields yet.","status":"refused","patchIndex":9}
+A L6b2     refused  {"code":"CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET","message":"Lines cannot have Address fields.","status":"refused","patchIndex":9}
+A L6c      applied+compiled
+A L6c2     draft-threw  "Error: Unavailable Map field northstar.app:relation.custom_stop_load"
+A L6d      applied, compile threw  ["CANON_DATE_TIME_CONSUMER_UNSUPPORTED | $.formulaRules | dateTime field northstar.app:field.custom_stop_window_closes cannot be a comparison operand; comparing date-time values is a capability gap."]
+A L6e      applied+compiled
+A L7a      applied+compiled
+A L7b      applied, compile threw  ["CANON_VALIDATION_BINDING_UNSUPPORTED | $.formulaRules[0] | Bind the rule to active create and update operations for this record type."]
+A L8a      unsupported  {"message":"This record type already has a line table, or its generated line type name is in use.","missingCapability":"multiple line tables","status":"unsupported","patchIndex":12}
+A L8w      applied+compiled
+A L9a      applied+compiled
+A L9b      unsupported  {"message":"Choose a tenant record type with its own list and record page.","missingCapability":"links on this source record type","status":"unsupported","patchIndex":14}
+A L9c      unsupported  {"message":"A record page can show four links and a list can show sixteen columns.","missingCapability":"additional links on this record type","status":"unsupported","patchIndex":14}
+A L9w      applied+compiled
+A L9d      applied+compiled
+A L10a     applied+compiled
+A L11a     applied+compiled
+A L11b     invalid  {"issues":["workflow.trigger: Invalid input"],"status":"invalid"}
+A L11c     applied+compiled
+B LB1      compiled
+B LB2      compiled
+B LB3      failed  ["COMPILER_TYPE_INVALID | $.derivedDecimals | northstar.app:field.custom_rate_quote_total"]
+B LB3a     failed  ["COMPILER_TYPE_INVALID | $.derivedDecimals | northstar.app:field.custom_rate_quote_total"]
+B LB3b     failed  ["COMPILER_TYPE_INVALID | $.derivedDecimals | northstar.app:field.custom_rate_quote_total"]
+B LB4      compile-threw  ["CANON_KIND_UNSUPPORTED | $.derivedDecimals[3].expression.right.kind | "]
+B LB5      compile-threw  ["CANON_DATE_TIME_CONSUMER_UNSUPPORTED | $.derivedDecimals | "]
+B LB6      failed  ["COMPILER_TYPE_INVALID | $.rollups | northstar.app:field.custom_load_shipment_weight"]
+B LB7      compiled
+B LB8      compiled
+B LB8t     compiled
+B LB9      compile-threw  ["CANON_SCHEMA_INVALID | $.rollups[1] | "]
+B LB10     compiled
+B LB11     compiled
+B LB12     compiled
