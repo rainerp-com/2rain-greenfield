@@ -195,6 +195,7 @@ const suiteDefinitions = [
       'test/postgres/commercial-totals.test.ts',
       'test/postgres/counter-sale.test.ts',
       'test/postgres/customer-credit.test.ts',
+      'test/postgres/document-tax-issue.test.ts',
       'test/postgres/expected-receipts.test.ts',
       'test/postgres/fulfillment.test.ts',
       'test/postgres/open-items.test.ts',
@@ -257,7 +258,6 @@ const suiteDefinitions = [
       'test/postgres/declared-list.test.ts',
       'test/postgres/document-attachments.test.ts',
       'test/postgres/document-numbering.test.ts',
-      'test/postgres/document-tax-issue.test.ts',
       'test/postgres/document-tax.test.ts',
       'test/postgres/document-templates.test.ts',
       'test/postgres/ledger-books-by-hand.test.ts',
@@ -337,10 +337,11 @@ const suiteDefinitions = [
     // SPEED-1: the page budget serves the composed application beside the
     // commercial workflows.
     discoveryPattern:
-      '{test/postgres/**/@(commercial-totals|expected-receipts|open-items|payables|purchase-approvals|purchase-order-ending|receiving-authorization|workflow-engine-fact).test.ts,test/performance/page-budget.test.ts}',
+      '{test/postgres/**/@(commercial-totals|document-tax-issue|expected-receipts|open-items|payables|purchase-approvals|purchase-order-ending|receiving-authorization|workflow-engine-fact).test.ts,test/performance/page-budget.test.ts}',
     expectedFiles: [
       'test/performance/page-budget.test.ts',
       'test/postgres/commercial-totals.test.ts',
+      'test/postgres/document-tax-issue.test.ts',
       'test/postgres/expected-receipts.test.ts',
       'test/postgres/open-items.test.ts',
       'test/postgres/payables.test.ts',
