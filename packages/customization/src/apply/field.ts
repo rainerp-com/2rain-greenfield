@@ -20,6 +20,7 @@ import {
   LOGICAL_TYPES,
   declareLogicalFields,
   fieldDefinition,
+  uniqueFieldProblem,
 } from './field-definition.js';
 import {
   type Json,
@@ -124,6 +125,17 @@ export function addField(
       );
   }
   const lineHeader = lineTableHeader(authored, entityId);
+  const problem = uniqueFieldProblem(
+    [field],
+    entity.companyOwnership,
+    Boolean(lineHeader),
+  );
+  if (problem) return problem;
+  if (field.unique && field.required)
+    return unsupported(
+      'required unique field on an existing type',
+      `Add "${field.label}" as optional so existing rows can leave it empty.`,
+    );
   if (lineHeader && !lineHeader.editor)
     return unsupported(
       'fields on this line table',
@@ -194,17 +206,21 @@ export function addField(
     prior.field.scale === field.scale &&
     JSON.stringify(prior.field.currency) === JSON.stringify(field.currency) &&
     prior.field.unit === field.unit &&
+    prior.field.unique === field.unique &&
     (!isTenantId(entityId) ||
       Boolean(prior.field.required) === Boolean(field.required));
-  if (
-    !bindExisting &&
-    siblings.some(
-      (candidate) =>
-        candidate.fieldId === fieldId ||
-        String(candidate.label).toLowerCase() ===
-          field.label.trim().toLowerCase(),
-    )
-  ) {
+  const fieldExists = siblings.some(
+    (candidate) =>
+      candidate.fieldId === fieldId ||
+      String(candidate.label).toLowerCase() ===
+        field.label.trim().toLowerCase(),
+  );
+  if (fieldExists && field.unique)
+    return unsupported(
+      'uniqueness on an existing field',
+      `"${field.label}" already exists. Uniqueness can be declared when adding a new field.`,
+    );
+  if (!bindExisting && fieldExists) {
     return refusal(
       'CUSTOMIZE_DUPLICATE_LABEL',
       `${String(entity.label)} already has a field called "${field.label.trim()}".`,

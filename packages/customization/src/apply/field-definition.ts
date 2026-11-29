@@ -9,7 +9,7 @@ import {
   logicalUnitId,
 } from '@north-star/canonical-model';
 import type { CustomField } from '../patch.js';
-import { STORED_MONEY_CURRENCIES } from '../patch.js';
+import { STORED_MONEY_CURRENCIES, unsupported } from '../patch.js';
 import {
   type Json,
   type Outcome,
@@ -20,6 +20,32 @@ import {
   version,
 } from './shared.js';
 
+export function uniqueFieldProblem(
+  fields: readonly CustomField[],
+  ownership: unknown,
+  line: boolean,
+): Outcome | null {
+  for (const field of fields) {
+    if (!field.unique) continue;
+    if (field.type !== 'text' && field.type !== 'number')
+      return unsupported(
+        'unique field type',
+        `"${field.label}" is ${field.type}. Choose single-line text or a whole number for a unique field.`,
+      );
+    if (field.unique === 'company' && ownership !== 'entityOwned')
+      return unsupported(
+        'company uniqueness on a shared record type',
+        `"${field.label}" can be unique per company only on a company-owned type.`,
+      );
+    if (field.unique === 'parent' && !line)
+      return unsupported(
+        'parent uniqueness on a header',
+        `"${field.label}" can be unique per parent only on a line table.`,
+      );
+  }
+  return null;
+}
+
 export function fieldDefinition(
   namespace: string,
   entityId: string,
@@ -28,6 +54,7 @@ export function fieldDefinition(
 ): Json {
   const required = field.required === true;
   const common = {
+    ...(field.unique ? { businessKey: { scope: field.unique } } : {}),
     classification: 'internal',
     defaultSemantics: required ? 'none' : 'nullable',
     entity: {

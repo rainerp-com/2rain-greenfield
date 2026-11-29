@@ -2,6 +2,7 @@ import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
+import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
 import {
   CUSTOMIZATION_CHANGE_MEMBER_KINDS,
   CUSTOMIZATION_MEMBER_SCHEMAS,
@@ -218,6 +219,10 @@ export const DRAFTER_KINDS = {
     guidance:
       'Show an exact decimal value on a record page from the calculated display targets. Include listSurfaceId only when both fields are on that list. Needs its own draft.',
   },
+  addDerivedValue: {
+    input: member('addDerivedValue'),
+    guidance: DERIVED_VALUE_DRAFTER_GUIDANCE,
+  },
   addRecordTemplateBindingRevision: {
     input: z.strictObject({
       kind: z.literal('addRecordTemplateBindingRevision'),
@@ -287,6 +292,16 @@ export const DRAFTER_KINDS = {
     input: DRAFTER_SELECTION_SCHEMAS.addUploadCategory,
     guidance:
       'A new internal upload category on a listed files field (filesField: its ID).',
+  },
+  declareOpenItem: {
+    input: member('declareOpenItem'),
+    guidance:
+      'Make a company-owned record type you built a document a counterparty owes or is owed: an invoice, bill or fee note (side debit), a payment, receipt or credit note (side credit); receivable for customers, payable for suppliers. It needs, earlier in the change set or already built: a required link to the counterparty (counterparty: its relation ID northstar.app:relation.custom_<record type local>_<link label local>), a currency field, a text number field, money fields Subtotal, Total, Applied and Balance on that currency, a lifecycle with Draft, Open, Partially settled, Settled and Void and the actions Issue (Draft to Open) and optionally Void (Open to Void), and either a line table with a money amount (lines: {relation: northstar.app:relation.custom_<record type local>_lines_parent, amountField}) or an entered money amount (amountField). Field IDs are northstar.app:field.custom_<record type local>_<label local>, line fields northstar.app:field.custom_<record type local>_lines_<label local>, states northstar.app:state.custom_<record type local>_<state label local>, actions northstar.app:transition.custom_<record type local>_<action label local>. numbering.prefix is the number prefix in capitals, such as INV. The number and figures are written only when issued and paid.',
+  },
+  declareOpenItemApplication: {
+    input: member('declareOpenItemApplication'),
+    guidance:
+      "A record type that moves an amount from a credit-side document (source: its required link to it) to a debit-side document of the same direction (target: its required link to it), such as a payment application or a credit applied to an invoice. Declare both documents with declareOpenItem earlier. amountField is a decimal field at the documents' scale. Only the platform writes these records.",
   },
   narrowPermission: {
     input: member('narrowPermission'),
@@ -445,7 +460,11 @@ function typeText(node: Json): string {
 
 /** One line per kind: its keys and their types, then its guidance. */
 export function describeDrafterKind(kind: DrafterKindName): string {
-  const spec: DrafterKind = DRAFTER_KINDS[kind];
+  return describeDrafterSpec(kind, DRAFTER_KINDS[kind]);
+}
+
+/** One kind's full description from its table entry (also for a simulated kind). */
+export function describeDrafterSpec(kind: string, spec: DrafterKind): string {
   const schema = jsonSchema(spec.input);
   const properties = (schema.properties ?? {}) as Record<string, Json>;
   const required = new Set((schema.required ?? []) as string[]);
@@ -458,8 +477,92 @@ export function describeDrafterKind(kind: DrafterKindName): string {
   return `- ${kind} {kind, ${keys.join(', ')}}: ${spec.guidance}`;
 }
 
-export function drafterKindLines(): readonly string[] {
-  return DRAFTER_KIND_NAMES.map(describeDrafterKind);
+export function drafterKindLines(
+  kinds: readonly DrafterKindName[] = DRAFTER_KIND_NAMES,
+): readonly string[] {
+  return kinds.map(describeDrafterKind);
+}
+
+// ------------------------------------------------- the catalog (DRAFT-BUDGET-1)
+
+/** The second stage's answer asking for kinds it was not offered. */
+export const NEED_KINDS = 'needKinds' as const;
+/** At most this many kinds are chosen for one request (stage 1). */
+export const MAX_CHOSEN_DRAFTER_KINDS = 12;
+const MAX_PURPOSE_LENGTH = 160;
+
+/**
+ * Kinds a request can be drafted with, as the first drafting stage chooses
+ * them: every covered kind but changeSet (grouping follows from choosing
+ * several kinds).
+ */
+export const DRAFTER_CATALOG_KINDS = Object.freeze(
+  DRAFTER_KIND_NAMES.filter((kind) => kind !== 'changeSet'),
+);
+
+/** A kind's one-line purpose: the first sentence of its own guidance. */
+export function drafterKindPurpose(spec: DrafterKind): string {
+  const guidance = spec.guidance;
+  const first = /^(.+?[.!?])(?:\s|$)/su.exec(guidance)?.[1] ?? guidance;
+  return first.length > MAX_PURPOSE_LENGTH
+    ? `${first.slice(0, MAX_PURPOSE_LENGTH - 1)}…`
+    : first;
+}
+
+/**
+ * The compact catalog the first stage reads: one line per kind, a name and a
+ * purpose, generated from the same table as the full descriptions. Its size
+ * grows by one short line per new member, never by a member's schema.
+ */
+export function drafterCatalogLines(
+  table: Readonly<Record<string, DrafterKind>> = DRAFTER_KINDS,
+): readonly string[] {
+  return Object.entries(table)
+    .filter(([kind]) => kind !== 'changeSet')
+    .map(([kind, spec]) => `- ${kind}: ${drafterKindPurpose(spec)}`);
+}
+
+export function isDrafterKind(kind: unknown): kind is DrafterKindName {
+  return (
+    typeof kind === 'string' &&
+    (DRAFTER_KIND_NAMES as readonly string[]).includes(kind)
+  );
+}
+
+/**
+ * The kinds one drafted tool input uses: its own kind and, for a change set,
+ * each member's. `unsupported` uses none. Unknown kinds are returned as
+ * written so the caller can refuse them.
+ */
+export function drafterKindsOf(input: unknown): readonly string[] {
+  const kind = (input as { kind?: unknown } | null)?.kind;
+  if (typeof kind !== 'string' || kind === 'unsupported') return [];
+  const patches = (input as { patches?: unknown }).patches;
+  const members =
+    kind === 'changeSet' && Array.isArray(patches)
+      ? patches.map((member) => (member as { kind?: unknown } | null)?.kind)
+      : [];
+  return [
+    ...new Set([
+      kind,
+      ...members.map((member) =>
+        typeof member === 'string' ? member : String(member),
+      ),
+    ]),
+  ];
+}
+
+/**
+ * The kinds the second stage is offered for a chosen set: the chosen kinds,
+ * plus changeSet when any of them may be a change-set member.
+ */
+export function offeredDrafterKinds(
+  chosen: readonly DrafterKindName[],
+): readonly DrafterKindName[] {
+  const set = new Set<DrafterKindName>(chosen);
+  if (chosen.some((kind) => DRAFTER_MEMBER_KINDS.includes(kind)))
+    set.add('changeSet');
+  return DRAFTER_KIND_NAMES.filter((kind) => set.has(kind));
 }
 
 function merge(schemas: readonly Json[]): Record<string, unknown> {
@@ -488,7 +591,11 @@ function merge(schemas: readonly Json[]): Record<string, unknown> {
  * top-level object) whose properties are the union of every covered kind's
  * keys, generated from the same schemas as the descriptions.
  */
-export function drafterToolSchema(): Readonly<Record<string, unknown>> {
+export function drafterToolSchema(
+  kinds: readonly DrafterKindName[] = DRAFTER_KIND_NAMES,
+  /** Kinds not offered that the model may ask for instead (kind "needKinds"). */
+  askable: readonly DrafterKindName[] = [],
+): Readonly<Record<string, unknown>> {
   const schemaOf = (kind: DrafterKindName) => {
     const spec: DrafterKind = DRAFTER_KINDS[kind];
     const schema = sanitize(jsonSchema(spec.input)) as Json;
@@ -496,30 +603,50 @@ export function drafterToolSchema(): Readonly<Record<string, unknown>> {
     for (const key of spec.hidden ?? []) delete properties[key];
     return { ...schema, properties };
   };
-  const members = DRAFTER_MEMBER_KINDS.map(schemaOf);
+  const memberKinds = DRAFTER_MEMBER_KINDS.filter((kind) =>
+    kinds.includes(kind),
+  );
   const memberSchema = {
     type: 'object',
     properties: {
-      kind: { type: 'string', enum: [...DRAFTER_MEMBER_KINDS] },
-      ...merge(members),
+      kind: { type: 'string', enum: [...memberKinds] },
+      ...merge(memberKinds.map(schemaOf)),
     },
     required: ['kind'],
   };
-  const top = DRAFTER_KIND_NAMES.filter((kind) => kind !== 'changeSet').map(
-    schemaOf,
-  );
+  const top = kinds.filter((kind) => kind !== 'changeSet').map(schemaOf);
   return Object.freeze({
     type: 'object',
     properties: {
-      kind: { type: 'string', enum: [...DRAFTER_KIND_NAMES, 'unsupported'] },
-      ...merge(top),
-      patches: {
-        type: 'array',
-        items: memberSchema,
-        minItems: 2,
-        maxItems: MAX_CUSTOMIZATION_CHANGE_PATCHES,
+      kind: {
+        type: 'string',
+        enum: [
+          ...kinds,
+          'unsupported',
+          ...(askable.length ? [NEED_KINDS] : []),
+        ],
       },
+      ...merge(top),
+      ...(kinds.includes('changeSet') && memberKinds.length
+        ? {
+            patches: {
+              type: 'array',
+              items: memberSchema,
+              minItems: 2,
+              maxItems: MAX_CUSTOMIZATION_CHANGE_PATCHES,
+            },
+          }
+        : {}),
       missingCapability: { type: 'string' },
+      ...(askable.length
+        ? {
+            needKinds: {
+              type: 'array',
+              items: { type: 'string', enum: [...askable] },
+              minItems: 1,
+            },
+          }
+        : {}),
     },
     required: ['kind'],
   });

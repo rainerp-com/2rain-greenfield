@@ -22,6 +22,7 @@ export interface VerificationScenario {
     | 'resolverAuthority'
     | 'searchableExclusion'
     | 'typedErrorSurface'
+    | 'uniquenessExact'
     | 'uniquenessFold';
   readonly probePolarity: 'declaredOutcome' | 'positiveAndNegative';
   readonly provider: 'realPostgresql';
