@@ -27,11 +27,19 @@ CI tier: pending full
 - Posting coverage is unavailable. “Posted through” is deferred to S2. Books start, accounting close and inventory close have separate labels.
 - Provisional migration 0087 and query reader 10. Before the first tenant, exercise the preceding reader against this specimen and both report queries (rule 21c).
 
+**S1 fix round**
+
+- Finding 1 → `4c91d4063`. Ordinary income and expense openings start in the fiscal year of the From date. For EUR revenue on October 15 with an April fiscal year, opening is 0.00, period credits 5.00 and closing −5.00. `report-gl-fiscal-opening` removes that floor and must fail on this row.
+- Finding 2 → `4c91d4063`. Fiscal detail includes only flow accounts, in both the totals and the journal lines.
+- Finding 3 → `4c91d4063`. The column reads “Running balance (entry order)”.
+- Finding 4 → `4c91d4063`. The related boundary uses its declared Record and field labels. The coverage note reads “Posting coverage unavailable”.
+- Note 5 → S2. When adding “Posted through”, use the instant of the page’s held snapshot for “Read”. The S1 statement timestamp can be later than that snapshot.
+
 **Silent-harm controls**
 
 The queries admit up to 10,000 candidate facts and joins, 500 groups, 50 displayed lines per page, 2 MiB, 2 seconds per statement and a 5-second request budget. An over-budget inquiry asks for a narrower filter.
 
-The manifest covers seven mutations. `report-company-grant` removes the journal grant, `report-company-facts` mixes companies sharing account IDs, `report-civil-end` includes the next day, `report-side` swaps account debit and credit, `report-fiscal` forces January, `report-one-snapshot` admits the next statement snapshot and `report-withheld` replaces missing amounts with zero.
+Alongside the fiscal-opening control, `report-company-grant` removes the journal grant, `report-company-facts` mixes companies sharing account IDs, `report-civil-end` includes the next day, `report-side` swaps account debit and credit, `report-fiscal` forces January, `report-one-snapshot` admits the next statement snapshot and `report-withheld` replaces missing amounts with zero.
 
 **Test it yourself**
 
@@ -53,7 +61,7 @@ The manifest covers seven mutations. `report-company-grant` removes the journal 
 
 ```record-claim
 {
-  "schemaVersion":"northstar.record-claim/v1","packet":"LEDGER-REPORTS-1","base":"88093fc0ef7ad1d7149ee46ed6827b687524a287","head":"2d62e9491273ab023e386ee89ba1491eca64e03d",
+  "schemaVersion":"northstar.record-claim/v1","packet":"LEDGER-REPORTS-1","base":"88093fc0ef7ad1d7149ee46ed6827b687524a287","head":"4c91d4063ed8cee60f2faa39412c065164cd04ce",
   "changedPaths":[
     "apps/web/release/app.authored.json","apps/web/release/app.compiled.json","apps/web/release/current-policy-bindings.json","apps/web/src/component-registry.ts",
     "apps/web/src/record-inquiries.ts","apps/web/src/surface-runtime.ts","db/migrations/0087_ledger_report_reads.sql","db/schema.snapshot.json",
