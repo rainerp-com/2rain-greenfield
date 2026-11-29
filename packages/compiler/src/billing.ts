@@ -4,6 +4,10 @@ import {
   BILLING_TERMS_CAPABILITY,
   billingEvidenceQuery,
 } from '../../canonical-model/src/billing.js';
+import {
+  BILLING_PARENT_QUERY_KEY,
+  billingPlanRoles,
+} from '../../canonical-model/src/billing-role-sources.js';
 import { serviceUseProvider } from '../../canonical-model/src/service-evidence.js';
 
 // Quote declarations can be compiled before sources attach. A live binding
@@ -129,6 +133,44 @@ export function billingBindingProblem(
       if (p.components.some((c) => c.kind === 'fixed' && c.perQuantity))
         return 'BILLING_METER_SOURCE_REQUIRED';
     }
+    // BILLING-G8: cumulative readings beside an interval or service-use
+    // source, as reading and instant pairs on the billed record. A reading is
+    // an exact quantity in its stream's unit, its instant a date-time; every
+    // bound field is distinct and selected by the evidence query. The parse
+    // already ties each declared stream to exactly one meter.
+    const readings = b.meterReadings;
+    if (readings) {
+      const fields = readings.flatMap((m) =>
+        m.readings.flatMap((r) => [r.readingFieldId, r.instantFieldId]),
+      );
+      // Under service use the return moves and the agreed end does not, so
+      // a reading stamped with the agreed end would sit in the wrong cycle
+      // (build review finding 4).
+      if (
+        arrears?.kind === 'periodMeter' ||
+        (billingEvidenceQuery(arrears) !== undefined &&
+          readings.some((m) =>
+            m.readings.some(
+              (r) => r.instantFieldId === b.agreedInterval?.endFieldId,
+            ),
+          )) ||
+        new Set(fields).size !== fields.length ||
+        readings.some((m) =>
+          m.readings.some((r) => {
+            const type = selectedField(source, r.readingFieldId)?.fieldType;
+            return (
+              type?.kind !== 'quantityFieldType' ||
+              type.baseUnit.targetId !== m.unit ||
+              type.scale > 9 ||
+              type.precision - type.scale > 18 ||
+              selectedField(source, r.instantFieldId)?.fieldType.kind !==
+                'dateTimeFieldType'
+            );
+          }),
+        )
+      )
+        return 'BILLING_METER_SOURCE_REQUIRED';
+    }
     const evidence = billingEvidenceQuery(arrears);
     if (evidence) {
       // Any read model that implements the declared service-use protocol can
@@ -158,55 +200,19 @@ export function billingBindingProblem(
       arrears.kind !== 'agreedInterval'
     )
       return 'BILLING_SOURCE_FIELDS_REQUIRED';
-    // The plan declares which source field holds each commercial role. The
-    // role is checked by the field's declaration, never by its name: both are
-    // required stored text on the billed entity, and a currency holds exactly
-    // one ISO 4217 code. An optional free-text field such as notes cannot bind.
-    const roleField = (fieldId: string) => {
-      const field = selectedField(source, fieldId);
-      return field?.fieldType.kind === 'textFieldType' &&
-        field.presence === 'required'
-        ? field.fieldType
-        : undefined;
-    };
-    // B7: a bound record quantity is a required exact number on the billed
-    // record, in the service unit when it carries one.
-    const quantityProblem = (fieldId: string | undefined) => {
-      if (fieldId === undefined) return false;
-      const field = selectedField(source, fieldId);
-      const type = field?.fieldType;
-      return (
-        field?.presence !== 'required' ||
-        !(
-          type?.kind === 'integerFieldType' ||
-          ((type?.kind === 'exactDecimalFieldType' ||
-            (type?.kind === 'quantityFieldType' &&
-              type.baseUnit.targetId === p.serviceUnit)) &&
-            type.scale <= 9 &&
-            type.precision - type.scale <= 18)
-        )
-      );
-    };
+    // The plan declares which source holds each commercial role, resolved
+    // by declaration through the shared engine-role resolver, never by name:
+    // a required text or a required link for the customer, one ISO 4217 code
+    // for the currency, an instant (stored or logical) for each bound, on the
+    // billed record or its parent. An optional free-text field such as notes
+    // cannot bind.
     if (
       b.evidenceFieldId ||
       !interval ||
-      quantityProblem(interval.quantityFieldId) ||
-      interval.customerFieldId === interval.currencyFieldId ||
-      !roleField(interval.customerFieldId) ||
-      roleField(interval.currencyFieldId)?.maximumLength !== 3 ||
       outer?.queryType !== 'get' ||
-      !outer.selections.some(
-        (s) => s.field.targetId === interval.customerFieldId,
-      ) ||
-      !outer.selections.some(
-        (s) => s.field.targetId === interval.currencyFieldId,
-      ) ||
-      interval.startFieldId === interval.endFieldId ||
-      selectedField(source, interval.startFieldId)?.fieldType.kind !==
-        'dateTimeFieldType' ||
-      selectedField(source, interval.endFieldId)?.fieldType.kind !==
-        'dateTimeFieldType' ||
+      !billingPlanRoles(def, p) ||
       (arrears?.kind !== 'periodMeter' &&
+        !readings &&
         p.components.some((c) => c.kind === 'meter'))
     )
       return 'BILLING_SOURCE_FIELDS_REQUIRED';
@@ -219,7 +225,9 @@ export function billingBindingProblem(
       model?.capability.targetId !== BILLING_QUOTE_CAPABILITY ||
       model.queries.evidence?.targetId !== b.evidenceQueryId ||
       !model.resultFields.explanation ||
-      Object.keys(model.queries).length !== 1 ||
+      Object.keys(model.queries).some(
+        (key) => key !== 'evidence' && key !== BILLING_PARENT_QUERY_KEY,
+      ) ||
       Object.keys(model.resultFields).length !== 1 ||
       outer.sourceEntity.targetId !== source?.sourceEntity.targetId ||
       selectedField(terms, b.termsFieldId)?.fieldType.kind !==

@@ -43,6 +43,7 @@ import {
 } from '@north-star/canonical-model';
 import { recordTemplateDeclarationProblem } from './record-template-admission.js';
 import { billingReleaseMismatch } from '../../canonical-model/src/billing.js';
+import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
   popupDeclarationProblem,
   popupBindingsProblem,
@@ -1046,6 +1047,11 @@ function verifyCompiledRelease(
           billingPlans,
           payload,
           reference.requiredRuntimeCapability.minimumVersion,
+          billingPlans
+            ? billingRoleBindings(
+                parseNormalizedApplicationPackageJson(revision.desiredState),
+              )
+            : [],
         )
       )
         throw integrity(

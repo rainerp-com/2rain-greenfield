@@ -95,9 +95,9 @@
     {
       "name": "billing-role-required",
       "claim": "Optional free text cannot carry the customer or currency role.",
-      "file": "packages/compiler/src/billing.ts",
-      "original": "        field.presence === 'required'",
-      "replacement": "        true",
+      "file": "packages/canonical-model/src/billing-role-sources.ts",
+      "original": "    return f?.fieldType.kind === 'textFieldType' && f.presence === 'required'",
+      "replacement": "    return f?.fieldType.kind === 'textFieldType' && true",
       "test": {
         "files": ["test/postgres/billing-terms.test.ts"],
         "namePattern": "^the plan binds its customer and currency by declared role, not by field name$"
@@ -113,9 +113,9 @@
     {
       "name": "billing-role-currency-code",
       "claim": "The currency role holds exactly one three-letter code.",
-      "file": "packages/compiler/src/billing.ts",
-      "original": "      roleField(interval.currencyFieldId)?.maximumLength !== 3 ||",
-      "replacement": "      !roleField(interval.currencyFieldId) ||",
+      "file": "packages/canonical-model/src/billing-role-sources.ts",
+      "original": "    text(currency)?.maximumLength !== 3 ||",
+      "replacement": "    text(currency) === undefined ||",
       "test": {
         "files": ["test/postgres/billing-terms.test.ts"],
         "namePattern": "^the plan binds its customer and currency by declared role, not by field name$"
@@ -131,9 +131,9 @@
     {
       "name": "billing-role-distinct",
       "claim": "One field cannot carry both the customer and the currency role.",
-      "file": "packages/compiler/src/billing.ts",
-      "original": "      interval.customerFieldId === interval.currencyFieldId ||",
-      "replacement": "      false ||",
+      "file": "packages/canonical-model/src/billing-role-sources.ts",
+      "original": "    interval.customerFieldId === interval.currencyFieldId ||",
+      "replacement": "    false ||",
       "test": {
         "files": ["test/postgres/billing-terms.test.ts"],
         "namePattern": "^the plan binds its customer and currency by declared role, not by field name$"
@@ -383,9 +383,9 @@
     {
       "name": "billing-quantity-field",
       "claim": "A bound record quantity is a required exact number on the billed record.",
-      "file": "packages/compiler/src/billing.ts",
-      "original": "      quantityProblem(interval.quantityFieldId) ||",
-      "replacement": "      false ||",
+      "file": "packages/canonical-model/src/billing-role-sources.ts",
+      "original": "      (field(quantity)?.presence !== 'required' ||",
+      "replacement": "      (false ||",
       "test": {
         "files": ["test/postgres/billing-terms.test.ts"],
         "namePattern": "^a bound record quantity is a required exact number on the billed record$"
@@ -1490,8 +1490,8 @@
       "name": "billing-advance-time-reader",
       "claim": "Advance time takes reader 59: rung 57 refuses it by name.",
       "file": "packages/canonical-model/src/billing.ts",
-      "original": "floor: advanceTime",
-      "replacement": "floor: false",
+      "original": ": advanceTime\n      ? BILLING_ADVANCE_TIME_READER",
+      "replacement": ": false\n      ? BILLING_ADVANCE_TIME_READER",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "^B2 time: refusals, one commercial quantity, and the advance-time reader$"

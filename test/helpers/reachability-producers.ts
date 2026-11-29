@@ -115,7 +115,7 @@ export const reachabilityProducers = [
     'test/agent/operations-agent.test.ts',
     'test/agent/party-discovery.test.ts',
   ]),
-  nodeProducer('architecture', 'quality', 'test:architecture', [
+  nodeProducer('architecture', 'architecture', 'test:architecture', [
     'test/architecture/**/*.test.ts',
   ]),
   nodeProducer(
@@ -126,90 +126,126 @@ export const reachabilityProducers = [
     'apps/web/package.json',
   ),
   nodeProducer('postgres-1', 'postgres', 'test:postgres:1', [
-    'test/postgres/customization-validation.test.ts',
-  ]),
-  nodeProducer('postgres-2', 'postgres', 'test:postgres:2', [
-    'test/postgres/report-company-reader.test.ts',
-  ]),
-  nodeProducer('postgres-3', 'postgres', 'test:postgres:3', [
-    'test/postgres/{!(address-connector|agent-dev-tasks|agent-tasks|billing-terms|board-policy|booking-serving|boot-capabilities|build-eval|build-eval-rate-plans|catalog-extras|commercial-totals|composed-application|counter-sale|customer-credit|customization|customization-display|customization-formulas|customization-governed-reads|customization-inspection|customization-live|customization-validation|customization-world|date-time-field|declared-list|document-attachments|document-numbering|document-templates|expected-receipts|fulfillment|inventory-backdate-policy|inventory-backup-restore|inventory-dimension-set-replay|inventory-documents|inventory-onhand|inventory-posting|inventory-reconciliation|inventory-stock-count|inventory-stock-counts|inventory-storage|inventory-terminal-state|inventory-valuation|item-stock|ledger-books-by-hand|ledger-journal-core|line-logical-fields|line-totals|locations|logical-fields|migrations|module-index-conformance|module-storage-transition|open-items|order-lists|order-lists-supply|order-pages|packing-retrieval|payables|period-lock-commands|planner-map|presentation-list|price-lists|purchase-approvals|purchase-order-ending|query-filter-lowering|receivables|receiving-authorization|record-template-library|replenishment|report-admission|report-analysis|report-analysis-reader|report-company-reader|report-v2-provider|request-runtime-view|stock-serializer|workflow-consumer|workflow-engine-fact|workflow-record-created|workflow-record-transitioned),*/**/*}.test.ts',
-  ]),
-  nodeProducer('postgres-4', 'postgres', 'test:postgres:4', [
-    'test/postgres/customization-live.test.ts',
-    'test/postgres/ledger-books-by-hand.test.ts',
-  ]),
-  nodeProducer('postgres-5', 'postgres', 'test:postgres:5', [
-    'test/postgres/document-numbering.test.ts',
-    'test/postgres/locations.test.ts',
-    'test/postgres/report-analysis.test.ts',
-  ]),
-  nodeProducer('postgres-6', 'postgres', 'test:postgres:6', [
-    'test/postgres/customization-inspection.test.ts',
-    'test/postgres/module-storage-transition.test.ts',
-    'test/postgres/workflow-consumer.test.ts',
-  ]),
-  nodeProducer('postgres-7', 'postgres', 'test:postgres:7', [
-    'test/postgres/workflow-record-created.test.ts',
-    'test/postgres/workflow-record-transitioned.test.ts',
-  ]),
-  nodeProducer('postgres-8', 'postgres', 'test:postgres:8', [
-    'test/postgres/record-template-library.test.ts',
-    'test/postgres/request-runtime-view.test.ts',
-  ]),
-  nodeProducer('postgres-9', 'postgres', 'test:postgres:9', [
-    'test/postgres/boot-capabilities.test.ts',
-    'test/postgres/customization-world.test.ts',
-    'test/postgres/ledger-journal-core.test.ts',
-    'test/postgres/module-index-conformance.test.ts',
-  ]),
-  nodeProducer('postgres-10', 'postgres', 'test:postgres:10', [
-    'test/postgres/booking-serving.test.ts',
-    'test/postgres/line-totals.test.ts',
-  ]),
-  nodeProducer('postgres-11', 'postgres', 'test:postgres:11', [
-    'test/postgres/agent-dev-tasks.test.ts',
-    'test/postgres/customization-governed-reads.test.ts',
-    'test/postgres/migrations.test.ts',
-    'test/postgres/report-admission.test.ts',
-  ]),
-  nodeProducer('postgres-12', 'postgres', 'test:postgres:12', [
-    'test/postgres/declared-list.test.ts',
-    'test/postgres/document-templates.test.ts',
-    'test/postgres/report-analysis-reader.test.ts',
-  ]),
-  nodeProducer('postgres-13', 'postgres', 'test:postgres:13', [
-    'test/postgres/board-policy.test.ts',
-    'test/postgres/customization-display.test.ts',
-    'test/postgres/planner-map.test.ts',
-  ]),
-  nodeProducer('postgres-14', 'postgres', 'test:postgres:14', [
-    'test/postgres/agent-tasks.test.ts',
-    'test/postgres/customization-formulas.test.ts',
-    'test/postgres/document-attachments.test.ts',
-  ]),
-  nodeProducer('postgres-15', 'postgres', 'test:postgres:15', [
-    'test/postgres/catalog-extras.test.ts',
-    'test/postgres/line-logical-fields.test.ts',
-    'test/postgres/logical-fields.test.ts',
-    'test/postgres/query-filter-lowering.test.ts',
-    'test/postgres/report-v2-provider.test.ts',
-  ]),
-  nodeProducer('postgres-16', 'postgres', 'test:postgres:16', [
-    'test/postgres/address-connector.test.ts',
-    'test/postgres/build-eval-rate-plans.test.ts',
-    'test/postgres/presentation-list.test.ts',
-  ]),
-  nodeProducer('postgres-17', 'postgres', 'test:postgres:17', [
     'test/postgres/customization.test.ts',
   ]),
-  nodeProducer('postgres-18', 'postgres', 'test:postgres:18', [
+  nodeProducer('postgres-2', 'postgres', 'test:postgres:2', [
+    'test/postgres/billing-terms.test.ts',
+  ]),
+  nodeProducer('postgres-3', 'postgres', 'test:postgres:3', [
+    'test/postgres/{!(address-authority|address-connector|agent-dev-tasks|agent-tasks|billing-terms|board-policy|booking-serving|boot-capabilities|build-eval|build-eval-rate-plans|catalog-extras|commercial-totals|composed-application|counter-sale|customer-credit|customization|customization-display|customization-formulas|customization-governed-reads|customization-inspection|customization-live|customization-validation|customization-world|date-time-field|declared-list|document-attachments|document-numbering|document-templates|engine-role-binding|expected-receipts|fulfillment|inventory-backdate-policy|inventory-backup-restore|inventory-dimension-set-replay|inventory-documents|inventory-onhand|inventory-posting|inventory-reconciliation|inventory-stock-count|inventory-stock-counts|inventory-storage|inventory-terminal-state|inventory-valuation|item-stock|ledger-document-post|line-logical-fields|line-totals|logical-fields|module-runtime|module-storage-transition|open-items|order-lists|order-lists-supply|order-pages|packing-retrieval|payables|period-lock-commands|planner-map|presentation-list|price-lists|purchase-approvals|purchase-order-ending|receivables|receiving-authorization|record-template-library|replenishment|report-analysis|report-analysis-reader|report-company-reader|request-runtime-view|speed-fixes|stock-serializer|workflow-consumer|workflow-engine-fact|workflow-record-created|workflow-record-transitioned),*/**/*}.test.ts',
+  ]),
+  nodeProducer('postgres-4', 'postgres', 'test:postgres:4', [
     'test/postgres/date-time-field.test.ts',
   ]),
-  nodeProducer('postgres-19', 'postgres', 'test:postgres:19', [
+  nodeProducer('postgres-5', 'postgres', 'test:postgres:5', [
     'test/postgres/build-eval.test.ts',
   ]),
+  nodeProducer('postgres-6', 'postgres', 'test:postgres:6', [
+    'test/postgres/customization-validation.test.ts',
+  ]),
+  nodeProducer('postgres-7', 'postgres', 'test:postgres:7', [
+    'test/postgres/report-company-reader.test.ts',
+  ]),
+  nodeProducer('postgres-8', 'postgres', 'test:postgres:8', [
+    'test/postgres/customization-live.test.ts',
+  ]),
+  nodeProducer('postgres-9', 'postgres', 'test:postgres:9', [
+    'test/postgres/report-analysis.test.ts',
+  ]),
+  nodeProducer('postgres-10', 'postgres', 'test:postgres:10', [
+    'test/postgres/customization-world.test.ts',
+  ]),
+  nodeProducer('postgres-11', 'postgres', 'test:postgres:11', [
+    'test/postgres/workflow-consumer.test.ts',
+  ]),
+  nodeProducer('postgres-12', 'postgres', 'test:postgres:12', [
+    'test/postgres/workflow-record-created.test.ts',
+  ]),
+  nodeProducer('postgres-13', 'postgres', 'test:postgres:13', [
+    'test/postgres/record-template-library.test.ts',
+  ]),
+  nodeProducer('postgres-14', 'postgres', 'test:postgres:14', [
+    'test/postgres/line-totals.test.ts',
+  ]),
+  nodeProducer('postgres-15', 'postgres', 'test:postgres:15', [
+    'test/postgres/customization-governed-reads.test.ts',
+  ]),
+  nodeProducer('postgres-16', 'postgres', 'test:postgres:16', [
+    'test/postgres/document-templates.test.ts',
+  ]),
+  nodeProducer('postgres-17', 'postgres', 'test:postgres:17', [
+    'test/postgres/document-attachments.test.ts',
+  ]),
+  nodeProducer('postgres-18', 'postgres', 'test:postgres:18', [
+    'test/postgres/planner-map.test.ts',
+  ]),
+  nodeProducer('postgres-19', 'postgres', 'test:postgres:19', [
+    'test/postgres/logical-fields.test.ts',
+  ]),
   nodeProducer('postgres-20', 'postgres', 'test:postgres:20', [
-    'test/postgres/billing-terms.test.ts',
+    'test/postgres/build-eval-rate-plans.test.ts',
+  ]),
+  nodeProducer('postgres-21', 'postgres', 'test:postgres:21', [
+    'test/postgres/presentation-list.test.ts',
+  ]),
+  nodeProducer('postgres-22', 'postgres', 'test:postgres:22', [
+    'test/postgres/line-logical-fields.test.ts',
+  ]),
+  nodeProducer('postgres-23', 'postgres', 'test:postgres:23', [
+    'test/postgres/board-policy.test.ts',
+  ]),
+  nodeProducer('postgres-24', 'postgres', 'test:postgres:24', [
+    'test/postgres/agent-tasks.test.ts',
+  ]),
+  nodeProducer('postgres-25', 'postgres', 'test:postgres:25', [
+    'test/postgres/agent-dev-tasks.test.ts',
+  ]),
+  nodeProducer('postgres-26', 'postgres', 'test:postgres:26', [
+    'test/postgres/booking-serving.test.ts',
+  ]),
+  nodeProducer('postgres-27', 'postgres', 'test:postgres:27', [
+    'test/postgres/report-analysis-reader.test.ts',
+  ]),
+  nodeProducer('postgres-28', 'postgres', 'test:postgres:28', [
+    'test/postgres/request-runtime-view.test.ts',
+  ]),
+  nodeProducer('postgres-29', 'postgres', 'test:postgres:29', [
+    'test/postgres/workflow-record-transitioned.test.ts',
+  ]),
+  nodeProducer('postgres-30', 'postgres', 'test:postgres:30', [
+    'test/postgres/address-connector.test.ts',
+  ]),
+  nodeProducer('postgres-31', 'postgres', 'test:postgres:31', [
+    'test/postgres/address-authority.test.ts',
+  ]),
+  nodeProducer('postgres-32', 'postgres', 'test:postgres:32', [
+    'test/postgres/boot-capabilities.test.ts',
+  ]),
+  nodeProducer('postgres-33', 'postgres', 'test:postgres:33', [
+    'test/postgres/customization-inspection.test.ts',
+  ]),
+  nodeProducer('postgres-34', 'postgres', 'test:postgres:34', [
+    'test/postgres/declared-list.test.ts',
+  ]),
+  nodeProducer('postgres-35', 'postgres', 'test:postgres:35', [
+    'test/postgres/customization-display.test.ts',
+  ]),
+  nodeProducer('postgres-36', 'postgres', 'test:postgres:36', [
+    'test/postgres/document-numbering.test.ts',
+  ]),
+  nodeProducer('postgres-37', 'postgres', 'test:postgres:37', [
+    'test/postgres/customization-formulas.test.ts',
+  ]),
+  nodeProducer('postgres-38', 'postgres', 'test:postgres:38', [
+    'test/postgres/ledger-document-post.test.ts',
+  ]),
+  nodeProducer('postgres-39', 'postgres', 'test:postgres:39', [
+    'test/postgres/catalog-extras.test.ts',
+    'test/postgres/speed-fixes.test.ts',
+  ]),
+  nodeProducer('postgres-40', 'postgres', 'test:postgres:40', [
+    'test/postgres/module-runtime.test.ts',
+    'test/postgres/module-storage-transition.test.ts',
   ]),
   nodeProducer(
     'postgres-composed',
@@ -230,6 +266,7 @@ export const reachabilityProducers = [
       'test/postgres/receiving-authorization.test.ts',
       'test/postgres/open-items.test.ts',
       'test/postgres/workflow-engine-fact.test.ts',
+      'test/postgres/engine-role-binding.test.ts',
       // SPEED-1: the page budget serves the composed application too.
       'test/performance/page-budget.test.ts',
     ],

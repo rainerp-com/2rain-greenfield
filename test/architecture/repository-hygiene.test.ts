@@ -119,6 +119,7 @@ const suiteDefinitions = [
       'test/integration/disclosure-tier-round-trip.test.ts',
       'test/integration/document-http.test.ts',
       'test/integration/document-pdf.test.ts',
+      'test/integration/engine-role-binding.test.ts',
       'test/integration/field-kind-round-trip.test.ts',
       'test/integration/location-runtime.test.ts',
       'test/integration/module-runtime.test.ts',
@@ -161,6 +162,7 @@ const suiteDefinitions = [
       'test/architecture/record-state-writers.test.ts',
       'test/architecture/release-activation-boundary.test.ts',
       'test/architecture/release-persistence-boundary.test.ts',
+      'test/architecture/renumber.test.ts',
       'test/architecture/repository-hygiene.test.ts',
       'test/architecture/request-runtime-view-boundary.test.ts',
       'test/architecture/surface-data-binding.test.ts',
@@ -193,6 +195,7 @@ const suiteDefinitions = [
       'test/postgres/commercial-totals.test.ts',
       'test/postgres/counter-sale.test.ts',
       'test/postgres/customer-credit.test.ts',
+      'test/postgres/engine-role-binding.test.ts',
       'test/postgres/expected-receipts.test.ts',
       'test/postgres/fulfillment.test.ts',
       'test/postgres/open-items.test.ts',
@@ -323,6 +326,26 @@ const suiteDefinitions = [
       'test:postgres:18',
       'test:postgres:19',
       'test:postgres:20',
+      'test:postgres:21',
+      'test:postgres:22',
+      'test:postgres:23',
+      'test:postgres:24',
+      'test:postgres:25',
+      'test:postgres:26',
+      'test:postgres:27',
+      'test:postgres:28',
+      'test:postgres:29',
+      'test:postgres:30',
+      'test:postgres:31',
+      'test:postgres:32',
+      'test:postgres:33',
+      'test:postgres:34',
+      'test:postgres:35',
+      'test:postgres:36',
+      'test:postgres:37',
+      'test:postgres:38',
+      'test:postgres:39',
+      'test:postgres:40',
     ],
   },
   {
@@ -334,10 +357,11 @@ const suiteDefinitions = [
     // SPEED-1: the page budget serves the composed application beside the
     // commercial workflows.
     discoveryPattern:
-      '{test/postgres/**/@(commercial-totals|expected-receipts|open-items|payables|purchase-approvals|purchase-order-ending|receiving-authorization|workflow-engine-fact).test.ts,test/performance/page-budget.test.ts}',
+      '{test/postgres/**/@(commercial-totals|engine-role-binding|expected-receipts|open-items|payables|purchase-approvals|purchase-order-ending|receiving-authorization|workflow-engine-fact).test.ts,test/performance/page-budget.test.ts}',
     expectedFiles: [
       'test/performance/page-budget.test.ts',
       'test/postgres/commercial-totals.test.ts',
+      'test/postgres/engine-role-binding.test.ts',
       'test/postgres/expected-receipts.test.ts',
       'test/postgres/open-items.test.ts',
       'test/postgres/payables.test.ts',
@@ -913,6 +937,26 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:18',
     'corepack pnpm test:postgres:19',
     'corepack pnpm test:postgres:20',
+    'corepack pnpm test:postgres:21',
+    'corepack pnpm test:postgres:22',
+    'corepack pnpm test:postgres:23',
+    'corepack pnpm test:postgres:24',
+    'corepack pnpm test:postgres:25',
+    'corepack pnpm test:postgres:26',
+    'corepack pnpm test:postgres:27',
+    'corepack pnpm test:postgres:28',
+    'corepack pnpm test:postgres:29',
+    'corepack pnpm test:postgres:30',
+    'corepack pnpm test:postgres:31',
+    'corepack pnpm test:postgres:32',
+    'corepack pnpm test:postgres:33',
+    'corepack pnpm test:postgres:34',
+    'corepack pnpm test:postgres:35',
+    'corepack pnpm test:postgres:36',
+    'corepack pnpm test:postgres:37',
+    'corepack pnpm test:postgres:38',
+    'corepack pnpm test:postgres:39',
+    'corepack pnpm test:postgres:40',
     'corepack pnpm test:postgres:composed',
     'corepack pnpm test:postgres:commercial',
     'corepack pnpm test:postgres:sales',
@@ -934,6 +978,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   }
   assert.match(workflow, /^permissions:\n {2}contents: read$/mu);
   assert.match(workflow, /^ {2}quality:$/mu);
+  assert.match(workflow, /^ {2}architecture:$/mu);
   assert.match(workflow, /^ {2}performance:$/mu);
   assert.match(workflow, /^ {2}postgres:$/mu);
   assert.match(workflow, /^ {2}postgres-composed:$/mu);

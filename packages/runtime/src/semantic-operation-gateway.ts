@@ -633,9 +633,52 @@ export class SemanticOperationExecutionFailedError extends Error {
   readonly code = 'SEMANTIC_OPERATION_EXECUTION_FAILED' as const;
   override readonly name = 'SemanticOperationExecutionFailedError';
 
-  constructor() {
-    super('semantic operation execution failed');
+  /** SQLSTATE of a resource/availability fault (class 53 or 57), else null. */
+  readonly sqlState: string | null;
+  /** The underlying fault's message, carried only for resource faults. */
+  readonly detail: string | null;
+
+  constructor(cause?: unknown) {
+    const fault = resourceFaultOf(cause);
+    super(
+      fault
+        ? `semantic operation execution failed: SQLSTATE ${fault.sqlState}: ${fault.message}`
+        : 'semantic operation execution failed',
+      fault ? { cause } : undefined,
+    );
+    this.sqlState = fault?.sqlState ?? null;
+    this.detail = fault?.message ?? null;
   }
+}
+
+/**
+ * PostgreSQL resource (class 53, e.g. 53100 disk_full) and operator/availability
+ * (class 57, e.g. 57P01-57P03) SQLSTATEs. These are infrastructure faults, not
+ * business refusals; the first one must stay visible to the caller and logs.
+ */
+export function resourceFaultOf(
+  error: unknown,
+): { sqlState: string; message: string } | null {
+  if (typeof error !== 'object' || error === null) return null;
+  const candidates: unknown[] = [error];
+  if (error instanceof AggregateError) candidates.push(...error.errors);
+  if ('cause' in error) candidates.push(error.cause);
+  for (const candidate of candidates) {
+    if (
+      typeof candidate === 'object' &&
+      candidate !== null &&
+      'code' in candidate &&
+      typeof candidate.code === 'string' &&
+      /^(?:53|57)[0-9A-Z]{3}$/.test(candidate.code)
+    ) {
+      const message =
+        'message' in candidate && typeof candidate.message === 'string'
+          ? candidate.message
+          : '';
+      return { sqlState: candidate.code, message };
+    }
+  }
+  return null;
 }
 
 export class SemanticOperationPolicyDeniedError extends Error {
@@ -2394,12 +2437,12 @@ function stableFailureCode(error: unknown): string {
   return 'SEMANTIC_OPERATION_EXECUTION_FAILED';
 }
 
-function typedOperationFailure(error: unknown): Error {
+export function typedOperationFailure(error: unknown): Error {
   return error instanceof Error &&
     (stableFailureCode(error) !== 'SEMANTIC_OPERATION_EXECUTION_FAILED' ||
       error instanceof RequestRuntimeViewIntegrityError)
     ? error
-    : new SemanticOperationExecutionFailedError();
+    : new SemanticOperationExecutionFailedError(error);
 }
 
 function resolveOperationComparisonAgainstImage(

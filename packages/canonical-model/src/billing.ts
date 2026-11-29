@@ -31,6 +31,18 @@ export const BILLING_PRICING_READER = 57;
 export const BILLING_ADVANCE_TIME_READER = 59;
 // Rung 59 also admits amount discounts (slice f, same packet): rung 57
 // parses only percent discounts.
+/** G1: a role read beyond a stored value of the billed record (a customer
+ * link, a logical dateTime start or end, a billed line's parent). The plan's
+ * calculation is unchanged; only the read is new, so a release that reads
+ * every role as before keeps its bytes and reader. Rung 60, assigned at
+ * TRAIN-AE (57-59 are BILLING-1 s3a-ii-b/c and WORKFLOW-3 s1b). */
+export const BILLING_ROLE_SOURCE_READER = 60;
+/** Cumulative meter readings on the billed record beside an interval or
+ * service-use source (BILLING-G8): time and metered use on one plan. Rung 59
+ * refuses the key, and so does rung 60, so a plan that declares it takes its
+ * own rung. Rung 64, kept at TRAIN-AF (61-63 are LINE-ROWS-1; gaps are
+ * allowed). */
+export const BILLING_METER_READINGS_READER = 64;
 export const BILLING_QUOTE_CAPABILITY = 'northstar.billing:capability.quote';
 export const BILLING_TERMS_CAPABILITY = 'northstar.billing:capability.terms';
 export const billingPeriods = [
@@ -265,6 +277,25 @@ export const BillingPlanSchema = z
             }),
           ])
           .optional(),
+        // BILLING-G8: cumulative readings of each meter stream, as reading
+        // and instant field pairs on the billed record (pickup, checkpoints,
+        // return). A pair with either value empty is not a reading yet.
+        meterReadings: z
+          .array(
+            z.strictObject({
+              streamId: id,
+              unit: id,
+              readings: z
+                .array(
+                  z.strictObject({ readingFieldId: id, instantFieldId: id }),
+                )
+                .min(1)
+                .max(16),
+            }),
+          )
+          .min(1)
+          .max(8)
+          .optional(),
         publishOperationId: id,
         overrideOperationId: id,
         assignmentOperationId: id,
@@ -388,6 +419,25 @@ export const BillingPlanSchema = z
       }
     }
     if (used.size !== slots.size) issue('Unused or unknown billing slots');
+    // BILLING-G8: every declared reading stream is one meter's stream and
+    // unit, and every meter beside readings has its stream declared.
+    const readings = plan.bindings?.meterReadings;
+    if (readings) {
+      const meters = plan.components.filter((c) => c.kind === 'meter');
+      const key = (s: { streamId: string; unit: string }) =>
+        JSON.stringify([s.streamId, s.unit]);
+      const declared = new Set(readings.map(key));
+      if (
+        declared.size !== readings.length ||
+        new Set(readings.map((r) => r.streamId)).size !== readings.length ||
+        readings.some((r) => !meters.some((m) => key(m) === key(r))) ||
+        meters.some((m) => !declared.has(key(m)))
+      )
+        issue('Meter readings declare each meter stream once');
+      // A periodMeter record is one cycle's readings: two meter sources.
+      if (plan.bindings?.arrearsSource?.kind === 'periodMeter')
+        issue('Meter readings replace a period meter source');
+    }
     // Calculation v5 (B2 timing, then the s3a-ii-b pricing keys). Only a
     // recurring fixed fee bills in advance; every other admitted key is rated.
     // Any v5 key requires stated timing (no implicit timing under v5).
@@ -655,14 +705,29 @@ export function hasBillingAmountDiscount(plan: unknown): boolean {
   );
 }
 
+/** Whether a plan declares meter readings on its source (BILLING-G8, the
+ * meter-readings reader). It reads the stored JSON shape. */
+export function hasBillingMeterReadings(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.bindings) &&
+    plan.bindings.meterReadings !== undefined
+  );
+}
+
 /** Whether a plan needs calculation v5: timing or a pricing key. */
 export function hasBillingV5Keys(plan: unknown): boolean {
   return hasBillingTiming(plan) || hasBillingPricing(plan);
 }
 
 /** The calculation version and reader floor a set of stored plans requires.
- * `calculation` is undefined when no plan binds an agreed interval. */
-export function billingReleaseTerms(plans: unknown) {
+ * `calculation` is undefined when no plan binds an agreed interval. A plan
+ * whose roles read beyond the billed record (`roleBindings`, the surface
+ * manifest's compiled reads) needs the role-source reader. */
+export function billingReleaseTerms(
+  plans: unknown,
+  roleBindings: unknown = undefined,
+) {
   const list = Array.isArray(plans) ? plans : [];
   const bound = (key: string) =>
     list.some((p) => isRecord(p) && isRecord(p.bindings) && p.bindings[key]);
@@ -674,6 +739,7 @@ export function billingReleaseTerms(plans: unknown) {
   const advanceTime = list.some(
     (p) => hasBillingAdvanceTime(p) || hasBillingAmountDiscount(p),
   );
+  const meterReadings = list.some(hasBillingMeterReadings);
   return {
     agreed,
     calculation: !agreed
@@ -685,7 +751,35 @@ export function billingReleaseTerms(plans: unknown) {
           : arrears
             ? BILLING_CYCLE_CALCULATION
             : BILLING_CALCULATION_VERSION,
-    floor: advanceTime
+    floor: Math.max(
+      Array.isArray(roleBindings) && roleBindings.length > 0
+        ? BILLING_ROLE_SOURCE_READER
+        : 0,
+      billingPlanFloor(
+        agreed,
+        arrears,
+        rules,
+        timed,
+        priced,
+        advanceTime,
+        meterReadings,
+      ),
+    ),
+  };
+}
+
+function billingPlanFloor(
+  agreed: boolean,
+  arrears: boolean,
+  rules: boolean,
+  timed: boolean,
+  priced: boolean,
+  advanceTime: boolean,
+  meterReadings: boolean,
+): number {
+  return meterReadings
+    ? BILLING_METER_READINGS_READER
+    : advanceTime
       ? BILLING_ADVANCE_TIME_READER
       : priced
         ? BILLING_PRICING_READER
@@ -697,8 +791,7 @@ export function billingReleaseTerms(plans: unknown) {
               ? BILLING_ARREARS_READER
               : agreed
                 ? BILLING_ALLOCATION_READER
-                : BILLING_READER,
-  };
+                : BILLING_READER;
 }
 
 /** The release loader's admission of billing (BILLING_PLAN_MISMATCH): the
@@ -710,14 +803,20 @@ export function billingReleaseMismatch(
   declared: unknown,
   payload: Record<string, unknown>,
   surfaceFloor: number,
+  // G1: the role reads the definition resolves to (billingRoleBindings), or
+  // null when its roles cannot bind. The manifest carries exactly these.
+  roleBindings: readonly unknown[] | null = [],
 ): boolean {
-  const terms = billingReleaseTerms(declared);
+  const terms = billingReleaseTerms(declared, roleBindings);
   const hasCalculation = Object.hasOwn(payload, 'billingCalculationVersion');
   const floor =
     terms.floor === BILLING_ALLOCATION_READER && !hasCalculation
       ? BILLING_INTERVAL_READER
       : terms.floor;
   return (
+    roleBindings === null ||
+    canonicalize(payload.billingRoleSources ?? null) !==
+      canonicalize(roleBindings.length ? roleBindings : null) ||
     canonicalize(payload.billingPlans ?? null) !==
       canonicalize(declared ?? null) ||
     (hasCalculation &&
@@ -737,6 +836,8 @@ export function billingReleaseMismatch(
         BILLING_TIMING_READER,
         BILLING_PRICING_READER,
         BILLING_ADVANCE_TIME_READER,
+        BILLING_ROLE_SOURCE_READER,
+        BILLING_METER_READINGS_READER,
       ].includes(surfaceFloor))
   );
 }

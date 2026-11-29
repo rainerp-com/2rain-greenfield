@@ -37,7 +37,9 @@ chartered once, worked continuously and merged on CI green. **A vertical is neve
 splits only at a user-observable boundary, and only by the orchestrator.
 
 **Partition by dependency, not by file.** The serialization in this codebase is
-the mount chain — `builder.ts`, the release lineage, the migration number — plus
+the mount chain — `builder.ts`, the release lineage, the migration number (in build mode, renumbered at merge by
+`scripts/renumber-migrations.mjs` and `scripts/renumber-rungs.mjs`; strict mode:
+still serializes) — plus
 the posting kernel and the three record files. Two verticals that both mount a
 module or both enter the posting kernel run **one after the other**; leases
 between them are pointless; two that share none of that run in parallel with no
@@ -103,6 +105,7 @@ continues. Mechanics: `mission-cadence`.
 
 - [Tiered CI](docs/execution/evidence-on-demand.md#packet-and-main-ci) runs quick on docs-only main ranges and full on executable, Critical or unbound ranges. Before pushing, run `node scripts/check-merge-window.mjs <owner> <tip>`. Executable or Critical integrations need an exact full green on that tip.
 - Lanes run no local PostgreSQL, so a migration or release change gets its schema snapshots from CI, never by hand: `gh workflow run evidence.yml --ref <branch carrying the workflow> -f mode=snapshots -f ref=<branch or full sha>`, then `gh run download <run-id> -n schema-snapshots-<full sha> -D <dir>` and copy `db/schema.snapshot.json` and `test/postgres/fresh-tenant-full-replay-schema.snapshot.json` in. [Details](docs/execution/evidence-on-demand.md#regenerating-the-schema-snapshots-without-postgresql-ci-9). The PostgreSQL shards each stay under an estimated time budget, checked by `pnpm preflight` ([how](docs/execution/evidence-on-demand.md#postgresql-shard-time-budget-ci-9)).
+- To see one new test file's full failure detail on CI without a control or train run: `gh workflow run evidence.yml --ref <branch carrying the workflow> -f mode=files -f ref=<full sha> -f files="test/postgres/x.test.ts"` (up to 5 files; refuses paths outside test/ or missing at the ref; full output in artifact `files-output-<sha>-<file>`).
 - Integrate up to three consecutive `--no-ff` merges on current main. Record each second parent in its own review-log row as `merged — no Critical path` or `merged — unread`.
 - **Evidence depth is proportionate.** One discriminating red per claim that a
   silent harm cannot happen. Elsewhere: tests. Nothing else is owed.
@@ -159,4 +162,4 @@ packet at a time; the tier matrix and the Fable confirm; the two-REVISE cap and
 the convergence questions; Band A negative controls outside the Critical set;
 the local full matrix as the acceptance gate; four parallel lanes; the
 orchestrator-never-edits rule; unbounded packet records. Each is preserved
-verbatim in the skills' `ARCHIVE.md` files with its date and its incidents.
+in the skills' `ARCHIVE.md` files with its date and its incidents.
