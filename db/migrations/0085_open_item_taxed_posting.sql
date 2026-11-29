@@ -302,7 +302,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   PERFORM FROM platform.ledger_companies p WHERE (p.tenant_id,p.environment_id,p.company_id)=(t,e,company) FOR SHARE;
   PERFORM FROM platform.ledger_account_maps m WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,company) FOR SHARE;
   IF NOT FOUND THEN RAISE EXCEPTION 'ledger.companyUnavailable'; END IF;
-  IF EXISTS (SELECT FROM platform.open_item_supplied_lines s WHERE (s.tenant_id,s.environment_id,s.item_id)=(t,e,item_id)
+  IF EXISTS (SELECT FROM platform.open_item_supplied_lines s WHERE (s.tenant_id,s.environment_id,s.item_id)=(t,e,open_item_post.item_id)
       AND s.released_at IS NULL AND (s.earned_through IS NULL OR s.earned_through > (facts->>'day')::date)) THEN
     RAISE EXCEPTION 'openItemPost.unearnedSuppliedLine'; END IF;
   SELECT sum((l->>'base')::numeric) INTO subtotal FROM jsonb_array_elements(facts->'lines') l;

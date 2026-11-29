@@ -176,7 +176,15 @@ test(
                     expectedRevision: 1,
                     arguments: {
                       total,
-                      postingDigest: (await previewPosting(pool,world,`custom_${kind}_action_issue`,recordId,company)).postingDigest,
+                      postingDigest: (
+                        await previewPosting(
+                          pool,
+                          world,
+                          `custom_${kind}_action_issue`,
+                          recordId,
+                          company,
+                        )
+                      ).postingDigest,
                       ...(kind !== 'receipt' && {
                         lineSetDigest: openItemLineSetDigest(ids),
                       }),

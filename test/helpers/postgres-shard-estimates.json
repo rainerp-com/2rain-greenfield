@@ -61,6 +61,7 @@
     "test/postgres/module-runtime.test.ts": 71,
     "test/postgres/module-storage-transition.test.ts": 68,
     "test/postgres/observability-health.test.ts": 2,
+    "test/postgres/open-item-taxed-posting.test.ts": 155,
     "test/postgres/party-runtime.test.ts": 14,
     "test/postgres/personal-inbox.test.ts": 4,
     "test/postgres/planner-map.test.ts": 320,

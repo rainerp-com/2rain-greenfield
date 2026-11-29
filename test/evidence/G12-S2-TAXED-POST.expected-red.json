@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "G12-S2-TAXED-POST",
+  "entries": [
+    {
+      "name": "g12-s2-exact-component",
+      "claim": "A qualified tax liability can only resolve the same component.",
+      "file": "db/migrations/0085_open_item_taxed_posting.sql",
+      "original": "          AND b.qualifier IS NOT DISTINCT FROM leg.qualifier",
+      "replacement": "          AND (b.qualifier IS NOT DISTINCT FROM leg.qualifier OR b.qualifier IS NULL)",
+      "test": {
+        "files": ["test/postgres/open-item-taxed-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-taxed-posting.test.ts",
+          "name": "PST requires its exact component",
+          "expected": "unbound PST resolved to the default account"
+        }
+      ]
+    },
+    {
+      "name": "g12-s2-company-account",
+      "claim": "Even a later writer cannot reference a different company’s account.",
+      "file": "db/migrations/0085_open_item_taxed_posting.sql",
+      "original": "  FOREIGN KEY (tenant_id, environment_id, company_id, account_id) REFERENCES platform.ledger_accounts",
+      "replacement": "  CHECK (account_id IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/open-item-taxed-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-taxed-posting.test.ts",
+          "name": "a company can only bind its own account",
+          "expected": "a foreign account entered the company map"
+        }
+      ]
+    },
+    {
+      "name": "g12-s2-stored-code",
+      "claim": "An equal-valued assessment of a different catalog code cannot be posted.",
+      "file": "db/migrations/0085_open_item_taxed_posting.sql",
+      "original": "          OR assessed.code IS DISTINCT FROM l->>'code'",
+      "replacement": "          OR false",
+      "test": {
+        "files": ["test/postgres/open-item-taxed-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-taxed-posting.test.ts",
+          "name": "the assessed code must equal the stored line code even at identical rates",
+          "expected": "issue accepted another stored tax code"
+        }
+      ]
+    },
+    {
+      "name": "g12-s2-earned-through",
+      "claim": "Revenue cannot be posted before the last earned business day.",
+      "file": "db/migrations/0085_open_item_taxed_posting.sql",
+      "original": "AND s.released_at IS NULL AND (s.earned_through IS NULL OR s.earned_through > (facts->>'day')::date)",
+      "replacement": "AND s.released_at IS NULL AND false",
+      "test": {
+        "files": ["test/postgres/open-item-taxed-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-taxed-posting.test.ts",
+          "name": "Billing Generate and Issue use earned lines and void mirrors each account",
+          "expected": "advance service revenue posted before the last earned day"
+        }
+      ]
+    },
+    {
+      "name": "g12-s2-confirmed-digest",
+      "claim": "A changed recipient or missing digest invalidates confirmation.",
+      "file": "db/migrations/0085_open_item_taxed_posting.sql",
+      "original": "IF g.input#>>'{arguments,postingDigest}' IS DISTINCT FROM plan->>'postingDigest' THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/open-item-taxed-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-taxed-posting.test.ts",
+          "name": "remapping between preview and issue invalidates confirmation",
+          "expected": "a stale or absent posting digest committed"
+        }
+      ]
+    },
+    {
+      "name": "g12-s2-missing-map",
+      "claim": "A missing map cannot be treated as the initial empty map.",
+      "file": "db/migrations/0085_open_item_taxed_posting.sql",
+      "original": "IF map_version IS NULL THEN RAISE EXCEPTION 'ledger.companyUnavailable'; END IF;",
+      "replacement": "map_version := coalesce(map_version,0);",
+      "test": {
+        "files": ["test/postgres/open-item-taxed-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-taxed-posting.test.ts",
+          "name": "a missing company map cannot preview or issue",
+          "expected": "preview accepted a missing map"
+        }
+      ]
+    }
+  ]
+}

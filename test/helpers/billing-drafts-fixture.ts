@@ -203,16 +203,25 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
     },
   };
   if (options.tax && options.posting) {
-    const base = authored.operations.find((op: Authored) => op.operationId.endsWith(':operation.bookkeeping_account_put'));
+    const base = authored.operations.find((op: Authored) =>
+      op.operationId.endsWith(':operation.bookkeeping_account_put'),
+    );
     assert.ok(base);
     const capability = 'northstar.ledger:capability.ledger_map_put';
     authored.capabilityRequirements.push({
-      ...authored.capabilityRequirements.find((c: Authored) => c.capabilityId === base.effect.capability.targetId),
+      ...authored.capabilityRequirements.find(
+        (c: Authored) => c.capabilityId === base.effect.capability.targetId,
+      ),
       capabilityId: capability,
     });
     authored.operations.push({
-      ...base, operationId: NS+':operation.bookkeeping_map_put', label: 'Bind account',
-      effect: {...base.effect, capability: ref('capabilityReference',capability)},
+      ...base,
+      operationId: NS + ':operation.bookkeeping_map_put',
+      label: 'Bind account',
+      effect: {
+        ...base.effect,
+        capability: ref('capabilityReference', capability),
+      },
     });
   }
   return { authored, bindings };

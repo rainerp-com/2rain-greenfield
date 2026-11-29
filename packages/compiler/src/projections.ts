@@ -1249,7 +1249,9 @@ function operationCatalogPayload(
               compilerSemanticProfileVersion,
               'booking' in operation ||
                 openItems.operations.has(operation.operationId) ||
-                (operation.effect.kind === 'registeredCapabilityEffect' && operation.effect.capability.targetId === LEDGER_MAP_PUT_CAPABILITY) ||
+                (operation.effect.kind === 'registeredCapabilityEffect' &&
+                  operation.effect.capability.targetId ===
+                    LEDGER_MAP_PUT_CAPABILITY) ||
                 argumentOperations.has(operation.operationId),
               templateOperations.has(operation.operationId),
               'entity' in operation.effect
