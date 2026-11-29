@@ -11,7 +11,6 @@ DECLARE plan jsonb; rows jsonb; minor smallint; BEGIN
   rows := coalesce(rows,'[]');
   IF jsonb_array_length(rows) <> jsonb_array_length(plan->'legs') THEN RAISE EXCEPTION 'ledger.accountUnavailable'; END IF;
   SELECT minor_unit INTO STRICT minor FROM platform.ledger_currencies WHERE currency_code = plan->>'currency';
-  RETURN plan || jsonb_build_object('legs',rows,'minorUnit',minor);
-END $$;
+  RETURN plan || jsonb_build_object('legs',rows,'minorUnit',minor); END $$;
 REVOKE ALL ON FUNCTION platform.open_item_issue_posting_review(uuid,text,uuid,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.open_item_issue_posting_review(uuid,text,uuid,uuid) TO north_star_runtime;
