@@ -28,8 +28,13 @@ for (const [job, wanted] of expected) {
 }
 for (const job of Object.keys(jobs))
   if (!expected.has(job)) throw new Error(`Unclassified CI job ${job}`);
-if (!quick && jobs['postgres-composed'].outputs.replay !== 'success')
-  throw new Error('The composed PostgreSQL replay must succeed');
+for (const job of [
+  'postgres-composed',
+  'postgres-composed-relation-install',
+  'postgres-composed-advancement',
+])
+  if (!quick && jobs[job].outputs.replay !== 'success')
+    throw new Error(`The ${job} PostgreSQL replay must succeed`);
 console.log(
   `CI ${tier}: all required jobs succeeded. Expected skips: ${[...expected]
     .filter(([, result]) => result === 'skipped')

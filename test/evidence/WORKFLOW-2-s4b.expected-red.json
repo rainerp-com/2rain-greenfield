@@ -9,11 +9,11 @@
       "original": "       AND a.fence = r.execution_fence\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/workflow-record-created.test.ts"]
+        "files": ["test/postgres/workflow-record-created-approval.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/workflow-record-created.test.ts",
+          "file": "test/postgres/workflow-record-created-approval.test.ts",
           "name": "recordCreated runs ask for approval in their own company, link only their trigger type and never restart themselves",
           "expected": "a staff-retried waiting approval is listed exactly once"
         }

@@ -207,12 +207,12 @@
       "original": "        (billingEvidenceQuery(arrears) !== undefined &&",
       "replacement": "        (false &&",
       "test": {
-        "files": ["test/postgres/billing-terms.test.ts"],
+        "files": ["test/postgres/billing-terms-compiler.test.ts"],
         "namePattern": "^BILLING-G8: meter readings beside an interval bind selected quantity and instant pairs on the billed record$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-terms.test.ts",
+          "file": "test/postgres/billing-terms-compiler.test.ts",
           "name": "BILLING-G8: meter readings beside an interval bind selected quantity and instant pairs on the billed record",
           "expected": "\\+ 'BILLING_EVIDENCE_SOURCE_REQUIRED'\\n- 'BILLING_METER_SOURCE_REQUIRED'"
         }

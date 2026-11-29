@@ -9,12 +9,12 @@
       "original": "    AND environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/customization.test.ts"],
+        "files": ["test/postgres/customization-label-upgrade.test.ts"],
         "namePattern": "a platform label upgrade"
       },
       "kills": [
         {
-          "file": "test/postgres/customization.test.ts",
+          "file": "test/postgres/customization-label-upgrade.test.ts",
           "name": "a platform label upgrade preserves the field and layout, waits for approval, activates and rolls back",
           "expected": "upgrade refusals must be tenant and environment scoped"
         }
@@ -27,12 +27,12 @@
       "original": " AND base_revision.provenance = 'firstParty'",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/customization.test.ts"],
+        "files": ["test/postgres/customization-label-upgrade.test.ts"],
         "namePattern": "a platform label upgrade"
       },
       "kills": [
         {
-          "file": "test/postgres/customization.test.ts",
+          "file": "test/postgres/customization-label-upgrade.test.ts",
           "name": "a platform label upgrade preserves the field and layout, waits for approval, activates and rolls back",
           "expected": "a valid digest cannot substitute another base or revision"
         }
@@ -45,12 +45,12 @@
       "original": " AND revision.revision_id = NEW.candidate_revision_id",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/customization.test.ts"],
+        "files": ["test/postgres/customization-label-upgrade.test.ts"],
         "namePattern": "a platform label upgrade"
       },
       "kills": [
         {
-          "file": "test/postgres/customization.test.ts",
+          "file": "test/postgres/customization-label-upgrade.test.ts",
           "name": "a platform label upgrade preserves the field and layout, waits for approval, activates and rolls back",
           "expected": "a valid digest cannot substitute another base or revision"
         }
@@ -63,12 +63,12 @@
       "original": "AND customization_upgrade_id IS NOT DISTINCT FROM $7::uuid",
       "replacement": "AND ($7::uuid IS NULL OR customization_upgrade_id IS NOT NULL)",
       "test": {
-        "files": ["test/postgres/customization.test.ts"],
+        "files": ["test/postgres/customization-label-upgrade.test.ts"],
         "namePattern": "a platform label upgrade"
       },
       "kills": [
         {
-          "file": "test/postgres/customization.test.ts",
+          "file": "test/postgres/customization-label-upgrade.test.ts",
           "name": "a platform label upgrade preserves the field and layout, waits for approval, activates and rolls back",
           "expected": "approval must select the requested upgrade"
         }
@@ -81,12 +81,12 @@
       "original": "expectedReleaseId !== pointer.releaseId",
       "replacement": "false",
       "test": {
-        "files": ["test/postgres/customization.test.ts"],
+        "files": ["test/postgres/customization-label-upgrade.test.ts"],
         "namePattern": "a platform label upgrade"
       },
       "kills": [
         {
-          "file": "test/postgres/customization.test.ts",
+          "file": "test/postgres/customization-label-upgrade.test.ts",
           "name": "a platform label upgrade preserves the field and layout, waits for approval, activates and rolls back",
           "expected": "rollback must match the displayed release"
         }
@@ -99,12 +99,12 @@
       "original": "    code: upgrade.code,",
       "replacement": "    ...upgrade,\n    code: upgrade.code,",
       "test": {
-        "files": ["test/postgres/customization.test.ts"],
+        "files": ["test/postgres/customization-label-upgrade.test.ts"],
         "namePattern": "a platform label upgrade"
       },
       "kills": [
         {
-          "file": "test/postgres/customization.test.ts",
+          "file": "test/postgres/customization-label-upgrade.test.ts",
           "name": "a platform label upgrade preserves the field and layout, waits for approval, activates and rolls back",
           "expected": "bootstrap logs must contain only opaque identifiers and diagnostic codes"
         }

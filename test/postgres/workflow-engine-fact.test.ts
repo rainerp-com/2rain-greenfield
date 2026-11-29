@@ -1,3 +1,4 @@
+// postgres-suite: postgres-commercial
 /**
  * WORKFLOW-3 slice 1b (ADR-0073 A1 engineFactChanged). A rental agreement (a
  * sales order that owns Booking commitments) starts a workflow when one of its

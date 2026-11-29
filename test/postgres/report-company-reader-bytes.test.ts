@@ -1,0 +1,278 @@
+// postgres-suite: postgres-49 (estimate 182 s)
+import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import {
+  openCustomizeService,
+  openComposedApplicationRuntime,
+  startComposedApplication,
+} from '../../apps/api/src/composition-root.js';
+import {
+  COMPANY_ACCESS_INDEX,
+  COMPANY_ACCESS_INDEX_READER,
+} from '../../packages/canonical-model/src/index.js';
+import { POPUP_READER } from '../../packages/canonical-model/src/popup-actions.js';
+import {
+  popupCommand,
+  popupOptionId,
+} from '../../packages/customization/src/popup-revision.js';
+import {
+  compileInSandbox,
+  CustomizationPatchSchema,
+  parseSerializedRelease,
+  serializeRelease,
+} from '../../packages/customization/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { recordedPatch } from '../helpers/customization-patch-record.js';
+import { withArchivedCustomizationRuntime } from '../helpers/archived-runtime-process.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+import {
+  acknowledgementForBase,
+  reportsPredecessor,
+  readReportsPredecessor,
+} from '../helpers/reports-preceding-release.js';
+import {
+  archivedQuery,
+  assertStoredBytes,
+} from '../helpers/report-company-reader-suite.js';
+
+test(
+  'persisted first-party and pre-key company bytes agree, and the preceding reader answers a query before refusing a newly indexed company type',
+  { timeout: 900_000 },
+  async () => {
+    const path = 'apps/web/release/app.authored.json';
+    const compiledApplication = readReportsPredecessor(
+      'apps/web/release/app.compiled.json',
+    );
+    const tip = serializeRelease(
+      parseCompiledApplication(compiledApplication).application,
+    );
+    await withEphemeralPostgres(
+      'report-company-reader',
+      async ({ pool, connection }) => {
+        const options = {
+          databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
+          tenantSlug: 'report-company-reader',
+          compiledApplication,
+        };
+        const app = await startComposedApplication({ ...options, port: 0 });
+        const opened = await openCustomizeService(options);
+        try {
+          const readInput = {
+            identity: app.runtime.identity,
+            databaseUrl: options.databaseUrl,
+          };
+          await withArchivedCustomizationRuntime(
+            reportsPredecessor,
+            async (run) => {
+              await assertStoredBytes(pool, app.runtime.activeReleaseId, tip);
+              const control = (await run(archivedQuery, readInput)) as {
+                outcome: string;
+                ids: string[];
+              };
+              assert.equal(
+                control.outcome,
+                'answered',
+                JSON.stringify(control),
+              );
+              assert.ok(
+                control.ids.length > 0,
+                'the scoped company list actually returned a company',
+              );
+              const change = CustomizationPatchSchema.parse({
+                kind: 'addRecordType',
+                companyOwnership: 'entityOwned',
+                label: 'Historical inspection',
+                fields: [{ type: 'text', label: 'Name' }],
+              });
+              const placeOrder = (
+                await opened.service.targets()
+              ).popupActions?.find((option) => option.label === 'Place order');
+              assert.ok(placeOrder);
+              const popup = popupCommand([placeOrder], {
+                option: popupOptionId(placeOrder),
+                label: 'Send to vendor',
+                inputs: placeOrder.fields.map((field) => ({
+                  binding: field.id,
+                  source: 'entry',
+                })),
+              });
+              const historical = (await run(
+                `
+          import {readFile} from 'node:fs/promises';
+          import {openCustomizeService} from './apps/api/src/composition-root.ts';
+          const {options,chain}=JSON.parse(await readFile(process.argv[2],'utf8'));
+          const opened=await openCustomizeService(options);
+          try {
+            const patchIds=[];
+            for(const change of chain) {
+              const draft=await opened.service.draft(change,'visualBuilder');
+              if(draft.status!=='drafted')throw new Error(JSON.stringify(draft));
+              await opened.service.approve(draft.patchId);
+              await opened.service.activate(draft.patchId);
+              patchIds.push(draft.patchId);
+            }
+            console.log(JSON.stringify(patchIds[1]));
+          } finally {await opened.close();}
+        `,
+                {
+                  options: {
+                    databaseUrl: options.databaseUrl,
+                    tenantSlug: options.tenantSlug,
+                  },
+                  chain: [popup, change],
+                },
+              )) as string;
+              assert.deepEqual(
+                await run(archivedQuery, readInput),
+                control,
+                'the preceding binary serves a customized pre-key release with a pop-up action',
+              );
+              const old = await recordedPatch(pool, historical);
+              assert.deepEqual(JSON.parse(old.payload.toString()), change);
+              const reproduced = await compileInSandbox({
+                base: readReportsPredecessor(path),
+                chain: [popup, change],
+                tip,
+                acknowledgement: acknowledgementForBase(
+                  readReportsPredecessor(path),
+                ),
+              });
+              assert.ok(reproduced.status === 'compiled');
+              const preKeyRelease = reproduced.steps[1]!.release;
+              const preKeySurfaceFloor = parseSerializedRelease(
+                preKeyRelease,
+              ).compiled.bundle.releaseManifest.projections.find(
+                (projection) =>
+                  projection.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+              )?.requiredRuntimeCapability.minimumVersion;
+              assert.equal(preKeySurfaceFloor, POPUP_READER);
+              await assertStoredBytes(
+                pool,
+                old.resulting_release_id,
+                preKeyRelease,
+              );
+              const draft = await opened.service.draft(
+                { ...change, label: 'Inspection' },
+                'visualBuilder',
+              );
+              assert.ok(draft.status === 'drafted', JSON.stringify(draft));
+              const fresh = await recordedPatch(pool, draft.patchId);
+              assert.equal(
+                JSON.parse(fresh.payload.toString()).companyAccessIndex,
+                COMPANY_ACCESS_INDEX,
+              );
+              await opened.service.approve(draft.patchId);
+              await opened.service.activate(draft.patchId);
+              const index =
+                'nsm_i_57kahsinwt3fo73cpq5mduuaqnwmyh6a7jjowaafqx5jvwtbwnsa';
+              const ready = await pool.query(
+                'SELECT indisready AND indisvalid AS ready FROM pg_catalog.pg_index WHERE indexrelid=pg_catalog.to_regclass($1)',
+                ['north_star_module.' + index],
+              );
+              assert.equal(ready.rows[0]?.ready, true);
+              const requireRefusal = async () =>
+                assert.deepEqual(await run(archivedQuery, readInput), {
+                  outcome: 'refused',
+                  phase: 'load',
+                  code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
+                  message:
+                    'runtime capability northstar.runtime:capability.surface-manifest requires version ' +
+                    COMPANY_ACCESS_INDEX_READER +
+                    ' and this runtime supports 41',
+                });
+              await requireRefusal();
+              // Mutate only the extracted production loader in this disposable archive.
+              await run(
+                `
+                import assert from 'node:assert/strict';
+                import {readFile, writeFile} from 'node:fs/promises';
+                const file='packages/runtime/src/request-runtime-view.ts';
+                const source=await readFile(file,'utf8');
+                const guard='if (requirement.minimumVersion > entry.maximumSupportedVersion)';
+                assert.equal(source.split(guard).length,2);
+                await writeFile(file+'.before-report-check',source);
+                await writeFile(file,source.replace(guard,'if (false)'));
+                console.log('null');
+              `,
+                {},
+              );
+              await assert.rejects(requireRefusal, { name: 'AssertionError' });
+              const mutant = (await run(archivedQuery, readInput)) as {
+                phase?: string;
+                outcome: string;
+              };
+              assert.ok(
+                mutant.phase === 'query' || mutant.outcome === 'answered',
+                'without the floor check the preceding loader admitted the indexed release',
+              );
+
+              await run(
+                `
+                import {readFile, writeFile} from 'node:fs/promises';
+                const file='packages/runtime/src/request-runtime-view.ts';
+                await writeFile(file,await readFile(file+'.before-report-check'));
+                console.log('null');
+              `,
+                {},
+              );
+              const patchBytes = async () =>
+                (
+                  await pool.query(
+                    'SELECT patch_id,payload,payload_digest,base_release_root FROM platform.customization_patches WHERE tenant_id=$1 AND environment_id=$2 ORDER BY patch_id',
+                    [
+                      readInput.identity.tenantId,
+                      readInput.identity.environmentId,
+                    ],
+                  )
+                ).rows;
+              const beforeBinding = await patchBytes();
+              const current = {
+                databaseUrl: options.databaseUrl,
+                tenantSlug: options.tenantSlug,
+              };
+              const upgraded = await openComposedApplicationRuntime(current);
+              const publisher = await openCustomizeService(current);
+              try {
+                const proposal = upgraded.customizationUpgrade;
+                assert.ok(
+                  proposal?.status === 'drafted',
+                  JSON.stringify(proposal),
+                );
+                assert.equal(upgraded.activeReleaseId, draft.releaseId);
+                await publisher.service.approve(proposal.upgradeId);
+                await publisher.service.activate(proposal.upgradeId);
+                assert.deepEqual(await patchBytes(), beforeBinding);
+                const older = await run(archivedQuery, readInput);
+                assert.deepEqual(older, {
+                  outcome: 'refused',
+                  phase: 'load',
+                  code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
+                  // DOCUMENT-POSTING: operation reader 11 is refused first.
+                  message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DOCUMENT_POSTING_OPERATION_READER} and this runtime supports 6`,
+                });
+                await assertStoredBytes(pool, app.runtime.activeReleaseId, tip);
+              } finally {
+                await publisher.close();
+                await upgraded.close();
+              }
+              await assertStoredBytes(
+                pool,
+                old.resulting_release_id,
+                preKeyRelease,
+              );
+            },
+          );
+        } finally {
+          await opened.close();
+          await app.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);

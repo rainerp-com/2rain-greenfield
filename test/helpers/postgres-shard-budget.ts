@@ -1,7 +1,8 @@
 /**
  * The PostgreSQL shard time budget (CI-9). A shard job runs its files back to
  * back, so its wall time is about the sum of its files' times. The estimates
- * are recorded in postgres-shard-estimates.json; this reads them and names every
+ * are each file's `// postgres-suite:` tag (HOT-FILES-1; the bounds stay in
+ * postgres-shard-estimates.json); this reads them and names every
  * shard whose sum passes the budget, so a packet that adds a heavy file to a
  * full shard fails here (and in `pnpm preflight`) instead of timing out on CI.
  */
@@ -69,7 +70,7 @@ export function shardsOverBudget(
     )
     .map(
       ({ id, fileCount, seconds, heaviest }) =>
-        `${id} is estimated at ${String(seconds)} s, over the ${String(estimates.budgetSeconds)} s budget${fileCount === 1 ? ` and the ${String(estimates.singleFileShardCeilingSeconds)} s single-file ceiling` : ''} (heaviest: ${heaviest.join(', ')}). Move a file to a lighter shard in package.json and test/helpers/reachability-producers.ts, identically, and update the catch-all exclusion list if it moves out of postgres-3; record its seconds in test/helpers/postgres-shard-estimates.json.`,
+        `${id} is estimated at ${String(seconds)} s, over the ${String(estimates.budgetSeconds)} s budget${fileCount === 1 ? ` and the ${String(estimates.singleFileShardCeilingSeconds)} s single-file ceiling` : ''} (heaviest: ${heaviest.join(', ')}). Move a file to a lighter shard by editing the \`// postgres-suite: postgres-<n> (estimate <seconds> s)\` first line of that file (test/helpers/postgres-suites.ts); nothing else names it.`,
     );
 }
 

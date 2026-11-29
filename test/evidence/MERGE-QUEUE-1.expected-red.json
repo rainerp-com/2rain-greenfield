@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "MERGE-QUEUE-1",
+  "entries": [
+    {
+      "name": "merge-queue-select-full",
+      "claim": "Even a docs-only merge group executes full CI in its own run.",
+      "file": ".github/scripts/ci-selection.mjs",
+      "original": "    queue ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/architecture/ci-main-push.test.ts"],
+        "namePattern": "queue selection runs full in place even for a docs-only diff"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/ci-main-push.test.ts",
+          "name": "queue selection runs full in place even for a docs-only diff",
+          "expected": "merge_group selected quick"
+        }
+      ]
+    },
+    {
+      "name": "merge-queue-reachability",
+      "claim": "A skipped or cancelled reachability job cannot satisfy the direct gate.",
+      "file": ".github/scripts/ci-gate.mjs",
+      "original": "reachability?.result === 'success'",
+      "replacement": "reachability?.result !== 'failure'",
+      "test": {
+        "files": ["test/unit/merge-queue.test.ts"],
+        "namePattern": "CI gate refuses incomplete reachability on an unpromoted run"
+      },
+      "kills": [
+        {
+          "file": "test/unit/merge-queue.test.ts",
+          "name": "CI gate refuses incomplete reachability on an unpromoted run",
+          "expected": "CI gate admitted skipped reachability"
+        }
+      ]
+    },
+    {
+      "name": "merge-queue-always",
+      "claim": "CI gate evaluates its dependencies even after cancellation or a skip.",
+      "file": ".github/workflows/ci.yml",
+      "original": "needs: [select, promote, reachability]\n    if: always()",
+      "replacement": "needs: [select, promote, reachability]\n    if: success()",
+      "test": {
+        "files": ["test/architecture/ci-tiers.test.ts"],
+        "namePattern": "the required CI gate always reports the conclusions of its three dependencies"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/ci-tiers.test.ts",
+          "name": "the required CI gate always reports the conclusions of its three dependencies",
+          "expected": "CI gate must use always\\(\\)"
+        }
+      ]
+    },
+    {
+      "name": "merge-queue-reuse-success",
+      "claim": "A failed merge group cannot provide full evidence for main.",
+      "file": ".github/scripts/main-push-reuse.mjs",
+      "original": "    run.conclusion === 'success' &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/architecture/main-push.test.ts"],
+        "namePattern": "queue reuse requires the exact successful full run and its successful reachability job"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/main-push.test.ts",
+          "name": "queue reuse requires the exact successful full run and its successful reachability job",
+          "expected": "failed queue run reused"
+        }
+      ]
+    },
+    {
+      "name": "merge-queue-reuse-sha",
+      "claim": "A merge group with another head SHA cannot supply evidence for main.",
+      "file": ".github/scripts/main-push-reuse.mjs",
+      "original": "    run.head_sha === sha &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/architecture/main-push.test.ts"],
+        "namePattern": "queue reuse requires the exact successful full run and its successful reachability job"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/main-push.test.ts",
+          "name": "queue reuse requires the exact successful full run and its successful reachability job",
+          "expected": "other queue SHA reused"
+        }
+      ]
+    },
+    {
+      "name": "merge-queue-duplicate-migration",
+      "claim": "The quality job exercises loadMigrations against two files with one number.",
+      "file": "packages/postgres-provider/src/migrations.ts",
+      "original": "if (match?.[1] !== expectedOrdinal)",
+      "replacement": "if ((match?.[1] ?? '') > expectedOrdinal)",
+      "test": {
+        "files": ["test/unit/merge-queue.test.ts"],
+        "namePattern": "the loader rejects two migrations with the same ordinal"
+      },
+      "kills": [
+        {
+          "file": "test/unit/merge-queue.test.ts",
+          "name": "the loader rejects two migrations with the same ordinal",
+          "expected": "migration stream must be contiguous"
+        }
+      ]
+    },
+    {
+      "name": "merge-queue-quick-dispatch",
+      "claim": "Full reachability is required on a queue ref even for a workflow dispatch.",
+      "file": ".github/scripts/ci-gate.mjs",
+      "original": "(queue && tier !== 'full')",
+      "replacement": "(eventName === 'merge_group' && tier !== 'full')",
+      "test": {
+        "files": ["test/unit/merge-queue.test.ts"],
+        "namePattern": "CI gate refuses a quick dispatch on a queue ref"
+      },
+      "kills": [
+        {
+          "file": "test/unit/merge-queue.test.ts",
+          "name": "CI gate refuses a quick dispatch on a queue ref",
+          "expected": "quick dispatch admitted on queue ref"
+        }
+      ]
+    }
+  ]
+}
