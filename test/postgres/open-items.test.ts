@@ -1,3 +1,4 @@
+// postgres-suite: postgres-commercial
 /**
  * OPEN-ITEM-1 slices 1 and 2 on PostgreSQL: tenant-declared receivables (a
  * fee note with lines, a line-less receipt, a credit note with lines, and an

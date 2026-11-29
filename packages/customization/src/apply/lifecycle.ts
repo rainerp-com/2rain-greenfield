@@ -1,0 +1,610 @@
+/**
+ * Customize patch application, lifecycle (APPLY-SPLIT: moved verbatim from
+ * apply.ts; apply.ts dispatches each member here).
+ */
+import { MAXIMUM_LIFECYCLE_STATES } from '@north-star/canonical-model';
+import type { SingleCustomizationPatch } from '../patch.js';
+import { MAXIMUM_LIFECYCLE_TRANSITIONS, unsupported } from '../patch.js';
+import {
+  editorLifecycle,
+  lineTableHeader,
+  recordComposition,
+  statePrecondition,
+} from './editor.js';
+import {
+  type Json,
+  LIST_COLUMN_DISPLAY_LIMIT,
+  type Outcome,
+  firstDuplicate,
+  isTenantId,
+  list,
+  localOf,
+  namespaceOf,
+  nextOrder,
+  push,
+  refusal,
+  slug,
+  version,
+} from './shared.js';
+
+/**
+ * LINE-ROWS-1 (G6c): a published lifecycle grows add-only. Existing states,
+ * actions, their ids, labels, order and the initial state are never touched;
+ * new states append after the last (orderKey = the highest + 10, read from
+ * the machine, so a replay cannot renumber), and the stored state field only
+ * widens, which storage admits as an additive enum change.
+ */
+export function extendLifecycle(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'extendLifecycle' }>,
+): Outcome | null {
+  const entity = list(authored, 'entities').find(
+    (candidate) => candidate.entityId === patch.entity,
+  );
+  const machine = list(authored, 'stateMachines').find(
+    (candidate) => (candidate.entity as Json).targetId === patch.entity,
+  );
+  if (!entity || !isTenantId(patch.entity))
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      `There is no tenant record type ${patch.entity}.`,
+    );
+  if (!machine)
+    return unsupported(
+      'extending a lifecycle that does not exist',
+      'Declare a lifecycle on this record type first.',
+    );
+  const namespace = namespaceOf(authored);
+  const local = localOf(patch.entity);
+  const id = (kind: string, suffix = '') =>
+    `${namespace}:${kind}.${local}${suffix}`;
+  const reference = (kind: string, targetId: string) => ({
+    kind,
+    schemaVersion: version,
+    targetId,
+  });
+  const states = machine.states as Json[];
+  const transitions = machine.transitions as Json[];
+  const stateIdOf = new Map<string, string>(
+    states.map((state) => [slug(String(state.label)), String(state.stateId)]),
+  );
+  const newSlugs = patch.states.map((state) => slug(state.label));
+  const newTransitionSlugs = patch.transitions.map((transition) =>
+    slug(transition.label),
+  );
+  if (
+    firstDuplicate([...stateIdOf.keys(), ...newSlugs]) ||
+    firstDuplicate([
+      ...transitions.map((transition) => slug(String(transition.label))),
+      ...newTransitionSlugs,
+    ])
+  )
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      'Use names for the new states and actions that this lifecycle does not have yet.',
+    );
+  if (states.length + patch.states.length > MAXIMUM_LIFECYCLE_STATES)
+    return unsupported(
+      'lifecycles over twelve states',
+      `A lifecycle has at most ${String(MAXIMUM_LIFECYCLE_STATES)} states.`,
+    );
+  if (
+    transitions.length + patch.transitions.length >
+    MAXIMUM_LIFECYCLE_TRANSITIONS
+  )
+    return unsupported(
+      'lifecycles over twenty-four actions',
+      `A lifecycle has at most ${String(MAXIMUM_LIFECYCLE_TRANSITIONS)} actions.`,
+    );
+  for (const name of newSlugs) stateIdOf.set(name, id('state', `_${name}`));
+  if (
+    patch.transitions.some(
+      (transition) =>
+        !stateIdOf.has(slug(transition.from)) ||
+        !stateIdOf.has(slug(transition.to)) ||
+        slug(transition.from) === slug(transition.to),
+    )
+  )
+    return unsupported(
+      'invalid lifecycle state',
+      'Both ends of every new action must be a state of this lifecycle, and an action moves to a different state.',
+    );
+  const collision = lifecycleIdCollision(authored, [
+    ...newSlugs.map((name) => stateIdOf.get(name)!),
+    ...newTransitionSlugs.flatMap((name) => [
+      id('transition', `_${name}`),
+      id('permission', `_action_${name}`),
+      id('operation', `_action_${name}`),
+    ]),
+  ]);
+  if (collision)
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      `The name of a state or action is already used here (${collision}); choose another.`,
+    );
+  const lineHeader = lineTableHeader(authored, patch.entity);
+  const surfaces = list(authored, 'surfaces');
+  const detail = surfaces.find(
+    (surface) => surface.surfaceId === id('surface', '_detail'),
+  );
+  const composition = detail?.composition as Json | undefined;
+  const progression = (composition?.presentation as Json | undefined)
+    ?.progression as Json | undefined;
+  const stateFieldId = `${namespace}:derived_state_field.${String(machine.machineId).split(':')[1]}`;
+  let stateOrder = Math.max(
+    0,
+    ...states.map((state) => Number(state.orderKey)),
+  );
+  for (const [index, state] of patch.states.entries())
+    states.push({
+      kind: 'stateDefinition',
+      label: state.label,
+      orderKey: (stateOrder += 10),
+      schemaVersion: version,
+      stateId: stateIdOf.get(newSlugs[index]!)!,
+      terminal: true,
+    });
+  let transitionOrder = Math.max(
+    0,
+    ...transitions.map((transition) => Number(transition.orderKey)),
+  );
+  for (const [index, transition] of patch.transitions.entries()) {
+    const name = newTransitionSlugs[index]!;
+    const permissionId = id('permission', `_action_${name}`);
+    transitions.push({
+      fromState: reference(
+        'stateReference',
+        stateIdOf.get(slug(transition.from))!,
+      ),
+      kind: 'transitionDefinition',
+      label: transition.label,
+      orderKey: (transitionOrder += 10),
+      permission: reference('permissionReference', permissionId),
+      schemaVersion: version,
+      toState: reference('stateReference', stateIdOf.get(slug(transition.to))!),
+      transitionId: id('transition', `_${name}`),
+    });
+    push(authored, 'permissions', {
+      action: 'transition',
+      kind: 'permissionDefinition',
+      label: transition.label,
+      permissionId,
+      resource: reference('entityReference', patch.entity),
+      schemaVersion: version,
+    });
+    push(authored, 'operations', {
+      confirmation: 'humanRequired',
+      effect: {
+        kind: 'transitionStateEffect',
+        schemaVersion: version,
+        transition: reference(
+          'transitionReference',
+          id('transition', `_${name}`),
+        ),
+      },
+      kind: 'operationDefinition',
+      label: transition.label,
+      module: entity.module,
+      operationId: id('operation', `_action_${name}`),
+      permission: reference('permissionReference', permissionId),
+      precondition: statePrecondition(
+        stateFieldId,
+        stateIdOf.get(slug(transition.from))!,
+      ),
+      readBack: reference('queryReference', id('query', '_get')),
+      schemaVersion: version,
+      tier: 'o0',
+    });
+  }
+  // A state with an outgoing action is not terminal; a new action from an
+  // existing terminal state makes it non-terminal (nothing reads the flag
+  // but the schema and normalization).
+  for (const state of states)
+    state.terminal = !transitions.some(
+      (transition) => (transition.fromState as Json).targetId === state.stateId,
+    );
+  if (lineHeader) {
+    lineLifecycleSurface(
+      authored,
+      lineHeader.dataset!,
+      patch.entity,
+      stateFieldId,
+      patch.transitions.map((transition, index) => ({
+        label: transition.label,
+        slug: newTransitionSlugs[index]!,
+        from: stateIdOf.get(slug(transition.from))!,
+      })),
+    );
+    return null;
+  }
+  const listing = surfaces.find(
+    (surface) => surface.surfaceId === id('surface', '_list'),
+  )?.list as Json | undefined;
+  const status = (listing?.columns as Json[] | undefined)?.find(
+    (column) => column.field === stateFieldId,
+  );
+  if (status)
+    status.statusRoles = [
+      ...((status.statusRoles as Json[] | undefined) ?? []),
+      ...patch.states.flatMap((state, index) =>
+        state.role
+          ? [{ value: stateIdOf.get(newSlugs[index]!)!, role: state.role }]
+          : [],
+      ),
+    ];
+  if (progression) {
+    // Each new state is a step: a record in it is never shown on no step.
+    (progression.steps as Json[]).push(
+      ...patch.states.map((state, index) => ({
+        label: state.label,
+        current: [
+          {
+            value: { source: 'record', field: stateFieldId },
+            operator: 'equals',
+            compare: stateIdOf.get(newSlugs[index]!)!,
+          },
+        ],
+        complete: [],
+      })),
+    );
+  }
+  return null;
+}
+
+/** The first id among `ids` the definition already declares anywhere. */
+function lifecycleIdCollision(
+  authored: Json,
+  ids: readonly string[],
+): string | null {
+  const taken = new Set<string>();
+  for (const machine of list(authored, 'stateMachines')) {
+    taken.add(String(machine.machineId));
+    for (const state of machine.states as Json[])
+      taken.add(String(state.stateId));
+    for (const transition of machine.transitions as Json[])
+      taken.add(String(transition.transitionId));
+  }
+  for (const permission of list(authored, 'permissions'))
+    taken.add(String(permission.permissionId));
+  for (const operation of list(authored, 'operations'))
+    taken.add(String(operation.operationId));
+  return (
+    firstDuplicate([...ids]) ?? ids.find((value) => taken.has(value)) ?? null
+  );
+}
+
+/**
+ * LINE-ROWS-1 (G6): a line row's status as a column of its header page's
+ * line table, and each move as an action on the selected line, offered only
+ * from its from-state. The move's operation is the generic transition.
+ */
+function lineLifecycleSurface(
+  authored: Json,
+  dataset: Json,
+  lineEntityId: string,
+  stateFieldId: string,
+  moves: readonly { label: string; slug: string; from: string }[],
+): void {
+  const namespace = namespaceOf(authored);
+  const local = localOf(lineEntityId);
+  const columns = dataset.columns as Json[];
+  if (!columns.some((column) => column.field === stateFieldId))
+    columns.push({
+      columnId: `${namespace}:column.${local}-status`,
+      field: stateFieldId,
+      label: 'Status',
+      orderKey: nextOrder(columns),
+    });
+  dataset.presentation = {
+    ...((dataset.presentation as Json | undefined) ?? {}),
+    selection: 'explicit',
+  };
+  const headerDetail = list(authored, 'surfaces').find((surface) =>
+    (
+      (surface.composition as Json | undefined)?.children as Json[] | undefined
+    )?.includes(dataset),
+  )!;
+  const actions = (headerDetail.composition as Json).actions as Json[];
+  for (const move of moves)
+    actions.push({
+      actionId: `${namespace}:action.${local}_${move.slug}`,
+      conditions: [
+        {
+          value: { source: 'selected', field: stateFieldId },
+          operator: 'equals',
+          compare: move.from,
+        },
+      ],
+      datasetId: dataset.datasetId,
+      description: `${move.label} the selected line.`,
+      inputs: [],
+      label: move.label,
+      orderKey: nextOrder(actions),
+      presentation: { placement: 'selection' },
+      steps: [
+        {
+          stepId: `${namespace}:step.${local}_${move.slug}`,
+          operation: {
+            kind: 'operationReference',
+            schemaVersion: version,
+            targetId: `${namespace}:operation.${local}_action_${move.slug}`,
+          },
+          bindings: [
+            {
+              path: ['recordId'],
+              value: { source: 'selected', field: 'recordId' },
+            },
+            {
+              path: ['expectedRevision'],
+              value: { source: 'selected', field: 'revision' },
+            },
+          ],
+        },
+      ],
+    });
+}
+
+export function declareLifecycle(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'declareLifecycle' }>,
+): Outcome | null {
+  const entity = list(authored, 'entities').find(
+    (candidate) => candidate.entityId === patch.entity,
+  );
+  if (!entity)
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      `There is no record type ${patch.entity}.`,
+    );
+  if (!isTenantId(patch.entity))
+    return unsupported(
+      'first-party lifecycle changes',
+      'Choose a tenant record type for this lifecycle.',
+    );
+  // LINE-ROWS-1 (G6): a line row has no list or record page of its own, so
+  // its status and moves live in its header page's line table.
+  const lineHeader = lineTableHeader(authored, patch.entity);
+  if (lineHeader && (!lineHeader.dataset || !lineHeader.editor))
+    return unsupported(
+      'lifecycles on line tables',
+      'This line table has no line table on its header page to move lines from.',
+    );
+  if (
+    list(authored, 'stateMachines').some(
+      (machine) => (machine.entity as Json).targetId === patch.entity,
+    )
+  ) {
+    return unsupported(
+      'editing a declared lifecycle',
+      'This record type already has a lifecycle.',
+    );
+  }
+  const stateSlugs = patch.states.map((state) => slug(state.label));
+  const transitionSlugs = patch.transitions.map((transition) =>
+    slug(transition.label),
+  );
+  if (firstDuplicate(stateSlugs) || firstDuplicate(transitionSlugs))
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      'Use distinct names for the states and for the actions.',
+    );
+  const initial = slug(patch.initial);
+  const stateNames = new Set(stateSlugs);
+  if (
+    !stateNames.has(initial) ||
+    patch.transitions.some(
+      (transition) =>
+        !stateNames.has(slug(transition.from)) ||
+        !stateNames.has(slug(transition.to)) ||
+        slug(transition.from) === slug(transition.to),
+    )
+  ) {
+    return unsupported(
+      'invalid lifecycle state',
+      'The initial state and both ends of every action must be declared, and actions must move to a different state.',
+    );
+  }
+  const namespace = namespaceOf(authored);
+  const local = localOf(patch.entity);
+  const id = (kind: string, suffix = '') =>
+    `${namespace}:${kind}.${local}${suffix}`;
+  const reference = (kind: string, targetId: string) => ({
+    kind,
+    schemaVersion: version,
+    targetId,
+  });
+  const stateRef = (name: string) =>
+    reference('stateReference', id('state', `_${name}`));
+  const machineId = id('machine');
+  const stateFieldId = `${namespace}:derived_state_field.${machineId.split(':')[1]}`;
+  const entityRef = reference('entityReference', patch.entity);
+  // Ids are slugs of labels, and a line's ids extend its header's: "Lines
+  // out" on a header and "Out" on its lines would share one id. Any id this
+  // lifecycle would mint that already exists is refused, never re-pointed.
+  const collision = lifecycleIdCollision(authored, [
+    machineId,
+    ...stateSlugs.map((name) => stateRef(name).targetId),
+    ...transitionSlugs.flatMap((name) => [
+      id('transition', `_${name}`),
+      id('permission', `_action_${name}`),
+      id('operation', `_action_${name}`),
+    ]),
+  ]);
+  if (collision)
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      `The name of a state or action is already used here (${collision}); choose another.`,
+    );
+  push(authored, 'stateMachines', {
+    entity: entityRef,
+    initialState: stateRef(initial),
+    kind: 'stateMachineDefinition',
+    machineId,
+    schemaVersion: version,
+    states: patch.states.map((state, index) => ({
+      kind: 'stateDefinition',
+      label: state.label,
+      orderKey: (index + 1) * 10,
+      schemaVersion: version,
+      stateId: stateRef(stateSlugs[index]!).targetId,
+      terminal: !patch.transitions.some(
+        (transition) => slug(transition.from) === stateSlugs[index],
+      ),
+    })),
+    transitions: patch.transitions.map((transition, index) => ({
+      fromState: stateRef(slug(transition.from)),
+      kind: 'transitionDefinition',
+      label: transition.label,
+      orderKey: (index + 1) * 10,
+      permission: reference(
+        'permissionReference',
+        id('permission', `_action_${transitionSlugs[index]}`),
+      ),
+      schemaVersion: version,
+      toState: stateRef(slug(transition.to)),
+      transitionId: id('transition', `_${transitionSlugs[index]}`),
+    })),
+  });
+  for (const [index, transition] of patch.transitions.entries()) {
+    const localAction = transitionSlugs[index]!;
+    const permissionId = id('permission', `_action_${localAction}`);
+    push(authored, 'permissions', {
+      action: 'transition',
+      kind: 'permissionDefinition',
+      label: transition.label,
+      permissionId,
+      resource: entityRef,
+      schemaVersion: version,
+    });
+    push(authored, 'operations', {
+      confirmation: 'humanRequired',
+      effect: {
+        kind: 'transitionStateEffect',
+        schemaVersion: version,
+        transition: reference(
+          'transitionReference',
+          id('transition', `_${localAction}`),
+        ),
+      },
+      kind: 'operationDefinition',
+      label: transition.label,
+      module: entity.module,
+      operationId: id('operation', `_action_${localAction}`),
+      permission: reference('permissionReference', permissionId),
+      precondition: statePrecondition(
+        stateFieldId,
+        stateRef(slug(transition.from)).targetId,
+      ),
+      readBack: reference('queryReference', id('query', '_get')),
+      schemaVersion: version,
+      tier: 'o0',
+    });
+  }
+  for (const query of list(authored, 'queries')) {
+    if ((query.sourceEntity as Json).targetId !== patch.entity) continue;
+    const selections = query.selections as Json[];
+    selections.push({
+      field: reference('fieldReference', stateFieldId),
+      kind: 'querySelection',
+      orderKey: nextOrder(selections),
+      schemaVersion: version,
+      selectionId: id('selection', `_${String(query.queryType)}_state`),
+    });
+  }
+  if (lineHeader) {
+    lineLifecycleSurface(
+      authored,
+      lineHeader.dataset!,
+      patch.entity,
+      stateFieldId,
+      patch.transitions.map((transition, index) => ({
+        label: transition.label,
+        slug: transitionSlugs[index]!,
+        from: stateRef(slug(transition.from)).targetId,
+      })),
+    );
+    return null;
+  }
+  const surfaces = list(authored, 'surfaces');
+  const detail = surfaces.find(
+    (surface) => surface.surfaceId === id('surface', '_detail'),
+  )!;
+  const form = surfaces.find(
+    (surface) => surface.surfaceId === id('surface', '_form'),
+  )!;
+  if (form.documentEditor) {
+    const machine = list(authored, 'stateMachines').find(
+      (candidate) => candidate.machineId === machineId,
+    )!;
+    Object.assign(
+      form.documentEditor,
+      editorLifecycle(authored, patch.entity, machine),
+    );
+  }
+  const listing = surfaces.find(
+    (surface) => surface.surfaceId === id('surface', '_list'),
+  )!.list as Json;
+  const columns = listing.columns as Json[];
+  const statusColumn = {
+    columnId: id('column', '-status'),
+    field: stateFieldId,
+    label: 'Status',
+    orderKey: nextOrder(columns),
+  };
+  if (columns.length >= LIST_COLUMN_DISPLAY_LIMIT) {
+    // The status is what a person scans a list for: it takes the last
+    // non-title column's place. That field stays available to Arrange.
+    const demote = columns.findLastIndex((column) => column.role !== 'title');
+    if (demote < 0)
+      return unsupported(
+        'a status column on a list with no replaceable column',
+        'Hide one list column before adding a lifecycle.',
+      );
+    columns.splice(demote, 1);
+  }
+  columns.push({
+    ...statusColumn,
+    priority: columns.length,
+    role: 'status',
+    sortable: true,
+    statusRoles: patch.states.flatMap((state) =>
+      state.role
+        ? [
+            {
+              value: stateRef(slug(state.label)).targetId,
+              role: state.role,
+            },
+          ]
+        : [],
+    ),
+  });
+  const composition = recordComposition(authored, detail, patch.entity);
+  const fields = composition.fields as Json[];
+  const stateCondition = (state: string) => ({
+    value: { source: 'record', field: stateFieldId },
+    operator: 'equals',
+    compare: state,
+  });
+  fields.push({ ...statusColumn, orderKey: nextOrder(fields) });
+  composition.presentation = {
+    ...(composition.presentation as Json),
+    header: {
+      title: fields[0]!.columnId,
+      facts: [],
+      subtitle: [],
+      status: statusColumn.columnId,
+    },
+    recordActions: 'progressive',
+    technicalDetails: 'progressive',
+    progression: {
+      title: `${String(entity.label)} status`,
+      steps: patch.states.map((state, index) => ({
+        label: state.label,
+        current: [stateCondition(stateRef(stateSlugs[index]!).targetId)],
+        complete: [],
+      })),
+      next: [],
+    },
+  };
+  return null;
+}

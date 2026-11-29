@@ -523,8 +523,10 @@ test('BUILD-MODE-2 rungs: every rung on this tree has a family, and the ladder n
     'BOOKING_FULFILMENT_READER',
     'OPEN_ITEM_POSTING_READER',
   ]);
-  assert.ok(
-    plan.ladder.literal !== undefined,
-    'the runtime surface maximum was not found',
+  // HOT-FILES-1: the runtime maximum is the registry's, not a literal.
+  assert.equal(plan.ladder.literal, undefined);
+  assert.match(
+    readFileSync('packages/runtime/src/request-runtime-view.ts', 'utf8'),
+    /maximumSupportedVersion: SURFACE_READER_MAXIMUM,/u,
   );
 });

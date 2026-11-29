@@ -28,6 +28,7 @@ import {
   GRAND_TOTAL,
   SUBTOTAL,
 } from '../helpers/derived-chains-fixture.js';
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
   CONTRACT,
   compileRental,
@@ -58,6 +59,9 @@ function scripted(toolInput: unknown, seen: string[]): DraftingModel {
         request.system +
           JSON.stringify(request.tools.map((tool) => tool.inputSchema ?? tool)),
       );
+      // DRAFT-BUDGET-1: the first stage chooses the kinds the draft uses.
+      if (choosesKinds(request))
+        return Promise.resolve(kindChoice([toolInput]) as never);
       index += 1;
       return Promise.resolve({
         text: '',
@@ -89,6 +93,16 @@ test('X12 drafter: plain English drafts the whole chain as one change set the pa
   assert.ok(
     seen.some((text) => text.includes('addDerivedValue')),
     'the drafter does not offer the member',
+  );
+  // DRAFT-BUDGET-1: the catalog stage lists the member in one line; its
+  // schema is offered only once chosen.
+  assert.ok(
+    seen[0]!.includes('- addDerivedValue: '),
+    'the catalog does not list the member',
+  );
+  assert.ok(
+    !seen[0]!.includes('"derivedTotal"') && seen[1]!.includes('"derivedTotal"'),
+    "the member's schema is offered before it is chosen",
   );
   assert.ok(
     result.status === 'parsed' && result.patch.kind === 'changeSet',

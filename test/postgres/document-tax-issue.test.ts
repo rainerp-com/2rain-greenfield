@@ -1,3 +1,4 @@
+// postgres-suite: postgres-commercial
 /**
  * TAX-2 slice 2 through the REAL open-item executor on PostgreSQL: the
  * open-item fixture's fee note and credit note declare tax with the

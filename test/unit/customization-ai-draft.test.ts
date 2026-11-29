@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import test from 'node:test';
 
 import {
@@ -230,6 +231,10 @@ function scripted(
   return {
     modelId: 'scripted',
     next(request) {
+      if (choosesKinds(request))
+        return Promise.resolve(
+          kindChoice(turns.slice(index).map((turn) => turn?.toolInput)),
+        );
       seen.push({
         system: request.system,
         toolNames: request.tools.map((tool) => tool.name),
@@ -377,14 +382,17 @@ test('one tool call drafts an ordered change set and separate proposals cannot d
   );
   const separate: DraftingModel = {
     modelId: 'scripted',
-    next: async () => ({
-      text: '',
-      toolCalls: change.patches.map((input, index) => ({
-        id: String(index),
-        input,
-        name: DRAFT_CUSTOMIZATION_TOOL,
-      })),
-    }),
+    next: async (request) =>
+      choosesKinds(request)
+        ? kindChoice(change.patches)
+        : {
+            text: '',
+            toolCalls: change.patches.map((input, index) => ({
+              id: String(index),
+              input,
+              name: DRAFT_CUSTOMIZATION_TOOL,
+            })),
+          },
   };
   assert.deepEqual(await draftPatchFromRequest(separate, request, targets), {
     status: 'invalid',

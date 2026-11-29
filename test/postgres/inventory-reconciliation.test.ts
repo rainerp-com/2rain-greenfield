@@ -1,3 +1,4 @@
+// postgres-suite: postgres-inventory
 import { activateInventoryFixture } from '../helpers/verified-fixture-release.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
