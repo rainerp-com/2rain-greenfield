@@ -14,6 +14,7 @@ import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../../packages/runtime/src/se
 import type { CompiledSurfaceDefinition } from './surface-contract.js';
 import type { SurfaceRuntimeGateways } from './surface-runtime.js';
 import { surfaceHref } from './component-registry.js';
+import { displayFieldValue } from './surface-composition.js';
 import { escapeHtml as h } from './html.js';
 
 function localUrl(p: URLSearchParams) {
@@ -90,15 +91,11 @@ export async function readMapSlots(
     routes.find((option) => option.optionId === group)?.label ??
     group ??
     'No ' + groupLabel;
-  const labelField = surface.fields?.find((f) => f.fieldId === b.label.fieldId);
   const titleOf = (r: (typeof result.records)[number]) => {
     const value = r.values[b.label.fieldId];
-    if (labelField?.kind === 'enumFieldType')
-      return (
-        labelField.options.find((o) => o.optionId === value)?.label ??
-        String(value ?? r.recordId)
-      );
-    return r.displayValues?.[b.label.fieldId] ?? String(value ?? r.recordId);
+    return value == null
+      ? (r.displayValues?.[b.label.fieldId] ?? r.recordId)
+      : displayFieldValue(view, r, b.label.fieldId, value);
   };
   const size = MapViewportSchema.shape.size.parse(
     params.get('size') ?? 'medium',
@@ -177,7 +174,11 @@ export async function readMapSlots(
     return localUrl(p);
   };
   const link = (label: string, href: string) =>
-    '<a data-pan-link href="' + h(href) + '">' + h(label) + '</a>';
+    '<a class="secondary-action" data-pan-link href="' +
+    h(href) +
+    '">' +
+    h(label) +
+    '</a>';
   // Styles follow the first-seen order of this page's groups, so two routes
   // on one page never share a style while four or fewer are visible.
   const groups = new Map<string | null, number>();
@@ -330,7 +331,7 @@ export async function readMapSlots(
     ' of ' +
     items.length +
     ' on the map</summary>' +
-    '<nav aria-label="Map controls">' +
+    '<nav class="map-controls" aria-label="Map controls">' +
     [
       link('North', at(panMap(v, 0, -height / 3), true)),
       link('South', at(panMap(v, 0, height / 3), true)),
@@ -370,7 +371,7 @@ export async function readMapSlots(
     h('Order of the pins you can see') +
     ' · straight lines, not roads</p>' +
     (b.group
-      ? '<ul aria-label="' +
+      ? '<ul class="map-legend" aria-label="' +
         h(groupLabel + ' legend') +
         '">' +
         [...groups]
@@ -406,7 +407,7 @@ export async function readMapSlots(
     .map(([k, v]) => field(k, v))
     .join('');
   const controls =
-    '<form action="/#map" method="get" data-map-form>' +
+    '<form class="list-controls map-filters" action="/#map" method="get" data-map-form>' +
     preserved +
     (day
       ? '<label>' +
@@ -446,7 +447,7 @@ export async function readMapSlots(
           '</option>',
       )
       .join('') +
-    '</select></label><button>Apply filters</button></form>';
+    '</select></label><button type="submit">Apply filters</button></form>';
   return {
     title:
       '<h1 id="map" tabindex="-1" data-map-state="' +
@@ -504,7 +505,7 @@ export function renderMapStopList(
             narrow,
         ) +
         '</p>' +
-        '<a data-pan-link href="' +
+        '<a class="secondary-action" data-pan-link href="' +
         h(nextUrl) +
         '">Next</a>'
       : '')

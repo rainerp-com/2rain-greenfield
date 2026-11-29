@@ -15,6 +15,7 @@ import { finishMapPage } from '../../packages/postgres-provider/src/map-page.js'
 import type { SemanticQueryExecutionRequest } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { demoEntry } from '../../apps/web/test/helpers.js';
 import {
   normalizeApplicationPackage,
   MAP_VIEW_READER,
@@ -550,15 +551,17 @@ function stubMap(options: {
   return {
     revision,
     render: () =>
-      readMapSlots(
-        {} as Parameters<typeof readMapSlots>[0],
-        surface,
-        [owner, record],
-        new URL(options.url ?? 'http://localhost/'),
-        {},
-        'company-a',
-        gateways,
-        (recordId) => '/?record=' + recordId,
+      demoEntry().run({}, (view) =>
+        readMapSlots(
+          view,
+          surface,
+          [owner, record],
+          new URL(options.url ?? 'http://localhost/'),
+          {},
+          'company-a',
+          gateways,
+          (recordId) => '/?record=' + recordId,
+        ),
       ),
   };
 }

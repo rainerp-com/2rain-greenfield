@@ -594,6 +594,26 @@ function surfaceSlotClassName(
   return surfaceSlotRegistry[`${surface.archetype}:${slot.slot}`]?.className;
 }
 
+export function renderViewTabs(
+  className: string,
+  label: string,
+  tabs: readonly {
+    readonly href: string;
+    readonly label: string;
+    readonly current?: 'page' | 'true';
+    readonly viewId?: string;
+    readonly count?: number | undefined;
+  }[],
+): string {
+  if (tabs.length === 0) return '';
+  return `<nav class="${escapeHtml(className)} view-tabs" aria-label="${escapeHtml(label)}"><ul>${tabs
+    .map(
+      (tab) =>
+        `<li><a class="list-view" href="${escapeHtml(tab.href)}"${tab.viewId === undefined ? '' : ` data-view-id="${escapeHtml(tab.viewId)}"`}${tab.current ? ` aria-current="${tab.current}"` : ''}><span>${escapeHtml(tab.label)}</span>${tab.count === undefined ? '' : `<span class="list-view__count" data-view-count="${String(tab.count)}">${escapeHtml(String(tab.count))}</span>`}</a></li>`,
+    )
+    .join('')}</ul></nav>`;
+}
+
 function collectionSwitcher(context: SurfaceComponentContext) {
   const owner =
     context.surface.map?.body.listSurfaceId ??
@@ -615,11 +635,10 @@ function collectionSwitcher(context: SurfaceComponentContext) {
     context.data?.status === 'READY'
       ? (context.data.boardListState ?? context.data.declaredList?.state)
       : undefined;
-  return `<nav class="collection-views" aria-label="Collection views">${[
-    list,
-    ...boards,
-  ]
-    .map((s) => {
+  return renderViewTabs(
+    'collection-views',
+    'Collection views',
+    [list, ...boards].map((s) => {
       const params = new URL(
         surfaceHref(s, undefined, false, context),
         'http://surface-runtime.local',
@@ -650,10 +669,13 @@ function collectionSwitcher(context: SurfaceComponentContext) {
         for (const [key, value] of Object.entries(state.filterValues))
           params.set(key, value);
       }
-      const href = '/?' + params.toString();
-      return `<a href="${escapeHtml(href)}"${context.surface.surfaceId === s.surfaceId ? ' aria-current="page"' : ''}>${escapeHtml(s === list ? 'List' : s.label)}</a>`;
-    })
-    .join(' ')}</nav>`;
+      return {
+        href: '/?' + params.toString(),
+        label: s === list ? 'List' : s.label,
+        ...(context.surface.surfaceId === s.surfaceId && { current: 'page' }),
+      };
+    }),
+  );
 }
 function renderMapSlot(context: SurfaceComponentContext) {
   const slot = context.slot.slot;
@@ -2255,7 +2277,7 @@ function appendLegalEntitySelection(
   }
 }
 
-function entityLabel(surface: CompiledSurfaceDefinition): string {
+export function entityLabel(surface: CompiledSurfaceDefinition): string {
   return surface.label.replace(/\s+(?:detail|form|list)$/i, '');
 }
 
@@ -3125,20 +3147,21 @@ function renderDeclaredListViews(
   base: URLSearchParams,
   counts: Readonly<Record<string, number>>,
 ): string {
-  const views = orderedViews(list);
-  if (views.length === 0) return '';
-  return `<nav class="list-views" aria-label="Views"><ul>${views
-    .map((view) => {
-      const current = view.viewId === state.viewId;
-      const count = counts[view.viewId];
-      const href = `/?${declaredListParameters(state, base, {
+  return renderViewTabs(
+    'list-views',
+    'Views',
+    orderedViews(list).map((view) => ({
+      href: `/?${declaredListParameters(state, base, {
         page: 1,
         viewId: view.viewId,
         ...(view.layout ? { sortIsExplicit: false } : {}),
-      }).toString()}`;
-      return `<li><a class="list-view" href="${escapeHtml(href)}" data-view-id="${escapeHtml(view.viewId)}"${current ? ' aria-current="page"' : ''}><span>${escapeHtml(view.label)}</span>${count === undefined ? '' : `<span class="list-view__count" data-view-count="${String(count)}">${escapeHtml(String(count))}</span>`}</a></li>`;
-    })
-    .join('')}</ul></nav>`;
+      }).toString()}`,
+      label: view.label,
+      viewId: view.viewId,
+      count: counts[view.viewId],
+      ...(view.viewId === state.viewId && { current: 'page' }),
+    })),
+  );
 }
 
 /**
