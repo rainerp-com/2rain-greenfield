@@ -1,6 +1,7 @@
 # CALENDAR-1 slice 2 · Calendar
 
-Built on `packet/CALENDAR-1-s2` at executable tip `026c27eef771a95d4b351c2f6a3e1c8003be6ef1`. The protected UX grammar pin blocks integration. Surface reader 71 requires a new preceding-reader pin if renumbered.
+Built on `packet/CALENDAR-1-s2` (tip: `HEAD`). Surface reader 71 requires a new preceding-reader pin if renumbered.
+- **Rule change (UX grammar):** the closed archetype set grows from seven to eight with Calendar (slots title, savedViews, dateNavigator, calendarEntries; compact = date-grouped agenda). Reason: ADR-0086 slice 2 ships the Calendar archetype and requires the grammar pin to change in the same commit as its renderer. Applied by the lane lead to .agents/skills/ux-grammar/SKILL.md (Codex cannot write .agents).
 CI tier: pending full
 
 - A tenant can compose a read-only Calendar over any governed record collection whose query selects its title, time source and up to three facts and supports its scope, filtering, ordering and paging.
@@ -12,4 +13,4 @@ CI tier: pending full
 - Absence paging and the prior-reader check passed. Two grammar gates reported the protected pin. Assistant coverage, language coverage and other selected architecture checks passed. [Initial PostgreSQL](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46301040589) · [Grammar conformance](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46300964773) · [Grammar skill and assistant](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46301455298)
 - Three runs reproduced the typed-field compiler refusal. The fix admits the pinned Calendar point and display positions. [Typed appointment](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46302267883) · [Location](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46302503206) · [Company axis](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46302797779)
 - Architecture and integration passed after the fix. The served PostgreSQL test passed after it asserted Location’s declared Code title and selected Name fact, including both DST paths and the continuation budget. [Architecture and integration](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46302908798) · [Final PostgreSQL](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46303471926)
-- Integration requires applying the skill pin and rerunning both grammar checks. Before first tenant, run full CI including the script-off compact browser journey and measure launch-shape timing. [Ready-to-apply grammar patch](CALENDAR-1-s2-ux-grammar.patch)
+- Before first tenant, run full CI including the script-off compact browser journey and measure launch-shape timing.
