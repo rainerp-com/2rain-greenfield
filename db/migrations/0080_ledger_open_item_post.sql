@@ -212,14 +212,15 @@ DECLARE
       child->>'physicalTableName', rel#>>'{relationColumn,physicalName}'); END IF;
   -- Keep the record descriptor stable across item types on a pooled connection.
   EXECUTE format('SELECT revision, h.%I::text AS state, h.%I::text AS currency, h.%I::numeric AS total, h.%I::numeric AS subtotal,'
-    ' %s::date AS civil, %s::numeric AS entered, %s AS lines FROM north_star_module.%I h'
+    ' %s AS civil, %s::numeric AS entered, %s AS lines FROM north_star_module.%I h'
     ' WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND legal_entity_id=$4 AND archived_at IS NULL'
     ' AND xmin = pg_current_xact_id()::xid',
     north_star_internal.ledger_bound_column(header, item->>'stateFieldId'),
     north_star_internal.ledger_bound_column(header, item->>'currencyFieldId'),
     north_star_internal.ledger_bound_column(header, item->>'totalFieldId'),
     north_star_internal.ledger_bound_column(header, item->>'subtotalFieldId'),
-    CASE WHEN posting IS NOT NULL THEN format('h.%I',north_star_internal.ledger_bound_column(header,posting->>'documentDateFieldId')) ELSE 'NULL' END,
+    CASE WHEN posting IS NOT NULL THEN format('h.%I',north_star_internal.ledger_bound_column(header,posting->>'documentDateFieldId'))
+      ELSE 'north_star_internal.ledger_civil_date(NULL)' END,
     CASE WHEN item ? 'amountFieldId' THEN format('h.%I',north_star_internal.ledger_bound_column(header,item->>'amountFieldId')) ELSE 'NULL' END,
     line_query, header->>'physicalTableName') INTO doc USING t,e,item_id,company,posting#>>'{counterRole,defaultRoleId}';
   IF doc.revision IS DISTINCT FROM (g.input->>'expectedRevision')::bigint + 1 OR doc.state IS DISTINCT FROM (
