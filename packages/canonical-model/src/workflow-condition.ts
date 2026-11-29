@@ -457,9 +457,9 @@ export interface ConditionGap {
 export interface ConditionReplay {
   readonly edges: readonly ConditionEdge[];
   readonly gaps: readonly ConditionGap[];
-  /** The condition's truth at the stored revision (archived: not true). */
+  /** The stored condition's truth; null means the predicate is unknown. */
   readonly truth: boolean | null;
-  /** The stored value could not be read as its kind (counted not true). */
+  /** The stored value could not be read as its kind. */
   readonly refused: boolean;
   readonly nextGeneration: number;
   /** `once` after its generation 0: the state is frozen. */
@@ -499,6 +499,8 @@ export function replayCondition(input: ConditionReplayInput): ConditionReplay {
   const low = cursor ? cursor.revision : 0;
   const high = Math.max(current.revision, low);
   const keys = [...Object.keys(kinds), CONDITION_ARCHIVE_KEY];
+  const storedCell = (values: ConditionValues, key: string) =>
+    Object.hasOwn(values, key) ? values[key] : UNKNOWN;
   const kindOf = (key: string) =>
     key === CONDITION_ARCHIVE_KEY ? undefined : kinds[key];
 
@@ -580,7 +582,7 @@ export function replayCondition(input: ConditionReplayInput): ConditionReplay {
         value:
           key === CONDITION_ARCHIVE_KEY
             ? cursor.archived
-            : (cursor.values[key] ?? null),
+            : storedCell(cursor.values, key),
       });
     else if (created)
       observations.push({
@@ -605,7 +607,7 @@ export function replayCondition(input: ConditionReplayInput): ConditionReplay {
       value:
         key === CONDITION_ARCHIVE_KEY
           ? current.archived
-          : (current.values[key] ?? null),
+          : storedCell(current.values, key),
       end: true,
     });
     for (const [index, a] of observations.entries()) {

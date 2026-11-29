@@ -254,7 +254,7 @@ test('R1: a later backfill cannot prove both required fields were present at Ali
     ({ kind: 'required', schemaVersion: v6, operand: field(fieldId) }) as const;
   const a = reading;
   const b = nextService;
-  const result = replay({
+  const input: Partial<ConditionReplayInput> = {
     predicate: {
       kind: 'all',
       schemaVersion: v6,
@@ -270,12 +270,22 @@ test('R1: a later backfill cannot prove both required fields were present at Ali
       doc(5, { [a]: ['x', 'z'] }),
     ],
     current: { revision: 6, archived: false, values: { [a]: 'z', [b]: null } },
-  });
+  };
+  const result = replay(input);
   assert.deepEqual(result.edges, [], 'replay attributed a backfill to Alice');
   assert.ok(
     result.gaps.some((gap) => gap.fromRevision <= 3 && gap.toRevision >= 3),
   );
   assert.equal(result.truth, false);
+  // Isolate A: even if Alice's document also proves the row was live, it
+  // still cannot establish the value of the other required field.
+  const documents = [...input.documents!];
+  documents[0] = doc(3, { [b]: [null, 'y'], [ARCHIVED]: [false, false] });
+  assert.deepEqual(
+    replay({ ...input, documents }).edges,
+    [],
+    'replay attributed a backfill to Alice on a proven live row',
+  );
 });
 
 test('R2: an engine creation without archive history exposes the unprovable rise after activation', () => {
@@ -298,6 +308,18 @@ test('R2: an engine creation without archive history exposes the unprovable rise
     'an unknown historical archive status silently consumed the rise',
   );
   assert.equal(result.truth, false);
+});
+
+test('a missing cursor operand cannot stand in for a documented NULL', () => {
+  const result = replay({
+    predicate: { kind: 'required', schemaVersion: v6, operand: field(reading) },
+    kinds: { [reading]: { kind: 'text' } },
+    cursor: { revision: 1, archived: false, values: {} },
+    documents: [doc(2, { [reading]: [null, 'x'] })],
+    current: { revision: 2, archived: false, values: { [reading]: 'x' } },
+  });
+  assert.deepEqual(result.edges, []);
+  assert.deepEqual(result.gaps, [gap('gap.unrevisioned', 2)]);
 });
 
 test('a comparison with a known NULL has unknown truth and cannot arm the next rise', () => {
