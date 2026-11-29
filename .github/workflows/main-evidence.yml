@@ -1,0 +1,118 @@
+name: Main expected-red controls
+
+# MAIN-PUSH-1: after a merge, reproduce the expected-red controls of every
+# packet whose test/evidence/<PACKET>.expected-red.json the push added or
+# changed (github.event.before..github.sha), on the new main SHA. A control
+# that does not reproduce fails this run visibly. The selection and the control
+# runner are evidence.yml's: scripts/expected-red-on-demand.mjs and
+# scripts/check-expected-red.sh. Read-only token; nothing is committed.
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+# One group per commit; no push cancels or holds another.
+concurrency:
+  group: main-evidence-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  CI: '1'
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  select-controls:
+    name: Select controls changed by this push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      names: ${{ steps.select.outputs.names }}
+      count: ${{ steps.select.outputs.count }}
+    steps:
+      - name: Check out the pushed commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      # A new or force-pushed ref can have no usable before; the script then
+      # compares against the first parent so one merge is still covered.
+      - name: Select the controls this push adds or changes
+        id: select
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          base="$BEFORE_SHA"
+          if [[ ! "$base" =~ ^[0-9a-f]{40}$ ]] || [[ "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            base="$(git rev-parse "$HEAD_SHA^1")"
+          fi
+          PR_BODY='' node scripts/expected-red-on-demand.mjs select \
+            --base "$base" \
+            --head "$HEAD_SHA" \
+            --output "$GITHUB_OUTPUT" \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+  control:
+    name: expected-red ${{ matrix.control }}
+    needs: select-controls
+    if: needs.select-controls.outputs.count != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        control: ${{ fromJSON(needs.select-controls.outputs.names) }}
+    steps:
+      - name: Check out the pushed commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Build the compiled application for document controls
+        if: startsWith(matrix.control, 'generated-pdf-') || startsWith(matrix.control, 'documents-')
+        run: corepack pnpm build
+      - name: Reproduce the declared red, then the restored green
+        timeout-minutes: 40
+        env:
+          CONTROL: ${{ matrix.control }}
+        run: |
+          set +e
+          bash scripts/check-expected-red.sh --run "$CONTROL" 2>&1 |
+            tee "$RUNNER_TEMP/expected-red.log"
+          status="${PIPESTATUS[0]}"
+          echo "$status" >"$RUNNER_TEMP/expected-red.status"
+          exit "$status"
+      - name: Report the outcome
+        if: success() || failure()
+        env:
+          CONTROL: ${{ matrix.control }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          status="$(cat "$RUNNER_TEMP/expected-red.status" 2>/dev/null || echo none)"
+          node scripts/expected-red-on-demand.mjs outcome \
+            --name "$CONTROL" \
+            --status "$status" \
+            --log "$RUNNER_TEMP/expected-red.log" \
+            --sha "$HEAD_SHA" \
+            --summary "$GITHUB_STEP_SUMMARY"
