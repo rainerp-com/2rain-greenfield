@@ -76,6 +76,7 @@ import {
   type BusinessCalendarContext,
 } from './date-time-storage.js';
 import {
+  PROGRESS_REMAINING_CAPABILITY,
   CONTENT_HASH_DOMAIN,
   DateTimeWriteSchema,
   canonicalZone,
@@ -154,6 +155,7 @@ import {
   QUERY_BOUNDARY_PERMISSION_ID,
   QUERY_POLICY_INPUT_VERSION,
   isCompanyListQuery,
+  unavailableProgressResult,
   SEMANTIC_AGGREGATE_RESULT_VERSION,
   SEMANTIC_QUERY_RESULT_VERSION,
 } from '../../runtime/src/semantic-query-gateway.js';
@@ -809,6 +811,14 @@ export class PostgresModuleRuntimeInterpreter
         MODULE_RUNTIME_READ_ROLE,
       );
     } catch (error) {
+      if (
+        request.definition.queryType === 'get' &&
+        request.definition.readModel?.capability.targetId ===
+          PROGRESS_REMAINING_CAPABILITY &&
+        error instanceof ModuleRuntimeInterpreterError &&
+        error.code === 'MODULE_LEGAL_ENTITY_READ_SCOPE_NOT_FOUND'
+      )
+        return unavailableProgressResult(request.definition.queryId);
       throw providerBoundaryFailure(
         error,
         request.definition.sourceEntityId,

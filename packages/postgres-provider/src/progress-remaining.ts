@@ -31,13 +31,14 @@ export function progressRemainingReadModel(
       trustedContextForRequestRuntimeView(view),
       async (client) => {
         const { rows } = await client.query<{ answer: ImmutableJsonValue }>(
-          'SELECT platform.progress_remaining($1,$2,$3,$4,$5) AS answer',
+          'SELECT platform.progress_remaining($1,$2,$3,$4,$5,$6) AS answer',
           [
             view.release.releaseId,
             view.pointer.fence,
             definition.queryId,
             company,
             row.recordId,
+            row.revision,
           ],
         );
         return rows[0]!.answer;
