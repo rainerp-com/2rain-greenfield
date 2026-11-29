@@ -925,7 +925,9 @@ export class PostgresModuleRuntimeInterpreter
                   currentStorage,
                   currentEntity,
                   parsedInput.recordId,
-                  progress.measures.map((m) => m.sourceParentRelation),
+                  progress.measures
+                    .filter((m) => m.sourceLineType === currentEntity.entityId)
+                    .map((m) => m.sourceParentRelation),
                 );
               await requireActiveCreateLegalEntity(
                 client,
