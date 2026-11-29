@@ -2564,7 +2564,7 @@ class SemanticVerificationExecutor {
       const receipt = await this.#invokeOperation(op, data, key);
       this.#createdRecords.push(record);
       const observed = await read(record);
-      const row = observed.records[0];
+      const row = 'records' in observed ? observed.records[0] : undefined;
       if (observed.outcome !== 'exact' || row?.recordId !== record.recordId)
         throw failure(
           'VERIFICATION_FIXTURE_MISSING',
@@ -2634,10 +2634,11 @@ class SemanticVerificationExecutor {
       expectedRevision: 1,
     });
     const replay = await this.#invokeOperation(op, data, key);
+    const reread = await read(accepted.record);
     if (
+      !('records' in reread) ||
       canonicalize(replay.trust) !== canonicalize(accepted.receipt.trust) ||
-      canonicalize((await read(accepted.record)).records[0]) !==
-        canonicalize(accepted.row)
+      canonicalize(reread.records[0]) !== canonicalize(accepted.row)
     )
       throw failure(
         'VERIFICATION_FIXTURE_MISMATCH',
@@ -2865,7 +2866,10 @@ class SemanticVerificationExecutor {
         const aliases = new Map<string, VerificationRecord>();
         const pendingValues = Object.fromEntries(
           Object.entries(d.input.values).filter(
-            ([key]) => !Object.hasOwn(overrides, key),
+            ([key]) =>
+              !Object.hasOwn(inputOverrides, key) ||
+              (!Object.hasOwn(overrides, key) &&
+                Object.hasOwn(defaultFixture?.values ?? {}, key)),
           ),
         );
         const pendingLinks = Object.fromEntries(

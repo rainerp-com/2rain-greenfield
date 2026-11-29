@@ -269,7 +269,10 @@ export async function prepareQuantities(
       );
     if (clear) for (const id of quantityOutputs(b)) patch[id] = null;
     const paired = amount && !clear;
-    if (!paired && patch[b.fieldId] === null) continue;
+    if (!paired && patch[b.fieldId] === null) {
+      patch[b.baseCodeId] = null;
+      continue;
+    }
     await requireGrants(ctx, b, paired);
     const row = await resolve(
       ctx,

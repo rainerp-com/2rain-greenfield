@@ -1663,10 +1663,8 @@ async function deriveStoredDecimals(
   readonly overflow: string | null;
 }> {
   const derived = definition.inputContract?.derivedFields;
-  if (
-    !derived?.length ||
-    (definition.inputContract?.quantityEntries?.length && !quantitiesPrepared)
-  )
+  if (!derived?.length) return { input, overflow: null };
+  if (definition.inputContract?.quantityEntries?.length && !quantitiesPrepared)
     return { input, overflow: null };
   const update = definition.effect.kind === 'updateRecordEffect';
   if (!update && definition.effect.kind !== 'createRecordEffect')

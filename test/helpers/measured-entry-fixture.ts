@@ -154,6 +154,8 @@ export function measuredFixture() {
     cut.conversion.entityId,
     cut.owner!.entityId,
   ]);
+  for (const f of authored.fields)
+    if (targets.has(f.entity.targetId)) f.searchable = false;
   authored.queries = authored.queries.filter(
     (q: { sourceEntity: { targetId: string }; queryType: string }) =>
       !(targets.has(q.sourceEntity.targetId) && q.queryType === 'search'),
