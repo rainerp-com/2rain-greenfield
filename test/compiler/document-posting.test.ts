@@ -84,6 +84,8 @@ const memoEqualsX = {
 };
 const context = (companyScoped = true): DocumentPostingContext => ({
   engines: DOCUMENT_POSTING_ENGINES,
+  companyOwnedEntity: () => companyScoped,
+  storedLink: () => true,
   companyScopedRelation: () => companyScoped,
 });
 function problem(

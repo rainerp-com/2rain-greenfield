@@ -1,3 +1,4 @@
+import { legacyInventoryRoute } from '../../canonical-model/src/inventory-document-posting.js';
 import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
@@ -11,6 +12,7 @@ import {
   type RegisteredCapabilityOperationAuthorizationRequest,
   type RegisteredCapabilityOperationExecutionRequest,
   type RegisteredCapabilityOperationExecutor,
+  type RegisteredCapabilityOperationDefinition,
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
@@ -36,7 +38,6 @@ import {
   executeStockCountChange,
   hydrateStockCount,
   stockCountBinding,
-  stockCountCommandOf,
   stockCountPostingCommand,
   type HydratedStockCount,
   type StockCountBinding,
@@ -451,12 +452,34 @@ export const INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY = Object.freeze({
   capabilityId: INVENTORY_POSTING_CAPABILITY_ID,
   verificationRefusal: INVENTORY_POSTING_VERIFICATION_REFUSAL,
   create(context) {
-    const projection = context.projection(PROJECTION_FAMILY_IDS.storageTarget);
-    return new InventoryPostingCapabilityExecutor(
-      context,
-      storageTarget(projection.payload),
-      projection.contentHash,
-    );
+    let legacy: InventoryPostingCapabilityExecutor | undefined;
+    function executorFor(definition: RegisteredCapabilityOperationDefinition) {
+      if (Object.hasOwn(definition, 'documentPosting'))
+        throw new InventoryPostingError(
+          'INVENTORY_DOCUMENT_STOCK_NOT_EXECUTABLE',
+          'Declared stock issues cannot execute on this reader.',
+        );
+      if (!legacy) {
+        const projection = context.projection(
+          PROJECTION_FAMILY_IDS.storageTarget,
+        );
+        legacy = new InventoryPostingCapabilityExecutor(
+          context,
+          storageTarget(projection.payload),
+          projection.contentHash,
+        );
+      }
+      return legacy;
+    }
+    return {
+      capabilityId: INVENTORY_POSTING_CAPABILITY_ID,
+      async prepareAuthorization(request) {
+        return executorFor(request.definition).prepareAuthorization(request);
+      },
+      async execute(request) {
+        return executorFor(request.definition).execute(request);
+      },
+    };
   },
 } satisfies PostgresCapabilityOperationExecutorFactory);
 
@@ -477,17 +500,28 @@ function postingRoute(
     request.definition.effect.capability.targetId ===
     INVENTORY_POSTING_CAPABILITY_ID
   ) {
+    const readBack = request.readBackDefinition;
+    const route = legacyInventoryRoute(
+      request.definition,
+      readBack.sourceEntityId,
+      (id, entityId) =>
+        !!count &&
+        [count.count, count.line].some(
+          (entity) =>
+            entity.entityId === entityId &&
+            entity.columns.some((column) => column.canonicalFieldId === id),
+        ),
+    );
     if (
-      request.readBackDefinition.sourceEntityId === binding.transaction.entityId
+      readBack.queryId === request.definition.readBackQueryId &&
+      readBack.queryType === 'get' &&
+      route &&
+      readBack.sourceEntityId ===
+        (route === 'document'
+          ? binding.transaction.entityId
+          : count?.count.entityId)
     )
-      return 'document';
-    const command = stockCountCommandOf(request.definition.operationId);
-    if (
-      count &&
-      command &&
-      request.readBackDefinition.sourceEntityId === count.count.entityId
-    )
-      return command;
+      return route;
   }
   throw inputError(
     'the posting capability route is not the admitted operation',

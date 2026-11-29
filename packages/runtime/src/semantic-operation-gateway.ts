@@ -1,3 +1,4 @@
+import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
 import {
   parseCompiledDerivedFields,
   parseCompiledTotalledRelations,
@@ -1767,6 +1768,11 @@ export function assertPinnedOperationDefinition(
       value.effect.kind !== 'registeredCapabilityEffect' ||
       !isRecord(value.effect.capability) ||
       value.effect.capability.targetId !== binding.data.engine ||
+      !DOCUMENT_POSTING_ENGINES.some(
+        (e) =>
+          e.capabilityId === binding.data.engine &&
+          e.bindingVersion === binding.data.bindingVersion,
+      ) ||
       value.confirmation !== 'humanRequired' ||
       value.tier !== 'o1'
     )

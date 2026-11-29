@@ -1,3 +1,5 @@
+import { documentPostingReleaseProblem } from '../../compiler/src/document-posting-admission.js';
+import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
   DOCUMENT_POSTING_OPERATION_READER,
@@ -15,7 +17,6 @@ import {
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
   declaresOpenItems,
-  openItemPostingReaderFloors,
   openItemPostingCatalogMatches,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
@@ -1093,7 +1094,19 @@ function definitionFromSnapshotRows(
   );
   // DOCUMENT-POSTING: the document-posting reader tops the ladder, then the
   // open-item reader (OPEN-ITEM-1).
-  const documentPosting = hasDocumentPosting(operation.payload);
+  const postingDefinition =
+    declarations.definition as unknown as VersionedNormalizedApplicationPackage;
+  if (
+    documentPostingReleaseProblem(
+      postingDefinition,
+      operation.payload,
+      query.payload,
+    )
+  )
+    throw malformedProjection(
+      'document-posting operations disagree with the released declarations',
+    );
+  const documentPosting = hasDocumentPosting(postingDefinition);
   // TAX-2: the document-tax reader tops it, then the line-transition reader
   // (LINE-ROWS-1).
   const documentTaxes = hasDocumentTaxes(declarations.definition);
@@ -1111,7 +1124,7 @@ function definitionFromSnapshotRows(
     throw malformedProjection(
       'Open item posting disagrees with its declaration.',
     );
-  const postingFloors = openItemPostingReaderFloors(declarations.definition);
+  const postingFloors = postingOperationReaderFloors(declarations.definition);
   if (
     postingFloors.length > 0
       ? !postingFloors.includes(operationFloor)

@@ -1,7 +1,35 @@
+import { readFileSync } from 'node:fs';
+import type { LegacyPostingOperation } from '../../packages/canonical-model/src/document-posting.js';
+import { documentPostingReleaseProblem } from '../../packages/compiler/src/document-posting-admission.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/inventory-posting-capability-executor.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { stockIssueFixture } from '../helpers/document-stock-fixture.js';
+import type { Authored } from '../helpers/open-item-fixture.js';
+import {
+  compilerInput,
+  mustCompile,
+  normalizedBytes,
+  projectionPayload,
+} from '../compiler/helpers.js';
+import {
+  compileApplication,
+  expectedActiveReleaseFrom,
+  PROJECTION_FAMILY_IDS,
+} from '../../packages/compiler/src/index.js';
+import { assertPinnedOperationDefinition } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { engineTransitionMoves } from '../../packages/canonical-model/src/engine-transition-moves.js';
+import {
+  legacyInventoryRoute,
+  STOCK_ISSUE_OPERATION_READER,
+} from '../../packages/canonical-model/src/inventory-document-posting.js';
 
-import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  canonicalize,
+  type VersionedNormalizedApplicationPackage,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
 import { inventoryModuleDefinition } from '../../packages/domain/src/inventory/index.js';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
 import { assertComposedInventoryCollection } from '../helpers/assert-composed-inventory.js';
@@ -261,4 +289,355 @@ test('INTERACT-1: composed stock tasks retain the governed posting operation', (
   };
   composition.actions[0]!.steps[0]!.operation.targetId = `${ns}:operation.inventory_transaction_update`;
   assert.throws(() => check(changed), /stock task is one governed Post/u);
+});
+
+test('X9 compiles a quantity-only issue with its required cost link on either scope', () => {
+  for (const [name, scope] of [
+    ['custom_material_slip', 'line'],
+    ['custom_kit_draw', 'header'],
+  ] as const) {
+    const { app, block, operation } = stockIssueFixture(name, scope);
+    const result = mustCompile(compilerInput(normalizedBytes(app)));
+    const operations = projectionPayload<{ operations: Authored[] }>(
+      result,
+      PROJECTION_FAMILY_IDS.operationCatalog,
+    );
+    const issued = operations.operations.find(
+      (o) => o.operationId === operation.operationId,
+    )!;
+    assert.deepEqual(issued.documentPosting, block);
+    assertPinnedOperationDefinition(issued);
+    assert.equal(
+      result.bundle.releaseManifest.projections.find(
+        (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+      )?.requiredRuntimeCapability.minimumVersion,
+      STOCK_ISSUE_OPERATION_READER,
+    );
+    assert.deepEqual(
+      engineTransitionMoves(operations).filter(
+        (move) => move.operationId === operation.operationId,
+      ),
+      [],
+    );
+  }
+});
+
+test('X9 compile, activation and request admission refuse the same invalid declarations', () => {
+  const { app, operation } = stockIssueFixture();
+  const bytes = normalizedBytes(app);
+  const result = mustCompile(compilerInput(bytes));
+  const originalCatalog = projectionPayload<{ operations: Authored[] }>(
+    result,
+    PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  const queries = projectionPayload(result, PROJECTION_FAMILY_IDS.queryCatalog);
+  const storage = projectionPayload(
+    result,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  );
+
+  const checks: [
+    string,
+    (state: Authored, post: Authored, roles: Authored) => void,
+    string,
+  ][] = [
+    [
+      'shared cost target',
+      (s, _p, roles) => {
+        s.relations.find(
+          (r: Authored) => r.relationId === roles.costObject,
+        ).targetEntity.targetId = ns + ':entity.item';
+      },
+      'role.costObject',
+    ],
+    [
+      'optional cost link',
+      (s, _p, roles) => {
+        s.relations.find(
+          (r: Authored) => r.relationId === roles.costObject,
+        ).required = false;
+      },
+      'role.costObject',
+    ],
+    [
+      'missing cost role',
+      (_s, _p, roles) => {
+        delete roles.costObject;
+      },
+      'roles',
+    ],
+    [
+      'two cost scopes',
+      (_s, _p, roles) => {
+        roles.headerCostObject = roles.costObject;
+      },
+      'roles',
+    ],
+    [
+      'cost link outside document',
+      (_s, _p, roles) => {
+        roles.costObject = ns + ':relation.shipment_order';
+      },
+      'role.costObject',
+    ],
+    [
+      'wrong item type',
+      (s, _p, roles) => {
+        s.relations.find(
+          (r: Authored) => r.relationId === roles.item,
+        ).targetEntity.targetId = ns + ':entity.location';
+      },
+      'role.item',
+    ],
+    [
+      'line location bound on header',
+      (s, p, roles) => {
+        s.relations.find(
+          (r: Authored) => r.relationId === roles.location,
+        ).sourceEntity.targetId = p.documentPosting.header.entity;
+      },
+      'role.location',
+    ],
+    [
+      'civil date in instant role',
+      (_s, p, roles) => {
+        roles.effectiveAt =
+          p.documentPosting.header.entity.replace(':entity.', ':field.') +
+          '_date';
+      },
+      'role.effectiveAt',
+    ],
+    [
+      'text quantity',
+      (_s, _p, roles) => {
+        roles.quantity = roles.unit;
+      },
+      'role.quantity',
+    ],
+    [
+      'blockless alias',
+      (_s, p) => {
+        delete p.documentPosting;
+        p.readBack.targetId = ns + ':query.inventory_transaction_get';
+      },
+      'legacyRoute',
+    ],
+    [
+      'old wire on stock capability',
+      (_s, p) => {
+        p.documentPosting.bindingVersion = 'documentPosting/v1';
+        delete p.documentPosting.effect;
+        delete p.documentPosting.costing;
+      },
+      'bindingVersion',
+    ],
+  ];
+  for (const [label, mutate, reason] of checks) {
+    const authored = structuredClone(app);
+    const authoredPost = authored.operations.find(
+      (op: Authored) => op.operationId === operation.operationId,
+    );
+    mutate(authored, authoredPost, authoredPost.documentPosting.roles);
+    const state: Authored = normalizeApplicationPackage(authored);
+    const post = state.operations.find(
+      (op: Authored) => op.operationId === operation.operationId,
+    );
+    const catalog = structuredClone(originalCatalog);
+    const entry = catalog.operations.find(
+      (op) => op.operationId === post.operationId,
+    )!;
+    if (post.documentPosting) entry.documentPosting = post.documentPosting;
+    else delete entry.documentPosting;
+    entry.readBackQueryId = post.readBack.targetId;
+    const failure = compileApplication(
+      compilerInput(Buffer.from(canonicalize(state))),
+    );
+    assert.equal(failure.status, 'failed', label);
+    assert.ok(
+      failure.diagnostics.some((d) => d.rule === reason),
+      label + ' ' + JSON.stringify(failure.diagnostics),
+    );
+    for (const plan of [storage, undefined]) {
+      const problem = documentPostingReleaseProblem(
+        state as VersionedNormalizedApplicationPackage,
+        catalog,
+        queries,
+        plan,
+      );
+      assert.equal(problem?.reason, reason, label);
+    }
+  }
+  for (const unsupported of [{ effect: 'reserve' }, { costing: 'average' }]) {
+    const { app: changed, block } = stockIssueFixture();
+    Object.assign(block, unsupported);
+    assert.throws(() => normalizedBytes(changed), /CANON_SCHEMA_INVALID/u);
+    const state: Authored = JSON.parse(new TextDecoder().decode(bytes));
+    const post = state.operations.find(
+      (op: Authored) => op.operationId === operation.operationId,
+    );
+    Object.assign(post.documentPosting, unsupported);
+    const catalog = structuredClone(originalCatalog);
+    catalog.operations.find(
+      (op) => op.operationId === post.operationId,
+    )!.documentPosting = post.documentPosting;
+    for (const plan of [storage, undefined])
+      assert.equal(
+        documentPostingReleaseProblem(
+          state as VersionedNormalizedApplicationPackage,
+          catalog,
+          queries,
+          plan,
+        )?.reason,
+        'binding',
+      );
+  }
+  const state = JSON.parse(
+    new TextDecoder().decode(bytes),
+  ) as VersionedNormalizedApplicationPackage;
+  const forged = structuredClone(originalCatalog);
+  delete forged.operations.find(
+    (op) => op.operationId === operation.operationId,
+  )!.documentPosting;
+  for (const plan of [storage, undefined]) {
+    assert.equal(
+      documentPostingReleaseProblem(state, originalCatalog, queries, plan),
+      undefined,
+    );
+    assert.equal(
+      documentPostingReleaseProblem(state, forged, queries, plan)?.reason,
+      'catalog',
+    );
+  }
+});
+
+test('X9 takes precedence over every legacy command before preparation or execution touches storage', async () => {
+  const current = parseCompiledApplication(
+    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  ).application.compiled;
+  const catalogs = projectionPayload<{ operations: Authored[] }>(
+    current,
+    PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  const queries = projectionPayload<{ queries: Authored[] }>(
+    current,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  const { block } = stockIssueFixture();
+  const state: Authored = JSON.parse(
+    new TextDecoder().decode(current.normalizedDefinitionBytes),
+  );
+  const hasField = (id: string, entityId: string) =>
+    state.fields.some(
+      (f: Authored) =>
+        f.fieldId === id &&
+        f.entity.targetId === entityId &&
+        f.lifecycle === 'active',
+    );
+  let reads = 0;
+  const executor = INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY.create({
+    releaseContentHash: current.releaseRoot,
+    releaseId: '00000000-0000-4000-8000-000000000001',
+    projection: () => {
+      reads++;
+      return {
+        payload: projectionPayload(
+          current,
+          PROJECTION_FAMILY_IDS.storageTarget,
+        ),
+        contentHash: 'a'.repeat(64),
+      };
+    },
+  } as never);
+  const routes = [];
+  for (const op of catalogs.operations.filter(
+    (o) => o.effect.capability?.targetId === block.engine,
+  )) {
+    const readBackDefinition = queries.queries.find(
+      (q) => q.queryId === op.readBackQueryId,
+    )!;
+    routes.push(
+      legacyInventoryRoute(
+        op as LegacyPostingOperation,
+        readBackDefinition.sourceEntityId,
+        hasField,
+      ),
+    );
+    const request = {
+      definition: { ...op, documentPosting: block },
+      readBackDefinition,
+    };
+    for (const invoke of [
+      executor.prepareAuthorization.bind(executor),
+      executor.execute.bind(executor),
+    ])
+      await assert.rejects(invoke(request as never), {
+        code: 'INVENTORY_DOCUMENT_STOCK_NOT_EXECUTABLE',
+      });
+  }
+  assert.deepEqual(routes.sort(), [
+    'cancel',
+    'document',
+    'post',
+    'reopen',
+    'review',
+    'start',
+  ]);
+  assert.equal(reads, 0);
+  const legacy = catalogs.operations.find((o) =>
+    o.operationId.endsWith(':operation.inventory_transaction_post'),
+  )!;
+  const readBackDefinition = queries.queries.find(
+    (q) => q.queryId === legacy.readBackQueryId,
+  )!;
+  const request = {
+    definition: { ...legacy, operationId: ns + ':operation.unknown' },
+    readBackDefinition,
+  };
+  for (const invoke of [
+    executor.prepareAuthorization.bind(executor),
+    executor.execute.bind(executor),
+  ])
+    await assert.rejects(
+      invoke(request as never),
+      /the posting capability route is not the admitted operation/u,
+    );
+});
+
+test('X9 preserves the shipped application and shell release roots and catalog bytes', () => {
+  const stored = parseCompiledApplication(
+    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  );
+  const parent = stored.applications.at(-2) ?? stored.bootstrap;
+  const head = stored.application;
+  const input = compilerInput(
+    head.normalizedDefinitionBytes,
+    expectedActiveReleaseFrom(parent.compiled),
+  );
+  const compiled = mustCompile({
+    ...input,
+    profile: {
+      ...input.profile,
+      compilerSemanticProfileVersion:
+        head.compiled.bundle.releaseManifest.compilerSemanticProfileVersion,
+    },
+  });
+  assert.equal(compiled.releaseRoot, head.compiled.releaseRoot);
+  assert.deepEqual(
+    compiled.bundle.artifacts.map((a) => Buffer.from(a.canonicalBytes)),
+    head.compiled.bundle.artifacts.map((a) => Buffer.from(a.canonicalBytes)),
+  );
+  const shell = mustCompile(
+    compilerInput(
+      normalizedBytes(
+        JSON.parse(
+          readFileSync('apps/web/release/shell.authored.json', 'utf8'),
+        ),
+      ),
+    ),
+  );
+  assert.equal(
+    shell.releaseRoot,
+    JSON.parse(readFileSync('apps/web/release/shell.compiled.json', 'utf8'))
+      .releaseRoot,
+  );
 });

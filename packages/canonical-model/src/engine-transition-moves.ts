@@ -57,7 +57,9 @@ export function engineTransitionMoves(
         block.engine === capability &&
         DOCUMENT_POSTING_ENGINES.some(
           (engine) =>
-            engine.capabilityId === capability && engine.recordsTransitions,
+            engine.capabilityId === capability &&
+            engine.bindingVersion === block.bindingVersion &&
+            engine.recordsTransitions,
         )
       )
         moves.push({

@@ -7,6 +7,8 @@ import { z } from 'zod';
  */
 export const DOCUMENT_POSTING_BINDING_VERSION = 'documentPosting/v1' as const;
 
+export const STOCK_ISSUE_BINDING_VERSION = 'documentStock/v1' as const;
+
 const id = z
   .string()
   .max(180)
@@ -18,7 +20,7 @@ const roleMap = z
   .record(roleKey, id)
   .refine((value) => Object.keys(value).length <= 64);
 
-export const DocumentPostingBinding = z.strictObject({
+const documentPosting = z.strictObject({
   bindingVersion: z.literal(DOCUMENT_POSTING_BINDING_VERSION),
   engine: id,
   header: z.strictObject({ entity: id }),
@@ -27,4 +29,12 @@ export const DocumentPostingBinding = z.strictObject({
   roles: roleMap.refine((value) => Object.keys(value).length >= 1),
   options: roleMap,
 });
+export const DocumentPostingBinding = z.discriminatedUnion('bindingVersion', [
+  documentPosting,
+  documentPosting.extend({
+    bindingVersion: z.literal(STOCK_ISSUE_BINDING_VERSION),
+    effect: z.literal('issue'),
+    costing: z.literal('quantityOnly'),
+  }),
+]);
 export type DocumentPostingBinding = z.infer<typeof DocumentPostingBinding>;

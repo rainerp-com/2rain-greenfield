@@ -1,3 +1,4 @@
+import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { lowerDeclaredReports } from './declared-reports.js';
 import {
   DOCUMENT_TAX_OPERATION_READER,
@@ -19,7 +20,6 @@ import { zeroComparesStoredMoney } from '../../canonical-model/src/formula-valid
 import {
   bindOpenItems,
   declaresOpenItems,
-  openItemPostingReaderFloors,
   LEDGER_MAP_PUT_CAPABILITY,
   OPEN_ITEM_OPERATION_READER,
   type BoundOpenItems,
@@ -385,7 +385,7 @@ export function lowerBaseProjectionPayloads(
   // (LINE-ROWS-1), then the document-posting reader (DOCUMENT-POSTING), then
   // the open-item reader (OPEN-ITEM-1).
   const operationFloor =
-    openItemPostingReaderFloors(verificationPackageRevision)[0] ??
+    postingOperationReaderFloors(verificationPackageRevision)[0] ??
     (declaresDocumentTaxes(verificationPackageRevision)
       ? DOCUMENT_TAX_OPERATION_READER
       : lineTransitionGuards(verificationPackageRevision).size > 0

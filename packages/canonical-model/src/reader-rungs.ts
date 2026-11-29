@@ -65,6 +65,7 @@ import {
   CROSS_FIELD_VALIDATION_OPERATION_READER,
   LITERAL_VALIDATION_OPERATION_READER,
 } from './formula-validation-reader.js';
+import { STOCK_ISSUE_OPERATION_READER } from './inventory-document-posting.js';
 import { LAYOUT_READER, REPLAYED_LAYOUT_READER } from './layout.js';
 import {
   LINE_RELATION_READER,
@@ -168,6 +169,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   OPEN_ITEM_POSTING_READER,
   PAYABLE_POSTING_OPERATION_READER,
   RECORD_TEMPLATE_OPERATION_READER,
+  STOCK_ISSUE_OPERATION_READER,
 });
 
 /** query-catalog reader rungs. */
