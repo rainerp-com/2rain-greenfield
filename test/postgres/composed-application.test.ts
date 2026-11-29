@@ -723,6 +723,13 @@ test(
           ]);
         }
       },
+      // Two tenants install the whole lineage and a third verification runs a
+      // candidate, each keeping its release artifacts and write-ahead log. At
+      // lineage entry 4 (DOCUMENT-POSTING's, about 7 MB more per install) the
+      // candidate verification filled the default 256 MB volume (TRAIN-AA
+      // 46174161414; locally the server went into crash recovery on that
+      // tmpfs with no OOM kill), so this parent runs on the lineage preset.
+      LINEAGE_INSTALL_VOLUME,
     );
   },
 );
@@ -1686,8 +1693,8 @@ async function assertRealProductDefinition(
     // (approval requests and settings); SALES-EXTRAS the price list, its
     // prices and its customers (list, detail, form each), and its Counter
     // sales worklist (INTEGRATION, decision I-M8(a)); LOOP-1 the Today
-    // launcher.
-    assert.equal(surfaces.length, 124);
+    // launcher; DOCUMENT-POSTING Books' journal draft and its lines (six).
+    assert.equal(surfaces.length, 130);
     assert.ok(surfaces.includes('northstar.app:surface.counter_sale_list'));
     assert.ok(surfaces.includes('northstar.app:surface.item_alias_list'));
     assert.ok(surfaces.includes('northstar.app:surface.inventory_warehouse'));
@@ -4058,10 +4065,13 @@ async function assertBoundedFreshTenantInstallEvidence(
   // search exclusion of the price list a sales line records (1); then 1 for
   // counter sales: the search exclusion of the order's counter flag.
   // Stock counts add 5 field probes and retire 2 companion relation probes.
+  // DOCUMENT-POSTING adds 24, measured by full run 46154914337: Books'
+  // journal draft and its lines (the draft-and-line shapes of the documents
+  // above, with the kind and side enum rejections).
   assert.equal(
     servingScenarioCount,
-    674,
-    'the release includes the prior 198 scenarios, 59 for receiving, 91 for Sales and fulfillment, 137 for Sales parity, 16 for purchasing parity, 72 for payables, 6 for replenishment, 5 for locations, 17 for catalog extras, 32 for approvals (21 request, 10 settings, one supplier-reference exclusion), and 38 for sales extras (2 credit control, 35 price lists, 1 counter sales), and 3 for stock counts',
+    698,
+    'the release includes the prior 198 scenarios, 59 for receiving, 91 for Sales and fulfillment, 137 for Sales parity, 16 for purchasing parity, 72 for payables, 6 for replenishment, 5 for locations, 17 for catalog extras, 32 for approvals (21 request, 10 settings, one supplier-reference exclusion), and 38 for sales extras (2 credit control, 35 price lists, 1 counter sales), 3 for stock counts and 24 for the journal draft',
   );
   await assertFreshInstallLineageEvidence(
     pool,
@@ -6422,10 +6432,13 @@ async function assertExactPartitionEvidence(
   // a generic create, its price lists' 35 (each entity has one) and the counter
   // flag's search exclusion on the sales order execute: 671, 573.
   // The net 3 new stock count probes execute through generic create.
+  // DOCUMENT-POSTING's 24 journal draft scenarios (the draft and its line each
+  // have a generic create) all execute and none derives: 600 executed, 98
+  // derived, the serving plan's 698.
   assert.equal(
     evidence.results.length,
-    576,
-    'fulfillment adds 47 executed scenarios to the prior 224, Sales parity 137, purchasing parity 16, payables 72, replenishment 6, locations 5, catalog extras 17, approvals 11 (ten settings scenarios and one supplier-reference exclusion), credit control 2, price lists 35 and counter sales 1 and stock counts 3',
+    600,
+    'fulfillment adds 47 executed scenarios to the prior 224, Sales parity 137, purchasing parity 16, payables 72, replenishment 6, locations 5, catalog extras 17, approvals 11 (ten settings scenarios and one supplier-reference exclusion), credit control 2, price lists 35, counter sales 1, stock counts 3 and journal drafts 24',
   );
   assert.equal(
     derivations.length,
