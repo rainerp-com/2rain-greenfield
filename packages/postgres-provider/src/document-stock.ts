@@ -154,15 +154,17 @@ export interface DocumentStockImage {
   original?: { record: string; transaction: string; revision: number };
   references: string;
 }
-function targetJoin(
-  link: { rel: Relation; target: Entity },
-  alias: string,
-  source: string,
-) {
-  const e = link.target;
-  return `LEFT JOIN ${table(e)} ${alias} ON ${alias}.tenant_id=l.tenant_id AND ${alias}.environment_id=l.environment_id
-    AND ${alias}.record_id=${source}.${q(link.rel.relationColumn.physicalName)} AND ${alias}.archived_at IS NULL
+function targetJoin(e: Entity, alias: string, recordId: string) {
+  return `LEFT JOIN ${table(e)} ${alias} ON ${alias}.tenant_id=h.tenant_id AND ${alias}.environment_id=h.environment_id
+    AND ${alias}.record_id=${recordId} AND ${alias}.archived_at IS NULL
     ${e.legalEntity ? 'AND ' + alias + '.' + q(e.legalEntity.column) + '=h.legal_entity_id' : ''}`;
+}
+function linkedTarget(link: BoundLink, alias: string, source: string) {
+  return targetJoin(
+    link.target,
+    alias,
+    source + '.' + q(link.rel.relationColumn.physicalName),
+  );
 }
 /** Read the entire live child set. A missing target must leave a row to refuse. */
 export async function readDocumentStock(
@@ -222,8 +224,8 @@ export async function readDocumentStock(
      FROM ${table(b.header)} h JOIN ${table(b.line)} l ON
        (l.tenant_id,l.environment_id,l.legal_entity_id,l.${q(b.parent.relationColumn.physicalName)})=
        (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
-     ${targetJoin(b.item, 'i', 'l')} ${targetJoin(b.location, 'p', 'l')}
-     ${targetJoin(b.cost, 'c', b.cost.rel.sourceEntityId === b.header.entityId ? 'h' : 'l')}
+     ${linkedTarget(b.item, 'i', 'l')} ${linkedTarget(b.location, 'p', 'l')}
+     ${linkedTarget(b.cost, 'c', b.cost.rel.sourceEntityId === b.header.entityId ? 'h' : 'l')}
      WHERE (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)=($1,$2,$3,$4)
        AND h.archived_at IS NULL AND l.archived_at IS NULL ORDER BY l.record_id`,
       scope,
@@ -237,7 +239,7 @@ export async function readDocumentStock(
           originalRevision: string;
         }
       >(
-        `WITH basis AS (SELECT * FROM jsonb_to_recordset(north_star_internal.inventory_return_basis($5,$3,$4)) f(
+        `WITH basis AS (SELECT * FROM jsonb_to_recordset(north_star_internal.inventory_return_basis($5,$3,$4,$9)) f(
       movement_id uuid, transaction_id uuid, source_line_id uuid, source_line_entity_id text, source_revision bigint, cost_object_entity_id text,
       cost_object_record_id uuid,item_id uuid,location_id uuid,base_unit_id text,quantity_delta numeric))
     SELECT f.source_line_id AS id, f.source_revision::text AS revision, f.movement_id AS "originalMovementId", f.transaction_id AS transaction,
@@ -249,19 +251,10 @@ export async function readDocumentStock(
       AND h.archived_at IS NULL AND h.${q(original.state)}=$6
     LEFT JOIN ${table(b.line)} l ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.record_id)=(h.tenant_id,h.environment_id,h.legal_entity_id,f.source_line_id)
       AND l.archived_at IS NULL AND f.source_line_entity_id=$7
-    ${[
-      [b.item.target, 'i', 'item_id'],
-      [b.location.target, 'p', 'location_id'],
-      [b.cost.target, 'c', 'cost_object_record_id'],
-    ]
-      .map(([ent, alias, col]) => {
-        const e = ent as Entity;
-        return `LEFT JOIN ${table(e)} ${alias} ON ${alias}.tenant_id=h.tenant_id AND ${alias}.environment_id=h.environment_id
-       AND ${alias}.record_id=f.${col} AND ${alias}.archived_at IS NULL
-       ${e.legalEntity ? `AND ${alias}.${q(e.legalEntity.column)}=h.legal_entity_id` : ''}
-       ${alias === 'c' ? 'AND f.cost_object_entity_id=$8' : ''}`;
-      })
-      .join(' ')} ORDER BY f.movement_id`,
+    ${targetJoin(b.item.target, 'i', 'f.item_id')}
+    ${targetJoin(b.location.target, 'p', 'f.location_id')}
+    ${targetJoin(b.cost.target, 'c', 'f.cost_object_record_id')} AND f.cost_object_entity_id=$8
+    ORDER BY f.movement_id`,
         [
           ctx.tenantId,
           ctx.environmentId,
@@ -271,6 +264,7 @@ export async function readDocumentStock(
           original.posted,
           b.line.entityId,
           b.cost.target.entityId,
+          record,
         ],
       )
     : undefined;

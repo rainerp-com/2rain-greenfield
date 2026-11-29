@@ -9,13 +9,13 @@
       "original": "CREATE UNIQUE INDEX inventory_full_return_source",
       "replacement": "CREATE INDEX inventory_full_return_source",
       "test": {
-        "files": ["test/postgres/document-stock-issue.test.ts"]
+        "files": ["test/postgres/document-stock-return.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/document-stock-issue.test.ts",
+          "file": "test/postgres/document-stock-return.test.ts",
           "name": "competing full returns and retries restore every movement exactly once",
-          "expected": "two return records compensated one issue"
+          "expected": "full-return source uniqueness was lost"
         }
       ]
     },
@@ -26,13 +26,18 @@
       "original": "trim_scale(-f.quantity_delta)::text AS quantity",
       "replacement": "trim_scale(l.${q(b.quantity)})::text AS quantity",
       "test": {
-        "files": ["test/postgres/document-stock-issue.test.ts"]
+        "files": ["test/postgres/document-stock-return.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/document-stock-issue.test.ts",
+          "file": "test/postgres/document-stock-return.test.ts",
           "name": "the full return reviews stored quantity and attribution after an edit",
           "expected": "return used edited source operands"
+        },
+        {
+          "file": "test/postgres/document-stock-return.test.ts",
+          "name": "competing full returns and retries restore every movement exactly once",
+          "expected": "exactly one return document must commit"
         }
       ]
     },
@@ -43,11 +48,11 @@
       "original": "IF issue IS NULL OR EXISTS (SELECT FROM jsonb_array_elements(route->'reads')",
       "replacement": "IF issue IS NULL OR false AND EXISTS (SELECT FROM jsonb_array_elements(route->'reads')",
       "test": {
-        "files": ["test/postgres/document-stock-issue.test.ts"]
+        "files": ["test/postgres/document-stock-return.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/document-stock-issue.test.ts",
+          "file": "test/postgres/document-stock-return.test.ts",
           "name": "an inaccessible original location withholds the entire return",
           "expected": "unreadable location exposed the return basis"
         }
@@ -60,11 +65,11 @@
       "original": "declaresDocumentStock(definition) &&\n      reviewed !== reviewedGrant",
       "replacement": "definition.documentPosting?.bindingVersion === 'documentStock/v1' &&\n      reviewed !== reviewedGrant",
       "test": {
-        "files": ["test/postgres/document-stock-issue.test.ts"]
+        "files": ["test/postgres/document-stock-return.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/document-stock-issue.test.ts",
+          "file": "test/postgres/document-stock-return.test.ts",
           "name": "a full return requires a separate reviewed grant",
           "expected": "unreviewed return grant was minted"
         }
@@ -77,13 +82,30 @@
       "original": "h.${q(original.state)}=$6",
       "replacement": "($6::text IS NOT NULL)",
       "test": {
-        "files": ["test/postgres/document-stock-issue.test.ts"]
+        "files": ["test/postgres/document-stock-return.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/document-stock-issue.test.ts",
+          "file": "test/postgres/document-stock-return.test.ts",
           "name": "the issue must still be posted in the stored company",
           "expected": "a non-posted original was returned"
+        }
+      ]
+    },
+    {
+      "name": "x9-return-replay",
+      "claim": "A retry of a full return must verify its frozen attribution against the stock movement and the original issue.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "  if (!row?.ok)\n    throw postingError(\n      'INVENTORY_DOCUMENT_FACT_INCOMPLETE'",
+      "replacement": "  if (!row?.ok && posting.postingRole !== 'return')\n    throw postingError(\n      'INVENTORY_DOCUMENT_FACT_INCOMPLETE'",
+      "test": {
+        "files": ["test/postgres/document-stock-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-return.test.ts",
+          "name": "competing full returns and retries restore every movement exactly once",
+          "expected": "a return replay lost its frozen attribution"
         }
       ]
     }

@@ -764,7 +764,8 @@ export class PostgresInventoryReconciliationService {
         code:
           line.transactionType === binding.transactionAdjustmentType ||
           line.transactionType === binding.transactionCountCorrectionType ||
-          line.transactionType === binding.transactionTransferType
+          line.transactionType === binding.transactionTransferType ||
+          binding.documentTypes.has(line.transactionType)
             ? 'SOURCE_DOCUMENT_LINE_SHAPE_UNRECOGNIZED'
             : 'SOURCE_DOCUMENT_TYPE_UNRECOGNIZED',
         severity: 'unverifiable',

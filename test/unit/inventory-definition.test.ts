@@ -6,6 +6,7 @@ import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/po
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  addFullReturn,
   stockIssueApplication,
   stockIssueFixture,
 } from '../helpers/document-stock-fixture.js';
@@ -737,4 +738,42 @@ test('a full return names the posted issue operation and raises the operation re
     )?.block,
     fullReturn.block,
   );
+});
+
+test('a cumulative v2 issue is admitted and a return requires its own typed issue reference', () => {
+  const f = stockIssueFixture();
+  f.block.bindingVersion = 'documentStock/v2';
+  const reverse = addFullReturn(f, 'custom_material_slip');
+  const valid = mustCompile(compilerInput(normalizedBytes(f.app)));
+  const catalog = projectionPayload<{ operations: Authored[] }>(
+    valid,
+    PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  const queries = projectionPayload<{ queries: Authored[] }>(
+    valid,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  const storage = projectionPayload(valid, PROJECTION_FAMILY_IDS.storageTarget);
+  const moves = engineTransitionMoves(catalog);
+  assert.ok(
+    moves.some(
+      (m) =>
+        m.operationId === reverse.operation.operationId &&
+        m.recordTypeId === reverse.block.header.entity,
+    ),
+  );
+  reverse.block.issueOperation = reverse.operation.operationId;
+  const invalid = normalizedBytes(f.app);
+  const result = compileApplication(compilerInput(invalid));
+  assert.equal(result.status, 'failed');
+  assert.ok(result.diagnostics.some((d) => d.rule === 'originalIssue'));
+  catalog.operations.find(
+    (o) => o.operationId === reverse.operation.operationId,
+  )!.documentPosting.issueOperation = reverse.operation.operationId;
+  const revision = JSON.parse(Buffer.from(invalid).toString());
+  for (const plan of [storage, undefined])
+    assert.equal(
+      documentPostingReleaseProblem(revision, catalog, queries, plan)?.reason,
+      'originalIssue',
+    );
 });

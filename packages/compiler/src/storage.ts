@@ -1,4 +1,7 @@
-import { stockDocumentMembers } from '../../canonical-model/src/inventory-document-posting.js';
+import {
+  stockDocumentMembers,
+  STOCK_MOVEMENT_FAMILY,
+} from '../../canonical-model/src/inventory-document-posting.js';
 import { documentStockDependencies } from './document-stock-dependencies.js';
 import type { ReportRevision } from '../../canonical-model/src/schemas.js';
 import { createHash } from 'node:crypto';
@@ -645,10 +648,10 @@ export function lowerStorageTargetV1(
   // Only a release declaring the engine route needs its provider-written
   // companion type and movement role. Existing releases retain their storage.
   const stockIssue = documentStockDependencies(packageRevision);
+  const pins = stockDocumentMembers(packageRevision.package.namespace);
   const storageFields = stockIssue
     ? packageRevision.fields.map((field) => {
         if (field.fieldType.kind !== 'enumFieldType') return field;
-        const pins = stockDocumentMembers(packageRevision.package.namespace);
         const member = [pins.movement, pins.transaction].find(
           (p) => p.field === field.fieldId,
         );
@@ -1229,7 +1232,12 @@ export function lowerStorageTargetV1(
     packageRevision.entities.map((entity) => [entity.entityId, entity]),
   );
   const factEntity = entities.find(
-    (entity) => entity.factStorage !== undefined,
+    (entity) =>
+      entity.factStorage !== undefined &&
+      resolvePinnedInventoryFactStorage(
+        packageRevision.package.packageId,
+        entity.entityId,
+      )?.familyId === STOCK_MOVEMENT_FAMILY,
   );
   if (factEntity?.factStorage) {
     for (const itemEntity of entities) {

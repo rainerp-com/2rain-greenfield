@@ -45,10 +45,10 @@ DECLARE a platform.inventory_document_grants; facts jsonb; receipt jsonb; BEGIN
 
 -- Called during discovery and again under the stock and source locks. Resolve
 -- the issue operation and all required read grants from the current program.
-CREATE FUNCTION north_star_internal.inventory_return_basis(op text,c uuid,record uuid) RETURNS jsonb
+CREATE FUNCTION north_star_internal.inventory_return_basis(op text,c uuid,record uuid,return_record uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
-  plan jsonb; route jsonb; issue jsonb; BEGIN
+  plan jsonb; route jsonb; issue jsonb; basis jsonb; BEGIN
   SELECT north_star_internal.inventory_stock_plan(t,e,release_id) INTO plan FROM platform.active_release_pointers
     WHERE (tenant_id,environment_id)=(t,e);
   SELECT v INTO route FROM jsonb_array_elements(plan#>'{documentStock,operations}') v WHERE v->>'operationId'=op
@@ -61,19 +61,30 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     WHERE (member.tenant_id,member.environment_id,member.principal_id)=(t,e,nullif(current_setting('north_star.principal_id',true),'')::uuid)
     AND (member.legal_entity_id IS NULL OR member.legal_entity_id=c) AND member.revoked_at IS NULL AND role.revoked_at IS NULL
     AND g.revoked_at IS NULL AND (g.permission_id,g.resource_id)=(need->>'permissionId',need->>'resourceId'))) THEN RETURN NULL; END IF;
-  RETURN north_star_internal.inventory_issue_basis(t,e,c,issue->>'operationId',issue#>>'{block,header,entity}',record); END $$;
+  basis:=north_star_internal.inventory_issue_basis(t,e,c,issue->>'operationId',issue#>>'{block,header,entity}',record);
+  -- The locked re-read authorizes replay of this return, and withholds a second
+  -- return document. The unique source index also protects direct writes.
+  IF EXISTS (SELECT FROM platform.inventory_document_grants prior WHERE
+    (prior.tenant_id,prior.environment_id,prior.company_id)=(t,e,c) AND prior.consumed_at IS NOT NULL
+    AND prior.reviewed ? 'originalTransaction' AND (prior.reviewed->>'originalTransaction')::uuid=(basis#>>'{0,transaction_id}')::uuid
+    AND (prior.source_entity_id,prior.source_record_id) IS DISTINCT FROM (route#>>'{block,header,entity}',return_record))
+    THEN RETURN NULL; END IF;
+  RETURN basis; END $$;
 
 CREATE OR REPLACE FUNCTION north_star_internal.inventory_reviewed_movements(a platform.inventory_document_grants,tx uuid,facts jsonb)
 RETURNS boolean LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE plan jsonb; route jsonb; movement jsonb; cols jsonb; matched bigint; stored bigint;
-  effect text; role_option text; reversal_column text; basis jsonb; ns text:=split_part(a.source_entity_id,':',1); BEGIN
+  effect text; role_option text; reversal_column text; basis jsonb; ns text; BEGIN
   plan:=north_star_internal.inventory_stock_plan(a.tenant_id,a.environment_id,a.release_id);
   SELECT v INTO route FROM jsonb_array_elements(plan#>'{documentStock,operations}') v WHERE
     v->>'operationId'=a.operation_id AND v#>>'{block,header,entity}'=a.source_entity_id;
   effect:=route#>>'{block,effect}';
   IF effect IS NULL OR (effect='return')<>(a.reviewed ? 'originalTransaction') THEN RETURN false; END IF;
   SELECT ent INTO STRICT movement FROM jsonb_array_elements(plan->'entities') ent
-    WHERE ent->>'entityId'=coalesce(plan#>>'{documentStock,members,movementEntity}',ns||':entity.inventory_movement');
+    WHERE ent ? 'factStorage' AND CASE WHEN plan#>'{documentStock,members}' IS NULL
+      THEN split_part(ent->>'entityId',':',2)='entity.inventory_movement'
+      ELSE ent->>'entityId'=plan#>>'{documentStock,members,movementEntity}' END;
+  ns:=split_part(movement->>'entityId',':',1);
   cols:=movement#>'{factStorage,fieldColumns}';
   -- v1 catalogs predate the explicit member map. Their canonical pins are fixed.
   SELECT o INTO STRICT role_option FROM jsonb_array_elements(movement->'columns') col
@@ -178,5 +189,5 @@ $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.inventory_stock_plan(uuid,uuid,uuid),
   north_star_internal.inventory_issue_basis(uuid,uuid,uuid,text,text,uuid),
-  north_star_internal.inventory_return_basis(text,uuid,uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION north_star_internal.inventory_return_basis(text,uuid,uuid) TO north_star_module_runtime;
+  north_star_internal.inventory_return_basis(text,uuid,uuid,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.inventory_return_basis(text,uuid,uuid,uuid) TO north_star_module_runtime;

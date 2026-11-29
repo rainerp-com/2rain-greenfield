@@ -8,6 +8,8 @@ import type {
 } from './document-posting.js';
 import roster from './inventory-legacy-routes.json' with { type: 'json' };
 
+export const STOCK_MOVEMENT_FAMILY = roster.documentMembers.movementEntity;
+
 /** Pinned engine members, shared by storage lowering and every reader. */
 export function stockDocumentMembers(namespace: string) {
   return {

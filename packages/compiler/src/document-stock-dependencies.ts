@@ -92,7 +92,10 @@ export function documentStockDependencies(
           q.tier === 'q0' &&
           !('readModel' in q) &&
           (entityId !== b.header.entity ||
-            q.queryId === operation.readBack.targetId),
+            q.queryId === operation.readBack.targetId) &&
+          (!original ||
+            entityId !== issue.header.entity ||
+            q.queryId === original.readBack.targetId),
       );
       const permission =
         query &&

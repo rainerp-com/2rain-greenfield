@@ -942,18 +942,20 @@ export interface DocumentStockRequest {
   readonly idempotencyKey: string;
   readonly authorization: InventoryPostingAuthorizationV1;
 }
-type DocumentIssue = {
+type DeclaredStockPosting = {
   readonly postingRole: 'issue' | 'return';
   readonly family: ResolvedPostingFamily;
   readonly command: InventoryAdjustmentPostingCommandV1;
   readonly request: DocumentStockRequest;
   readonly binding: DocumentStockBinding;
 };
-function isDocumentPosting(posting: ParsedPosting): posting is DocumentIssue {
+function isDocumentPosting(
+  posting: ParsedPosting,
+): posting is DeclaredStockPosting {
   return posting.postingRole === 'issue' || posting.postingRole === 'return';
 }
 type ParsedPosting =
-  | DocumentIssue
+  | DeclaredStockPosting
   | {
       readonly command: DerivedShipmentCommand;
       readonly family: ResolvedPostingFamily;
@@ -1902,7 +1904,7 @@ export class PostgresInventoryPostingService {
         );
         coverage.observed(transitionDocumentStock, relation);
         stockCountRevision = r.expectedRevision + 1;
-        await verifyIssueCompanions(
+        await verifyDocumentCompanions(
           client,
           this.#binding,
           context,
@@ -2390,7 +2392,7 @@ function resolvePostingStorage(
     {
       relation: transaction.tableName,
       verifiedBy: [
-        verifyIssueCompanions,
+        verifyDocumentCompanions,
         assertCompanionIdentitiesPersisted,
         assertAuthoredTransactionPersisted,
         verifyGoodsReceiptPosting,
@@ -2400,7 +2402,7 @@ function resolvePostingStorage(
     {
       relation: transactionLine.tableName,
       verifiedBy: [
-        verifyIssueCompanions,
+        verifyDocumentCompanions,
         assertCompanionIdentitiesPersisted,
         verifyGoodsReceiptPosting,
         verifyShipmentPosting,
@@ -2990,9 +2992,12 @@ function resolvePostingFamilies(
     );
   }
   if (target.documentStock) {
-    const pins = stockDocumentMembers(
-      target.documentStock.operations[0]!.block.header.entity.split(':')[0]!,
-    );
+    const pins =
+      'members' in target.documentStock
+        ? target.documentStock.members
+        : stockDocumentMembers(
+            uniqueEntity('inventory_movement').entityId.split(':')[0]!,
+          );
     const roles = new Map<InventoryPostingRoleV1, ResolvedPostingRole>();
     const effects = new Set(
       target.documentStock.operations.map((o) => o.block.effect),
@@ -4094,7 +4099,7 @@ function enforceReasonAndApproval(
   actor: ResolvedActorAttribution,
   posting: ParsedPosting,
 ): void {
-  if (isDocumentPosting(posting)) return; // The declared effect requires its own human approval on every issue.
+  if (isDocumentPosting(posting)) return; // Declared stock operations spend their own reviewed grant.
   const { command } = posting;
   const postingRole =
     posting.postingRole === 'receipt' || posting.postingRole === 'shipment'
@@ -6294,11 +6299,11 @@ async function verifyQuantityCompanions(
   }
 }
 
-async function verifyIssueCompanions(
+async function verifyDocumentCompanions(
   client: PoolClient,
   binding: PostingStorageBinding,
   context: TrustedRequestContext,
-  posting: DocumentIssue,
+  posting: DeclaredStockPosting,
   recordedAt: string,
   coverage: ExecutedVerifierCoverage,
 ) {
@@ -6328,11 +6333,11 @@ async function verifyIssueCompanions(
           (actual[key] instanceof Date
             ? actual[key].toISOString()
             : actual[key]) === value,
-          'differs from issued document',
+          'differs from reviewed stock document',
         ),
       ),
     );
-    coverage.observed(verifyIssueCompanions, __relation);
+    coverage.observed(verifyDocumentCompanions, __relation);
   };
   await verifyQuantityCompanions(
     binding,
@@ -6356,7 +6361,7 @@ async function verifyIssueCompanions(
 }
 
 function documentFacts(
-  posting: DocumentIssue,
+  posting: DeclaredStockPosting,
   movements: readonly PostedInventoryMovementV1[],
 ) {
   const lines = new Map(posting.request.image.lines.map((l) => [l.id, l]));
@@ -6400,7 +6405,7 @@ function documentFacts(
 }
 async function verifyDocumentFacts(
   client: PoolClient,
-  posting: DocumentIssue,
+  posting: DeclaredStockPosting,
   result: Pick<
     InventoryPostingResultV1,
     'movements' | 'transactionId' | 'trust'
