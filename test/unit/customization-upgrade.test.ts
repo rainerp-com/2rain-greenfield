@@ -26,6 +26,10 @@ import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/form
 import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import {
+  NOTE as FEE_NOTE,
+  openItemAuthored,
+} from '../helpers/open-item-fixture.js';
 
 type Base = Record<string, unknown>;
 const file = 'apps/web/release/app.authored.json';
@@ -365,6 +369,13 @@ const equipmentPresentation = customization.presentationMember(
     ],
   },
 );
+const taxableFeeNotes = openItemAuthored().authored as Base;
+(taxableFeeNotes.openItems as Base[]).find(
+  (entry) => entry.entityId === FEE_NOTE,
+)!.documentDateFieldId = id('field.custom_fee_note_document_date');
+const retiredFeeNotes = structuredClone(taxableFeeNotes);
+declaration(retiredFeeNotes, 'entities', 'entityId', FEE_NOTE).lifecycle =
+  'retired';
 const cases = {
   addRecordTemplateBindingRevision: {
     source: collectionBase,
@@ -518,6 +529,33 @@ const cases = {
       });
     },
   ),
+  // LINE-ROWS-1: an add-only extension replays as applied; a base that
+  // gained one of its ids reports the collision by name.
+  extendLifecycle: collision(
+    changeSet(
+      record,
+      {
+        kind: 'declareLifecycle',
+        entity: equipment,
+        initial: 'Pending',
+        states: [{ label: 'Pending' }, { label: 'Passed' }],
+        transitions: [{ from: 'Pending', to: 'Passed', label: 'Pass' }],
+      },
+      {
+        kind: 'extendLifecycle',
+        entity: equipment,
+        states: [{ label: 'On hold' }],
+        transitions: [{ from: 'Pending', to: 'On hold', label: 'Hold' }],
+      },
+    ),
+    id('permission.custom_equipment_action_hold'),
+    (target) => {
+      (target.permissions as Base[]).push({
+        ...(target.permissions as Base[])[0],
+        permissionId: id('permission.custom_equipment_action_hold'),
+      });
+    },
+  ),
   arrangeLayout: listRetired({
     kind: 'arrangeLayout',
     surface: itemList,
@@ -603,6 +641,20 @@ const cases = {
     },
   }),
   changeSet: itemRetired(changeSet({ ...field, entity: item }, itemFiles)),
+  // TAX-2: tax on the open-item fixture's fee note replays by its stable
+  // entity; a destination that retired the type identifies it.
+  declareDocumentTax: {
+    source: taxableFeeNotes,
+    conflict: retiredFeeNotes,
+    change: {
+      kind: 'declareDocumentTax',
+      schemaVersion: 'v6',
+      entity: FEE_NOTE,
+      taxPoint: true,
+    },
+    code: 'RETIRED_TARGET',
+    subject: FEE_NOTE,
+  },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('active and retired reports allow further fields and list layout edits on their source', async () => {

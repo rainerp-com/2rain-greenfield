@@ -151,6 +151,7 @@ export const patches = [
       { label: 'Name', type: 'text', required: true },
       { label: 'Currency', type: 'currency', required: true },
       { label: 'Number', type: 'text' },
+      { label: 'Document date', type: 'date' },
       { label: 'Amount', ...money },
       ...figures,
     ],
@@ -194,6 +195,7 @@ export const patches = [
       { label: 'Name', type: 'text', required: true },
       { label: 'Currency', type: 'currency', required: true },
       { label: 'Number', type: 'text' },
+      { label: 'Document date', type: 'date' },
       ...figures,
     ],
   },
@@ -341,6 +343,7 @@ const openItem = (
 });
 
 export interface OpenItemOptions {
+  readonly posting?: boolean;
   /** Leave the generated issue transition generic (amendment 7's refusal). */
   readonly genericIssue?: boolean;
   /** Leave archive and restore without the draft-only precondition. */
@@ -351,6 +354,14 @@ export interface OpenItemOptions {
   readonly requiredApplicationLink?: boolean;
   /** Keep the receipt application's name required (Customize's default). */
   readonly requiredApplicationName?: boolean;
+  /**
+   * TAX-2: declare document tax (the declareDocumentTax member) on the fee
+   * note (with line exemptions) and the credit note (with its tax point),
+   * every item in this direction (payable: a purchase bill's input tax).
+   */
+  readonly tax?: 'receivable' | 'payable';
+  /** More Customize patches after the fixture's own (BILLING-1 s3b). */
+  readonly extraPatches?: readonly unknown[];
 }
 
 /** The patched package with the open-item role given as data. */
@@ -358,8 +369,8 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
   authored: Authored;
   bindings: readonly unknown[];
 } {
-  const { authored, bindings } = patched(
-    options.requiredApplicationLink
+  const { authored: patchedAuthored, bindings: patchedBindings } = patched([
+    ...(options.requiredApplicationLink
       ? [
           {
             kind: 'addLink',
@@ -369,8 +380,11 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
             required: true,
           },
         ]
-      : [],
-  );
+      : []),
+    ...(options.extraPatches ?? []),
+  ]);
+  let authored = patchedAuthored;
+  let bindings = patchedBindings;
   const prefix: Record<string, string> = {
     fee_note: 'FN',
     receipt: 'RC',
@@ -475,6 +489,15 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
       },
     }),
   ];
+  if (options.tax) {
+    for (const item of authored.openItems) {
+      if (item.entityId === NOTE)
+        item.documentDateFieldId = note('document_date');
+      if (item.entityId === CREDIT)
+        item.documentDateFieldId = credit('document_date');
+      if (options.tax === 'payable') item.direction = 'payable';
+    }
+  }
   authored.openItemApplications = [
     {
       schemaVersion: 'v6',
@@ -495,6 +518,64 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
       unapplyOperationId: UNAPPLY_CREDIT,
     },
   ];
+  if (options.tax) {
+    const taxed = customization.applyCustomizationPatches(
+      authored,
+      [
+        {
+          kind: 'declareDocumentTax',
+          schemaVersion: 'v6',
+          entity: NOTE,
+          lineExemptions: true,
+        },
+        {
+          kind: 'declareDocumentTax',
+          schemaVersion: 'v6',
+          entity: CREDIT,
+          taxPoint: true,
+        },
+      ].map((patch) => customization.CustomizationPatchSchema.parse(patch)),
+    );
+    assert.ok(taxed.status === 'applied', JSON.stringify(taxed));
+    authored = taxed.authored as Authored;
+    bindings = [
+      ...bindings,
+      ...taxed.permissionBindings.filter(
+        (entry) =>
+          !bindings.some(
+            (known) => JSON.stringify(known) === JSON.stringify(entry),
+          ),
+      ),
+    ];
+  }
+  if (options.posting) {
+    for (const [i, local] of ITEMS.entries()) {
+      authored.openItems[i].documentDateFieldId = field(
+        `${local}_document_date`,
+      );
+    }
+    const role = (name: string) => `northstar.ledger:role.${name}`;
+    authored.openItemPostings = ITEMS.map((local) => ({
+      id: `${NS}:posting.custom_${local}`,
+      version: 1,
+      openItemEntityId: entity(local),
+      counterRole:
+        local === 'fee_note'
+          ? {
+              lineRoleFieldId: line('item'),
+              defaultRoleId: role('revenue'),
+              allowedRoleIds: [role('other_income'), role('revenue')],
+            }
+          : {
+              defaultRoleId: role(
+                local === 'receipt' ? 'undeposited_funds' : 'revenue',
+              ),
+              allowedRoleIds: [
+                role(local === 'receipt' ? 'undeposited_funds' : 'revenue'),
+              ],
+            },
+    }));
+  }
   return { authored, bindings };
 }
 

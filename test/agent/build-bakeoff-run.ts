@@ -185,7 +185,8 @@ export function requestType(c: BuildCase): RequestType {
     expect.outcome === 'ratePlan' ||
     expect.outcome === 'presentation' ||
     expect.outcome === 'templateBinding' ||
-    expect.outcome === 'report'
+    expect.outcome === 'report' ||
+    expect.outcome === 'documentTax'
   )
     return 'single change';
   if (expect.types.some((t) => t.board)) return 'module + lines + board';

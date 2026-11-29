@@ -27,6 +27,7 @@ import {
   type RegisteredOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SurfaceList } from '../../canonical-model/src/index.js';
+import { BOOKING_AVAILABILITY_CAPABILITY } from '../../canonical-model/src/booking.js';
 
 export interface QueryCatalogEntry {
   readonly queryId: string;
@@ -46,6 +47,16 @@ export interface QueryCatalogEntry {
     readonly authority: string;
   }[];
   readonly selections: readonly { readonly fieldId: string }[];
+  /** Present on a Q2 read model; only its capability is read here. */
+  readonly readModel?: { readonly capability: { readonly targetId: string } };
+}
+
+/** A get whose answer is booking availability (BOOKING-2) takes a window. */
+export function isAvailabilityQuery(query: QueryCatalogEntry): boolean {
+  return (
+    query.queryType === 'get' &&
+    query.readModel?.capability.targetId === BOOKING_AVAILABILITY_CAPABILITY
+  );
 }
 
 export interface ListPreset {
@@ -429,7 +440,9 @@ export function queryContract(
     queryId: query.queryId,
     type: query.queryType,
     entity: query.sourceEntityId,
-    arguments: argumentsHelp[query.queryType] ?? '{}',
+    arguments: isAvailabilityQuery(query)
+      ? '{"recordId": "<uuid>", "availability": {"from": "<ISO instant>", "until": "<ISO instant>", "quantity"?: "<decimal, default 1>", "among"?: ["<uuid of another record of this type>", ... up to 15]}} — answers which of these records are free, or how much of a pool remains, for [from, until); a snapshot, not a promise'
+      : (argumentsHelp[query.queryType] ?? '{}'),
     fields: query.selections.map((selection) => selection.fieldId),
     ...(calculatedFields?.length
       ? {

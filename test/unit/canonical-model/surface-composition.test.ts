@@ -368,7 +368,8 @@ test('a progression reads the record, lists declared documents and offers record
     mutate(value);
     return SurfaceCompositionSchema.safeParse(value).success;
   };
-  // Two to eight steps, at most six next entries, a closed step shape.
+  // Two to twelve steps (LINE-ROWS-1: one per lifecycle state), at most six
+  // next entries, a closed step shape.
   assert.equal(
     parsed((value) => {
       value.presentation.progression.steps.splice(1);
@@ -377,11 +378,19 @@ test('a progression reads the record, lists declared documents and offers record
   );
   assert.equal(
     parsed((value) => {
-      value.presentation.progression.steps = Array.from({ length: 9 }, () =>
+      value.presentation.progression.steps = Array.from({ length: 13 }, () =>
         step(value, 0),
       );
     }),
     false,
+  );
+  assert.equal(
+    parsed((value) => {
+      value.presentation.progression.steps = Array.from({ length: 12 }, () =>
+        step(value, 0),
+      );
+    }),
+    true,
   );
   assert.equal(
     parsed((value) => {

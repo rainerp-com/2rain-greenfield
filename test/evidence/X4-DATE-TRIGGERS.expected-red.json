@@ -5,7 +5,7 @@
     {
       "name": "x4-fire-rereads-stored-value",
       "claim": "A registration fires only while the stored value still equals the anchor it was armed for; a moved date never fires the old instant.",
-      "file": "db/migrations/0080_scheduled_field_registrations.sql",
+      "file": "db/migrations/0084_scheduled_field_registrations.sql",
       "original": "  IF stored_found IS DISTINCT FROM true OR stored_archived OR stored_anchor IS DISTINCT FROM g.anchor THEN",
       "replacement": "  IF stored_found IS DISTINCT FROM true OR stored_archived THEN",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "x4-fire-in-stored-company",
       "claim": "A registration fires only a record stored in its own company; a registration naming another company starts nothing.",
-      "file": "db/migrations/0080_scheduled_field_registrations.sql",
+      "file": "db/migrations/0084_scheduled_field_registrations.sql",
       "original": "      WHERE r.tenant_id = $1 AND r.environment_id = $2 AND r.legal_entity_id = $3 AND r.%3$I = $4",
       "replacement": "      WHERE r.tenant_id = $$1 AND r.environment_id = $$2 AND $$3::uuid IS NOT NULL AND r.%3$$I = $$4",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "x4-one-occurrence-per-registration",
       "claim": "One scheduled occurrence exists per registration, so a record fires once per field.",
-      "file": "db/migrations/0080_scheduled_field_registrations.sql",
+      "file": "db/migrations/0084_scheduled_field_registrations.sql",
       "original": "  ADD CONSTRAINT record_occurrences_registration_key UNIQUE (tenant_id, environment_id, registration_id),",
       "replacement": "  ADD CONSTRAINT record_occurrences_registration_key CHECK (registration_id IS NULL OR kind = 'scheduled'),",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "x4-fired-registration-frozen",
       "claim": "A fired registration never changes, so it can never be re-armed to fire twice.",
-      "file": "db/migrations/0080_scheduled_field_registrations.sql",
+      "file": "db/migrations/0084_scheduled_field_registrations.sql",
       "original": "  IF TG_OP = 'UPDATE' AND OLD.status = 'fired' THEN",
       "replacement": "  IF false THEN",
       "test": {

@@ -651,6 +651,37 @@ test('tenant line tables use the document editor with or without company scope a
   );
 });
 
+test('a lifecycle on a line table applies, never a crash (GAP-DISCOVERY R3e; LINE-ROWS-1 G6)', () => {
+  const header = {
+    fields: [{ label: 'Name', type: 'text' }],
+    kind: 'addRecordType',
+    label: 'Service visit',
+  };
+  const lines = {
+    entity: 'northstar.app:entity.custom_service_visit',
+    fields: [{ label: 'Task', type: 'text' }],
+    kind: 'addLineTable',
+    label: 'Tasks',
+  };
+  const lineLifecycle = {
+    entity: 'northstar.app:entity.custom_service_visit_lines',
+    initial: 'Booked',
+    kind: 'declareLifecycle',
+    states: [{ label: 'Booked' }, { label: 'Done' }],
+    transitions: [{ from: 'Booked', label: 'Finish', to: 'Done' }],
+  };
+  for (const chain of [
+    [patch({ kind: 'changeSet', patches: [header, lines, lineLifecycle] })],
+    [
+      patch({ kind: 'changeSet', patches: [header, lines] }),
+      patch(lineLifecycle),
+    ],
+  ]) {
+    const outcome = applyCustomizationPatches(authored, chain);
+    assert.equal(outcome.status, 'applied', JSON.stringify(outcome));
+  }
+});
+
 test('a chain re-applies its recorded prefix exactly and the next patch builds on it', async () => {
   const choice = patch({
     enumField: 'northstar.app:field.custom_equipment_status',

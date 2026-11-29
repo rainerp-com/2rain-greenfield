@@ -48,6 +48,7 @@ const suiteDefinitions = [
       'test/unit/customize-screen.test.ts',
       'test/unit/date-time-field.test.ts',
       'test/unit/dev-environment.test.ts',
+      'test/unit/document-tax-customize.test.ts',
       'test/unit/field-validation.test.ts',
       'test/unit/fixture-process.test.ts',
       'test/unit/formula-validation.test.ts',
@@ -56,6 +57,7 @@ const suiteDefinitions = [
       'test/unit/language-conformance-ledger.test.ts',
       'test/unit/language-coverage-credit.test.ts',
       'test/unit/line-logical-field.test.ts',
+      'test/unit/line-rows.test.ts',
       'test/unit/line-totals.test.ts',
       'test/unit/location-definition.test.ts',
       'test/unit/logical-field.test.ts',
@@ -72,6 +74,7 @@ const suiteDefinitions = [
       'test/unit/sales-definition.test.ts',
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
+      'test/unit/tax-catalog-bindings.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
       'test/unit/workflow-triggers.test.ts',
       'test/unit/workspace-contract.test.ts',
@@ -112,6 +115,7 @@ const suiteDefinitions = [
     discoveryPattern: 'test/integration/**/*.test.ts',
     expectedFiles: [
       'test/integration/billing-booking-possession.test.ts',
+      'test/integration/billing-drafts.test.ts',
       'test/integration/billing-quote.test.ts',
       'test/integration/billing-release.test.ts',
       'test/integration/billing-rules.test.ts',
@@ -191,13 +195,17 @@ const suiteDefinitions = [
   {
     discoveryPattern: 'test/postgres/**/*.test.ts',
     excludedFiles: [
+      'test/postgres/billing-drafts.test.ts',
       'test/postgres/composed-application.test.ts',
+      'test/postgres/line-rows.test.ts',
       'test/postgres/commercial-totals.test.ts',
       'test/postgres/counter-sale.test.ts',
       'test/postgres/customer-credit.test.ts',
+      'test/postgres/document-tax-issue.test.ts',
       'test/postgres/engine-role-binding.test.ts',
       'test/postgres/expected-receipts.test.ts',
       'test/postgres/fulfillment.test.ts',
+      'test/postgres/open-item-posting.test.ts',
       'test/postgres/open-items.test.ts',
       'test/postgres/order-lists-supply.test.ts',
       'test/postgres/order-lists.test.ts',
@@ -236,6 +244,7 @@ const suiteDefinitions = [
       'test/postgres/application-grants.test.ts',
       'test/postgres/billing-terms.test.ts',
       'test/postgres/board-policy.test.ts',
+      'test/postgres/booking-availability.test.ts',
       'test/postgres/booking-commitments.test.ts',
       'test/postgres/booking-serving.test.ts',
       'test/postgres/boot-capabilities.test.ts',
@@ -259,6 +268,7 @@ const suiteDefinitions = [
       'test/postgres/declared-list.test.ts',
       'test/postgres/document-attachments.test.ts',
       'test/postgres/document-numbering.test.ts',
+      'test/postgres/document-tax.test.ts',
       'test/postgres/document-templates.test.ts',
       'test/postgres/ledger-books-by-hand.test.ts',
       'test/postgres/ledger-document-post.test.ts',
@@ -349,20 +359,29 @@ const suiteDefinitions = [
     ],
   },
   {
-    discoveryPattern: 'test/postgres/composed-application.test.ts',
-    expectedFiles: ['test/postgres/composed-application.test.ts'],
+    // LINE-ROWS-1: line-rows runs beside the composed application, outside
+    // the budgeted shards, which are all within 40 s of their budget.
+    discoveryPattern:
+      'test/postgres/**/@(composed-application|line-rows).test.ts',
+    expectedFiles: [
+      'test/postgres/composed-application.test.ts',
+      'test/postgres/line-rows.test.ts',
+    ],
     script: 'test:postgres:composed',
   },
   {
     // SPEED-1: the page budget serves the composed application beside the
     // commercial workflows.
     discoveryPattern:
-      '{test/postgres/**/@(commercial-totals|engine-role-binding|expected-receipts|open-items|payables|purchase-approvals|purchase-order-ending|receiving-authorization|workflow-engine-fact|workflow-scheduled-field).test.ts,test/performance/page-budget.test.ts}',
+      '{test/postgres/**/@(billing-drafts|commercial-totals|document-tax-issue|engine-role-binding|expected-receipts|open-item-posting|open-items|payables|purchase-approvals|purchase-order-ending|receiving-authorization|workflow-engine-fact|workflow-scheduled-field).test.ts,test/performance/page-budget.test.ts}',
     expectedFiles: [
       'test/performance/page-budget.test.ts',
+      'test/postgres/billing-drafts.test.ts',
       'test/postgres/commercial-totals.test.ts',
+      'test/postgres/document-tax-issue.test.ts',
       'test/postgres/engine-role-binding.test.ts',
       'test/postgres/expected-receipts.test.ts',
+      'test/postgres/open-item-posting.test.ts',
       'test/postgres/open-items.test.ts',
       'test/postgres/payables.test.ts',
       'test/postgres/purchase-approvals.test.ts',

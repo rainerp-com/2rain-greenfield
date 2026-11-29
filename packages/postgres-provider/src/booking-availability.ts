@@ -1,0 +1,126 @@
+import {
+  BOOKING_AVAILABILITY_BINDING,
+  BOOKING_AVAILABILITY_MAX_AMONG,
+  BOOKING_AVAILABILITY_QUERY_READER,
+} from '@north-star/canonical-model';
+import type { Pool } from 'pg';
+import { z } from 'zod';
+import {
+  trustedContextForRequestRuntimeView,
+  type ImmutableJsonValue,
+} from '../../runtime/src/request-runtime-view.js';
+import {
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  type SemanticQueryReadModelExecutor,
+} from '../../runtime/src/semantic-query-gateway.js';
+import { withTrustedRequestRead } from './request-context.js';
+
+const quantity = z
+  .string()
+  .regex(/^(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,18})?$/u)
+  .refine((value) => /[1-9]/u.test(value));
+export const BookingAvailabilityArguments = z.strictObject({
+  from: z.iso.datetime({ offset: true }),
+  until: z.iso.datetime({ offset: true }),
+  quantity: quantity.optional(),
+  among: z.array(z.uuid()).max(BOOKING_AVAILABILITY_MAX_AMONG).optional(),
+});
+
+/**
+ * `booking.availability/v1` (BOOKING-2). The gateway has already read the
+ * anchor resource under the caller's grants and company scope. Every other
+ * candidate is read through the declared Q0 resource get with the same scope
+ * arguments; one the caller cannot see is dropped and only counted. The
+ * routine then re-checks every candidate's company and both reads in
+ * PostgreSQL and returns remaining quantities only.
+ */
+export function bookingAvailabilityReadModel(
+  pool: Pool,
+): SemanticQueryReadModelExecutor {
+  return async ({ view, definition, result, arguments: args, gateway }) => {
+    if (result.outcome !== 'exact') return result;
+    const row = result.records[0];
+    const binding = definition.readModel;
+    const resourceQuery = binding?.queries.resource?.targetId;
+    if (
+      !row ||
+      result.records.length !== 1 ||
+      binding?.binding !== BOOKING_AVAILABILITY_BINDING ||
+      !binding.resultFields.availability ||
+      !resourceQuery ||
+      definition.queryType !== 'get' ||
+      (view.projections.query.requiredRuntimeCapability?.minimumVersion ?? 0) <
+        BOOKING_AVAILABILITY_QUERY_READER ||
+      !args ||
+      Array.isArray(args) ||
+      typeof args !== 'object' ||
+      !('availability' in args)
+    )
+      throw new Error('booking.invalidAvailabilityBinding');
+    const ask = BookingAvailabilityArguments.parse(args.availability);
+    // The same company-scope arguments, without this read's own window.
+    const scope = Object.fromEntries(
+      Object.entries(args).filter(
+        ([key]) => key !== 'availability' && key !== 'recordId',
+      ),
+    );
+    const anchor = row.recordId.toLowerCase();
+    const requested = [
+      ...new Set((ask.among ?? []).map((id) => id.toLowerCase())),
+    ].filter((id) => id !== anchor);
+    const visible = [anchor];
+    for (const id of requested) {
+      const seen = await gateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: resourceQuery,
+        arguments: { ...scope, recordId: id },
+      });
+      const record = seen.records[0];
+      if (
+        seen.kind === 'semanticQueryResult' &&
+        seen.outcome === 'exact' &&
+        seen.records.length === 1 &&
+        record?.recordId.toLowerCase() === id &&
+        record.entityId === row.entityId &&
+        !record.archived
+      )
+        visible.push(id);
+    }
+    const answer = await withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) => {
+        const { rows } = await client.query<{ answer: ImmutableJsonValue }>(
+          'SELECT platform.booking_availability($1,$2,$3,$4::uuid[],$5,$6,$7) AS answer',
+          [
+            view.release.releaseId,
+            view.pointer.fence,
+            definition.queryId,
+            visible,
+            ask.from,
+            ask.until,
+            ask.quantity ?? null,
+          ],
+        );
+        return rows[0]!.answer;
+      },
+    );
+    if (!answer || typeof answer !== 'object' || Array.isArray(answer))
+      throw new Error('booking.invalidAvailabilityAnswer');
+    return {
+      ...result,
+      records: [
+        {
+          ...row,
+          values: {
+            ...row.values,
+            [binding.resultFields.availability]: {
+              ...answer,
+              omitted: requested.length + 1 - visible.length,
+            },
+          },
+        },
+      ],
+    };
+  };
+}

@@ -9,6 +9,10 @@ import {
   DateTimeFieldDeclarationSchema,
 } from './date-time-field.js';
 import { LogicalFieldDeclarationSchema } from './logical-field.js';
+import {
+  MAXIMUM_LIFECYCLE_STATES,
+  MAXIMUM_LINE_RELATIONS,
+} from './line-rows.js';
 import { BillingPlansSchema } from './billing.js';
 import { RecordTemplateBindingSchema } from './record-template.js';
 import { SurfaceMapSchema } from './map-view.js';
@@ -42,6 +46,7 @@ import { calculatedDisplayFieldSchema } from './calculated-display-schema.js';
 import { formulaValidationRuleSchema } from './formula-validation-schema.js';
 import { lineTotalsSchemas } from './line-totals-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
+import { documentTaxSchemas } from './document-tax-schema.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
 
 const nodeVersion = z.enum(SUPPORTED_LANGUAGE_VERSIONS);
@@ -1212,7 +1217,9 @@ export const SurfaceCompositionSchema = z.strictObject({
               }),
             )
             .min(2)
-            .max(8),
+            // LINE-ROWS-1: one step per lifecycle state, up to twelve; more
+            // than eight raises the surface floor (LONG_LIFECYCLE_READER).
+            .max(MAXIMUM_LIFECYCLE_STATES),
           next: z
             .array(
               z.union([
@@ -1546,6 +1553,19 @@ const editorField = z.strictObject({
    */
   dateOnly: z.literal(true).optional(),
 });
+const editorRelation = z.strictObject({
+  fieldId: CanonicalIdSchema,
+  label: LabelSchema,
+  reference: editorField.shape.reference
+    .unwrap()
+    .pick({
+      queryId: true,
+      getQueryId: true,
+      labelFieldIds: true,
+      detailFieldIds: true,
+    })
+    .required({ getQueryId: true }),
+});
 export const SurfaceDocumentEditorSchema = z.strictObject({
   headerLabel: LabelSchema.optional(),
   linesLabel: LabelSchema.optional(),
@@ -1560,24 +1580,17 @@ export const SurfaceDocumentEditorSchema = z.strictObject({
   stateFieldId: CanonicalIdSchema.optional(),
   editableStateIds: z.array(CanonicalIdSchema).min(1).optional(),
   /** Create-only links, backed by the header operation's relation inputs. */
-  headerRelations: z
-    .array(
-      z.strictObject({
-        fieldId: CanonicalIdSchema,
-        label: LabelSchema,
-        reference: editorField.shape.reference
-          .unwrap()
-          .pick({
-            queryId: true,
-            getQueryId: true,
-            labelFieldIds: true,
-            detailFieldIds: true,
-          })
-          .required({ getQueryId: true }),
-      }),
-    )
+  headerRelations: z.array(editorRelation).min(1).max(12).optional(),
+  /**
+   * Create-only links of each line (LINE-ROWS-1), backed by the line create
+   * operation's relation inputs: chosen when the line is added, shown on a
+   * saved line without a picker. Optional v6 key, surface rung
+   * LINE_RELATION_READER.
+   */
+  lineRelations: z
+    .array(editorRelation)
     .min(1)
-    .max(12)
+    .max(MAXIMUM_LINE_RELATIONS)
     .optional(),
   // 30, widened from 20 (a document the narrower bound admitted is still
   // admitted): a sales order's header carries its ship-to and its charges.
@@ -3185,6 +3198,8 @@ const lineTotals = lineTotalsSchemas(
 
 // OPEN-ITEM-1: the open-item role and its application type.
 const openItems = openItemSchemas(CanonicalIdSchema);
+// TAX-2: document tax on a type with an issuing role.
+const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
 
 const formulaRules = z
   .array(FormulaValidationRuleDefinitionSchema)
@@ -3454,6 +3469,7 @@ const v6NormalizedShape = {
   calculatedDisplayFields,
   ...lineTotals,
   ...openItems,
+  ...documentTaxes,
   operationRoleNarrowings,
   queries: z.array(normalizedV6QueryDefinition),
   languageVersion: v6NodeVersion,
@@ -3605,6 +3621,7 @@ const v6AuthoredShape = {
   calculatedDisplayFields,
   ...lineTotals,
   ...openItems,
+  ...documentTaxes,
   operationRoleNarrowings,
   queries: z.array(authoredV6QueryDefinition),
   languageVersion: v6NodeVersion,

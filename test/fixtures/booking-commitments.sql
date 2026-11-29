@@ -52,7 +52,8 @@ BEGIN
           (t,e,gen_random_uuid(),md5('scoped')::uuid,role,md5('company1')::uuid),
           (t,e,gen_random_uuid(),md5('scoped')::uuid,md5('shared-reader')::uuid,NULL);
   INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
-    VALUES(t,e,md5('shared-reader')::uuid,'example.booking:permission.asset',target_entity);
+    VALUES(t,e,md5('shared-reader')::uuid,'example.booking:permission.asset',target_entity),
+          (t,e,role,'example.booking:permission.availability',target_entity);
   -- An archiver of company0 visits whose only grant names a different resource.
   INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key)
     VALUES(t,e,md5('visit-archiver')::uuid,'visit-archiver');
@@ -135,7 +136,15 @@ BEGIN
           'sourceEntityId','example.booking:entity.account','permissionId','example.booking:permission.account_detail'),
         jsonb_set((payload#>'{queries,1}')||jsonb_build_object('queryId','example.booking:query.account_usage',
           'sourceEntityId','example.booking:entity.account','permissionId','example.booking:permission.account_usage'),
-          '{readModel,queries,owner,targetId}',to_jsonb('example.booking:query.account_detail'::text))));
+          '{readModel,queries,owner,targetId}',to_jsonb('example.booking:query.account_detail'::text)),
+        -- BOOKING-2: availability of the bookable asset, over its own Q0 read.
+        jsonb_build_object('queryId','example.booking:query.asset','tier','q0','queryType','get','lifecycle','active',
+          'permissionId','example.booking:permission.asset','sourceEntityId',target_entity),
+        jsonb_build_object('queryId','example.booking:query.availability','tier','q2','queryType','get','lifecycle','active',
+          'permissionId','example.booking:permission.availability','sourceEntityId',target_entity,
+          'readModel',jsonb_build_object('capability',jsonb_build_object('targetId','northstar.booking:capability.availability'),
+          'binding','northstar.booking:protocol.availability_v1','queries',jsonb_build_object('resource',
+          jsonb_build_object('targetId','example.booking:query.asset'))))));
     END IF;
     chunk := encode(sha256(convert_to(payload::text,'UTF8')),'hex');
     manifest := encode(sha256(convert_to(family,'UTF8')),'hex');
