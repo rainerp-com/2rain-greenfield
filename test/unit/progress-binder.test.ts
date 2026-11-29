@@ -43,10 +43,42 @@ test('progress binds two leaf documents to a single source measure and fences al
           authored.progressMeasures[0].id,
         );
       }
-    const operations = [...bound.operations].map(([operationId, progress]) => ({
-      operationId,
-      progress,
-    }));
+    const operations = [...bound.operations].map(([operationId, progress]) => {
+      const authoredEffect = revision.operations.find(
+        (op) => op.operationId === operationId,
+      )!.effect;
+      if (authoredEffect.kind !== 'transitionStateEffect')
+        return { operationId, progress, effect: authoredEffect };
+      const machine = revision.stateMachines.find((m) =>
+        m.transitions.some(
+          (t) => t.transitionId === authoredEffect.transition.targetId,
+        ),
+      )!;
+      const transition = machine.transitions.find(
+        (t) => t.transitionId === authoredEffect.transition.targetId,
+      )!;
+      return {
+        operationId,
+        progress,
+        effect: {
+          ...authoredEffect,
+          entity: machine.entity,
+          stateFieldId: machine.stateField.fieldId,
+          fromStateId: transition.fromState.targetId,
+          toStateId: transition.toState.targetId,
+        },
+      };
+    });
+    assert.equal(
+      progressCatalogMatches(revision, {
+        operations: operations.map((op) =>
+          op.progress.action === 'apply'
+            ? { ...op, effect: { ...op.effect, toStateId: 'elsewhere' } }
+            : op,
+        ),
+      }),
+      false,
+    );
     assert.ok(progressCatalogMatches(revision, { operations }));
     assert.equal(
       progressCatalogMatches(revision, { operations: operations.slice(1) }),

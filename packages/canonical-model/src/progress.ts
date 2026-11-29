@@ -48,9 +48,22 @@ export function bindProgress(
         f.entity.targetId === owner &&
         f.fieldId === id,
     )?.fieldType;
+  // A child rollup can move when its child is edited, outside the source
+  // line operation. A monetary decimal carries an extra currency dimension.
+  const excludedQuantities = new Set([
+    ...(revision.rollups ?? []).map((r) => r.fieldId),
+    ...(revision.derivedTotals ?? []).map((r) => r.fieldId),
+    ...(revision.logicalFields ?? [])
+      .filter((f) => f.logicalType === 'money')
+      .map((f) => f.fieldId),
+    ...revision.entities.flatMap(
+      (e) => e.reportSource?.amounts?.map((a) => a.fieldId) ?? [],
+    ),
+  ]);
   const exact = (owner: string, id: string) => {
     const type = fieldType(owner, id);
     return (
+      !excludedQuantities.has(id) &&
       (type?.kind === 'exactDecimalFieldType' ||
         type?.kind === 'quantityFieldType') &&
       type.precision - type.scale <= 20
@@ -281,6 +294,47 @@ export function bindProgress(
   return { status: 'bound', operations };
 }
 
+const object = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function matchesProgressEffect(
+  revision: Revision,
+  block: ProgressOperation,
+  effect: unknown,
+) {
+  if (!object(effect) || !object(effect.entity)) return false;
+  const owner = effect.entity.targetId;
+  if (block.action === 'floor')
+    return (
+      (effect.kind === 'updateRecordEffect' ||
+        effect.kind === 'archiveRecordEffect') &&
+      block.measures.every((measure) => measure.sourceLineType === owner)
+    );
+  if (effect.kind !== 'transitionStateEffect' || !object(effect.transition))
+    return false;
+  const transitionId = effect.transition.targetId;
+  const machine = revision.stateMachines.find(
+    (m) =>
+      m.entity.targetId === owner &&
+      m.stateField.fieldId === effect.stateFieldId,
+  );
+  const move = machine?.transitions.find(
+    (t) => t.transitionId === transitionId,
+  );
+  return (
+    move !== undefined &&
+    move.fromState.targetId === effect.fromStateId &&
+    move.toState.targetId === effect.toStateId &&
+    block.links.every(
+      ({ link }) =>
+        link.targetHeaderType === owner &&
+        (block.action === 'apply'
+          ? link.applyTransition
+          : link.undoTransition) === transitionId,
+    )
+  );
+}
+
 export function progressCatalogMatches(
   revision: Revision,
   catalog: unknown,
@@ -305,7 +359,12 @@ export function progressCatalogMatches(
     )
       return false;
     const binding = expected.operations.get(entry.operationId);
-    if (!binding || canonicalize(binding) !== canonicalize(entry.progress))
+    if (
+      !binding ||
+      !('effect' in entry) ||
+      !matchesProgressEffect(revision, binding, entry.effect) ||
+      canonicalize(binding) !== canonicalize(entry.progress)
+    )
       return false;
     seen.add(entry.operationId);
   }

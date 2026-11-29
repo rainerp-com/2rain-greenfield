@@ -130,11 +130,12 @@ test(
             action = 'issue',
             expectedRevision = 1,
             idempotencyKey = randomUUID(),
+            channel: 'UI' | 'AGENT' = 'UI',
           ) =>
             world.invoke(
               d.type + '_action_' + action,
               { recordId: d.recordId, expectedRevision },
-              { idempotencyKey },
+              { idempotencyKey, channel },
             );
           const net = async (src: string) =>
             Number(
@@ -202,12 +203,44 @@ test(
               assert.equal(await net(src), 10);
             },
           );
+          await t.test(
+            'an empty or over-cap batch rolls back the entire transition',
+            async () => {
+              const d = { type: ticket, recordId: await header(ticket) };
+              assert.match(
+                (await errorBody(move(d))) ?? '',
+                /PROGRESS_LINES_REQUIRED/u,
+              );
+              const src = await source();
+              await line(ticket, d.recordId, '6', 'hours', src);
+              await create(
+                ticket + '_lines',
+                {
+                  [field(ticket + '_lines_line_number')]: '2',
+                  [field(ticket + '_lines_hours')]: '4.01',
+                  [field(ticket + '_lines_unit')]: 'hours',
+                },
+                {
+                  [relation(ticket + '_lines_parent')]: d.recordId,
+                  [relation(ticket + '_lines_authority')]: src,
+                },
+              );
+              assert.match(
+                (await errorBody(move(d))) ?? '',
+                /PROGRESS_QUANTITY_EXCEEDED/u,
+              );
+              assert.equal(Number(await state(d)), 1);
+              assert.equal(await net(src), 0);
+            },
+          );
           await t.test('two target types spend the same measure', async () => {
             const src = await source();
             await move(await draft(src, '8'));
             const second = await draft(src, '3', 'hours', visit);
             assert.match(
-              (await errorBody(move(second))) ?? '',
+              (await errorBody(
+                move(second, 'issue', 1, randomUUID(), 'AGENT'),
+              )) ?? '',
               /PROGRESS_QUANTITY_EXCEEDED/u,
               'another link spent the same capacity again',
             );

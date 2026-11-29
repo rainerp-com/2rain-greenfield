@@ -98,8 +98,8 @@ DECLARE
       ' ''source'',l.%I,''parent'',s.%I,''parentType'',$5::text,''sourceType'',$6::text,''targetType'',$7::text,'
       ' ''measure'',$8::jsonb,''link'',$9::text)) FROM north_star_module.%I l LEFT JOIN north_star_module.%I s'
       ' ON s.tenant_id=l.tenant_id AND s.environment_id=l.environment_id AND s.record_id=l.%I'
-      ' AND north_star_internal.progress_company(s.legal_entity_id,l.legal_entity_id) AND s.archived_at IS NULL'
-      ' WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.%I=$3 AND north_star_internal.progress_company(l.legal_entity_id,$4) AND l.archived_at IS NULL',
+      ' AND north_star_internal.progress_company(s.legal_entity_id,l.legal_entity_id) AND north_star_internal.progress_company(l.legal_entity_id,$4) AND s.archived_at IS NULL'
+      ' WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.%I=$3 AND l.archived_at IS NULL',
       north_star_internal.ledger_bound_column(child,link->>'quantityField'),north_star_internal.ledger_bound_column(child,link->>'unitField'),
       north_star_internal.progress_relation(storage,link->>'sourceRelation')#>>'{relationColumn,physicalName}',parent#>>'{relationColumn,physicalName}',
       child->>'physicalTableName',source->>'physicalTableName',north_star_internal.progress_relation(storage,link->>'sourceRelation')#>>'{relationColumn,physicalName}',
