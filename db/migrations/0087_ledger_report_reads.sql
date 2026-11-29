@@ -76,9 +76,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
      basis NOT IN ('ordinary','fiscal','earnings') OR (NOT detail AND basis <> 'ordinary') OR
      (basis='fiscal' AND since_day<>fiscal) THEN RETURN NULL; END IF;
   IF unit IS NOT NULL AND NOT EXISTS (SELECT FROM platform.ledger_currencies WHERE currency_code=unit) THEN RETURN NULL; END IF;
-  IF detail THEN
-    opening_fiscal := make_date(extract(year FROM since_day)::integer - (extract(month FROM since_day)<cal.fiscal_month)::integer,cal.fiscal_month,1);
-  END IF;
+  opening_fiscal := CASE WHEN detail THEN make_date(extract(year FROM since_day)::integer
+    - (extract(month FROM since_day)<cal.fiscal_month)::integer,cal.fiscal_month,1) END;
   IF wanted_account IS NOT NULL AND NOT EXISTS (SELECT FROM platform.ledger_accounts a
     WHERE (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(t,e,company,wanted_account)) THEN RETURN NULL; END IF;
   -- A complete month is eligible only when its last day precedes the pivot.
