@@ -174,6 +174,7 @@ const suiteDefinitions = [
       'test/architecture/customization-sandbox-boundary.test.ts',
       'test/architecture/dependency-boundaries.test.ts',
       'test/architecture/evidence-on-demand.test.ts',
+      'test/architecture/expected-red-live-target.test.ts',
       'test/architecture/ledger-journal-core.test.ts',
       'test/architecture/main-push.test.ts',
       'test/architecture/module-conformance-runtime.test.ts',
