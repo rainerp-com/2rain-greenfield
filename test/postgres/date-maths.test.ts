@@ -61,7 +61,7 @@ test(
           assert.fail(
             `the date-maths release failed to install: ${String(
               (error as { code?: string }).code,
-            )} ${(error as Error).message}`,
+            )} ${(error as Error).message} ${JSON.stringify(error)} ${String((error as Error).stack).slice(0, 3000)}`,
           ),
         );
         try {
