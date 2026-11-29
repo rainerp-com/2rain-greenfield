@@ -117,6 +117,9 @@ test('the installed launcher separates tenant accounts, files and processes', as
     } catch (error) {
       throw new Error('Installed guest probe: ' + diagnostic, { cause: error });
     }
+    t.diagnostic(
+      'Installed guest completed QuickJS. Checking the two tenant accounts.',
+    );
     const first = await selfTestWorkflowIsolate(tenant);
     const second = await selfTestWorkflowIsolate(sibling);
     assert.notEqual(first.uid, process.getuid!());
@@ -139,6 +142,9 @@ test('the installed launcher separates tenant accounts, files and processes', as
     // namespace init (and therefore every process in the guest namespace).
     assert.equal(spawnSync('pgrep', ['-u', String(first.uid)]).status, 1);
 
+    t.diagnostic(
+      'Both tenant self-tests passed and the watchdog reaped its guest.',
+    );
     const held = spawnWorkflowChild('/usr/bin/sudo', ['-n', '--', launcher]);
     const closed = once(held, 'close');
     try {
@@ -180,7 +186,7 @@ test('the installed launcher separates tenant accounts, files and processes', as
         import {readFileSync} from 'node:fs';
         import {Socket} from 'node:net';
         const ipc = new Socket({fd:3,readable:true,writable:true,allowHalfOpen:true});
-        for await (const _ of ipc) {}
+        await new Promise(resolve => ipc.once('data', resolve));
         const read = p => {try {readFileSync(p);return 'readable';} catch(e){return e.code;}};
         let signal;
         try {process.kill(${siblingPid},0);signal='reachable';} catch(e){signal=e.code;}
@@ -189,7 +195,13 @@ test('the installed launcher separates tenant accounts, files and processes', as
       `,
       );
       sudo('install', '-m', '0644', probe, join(root, 'worker.mjs'));
-      const { outcome } = await runTenantWorkflowChild(tenant, step);
+      const { outcome } = await runTenantWorkflowChild(tenant, step).catch(
+        (cause) => {
+          throw new Error('Host-level file and sibling probe failed', {
+            cause,
+          });
+        },
+      );
       const observed = JSON.parse(outcome);
       assert.match(observed.proc, /hidepid=(?:2|invisible)/);
       assert.deepEqual(
