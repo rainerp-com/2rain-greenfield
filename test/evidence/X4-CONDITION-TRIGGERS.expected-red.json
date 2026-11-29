@@ -18,17 +18,17 @@
         {
           "file": "test/postgres/workflow-condition.test.ts",
           "name": "F1: only a writer transaction’s final committed value counts, its undocumented bumps included",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "a value its own transaction superseded fired"
         },
         {
           "file": "test/unit/workflow-condition-replay.test.ts",
           "name": "A1: a value its own transaction superseded was never committed and owes nothing",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "a value its own transaction superseded fired"
         },
         {
           "file": "test/unit/workflow-condition-replay.test.ts",
           "name": "F1: an undocumented bump inside one writer transaction is part of it; only its final value counts",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "a value the transaction never committed fired"
         }
       ]
     },
