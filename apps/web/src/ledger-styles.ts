@@ -846,6 +846,8 @@ main{padding:14px max(16px,env(safe-area-inset-left,0px)) 40px}
 :is([data-composition-dataset],[data-composition-task]) .data-table-wrap:not([data-compact=scrollTable]) tr[data-compact-card=true] [data-card-slot=rest]:not(:focus-within){position:static;width:auto;height:auto;overflow:visible;clip-path:none;white-space:normal;order:4}
 :is([data-composition-dataset],[data-composition-task]) .data-table-wrap:not([data-compact=scrollTable]) tr[data-compact-card=true]>td[data-card-slot=rest]{display:inline-flex;align-items:baseline;gap:4px}
 :is([data-composition-dataset],[data-composition-task]) .data-table-wrap:not([data-compact=scrollTable]) tr[data-compact-card=true]>td[data-card-slot=rest]::before{content:attr(data-column-label);color:var(--muted);font-size:11px;font-weight:500;text-align:left}
+.composition-collection:not([data-composition-rail]) .data-table-wrap:not([data-compact=scrollTable]) tr[data-presented-row=true],.composition-task-rows .data-table-wrap:not([data-compact=scrollTable]) tr[data-task-row]{padding-inline:0;border-inline:0;border-radius:0}
+.composition-collection .data-table-wrap:not([data-compact=scrollTable]) tr[data-presented-row=true]>td:is([data-cell-role=quantity],[data-cell-role=progress]){text-align:right}
 .data-table-wrap tr[data-compact-card=true][data-row-tone=success]{--card-ground:var(--status-success-ground);--card-marker:inset 3px 0 0 var(--status-success-ink)}
 .data-table-wrap tr[data-compact-card=true][data-row-tone=attention]{--card-ground:var(--status-attention-ground);--card-marker:inset 3px 0 0 var(--status-attention-ink)}
 .data-table-wrap tr[data-compact-card=true][data-row-tone=blocked]{--card-ground:var(--status-blocked-ground);--card-marker:inset 3px 0 0 var(--status-blocked-ink)}
