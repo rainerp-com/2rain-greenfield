@@ -6,12 +6,13 @@ CREATE TABLE platform.staff_decision_kinds (
     AND cardinality(outcomes) > 0 AND array_position(outcomes,NULL) IS NULL),
   company_required boolean NOT NULL,
   label text NOT NULL,
+  display_order integer NOT NULL DEFAULT 100,
   terms_reader name NOT NULL,
   consume_function name NOT NULL,
   choices_reader name
 );
 REVOKE ALL ON platform.staff_decision_kinds FROM PUBLIC,north_star_runtime,north_star_workflow_worker,north_star_identity;
-GRANT SELECT (kind,outcomes,label) ON platform.staff_decision_kinds TO north_star_identity;
+GRANT SELECT (kind,outcomes,label,display_order) ON platform.staff_decision_kinds TO north_star_identity;
 
 -- The target reader may lock and refuse. It returns NULL for a missing or
 -- out-of-scope target. The common projection adds each target digest.
@@ -71,10 +72,10 @@ REVOKE ALL ON FUNCTION north_star_internal.staff_release_target(uuid,uuid,uuid,u
   north_star_internal.staff_consume_retry(platform.staff_decision_proofs,jsonb),
   north_star_internal.staff_release_choices(uuid,uuid),north_star_internal.staff_retry_choices(uuid,uuid) FROM PUBLIC;
 
-INSERT INTO platform.staff_decision_kinds(kind,outcomes,company_required,label,terms_reader,consume_function,choices_reader) VALUES
-  ('release','{approve}',false,'Approve release','staff_release_target','staff_consume_release','staff_release_choices'),
-  ('customize','{approve}',false,'Approve customization','staff_release_target','staff_consume_release','staff_release_choices'),
-  ('retry','{retry}',true,'Retry suspended workflow','staff_retry_target','staff_consume_retry','staff_retry_choices');
+INSERT INTO platform.staff_decision_kinds(kind,outcomes,company_required,label,display_order,terms_reader,consume_function,choices_reader) VALUES
+  ('release','{approve}',false,'Approve release',1,'staff_release_target','staff_consume_release','staff_release_choices'),
+  ('customize','{approve}',false,'Approve customization',2,'staff_release_target','staff_consume_release','staff_release_choices'),
+  ('retry','{retry}',true,'Retry suspended workflow',3,'staff_retry_target','staff_consume_retry','staff_retry_choices');
 
 -- A legacy caller can omit the outcome only for a single-outcome kind.
 CREATE FUNCTION north_star_internal.staff_decision_registration(requested text,answer text,company uuid)

@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "packet": "X42-S0",
+  "entries": [
+    {
+      "name": "staff-registry-consume-kind",
+      "claim": "A verifier request for an unregistered kind cannot consume a proof bound to a registered kind.",
+      "file": "db/migrations/0087_staff_decision_kinds.sql",
+      "original": "IF registration.kind IS DISTINCT FROM kind THEN RAISE EXCEPTION 'decision proof scope changed'; END IF;",
+      "replacement": "NULL; -- omit the requested kind binding",
+      "test": { "files": ["test/postgres/staff-decision-registry.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/staff-decision-registry.test.ts",
+          "name": "an unregistered kind cannot consume a pending proof",
+          "expected": "an unregistered kind consumed a pending proof"
+        }
+      ]
+    },
+    {
+      "name": "staff-registry-runtime-insert",
+      "claim": "The ERP runtime cannot install its own decision kind.",
+      "file": "db/migrations/0087_staff_decision_kinds.sql",
+      "original": "REVOKE ALL ON platform.staff_decision_kinds FROM PUBLIC,north_star_runtime,north_star_workflow_worker,north_star_identity;",
+      "replacement": "REVOKE ALL ON platform.staff_decision_kinds FROM PUBLIC,north_star_runtime,north_star_workflow_worker,north_star_identity; GRANT INSERT ON platform.staff_decision_kinds TO north_star_runtime;",
+      "test": { "files": ["test/postgres/staff-decision-registry.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/staff-decision-registry.test.ts",
+          "name": "north_star_runtime cannot register a decision",
+          "expected": "north_star_runtime registered a decision kind"
+        }
+      ]
+    }
+  ]
+}
