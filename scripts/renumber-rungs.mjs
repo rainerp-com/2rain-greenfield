@@ -381,7 +381,7 @@ export function renumberRungs({ root, base, branch, check = false }) {
   for (const family of plan.mappings.keys()) {
     if (family !== 'surface') {
       lines.push(
-        `check by hand: the runtime's ${family} maximum in ${RUNTIME_FILE} must name the highest ${family} rung this binary reads`,
+        `check by hand: the moved ${family} rung must be listed in packages/canonical-model/src/reader-rungs.ts (test/unit/reader-rung-registry.test.ts refuses it otherwise), whose highest rung is the runtime's ${family} maximum`,
       );
     }
   }

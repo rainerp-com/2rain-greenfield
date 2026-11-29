@@ -53,6 +53,11 @@ export function parsePostgresSuiteTag(
     );
   }
   const match = strict[0];
+  if (match !== undefined && match.index !== 0) {
+    throw new Error(
+      `POSTGRES_SUITE_TAG_NOT_FIRST: ${file} has its postgres-suite tag below line 1; it must be the file's first line`,
+    );
+  }
   if (match === undefined) {
     if (!required) return undefined;
     throw new Error(

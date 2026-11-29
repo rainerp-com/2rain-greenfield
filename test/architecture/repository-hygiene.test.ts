@@ -361,7 +361,7 @@ test('every PostgreSQL test file runs in exactly one suite script, the one its t
     );
   }
   // The general shards and the aggregates still cover every shard script.
-  for (let shard = 1; shard <= 20; shard += 1) {
+  for (let shard = 1; shard <= 50; shard += 1) {
     assert.ok(
       scripts[`test:postgres:${String(shard)}`]?.includes(
         POSTGRES_SUITE_RUNNER,

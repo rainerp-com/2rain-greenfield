@@ -518,13 +518,8 @@ test('the capability comparison binds the family to its capability, then compare
       ...Object.values(SURFACE_READER_RUNGS),
     ]),
   ].sort((left, right) => left - right);
-  // Each capability owns its own rung: a renumbering collision at a merge
-  // would let one feature's floor stand in for another's.
-  assert.equal(
-    new Set(surfaceFloors).size,
-    surfaceFloors.length,
-    'two capabilities share a surface rung',
-  );
+  // HOT-FILES-1: a renumbering collision (two capabilities on one rung) is
+  // refused by test/unit/reader-rung-registry.test.ts.
   for (const reader of surfaceFloors) {
     for (const floor of surfaceFloors) {
       const refusal = unsupportedRuntimeCapability(

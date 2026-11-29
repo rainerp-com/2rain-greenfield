@@ -755,6 +755,25 @@ test('every PostgreSQL test file runs in exactly one suite, named by its own tag
   assert.throws(
     () =>
       parsePostgresSuiteTag(
+        'test/postgres/f.test.ts',
+        'import x;\n// postgres-suite: postgres-sales\n',
+        true,
+      ),
+    /POSTGRES_SUITE_TAG_NOT_FIRST/u,
+  );
+  // A performance file need not carry a tag, so check it runs somewhere:
+  // dropping page-budget's tag must red here, not only in check:reachability.
+  for (const file of globSync('test/performance/**/*.test.ts')) {
+    assert.ok(
+      reachabilityProducers.some(({ argv }) =>
+        (argv as readonly string[]).includes(file),
+      ),
+      `${file} runs in no producer`,
+    );
+  }
+  assert.throws(
+    () =>
+      parsePostgresSuiteTag(
         'test/postgres/b.test.ts',
         '// postgres-suite: postgres-1 (estimate 1 s)\n// postgres-suite: postgres-2 (estimate 1 s)\n',
         true,

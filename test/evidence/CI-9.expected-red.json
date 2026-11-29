@@ -131,9 +131,9 @@
     {
       "name": "ci9-shard-estimate-table-drift",
       "claim": "Every estimate is a tag on a file a shard runs, so a postgres test retagged to a suite no producer runs cannot hide behind the default (HOT-FILES-1: the estimate table moved into the // postgres-suite: tags).",
-      "file": "test/postgres/address-authority.test.ts",
-      "original": "// postgres-suite: postgres-31 (estimate 145 s)",
-      "replacement": "// postgres-suite: postgres-99 (estimate 145 s)",
+      "file": "test/postgres/application-grants.test.ts",
+      "original": "// postgres-suite: postgres-3 (estimate 11 s)",
+      "replacement": "// postgres-suite: postgres-99 (estimate 11 s)",
       "test": {
         "files": ["test/architecture/test-reachability.test.ts"],
         "namePattern": "no general PostgreSQL shard is estimated over its time budget"
