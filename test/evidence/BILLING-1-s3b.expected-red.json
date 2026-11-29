@@ -3,6 +3,24 @@
   "packet": "BILLING-1-s3b",
   "entries": [
     {
+      "name": "s3b-lengthened-return-after-issue",
+      "claim": "A lengthened return after issue drafts the difference for the newly covered days.",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "  if (within) return iso(within.start);",
+      "replacement": "",
+      "test": {
+        "files": ["test/integration/billing-drafts.test.ts"],
+        "namePattern": "^s3b: a lengthened return after issue drafts the difference$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-drafts.test.ts",
+          "name": "s3b: a lengthened return after issue drafts the difference",
+          "expected": "Billing checkpoint requires cutover evidence"
+        }
+      ]
+    },
+    {
       "name": "s3b-rereview-last-cycle",
       "claim": "Past the last cycle, a voided period is reviewed again and billed, never lost (design read fix 1).",
       "file": "packages/domain/src/billing/arrears.ts",

@@ -4,7 +4,10 @@ import {
   type BillingPeriod,
   type BillingPlan,
 } from '../../../canonical-model/src/billing.js';
-import type { BillingQuoteEvidence } from '../../../canonical-model/src/billing-evidence.js';
+import {
+  BillingReviewRefusal,
+  type BillingQuoteEvidence,
+} from '../../../canonical-model/src/billing-evidence.js';
 import { ServiceUseSnapshotSchema } from '../../../canonical-model/src/service-evidence.js';
 import { BillingCalendar, instant, iso } from './calendar.js';
 import {
@@ -43,7 +46,10 @@ export function dueArrearsCycle(
   const end =
     evidence.serviceEnd === null ? null : instant(evidence.serviceEnd);
   if (start < anchor || (end !== null && end <= anchor))
-    throw new Error('Invalid billing service period');
+    throw new BillingReviewRefusal(
+      'billing.invalidServicePeriod',
+      'Invalid billing service period',
+    );
   const horizon = Math.min(asOf, end ?? asOf);
   if (start >= horizon) return null;
   const periods = occurrences(
@@ -55,14 +61,20 @@ export function dueArrearsCycle(
   // Service-end occurrences are absent until the service has ended.
   if (plan.schedule.kind === 'onServiceEnd' && !periods.length) return null;
   const next = periods.find((p) => p.start === start);
-  if (!next) throw new Error('Billing checkpoint requires cutover evidence');
+  if (!next)
+    throw new BillingReviewRefusal(
+      'billing.checkpointRequiresCutoverEvidence',
+      'Billing checkpoint requires cutover evidence',
+    );
   return next.closed ? { start: iso(next.start), end: iso(next.end) } : null;
 }
 
 /**
  * BILLING-1 s3b (design read fix 1): the cycle a stateful review starts at.
- * The checkpoint (the latest live charge set's cycle end) is kept while a
- * cycle closes after it; otherwise the review rates again the last cycle
+ * An issued, end-clipped cycle can grow when the service end changes.
+ * Review it from its current start, with all live allocations still counted.
+ * A checkpoint on a boundary is kept while a cycle closes after it.
+ * Otherwise the review rates again the last cycle
  * that closes at or before the CURRENT service end (the review instant for
  * an open-ended service), or the anchor when none has closed. So a voided
  * period, a corrected return or a quantity change after the last cycle is
@@ -81,17 +93,24 @@ export function reviewPeriodStart(
   const end =
     evidence.serviceEnd === null ? null : instant(evidence.serviceEnd);
   const horizon = Math.min(instant(evidence.asOf), end ?? Infinity);
-  const closed =
+  const periods =
     horizon > anchor
       ? occurrences(
           new BillingCalendar(anchor, evidence.zone),
           plan.schedule,
           horizon,
           end,
-        ).filter((o) => o.closed)
+        )
       : [];
-  const last = closed.at(-1);
   const checkpoint = instant(evidence.periodStart);
+  // An open occurrence's observed end is clipped at asOf. Its scheduled
+  // end also covers a return corrected at the checkpoint instant itself.
+  const within = periods.find(
+    (o) =>
+      o.start < checkpoint && checkpoint < Math.min(o.fullEnd, end ?? Infinity),
+  );
+  if (within) return iso(within.start);
+  const last = periods.findLast((o) => o.closed);
   if (last && checkpoint < last.end) return evidence.periodStart;
   return iso(last ? last.start : anchor);
 }

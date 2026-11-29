@@ -4,7 +4,10 @@ import {
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
 import { BILLING_GENERATE_CAPABILITY } from '../../canonical-model/src/billing.js';
-import type { BillingQuoteEvidence } from '../../canonical-model/src/billing-evidence.js';
+import {
+  BillingReviewRefusal,
+  type BillingQuoteEvidence,
+} from '../../canonical-model/src/billing-evidence.js';
 import {
   chargeSetOf,
   chargeDigest,
@@ -247,7 +250,7 @@ function generateExecutor(
         tenantId: r.context.tenantId,
         environmentId: r.context.environmentId,
       };
-      const trust = await new PostgresTrustService(
+      const mutation = new PostgresTrustService(
         ctx.pool,
       ).executeIdempotentAcceptedMutation(
         r.context,
@@ -369,21 +372,12 @@ function generateExecutor(
           const current = fenceOf(first);
           if (first.kind !== 'review') throw unbound();
           const customerId = first.evidence.customerId;
-          let prior;
-          try {
-            prior = coverageEvidence(
-              coverage,
-              current,
-              first.evidence.anchor,
-              customerId,
-            );
-          } catch (error) {
-            if (
-              (error as { code?: unknown }).code === 'billing.customerChanged'
-            )
-              refused('billing.customerChanged');
-            throw error;
-          }
+          const prior = coverageEvidence(
+            coverage,
+            current,
+            first.evidence.anchor,
+            customerId,
+          );
           const reviewed = await billingServiceReview(
             ctx.pool,
             reviewRequest,
@@ -659,6 +653,10 @@ function generateExecutor(
           };
         },
       );
+      const trust = await mutation.catch((error: unknown) => {
+        if (error instanceof BillingReviewRefusal) refused(error.code);
+        throw error;
+      });
       let readBack = null;
       try {
         const current = await ctx.queryGateway.invoke(r.view, quoteRequest);

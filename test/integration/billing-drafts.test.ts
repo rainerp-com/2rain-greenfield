@@ -177,6 +177,7 @@ class Service {
       this.coverage,
       this.fence,
     );
+    if (set.status === 'refused') return set.reason;
     if (set.status !== 'draft') return set.status;
     this.supplements = set.supplements;
     // Only an open draft of the same counterparty, currency and company is
@@ -328,27 +329,55 @@ test('s3b: a negative difference refuses, never a negative line', () => {
   // Corrected to a nine-day hire after issue: 270.00 against 300.00 issued.
   s.revision = 2;
   s.end = 9;
-  assert.equal(s.generate(8), 'refused');
+  assert.equal(s.generate(8), 'billing.negativeDifference');
   // Shortened behind the checkpoint: the last cycle under the new end is
   // reviewed, and the 210.00 too much stays a visible refusal.
   s.end = 3;
-  assert.equal(s.generate(8), 'refused');
+  assert.equal(s.generate(8), 'billing.negativeDifference');
 });
 
-/** The read's arrears service: CAD 30 a day, weekly, ended day 21, three
- * weeks issued at 210.00 each (D1, D2, D3). */
-function issuedArrears() {
+/** Issue each weekly cycle through the return, at CAD 30 per day. */
+function issuedArrears(end = 21) {
   const p = plan({ timing: 'arrears' });
   const s = new Service(p, [table(p, 't1', '30')]);
-  s.end = 21;
-  assert.deepEqual(s.generate(7), [['D1', 0, 7, '21000']]);
-  assert.equal(s.issue('D1'), '21000');
-  assert.deepEqual(s.generate(14), [['D2', 7, 14, '21000']]);
-  assert.equal(s.issue('D2'), '21000');
-  assert.deepEqual(s.generate(21), [['D3', 14, 21, '21000']]);
-  assert.equal(s.issue('D3'), '21000');
+  s.end = end;
+  for (let from = 0; from < end; from += 7) {
+    const to = Math.min(from + 7, end);
+    const document = `D${String(from / 7 + 1)}`;
+    const cents = String((to - from) * 3000);
+    assert.deepEqual(s.generate(to), [[document, from, to, cents]]);
+    assert.equal(s.issue(document), cents);
+  }
   return s;
 }
+
+test('s3b: a lengthened return after issue drafts the difference', () => {
+  const s = issuedArrears(17);
+  s.revision++;
+  s.end = 21;
+  // CAD 630 owed less 510 issued. Only the four uncovered days are drafted.
+  assert.deepEqual(s.generate(21), [['D4', 17, 21, '12000']]);
+  assert.equal(s.generate(21), 'nothingDue');
+});
+
+test('s3b: a return lengthened within the same week drafts one more day', () => {
+  const s = issuedArrears(8);
+  s.revision++;
+  s.end = 9;
+  assert.deepEqual(s.generate(9), [['D3', 8, 9, '3000']]);
+  assert.equal(s.generate(9), 'nothingDue');
+});
+
+test('s3b: removing an issued return bills the remaining days when the week closes', () => {
+  const s = issuedArrears(8);
+  s.revision++;
+  s.end = null;
+  assert.equal(s.generate(8), 'notDue');
+  assert.equal(s.generate(10), 'notDue');
+  assert.deepEqual(s.generate(15), [['D3', 8, 14, '18000']]);
+  assert.equal(s.issue('D3'), '18000');
+  assert.deepEqual(s.generate(21), [['D4', 14, 21, '21000']]);
+});
 
 test('s3b fix 1 and finding 8: a voided week after the last cycle is billed again, under its own period', () => {
   const s = issuedArrears();
@@ -370,7 +399,7 @@ test('s3b fix 1: a return corrected after the last cycle is reviewed, the excess
   s.end = 17;
   assert.equal(
     s.generate(23),
-    'refused',
+    'billing.negativeDifference',
     'an issued charge must keep counting after its source moves (double billing)',
   );
 });

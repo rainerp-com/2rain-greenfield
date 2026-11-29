@@ -1,5 +1,19 @@
 import { z } from 'zod';
 import { BillingRateTableSchema } from './billing.js';
+
+/** A review refusal that Generate can report as a named input error. */
+export class BillingReviewRefusal extends Error {
+  constructor(
+    readonly code:
+      | 'billing.invalidServicePeriod'
+      | 'billing.checkpointRequiresCutoverEvidence'
+      | 'billing.customerChanged',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 const id = z.string().min(1).max(160);
 const time = z.iso.datetime({ precision: 3 });
 const value = z.string().regex(/^(0|[1-9]\d{0,17})(\.\d{1,9})?$/u);

@@ -1,5 +1,8 @@
 import type { BillingPlan } from './billing.js';
-import type { BillingQuoteEvidence } from './billing-evidence.js';
+import {
+  BillingReviewRefusal,
+  type BillingQuoteEvidence,
+} from './billing-evidence.js';
 import { canonicalizeAndHash } from './canonicalize.js';
 
 const digest = (v: unknown) => canonicalizeAndHash(v).contentHash;
@@ -130,9 +133,9 @@ export function coverageEvidence(
   const sameCustomer =
     coverage.pinsCustomerId === null || coverage.pinsCustomerId === customerId;
   if (!sameCustomer && live.some((line) => line.issued))
-    throw Object.assign(
-      new Error('The service has issued charges for another customer'),
-      { code: 'billing.customerChanged' },
+    throw new BillingReviewRefusal(
+      'billing.customerChanged',
+      'The service has issued charges for another customer',
     );
   const termPins = sameCustomer ? coverage.termPins : [];
   const linesOf = new Map<string, BillingCoverageLine[]>();
