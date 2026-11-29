@@ -937,17 +937,12 @@ export class PostgresModuleRuntimeInterpreter
         }),
         async (client) => {
           if (needsQuantityLock) {
-            const fence = await client.query(
-              'SELECT 1 FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2 AND pointer_id=$3 AND fence=$4 FOR SHARE',
-              [
-                request.context.tenantId,
-                request.context.environmentId,
-                request.view.pointer.pointerId,
-                request.view.pointer.fence,
-              ],
+            const fence = await client.query<{ held: boolean }>(
+              'SELECT north_star_internal.lock_measured_entry_pointer($1,$2) AS held',
+              [request.view.pointer.pointerId, request.view.pointer.fence],
             );
             if (
-              fence.rowCount !== 1 ||
+              fence.rows[0]?.held !== true ||
               (await lockedPolicyVersion(client, request)) !== policyVersion
             )
               throw failure('UNIT_CONVERSION_UNAVAILABLE', 'Unavailable');

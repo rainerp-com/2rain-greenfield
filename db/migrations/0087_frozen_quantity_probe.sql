@@ -29,3 +29,19 @@ DECLARE
 REVOKE ALL ON FUNCTION north_star_internal.release_holds_measured_entry(uuid,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.release_holds_measured_entry(uuid,text) TO north_star_runtime,north_star_activation_verifier;
 
+
+-- The application role may read the active pointer but cannot update it.
+-- Hold the row lock without delegating an UPDATE grant to that role.
+CREATE FUNCTION north_star_internal.lock_measured_entry_pointer(expected_pointer uuid, expected_fence bigint)
+RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM platform.active_release_pointers
+     WHERE tenant_id = north_star_internal.trusted_tenant_id()
+       AND environment_id = north_star_internal.trusted_environment_id()
+       AND nullif(current_setting('north_star.principal_id', true), '') IS NOT NULL
+       AND pointer_id = expected_pointer AND fence = expected_fence
+     FOR SHARE
+  )
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.lock_measured_entry_pointer(uuid,bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.lock_measured_entry_pointer(uuid,bigint) TO north_star_runtime,north_star_activation_verifier;

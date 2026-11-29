@@ -3,7 +3,11 @@ import test from 'node:test';
 import {
   normalizeApplicationPackage,
   invalidQuantityEntry,
+  quantityCatalogProblem,
+  canonicalize,
 } from '../../packages/canonical-model/src/index.js';
+import { quantityStorageProblem } from '../../packages/compiler/src/quantity-storage.js';
+import { releaseVerificationBinding } from '../../packages/postgres-provider/src/release-verification-service.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
 import {
   cut,
@@ -32,5 +36,52 @@ test('Two independently named record groups compile executed coupled witnesses',
     subjects,
     [cut.fieldId, visit.fieldId].sort(),
     'a bound record type lost its executable witness',
+  );
+  const operations = payloads.find((p) => p.kind === 'operationCatalogPayload');
+  const queries = payloads.find((p) => p.kind === 'queryCatalogPayload');
+  const storage = payloads.find((p) => p.kind === 'storageTargetPayload');
+  assert.equal(quantityCatalogProblem(normalized, operations, queries), false);
+  assert.equal(quantityStorageProblem(normalized, storage), false);
+  assert.doesNotThrow(() => releaseVerificationBinding(result));
+  const forged = structuredClone(queries);
+  forged.queries.find(
+    (q: { queryId: string }) => q.queryId === cut.conversion.queryId,
+  ).permissionId = forged.queries.find(
+    (q: { queryId: string }) => q.queryId === cut.unit.queryId,
+  ).permissionId;
+  assert.equal(
+    quantityCatalogProblem(normalized, operations, forged),
+    true,
+    'a substituted catalogue grant was admitted',
+  );
+  const shared = structuredClone(storage);
+  delete shared.entities.find(
+    (e: { entityId: string }) => e.entityId === cut.conversion.entityId,
+  ).legalEntity;
+  assert.equal(
+    quantityStorageProblem(normalized, shared),
+    true,
+    'company-owned rules lost their storage scope',
+  );
+  const missing = structuredClone(result);
+  const artifact = missing.bundle.artifacts.find(
+    (a) =>
+      a.artifactKind === 'projectionChunk' &&
+      JSON.parse(new TextDecoder().decode(a.canonicalBytes)).kind ===
+        'verificationPlanPayload',
+  )!;
+  const stripped = {
+    ...plan,
+    scenarios: plan.scenarios.filter(
+      (s: { subjectId: string }) => s.subjectId !== cut.fieldId,
+    ),
+  };
+  Object.assign(artifact, {
+    canonicalBytes: new TextEncoder().encode(canonicalize(stripped)),
+  });
+  assert.throws(
+    () => releaseVerificationBinding(missing),
+    { code: 'VERIFICATION_FIXTURE_MISSING' },
+    'a missing witness was admitted',
   );
 });
