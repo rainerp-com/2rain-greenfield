@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
@@ -11,6 +11,7 @@ import test from 'node:test';
 import {
   runTenantWorkflowChild,
   spawnWorkflowChild,
+  superviseWorkflowChild,
   WorkflowWatchdogExpired,
 } from '../../packages/postgres-provider/src/workflow-isolate-child.js';
 import {
@@ -63,7 +64,7 @@ test('the installed launcher separates tenant accounts, files and processes', as
     const rule = join(temp, 'sudoers');
     writeFileSync(
       rule,
-      `Defaults!${launcher} closefrom_override,!use_pty\n${userInfo().username} ALL=(root) NOPASSWD:NOSETENV: ${launcher} ""\n`,
+      `Defaults!${launcher} closefrom=4,!use_pty\n${userInfo().username} ALL=(root) NOPASSWD:NOSETENV: ${launcher} ""\n`,
     );
     sudo('visudo', '-cf', rule);
     sudo('install', '-m', '0440', rule, sudoers);
@@ -92,6 +93,29 @@ test('the installed launcher separates tenant accounts, files and processes', as
       );
       cleanup.push(() => sudo('userdel', name));
     }
+    // Capture diagnostics only from this synthetic setup probe. The deployed
+    // launcher discards both output streams and accepts only fd 3 responses.
+    const probe = spawn('/usr/bin/sudo', ['-n', '--', launcher], {
+      env: {},
+      cwd: '/',
+      stdio: ['pipe', 'ignore', 'pipe', 'pipe'],
+    });
+    let diagnostic = '';
+    probe.stderr!.on('data', (data) => {
+      diagnostic = (diagnostic + data.toString()).slice(-2048);
+    });
+    const installed = superviseWorkflowChild(
+      probe,
+      prepareWorkflowStep('function run() {}', '{"event":{},"prefix":[]}'),
+      () => {},
+    );
+    probe.stdin!.on('error', () => {});
+    probe.stdin!.write(tenant + '\n');
+    try {
+      await installed;
+    } catch (error) {
+      throw new Error('Installed guest probe: ' + diagnostic, { cause: error });
+    }
     const first = await selfTestWorkflowIsolate(tenant);
     const second = await selfTestWorkflowIsolate(sibling);
     assert.notEqual(first.uid, process.getuid!());
@@ -114,13 +138,7 @@ test('the installed launcher separates tenant accounts, files and processes', as
     // namespace init (and therefore every process in the guest namespace).
     assert.equal(spawnSync('pgrep', ['-u', String(first.uid)]).status, 1);
 
-    const held = spawnWorkflowChild('/usr/bin/sudo', [
-      '-n',
-      '-C',
-      '4',
-      '--',
-      launcher,
-    ]);
+    const held = spawnWorkflowChild('/usr/bin/sudo', ['-n', '--', launcher]);
     const closed = once(held, 'close');
     try {
       const lines = createInterface({ input: held.stdio[3] as Duplex });

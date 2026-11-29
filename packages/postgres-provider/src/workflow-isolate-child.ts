@@ -51,13 +51,7 @@ export function runTenantWorkflowChild(
   )
     throw new Error('Workflow supervisor requires an unprivileged account');
   const supervisorNamespace = statSync('/proc/self/ns/pid').ino;
-  const child = spawnWorkflowChild('/usr/bin/sudo', [
-    '-n',
-    '-C',
-    '4',
-    '--',
-    launcher,
-  ]);
+  const child = spawnWorkflowChild('/usr/bin/sudo', ['-n', '--', launcher]);
   child.stdin!.on('error', () => {}); // early launcher refusal also closes IPC
   const result = superviseWorkflowChild(
     child,

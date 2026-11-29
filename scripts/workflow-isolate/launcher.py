@@ -13,9 +13,9 @@ ROOT = "/opt/northstar/workflow-guest"
 libc = ctypes.CDLL(None, use_errno=True)
 
 
-def checked(result):
+def checked(result, operation):
     if result < 0:
-        raise OSError(ctypes.get_errno(), "workflow sandbox unavailable")
+        raise OSError(ctypes.get_errno(), operation)
 
 
 def account(tenant):
@@ -34,15 +34,15 @@ def account(tenant):
 def enter(uid):
     # A private mount tree, empty network namespace and a fresh PID namespace.
     # The namespace init dies with all descendants when the monitor kills it.
-    checked(libc.mount(None, b"/", None, (1 << 18) | 16384, None))  # MS_PRIVATE | MS_REC
+    checked(libc.mount(None, b"/", None, (1 << 18) | 16384, None), "make mounts private")  # MS_PRIVATE | MS_REC
     os.chroot(ROOT)
     os.chdir("/")
-    checked(libc.mount(b"proc", b"/proc", b"proc", 2 | 4 | 8, b"hidepid=2"))
+    checked(libc.mount(b"proc", b"/proc", b"proc", 2 | 4 | 8, b"hidepid=2"), "mount private proc")
     os.dup2(1, 0)  # stdout and stderr are /dev/null; fd 3 is the sole IPC socket
     os.setgroups([])
     os.setresgid(uid, uid, uid)
     os.setresuid(uid, uid, uid)
-    checked(libc.prctl(38, 1, 0, 0, 0))  # PR_SET_NO_NEW_PRIVS
+    checked(libc.prctl(38, 1, 0, 0, 0), "set no-new-privileges")  # PR_SET_NO_NEW_PRIVS
     os.execve("/loader", ["/loader", "--preload", "/guard.so", "/node",
               "--max-old-space-size=32", "--stack-size=2048", "/worker.mjs"], {})
 
@@ -63,8 +63,9 @@ def main():
     if pid == 0:
         try:
             enter(uid)
-        finally:
-            os._exit(1)
+        except OSError as failure:
+            os.write(2, f"workflow sandbox setup failed: {failure}\n".encode())
+        os._exit(1)
     signal.alarm(0)
     os.close(3)
     ended = os.pidfd_open(pid)

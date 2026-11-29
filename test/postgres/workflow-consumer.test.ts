@@ -1,5 +1,5 @@
-import { selectLocalDemoWorkflowThread } from '../../packages/postgres-provider/src/workflow-isolate-mode.js';
 // postgres-suite: postgres-11 (estimate 456 s)
+import { selectLocalDemoWorkflowThread } from '../../packages/postgres-provider/src/workflow-isolate-mode.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import { LEGACY_WORKFLOW_SDK_VERSION } from '../../packages/postgres-provider/src/workflow-sdk-version.js';
 import assert from 'node:assert/strict';

@@ -1,8 +1,8 @@
+// postgres-suite: postgres-3 (estimate 8 s)
 import {
   selectLocalDemoWorkflowThread,
   workflowIsolateHost,
 } from '../../packages/postgres-provider/src/workflow-isolate-mode.js';
-// postgres-suite: postgres-3 (estimate 8 s)
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';

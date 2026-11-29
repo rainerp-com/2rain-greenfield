@@ -20,7 +20,7 @@ Keep every ancestor root-owned and unwritable by the service and guests. The tre
 Run the scheduler as an ordinary account with empty effective, permitted, inheritable and ambient capability sets. Give that account this single command permission in a root-owned mode 0440 sudoers file, checked with `visudo -cf`. The command-specific defaults preserve fd 3 and keep the lifetime pipe intact.
 
 ```sudoers
-Defaults!/usr/local/libexec/northstar-workflow-launcher closefrom_override,!use_pty
+Defaults!/usr/local/libexec/northstar-workflow-launcher closefrom=4,!use_pty
 northstar-runner ALL=(root) NOPASSWD:NOSETENV: /usr/local/libexec/northstar-workflow-launcher ""
 ```
 

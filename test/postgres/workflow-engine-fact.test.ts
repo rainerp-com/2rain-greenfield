@@ -1,5 +1,5 @@
-import { selectLocalDemoWorkflowThread } from '../../packages/postgres-provider/src/workflow-isolate-mode.js';
 // postgres-suite: postgres-commercial
+import { selectLocalDemoWorkflowThread } from '../../packages/postgres-provider/src/workflow-isolate-mode.js';
 /**
  * WORKFLOW-3 slice 1b (ADR-0073 A1 engineFactChanged). A rental agreement (a
  * sales order that owns Booking commitments) starts a workflow when one of its

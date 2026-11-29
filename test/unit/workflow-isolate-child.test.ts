@@ -131,13 +131,22 @@ test('a partial response or a failed exit discards the proposed outcome', async 
       join(root, 'guard.so'),
       join(root, 'node'),
       '-e',
-      `const fs=require('node:fs'); const data=Buffer.alloc(4096);
-       fs.readSync(3,data); fs.writeSync(3,'{"kind":"ready"}\\n' + ${JSON.stringify(frame)});
-       process.exitCode=${exit}`,
+      `const ipc = new (require('node:net').Socket)({fd:3,readable:true,writable:true,allowHalfOpen:true});
+       ipc.once('data', () => {ipc.end('{"kind":"ready"}\\n' + ${JSON.stringify(frame)});process.exitCode=${exit};});`,
     ]);
+    let ready = false;
     await assert.rejects(
-      superviseWorkflowChild(child, step, () => {}),
+      superviseWorkflowChild(
+        child,
+        step,
+        () => {},
+        () => {
+          ready = true;
+          return () => {};
+        },
+      ),
       /exited without an outcome/,
     );
+    assert.ok(ready);
   }
 });

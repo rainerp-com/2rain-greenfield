@@ -1,5 +1,6 @@
 /* The ELF loader runs this after exec (which resets dumpability), before Node
  * opens libuv descriptors or reads a byte of tenant data. */
+#define _GNU_SOURCE
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +11,9 @@
 extern char **environ;
 
 __attribute__((constructor)) static void attest_entry(void) {
+    /* Runners and service managers can pass non-CLOEXEC descriptors through
+     * libuv spawn. Cut them off before the Node runtime or guest starts. */
+    if (close_range(4, ~0U, 0)) _exit(126);
     DIR *dir = opendir("/proc/self/fd");
     if (!dir) _exit(126);
     unsigned extra = 0, variables = 0;
