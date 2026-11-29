@@ -204,8 +204,8 @@
       "name": "presentation-tint-as-card",
       "claim": "R5: a toned row keeps its tint in the 800px card projection.",
       "file": "apps/web/src/ledger-styles.ts",
-      "original": ".data-table-wrap tr[data-compact-card=true][data-row-tone=blocked]{background",
-      "replacement": ".data-table-wrap tr[data-compact-card=true][data-row-tone=blocked] td{background",
+      "original": ".data-table-wrap tr[data-compact-card=true][data-row-tone=blocked]{--card-ground",
+      "replacement": ".data-table-wrap tr[data-compact-card=true][data-row-tone=blocked] td{--card-ground",
       "test": {
         "files": ["test/architecture/surface-grammar-conformance.test.ts"],
         "namePattern": "muted text on a tinted row"
