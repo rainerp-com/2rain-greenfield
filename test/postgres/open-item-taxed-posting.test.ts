@@ -1,3 +1,4 @@
+// postgres-suite: postgres-38 (estimate 155 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -227,7 +228,10 @@ test('G12-S2 company map and output tax', { timeout: 1_800_000 }, async (t) => {
         await w.dateNote(id, day);
         return { id, day };
       };
-      const manual = async (code = 'TEST-GST-PST') => {
+      const manual = async (
+        code = 'TEST-GST-PST',
+        exemptComponent?: string,
+      ) => {
         const s = await w.service('Rent');
         const id = randomUUID();
         assert.equal(
@@ -257,6 +261,10 @@ test('G12-S2 company map and output tax', { timeout: 1_800_000 }, async (t) => {
                 [line('item')]: role('revenue'),
                 [line('amount')]: '210',
                 [line('tax_code')]: code,
+                ...(exemptComponent && {
+                  [line('exempt_components')]: exemptComponent,
+                  [line('exemption_reason')]: 'Exempt rental',
+                }),
               },
               relations: {
                 'northstar.app:relation.custom_fee_note_lines_parent': id,
@@ -399,6 +407,40 @@ test('G12-S2 company map and output tax', { timeout: 1_800_000 }, async (t) => {
           ['4000', null, 'C', '21000'],
         ]);
       });
+      await t.test(
+        'a stored line exemption must appear in the assessment even when totals match',
+        async () => {
+          const id = await manual('TEST-GST-PST', PST);
+          const { postingDigest } = await previewPosting(
+            pool,
+            world,
+            issue,
+            id,
+          );
+          await pool.query(`
+            CREATE FUNCTION public.g12_omit_exemption() RETURNS trigger LANGUAGE plpgsql AS $$
+              BEGIN NEW.exemption_scope := NULL; NEW.exemption_reason := NULL; RETURN NEW; END $$;
+            CREATE TRIGGER g12_omit_exemption BEFORE INSERT ON platform.document_tax_line_components
+              FOR EACH ROW EXECUTE FUNCTION public.g12_omit_exemption()`);
+          try {
+            assert.match(
+              await w.issue(id, '220.50', postingDigest),
+              /openItemPost.unbalanced/u,
+              'issue accepted a missing assessed exemption',
+            );
+            assert.deepEqual(await numberOfEntries(id), {
+              entries: 0,
+              numbers: 0,
+              assessments: 0,
+            });
+          } finally {
+            await pool.query(
+              'DROP FUNCTION public.g12_omit_exemption() CASCADE',
+            );
+          }
+          assert.equal(await w.issue(id, '220.50', postingDigest), 'succeeded');
+        },
+      );
       await t.test(
         'the assessed code must equal the stored line code even at identical rates',
         async () => {

@@ -1,3 +1,4 @@
+// postgres-suite: postgres-commercial
 /**
  * BILLING-SUPPLY-SEAM on PostgreSQL, a posting fee note with a line role
  * field: Generate drafts the rent (time) as revenue and the damage waiver as

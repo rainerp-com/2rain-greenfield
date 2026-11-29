@@ -9,6 +9,7 @@ export async function addressSettings(
   view: RequestRuntimeView,
   addresses: AddressGateway,
   queries: SemanticQueryGateway,
+  stylesheetHref: string,
   form?: Readonly<Record<string, string>>,
 ) {
   const catalog = view.projections.query.payload as unknown as {
@@ -69,5 +70,5 @@ export async function addressSettings(
       label: typeof label === 'string' ? label : c.recordId,
     };
   });
-  return renderCompanyAddressSettings(choices, accounts);
+  return renderCompanyAddressSettings(choices, accounts, stylesheetHref);
 }

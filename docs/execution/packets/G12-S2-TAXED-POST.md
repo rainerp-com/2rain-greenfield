@@ -3,7 +3,8 @@
 **Rule 17.** A rental company, clinic or distributor can post earned receivables through its company account map, routing each tax component to its confirmed account. **Rule 19.** Package code reads roles and qualifiers from declarations and stored facts. Rent, waiver and GST/PST examples live in the tests.
 
 The CAD 235.20 rent note credits revenue 210.00, GST 10.50 and PST 14.70. Billing Generate produces a CAD 244.02 note with revenue 210.00, other income 21.00, GST 11.55 and PST 1.47. Void reverses each original leg after a remap.
-Migration `0085_open_item_taxed_posting.sql` adds the map and `earned_through`. Operation floor 16 binds the SQL posting preview to confirmation. Floor 15 retains the untaxed issue, tax alone uses 14, and X1 classified drafts use surface rung 69.
+Migration `0086_open_item_taxed_posting.sql` adds the map and `earned_through`. Operation floor 16 binds the SQL posting preview to confirmation. Floor 15 retains the untaxed issue, tax alone uses 14, and X1 classified drafts use surface rung 69.
+Posting compares the stored and assessed exemptions in both directions. A missing exemption refuses the issue even when the component totals and confirmation digest agree.
 Company scope, exact-component lookup, stored tax code, earned date, confirmed digest and missing map each have an expected-red control. All six passed. [Controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46255362042)
 
 The four PostgreSQL files and both inventory files passed at `692f7fd68`. Both schema snapshots match the CI artifact. [PostgreSQL](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46255337514) · [Hygiene and reachability](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46255347321) · [Snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46253917000)

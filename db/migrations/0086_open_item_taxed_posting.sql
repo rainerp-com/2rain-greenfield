@@ -321,10 +321,14 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         ON assessed.line_id=(l->>'lineId')::uuid
         WHERE assessed.line_id IS NULL OR l IS NULL OR assessed.base IS DISTINCT FROM (l->>'base')::numeric
           OR assessed.code IS DISTINCT FROM l->>'code') THEN RAISE EXCEPTION 'openItemPost.unbalanced'; END IF;
-    IF EXISTS (SELECT FROM platform.document_tax_line_components c JOIN jsonb_array_elements(facts->'lines') l ON c.line_id=(l->>'lineId')::uuid
-        WHERE (c.tenant_id,c.environment_id,c.assessment_id)=(t,e,assessment.assessment_id) AND c.exemption_scope IS NOT NULL AND
-        (c.exemption_scope <> 'line' OR c.exemption_reason IS DISTINCT FROM nullif(l->>'reason','')
-          OR NOT (c.component_id=ANY(regexp_split_to_array(coalesce(l->>'exemptComponents',''),'[[:space:],]+'))))) THEN
+    IF EXISTS (SELECT FROM
+        (SELECT (l->>'lineId')::uuid AS line_id, component AS component_id, l->>'reason' AS reason
+          FROM jsonb_array_elements(facts->'lines') l CROSS JOIN LATERAL
+            regexp_split_to_table(l->>'exemptComponents','[[:space:],]+') component WHERE component <> '') stored
+        FULL JOIN (SELECT c.line_id,c.component_id,c.exemption_scope,c.exemption_reason FROM platform.document_tax_line_components c
+          WHERE (c.tenant_id,c.environment_id,c.assessment_id)=(t,e,assessment.assessment_id) AND c.exemption_scope IS NOT NULL) assessed
+          USING (line_id,component_id)
+        WHERE (stored.line_id,'line'::text,stored.reason) IS DISTINCT FROM (assessed.line_id,assessed.exemption_scope,assessed.exemption_reason)) THEN
       RAISE EXCEPTION 'openItemPost.unbalanced'; END IF;
     SELECT coalesce(jsonb_agg(jsonb_build_object('componentId',c.component_id,'tax',c.tax::text) ORDER BY c.component_id),'[]'),
       coalesce(sum(c.tax),0) INTO components,tax_sum FROM platform.document_tax_component_totals c

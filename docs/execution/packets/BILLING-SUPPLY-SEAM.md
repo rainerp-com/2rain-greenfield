@@ -7,7 +7,7 @@ Blocks added (rule 17):
 - **`bindings.drafts.lines`**: each component's role and tax code, taken from the plan by stable ID or from a stored text field selected by the billed record’s evidence query. It serves rental rent, damage waivers and fuel; handyman labour and call-out fees; distributor service fees; and logistics storage.
 - **Reader admission (F4).** The compiler contributes a minimum of 68 for plain drafts and 69 for `drafts.lines`, taking the maximum across surface features. The loader already follows the billing minimum rule. Plain drafts admit either floor, and classified drafts refuse 68.
 Narrow on purpose: exemptions are not supplied (an exempt component takes an exempt code). The tax code is checked against the catalog at issue only, and `taxClassification` stays a label. A literal code bills every company the same, and the preview says so. Posting and tax on one type stay compile-refused, and the combined supplied-lines case is an entry condition of G12 s2.
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46259554787 (TRAIN-AL train full)
 F1 (`05d0cda9b`) refuses defaults on both exemption fields, protecting 11.55 GST on a 244.02 issue. F3 (`438cf6d79`) refuses an unselected tax-code field and preserves the stored-value revision fence.
 F2 (`b6cc04188`) keeps prices and term pins across a classification change. The charge set retains its full plan digest. The successor-release test reuses the published table, replaces the 21.00 waiver and posts credits of 210.00 to revenue and 21.00 to other income.
 Owed before the first tenant:
