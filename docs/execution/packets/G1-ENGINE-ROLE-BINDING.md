@@ -2,6 +2,8 @@
 
 Status: built in build mode (rule 24). It is Critical because it touches money (billing's binding). The skeleton came first, then ONE Mythos design read (`/home/rvham/2rain-missions/G1-ENGINE-ROLE-BINDING-design-read.result.txt`: PROCEED, four findings, all applied), then the widening. Branch `packet/G1-ENGINE-ROLE-BINDING`, cut from `origin/main` 53215fe04 (TRAIN-AA). Surface reader rung 60 (`BILLING_ROLE_SOURCE_READER`, claimed in NUMBER-RESERVATIONS.md). No migration. Owner question 1 of GAP-DISCOVERY ("can customer-built record types be billed?") was answered YES by the orchestrator.
 
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46210869781
+
 **What changed.** Before G1, billing bound only a required TEXT customer code and RAW instants, and both had to sit on the billed record itself (GAP-DISCOVERY probes B4k/B4r, B4w/B4r, B4/B4l). Now one shared resolver decides where each engine role reads its value:
 - **Resolver:** `packages/canonical-model/src/engine-role-source.ts` decides which source an ID names. `packages/postgres-provider/src/engine-role-reader.ts` reads it at runtime.
 - **Link:** a required to-one link reads the linked record's ID. The ID comes from the billed record's own stored link, through the get's `relationTargets`.
