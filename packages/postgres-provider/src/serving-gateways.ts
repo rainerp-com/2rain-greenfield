@@ -1,3 +1,4 @@
+import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
 import {
   PostgresRecordTemplateLibrary,
   templatePermissionBindings,
@@ -53,6 +54,7 @@ import {
 import {
   SemanticQueryGateway,
   type RegisteredQueryLatencyInstrumentation,
+  type SemanticQueryReadModelExecutor,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
   capabilityMediationAuthority,
@@ -149,12 +151,29 @@ export function composeServingGateways(
     metrics,
     options.monotonicMilliseconds,
   );
+  const comparisonReaders = new Map(
+    (options.capabilityOperationExecutorFactories ?? []).flatMap(
+      ({ statedTotalPreview }) =>
+        statedTotalPreview
+          ? [[statedTotalPreview.entity, statedTotalPreview.read] as const]
+          : [],
+    ),
+  );
   const readModels = {
     [BOOKING_USAGE_CAPABILITY]: bookingOwnerUsageReadModel(runtimePool),
     [BOOKING_AVAILABILITY_CAPABILITY]:
       bookingAvailabilityReadModel(runtimePool),
     [BILLING_QUOTE_CAPABILITY]: billingQuoteReadModel(runtimePool),
     [FULFILLMENT_CAPABILITY_ID]: fulfillmentReadModel,
+    [STATED_TOTAL_CAPABILITY]: (
+      request: Parameters<SemanticQueryReadModelExecutor>[0],
+    ) => {
+      const read = comparisonReaders.get(
+        request.definition.sourceEntityId.split(':entity.')[1] ?? '',
+      );
+      if (!read) throw new Error('No stated-total preview for this document');
+      return read(request);
+    },
     [COMMERCIAL_CAPABILITY_ID]: commercialReadModelWithInventoryCost,
     [VALUATION_CAPABILITY_ID]: inventoryValuationReadModel,
     // A receipt's lines with what each can still reverse (ORDER-PARITY).

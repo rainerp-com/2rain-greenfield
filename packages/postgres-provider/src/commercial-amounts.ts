@@ -259,3 +259,25 @@ export function creditPosition(input: {
               : 'Within limit',
   };
 }
+
+/**
+ * A money amount in cents: a non-negative exact decimal in whole cents. A
+ * sub-cent amount is refused rather than rounded; the store returns trailing
+ * zeros to its column scale, which are whole cents.
+ */
+export function exactCents(value: unknown): bigint | null {
+  const parsed = parseExact(value);
+  if (!parsed || parsed.units < 0n) return null;
+  if (parsed.scale <= 2) return parsed.units * 10n ** BigInt(2 - parsed.scale);
+  const divisor = 10n ** BigInt(parsed.scale - 2);
+  return parsed.units % divisor === 0n ? parsed.units / divisor : null;
+}
+
+/** A line's or charge's frozen rate: `undefined` untaxed, `null` unknown. */
+export function frozenRate(
+  taxCodeId: unknown,
+  rate: unknown,
+): string | null | undefined {
+  if (typeof taxCodeId !== 'string' || taxCodeId === '') return undefined;
+  return typeof rate === 'string' && rate !== '' ? rate : null;
+}

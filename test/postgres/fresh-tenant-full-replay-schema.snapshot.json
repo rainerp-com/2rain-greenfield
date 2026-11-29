@@ -9326,6 +9326,20 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
+      "ordinal_position": 27,
+      "column_name": "nsm_c_ycp7bwxhimxmz4rko4cabcsatnp7qwnxp6y5e7qdn7dyjilkklha",
+      "data_type": "numeric(38,2)",
+      "is_nullable": true,
+      "column_default": null,
+      "identity_kind": "",
+      "generated_kind": "",
+      "storage_kind": "m",
+      "compression": "",
+      "collation": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_rgvifdftwk66u42txaqdi7omso53dutmybc6nngmha7ylxzxvu7q",
       "ordinal_position": 1,
       "column_name": "tenant_id",
@@ -14825,6 +14839,15 @@
       "schema": "north_star_module",
       "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
       "column_name": "nsm_c_wkfjihzotkbofs23b6y3jsfc2nnqufmtcayntoukfkkhmvi4gg4q",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_module_runtime",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
+      "column_name": "nsm_c_ycp7bwxhimxmz4rko4cabcsatnp7qwnxp6y5e7qdn7dyjilkklha",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
       "privilege_type": "UPDATE",

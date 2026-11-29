@@ -4,7 +4,10 @@ import {
   type RegisteredCapabilityOperationExecutor,
   SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
-import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import type {
+  SemanticQueryGateway,
+  SemanticQueryReadModelExecutor,
+} from '../../runtime/src/semantic-query-gateway.js';
 import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
 import type { CurrentPolicyPermissionBinding } from './current-policy.js';
 
@@ -34,6 +37,10 @@ export interface CapabilityVerificationRefusalExpectation {
 export interface PostgresCapabilityOperationExecutorFactory {
   readonly capabilityId: string;
   readonly singleUseConfirmation?: boolean;
+  readonly statedTotalPreview?: {
+    readonly entity: string;
+    readonly read: SemanticQueryReadModelExecutor;
+  };
   readonly verificationRefusal: CapabilityVerificationRefusalExpectation;
   /**
    * Permissions the capability's own engine checks in its storage, beyond the

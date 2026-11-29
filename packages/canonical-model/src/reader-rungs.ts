@@ -97,6 +97,7 @@ import {
 import { REVERSIBILITY_AGENT_READER } from './reversibility.js';
 import { PRESENTATION_READER } from './surface-presentation-schema.js';
 import { LINE_CREATE_VALUES_SURFACE_FLOOR } from './surface-workspace.js';
+import { STATED_TOTAL_OPERATION_READER } from './stated-total.js';
 import { UNIQUE_SCOPE_SURFACE_READER } from './unique-scope.js';
 import {
   ENGINE_FACT_TRIGGER_READER,
@@ -171,6 +172,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   OPEN_ITEM_POSTING_READER,
   PROGRESS_OPERATION_READER,
   RECORD_TEMPLATE_OPERATION_READER,
+  STATED_TOTAL_OPERATION_READER,
 });
 
 /** query-catalog reader rungs. */

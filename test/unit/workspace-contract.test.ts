@@ -890,7 +890,10 @@ test('PAYABLES: the purchase order lists its bills and offers billing only when 
   );
   assert.deepEqual(
     billing.inputs.map((input) => [input.label, input.type, input.required]),
-    [['Supplier invoice number', 'text', false]],
+    [
+      ['Supplier invoice total', 'text', true],
+      ['Supplier invoice number', 'text', false],
+    ],
   );
   assert.deepEqual(
     billing.steps.map((step) => step.operation.targetId),

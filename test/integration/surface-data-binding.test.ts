@@ -10707,6 +10707,11 @@ function statingGateways(
           ? stating(stated.fulfillment)
           : async ({ result }) => result,
         'northstar.sales:capability.commercial': stating(stated.commercial),
+        'northstar.settlement:capability.stated_total': stating((key, row) =>
+          key === 'computed_total'
+            ? (row.values[`${f.ns}:field.vendor_bill_total`] ?? null)
+            : null,
+        ),
         'northstar.purchasing:capability.receiving': stating(stated.receiving),
         'northstar.inventory:capability.valuation': stating(undefined),
       },
@@ -11973,6 +11978,7 @@ test('PAYABLES: the order lists its bills and offers billing only while the orde
         [`${ns}:field.vendor_bill_due_date`]: '2026-10-30T10:00:00.000Z',
         [`${ns}:field.vendor_bill_supplier_party_id`]: f.party,
         [`${ns}:field.vendor_bill_supplier_invoice_number`]: `INV-${number}`,
+        [`${ns}:field.vendor_bill_supplier_total`]: '59.88',
         [`${ns}:field.vendor_bill_currency`]: 'CAD',
         [`${ns}:field.vendor_bill_payment_terms`]: null,
         ...figures(balance, paid),
@@ -12076,7 +12082,7 @@ test('PAYABLES: the order lists its bills and offers billing only while the orde
     `/?${new URLSearchParams({
       surface: `${ns}:surface.vendor_bill_detail`,
       record: recordId,
-      [`${ns}:parameter.vendor_bill_get_legal_entity_scope`]: scope,
+      [`${ns}:parameter.bill_comparison_get_legal_entity_scope`]: scope,
     })}`;
   const offeredOn = (html: string) =>
     ['bill_record_payment', 'bill_record_credit', 'bill_void'].filter((local) =>
@@ -12327,6 +12333,7 @@ test('PAYABLES (PY-G): each order line shows its three-way match as the read mod
       [id('field', 'vendor_bill_due_date')]: '2026-10-30T10:00:00.000Z',
       [id('field', 'vendor_bill_supplier_party_id')]: f.party,
       [id('field', 'vendor_bill_supplier_invoice_number')]: 'INV-5501',
+      [id('field', 'vendor_bill_supplier_total')]: '59.88',
       [id('field', 'vendor_bill_currency')]: 'CAD',
       [id('field', 'vendor_bill_payment_terms')]: null,
       ...Object.fromEntries(
@@ -12394,7 +12401,7 @@ test('PAYABLES (PY-G): each order line shows its three-way match as the read mod
   const billPath = `/?${new URLSearchParams({
     surface: id('surface', 'vendor_bill_detail'),
     record: bill,
-    [id('parameter', 'vendor_bill_get_legal_entity_scope')]: scope,
+    [id('parameter', 'bill_comparison_get_legal_entity_scope')]: scope,
   }).toString()}`;
   const fact = (html: string) =>
     /<div><dt>Purchase order<\/dt><dd>([^<]*)<\/dd><\/div>/u.exec(html)?.[1];
@@ -12407,7 +12414,7 @@ test('PAYABLES (PY-G): each order line shows its three-way match as the read mod
   assert.equal(fact(page.html), 'PO-000042');
   // The bill's own get stated its order, the one relation the page names.
   assert.deepEqual(
-    gets.find((read) => read.queryId === id('query', 'vendor_bill_get'))
+    gets.find((read) => read.queryId === id('query', 'bill_comparison_get'))
       ?.relationTargets,
     [id('relation', 'vendor_bill_order')],
   );
