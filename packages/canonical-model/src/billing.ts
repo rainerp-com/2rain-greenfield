@@ -1,34 +1,35 @@
+import { CHARGE_READER_RUNGS } from './reader-rungs.js';
 import { z } from 'zod';
 import { SERVICE_USE_PROTOCOL } from './service-evidence.js';
 import { canonicalize } from './canonicalize.js';
 
 export const BILLING_CALCULATION_VERSION = 'northstar.billing-calculation/v2';
-export const BILLING_READER = 30;
-export const BILLING_INTERVAL_READER = 36;
-export const BILLING_ALLOCATION_READER = 41;
-export const BILLING_ARREARS_READER = 45;
+export const BILLING_READER = CHARGE_READER_RUNGS.chargePlans;
+export const BILLING_INTERVAL_READER = CHARGE_READER_RUNGS.agreedInterval;
+export const BILLING_ALLOCATION_READER = CHARGE_READER_RUNGS.chargeAllocation;
+export const BILLING_ARREARS_READER = CHARGE_READER_RUNGS.closedCycleReview;
 export const BILLING_CYCLE_CALCULATION = 'northstar.billing-calculation/v3';
 /** Rate rules (combination, per-rate partials, a cap as a multiple of a
  * rate, per-quantity fees, record quantities, early return) and the
  * service-use evidence source. A plan that declares none of them keeps v2/v3
  * and its earlier reader. Provisional: renumbered at merge. */
-export const BILLING_RULES_READER = 54;
+export const BILLING_RULES_READER = CHARGE_READER_RUNGS.rateRules;
 export const BILLING_RULES_CALCULATION = 'northstar.billing-calculation/v4';
 /** Per-component timing (B2): a recurring fixed fee may bill in advance under
  * keepPaidPeriod. A plan that states no timing keeps v2-v4 and its earlier
  * reader. Assigned at TRAIN-Z (55 is WORKFLOW-3 s1). */
-export const BILLING_TIMING_READER = 56;
+export const BILLING_TIMING_READER = CHARGE_READER_RUNGS.componentTiming;
 export const BILLING_TIMING_CALCULATION = 'northstar.billing-calculation/v5';
 /** Pricing adjustments under calculation v5 (BILLING-1 s3a-ii-b): a minimum
  * term on a recurring fixed fee, percent discounts, percentage components and
  * percentage slots. Rung 56 admits timing only, so a plan that declares any of
  * these takes its own rung. Provisional: renumbered at merge. */
-export const BILLING_PRICING_READER = 57;
+export const BILLING_PRICING_READER = CHARGE_READER_RUNGS.pricingAdjustments;
 /** Time billed in advance under calculation v5 (BILLING-1 s3a-ii-c): rung 57
  * refuses a time component declared in advance, so a plan that declares one
  * takes its own rung. 59, assigned at TRAIN-AC (provisional 58; WORKFLOW-3
  * s1b's engine-fact trigger took 58). */
-export const BILLING_ADVANCE_TIME_READER = 59;
+export const BILLING_ADVANCE_TIME_READER = CHARGE_READER_RUNGS.advanceTime;
 // Rung 59 also admits amount discounts (slice f, same packet): rung 57
 // parses only percent discounts.
 /** G1: a role read beyond a stored value of the billed record (a customer
@@ -36,7 +37,7 @@ export const BILLING_ADVANCE_TIME_READER = 59;
  * calculation is unchanged; only the read is new, so a release that reads
  * every role as before keeps its bytes and reader. Rung 60, assigned at
  * TRAIN-AE (57-59 are BILLING-1 s3a-ii-b/c and WORKFLOW-3 s1b). */
-export const BILLING_ROLE_SOURCE_READER = 60;
+export const BILLING_ROLE_SOURCE_READER = CHARGE_READER_RUNGS.roleSources;
 export const BILLING_QUOTE_CAPABILITY = 'northstar.billing:capability.quote';
 export const BILLING_TERMS_CAPABILITY = 'northstar.billing:capability.terms';
 export const billingPeriods = [
@@ -760,17 +761,7 @@ export function billingReleaseMismatch(
       surfaceFloor >= BILLING_ALLOCATION_READER &&
       !hasCalculation) ||
     (Boolean(declared) && surfaceFloor < floor) ||
-    (!declared &&
-      [
-        BILLING_READER,
-        BILLING_INTERVAL_READER,
-        BILLING_ALLOCATION_READER,
-        BILLING_ARREARS_READER,
-        BILLING_RULES_READER,
-        BILLING_TIMING_READER,
-        BILLING_PRICING_READER,
-        BILLING_ADVANCE_TIME_READER,
-        BILLING_ROLE_SOURCE_READER,
-      ].includes(surfaceFloor))
+    // HOT-FILES-1: every billing rung, from the one registry.
+    (!declared && Object.values(CHARGE_READER_RUNGS).includes(surfaceFloor))
   );
 }

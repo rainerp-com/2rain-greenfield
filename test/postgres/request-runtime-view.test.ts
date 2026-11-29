@@ -1,6 +1,8 @@
 // postgres-suite: postgres-8 (estimate 183 s)
-import { POPUP_READER } from '../../packages/canonical-model/src/popup-actions.js';
-import { DOCUMENT_TEMPLATES_SURFACE_FLOOR } from '../../packages/canonical-model/src/documents.js';
+import {
+  SURFACE_READER_MAXIMUM,
+  SURFACE_READER_RUNGS,
+} from '../../packages/canonical-model/src/reader-rungs.js';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -10,40 +12,8 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 
 import pg from 'pg';
-import {
-  BILLING_ARREARS_READER,
-  BILLING_ALLOCATION_READER,
-  BILLING_RULES_READER,
-  BILLING_TIMING_READER,
-  BILLING_PRICING_READER,
-  BILLING_ADVANCE_TIME_READER,
-  BILLING_ROLE_SOURCE_READER,
-  BILLING_INTERVAL_READER,
-} from '../../packages/canonical-model/src/billing.js';
-import { RECORD_TEMPLATE_READER } from '../../packages/canonical-model/src/record-template.js';
-import {
-  ENGINE_FACT_TRIGGER_READER,
-  RECORD_CREATED_TRIGGER_READER,
-  RECORD_TRANSITIONED_TRIGGER_READER,
-} from '../../packages/canonical-model/src/workflows.js';
-import { MAP_VIEW_READER } from '../../packages/canonical-model/src/map-view.js';
-import { DATE_TIME_FIELD_READER } from '../../packages/canonical-model/src/date-time-field.js';
+import { BILLING_ROLE_SOURCE_READER } from '../../packages/canonical-model/src/billing.js';
 import { LINE_CREATE_VALUES_SURFACE_FLOOR } from '../../packages/canonical-model/src/surface-workspace.js';
-import { DECLARED_REPORT_READER } from '../../packages/canonical-model/src/declared-report.js';
-import { PRESENTATION_READER } from '../../packages/canonical-model/src/surface-presentation-schema.js';
-import {
-  LINE_LOGICAL_FIELD_READER,
-  LOGICAL_FIELD_READER,
-} from '../../packages/canonical-model/src/logical-field.js';
-import {
-  REPORT_ANALYSIS_READER,
-  REPORT_MEASURE_READER,
-} from '../../packages/canonical-model/src/declared-report-v2.js';
-import {
-  COMPANY_ACCESS_INDEX_READER,
-  REPORT_SOURCE_READER,
-} from '../../packages/canonical-model/src/constants.js';
-import { BOARD_READER } from '../../packages/canonical-model/src/board.js';
 import { REVERSIBILITY_AGENT_READER } from '../../packages/canonical-model/src/reversibility.js';
 import { compiledAppViewV3 } from '../agent/compiled-view.js';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
@@ -540,47 +510,14 @@ test('the capability comparison binds the family to its capability, then compare
     null,
   );
 
+  // HOT-FILES-1: rungs 22-34 as literals (some predate constants) and every
+  // declared rung from the one registry, so a new rung needs no edit here.
   const surfaceFloors = [
-    22,
-    23,
-    24,
-    25,
-    26,
-    27,
-    28,
-    29,
-    30,
-    31,
-    32,
-    33,
-    34,
-    LINE_CREATE_VALUES_SURFACE_FLOOR,
-    BILLING_INTERVAL_READER,
-    BOARD_READER,
-    DOCUMENT_TEMPLATES_SURFACE_FLOOR,
-    DATE_TIME_FIELD_READER,
-    POPUP_READER,
-    BILLING_ALLOCATION_READER,
-    COMPANY_ACCESS_INDEX_READER,
-    REPORT_SOURCE_READER,
-    DECLARED_REPORT_READER,
-    BILLING_ARREARS_READER,
-    MAP_VIEW_READER,
-    PRESENTATION_READER,
-    RECORD_TEMPLATE_READER,
-    LOGICAL_FIELD_READER,
-    RECORD_CREATED_TRIGGER_READER,
-    REPORT_ANALYSIS_READER,
-    REPORT_MEASURE_READER,
-    LINE_LOGICAL_FIELD_READER,
-    BILLING_RULES_READER,
-    RECORD_TRANSITIONED_TRIGGER_READER,
-    BILLING_TIMING_READER,
-    BILLING_PRICING_READER,
-    ENGINE_FACT_TRIGGER_READER,
-    BILLING_ADVANCE_TIME_READER,
-    BILLING_ROLE_SOURCE_READER,
-  ];
+    ...new Set([
+      ...Array.from({ length: 13 }, (_, index) => 22 + index),
+      ...Object.values(SURFACE_READER_RUNGS),
+    ]),
+  ].sort((left, right) => left - right);
   // Each capability owns its own rung: a renumbering collision at a merge
   // would let one feature's floor stand in for another's.
   assert.equal(
@@ -640,7 +577,7 @@ test('the capability comparison binds the family to its capability, then compare
   // capability on one side alone reds here rather than in production.
   assert.deepEqual(SUPPORTED_RUNTIME_CAPABILITIES[surface], {
     capabilityId: 'northstar.runtime:capability.surface-manifest',
-    maximumSupportedVersion: BILLING_ROLE_SOURCE_READER,
+    maximumSupportedVersion: SURFACE_READER_MAXIMUM,
   });
 });
 

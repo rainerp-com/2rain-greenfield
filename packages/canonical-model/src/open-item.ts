@@ -1,3 +1,4 @@
+import { OPERATION_READER_RUNGS } from './reader-rungs.js';
 import { createHash } from 'node:crypto';
 
 import { z } from 'zod';
@@ -48,7 +49,7 @@ export const OPEN_ITEM_EVENT_SCHEMA_VERSION = 'northstar.open-item-event/v1';
 // apply, OPEN-ITEM-1 s1); 10 adds void, unapply and each end's ledger (s2).
 // Assigned at merge (MIGRATION-RULE capability rung rule); it claims every
 // reader below.
-export const OPEN_ITEM_OPERATION_READER = 10;
+export const OPEN_ITEM_OPERATION_READER = OPERATION_READER_RUNGS.openItem;
 
 /**
  * The line set a person confirms an issue against: each live line's record ID

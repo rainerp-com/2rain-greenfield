@@ -1,9 +1,14 @@
+import {
+  OPERATION_READER_RUNGS,
+  SURFACE_READER_RUNGS,
+} from './reader-rungs.js';
 import { z } from 'zod';
 import { canonicalizeAndHash } from './canonicalize.js';
 
 // Reconcile this scalar with the immediately preceding build at integration.
-export const RECORD_TEMPLATE_READER = 48;
-export const RECORD_TEMPLATE_OPERATION_READER = 7;
+export const RECORD_TEMPLATE_READER = SURFACE_READER_RUNGS.recordTemplate;
+export const RECORD_TEMPLATE_OPERATION_READER =
+  OPERATION_READER_RUNGS.recordTemplate;
 
 export function hasRecordTemplateBinding(definition: unknown): boolean {
   if (

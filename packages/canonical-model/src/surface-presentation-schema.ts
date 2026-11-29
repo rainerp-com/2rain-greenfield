@@ -1,3 +1,4 @@
+import { SURFACE_READER_RUNGS } from './reader-rungs.js';
 import { z } from 'zod';
 
 import { LayoutTextSchema } from './layout.js';
@@ -15,7 +16,7 @@ import type { ValidationPredicate } from './formula-validation.js';
  * Everything is declared from closed vocabularies: the four STATUS_ROLES plus
  * `neutral`, named widths, spans and densities. No colour, CSS or script.
  */
-export const PRESENTATION_READER = 47;
+export const PRESENTATION_READER = SURFACE_READER_RUNGS.presentation;
 export const PRESENTATION_MEMBER_VERSION = 1;
 
 export const PLACEMENT_KINDS = [

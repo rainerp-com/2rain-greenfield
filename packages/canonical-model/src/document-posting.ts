@@ -1,3 +1,4 @@
+import { OPERATION_READER_RUNGS } from './reader-rungs.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
@@ -28,7 +29,8 @@ import { DocumentPostingBinding } from './document-posting-schema.js';
  * reader (9 OPEN-ITEM-1 s1, 10 OPEN-ITEM-1 s2); provisional 11 at the rejoin
  * after TRAIN-AB (10 at the dropped TRAIN-AA merge).
  */
-export const DOCUMENT_POSTING_OPERATION_READER = 11;
+export const DOCUMENT_POSTING_OPERATION_READER =
+  OPERATION_READER_RUNGS.documentPosting;
 
 /** The value a role accepts, independent of any one engine. */
 export type DocumentPostingValueClass =

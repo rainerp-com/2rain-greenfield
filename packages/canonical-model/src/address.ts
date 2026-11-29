@@ -1,3 +1,4 @@
+import { SURFACE_READER_RUNGS } from './reader-rungs.js';
 import { createHash } from 'node:crypto';
 import { LayoutBodySchema } from './layout.js';
 import { z } from 'zod';
@@ -49,8 +50,8 @@ export type AddressInput = z.infer<typeof AddressInputSchema>;
 export type SavedAddress = z.infer<typeof SavedAddressSchema>;
 export type Coordinates = z.infer<typeof CoordinatesSchema>;
 
-export const ADDRESS_FIELD_READER = 31;
-export const ADDRESS_MAP_READER = 32;
+export const ADDRESS_FIELD_READER = SURFACE_READER_RUNGS.addressField;
+export const ADDRESS_MAP_READER = SURFACE_READER_RUNGS.addressMap;
 export const CONNECTOR_FAMILY =
   'northstar.compiler:projection-family.connector';
 export const CONNECTOR_PAYLOAD = 'northstar.connector-payload/v1';

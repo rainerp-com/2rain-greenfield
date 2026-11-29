@@ -1,3 +1,4 @@
+import { OPERATION_READER_RUNGS, QUERY_READER_RUNGS } from './reader-rungs.js';
 import { z } from 'zod';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import {
@@ -16,9 +17,11 @@ export const BOOKING_USAGE_CAPABILITY =
   'northstar.booking:capability.owner_usage';
 export const BOOKING_USAGE_BINDING =
   'northstar.booking:protocol.owner_usage_v1';
-export const BOOKING_USAGE_QUERY_READER = 5;
-export const BOOKING_OPERATION_READER = 5;
-export const BOOKING_FULFILMENT_READER = 6;
+export const BOOKING_USAGE_QUERY_READER = QUERY_READER_RUNGS.ownerUsage;
+export const BOOKING_OPERATION_READER =
+  OPERATION_READER_RUNGS.commitmentOperation;
+export const BOOKING_FULFILMENT_READER =
+  OPERATION_READER_RUNGS.heldResourceFulfilment;
 const id = z
   .string()
   .max(180)

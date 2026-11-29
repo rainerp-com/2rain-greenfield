@@ -1,9 +1,11 @@
-export const WORKFLOW_SURFACE_FLOOR = 29;
+import { SURFACE_READER_RUNGS } from './reader-rungs.js';
+export const WORKFLOW_SURFACE_FLOOR = SURFACE_READER_RUNGS.workflowSurface;
 /**
  * ADR-0073 A1: a release with a general trigger member needs a reader that
  * parses it. Rung 50, assigned at TRAIN-Q (main's highest was 49).
  */
-export const RECORD_CREATED_TRIGGER_READER = 50;
+export const RECORD_CREATED_TRIGGER_READER =
+  SURFACE_READER_RUNGS.recordCreatedTrigger;
 /** The platform event type a recordCreated definition persists. */
 export const RECORD_CREATED_EVENT_TYPE =
   'northstar.runtime:event.record-created';
@@ -12,7 +14,8 @@ export const RECORD_CREATED_EVENT_TYPE =
  * reader strict-parses the trigger union and would refuse the member without
  * naming it. 55, assigned at TRAIN-Y (main's highest was BILLING's 54).
  */
-export const RECORD_TRANSITIONED_TRIGGER_READER = 55;
+export const RECORD_TRANSITIONED_TRIGGER_READER =
+  SURFACE_READER_RUNGS.recordTransitionedTrigger;
 /** The platform event type a recordTransitioned definition persists. */
 export const RECORD_TRANSITIONED_EVENT_TYPE =
   'northstar.runtime:event.record-transitioned';
@@ -20,7 +23,8 @@ export const RECORD_TRANSITIONED_EVENT_TYPE =
  * ADR-0073 A1 engineFactChanged (WORKFLOW-3 s1b). Its own rung, never
  * reserved: 58, assigned at TRAIN-AC (main's highest was BILLING's 57).
  */
-export const ENGINE_FACT_TRIGGER_READER = 58;
+export const ENGINE_FACT_TRIGGER_READER =
+  SURFACE_READER_RUNGS.engineFactTrigger;
 /** The platform event type an engineFactChanged definition persists. */
 export const ENGINE_FACT_CHANGED_EVENT_TYPE =
   'northstar.runtime:event.engine-fact-changed';

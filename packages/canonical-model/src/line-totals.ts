@@ -1,3 +1,4 @@
+import { OPERATION_READER_RUNGS, QUERY_READER_RUNGS } from './reader-rungs.js';
 import {
   displayArithmeticType,
   type DisplayDecimalType,
@@ -32,9 +33,9 @@ import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 // Operation catalog reader 8: derived fields, create-only fields, the
 // money-against-zero comparison, and a totalled relation's maximum and header
 // lock (assigned at merge; MIGRATION-RULE capability rung rule).
-export const LINE_TOTALS_OPERATION_READER = 8;
+export const LINE_TOTALS_OPERATION_READER = OPERATION_READER_RUNGS.lineTotals;
 // Query catalog reader 7: a get's on-read rollup (assigned at merge).
-export const ROLLUP_QUERY_READER = 7;
+export const ROLLUP_QUERY_READER = QUERY_READER_RUNGS.rollup;
 /** The maximum a drafter offers when the author names none (owner Q3). */
 export const DEFAULT_MAXIMUM_LINES = 1_000;
 export const MAXIMUM_DERIVED_DEPTH = 4;

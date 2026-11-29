@@ -1,3 +1,4 @@
+import { SURFACE_READER_RUNGS } from './reader-rungs.js';
 import {
   recordTemplateOffers,
   templateBindingConflict,
@@ -16,7 +17,8 @@ import {
   searchChildProblem,
 } from './picker-eligibility.js';
 
-export const LINE_CREATE_VALUES_SURFACE_FLOOR = 35;
+export const LINE_CREATE_VALUES_SURFACE_FLOOR =
+  SURFACE_READER_RUNGS.lineCreateValues;
 
 /** Typed declarations also prove their cross-entity and contextual references. */
 export function validateSurfaceWorkspaces(

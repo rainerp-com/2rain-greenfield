@@ -1,9 +1,12 @@
+import { OPERATION_READER_RUNGS } from './reader-rungs.js';
 import { BUSINESS_DATE_FIELD_ID } from './formula-validation-bindings.js';
 import type { FormulaValidationRule } from './formula-validation-schema.js';
 import type { ValidationPredicate } from './formula-validation.js';
 
-export const LITERAL_VALIDATION_OPERATION_READER = 3;
-export const CROSS_FIELD_VALIDATION_OPERATION_READER = 4;
+export const LITERAL_VALIDATION_OPERATION_READER =
+  OPERATION_READER_RUNGS.literalValidation;
+export const CROSS_FIELD_VALIDATION_OPERATION_READER =
+  OPERATION_READER_RUNGS.crossFieldValidation;
 
 export function requiredFormulaValidationOperationReader(
   rules: readonly FormulaValidationRule[],
