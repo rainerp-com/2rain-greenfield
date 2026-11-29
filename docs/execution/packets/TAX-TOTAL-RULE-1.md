@@ -4,6 +4,8 @@
 - Fix: the loop moved below the TAX-2 block in packages/canonical-model/src/open-item.ts; `written` now includes every tax total.
 - Rule 17: one refusal for every core-written figure (total, balance, applied, tax total) on any open-item or taxed document type, used unchanged by every business.
 - Narrow: a stored-currency money field admits only a bound against zero, so the test uses "Tax greater than 0".
-- Evidence: test/unit/open-item-customize.test.ts "TAX-TOTAL-RULE-1: ..." red before the fix, green after (local); control test/evidence/TAX-TOTAL-RULE-1.expected-red.json (mutation re-excludes the tax totals) red locally; CI below.
+- Evidence: the unit test was red before the fix and green after; files runs 46280722034 and 46281228004; control 46280742818 (the mutation re-excludes the tax totals) red as expected. Review: Codex astra MERGE (TAX-TOTAL-RULE-1-review.result.txt).
 - Review focus: none beyond the order change (no other check reads protectedFields between the two places).
 - Owed before first tenant: nothing new.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46282109553
+Full run on 2367a3151 (the code tip); this record commit is docs only.
