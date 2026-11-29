@@ -1274,6 +1274,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<Applied> {
     const item = this.#storage.item(binding.item);
     const { scale, states } = binding.item;
+    // A voided item's supplied lines are released (their supplier bills that
+    // coverage again on current evidence, BILLING-1 s3b), as the serving
+    // role: a refusal below rolls this back with the void.
+    await client.query('SELECT platform.open_item_mark_supplied($1,$2,NULL)', [
+      grant,
+      prepared.recordId,
+    ]);
     return withModuleRuntimeRole(client, async () => {
       const counterparty = await this.#counterparty(
         client,
@@ -1315,12 +1322,6 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         return refused('openItem.applied');
       const zero = decimal(0n, scale);
       const balanceBefore = row[unquote(balanceColumn)];
-      // A voided item's supplied lines are released: their supplier bills
-      // that coverage again on current evidence (BILLING-1 s3b).
-      await client.query(
-        'SELECT platform.open_item_mark_supplied($1,$2,NULL)',
-        [grant, prepared.recordId],
-      );
       const revision = await this.#update(
         client,
         request,

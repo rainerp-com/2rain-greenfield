@@ -113,8 +113,8 @@
       "name": "s3b-void-release",
       "claim": "A void releases the item's supplied lines, so the period is billed again.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "        'SELECT platform.open_item_mark_supplied($1,$2,NULL)',",
-      "replacement": "        'SELECT $1::uuid, $2::uuid',",
+      "original": "    await client.query('SELECT platform.open_item_mark_supplied($1,$2,NULL)', [",
+      "replacement": "    await client.query('SELECT $1::uuid, $2::uuid', [",
       "test": {
         "files": ["test/postgres/billing-drafts.test.ts"]
       },
