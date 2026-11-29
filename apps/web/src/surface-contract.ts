@@ -891,6 +891,8 @@ function surfaceAcceptsQuery(
   surface: CompiledSurfaceDefinition,
   queryType: RegisteredSemanticQueryDefinition['queryType'],
 ): boolean {
+  if (surface.archetype === 'task' && surface.recordImport)
+    return queryType === 'list';
   if (surface.archetype === 'map') return !!surface.map && queryType === 'list';
   if (surface.archetype === 'list' && surface.report)
     return (

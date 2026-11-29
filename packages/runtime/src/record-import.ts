@@ -9,6 +9,17 @@ export interface ImportReviewTerms {
   rowCount: number;
   rehearsalResultDigest: string;
 }
+export interface ImportRowFinding {
+  row: number;
+  outcome: string;
+  column?: number | null;
+  header?: string;
+  reason?: string;
+  code?: string;
+  message?: string;
+  fieldAnchors?: readonly string[];
+}
+
 export type ImportTaskState =
   | { stage: 'file' }
   | {
@@ -25,16 +36,7 @@ export type ImportTaskState =
       stage: 'review';
       jobId: string;
       revision: number;
-      rows: readonly {
-        row: number;
-        outcome: string;
-        column?: number | null;
-        header?: string;
-        reason?: string;
-        code?: string;
-        message?: string;
-        fieldAnchors?: readonly string[];
-      }[];
+      rows: readonly ImportRowFinding[];
       terms: ImportReviewTerms | null;
     }
   | {
@@ -66,6 +68,7 @@ export class RecordImportRefusal extends Error {
     readonly receiptId?: string,
     cause?: unknown,
     readonly lastEvaluatedRow?: number,
+    readonly findings?: readonly ImportRowFinding[],
   ) {
     super(code, { cause });
   }

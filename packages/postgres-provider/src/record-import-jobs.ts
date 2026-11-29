@@ -550,11 +550,16 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
       attempt,
       onEvaluated,
     );
-    if (!result.commitInput)
+    if (!result.commitInput) {
+      const refusals = result.rows.filter((r) => r.outcome === 'refused');
       throw new RecordImportRefusal(
-        result.rows.find((r) => r.outcome === 'refused')?.code ??
-          'import.jobRefused',
+        refusals[0]?.code ?? 'import.jobRefused',
+        undefined,
+        undefined,
+        undefined,
+        refusals,
       );
+    }
     requireImportReview(terms, result.commitInput);
     return result;
   }
@@ -695,18 +700,20 @@ async function recordImportFailure(
     "UPDATE platform.record_import_attempts SET outcome=$3,findings=$2,review_terms=NULL WHERE attempt_id=$1 AND outcome='running'",
     [
       attempt,
-      JSON.stringify([
-        {
-          row: 0,
-          outcome: timedOut ? 'incomplete' : 'refused',
-          code: refusal.code,
-          message: timedOut
-            ? 'Last evaluated row ' +
-              String(refusal.lastEvaluatedRow ?? 0) +
-              '. No records were saved.'
-            : 'No records were saved.',
-        },
-      ]),
+      JSON.stringify(
+        refusal.findings ?? [
+          {
+            row: 0,
+            outcome: timedOut ? 'incomplete' : 'refused',
+            code: refusal.code,
+            message: timedOut
+              ? 'Last evaluated row ' +
+                String(refusal.lastEvaluatedRow ?? 0) +
+                '. No records were saved.'
+              : 'No records were saved.',
+          },
+        ],
+      ),
       timedOut ? 'incomplete' : 'refused',
     ],
   );

@@ -24,7 +24,32 @@ import {
 test(
   'a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows',
   { timeout: 1_200_000 },
-  async () => {
+  async (t) => {
+    let loseReply = false,
+      lostReplies = 0;
+    const finishers = new WeakSet<pg.Client>();
+    const query = pg.Client.prototype.query;
+    t.mock.method(
+      pg.Client.prototype,
+      'query',
+      function (this: pg.Client, ...args: unknown[]) {
+        const response = Reflect.apply(query, this, args);
+        if (
+          loseReply &&
+          typeof args[0] === 'string' &&
+          args[0].startsWith('SELECT platform.finish_record_import(')
+        )
+          finishers.add(this);
+        if (args[0] !== 'COMMIT' || !finishers.delete(this)) return response;
+        return (response as Promise<unknown>).then(() => {
+          loseReply = false;
+          lostReplies++;
+          throw new Error(
+            'Lost response after PostgreSQL committed the import',
+          );
+        });
+      },
+    );
     await withEphemeralPostgres(
       'record-import',
       async ({ connection: c, pool }) => {
@@ -189,6 +214,7 @@ test(
             submit({ ...confirm, rowCount: '4' }),
             /import.reviewChanged/,
           );
+          loseReply = true;
           const saved = await fetch(taskUrl(customer, COMPANY, correct.jobId), {
             method: 'POST',
             headers: browserHeaders,
@@ -196,6 +222,11 @@ test(
             redirect: 'manual',
           });
           assert.equal(saved.status, 303, await saved.text());
+          assert.equal(
+            lostReplies,
+            1,
+            'the receipt must be recovered after the database commit reply was lost',
+          );
           const receipt = await read(correct.jobId);
           assert.ok(receipt.stage === 'committed');
           assert.equal(receipt.records.length, 3);
@@ -242,6 +273,39 @@ test(
               )
             ).rowCount,
             1,
+          );
+          const drift = await submit({
+            importAction: 'upload',
+            artifact: Buffer.from(
+              'Customer Code,Trading Name\nD-1,First\nD-2,Second\nD-3,Third',
+            ).toString('base64'),
+          });
+          await submit({
+            importAction: 'rehearse',
+            ...drift,
+            revision: '1',
+            'column-1': field(customer, 'customer_code'),
+            'column-2': field(customer, 'trading_name'),
+          });
+          const before = await read(drift.jobId);
+          assert.ok(before.stage === 'review' && before.terms);
+          await world.create(customer, {
+            customer_code: 'D-3',
+            trading_name: 'Entered after rehearsal',
+          });
+          await assert.rejects(submit(confirmation(before.terms)), {
+            code: 'MODULE_UNIQUE_VIOLATION',
+          });
+          const blocked = await read(drift.jobId);
+          assert.ok(blocked.stage === 'review' && !blocked.terms);
+          assert.deepEqual(
+            blocked.rows.map((r) => [r.row, r.column, r.code]),
+            [[3, 1, 'MODULE_UNIQUE_VIOLATION']],
+          );
+          assert.equal(
+            (await world.list(NS + ':query.' + customer + '_list')).length,
+            4,
+            'a late refusal left an earlier row committed',
           );
           // An unrelated keyless type has no natural key to catch a replay.
           const delivery = taskId(keyless);
