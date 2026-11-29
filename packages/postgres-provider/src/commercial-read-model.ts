@@ -1,5 +1,5 @@
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
-import { BILL_COMPARISON_SOURCE } from '../../domain/src/purchasing/workspace.js';
+import type { SettlementSpec } from './settlement-capability-executor.js';
 import { COMMERCIAL_READ_MODEL_BINDINGS } from '../../domain/src/sales/workspace.js';
 import {
   chargeAmounts,
@@ -10,6 +10,7 @@ import {
   parseExact,
   sameExact,
   threeWayMatch,
+  toCents,
   type LineAmounts,
 } from './commercial-amounts.js';
 import { creditOutputs, readCreditPosition } from './credit-read-model.js';
@@ -40,13 +41,26 @@ import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.
  * a frozen rate -- is `null`, and so is every total it would feed: nothing is
  * guessed as zero.
  */
-export const commercialReadModel: SemanticQueryReadModelExecutor = async ({
-  view,
-  definition,
-  arguments: args,
-  result,
-  gateway,
-}) => {
+export const commercialReadModel: SemanticQueryReadModelExecutor = (request) =>
+  readCommercialFigures(request);
+
+export async function readCommercialFigures(
+  {
+    view,
+    definition,
+    arguments: args,
+    result,
+    gateway,
+  }: Parameters<SemanticQueryReadModelExecutor>[0],
+  source?: {
+    spec: SettlementSpec;
+    receipt: string;
+    receiptOrder: string;
+    receiptLine: string;
+    lineReceipt: string;
+    lineOrderLine: string;
+  },
+) {
   const model = definition.readModel!;
   const ns = definition.sourceEntityId.split(':')[0]!;
   // A customer's credit (SALES-EXTRAS), on its own page: the customer is a
@@ -85,12 +99,21 @@ export const commercialReadModel: SemanticQueryReadModelExecutor = async ({
   const field = (name: string) => `${ns}:field.${name}`;
   // A purchase order states the same figures from its own fields (ruling B
   // extended to purchasing); a sales order also has list prices and invoices.
-  const comparing = model.binding === STATED_TOTAL_CAPABILITY;
+  if (
+    source &&
+    (model.binding !== STATED_TOTAL_CAPABILITY ||
+      definition.sourceEntityId !==
+        `${ns}:entity.${source.spec.entities.document}` ||
+      !source.spec.fields.statedTotal)
+  )
+    throw new Error('Invalid stated-total read binding');
   const purchase =
-    comparing ||
+    source !== undefined ||
     model.binding === COMMERCIAL_READ_MODEL_BINDINGS.purchaseLine ||
     model.binding === COMMERCIAL_READ_MODEL_BINDINGS.purchaseOrder;
-  const doc = purchase ? 'purchase_order' : 'sales_order';
+  const doc =
+    source?.spec.entities.order ??
+    (purchase ? 'purchase_order' : 'sales_order');
   const invoke = async (
     key: string,
     arguments_: Record<string, ImmutableJsonValue>,
@@ -455,14 +478,13 @@ export const commercialReadModel: SemanticQueryReadModelExecutor = async ({
       return null;
     }
   };
-  if (comparing) {
-    const source = BILL_COMPARISON_SOURCE;
+  if (source?.spec.fields.statedTotal) {
     const resultRows = [];
     const relation = (local: string) => `${ns}:relation.${local}`;
     const val = (row: SemanticRecordDto, entity: string, name: string) =>
       row.values[field(`${entity}_${name}`)];
     const docValue = (row: SemanticRecordDto, name: string) =>
-      val(row, source.document, name);
+      val(row, source.spec.entities.document, name);
     const preview = async (
       order: SemanticRecordDto,
       lines: readonly SemanticRecordDto[],
@@ -484,7 +506,7 @@ export const commercialReadModel: SemanticQueryReadModelExecutor = async ({
       if (!eligible) return null;
       const bills = await listAll(
         'bills',
-        relation(source.documentOrder),
+        relation(source.spec.relations.documentOrder),
         order.recordId,
         'referenceScope',
       );
@@ -492,7 +514,7 @@ export const commercialReadModel: SemanticQueryReadModelExecutor = async ({
         ['open', 'paid', 'partially_paid'].some(
           (state) =>
             docValue(bill, 'state') ===
-            `${ns}:option.${source.document}_state_${state}`,
+            `${ns}:option.${source.spec.entities.document}_state_${state}`,
         ),
       );
       const charges = live.map((bill) => exactCents(docValue(bill, 'charges')));
@@ -578,11 +600,14 @@ export const commercialReadModel: SemanticQueryReadModelExecutor = async ({
     for (const row of result.records) {
       const draft =
         docValue(row, 'state') ===
-        `${ns}:option.${source.document}_state_draft`;
+        `${ns}:option.${source.spec.entities.document}_state_draft`;
       let computed = draft ? null : exactCents(docValue(row, 'total'));
-      const stated = exactCents(docValue(row, source.statedTotal));
+      const amount = parseExact(
+        docValue(row, source.spec.fields.statedTotal.field),
+      );
+      const stated = amount && toCents(amount.units, amount.scale);
       const costs = await authorized(async () => {
-        const link = relation(source.documentOrder);
+        const link = relation(source.spec.relations.documentOrder);
         const target =
           row.relationLabels?.[link] ??
           (
@@ -842,4 +867,4 @@ export const commercialReadModel: SemanticQueryReadModelExecutor = async ({
     rows.push({ ...row, values });
   }
   return { ...result, records: rows };
-};
+}

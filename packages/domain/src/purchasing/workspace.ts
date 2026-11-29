@@ -1,14 +1,3 @@
-/** Receipt evidence shown alongside the price agreed on each order line. */
-export const BILL_COMPARISON_SOURCE = {
-  document: 'vendor_bill',
-  statedTotal: 'supplier_total',
-  documentOrder: 'vendor_bill_order',
-  receipt: 'goods_receipt',
-  receiptOrder: 'goods_receipt_order',
-  receiptLine: 'goods_receipt_line',
-  lineReceipt: 'goods_receipt_line_receipt',
-  lineOrderLine: 'goods_receipt_line_order_line',
-} as const;
 /**
  * What each line of a posted receipt can still give back (ORDER-PARITY): its
  * movement, what that movement still adds to stock after the compensations

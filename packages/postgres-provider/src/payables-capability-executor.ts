@@ -1,4 +1,5 @@
-import { BILL_COMPARISON_SOURCE } from '../../domain/src/purchasing/workspace.js';
+import { readCommercialFigures } from './commercial-read-model.js';
+import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import {
   settlementCapabilityExecutorFactory,
   type SettlementSpec,
@@ -49,7 +50,7 @@ export const PAYABLES_SETTLEMENT_SPEC: SettlementSpec = Object.freeze({
     unitFrom: 'progress' as const,
     uniqueReference: 'supplier_invoice_number',
     statedTotal: {
-      field: BILL_COMPARISON_SOURCE.statedTotal,
+      field: 'supplier_total',
       missing: 'PAYABLES_SUPPLIER_TOTAL_MISSING' as const,
       mismatch: 'PAYABLES_SUPPLIER_TOTAL_MISMATCH' as const,
       missingMessage:
@@ -110,5 +111,19 @@ export const PAYABLES_SETTLEMENT_SPEC: SettlementSpec = Object.freeze({
   }),
 });
 
-export const PAYABLES_CAPABILITY_EXECUTOR_FACTORY =
-  settlementCapabilityExecutorFactory(PAYABLES_SETTLEMENT_SPEC);
+export const PAYABLES_CAPABILITY_EXECUTOR_FACTORY: PostgresCapabilityOperationExecutorFactory =
+  {
+    ...settlementCapabilityExecutorFactory(PAYABLES_SETTLEMENT_SPEC),
+    statedTotalPreview: {
+      entity: PAYABLES_SETTLEMENT_SPEC.entities.document,
+      read: (request) =>
+        readCommercialFigures(request, {
+          spec: PAYABLES_SETTLEMENT_SPEC,
+          receipt: 'goods_receipt',
+          receiptOrder: 'goods_receipt_order',
+          receiptLine: 'goods_receipt_line',
+          lineReceipt: 'goods_receipt_line_receipt',
+          lineOrderLine: 'goods_receipt_line_order_line',
+        }),
+    },
+  };

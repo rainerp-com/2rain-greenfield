@@ -11978,6 +11978,7 @@ test('PAYABLES: the order lists its bills and offers billing only while the orde
         [`${ns}:field.vendor_bill_due_date`]: '2026-10-30T10:00:00.000Z',
         [`${ns}:field.vendor_bill_supplier_party_id`]: f.party,
         [`${ns}:field.vendor_bill_supplier_invoice_number`]: `INV-${number}`,
+        [`${ns}:field.vendor_bill_supplier_total`]: '59.88',
         [`${ns}:field.vendor_bill_currency`]: 'CAD',
         [`${ns}:field.vendor_bill_payment_terms`]: null,
         ...figures(balance, paid),
@@ -12332,6 +12333,7 @@ test('PAYABLES (PY-G): each order line shows its three-way match as the read mod
       [id('field', 'vendor_bill_due_date')]: '2026-10-30T10:00:00.000Z',
       [id('field', 'vendor_bill_supplier_party_id')]: f.party,
       [id('field', 'vendor_bill_supplier_invoice_number')]: 'INV-5501',
+      [id('field', 'vendor_bill_supplier_total')]: '59.88',
       [id('field', 'vendor_bill_currency')]: 'CAD',
       [id('field', 'vendor_bill_payment_terms')]: null,
       ...Object.fromEntries(

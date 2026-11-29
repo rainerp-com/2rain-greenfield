@@ -915,7 +915,7 @@ test(
         f.lines[0]!.recordId,
         '2',
       );
-      const billedF = await bill(f.header.recordId, '45.70');
+      const billedF = await bill(f.header.recordId, '45.7');
       await receive(f.header.recordId, f.lines[0]!.recordId, '-2', {
         receiptId: receivedF.recordId,
         movementId: await movementOf(receivedF.recordId),
@@ -986,7 +986,7 @@ test(
         '9.75',
       );
       await receive(header.recordId, lines[0]!.recordId, '400');
-      const draft = await draftBill(header.recordId, '10400.00');
+      const draft = await draftBill(header.recordId, '10400');
       const preview = async () =>
         (
           await query('bill_comparison_get', {
@@ -1041,7 +1041,7 @@ test(
         'a supplier price difference escaped the exact total check',
       );
       await mismatch(
-        await edit('6000.00'),
+        await edit('6000'),
         '6000.00',
         'a partial invoice posted all received quantities',
       );
@@ -1059,7 +1059,7 @@ test(
         }),
         refusedWith('INVENTORY_POSTING_INPUT_INVALID'),
       );
-      const posted = await operate('vendor_bill_post', await edit('10000.00'));
+      const posted = await operate('vendor_bill_post', await edit('10000'));
       assert.equal(figures(posted).total, '10000.00');
       assert.equal(
         money(value(posted, 'vendor_bill', 'supplier_total')),
@@ -1120,7 +1120,7 @@ test(
       assert.deepEqual(await billLines(empty.recordId), []);
       const zero = await operate(
         'vendor_bill_post',
-        await draftBill(header.recordId, '0.00'),
+        await draftBill(header.recordId, '0'),
       );
       assert.equal(figures(zero).total, '0.00');
     });
@@ -1142,10 +1142,10 @@ test(
         query,
       } = payablesKit(fixture);
       const { header, lines } = await purchase([
-        { quantity: '2', cost: '12.50' },
+        { quantity: '2', cost: '12.5' },
       ]);
       await receive(header.recordId, lines[0]!.recordId, '2');
-      const beforeCharges = await draftBill(header.recordId, '22.50');
+      const beforeCharges = await draftBill(header.recordId, '22.5');
       const read = (
         await query('bill_comparison_get', {
           recordId: beforeCharges.recordId,
@@ -1182,12 +1182,12 @@ test(
         true,
       );
       await receive(header.recordId, lines[0]!.recordId, '1000');
-      const draft = await draftBill(header.recordId, '10400.00');
+      const draft = await draftBill(header.recordId, '10400');
       const edited = (
         await fixture.invoke('vendor_bill_update', {
           recordId: draft.recordId,
           expectedRevision: draft.revision,
-          patch: { [`${ns}:field.vendor_bill_supplier_total`]: '10000.00' },
+          patch: { [`${ns}:field.vendor_bill_supplier_total`]: '10000' },
         })
       ).readBack!;
       await assert.rejects(
@@ -1239,7 +1239,7 @@ test(
       const values = {
         state: `${ns}:option.vendor_bill_state_draft`,
         bill_date: new Date().toISOString(),
-        supplier_total: '10.00',
+        supplier_total: '10',
       };
       await assert.rejects(
         fixture.create(
