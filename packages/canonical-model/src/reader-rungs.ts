@@ -43,8 +43,8 @@ import {
 } from './booking.js';
 import { CALCULATED_DISPLAY_QUERY_READER } from './calculated-display-projection.js';
 import {
+  ACCOUNT_LINK_TARGET_MODEL_READER,
   COMPANY_ACCESS_INDEX_READER,
-  ACCOUNT_LINK_TARGET_READER,
   REPORT_SOURCE_READER,
 } from './constants.js';
 import {
@@ -149,10 +149,14 @@ export const SURFACE_READER_RUNGS = rungTable({
   REPLAYED_LAYOUT_READER,
   REPORT_ANALYSIS_READER,
   REPORT_MEASURE_READER,
-  ACCOUNT_LINK_TARGET_READER,
   REPORT_SOURCE_READER,
   UNIQUE_SCOPE_SURFACE_READER,
   WORKFLOW_SURFACE_FLOOR,
+});
+
+/** semantic-model reader rungs. */
+export const MODEL_READER_RUNGS = rungTable({
+  ACCOUNT_LINK_TARGET_MODEL_READER,
 });
 
 /** operation-catalog reader rungs. */
@@ -192,6 +196,7 @@ function highest(rungs: Readonly<Record<string, number>>): number {
 
 /** The highest surface-manifest rung this runtime reads. */
 export const SURFACE_READER_MAXIMUM: number = highest(SURFACE_READER_RUNGS);
+export const MODEL_READER_MAXIMUM: number = highest(MODEL_READER_RUNGS);
 /** The highest operation-catalog rung this runtime reads. */
 export const OPERATION_READER_MAXIMUM: number = highest(OPERATION_READER_RUNGS);
 /** The highest query-catalog rung this runtime reads. */

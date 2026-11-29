@@ -1,6 +1,7 @@
-// postgres-suite: postgres-3 (estimate 17 s)
+// postgres-suite: postgres-38 (estimate 160 s)
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { identityHandler } from '../../apps/api/src/staff-identity-http.js';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -20,6 +21,14 @@ import {
   PARTY_TEST_SCOPE,
   withRealPartyRuntime,
 } from '../fixtures/g2/party/runtime-harness.js';
+
+import { ACCOUNT_LINK_TARGET_MODEL_READER } from '../../packages/canonical-model/src/index.js';
+import { archivedBillingQuery } from '../helpers/archived-billing-probes.js';
+import { withArchivedCustomizationRuntime } from '../helpers/archived-runtime-process.js';
+import {
+  demoItem,
+  withBookingApplication,
+} from '../helpers/booking-release.js';
 
 const ids = PARTY_IDS;
 const option = (name: string) => ids.namespace + ':option.' + name;
@@ -388,5 +397,56 @@ test('an owner links one live scoped account and record with durable attribution
       }
     },
     linkedDefinition(),
+  );
+});
+
+test('the preceding server answers an item query and refuses the first released account-link declaration by name', async () => {
+  const release = JSON.parse(
+    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
+  ) as {
+    applications: { normalizedDefinitionBytesBase64: string }[];
+  };
+  const first = release.applications.findIndex((application) => {
+    const definition = JSON.parse(
+      Buffer.from(
+        application.normalizedDefinitionBytesBase64,
+        'base64',
+      ).toString('utf8'),
+    ) as { entities: object[] };
+    return definition.entities.some((entity) =>
+      Object.hasOwn(entity, 'accountLinkTarget'),
+    );
+  });
+  assert.ok(
+    first > 0,
+    'the release lineage must include both sides of account-link adoption',
+  );
+  await withArchivedCustomizationRuntime(
+    'ac6675b43a2ec985c7777467c52243748caaed21',
+    async (run) => {
+      for (const [end, expected] of [
+        [first, { outcome: 'exact', recordIds: [demoItem] }],
+        [
+          first + 1,
+          {
+            outcome: 'refused',
+            code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
+            message: `runtime capability northstar.runtime:capability.semantic-model requires version ${ACCOUNT_LINK_TARGET_MODEL_READER} and this runtime supports 1`,
+          },
+        ],
+      ] as const) {
+        await withBookingApplication(
+          { ...release, applications: release.applications.slice(0, end) },
+          async ({ app, databaseUrl }) => {
+            const result = await run(archivedBillingQuery, {
+              databaseUrl,
+              identity: app.runtime.identity,
+              item: demoItem,
+            });
+            assert.deepEqual(result, expected);
+          },
+        );
+      }
+    },
   );
 });

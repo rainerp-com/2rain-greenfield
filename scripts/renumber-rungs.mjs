@@ -58,6 +58,7 @@ import {
 export const RUNG_DIRECTORY = 'packages/canonical-model/src';
 export const RUNTIME_FILE = 'packages/runtime/src/request-runtime-view.ts';
 export const FAMILY_SUFFIXES = Object.freeze([
+  ['_MODEL_READER', 'model'],
   ['_OPERATION_READER', 'operation'],
   ['_QUERY_READER', 'query'],
   ['_AGENT_READER', 'agent'],
@@ -214,7 +215,7 @@ export function familyOf(name, value, base) {
   if (base === undefined) return 'surface';
   const others = Math.max(
     0,
-    ...['operation', 'query', 'agent'].map(
+    ...['model', 'operation', 'query', 'agent'].map(
       (family) => base.top.get(family) ?? 0,
     ),
   );

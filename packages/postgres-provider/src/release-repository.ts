@@ -92,7 +92,7 @@ import {
   COMPANY_ACCESS_INDEX_READER,
   UNIQUE_SCOPE_SURFACE_READER,
   REPORT_SOURCE_READER,
-  ACCOUNT_LINK_TARGET_READER,
+  ACCOUNT_LINK_TARGET_MODEL_READER,
   CONTENT_HASH_ALGORITHM,
   CONTENT_HASH_DOMAIN,
   canonicalize,
@@ -695,7 +695,15 @@ function verifyCompiledRelease(
     layoutDefinition.entities.some(
       (entity: unknown) => isRecord(entity) && entity.accountLinkTarget,
     );
-  if (hasAccountTarget && surfaceFloor < ACCOUNT_LINK_TARGET_READER)
+  const modelFloor =
+    manifest.projections.find(
+      (ref) => ref.familyId === PROJECTION_FAMILY_IDS.semanticModel,
+    )?.requiredRuntimeCapability.minimumVersion ?? 0;
+  if (
+    hasAccountTarget
+      ? modelFloor < ACCOUNT_LINK_TARGET_MODEL_READER
+      : modelFloor === ACCOUNT_LINK_TARGET_MODEL_READER
+  )
     throw integrity(
       'ACCOUNT_LINK_TARGET_READER_MISMATCH',
       'The account link declaration requires a compatible reader.',
