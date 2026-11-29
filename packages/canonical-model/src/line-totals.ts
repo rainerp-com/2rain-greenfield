@@ -1337,7 +1337,7 @@ export function bindLineTotals(
   for (const declaration of declarations.derivedTotals) {
     const path = '$.derivedTotals';
     const id = declaration.fieldId;
-    if (declaredIds.has(id))
+    if (declaredIds.has(declaration.fieldId))
       return refuse(
         path,
         id,
@@ -1356,7 +1356,7 @@ export function bindLineTotals(
         id,
         'A derived total keeps at most as many decimal places as digits.',
       );
-    if (termDepth(declaration.expression) > MAXIMUM_DERIVED_DEPTH)
+    if (MAXIMUM_DERIVED_DEPTH < termDepth(declaration.expression))
       return refuse(path, id, 'Nest a derivation at most four levels deep.');
     const operands = termFields(declaration.expression);
     if (operands.has(id))
@@ -1460,7 +1460,7 @@ export function bindLineTotals(
     let absentAs: Record<string, string> | undefined;
     for (const entry of declaration.absentAs ?? []) {
       if (
-        !operands.has(entry.fieldId) ||
+        operands.has(entry.fieldId) === false ||
         absentAs?.[entry.fieldId] !== undefined
       )
         return refuse(
