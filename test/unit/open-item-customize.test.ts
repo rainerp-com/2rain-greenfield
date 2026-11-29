@@ -8,7 +8,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  normalizeApplicationPackage,
+  openItemRoleChange,
+} from '../../packages/canonical-model/src/index.js';
 import {
   DRAFT_CUSTOMIZATION_TOOL,
   DRAFTING_TOOL,
@@ -26,7 +29,9 @@ import {
   declareApplication,
   declareItem,
   line,
+  note,
   NOTE_LINES_PARENT,
+  noteValidation,
   openItemAuthored,
   openItemCustomized,
   patches,
@@ -425,4 +430,113 @@ test('the O02 eval base applies and a payable answer on it compiles', () => {
     .map((r) => String(r.relationId))
     .filter((id) => id.includes('custom_bill_payment_application'));
   assert.equal(relations.length, 2, JSON.stringify(relations));
+});
+
+/** Fix round: the compile refusal a release met, as its diagnostics' text. */
+const compileRefusal = (authored: Authored, bindings: readonly unknown[]) => {
+  const result = compileOpenItems(authored, bindings);
+  return result.status === 'compiled' ? null : JSON.stringify(result);
+};
+
+test('a declared role is kept: no release drops it or changes its series (fix F1)', () => {
+  const built = apply(patches);
+  assert.ok(built.status === 'applied');
+  const declared = openItemCustomized().authored;
+  const revision = (authored: unknown) =>
+    normalizeApplicationPackage(authored as never);
+  // The release before the declaration (a rollback of it) drops the role.
+  const dropped = openItemRoleChange(
+    revision(declared),
+    revision(built.authored),
+  );
+  assert.match(
+    dropped?.message ?? '',
+    /remove an open-item role from a record type/u,
+    'a rollback that drops a declared open-item role was accepted',
+  );
+  // The same declarations under another prefix, digits or start.
+  for (const numbering of [
+    { prefix: 'BILL' },
+    { prefix: 'FN', minimumDigits: 4 },
+    { prefix: 'FN', start: 500 },
+  ]) {
+    const redeclared = apply([
+      ...patches,
+      { ...rolePatches[0], numbering },
+      ...rolePatches.slice(1),
+    ]);
+    assert.ok(redeclared.status === 'applied', JSON.stringify(redeclared));
+    assert.match(
+      openItemRoleChange(revision(declared), revision(redeclared.authored))
+        ?.message ?? '',
+      /number series/u,
+      `a changed series ${JSON.stringify(numbering)} was accepted`,
+    );
+  }
+  // The release kept as it is (or one adding a role) changes nothing.
+  assert.equal(
+    openItemRoleChange(revision(declared), revision(declared)),
+    null,
+  );
+  assert.equal(
+    openItemRoleChange(revision(built.authored), revision(declared)),
+    null,
+  );
+});
+
+test('a validation rule on a core-written figure is refused (fix F2)', () => {
+  // 'Total greater than 0': the one bound a stored-currency figure admits.
+  const figure = (fieldId: string) => ({
+    kind: 'addValidation',
+    rule: {
+      ...noteValidation.rule,
+      ruleId: `${NS}:rule.custom_fee_note_figure_positive`,
+      message: 'The figure is positive.',
+      fieldAnchors: [fieldId],
+      predicate: {
+        schemaVersion: 'v6',
+        kind: 'comparison',
+        operator: 'greaterThan',
+        left: { schemaVersion: 'v6', kind: 'field', fieldId, select: 'value' },
+        right: {
+          schemaVersion: 'v6',
+          kind: 'literal',
+          scalar: {
+            kind: 'decimal',
+            value: '0',
+            precision: 18,
+            scale: 2,
+            currency: null,
+            unit: null,
+          },
+        },
+      },
+    },
+  });
+  const { authored, bindings } = openItemCustomized([figure(note('total'))]);
+  assert.match(
+    compileRefusal(authored, bindings) ?? '',
+    /validate what a person enters, not the figure the core writes/u,
+    'a validation rule on a core-written figure was accepted (it never fires)',
+  );
+  // A rule on what a person enters still compiles.
+  const entered = openItemCustomized([noteValidation]);
+  assert.equal(compileRefusal(entered.authored, entered.bindings), null);
+});
+
+test('two open-item types of one company never share a prefix (fix N2)', () => {
+  const shared = apply([
+    ...patches,
+    rolePatches[0],
+    rolePatches[1],
+    { ...rolePatches[2], numbering: { prefix: 'FN' } },
+    ...rolePatches.slice(3),
+  ]);
+  assert.ok(shared.status === 'applied', JSON.stringify(shared));
+  assert.match(
+    compileRefusal(shared.authored as Authored, shared.permissionBindings) ??
+      '',
+    /its own prefix/u,
+    'two open-item types were declared under one prefix',
+  );
 });

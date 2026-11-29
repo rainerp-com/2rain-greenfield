@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { predicateFieldIds } from './line-totals.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import type {
   OpenItemApplicationDeclaration,
@@ -396,6 +397,8 @@ export function bindOpenItems(
   // application type is read: claimed here, bound after both loops.
   const claimed = new Set<string>();
   const voids = new Map<string, string>();
+  // Every item type numbers in the same companies, so one prefix is one series.
+  const prefixes = new Map<string, string>();
   for (const item of items) {
     const path = '$.openItems';
     const subject = item.entityId;
@@ -638,6 +641,14 @@ export function bindOpenItems(
         item.numberFieldId,
         "The number role is a text field numbered on this item's issue transition, per company.",
       );
+    // Two series under one prefix would print the same number twice.
+    if (prefixes.has(numbering.prefix))
+      return refuse(
+        path,
+        item.numberFieldId,
+        'Each open-item type numbers under its own prefix: another type of this company already uses it.',
+      );
+    prefixes.set(numbering.prefix, item.entityId);
     if (
       !capabilityOperation(
         item.issue.operationId,
@@ -912,6 +923,19 @@ export function bindOpenItems(
       item: bound.get(entityId)!,
       ledger: ledgerOf(entityId),
     });
+  // A rule binds to create and update, but the core writes these figures at
+  // issue and apply: a rule on one would be accepted and never fire.
+  const written = new Set(
+    [...protectedFields.values()].flatMap((set) => [...set]),
+  );
+  for (const rule of v6.formulaRules ?? [])
+    for (const fieldId of predicateFieldIds(rule.predicate))
+      if (written.has(fieldId))
+        return refuse(
+          '$.formulaRules',
+          rule.ruleId,
+          'The core writes this figure when the item is issued or settled: validate what a person enters, not the figure the core writes.',
+        );
   // A core operation is bound by exactly one declaration.
   for (const operation of v6.operations)
     if (
@@ -933,4 +957,84 @@ export function bindOpenItems(
       protectedFields,
     },
   };
+}
+
+/** What a release activation would drop or change of a declared role. */
+export interface OpenItemRoleChange {
+  readonly subjectId: string;
+  readonly message: string;
+}
+
+/**
+ * A declared open-item role is one-way (OPEN-ITEM-1 s3 fix round F1): its
+ * issued numbers count in `platform.open_item_number_counters`, keyed by
+ * company and series only, and its figures are core-written. A release that
+ * dropped the role would leave issued documents as generic, editable records
+ * and the counters behind, so a later declaration would print under another
+ * prefix mid-series, ignore its start or issue a number twice. Returns the
+ * first role `live` declares that `target` drops or changes (direction,
+ * side, number field or its series: sequence, prefix, digits, start), or
+ * null. An activation or rollback is refused on a non-null result.
+ */
+export function openItemRoleChange(
+  live: VersionedNormalizedApplicationPackage,
+  target: VersionedNormalizedApplicationPackage,
+): OpenItemRoleChange | null {
+  const from = declarationsOf(live);
+  const to = declarationsOf(target);
+  const series = (
+    revision: VersionedNormalizedApplicationPackage,
+    fieldId: string,
+  ) => {
+    const field = revision.fields.find((entry) => entry.fieldId === fieldId);
+    const numbering =
+      field && 'numbering' in field
+        ? (field.numbering as Record<string, unknown> | undefined)
+        : undefined;
+    return numbering === undefined
+      ? null
+      : [
+          numbering.sequenceId,
+          numbering.prefix,
+          numbering.minimumDigits,
+          numbering.start,
+        ].join('\u0000');
+  };
+  for (const item of from.items) {
+    const kept = to.items.find((entry) => entry.entityId === item.entityId);
+    if (!kept)
+      return {
+        subjectId: item.entityId,
+        message:
+          'This release would remove an open-item role from a record type: a declared role is kept, so its issued documents keep their numbers and figures.',
+      };
+    if (
+      kept.direction !== item.direction ||
+      kept.side !== item.side ||
+      kept.numberFieldId !== item.numberFieldId ||
+      series(target, kept.numberFieldId) !== series(live, item.numberFieldId)
+    )
+      return {
+        subjectId: item.entityId,
+        message:
+          'This release would change a declared open item’s direction, side, number field or number series (prefix, digits, start): its issued numbers would restart or fork.',
+      };
+  }
+  for (const application of from.applications) {
+    const kept = to.applications.find(
+      (entry) => entry.entityId === application.entityId,
+    );
+    if (
+      !kept ||
+      kept.sourceRelationId !== application.sourceRelationId ||
+      kept.targetRelationId !== application.targetRelationId ||
+      kept.amountFieldId !== application.amountFieldId
+    )
+      return {
+        subjectId: application.entityId,
+        message:
+          'This release would remove or change an open-item application role: a declared role is kept, so its applied amounts stay settled.',
+      };
+  }
+  return null;
 }

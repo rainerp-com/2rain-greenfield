@@ -43,6 +43,65 @@
           "expected": "a number field already in a series was re-pointed to the issue series"
         }
       ]
+    },
+    {
+      "name": "open-item-s3-role-kept",
+      "claim": "No activation or one-click rollback drops a declared open-item role: its issued documents stay core-owned and its series is never restarted or forked.",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "original": "    if (!kept)\n      return {\n        subjectId: item.entityId,",
+      "replacement": "    if (!kept) continue;\n    if (!kept)\n      return {\n        subjectId: item.entityId,",
+      "test": {
+        "files": [
+          "test/unit/open-item-customize.test.ts",
+          "test/postgres/open-item-role-kept.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-customize.test.ts",
+          "name": "a declared role is kept: no release drops it or changes its series (fix F1)",
+          "expected": "a rollback that drops a declared open-item role was accepted"
+        },
+        {
+          "file": "test/postgres/open-item-role-kept.test.ts",
+          "name": "OPEN-ITEM-1-s3 F1: the rollback of the change that declared an open item is refused",
+          "expected": "a rollback that drops a declared open-item role was accepted"
+        }
+      ]
+    },
+    {
+      "name": "open-item-s3-figure-rule",
+      "claim": "A validation rule on a core-written figure of an open item (number, subtotal, total, applied, balance) is refused, never accepted and silently unenforced.",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "original": "      if (written.has(fieldId))\n",
+      "replacement": "      if (written.has(fieldId) && fieldId === '')\n",
+      "test": {
+        "files": ["test/unit/open-item-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-customize.test.ts",
+          "name": "a validation rule on a core-written figure is refused (fix F2)",
+          "expected": "a validation rule on a core-written figure was accepted (it never fires)"
+        }
+      ]
+    },
+    {
+      "name": "open-item-s3-shared-prefix",
+      "claim": "Two open-item types of one company never number under one prefix (the same document number is never printed twice).",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "original": "    if (prefixes.has(numbering.prefix))\n",
+      "replacement": "    if (prefixes.has(numbering.prefix) && numbering.prefix === '')\n",
+      "test": {
+        "files": ["test/unit/open-item-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-customize.test.ts",
+          "name": "two open-item types of one company never share a prefix (fix N2)",
+          "expected": "two open-item types were declared under one prefix"
+        }
+      ]
     }
   ]
 }
