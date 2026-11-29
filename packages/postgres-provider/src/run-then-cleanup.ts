@@ -1,0 +1,43 @@
+/**
+ * Runs `body`, then always runs `cleanup`. The FIRST error is never lost: if
+ * both fail, the body's error is rethrown with the cleanup error attached as
+ * `cleanupError` (and, when the body error cannot carry a property, both are
+ * wrapped in an AggregateError, as request-context.ts does). If only cleanup
+ * fails, the cleanup error is thrown.
+ */
+export async function runThenCleanup<T>(
+  body: () => Promise<T>,
+  cleanup: () => Promise<unknown>,
+): Promise<T> {
+  let result: T;
+  try {
+    result = await body();
+  } catch (primary) {
+    try {
+      await cleanup();
+    } catch (cleanupError) {
+      if (typeof primary === 'object' && primary !== null) {
+        try {
+          Object.defineProperty(primary, 'cleanupError', {
+            value: cleanupError,
+            configurable: true,
+            writable: true,
+          });
+        } catch {
+          throw new AggregateError(
+            [primary, cleanupError],
+            'operation and cleanup both failed',
+          );
+        }
+      } else {
+        throw new AggregateError(
+          [primary, cleanupError],
+          'operation and cleanup both failed',
+        );
+      }
+    }
+    throw primary;
+  }
+  await cleanup();
+  return result;
+}
