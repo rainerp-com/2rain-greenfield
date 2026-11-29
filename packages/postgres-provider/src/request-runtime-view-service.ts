@@ -42,6 +42,8 @@ import {
   hasBookingAvailability,
   hasBookingUsage,
   bookingReaderFloor,
+  BOOKING_CLASS_OPERATION_READER,
+  hasBookingClasses,
 } from '@north-star/canonical-model';
 import { layoutBindingsProblem } from './layout-admission.js';
 import { servingPointersSql } from './verified-release-generation.js';
@@ -1092,17 +1094,19 @@ function definitionFromSnapshotRows(
   // open-item reader (OPEN-ITEM-1).
   const documentPosting = hasDocumentPosting(operation.payload);
   if (
-    documentPosting
-      ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-      : openItems
-        ? operationFloor !== OPEN_ITEM_OPERATION_READER
-        : lineTotals.operation
-          ? operationFloor !== LINE_TOTALS_OPERATION_READER
-          : templates
-            ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-            : booking
-              ? operationFloor !== expectedBookingFloor
-              : operationFloor >= BOOKING_OPERATION_READER
+    hasBookingClasses(operation.payload)
+      ? operationFloor !== BOOKING_CLASS_OPERATION_READER
+      : documentPosting
+        ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+        : openItems
+          ? operationFloor !== OPEN_ITEM_OPERATION_READER
+          : lineTotals.operation
+            ? operationFloor !== LINE_TOTALS_OPERATION_READER
+            : templates
+              ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+              : booking
+                ? operationFloor !== expectedBookingFloor
+                : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',

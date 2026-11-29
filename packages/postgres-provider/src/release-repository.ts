@@ -59,6 +59,8 @@ import {
   hasBookingAvailability,
   hasBookingUsage,
   bookingReaderFloor,
+  BOOKING_CLASS_OPERATION_READER,
+  hasBookingClasses,
   bookingCatalogTerms,
   bookingUsageCatalogTerms,
   bookingDeclarationProblem,
@@ -1325,20 +1327,22 @@ function verifyFormulaProjectionReference(
   if (
     references.length !== Number(Boolean(declaring)) ||
     // DOCUMENT-POSTING: the document-posting reader tops the ladder.
-    (hasDocumentPosting(normalized)
-      ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-      : openItems
-        ? operationFloor !== OPEN_ITEM_OPERATION_READER
-        : lineTotals.operation
-          ? operationFloor !== LINE_TOTALS_OPERATION_READER
-          : hasRecordTemplateBinding(normalized)
-            ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-            : hasBookingOperations(normalized)
-              ? operationFloor !== bookingReaderFloor(normalized)
-              : rules.length
-                ? operationFloor !==
-                  requiredFormulaValidationOperationReader(rules)
-                : operationFloor >= LITERAL_VALIDATION_OPERATION_READER) ||
+    (hasBookingClasses(normalized)
+      ? operationFloor !== BOOKING_CLASS_OPERATION_READER
+      : hasDocumentPosting(normalized)
+        ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+        : openItems
+          ? operationFloor !== OPEN_ITEM_OPERATION_READER
+          : lineTotals.operation
+            ? operationFloor !== LINE_TOTALS_OPERATION_READER
+            : hasRecordTemplateBinding(normalized)
+              ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+              : hasBookingOperations(normalized)
+                ? operationFloor !== bookingReaderFloor(normalized)
+                : rules.length
+                  ? operationFloor !==
+                    requiredFormulaValidationOperationReader(rules)
+                  : operationFloor >= LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     (hasBookingAvailability(normalized)
       ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER

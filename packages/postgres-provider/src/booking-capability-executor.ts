@@ -65,6 +65,18 @@ const callKeys = {
   cancel: ['bookingId', 'bookingRevision', 'reason'],
   changeInterval: ['bookingId', 'bookingRevision', 'interval'],
   setCapacity: ['resourceId', 'capacityRevision', 'quantity', 'reason'],
+  // G19: the class commands (booking.class/v1).
+  assignUnit: [
+    'bookingId',
+    'bookingRevision',
+    'resourceId',
+    'fromResourceId',
+    'reason',
+  ],
+  releaseUnit: ['bookingId', 'bookingRevision', 'resourceId', 'reason'],
+  addMember: ['resourceId', 'membershipRevision', 'reason'],
+  removeMember: ['resourceId', 'membershipRevision', 'reason'],
+  recordOutage: ['resourceId', 'interval', 'reason'],
 } as const;
 function refused(reason = 'booking.endpointUnavailable'): never {
   throw Object.assign(new Error(reason), {
@@ -172,7 +184,11 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       ...args,
       recordId: input.recordId,
       expectedOwnerRevision: input.expectedRevision,
-      expectedRevision: args.bookingRevision ?? args.capacityRevision ?? 0,
+      expectedRevision:
+        args.bookingRevision ??
+        args.capacityRevision ??
+        args.membershipRevision ??
+        0,
     };
     let verifiedGrantId: string | undefined;
     if (
