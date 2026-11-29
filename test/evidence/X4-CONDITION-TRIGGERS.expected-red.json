@@ -56,6 +56,21 @@
           "file": "test/postgres/workflow-condition.test.ts",
           "name": "the commit locks the state, then the record, and declines a record that moved after the page",
           "expected": "the next poll replays from the cursor"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "A1: a value its own transaction superseded was never committed and owes nothing",
+          "expected": "a documented revision was treated as hidden"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "A4: hidden revisions are a visible gap; known endpoints still decide one step",
+          "expected": "a documented revision was treated as hidden"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "A7: the baseline is anchored at activation; activation never bursts",
+          "expected": "activation fired a burst for a record already true"
         }
       ]
     },

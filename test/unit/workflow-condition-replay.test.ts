@@ -132,7 +132,11 @@ test('A1: a value its own transaction superseded was never committed and owes no
     [],
     'a value its own transaction superseded fired',
   );
-  assert.deepEqual(replay({ documents: sameTransaction, current }).gaps, []);
+  assert.deepEqual(
+    replay({ documents: sameTransaction, current }).gaps,
+    [],
+    'a documented revision was treated as hidden',
+  );
   // Two transactions: the same values are two committed states, one edge.
   const twoTransactions = [
     doc(11, { [reading]: [400, 501] }, { xid: 'tx-1' }),
@@ -169,8 +173,16 @@ test('A4: hidden revisions are a visible gap; known endpoints still decide one s
     documents: [doc(11, { [reading]: [400, 600] })],
     current: { revision: 12, values: values(600), archived: false },
   });
-  assert.deepEqual(kept.edges, [{ revision: 11, generation: 0 }]);
-  assert.deepEqual(kept.gaps, []);
+  assert.deepEqual(
+    kept.edges,
+    [{ revision: 11, generation: 0 }],
+    'a documented revision was treated as hidden',
+  );
+  assert.deepEqual(
+    kept.gaps,
+    [],
+    'a documented revision was treated as hidden',
+  );
   // Documents that do not explain the stored row: endpoints only, a gap.
   const inconsistent = replay({
     documents: [
