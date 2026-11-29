@@ -672,8 +672,8 @@
       "name": "line-totals-s1-header-lock-serializes",
       "claim": "The header lock is FOR NO KEY UPDATE, so two creates at max-1 serialize and one is refused.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        FOR NO KEY UPDATE`,\n      [parentId],",
-      "replacement": "        FOR SHARE`,\n      [parentId],",
+      "original": "        FOR NO KEY UPDATE`,\n      headerScope ? [parentId, company] : [parentId],",
+      "replacement": "        FOR SHARE`,\n      headerScope ? [parentId, company] : [parentId],",
       "test": {
         "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N\\+1 on create and restore, and its concurrent line writes serialize without deadlock$"

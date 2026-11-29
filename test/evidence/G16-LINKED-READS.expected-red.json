@@ -60,7 +60,8 @@
       "original": "headerScope ? ` AND ${quoted(headerScope)} = $2::uuid` : ''",
       "replacement": "headerScope ? ` AND $2::uuid IS NOT NULL` : ''",
       "test": {
-        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"]
+        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
+        "namePattern": "^LINE-TOTALS-s1 maximum: another company header id refuses as an unknown id and is never locked \\(G16 N1\\)$"
       },
       "kills": [
         {
