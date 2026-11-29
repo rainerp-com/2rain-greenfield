@@ -48,6 +48,11 @@ export const BILLING_METER_READINGS_READER = 64;
  * name: they would quote it statelessly, ignoring what is already drafted.
  * Rung 68 (claimed as 65; renumbered above LINE-ROWS-1 at TRAIN-AH). */
 export const BILLING_DRAFT_READER = 68;
+/** BILLING-SUPPLY-SEAM: a plan whose drafts declare each component's line
+ * role and tax code (`bindings.drafts.lines`). Rung 68 strict-parses `drafts`
+ * and would refuse the key unnamed, so a plan that declares it takes its own
+ * rung. Provisional 69 (top + 1): renumbered at merge. */
+export const BILLING_DRAFT_LINES_READER = 69;
 /** The Generate charges operation's capability (s3b). */
 export const BILLING_GENERATE_CAPABILITY =
   'northstar.billing:capability.generate';
@@ -307,8 +312,32 @@ export const BillingPlanSchema = z
         // s3b: Generate charges drafts this plan's due charges as lines of a
         // declared receivable document type with lines (resolved by the
         // compiler, never by name). Absent keeps every earlier plan's bytes.
+        // BILLING-SUPPLY-SEAM: each component's line classifications, by
+        // component ID: the posting role (a stable role ID) and the tax code
+        // (a literal catalog code, or a stored text field of the billed
+        // record). The compiler checks them against the document type; the
+        // tax code is the only tax input (taxClassification is a label).
         drafts: z
-          .strictObject({ generateOperationId: id, documentEntityId: id })
+          .strictObject({
+            generateOperationId: id,
+            documentEntityId: id,
+            lines: z
+              .array(
+                z.strictObject({
+                  componentId: id,
+                  roleId: id.optional(),
+                  taxCode: z
+                    .union([
+                      z.strictObject({ code: id }),
+                      z.strictObject({ fieldId: id }),
+                    ])
+                    .optional(),
+                }),
+              )
+              .min(1)
+              .max(32)
+              .optional(),
+          })
           .optional(),
         publishOperationId: id,
         overrideOperationId: id,
@@ -737,6 +766,17 @@ export function hasBillingDrafts(plan: unknown): boolean {
   );
 }
 
+/** Whether a plan's drafts declare line classifications (the draft-lines
+ * reader). It reads the stored JSON shape, as hasBillingDrafts does. */
+export function hasBillingDraftLines(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.bindings) &&
+    isRecord(plan.bindings.drafts) &&
+    plan.bindings.drafts.lines !== undefined
+  );
+}
+
 /** Whether a plan needs calculation v5: timing or a pricing key. */
 export function hasBillingV5Keys(plan: unknown): boolean {
   return hasBillingTiming(plan) || hasBillingPricing(plan);
@@ -777,7 +817,11 @@ export function billingReleaseTerms(
       Array.isArray(roleBindings) && roleBindings.length > 0
         ? BILLING_ROLE_SOURCE_READER
         : 0,
-      list.some(hasBillingDrafts) ? BILLING_DRAFT_READER : 0,
+      list.some(hasBillingDraftLines)
+        ? BILLING_DRAFT_LINES_READER
+        : list.some(hasBillingDrafts)
+          ? BILLING_DRAFT_READER
+          : 0,
       billingPlanFloor(
         agreed,
         arrears,
@@ -862,6 +906,7 @@ export function billingReleaseMismatch(
         BILLING_ROLE_SOURCE_READER,
         BILLING_METER_READINGS_READER,
         BILLING_DRAFT_READER,
+        BILLING_DRAFT_LINES_READER,
       ].includes(surfaceFloor))
   );
 }

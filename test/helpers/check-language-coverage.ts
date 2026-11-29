@@ -16,11 +16,19 @@ import {
   type LanguageCoverageObservationSnapshot,
 } from './language-conformance-ledger.js';
 import { creditedProducerFiles } from './language-coverage-credit.js';
+import {
+  applyCoverageDigests,
+  COVERAGE_DECISIONS_BASE_PATH,
+  COVERAGE_DIGESTS_PATH,
+  deriveCoverageDecisions,
+  readCoverageDigests,
+  readReviewedCoverageDecisions,
+} from './language-coverage-decisions.js';
+import { buildModeSwitch } from '../../scripts/build-mode.mjs';
 import { reachabilityProducers } from './reachability-producers.js';
 import { resolveReachabilityRunId } from './reachability-run.mjs';
 
-const decisionsPath =
-  'test/fixtures/g2/language-conformance/coverage-decisions.json';
+const decisionsPath = COVERAGE_DECISIONS_BASE_PATH;
 const claimsPath = 'test/fixtures/g2/language-conformance/receipt-claims.json';
 const receiptPattern = 'test-results/language-coverage/*.json';
 
@@ -39,10 +47,35 @@ try {
     applicationPackages,
     storageTargets,
   });
-  const decisionsDocument = readObject(resolve(repositoryRoot, decisionsPath));
+  // HOT-FILES-1: the reviewed base plus decisions/<packet>.json. In build mode
+  // the digests are derived here from the ledger (nothing is committed); in
+  // strict mode they are read from coverage-digests.json and must be current.
+  const reviewed = readReviewedCoverageDecisions(repositoryRoot);
+  let decisionsDocument: Record<string, unknown>;
+  if (buildModeSwitch('languageCoverageDigestRegeneration')) {
+    const derived = deriveCoverageDecisions(
+      reviewed,
+      ledger,
+      observedObligationIds,
+    );
+    if (!derived.ok) {
+      throw new Error(
+        `LANGUAGE_COVERAGE_NEW_OBLIGATION_KIND: ${derived.reason}: ${derived.newKinds.join(', ')}`,
+      );
+    }
+    decisionsDocument = { ...derived.document };
+  } else {
+    const digests = readCoverageDigests(repositoryRoot);
+    if (digests === undefined) {
+      throw new Error(
+        `LANGUAGE_COVERAGE_STALE_DECISION_DOCUMENT: strict mode needs ${COVERAGE_DIGESTS_PATH}`,
+      );
+    }
+    decisionsDocument = { ...applyCoverageDigests(reviewed, digests) };
+  }
   if (decisionsDocument.ledgerDigest !== ledger.digest) {
     throw new Error(
-      `LANGUAGE_COVERAGE_STALE_DECISION_DOCUMENT: ${decisionsPath} names ${String(decisionsDocument.ledgerDigest)}, current ledger is ${ledger.digest}`,
+      `LANGUAGE_COVERAGE_STALE_DECISION_DOCUMENT: ${COVERAGE_DIGESTS_PATH} names ${String(decisionsDocument.ledgerDigest)}, current ledger is ${ledger.digest}`,
     );
   }
   const decisions = readArray(

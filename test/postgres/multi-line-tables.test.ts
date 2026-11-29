@@ -1,3 +1,4 @@
+// postgres-suite: postgres-35 (estimate 60 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {

@@ -1,3 +1,4 @@
+// postgres-suite: postgres-composed-relation-install
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -285,6 +286,34 @@ test(
             if (error instanceof Error && typeof code === 'string')
               throw new Error(`${code}: ${error.message}`, { cause: error });
             throw error;
+          }
+          // A refused upgrade keeps the verified release live and records only
+          // CUSTOMIZE_UPGRADE_FAILED, so the install's cause never reaches the
+          // caller. A fresh tenant crossing the same edge has no live release
+          // to keep: it throws that cause, which is named here.
+          const headRoot =
+            parseCompiledApplication(head).application.compiled.releaseRoot;
+          if (runtime.releaseRoot !== headRoot) {
+            const upgrade = runtime.customizationUpgrade;
+            const refused =
+              upgrade && 'code' in upgrade ? upgrade.code : 'no refusal code';
+            try {
+              const diagnosis = await createRuntime(
+                head,
+                databaseUrl,
+                'relation-install-diagnosis',
+              );
+              await diagnosis.close();
+            } catch (error) {
+              const code = (error as { code?: unknown } | null)?.code;
+              throw new Error(
+                `relation install did not advance (${refused}); a fresh tenant crossing the edge fails with ${typeof code === 'string' ? `${code}: ` : ''}${error instanceof Error ? error.message : String(error)}`,
+                { cause: error },
+              );
+            }
+            assert.fail(
+              `relation install did not advance (${refused}) although a fresh tenant crosses the same edge`,
+            );
           }
           const columns = await pool.query<{
             data_type: string;

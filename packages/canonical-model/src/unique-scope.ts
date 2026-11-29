@@ -5,7 +5,7 @@ import type {
 } from './schemas.js';
 import { CanonicalModelError, diagnostic } from './diagnostics.js';
 
-export const UNIQUE_SCOPE_SURFACE_READER = 69;
+export const UNIQUE_SCOPE_SURFACE_READER = 70;
 export const UniqueScopeSchema = z.enum(['everywhere', 'company', 'parent']);
 export type UniqueScope = z.infer<typeof UniqueScopeSchema>;
 

@@ -9,6 +9,8 @@ import {
 } from '../../canonical-model/src/document-posting.js';
 import {
   bindLineTotals,
+  DERIVED_CHAIN_OPERATION_READER,
+  DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
   ROLLUP_QUERY_READER,
   type BoundLineTotals,
@@ -383,38 +385,41 @@ export function lowerBaseProjectionPayloads(
   // ADR-0094: the line-totals reader is the highest operation floor; it
   // claims every reader below it.
   const lineTotals = lineTotalsOf(verificationPackageRevision);
-  // G12: the open-item posting reader tops the ladder, then the document-tax
+  // X12: a derived chain's reader tops the ladder, then (G12) the open-item
+  // posting reader, then the document-tax
   // reader (TAX-2, an issue's tax block), then the line-transition reader
   // (LINE-ROWS-1), then the document-posting reader (DOCUMENT-POSTING), then
   // the open-item reader (OPEN-ITEM-1).
-  const operationFloor = hasOpenItemPostings(verificationPackageRevision)
-    ? OPEN_ITEM_POSTING_READER
-    : declaresDocumentTaxes(verificationPackageRevision)
-      ? DOCUMENT_TAX_OPERATION_READER
-      : lineTransitionGuards(verificationPackageRevision).size > 0
-        ? LINE_TRANSITION_OPERATION_READER
-        : hasDocumentPosting(verificationPackageRevision)
-          ? DOCUMENT_POSTING_OPERATION_READER
-          : declaresOpenItems(verificationPackageRevision)
-            ? OPEN_ITEM_OPERATION_READER
-            : lineTotals.derived.size ||
-                lineTotals.createOnly.size ||
-                lineTotals.totalled.size ||
-                zeroComparesStoredMoney(verificationPackageRevision)
-              ? LINE_TOTALS_OPERATION_READER
-              : hasRecordTemplateBinding(verificationPackageRevision)
-                ? RECORD_TEMPLATE_OPERATION_READER
-                : hasBookingOperations(verificationPackageRevision)
-                  ? bookingReaderFloor(verificationPackageRevision)
-                  : formulaRules
-                    ? requiredFormulaValidationOperationReader(
-                        formulaRules.bindings.map(({ rule }) => rule),
-                      )
-                    : 'operationRoleNarrowings' in
-                          verificationPackageRevision &&
-                        verificationPackageRevision.operationRoleNarrowings
-                      ? 2
-                      : 1;
+  const operationFloor = lineTotals.chained
+    ? DERIVED_CHAIN_OPERATION_READER
+    : hasOpenItemPostings(verificationPackageRevision)
+      ? OPEN_ITEM_POSTING_READER
+      : declaresDocumentTaxes(verificationPackageRevision)
+        ? DOCUMENT_TAX_OPERATION_READER
+        : lineTransitionGuards(verificationPackageRevision).size > 0
+          ? LINE_TRANSITION_OPERATION_READER
+          : hasDocumentPosting(verificationPackageRevision)
+            ? DOCUMENT_POSTING_OPERATION_READER
+            : declaresOpenItems(verificationPackageRevision)
+              ? OPEN_ITEM_OPERATION_READER
+              : lineTotals.derived.size ||
+                  lineTotals.createOnly.size ||
+                  lineTotals.totalled.size ||
+                  zeroComparesStoredMoney(verificationPackageRevision)
+                ? LINE_TOTALS_OPERATION_READER
+                : hasRecordTemplateBinding(verificationPackageRevision)
+                  ? RECORD_TEMPLATE_OPERATION_READER
+                  : hasBookingOperations(verificationPackageRevision)
+                    ? bookingReaderFloor(verificationPackageRevision)
+                    : formulaRules
+                      ? requiredFormulaValidationOperationReader(
+                          formulaRules.bindings.map(({ rule }) => rule),
+                        )
+                      : 'operationRoleNarrowings' in
+                            verificationPackageRevision &&
+                          verificationPackageRevision.operationRoleNarrowings
+                        ? 2
+                        : 1;
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
@@ -441,6 +446,9 @@ export function lowerBaseProjectionPayloads(
             minimumVersion: Math.max(
               calculatedFields.length > 0 ? CALCULATED_DISPLAY_QUERY_READER : 0,
               lineTotals.rollups.size > 0 ? ROLLUP_QUERY_READER : 0,
+              lineTotals.derivedTotals.size > 0
+                ? DERIVED_TOTAL_QUERY_READER
+                : 0,
             ),
           }
         : undefined,
@@ -1112,6 +1120,8 @@ export function lineTotalsOf(
         totalled: new Map(),
         rollups: new Map(),
         createOnly: new Map(),
+        derivedTotals: new Map(),
+        chained: false,
         declared: false,
       };
 }

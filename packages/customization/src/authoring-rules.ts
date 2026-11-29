@@ -58,6 +58,10 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_POPUP_CONFLICT: [
     'Bind a button to an offered Task using its listed inputs. Editing or retiring a button requires its current revision.',
   ],
+  CUSTOMIZE_OPEN_ITEM_CONFLICT: [
+    'declareOpenItem names a company-owned record type you built, after its lifecycle (draft, open, partially settled, settled, void with an issue action from draft to open), its required counterparty link and its fields: either a line table (lines) or an entered amount (amountField), never both. A record type is declared once: its direction, side and number series are fixed, and its number field must not already be numbered.',
+    'declareOpenItemApplication comes after both items are declared: its source is a required link to a credit-side item, its target a required link to a debit-side item of the same direction (a payable never settles a receivable), and it has no other required link.',
+  ],
   CUSTOMIZE_LAYOUT_CONFLICT: [
     'A layout edit uses the listed section and field IDs of that layout.',
   ],

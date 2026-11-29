@@ -34,6 +34,17 @@ export function recordZoneText(value: unknown): string | null {
   return saved.success ? formatRecordZone(saved.data) : null;
 }
 
+/** Display an instant in the requested zone, or in the server's local zone. */
+export function displayInstant(value: string, timeZone?: string): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return value;
+  return new Intl.DateTimeFormat('en', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone,
+  }).format(date);
+}
+
 /**
  * The whole logical value a form submits, or `nothing` when the recorded
  * capture was re-sent unchanged (an untouched field keeps its capture).

@@ -1,3 +1,4 @@
+// postgres-suite: postgres-29 (estimate 182 s)
 /**
  * WORKFLOW-3 slice 1 (ADR-0073 A1, recordTransitioned; owner O1, orchestrator
  * ruling Q3). A tenant Inspection with a declared lifecycle starts a workflow

@@ -1,3 +1,4 @@
+// postgres-suite: postgres-3 (estimate 8 s)
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';

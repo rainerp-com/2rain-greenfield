@@ -209,7 +209,9 @@ interface LiveWorkflow {
 import type { TrustedRequestContext } from '@north-star/runtime';
 
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
+import { displayInstant } from './date-time-field.js';
 import { escapeHtml } from './html.js';
+import { FONT_STYLESHEET_HREF } from './surface-assets.js';
 
 /** The page shape the app server writes; the stylesheet is the runtime's own. */
 export interface CustomizeScreenResponse {
@@ -264,7 +266,6 @@ export interface CustomizeScreenService {
 const FIELD_ROWS = 6;
 // Each demo service belongs to one tenant/environment in this server.
 const activating = new WeakMap<CustomizeScreenService, number>();
-let stylesheet = '';
 const FIELD_TYPES = [
   ['text', 'Text'],
   ['number', 'Whole number'],
@@ -281,9 +282,9 @@ export async function renderCustomizeScreen(
   stylesheetHref = '',
   actor?: TrustedRequestContext,
 ): Promise<CustomizeScreenResponse> {
-  stylesheet = stylesheetHref
-    ? `<link rel="stylesheet" href="${escapeHtml(stylesheetHref)}">`
-    : '';
+  const page = renderPage.bind(null, stylesheetHref);
+  const drafted = renderDraft.bind(null, page);
+  const failure = renderFailure.bind(null, page);
   const url = new URL(requestUrl, 'http://surface-runtime.local');
   const loadTargets = () => service.targets(actor);
   try {
@@ -291,7 +292,8 @@ export async function renderCustomizeScreen(
       if (activating.has(service))
         return page(
           'Activating',
-          '<h1>Activating your change</h1><p role="status">Activation is still running. This takes about a minute.</p><a href="/?customize">Check progress</a>',
+          pageHeading('Activating your change') +
+            '<p role="status">Activation is still running. This takes about a minute.</p><a href="/?customize">Check progress</a>',
         );
       const popup = url.searchParams.get('popup');
       if (popup)
@@ -481,7 +483,7 @@ export async function renderCustomizeScreen(
         );
         return page(
           'Approved',
-          `<p class="eyebrow">Approved — not live yet</p><h1>Approved</h1>${diffBlock(approved.renderedDiff)}${approved.deferredStartsToDiscard ? `<p role="status">Activation would discard ${approved.deferredStartsToDiscard} waiting workflow ${approved.deferredStartsToDiscard === 1 ? 'start' : 'starts'} at the current count.</p>` : ''}${button('activate', 'Activate now', { patchId: String(submission.patchId) })}${backLink()}`,
+          `${pageHeading('Approved', 'Approved — not live yet')}${diffBlock(approved.renderedDiff)}${approved.deferredStartsToDiscard ? `<p role="status">Activation would discard ${approved.deferredStartsToDiscard} waiting workflow ${approved.deferredStartsToDiscard === 1 ? 'start' : 'starts'} at the current count.</p>` : ''}${button('activate', 'Activate now', { patchId: String(submission.patchId) })}${backLink()}`,
         );
       }
       case 'activate': {
@@ -495,7 +497,7 @@ export async function renderCustomizeScreen(
         }
         return page(
           'Live',
-          `<p class="eyebrow">Live</p><h1>The change is live</h1><p>Every page shows it from now on. No restart was needed.</p>${await liveLinks(loadTargets)}${backLink()}`,
+          `${pageHeading('The change is live', 'Live')}<p>Every page shows it from now on. No restart was needed.</p>${await liveLinks(loadTargets)}${backLink()}`,
           'data-customize-result="activated"',
         );
       }
@@ -511,7 +513,7 @@ export async function renderCustomizeScreen(
         });
         return page(
           'Activation recovered',
-          `<h1>${submission.action === 'revert' ? 'Previous release restored and verified' : 'Activation verified'}</h1><p>Inventory posting can resume.</p>${backLink()}`,
+          `${pageHeading(submission.action === 'revert' ? 'Previous release restored and verified' : 'Activation verified')}<p>Inventory posting can resume.</p>${backLink()}`,
         );
       case 'rollback':
         if (!submission.releaseId || !submission.fence)
@@ -521,7 +523,7 @@ export async function renderCustomizeScreen(
         await service.rollback(submission.releaseId, submission.fence);
         return page(
           'Rolled back',
-          `<p class="eyebrow">Rolled back</p><h1>The change is rolled back</h1><p>It is hidden again. Every record entered under it is kept and comes back if it is activated again.</p>${backLink()}`,
+          `${pageHeading('The change is rolled back', 'Rolled back')}<p>It is hidden again. Every record entered under it is kept and comes back if it is activated again.</p>${backLink()}`,
           'data-customize-result="rolledBack"',
         );
       default:
@@ -547,7 +549,8 @@ async function overview(
   const status = await service.status(actor);
   if (status.failedActivation)
     return [
-      '<h1>Activation verification failed</h1><p>The previous verified release is still live. Inventory posting can resume once recovery succeeds.</p>',
+      pageHeading('Activation verification failed'),
+      '<p>The previous verified release is still live. Inventory posting can resume once recovery succeeds.</p>',
       button('reverify', 'Retry verification', status.failedActivation),
       button(
         'revert',
@@ -582,12 +585,21 @@ async function overview(
           : patch.state === 'approved'
             ? button('activate', 'Activate', { patchId: patch.patchId })
             : '';
-      return `<tr data-patch-id="${escapeHtml(patch.patchId)}" data-patch-state="${patch.state}"><td>${escapeHtml(describe(patch))}</td><td>${stateLabel(patch.state)}</td><td>${escapeHtml(patch.createdAt.slice(0, 16).replace('T', ' '))}</td><td>${action}</td></tr>`;
-    })
-    .join('');
+      return {
+        attributes: `data-patch-id="${escapeHtml(patch.patchId)}" data-patch-state="${escapeHtml(patch.state)}"`,
+        cells: [
+          escapeHtml(describe(patch)),
+          stateLabel(patch.state),
+          `<time datetime="${escapeHtml(patch.createdAt)}">${escapeHtml(displayInstant(patch.createdAt))}</time>`,
+          action,
+        ],
+      };
+    });
+  const groups = overviewGroups(service, targets);
   return [
-    '<p class="eyebrow">Customize</p><h1>Customize this application</h1>',
-    `<section data-customize-live><h2>What is live</h2>${
+    pageHeading('Customize this application'),
+    `<nav class="customize-index" aria-label="Customize sections"><ul>${groups.map(({ id, title }) => `<li><a href="#${id}">${title}</a></li>`).join('')}</ul></nav>`,
+    `<section class="panel" data-customize-live><h2>What is live</h2>${
       live
         ? `<p>${String(status.activeChain.length)} change${status.activeChain.length === 1 ? '' : 's'} on top of the standard application. Latest: ${escapeHtml(live)}.</p>`
         : status.historyUnavailable
@@ -595,56 +607,103 @@ async function overview(
           : '<p>The standard application, with no customizations.</p>'
     }${status.rollbackAvailable ? button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : ''}</section>`,
     workflows.length
-      ? `<section data-customize-workflows><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>`
+      ? `<section data-customize-workflows class="panel"><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>`
       : '',
     refusal
-      ? `<section data-customize-upgrade-refusal><h2>Platform upgrade refused</h2><p>Your current release is still live.</p><p>${escapeHtml(refusal.code)} · ${escapeHtml(refusal.message)}</p>${refusal.report ? `<details><summary>Upgrade conflict report</summary><pre>${escapeHtml(JSON.stringify(refusal.report, null, 2))}</pre></details>` : (refusal.issues ?? []).map((issue) => `<pre>${escapeHtml(issue)}</pre>`).join('')}</section>`
+      ? `<section class="panel" data-customize-upgrade-refusal><h2>Platform upgrade refused</h2><p>Your current release is still live.</p><p>${escapeHtml(refusal.code)} · ${escapeHtml(refusal.message)}</p>${refusal.report ? `<details><summary>Upgrade conflict report</summary><pre>${escapeHtml(JSON.stringify(refusal.report, null, 2))}</pre></details>` : (refusal.issues ?? []).map((issue) => `<pre>${escapeHtml(issue)}</pre>`).join('')}</section>`
       : '',
-    `<section data-customize-changes><h2>Changes</h2>${
-      rows
-        ? `<table><thead><tr><th>Change</th><th>State</th><th>Drafted</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
+    `<section class="panel" data-customize-changes><h2>Changes</h2>${
+      rows.length
+        ? customizeTable(['Change', 'State', 'Drafted', ''], rows)
         : status.historyUnavailable
           ? '<p>Recorded changes are unavailable.</p>'
           : '<p>No changes yet.</p>'
     }</section>`,
-    '<h2>Describe a change</h2>',
-    askForm(service),
-    recordTypeForm(targets),
-    extendRecordTypeForm(targets),
-    fieldForm(targets),
-    addressForms(targets),
-    '<p><a href="/?customize=address">Company address and map settings</a></p>',
-    documentFieldForm(targets),
-    documentTemplateSelector(targets.documentTemplateTargets ?? []),
-    choiceForm(targets),
-    ...(targets.maps ?? []).map(
+    `<section class="customize-editors"><h2>Describe a change</h2>
+    ${groups.map(({ id, title, content }) => `<section class="customize-group" id="${id}"><h3>${title}</h3>${content}</section>`).join('')}</section>`,
+  ].join('');
+}
+
+function overviewGroups(
+  service: CustomizeScreenService,
+  targets: CustomizationTargets,
+) {
+  const mapLinks = (targets.maps ?? [])
+    .map(
       (t) =>
         '<p><a href="/?customize=&amp;map=' +
         encodeURIComponent(t.frame.listSurfaceId) +
         '">Add Map view · ' +
         escapeHtml(t.listLabel) +
         '</a></p>',
-    ),
-    targets.reports?.length
-      ? `<form method="get"><fieldset><legend>Reports</legend><input type="hidden" name="customize" value=""><label>Record type <select name="report">${targets.reports.map((t) => `<option value="${escapeHtml(t.source.listSurfaceId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label> <button>Add report</button></fieldset></form>`
-      : '',
-    popupPicker(targets.popupActions ?? []),
-    targets.boards?.length
-      ? `<form method="get"><fieldset><legend>Add view</legend><input type="hidden" name="customize" value=""><label>Record type <select name="board">${targets.boards.map((t) => `<option value="${escapeHtml(t.frame.listSurfaceId)}">${escapeHtml(t.listLabel)}</option>`).join('')}</select></label> <button>Add Board view</button></fieldset></form>`
-      : '',
-    ...(targets.templateBindings ?? []).map(bindingForm),
-    layoutPicker(targets.layouts ?? []),
-    arrangePicker(targets),
-    savedViewPicker(targets),
-    metricPicker(targets),
-    permissionForm(targets),
-    validationSelector(targets),
-    calculatedDisplaySelector(targets),
-    ...(targets.forms ?? []).map(
+    )
+    .join('');
+  const formArrangements = (targets.forms ?? [])
+    .map(
       (form) =>
-        `<form method="post"><fieldset><legend>Show fields up front on ${escapeHtml(form.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="arrangeLayout"><input type="hidden" name="surface" value="${escapeHtml(form.surfaceId)}"><input type="hidden" name="formLayout" value="1">${form.fields.map((f) => `<label><input type="checkbox" name="front:${escapeHtml(f.fieldId)}"${f.upFront ? ' checked' : ''}> ${escapeHtml(f.label)}</label>`).join(' ')}<button>Draft form arrangement</button></fieldset></form>`,
-    ),
-  ].join('');
+        `<form method="post"><fieldset class="panel"><legend>Show fields up front on ${escapeHtml(form.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="arrangeLayout"><input type="hidden" name="surface" value="${escapeHtml(form.surfaceId)}"><input type="hidden" name="formLayout" value="1">${form.fields.map((f) => `<label><input type="checkbox" name="front:${escapeHtml(f.fieldId)}"${f.upFront ? ' checked' : ''}> ${escapeHtml(f.label)}</label>`).join(' ')}<button class="primary-action">Draft form arrangement</button></fieldset></form>`,
+    )
+    .join('');
+  return [
+    { id: 'ask', title: 'Ask the assistant', content: askForm(service) },
+    {
+      id: 'record-types-fields',
+      title: 'Record types and fields',
+      content:
+        recordTypeForm(targets) +
+        extendRecordTypeForm(targets) +
+        fieldForm(targets) +
+        addressFieldForms(targets) +
+        choiceForm(targets),
+    },
+    {
+      id: 'lists-views-boards',
+      title: 'Lists, views and boards',
+      content: [
+        arrangePicker(targets),
+        savedViewPicker(targets),
+        targets.boards?.length
+          ? `<form method="get"><fieldset class="panel"><legend>Add view</legend><input type="hidden" name="customize" value=""><label>Record type <select name="board">${targets.boards.map((t) => `<option value="${escapeHtml(t.frame.listSurfaceId)}">${escapeHtml(t.listLabel)}</option>`).join('')}</select></label> <button class="primary-action">Add Board view</button></fieldset></form>`
+          : '',
+        mapLinks ? `<div class="panel">${mapLinks}</div>` : '',
+      ].join(''),
+    },
+    {
+      id: 'pages-buttons-calculations',
+      title: 'Pages, buttons and calculations',
+      content: [
+        layoutPicker(targets.layouts ?? []),
+        formArrangements,
+        mapPlacementForms(targets.layouts ?? []),
+        popupPicker(targets.popupActions ?? []),
+        metricPicker(targets),
+        calculatedDisplaySelector(targets),
+      ].join(''),
+    },
+    {
+      id: 'rules-permissions',
+      title: 'Rules and permissions',
+      content: validationSelector(targets) + permissionForm(targets),
+    },
+    {
+      id: 'documents-reports',
+      title: 'Documents and reports',
+      content: [
+        documentFieldForm(targets),
+        documentTemplateSelector(targets.documentTemplateTargets ?? []),
+        ...(targets.templateBindings ?? []).map(bindingForm),
+        targets.reports?.length
+          ? `<form method="get"><fieldset class="panel"><legend>Reports</legend><input type="hidden" name="customize" value=""><label>Record type <select name="report">${targets.reports.map((t) => `<option value="${escapeHtml(t.source.listSurfaceId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label> <button class="primary-action">Add report</button></fieldset></form>`
+          : '',
+      ].join(''),
+    },
+    {
+      id: 'company-settings',
+      title: 'Company settings',
+      content:
+        '<p class="panel"><a href="/?customize=address">Company address and map settings</a></p>',
+    },
+  ].filter(({ content }) => content);
 }
 
 function renderLiveWorkflow(workflow: LiveWorkflow): string {
@@ -670,7 +729,30 @@ function renderLiveWorkflow(workflow: LiveWorkflow): string {
 
 function askForm(service: CustomizeScreenService): string {
   if (!service.draftFromRequest) return '';
-  return `<form method="post" data-customize-form="ask"><fieldset><legend>Ask in plain English</legend><label>What should change?<br><textarea name="request" rows="3" cols="60" required placeholder="Add an Equipment record with name, serial number, purchase date and a status"></textarea></label><input type="hidden" name="action" value="ask"><p><button type="submit">Draft it</button></p></fieldset></form>`;
+  return `<form method="post" data-customize-form="ask"><fieldset class="panel"><legend>Ask in plain English</legend><label>What should change?<textarea name="request" rows="3" cols="60" required placeholder="Add an Equipment record with name, serial number, purchase date and a status"></textarea></label><input type="hidden" name="action" value="ask"><p><button class="primary-action" type="submit">Draft it</button></p></fieldset></form>`;
+}
+
+function customizeTable(
+  headings: readonly string[],
+  rows: readonly { cells: readonly string[]; attributes?: string }[],
+  firstColumnIsRowHeading = false,
+): string {
+  const header = headings
+    .map((label) => `<th scope="col" role="columnheader">${label}</th>`)
+    .join('');
+  const body = rows
+    .map(({ cells, attributes }) => {
+      const content = cells
+        .map((cell, index) =>
+          firstColumnIsRowHeading && index === 0
+            ? `<th scope="row" role="rowheader">${cell}</th>`
+            : `<td role="cell">${headings[index] ? `<span class="customize-cell-label" aria-hidden="true">${headings[index]}</span>` : ''}${cell}</td>`,
+        )
+        .join('');
+      return `<tr${attributes ? ' ' + attributes : ''} role="row">${content}</tr>`;
+    })
+    .join('');
+  return `<table class="customize-table" role="table"><thead role="rowgroup"><tr role="row">${header}</tr></thead><tbody role="rowgroup">${body}</tbody></table>`;
 }
 
 function uniqueSelect(
@@ -685,13 +767,28 @@ function fieldRows(prefix = 'field', firstNamesRecord = false): string {
   const rows = Array.from({ length: FIELD_ROWS }, (_, index) => {
     const n = String(index + 1);
     const first = firstNamesRecord && index === 0;
-    return `<tr><td><input name="${prefix}_${n}_label" aria-label="Field ${n} name"${first ? ' required value="Name"' : ''}></td><td>${typeSelect(`${prefix}_${n}_type`, `Field ${n} type`, first)}</td><td><input type="checkbox" name="${prefix}_${n}_required" aria-label="Field ${n} required"${first ? ' checked disabled' : ''}></td><td><input name="${prefix}_${n}_options" aria-label="Field ${n} choices" placeholder="For a choice, enter comma-separated options"></td><td>${uniqueSelect(`${prefix}_${n}_unique`, `Field ${n} uniqueness`, prefix === 'line')}</td></tr>`;
-  }).join('');
-  return `<table><thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Choices</th><th>Unique value</th></tr></thead><tbody>${rows}</tbody></table>`;
+    return {
+      cells: [
+        `<input name="${prefix}_${n}_label" aria-label="Field ${n} name"${first ? ' required value="Name"' : ''}>`,
+        typeSelect(`${prefix}_${n}_type`, `Field ${n} type`, first),
+        `<input type="checkbox" name="${prefix}_${n}_required" aria-label="Field ${n} required"${first ? ' checked disabled' : ''}>`,
+        `<input name="${prefix}_${n}_options" aria-label="Field ${n} choices" placeholder="For a choice, enter comma-separated options">`,
+        uniqueSelect(
+          `${prefix}_${n}_unique`,
+          `Field ${n} uniqueness`,
+          prefix === 'line',
+        ),
+      ],
+    };
+  });
+  return customizeTable(
+    ['Field', 'Type', 'Required', 'Choices', 'Unique value'],
+    rows,
+  );
 }
 
 function recordTypeForm(targets: CustomizationTargets): string {
-  return `<form method="post" data-customize-form="addRecordType"><fieldset><legend>A new record type</legend><label>Name of the record type <input name="label" required placeholder="Equipment"></label><label>Ownership <select name="companyOwnership"><option value="">Shared across companies</option><option value="entityOwned">Each record belongs to one company</option></select></label>${fieldRows('field', true)}<p>The first field names each record. Leave unused rows empty.</p>${recordTypeDetails(targets.linkTargets ?? [])}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addRecordType"><p><button type="submit">Draft this record type</button></p></fieldset></form>`;
+  return `<form method="post" data-customize-form="addRecordType"><fieldset class="panel"><legend>A new record type</legend><label>Name of the record type <input name="label" required placeholder="Equipment"></label><label>Ownership <select name="companyOwnership"><option value="">Shared across companies</option><option value="entityOwned">Each record belongs to one company</option></select></label>${fieldRows('field', true)}<p>The first field names each record. Leave unused rows empty.</p>${recordTypeDetails(targets.linkTargets ?? [])}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addRecordType"><p><button class="primary-action" type="submit">Draft this record type</button></p></fieldset></form>`;
 }
 
 function extendRecordTypeForm(targets: CustomizationTargets): string {
@@ -703,7 +800,7 @@ function extendRecordTypeForm(targets: CustomizationTargets): string {
     )
     .join('');
   if (!options) return '';
-  return `<form method="post" data-customize-form="extendRecordType"><fieldset><legend>Lines and actions</legend><label>Record type <select name="entity" required>${options}</select></label>${recordTypeDetails()}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="extendRecordType"><button>Draft changes</button></fieldset></form>`;
+  return `<form method="post" data-customize-form="extendRecordType"><fieldset class="panel"><legend>Lines and actions</legend><label>Record type <select name="entity" required>${options}</select></label>${recordTypeDetails()}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="extendRecordType"><button class="primary-action">Draft changes</button></fieldset></form>`;
 }
 
 function recordTypeDetails(
@@ -737,17 +834,11 @@ function fieldForm(targets: CustomizationTargets): string {
         `<option value="${escapeHtml(entity.entityId)}">${escapeHtml(entity.label)}</option>`,
     )
     .join('');
-  return `<form method="post" data-customize-form="addField"><fieldset><legend>A new field</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button type="submit">Draft this field</button></p></fieldset></form>`;
+  return `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>A new field</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button class="primary-action" type="submit">Draft this field</button></p></fieldset></form>`;
 }
 
-function addressForms(targets: CustomizationTargets) {
-  const entities = targets.recordTypes
-    .map(
-      (e) =>
-        `<option value="${escapeHtml(e.entityId)}">${escapeHtml(e.label)}</option>`,
-    )
-    .join('');
-  const mapForms = (targets.layouts ?? [])
+function mapPlacementForms(layouts: readonly LayoutTarget[]) {
+  return layouts
     .filter((l) => l.body.mode === 'detail')
     .flatMap((l) => {
       const fields = l.body.sections
@@ -755,9 +846,19 @@ function addressForms(targets: CustomizationTargets) {
         .filter((f) => f.bindingType === 'query:addressFieldType');
       if (!fields.length) return [];
       return [
-        `<form method="post"><fieldset><legend>Map on ${escapeHtml(l.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addMapPlacement"><input type="hidden" name="surface" value="${escapeHtml(l.body.surfaceId)}"><label>Address<select name="fieldId">${fields.map((f) => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.label.text)}</option>`).join('')}</select></label><label>Record section<select name="sectionId">${l.body.sections.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.label.text)}</option>`).join('')}</select></label><button>Draft map placement</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>Map on ${escapeHtml(l.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addMapPlacement"><input type="hidden" name="surface" value="${escapeHtml(l.body.surfaceId)}"><label>Address<select name="fieldId">${fields.map((f) => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.label.text)}</option>`).join('')}</select></label><label>Record section<select name="sectionId">${l.body.sections.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.label.text)}</option>`).join('')}</select></label><button class="primary-action">Draft map placement</button></fieldset></form>`,
       ];
-    });
+    })
+    .join('');
+}
+
+function addressFieldForms(targets: CustomizationTargets) {
+  const entities = targets.recordTypes
+    .map(
+      (e) =>
+        `<option value="${escapeHtml(e.entityId)}">${escapeHtml(e.label)}</option>`,
+    )
+    .join('');
   // ADR-0087: a date-time field on a tenant record type, with its zone source.
   const tenantTypes = targets.recordTypes
     .filter((e) => e.entityId.includes(':entity.custom_'))
@@ -767,12 +868,11 @@ function addressForms(targets: CustomizationTargets) {
     )
     .join('');
   const dateTimeForm = tenantTypes
-    ? `<form method="post" data-customize-form="addDateTimeField"><fieldset><legend>New date and time field</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDateTimeField"><label>Record type<select required name="entity">${tenantTypes}</select></label><label>Field name<input name="label" required maxlength="80"></label><label>Time zone<select name="zoneSource"><option value="perRecordIana">Chosen on each record</option><option value="companyBusinessCalendar">Company business calendar</option></select></label><label><input type="checkbox" name="required"> Required</label><button>Draft date and time field</button></fieldset></form>`
+    ? `<form method="post" data-customize-form="addDateTimeField"><fieldset class="panel"><legend>New date and time field</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDateTimeField"><label>Record type<select required name="entity">${tenantTypes}</select></label><label>Field name<input name="label" required maxlength="80"></label><label>Time zone<select name="zoneSource"><option value="perRecordIana">Chosen on each record</option><option value="companyBusinessCalendar">Company business calendar</option></select></label><label><input type="checkbox" name="required"> Required</label><button class="primary-action">Draft date and time field</button></fieldset></form>`
     : '';
   return (
     dateTimeForm +
-    `<form method="post"><fieldset><legend>New address field</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addAddressField"><label>Record type<select required name="entity">${entities}</select></label><label>Field name<input name="label" required maxlength="80"></label><label><input type="checkbox" name="required"> Required</label><button>Draft address field</button></fieldset></form>` +
-    mapForms.join('')
+    `<form method="post"><fieldset class="panel"><legend>New address field</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addAddressField"><label>Record type<select required name="entity">${entities}</select></label><label>Field name<input name="label" required maxlength="80"></label><label><input type="checkbox" name="required"> Required</label><button class="primary-action">Draft address field</button></fieldset></form>`
   );
 }
 
@@ -784,12 +884,12 @@ function documentFieldForm(targets: CustomizationTargets): string {
         `<option value="${escapeHtml(entityId)}">${escapeHtml(label)}</option>`,
     )
     .join('');
-  return `<form method="post" data-customize-form="addDocumentField"><fieldset><legend>A new files field</legend><label>On <select name="entity" required>${options}</select></label><label>Field name <input name="label" required maxlength="80"></label><label>Maximum files <input name="maxCount" type="number" min="1" max="20" value="1" required></label><label>Internal categories, separated by commas <input name="categories" maxlength="320"></label><label><input name="required" type="checkbox"> Required to complete a document task</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentField"><p><button>Draft files field</button></p></fieldset></form>`;
+  return `<form method="post" data-customize-form="addDocumentField"><fieldset class="panel"><legend>A new files field</legend><label>On <select name="entity" required>${options}</select></label><label>Field name <input name="label" required maxlength="80"></label><label>Maximum files <input name="maxCount" type="number" min="1" max="20" value="1" required></label><label>Internal categories, separated by commas <input name="categories" maxlength="320"></label><label><input name="required" type="checkbox"> Required to complete a document task</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentField"><p><button class="primary-action">Draft files field</button></p></fieldset></form>`;
 }
 
 function choiceForm(targets: CustomizationTargets): string {
   if (targets.choiceFields.length === 0) {
-    return '<fieldset><legend>A new choice</legend><p>Choices can be added to choice fields a customization created; there are none yet.</p></fieldset>';
+    return '<fieldset class="panel"><legend>A new choice</legend><p>Choices can be added to choice fields a customization created; there are none yet.</p></fieldset>';
   }
   const options = targets.choiceFields
     .map(
@@ -797,7 +897,7 @@ function choiceForm(targets: CustomizationTargets): string {
         `<option value="${escapeHtml(field.fieldId)}">${escapeHtml(field.label)} (${escapeHtml(field.options.join(', '))})</option>`,
     )
     .join('');
-  return `<form method="post" data-customize-form="addChoice"><fieldset><legend>A new choice</legend><label>For <select name="enumField" required>${options}</select></label> <label>Choice <input name="option" required></label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addChoice"><p><button type="submit">Draft this choice</button></p></fieldset></form>`;
+  return `<form method="post" data-customize-form="addChoice"><fieldset class="panel"><legend>A new choice</legend><label>For <select name="enumField" required>${options}</select></label> <label>Choice <input name="option" required></label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addChoice"><p><button class="primary-action" type="submit">Draft this choice</button></p></fieldset></form>`;
 }
 
 function arrangePicker(targets: CustomizationTargets): string {
@@ -807,7 +907,7 @@ function arrangePicker(targets: CustomizationTargets): string {
         `<option value="${escapeHtml(list.surfaceId)}">${escapeHtml(list.label)}</option>`,
     )
     .join('');
-  return `<form method="get" data-customize-form="arrangeLayout"><fieldset><legend>Arrange a list</legend><input type="hidden" name="customize" value=""><label>List <select name="arrange" required>${options}</select></label><p><button type="submit">Choose columns</button></p></fieldset></form>`;
+  return `<form method="get" data-customize-form="arrangeLayout"><fieldset class="panel"><legend>Arrange a list</legend><input type="hidden" name="customize" value=""><label>List <select name="arrange" required>${options}</select></label><p><button class="primary-action" type="submit">Choose columns</button></p></fieldset></form>`;
 }
 
 async function arrangeForm(
@@ -818,15 +918,20 @@ async function arrangeForm(
     (candidate) => candidate.surfaceId === surfaceId,
   );
   if (!list) {
-    return `<h1>Arrange a list</h1><p>That list cannot be arranged.</p>${backLink()}`;
+    return `${pageHeading('Arrange a list')}<p>That list cannot be arranged.</p>${backLink()}`;
   }
-  const rows = list.columns
-    .map((column, index) => {
-      const n = String(index + 1);
-      return `<tr><td><input type="hidden" name="column_${n}_field" value="${escapeHtml(column.fieldId)}">${column.hidden ? `<input type="hidden" name="column_${n}_available" value="1">` : ''}<input type="number" min="1" max="${String(list.columns.length)}" name="column_${n}_position" value="${n}" aria-label="Position of ${escapeHtml(column.label)}"></td><td><input name="column_${n}_label" value="${escapeHtml(column.label)}" aria-label="Heading for ${escapeHtml(column.label)}"></td><td><input type="checkbox" name="column_${n}_hide"${column.hidden ? ' checked' : ''} aria-label="Hide ${escapeHtml(column.label)}"></td></tr>`;
-    })
-    .join('');
-  return `<p class="eyebrow">Customize</p><h1>Arrange ${escapeHtml(list.label)}</h1><form method="post" data-customize-form="arrangeColumns"><table><thead><tr><th>Position</th><th>Heading</th><th>Hide</th></tr></thead><tbody>${rows}</tbody></table><input type="hidden" name="surface" value="${escapeHtml(list.surfaceId)}"><input type="hidden" name="columns" value="${String(list.columns.length)}"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="arrangeLayout"><p><button type="submit">Draft this arrangement</button></p></form>${backLink()}`;
+  const rows = list.columns.map((column, index) => {
+    const n = String(index + 1);
+    const heading = escapeHtml(column.label);
+    return {
+      cells: [
+        `<input type="hidden" name="column_${n}_field" value="${escapeHtml(column.fieldId)}">${column.hidden ? `<input type="hidden" name="column_${n}_available" value="1">` : ''}<input type="number" min="1" max="${String(list.columns.length)}" name="column_${n}_position" value="${n}" aria-label="Position of ${heading}">`,
+        `<input name="column_${n}_label" value="${heading}" aria-label="Heading for ${heading}">`,
+        `<input type="checkbox" name="column_${n}_hide"${column.hidden ? ' checked' : ''} aria-label="Hide ${heading}">`,
+      ],
+    };
+  });
+  return `${pageHeading('Arrange ' + list.label)}<form class="panel" method="post" data-customize-form="arrangeColumns">${customizeTable(['Position', 'Heading', 'Hide'], rows)}<input type="hidden" name="surface" value="${escapeHtml(list.surfaceId)}"><input type="hidden" name="columns" value="${String(list.columns.length)}"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="arrangeLayout"><p><button class="primary-action" type="submit">Draft this arrangement</button></p></form>${backLink()}`;
 }
 
 function calculatedDisplaySelector(targets: CustomizationTargets): string {
@@ -837,7 +942,7 @@ function calculatedDisplaySelector(targets: CustomizationTargets): string {
         `<option value="${escapeHtml(recordSurfaceId)}">${escapeHtml(label)}</option>`,
     )
     .join('');
-  return `<form method="get" data-customize-form="calculatedDisplayPicker"><fieldset><legend>Add a calculated display field</legend><input type="hidden" name="customize" value=""><label for="calculated-record">Record page</label> <select id="calculated-record" name="calculatedDisplay" required>${options}</select><p><button>Set up calculation</button></p></fieldset></form>`;
+  return `<form method="get" data-customize-form="calculatedDisplayPicker"><fieldset class="panel"><legend>Add a calculated display field</legend><input type="hidden" name="customize" value=""><label for="calculated-record">Record page</label> <select id="calculated-record" name="calculatedDisplay" required>${options}</select><p><button class="primary-action">Set up calculation</button></p></fieldset></form>`;
 }
 
 function calculatedDisplayForm(
@@ -848,7 +953,7 @@ function calculatedDisplayForm(
     ({ recordSurfaceId }) => recordSurfaceId === surface,
   );
   if (!target)
-    return `<h1>Choose a record page for this calculation</h1>${backLink()}`;
+    return `${pageHeading('Choose a record page for this calculation')}${backLink()}`;
   const fields = target.fields
     .map(
       ({ fieldId, label }) =>
@@ -864,7 +969,7 @@ function calculatedDisplayForm(
         `<option value="${escapeHtml(surfaceId)}">${escapeHtml(label)}</option>`,
     )
     .join('');
-  return `<h1>Add a calculated display field to ${escapeHtml(target.label)}</h1><form method="post" data-customize-form="calculatedDisplay"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addCalculatedDisplayField"><input type="hidden" name="surface" value="${escapeHtml(surface)}"><label>Field name <input name="label" required maxlength="80"></label><label for="calculated-first">First field</label> <select id="calculated-first" name="leftFieldId" required>${fields}</select><label for="calculated-operation">Operation</label> <select id="calculated-operation" name="operator" required>${operations}</select><label for="calculated-second">Second field</label> <select id="calculated-second" name="rightFieldId" required>${fields}</select>${lists ? `<label for="calculated-list">Also show on a list</label> <select id="calculated-list" name="listSurfaceId"><option value="">Record page only</option>${lists}</select>` : ''}<p><button>Draft calculation</button></p></form>${backLink()}`;
+  return `${pageHeading('Add a calculated display field to ' + target.label)}<form class="panel" method="post" data-customize-form="calculatedDisplay"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addCalculatedDisplayField"><input type="hidden" name="surface" value="${escapeHtml(surface)}"><label>Field name <input name="label" required maxlength="80"></label><label for="calculated-first">First field</label> <select id="calculated-first" name="leftFieldId" required>${fields}</select><label for="calculated-operation">Operation</label> <select id="calculated-operation" name="operator" required>${operations}</select><label for="calculated-second">Second field</label> <select id="calculated-second" name="rightFieldId" required>${fields}</select>${lists ? `<label for="calculated-list">Also show on a list</label> <select id="calculated-list" name="listSurfaceId"><option value="">Record page only</option>${lists}</select>` : ''}<p><button class="primary-action">Draft calculation</button></p></form>${backLink()}`;
 }
 
 function validationSelector(targets: CustomizationTargets): string {
@@ -875,7 +980,7 @@ function validationSelector(targets: CustomizationTargets): string {
         `<option value="${escapeHtml(entityId)}">${escapeHtml(label)}</option>`,
     )
     .join('');
-  return `<form method="get" data-customize-form="addValidation"><fieldset><legend>Add validation</legend><input type="hidden" name="customize" value=""><label>Record type <select name="validation" required>${options}</select></label><p><button>Set up validation</button></p></fieldset></form>`;
+  return `<form method="get" data-customize-form="addValidation"><fieldset class="panel"><legend>Add validation</legend><input type="hidden" name="customize" value=""><label>Record type <select name="validation" required>${options}</select></label><p><button class="primary-action">Set up validation</button></p></fieldset></form>`;
 }
 
 function validationForm(
@@ -885,7 +990,7 @@ function validationForm(
   const target = targets.validationTargets?.find(
     (option) => option.entityId === entityId,
   );
-  if (!target) return `<h1>Choose a record type</h1>${backLink()}`;
+  if (!target) return `${pageHeading('Choose a record type')}${backLink()}`;
   const fields = target.fields
     .map(
       ({ fieldId, label }) =>
@@ -893,7 +998,7 @@ function validationForm(
     )
     .join('');
   const subject = `<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addValidation"><input type="hidden" name="entity" value="${escapeHtml(entityId)}">`;
-  const literal = `<form method="post">${subject}<label>Field <select name="fieldId" required>${fields}</select></label><label>Rule <select name="check"><option value="required">Require a value</option><option value="minimum">Minimum number</option><option value="maximum">Maximum number</option><option value="maximumLength">Maximum text length</option><option value="notBeforeToday">Today or later</option></select></label><label>Limit for numbers or text length <input name="limit" maxlength="40"></label><label>Message shown when saving <input name="message" maxlength="240" required></label><p><button>Draft validation rule</button></p></form>`;
+  const literal = `<form class="panel" method="post">${subject}<label>Field <select name="fieldId" required>${fields}</select></label><label>Rule <select name="check"><option value="required">Require a value</option><option value="minimum">Minimum number</option><option value="maximum">Maximum number</option><option value="maximumLength">Maximum text length</option><option value="notBeforeToday">Today or later</option></select></label><label>Limit for numbers or text length <input name="limit" maxlength="40"></label><label>Message shown when saving <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft validation rule</button></p></form>`;
   const comparisons = VALIDATION_COMPARISONS.map(
     ([operator, label]) => `<option value="${operator}">${label}</option>`,
   ).join('');
@@ -905,9 +1010,9 @@ function validationForm(
     .join('');
   const comparison =
     target.fields.length > 1 || related
-      ? `<form method="post" data-customize-form="compareValidationFields">${subject}<input type="hidden" name="check" value="compareFields"><fieldset><legend>Compare fields</legend><label>Field to check <select name="fieldId" required>${fields}</select></label><label>Comparison <select name="operator" required>${comparisons}</select></label><label>Other field <select name="otherField" required><option value="">Choose a field</option><optgroup label="This record">${fields}</optgroup>${related ? `<optgroup label="Related record">${related}</optgroup>` : ''}</select></label><label>Message when the comparison fails <input name="message" maxlength="240" required></label><p><button>Draft field comparison</button></p></fieldset></form>`
+      ? `<form method="post" data-customize-form="compareValidationFields">${subject}<input type="hidden" name="check" value="compareFields"><fieldset class="panel"><legend>Compare fields</legend><label>Field to check <select name="fieldId" required>${fields}</select></label><label>Comparison <select name="operator" required>${comparisons}</select></label><label>Other field <select name="otherField" required><option value="">Choose a field</option><optgroup label="This record">${fields}</optgroup>${related ? `<optgroup label="Related record">${related}</optgroup>` : ''}</select></label><label>Message when the comparison fails <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft field comparison</button></p></fieldset></form>`
       : '';
-  return `<h1>Add validation for ${escapeHtml(target.label)}</h1>${literal}${comparison}${backLink()}`;
+  return `${pageHeading('Add validation for ' + target.label)}${literal}${comparison}${backLink()}`;
 }
 
 function permissionForm(targets: CustomizationTargets): string {
@@ -945,7 +1050,7 @@ function permissionForm(targets: CustomizationTargets): string {
       )}</li>`;
     })
     .join('');
-  return `<form method="post" data-customize-form="narrowPermission"><fieldset><legend>Restrict an action for a role</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="narrowPermission"><label for="restriction-role">Role</label> <select id="restriction-role" name="roleKey" required><option value="">Choose a role</option>${roles}</select><label for="restriction-operation">Action</label> <select id="restriction-operation" name="operation" required><option value="">Choose an action</option>${actions}</select><p>A person can still use the action if one of their other roles grants it.</p><p><button>Draft permission restriction</button></p></fieldset></form>${existing ? `<h3>Current action restrictions</h3><ul>${existing}</ul>` : ''}`;
+  return `<form method="post" data-customize-form="narrowPermission"><fieldset class="panel"><legend>Restrict an action for a role</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="narrowPermission"><label for="restriction-role">Role</label> <select id="restriction-role" name="roleKey" required><option value="">Choose a role</option>${roles}</select><label for="restriction-operation">Action</label> <select id="restriction-operation" name="operation" required><option value="">Choose an action</option>${actions}</select><p>A person can still use the action if one of their other roles grants it.</p><p><button class="primary-action">Draft permission restriction</button></p></fieldset></form>${existing ? `<h4>Current action restrictions</h4><ul>${existing}</ul>` : ''}`;
 }
 
 function metricPicker(targets: CustomizationTargets): string {
@@ -956,7 +1061,7 @@ function metricPicker(targets: CustomizationTargets): string {
         `<option value="${escapeHtml(target.surfaceId)}">${escapeHtml(target.label)}</option>`,
     )
     .join('');
-  return `<form method="get" data-customize-form="addMetricCard"><fieldset><legend>Add a metric card to Today</legend><input type="hidden" name="customize" value=""><label for="metric-list">List</label> <select id="metric-list" name="metric" required>${options}</select><p><button>Set up metric</button></p></fieldset></form>`;
+  return `<form method="get" data-customize-form="addMetricCard"><fieldset class="panel"><legend>Add a metric card to Today</legend><input type="hidden" name="customize" value=""><label for="metric-list">List</label> <select id="metric-list" name="metric" required>${options}</select><p><button class="primary-action">Set up metric</button></p></fieldset></form>`;
 }
 
 async function metricForm(
@@ -966,7 +1071,7 @@ async function metricForm(
   const { metricLists } = await loadTargets();
   const target = metricLists?.find((list) => list.surfaceId === surfaceId);
   if (!target)
-    return `<p>Choose a list that reads records directly.</p>${backLink()}`;
+    return `${pageHeading('Add a metric card')}<p>Choose a list that reads records directly.</p>${backLink()}`;
   const views = target.views
     .map(
       (view) =>
@@ -979,7 +1084,7 @@ async function metricForm(
         `<option value="${escapeHtml(field.fieldId)}">Sum of ${escapeHtml(field.label)}</option>`,
     )
     .join('');
-  return `<h1>Add a metric for ${escapeHtml(target.label)}</h1><form method="post"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addMetricCard"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>Card name <input name="label" required maxlength="80"></label><label for="metric-view">View</label> <select id="metric-view" name="view"><option value="">Default view</option>${views}</select><label for="metric-measure">Measure</label> <select id="metric-measure" name="sumField"><option value="">Count records</option>${measures}</select><p><button>Draft metric</button></p></form>${backLink()}`;
+  return `${pageHeading('Add a metric for ' + target.label)}<form class="panel" method="post"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addMetricCard"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>Card name <input name="label" required maxlength="80"></label><label for="metric-view">View</label> <select id="metric-view" name="view"><option value="">Default view</option>${views}</select><label for="metric-measure">Measure</label> <select id="metric-measure" name="sumField"><option value="">Count records</option>${measures}</select><p><button class="primary-action">Draft metric</button></p></form>${backLink()}`;
 }
 
 function savedViewPicker(targets: CustomizationTargets): string {
@@ -991,7 +1096,7 @@ function savedViewPicker(targets: CustomizationTargets): string {
     )
     .join('');
   return options
-    ? `<form method="get" data-customize-form="saveListView"><fieldset><legend>Save a list view</legend><input type="hidden" name="customize" value=""><label for="saved-view-list">List</label> <select id="saved-view-list" name="saveView" required>${options}</select><p><button>Set up view</button></p></fieldset></form>`
+    ? `<form method="get" data-customize-form="saveListView"><fieldset class="panel"><legend>Save a list view</legend><input type="hidden" name="customize" value=""><label for="saved-view-list">List</label> <select id="saved-view-list" name="saveView" required>${options}</select><p><button class="primary-action">Set up view</button></p></fieldset></form>`
     : '';
 }
 
@@ -1004,14 +1109,18 @@ async function savedViewForm(
   );
   const view = list?.savedView;
   if (!view)
-    return `<h1>Save a list view</h1><p>Choose a list that can take another view.</p>${backLink()}`;
-  const rows = view.columns
-    .map((column, index) => {
-      const n = index + 1;
-      const heading = escapeHtml(column.label);
-      return `<tr><th scope="row">${heading}</th><td><input type="hidden" name="view_column_${n}" value="${escapeHtml(column.columnId)}"><input type="number" name="view_position_${n}" min="1" max="${view.columns.length}" value="${n}" aria-label="Position of ${heading}"></td><td><input type="checkbox" name="view_hide_${n}" aria-label="Hide ${heading}"${column.title ? ' disabled' : ''}></td></tr>`;
-    })
-    .join('');
+    return `${pageHeading('Save a list view')}<p>Choose a list that can take another view.</p>${backLink()}`;
+  const rows = view.columns.map((column, index) => {
+    const n = index + 1;
+    const heading = escapeHtml(column.label);
+    return {
+      cells: [
+        heading,
+        `<input type="hidden" name="view_column_${n}" value="${escapeHtml(column.columnId)}"><input type="number" name="view_position_${n}" min="1" max="${view.columns.length}" value="${n}" aria-label="Position of ${heading}">`,
+        `<input type="checkbox" name="view_hide_${n}" aria-label="Hide ${heading}"${column.title ? ' disabled' : ''}>`,
+      ],
+    };
+  });
   const sortable = view.columns
     .filter((column) => column.sortable)
     .map(
@@ -1020,7 +1129,7 @@ async function savedViewForm(
     )
     .join('');
   const sorts = sortable
-    ? `<fieldset><legend>Sort</legend>${Array.from(
+    ? `<fieldset class="panel"><legend>Sort</legend>${Array.from(
         { length: 3 },
         (_, index) => {
           const n = index + 1;
@@ -1035,7 +1144,7 @@ async function savedViewForm(
         `<label for="saved-view-filter-${index}">${escapeHtml(filter.label)}</label> <select id="saved-view-filter-${index}" name="view_filter:${escapeHtml(filter.field)}"><option value="">All</option>${filter.options.map((option) => `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`).join('')}</select>`,
     )
     .join(' ');
-  return `<h1>Save a view for ${escapeHtml(list.label)}</h1><form method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset><legend>Columns</legend><table><thead><tr><th>Heading</th><th>Position</th><th>Hide</th></tr></thead><tbody>${rows}</tbody></table></fieldset>${sorts}${filters ? `<fieldset><legend>Filters</legend>${filters}</fieldset>` : ''}<p><button>Draft view</button></p></form>${backLink()}`;
+  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters ? `<fieldset class="panel"><legend>Filters</legend>${filters}</fieldset>` : ''}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
 }
 
 /** The typed patch a form describes; the service validates it. */
@@ -1341,11 +1450,19 @@ export function patchFromForm(
   }
 }
 
-function drafted(outcome: DraftOutcome): CustomizeScreenResponse {
+function renderDraft(
+  page: RenderPage,
+  outcome: DraftOutcome,
+): CustomizeScreenResponse {
   if (outcome.status !== 'drafted') {
     return page(
       'Not drafted',
-      `<p class="eyebrow">${outcome.status === 'unsupported' ? 'Not supported yet' : 'Not drafted'}</p><h1>${outcome.status === 'unsupported' ? 'This change is not supported yet' : 'This change cannot be drafted'}</h1><p data-customize-refusal="${escapeHtml(outcome.code ?? outcome.missingCapability ?? outcome.status)}">${escapeHtml(outcome.message)}</p>${
+      `${pageHeading(
+        outcome.status === 'unsupported'
+          ? 'This change is not supported yet'
+          : 'This change cannot be drafted',
+        outcome.status === 'unsupported' ? 'Not supported yet' : 'Not drafted',
+      )}<p data-customize-refusal="${escapeHtml(outcome.code ?? outcome.missingCapability ?? outcome.status)}">${escapeHtml(outcome.message)}</p>${
         outcome.issues && outcome.issues.length > 0
           ? `<ul>${outcome.issues.map((issue) => `<li>${escapeHtml(issue)}</li>`).join('')}</ul>`
           : ''
@@ -1356,7 +1473,7 @@ function drafted(outcome: DraftOutcome): CustomizeScreenResponse {
   }
   return page(
     'Review the change',
-    `<p class="eyebrow">Drafted — nothing is live yet</p><h1>Review the change</h1>${diffBlock(outcome.renderedDiff)}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
+    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${diffBlock(outcome.renderedDiff)}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
     `data-customize-result="drafted" data-patch-id="${escapeHtml(outcome.patchId)}"`,
   );
 }
@@ -1449,7 +1566,7 @@ function stateLabel(state: string): string {
 }
 
 function diffBlock(text: string): string {
-  return `<section data-customize-diff><h2>What this change does</h2><pre>${escapeHtml(text)}</pre></section>`;
+  return `<section class="panel" data-customize-diff><h2>What this change does</h2><pre>${escapeHtml(text)}</pre></section>`;
 }
 
 function button(
@@ -1472,7 +1589,7 @@ function button(
     )
     .join(
       '',
-    )}<input type="hidden" name="action" value="${action}"><button type="submit">${escapeHtml(label)}</button>${progress ? `<p role="status" hidden>${progress}</p>` : ''}</form>`;
+    )}<input type="hidden" name="action" value="${action}"><button class="primary-action" type="submit">${escapeHtml(label)}</button>${progress ? `<p role="status" hidden>${progress}</p>` : ''}</form>`;
 }
 
 function typeSelect(name: string, label: string, textOnly: boolean): string {
@@ -1484,29 +1601,45 @@ function typeSelect(name: string, label: string, textOnly: boolean): string {
 }
 
 function backLink(): string {
-  return '<p><a href="/?customize">Back to Customize</a> · <a href="/">Back to the application</a></p>';
+  return '<p><a href="/?customize">Back to Customize</a></p>';
 }
 
-function failure(
+function renderFailure(
+  page: RenderPage,
   message: string,
   code: string | null = null,
 ): CustomizeScreenResponse {
   return page(
     'Customize',
-    `<p class="eyebrow">Customize</p><h1>That did not work</h1><p data-customize-refusal="${escapeHtml(code ?? 'ERROR')}">${escapeHtml(message)}</p>${backLink()}`,
+    `${pageHeading('That did not work')}<p data-customize-refusal="${escapeHtml(code ?? 'ERROR')}">${escapeHtml(message)}</p>${backLink()}`,
     'data-customize-result="refused"',
     409,
   );
 }
 
-function page(
+function pageHeading(title: string, status?: string): string {
+  return `<header class="surface-heading customize-heading"><a class="secondary-action" href="/">Back to the application</a><div>${status ? `<p class="eyebrow">${escapeHtml(status)}</p>` : ''}<h1>${escapeHtml(title)}</h1></div></header>`;
+}
+
+type RenderPage = (
+  title: string,
+  body: string,
+  attributes?: string,
+  statusCode?: number,
+) => CustomizeScreenResponse;
+
+function renderPage(
+  stylesheetHref: string,
   title: string,
   body: string,
   attributes = '',
   statusCode = 200,
 ): CustomizeScreenResponse {
+  const stylesheet = stylesheetHref
+    ? `<link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${escapeHtml(stylesheetHref)}">`
+    : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · 2rain</title>${stylesheet}</head><body class="standalone"><main class="standalone__card" data-customize-screen ${attributes}>${body}</main>${body.includes('role="status" hidden') ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}</body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · 2rain</title>${stylesheet}</head><body class="standalone customize-page"><main data-customize-screen ${attributes}>${body}</main>${body.includes('role="status" hidden') ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}</body></html>`,
     statusCode,
   });
 }
@@ -1517,14 +1650,14 @@ function bindingForm(offer: RecordTemplateOffer) {
   const prior = offer.previous?.body;
   const contextId = (s: RecordTemplateOffer['contexts'][number]['selector']) =>
     s.kind === 'choice' ? s.fieldId : s.kind === 'link' ? s.relationId : '';
-  return `<form method="post"><fieldset><legend>Record templates for ${h(offer.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addRecordTemplateBindingRevision"><input type="hidden" name="formId" value="${h(offer.frame.formId)}"><input type="hidden" name="source" value="${canonicalizeAndHash(offer).contentHash}"><label>Assign by <select name="contextId">${offer.contexts.map((c) => `<option value="${h(contextId(c.selector))}"${prior && contextId(prior.context) === contextId(c.selector) ? ' selected' : ''}>${h(c.label)}</option>`).join('')}</select></label><label><input type="checkbox" name="required"${prior?.required ? ' checked' : ''}>Require an assignment</label>${offer.columns
+  return `<form method="post"><fieldset class="panel"><legend>Record templates for ${h(offer.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addRecordTemplateBindingRevision"><input type="hidden" name="formId" value="${h(offer.frame.formId)}"><input type="hidden" name="source" value="${canonicalizeAndHash(offer).contentHash}"><label>Assign by <select name="contextId">${offer.contexts.map((c) => `<option value="${h(contextId(c.selector))}"${prior && contextId(prior.context) === contextId(c.selector) ? ' selected' : ''}>${h(c.label)}</option>`).join('')}</select></label><label><input type="checkbox" name="required"${prior?.required ? ' checked' : ''}>Require an assignment</label>${offer.columns
     .map((c) => {
       const pinned = prior?.columns.find((p) => p.fieldId === c.fieldId);
       return `<label>${h(c.label)} <select name="field:${h(c.fieldId)}"><option value="">Exclude</option><option value="answer"${pinned && !pinned.copyEligible ? ' selected' : ''}>Answer only</option><option value="copy"${pinned?.copyEligible ? ' selected' : ''}>Allow reviewed defaults</option></select></label><label>Allowed defaults for ${h(c.label)} (one per line, leave empty for all eligible values)<textarea name="values:${h(c.fieldId)}">${h(pinned?.audienceValues?.join('\n') ?? '')}</textarea></label>`;
     })
     .join(
       '',
-    )}<button name="lifecycle" value="active">Draft template binding</button>${offer.previous?.status === 'active' ? '<button name="lifecycle" value="retired">Retire template binding</button>' : ''}</fieldset></form>`;
+    )}<button class="primary-action" name="lifecycle" value="active">Draft template binding</button>${offer.previous?.status === 'active' ? '<button class="secondary-action" name="lifecycle" value="retired">Retire template binding</button>' : ''}</fieldset></form>`;
 }
 function bindingFromForm(
   offers: readonly RecordTemplateOffer[],
@@ -1632,7 +1765,7 @@ function boardEditor(
       ),
     )
     .join('');
-  return `<h1>${previous ? 'Edit Board' : 'Add Board view'}</h1>${existing ? '<nav aria-label="Existing Boards">' + existing + '</nav>' : ''}<form method="post">${source}<label>View name <input name="label" required maxlength="240" value="${h(previous?.label ?? target.listLabel + ' board')}"></label><fieldset><legend>Stages in display order</legend>${positions}<p>Leave a position empty to omit that stage.</p></fieldset><fieldset><legend>Moves people can make</legend>${moves || '<p>This lifecycle has no move a Board can offer.</p>'}<p>A move is offered only between chosen stages.</p></fieldset><fieldset><legend>Card facts (up to three)</legend>${facts || '<p>No other field is available.</p>'}</fieldset>${target.retireOnly ? '<p>This List no longer offers a Board. You can retire this one.</p>' : '<button name="lifecycle" value="active">Draft Board</button>'}${previous?.lifecycle === 'active' ? '<button name="lifecycle" value="retired">Draft retirement</button>' : ''}</form>`;
+  return `${pageHeading(previous ? 'Edit Board' : 'Add Board view')}${existing ? '<nav aria-label="Existing Boards">' + existing + '</nav>' : ''}<form class="panel" method="post">${source}<label>View name <input name="label" required maxlength="240" value="${h(previous?.label ?? target.listLabel + ' board')}"></label><fieldset class="panel"><legend>Stages in display order</legend>${positions}<p>Leave a position empty to omit that stage.</p></fieldset><fieldset class="panel"><legend>Moves people can make</legend>${moves || '<p>This lifecycle has no move a Board can offer.</p>'}<p>A move is offered only between chosen stages.</p></fieldset><fieldset class="panel"><legend>Card facts (up to three)</legend>${facts || '<p>No other field is available.</p>'}</fieldset>${target.retireOnly ? '<p>This List no longer offers a Board. You can retire this one.</p>' : '<button class="primary-action" name="lifecycle" value="active">Draft Board</button>'}${previous?.lifecycle === 'active' ? `<button class="${target.retireOnly ? 'primary-action' : 'secondary-action'}" name="lifecycle" value="retired">Draft retirement</button>` : ''}</form>`;
 }
 function boardSubmission(
   targets: readonly BoardTarget[],
@@ -1685,14 +1818,13 @@ function boardSubmission(
 }
 function layoutPicker(targets: readonly LayoutTarget[]) {
   if (!targets.length) return '';
-  return `<form method="get"><input type="hidden" name="customize" value=""><fieldset><legend>Arrange a form or record page</legend><label for="customize-layout-page">Page</label> <select id="customize-layout-page" name="layout">${targets.map((t) => `<option value="${escapeHtml(t.body.surfaceId + '/' + t.body.mode)}">${escapeHtml(t.label)} · ${t.body.mode}</option>`).join('')}</select> <button>Choose page</button></fieldset></form>`;
+  return `<form method="get"><input type="hidden" name="customize" value=""><fieldset class="panel"><legend>Arrange a form or record page</legend><label for="customize-layout-page">Page</label> <select id="customize-layout-page" name="layout">${targets.map((t) => `<option value="${escapeHtml(t.body.surfaceId + '/' + t.body.mode)}">${escapeHtml(t.label)} · ${t.body.mode}</option>`).join('')}</select> <button class="primary-action">Choose page</button></fieldset></form>`;
 }
 function layoutEditor(target: LayoutTarget) {
   const { body } = target;
   const input = (name: string, value: string) =>
     `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
-  const start =
-    '<form method="post">' +
+  const source =
     input('action', 'draft') +
     input('kind', 'addLayoutRevision') +
     input('layout', body.surfaceId + '/' + body.mode) +
@@ -1707,11 +1839,12 @@ function layoutEditor(target: LayoutTarget) {
   ) => {
     const i = siblings.indexOf(id);
     return (
-      start +
+      '<form method="post">' +
+      source +
       input('member', id) +
-      `<fieldset><legend>${escapeHtml(label)}</legend>${rename ? `<label>New label <input name="label" maxlength="240" value="${escapeHtml(label)}"></label> <button name="edit" value="rename">Rename</button>` : ''}
-    ${i > 0 ? '<button name="edit" value="up">Move up</button>' : ''}
-    ${i + 1 < siblings.length ? '<button name="edit" value="down">Move down</button>' : ''}
+      `<fieldset class="panel"><legend>${escapeHtml(label)}</legend>${rename ? `<label>New label <input name="label" maxlength="240" value="${escapeHtml(label)}"></label> <button class="primary-action" name="edit" value="rename">Rename</button>` : ''}
+    ${i > 0 ? `<button class="${rename ? 'secondary-action' : 'primary-action'}" name="edit" value="up">Move up</button>` : ''}
+    ${i + 1 < siblings.length ? `<button class="${rename || i > 0 ? 'secondary-action' : 'primary-action'}" name="edit" value="down">Move down</button>` : ''}
     ${
       field && body.sections.length > 1
         ? `<label>Destination <select name="destination">${body.sections
@@ -1722,13 +1855,13 @@ function layoutEditor(target: LayoutTarget) {
             )
             .join(
               '',
-            )}</select></label> <button name="edit" value="move">Move field</button>`
+            )}</select></label> <button class="secondary-action" name="edit" value="move">Move field</button>`
         : ''
     }</fieldset></form>`
     );
   };
   return (
-    `<h1>Arrange ${escapeHtml(target.label)} · ${escapeHtml(body.mode)}</h1>${start}<label>Section name <input name="label" required maxlength="240"></label> <button name="edit" value="create">Draft new section</button></form>` +
+    `${pageHeading('Arrange ' + target.label + ' · ' + body.mode)}<form class="panel" method="post">${source}<label>Section name <input name="label" required maxlength="240"></label> <button class="primary-action" name="edit" value="create">Draft new section</button></form>` +
     body.order
       .map((id) => {
         const section = body.sections.find((s) => s.id === id);
@@ -1795,7 +1928,7 @@ function popupPicker(options: readonly PopupOption[]) {
           `<li><a href="/?customize&amp;popup=${encodeURIComponent(popupOptionId(o))}&amp;button=${encodeURIComponent(r.actionId)}">Edit ${escapeHtml(r.label.text)} on ${escapeHtml(o.page)}</a></li>`,
       ),
   );
-  return `<form method="get"><fieldset><legend>Add a record button</legend><input type="hidden" name="customize" value=""><label>Page and action <select name="popup">${options.map((o) => `<option value="${escapeHtml(popupOptionId(o))}">${escapeHtml(o.page)} — ${escapeHtml(o.label)}</option>`).join('')}</select></label><button>Choose fields</button></fieldset></form>${edit.length ? `<ul>${edit.join('')}</ul>` : ''}`;
+  return `<form method="get"><fieldset class="panel"><legend>Add a record button</legend><input type="hidden" name="customize" value=""><label>Page and action <select name="popup">${options.map((o) => `<option value="${escapeHtml(popupOptionId(o))}">${escapeHtml(o.page)} — ${escapeHtml(o.label)}</option>`).join('')}</select></label><button class="primary-action">Choose fields</button></fieldset></form>${edit.length ? `<ul>${edit.join('')}</ul>` : ''}`;
 }
 
 function popupEditor(
@@ -1807,14 +1940,18 @@ function popupEditor(
   const prior = o?.existing.find(
     (r) => r.actionId === actionId && r.status === 'active',
   );
-  if (!o || (actionId && !prior)) return 'Choose an available record action.';
+  if (!o || (actionId && !prior))
+    return (
+      pageHeading('Customize a record button') +
+      '<p>Choose an available record action.</p>'
+    );
   const hidden = (name: string, value: string) =>
     `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
   const choice = (val: string, label: string, selected: boolean) =>
     `<option value="${escapeHtml(val)}"${selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
   const fields = o.fields.map((f) => {
     const source = prior?.inputs.find((i) => i.binding === f.id)?.source;
-    return `<fieldset><legend>${escapeHtml(f.label)}</legend><label>Input source <select name="source:${escapeHtml(f.id)}">${o.target.kind === 'update' ? choice('', 'Leave out', !source) : ''}${choice('entry', 'Ask the person', source?.kind === 'userEntry')}${
+    return `<fieldset class="panel"><legend>${escapeHtml(f.label)}</legend><label>Input source <select name="source:${escapeHtml(f.id)}">${o.target.kind === 'update' ? choice('', 'Leave out', !source) : ''}${choice('entry', 'Ask the person', source?.kind === 'userEntry')}${
       f.automatic
         ? choice('constant', 'Fixed text', source?.kind === 'constant') +
           o.sources
@@ -1835,7 +1972,7 @@ function popupEditor(
         : ''
     }</select></label>${f.automatic ? `<label>Fixed text <input name="constant:${escapeHtml(f.id)}" maxlength="${f.maximumLength ?? 2000}" value="${escapeHtml(source?.kind === 'constant' ? source.value : '')}"></label>` : ''}</fieldset>`;
   });
-  return `<h1>${escapeHtml(o.page)} · ${escapeHtml(o.label)}</h1><form method="post">${hidden('action', 'draft')}${hidden('kind', 'addPopupActionRevision')}${hidden('popup', key)}${hidden('contract', o.target.contractVersion)}${hidden('predecessor', prior?.revisionId ?? '')}${hidden('button', prior?.actionId ?? '')}<label>Button label <input name="label" required maxlength="80" value="${escapeHtml(prior?.label.text ?? o.label)}"></label>${fields.join('')}<button>Draft button</button>${prior ? '<button name="retire" value="yes" formnovalidate>Draft retirement</button>' : ''}</form>${backLink()}`;
+  return `${pageHeading(o.page + ' · ' + o.label)}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addPopupActionRevision')}${hidden('popup', key)}${hidden('contract', o.target.contractVersion)}${hidden('predecessor', prior?.revisionId ?? '')}${hidden('button', prior?.actionId ?? '')}<label>Button label <input name="label" required maxlength="80" value="${escapeHtml(prior?.label.text ?? o.label)}"></label>${fields.join('')}<button class="primary-action">Draft button</button>${prior ? '<button class="secondary-action" name="retire" value="yes" formnovalidate>Draft retirement</button>' : ''}</form>${backLink()}`;
 }
 
 function popupSubmission(
@@ -1885,10 +2022,10 @@ const locale = [
 
 function documentTemplateSelector(targets: readonly DocumentTemplateTarget[]) {
   if (!targets.length) return '';
-  return `<form method="get"><fieldset><legend>Document templates</legend>
+  return `<form method="get"><fieldset class="panel"><legend>Document templates</legend>
     <input type="hidden" name="customize" value="1">
     <label>Record type <select name="documentTemplate">${options(targets.map(({ entityId, label }) => [entityId, label]))}</select></label>
-    <button>Open templates</button></fieldset></form>`;
+    <button class="primary-action">Open templates</button></fieldset></form>`;
 }
 
 function documentTemplateForm(
@@ -1896,7 +2033,10 @@ function documentTemplateForm(
   revisionId: string | null,
 ): string {
   if (!target)
-    return '<h1>Document templates</h1><p>This record type is unavailable.</p><a href="/?customize">Back to Customize</a>';
+    return (
+      pageHeading('Document templates') +
+      '<p>This record type is unavailable.</p><a href="/?customize">Back to Customize</a>'
+    );
   const current = target.templates.find(
     (revision) => revision.revisionId === revisionId,
   );
@@ -1913,11 +2053,11 @@ function documentTemplateForm(
       <input type="hidden" name="kind" value="retireDocumentTemplate">
       <input type="hidden" name="templateId" value="${escapeHtml(revision.templateId)}">
       <input type="hidden" name="previousRevisionId" value="${escapeHtml(revision.revisionId)}">
-      <button>Draft retirement</button></form></li>`;
+      <button class="primary-action">Draft retirement</button></form></li>`;
     })
     .join('');
   if (current && !canReviseTemplateInForm(current, target))
-    return `<h1>Document templates for ${escapeHtml(target.label)}</h1>
+    return `${pageHeading('Document templates for ' + target.label)}
       <p>${unsupportedTemplateLayout}</p><ul>${active}</ul><a href="/?customize">Back to Customize</a>`;
   const identityOptions = target.queries.flatMap((query) =>
     query.fields
@@ -1973,9 +2113,9 @@ function documentTemplateForm(
   const text = current?.layout.find((block) => block.kind === 'text');
   const value = (value: string | undefined) => escapeHtml(value ?? '');
 
-  return `<h1>Document templates for ${escapeHtml(target.label)}</h1>
+  return `${pageHeading('Document templates for ' + target.label)}
     ${active ? `<ul>${active}</ul>` : ''}
-    <form method="post" data-customize-form="addDocumentTemplateRevision"><fieldset>
+    <form method="post" data-customize-form="addDocumentTemplateRevision"><fieldset class="panel">
     <legend>${current ? 'Revise template' : 'New template'}</legend>
     <input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentTemplateRevision">
     <input type="hidden" name="entity" value="${escapeHtml(target.entityId)}">
@@ -2001,7 +2141,7 @@ function documentTemplateForm(
     <label>Page size <select name="pageSize">${plainOptions(['LETTER', 'A4'], current?.format.pageSize)}</select></label>
     <label><input type="checkbox" name="numberGrouping"${current?.format.numberGrouping !== false ? ' checked' : ''}> Group digits</label>
     <label><input type="checkbox" name="pageNumbers"${current?.pageNumbers !== false ? ' checked' : ''}> Page numbers</label>
-    <button>Draft template revision</button></fieldset></form><a href="/?customize">Back to Customize</a>`;
+    <button class="primary-action">Draft template revision</button></fieldset></form><a href="/?customize">Back to Customize</a>`;
 }
 
 function queryTitle(id: string) {
@@ -2033,6 +2173,7 @@ function options(
 export function renderCompanyAddressSettings(
   companies: readonly { id: string; label: string }[],
   accounts: readonly AddressInstallation[],
+  stylesheetHref: string,
 ) {
   const options = companies.map(
     ({ id, label }) =>
@@ -2044,18 +2185,20 @@ export function renderCompanyAddressSettings(
         `<li>${escapeHtml(i.account)} · ${i.provider === 'fake' ? 'Demo Maps' : 'Google Maps'} · ${i.enrichment ? 'Geocoding enabled' : 'Suggestions only'}</li>`,
     )
     .join('');
-  return page(
+  return renderPage(
+    stylesheetHref,
     'Address and Maps',
-    '<a href="/?customize">Customize</a><h1>Address and Maps</h1><p>Local demo company settings</p>' +
+    pageHeading('Address and Maps') +
+      '<a href="/?customize">Customize</a><p>Local demo company settings</p>' +
       (active ? '<ul>' + active + '</ul>' : '<p>No enabled accounts.</p>') +
-      '<form method="post"><label>Company<select name="companyId" required>' +
+      '<form class="panel" method="post"><label>Company<select name="companyId" required>' +
       options.join('') +
       '</select></label>' +
       '<label>Provider<select name="provider"><option value="fake">Demo Maps</option><option value="google">Google Maps (supported non-EEA demo)</option></select></label>' +
       '<label>Provider account reference<input name="account" required pattern="[A-Za-z0-9_.-]+" maxlength="120" value="demo"></label>' +
       '<label>Monthly lookup limit<input name="calls" type="number" min="1" max="10000" value="100" required></label>' +
       '<label>Monthly spend limit (USD)<input name="budget" type="number" min="0" max="1000" step="0.01" value="0" required></label>' +
-      '<label><input name="enrichment" type="checkbox" checked> Locate saved addresses</label><button name="action" value="enable">Enable for this company</button><button name="action" value="pause">Pause</button></form>',
+      '<label><input name="enrichment" type="checkbox" checked> Locate saved addresses</label><button class="primary-action" name="action" value="enable">Enable for this company</button><button class="secondary-action" name="action" value="pause">Pause</button></form>',
   ).html;
 }
 
@@ -2091,9 +2234,7 @@ function mapEditor(t: MapTarget, prior?: MapTarget['views'][number]) {
   const hidden = (k: string, v: string) =>
     '<input type="hidden" name="' + k + '" value="' + h(v) + '">';
   return (
-    '<h1>' +
-    h(prior ? 'Edit Map' : 'Add Map view') +
-    '</h1>' +
+    pageHeading(prior ? 'Edit Map' : 'Add Map view') +
     t.views
       .map(
         (v) =>
@@ -2106,7 +2247,7 @@ function mapEditor(t: MapTarget, prior?: MapTarget['views'][number]) {
           '</a>',
       )
       .join(' ') +
-    '<form method="post">' +
+    '<form class="panel" method="post">' +
     hidden('action', 'draft') +
     hidden('kind', 'addMapViewRevision') +
     hidden('surface', t.frame.listSurfaceId) +
@@ -2140,9 +2281,9 @@ function mapEditor(t: MapTarget, prior?: MapTarget['views'][number]) {
       b?.savedViewId,
       true,
     ) +
-    '<button name="lifecycle" value="active">Draft Map</button>' +
+    '<button class="primary-action" name="lifecycle" value="active">Draft Map</button>' +
     (prior?.lifecycle === 'active'
-      ? '<button name="lifecycle" value="retired">Draft retirement</button>'
+      ? '<button class="secondary-action" name="lifecycle" value="retired">Draft retirement</button>'
       : '') +
     '</form>'
   );
@@ -2234,7 +2375,7 @@ function reportEditor(target: ReportTarget, reportId: string | null) {
   );
   const grain =
     target.grain === 'line' ? 'One row per line' : 'One row per record';
-  return `<h1>${previous ? 'Edit report' : 'Add report'}</h1>${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset><legend>Group by</legend>${groups}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label><button name="status" value="active">Draft report</button>${previous ? '<button name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
+  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label><button class="primary-action" name="status" value="active">Draft report</button>${previous ? '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
 }
 
 /** Trial a named measure on authorized data, then approve exactly that. */
@@ -2246,8 +2387,8 @@ function measureEditor(target: ReportTarget) {
     .filter((m) => m.lifecycle === 'active')
     .map(
       (m) =>
-        `<li>${escapeHtml(m.label)} · ${m.revision.status === 'approved' ? 'approved' : 'trial'}<form method="post">${hidden('action', 'draft')}${hidden('kind', 'addMeasureRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('measureId', m.revision.measureId)}${hidden('prior', m.revision.revisionId)}${hidden('label', m.label)}${m.revision.status === 'trial' ? '<button name="status" value="approved">Approve this measure</button>' : ''}<button name="status" value="retired">Retire</button></form></li>`,
+        `<li>${escapeHtml(m.label)} · ${m.revision.status === 'approved' ? 'approved' : 'trial'}<form method="post">${hidden('action', 'draft')}${hidden('kind', 'addMeasureRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('measureId', m.revision.measureId)}${hidden('prior', m.revision.revisionId)}${hidden('label', m.label)}${m.revision.status === 'trial' ? '<button class="primary-action" name="status" value="approved">Approve this measure</button>' : ''}<button class="${m.revision.status === 'trial' ? 'secondary-action' : 'primary-action'}" name="status" value="retired">Retire</button></form></li>`,
     )
     .join('');
-  return `<section aria-label="Named measures"><h2>Named measures</h2>${current && '<ul>' + current + '</ul>'}<form method="post">${hidden('action', 'draft')}${hidden('kind', 'addMeasureRevision')}${hidden('surface', target.source.listSurfaceId)}<label>Measure name <input name="label" required maxlength="240"></label><label>Calculation<select name="operator">${operators.map((m) => option(JSON.stringify(m.value.operator), m.label, false)).join('')}</select></label><button name="status" value="trial">Draft a trial</button></form></section>`;
+  return `<section aria-label="Named measures"><h2>Named measures</h2>${current && '<ul>' + current + '</ul>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addMeasureRevision')}${hidden('surface', target.source.listSurfaceId)}<label>Measure name <input name="label" required maxlength="240"></label><label>Calculation<select name="operator">${operators.map((m) => option(JSON.stringify(m.value.operator), m.label, false)).join('')}</select></label><button class="primary-action" name="status" value="trial">Draft a trial</button></form></section>`;
 }

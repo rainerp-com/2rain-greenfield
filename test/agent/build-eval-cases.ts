@@ -1795,6 +1795,110 @@ const templateBase = (
   };
 };
 
+/**
+ * Dated set (2026-11-29, X12-DERIVED-CHAINS, MIGRATION-RULE rule 12): a
+ * derived chain for three businesses, written by hand before any live run
+ * and NOT part of the 40 scored; run them with `--cases D01,D02,D03`. Each
+ * base installs a company-owned record type with a stored currency and a
+ * line table whose amounts read it.
+ */
+const chainBase = (
+  type: string,
+  header: readonly { label: string; type: string; currency?: unknown }[],
+  line: string,
+  columns: readonly {
+    label: string;
+    type: string;
+    scale?: number;
+    currency?: unknown;
+  }[],
+) => {
+  const local = 'custom_' + type.toLowerCase().replaceAll(' ', '_');
+  return {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: type,
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Currency', type: 'currency', required: true },
+          ...header,
+        ],
+      },
+      {
+        kind: 'addLineTable',
+        entity: entity(local),
+        label: line,
+        fields: columns,
+      },
+    ],
+  };
+};
+const storedMoney = (label: string) => ({
+  label,
+  type: 'money',
+  currency: { kind: 'stored', fieldLabel: 'Currency' },
+});
+const chainExpect = {
+  outcome: 'module',
+  types: [],
+  allowedKinds: ['addDerivedValue', 'changeSet'],
+  requiredKinds: ['addDerivedValue'],
+} as const;
+
+export const DERIVED_CHAIN_CASES: readonly BuildCase[] = [
+  {
+    id: 'D01',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      chainBase('Work order', [storedMoney('Call-out fee')], 'Parts', [
+        { label: 'Quantity', type: 'decimal', scale: 2 },
+        storedMoney('Unit price'),
+        { label: 'Discount', type: 'decimal', scale: 2 },
+        storedMoney('Amount'),
+        storedMoney('Discount amount'),
+        storedMoney('Net'),
+      ]),
+    ],
+    request:
+      'On work orders, each part line should work out its amount as quantity times unit price, a discount amount from the discount percent, and a net after discount. The order shows a parts subtotal and a total that adds the call-out fee. Nobody should type these.',
+    expect: chainExpect,
+  },
+  {
+    id: 'D02',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      chainBase('Rental contract', [storedMoney('Delivery charge')], 'Lines', [
+        { label: 'Days', type: 'decimal', scale: 2 },
+        storedMoney('Daily rate'),
+        storedMoney('Amount'),
+      ]),
+    ],
+    request:
+      'Rental lines compute their amount from days times the daily rate; the contract shows the sum of its lines and a grand total including the delivery charge.',
+    expect: chainExpect,
+  },
+  {
+    id: 'D03',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      chainBase('Sales order', [storedMoney('Freight')], 'Order lines', [
+        { label: 'Quantity', type: 'decimal', scale: 2 },
+        storedMoney('Price'),
+        storedMoney('Line total'),
+      ]),
+    ],
+    request:
+      'Each order line total is quantity times price. Show the order subtotal and an order total with freight added, and keep the order currency fixed once the order is created.',
+    expect: chainExpect,
+  },
+];
+
 export const RECORD_TEMPLATE_CASES: readonly BuildCase[] = [
   {
     id: 'R01',
@@ -1983,6 +2087,154 @@ export const MAP_FOLLOWUP_CASES: readonly BuildCase[] = [
       outcome: 'map',
       list: 'custom_service_job',
       label: ['map', 'service job', 'jobs', 'route', 'crew', 'site'],
+    },
+  },
+];
+
+/**
+ * OPEN-ITEM-1 slice 3: a follow-up that gives built record types the
+ * open-item role (rule 12). The base builds a counterparty, a debit document
+ * with lines, a credit document with an entered amount and an application
+ * type linking them, as Customize does; the request declares the role.
+ */
+const openItemBase = (
+  party: string,
+  debit: string,
+  credit: string,
+  application: string,
+) => {
+  const money = {
+    type: 'money',
+    currency: { kind: 'stored', fieldLabel: 'Currency' },
+  };
+  const figures = ['Subtotal', 'Total', 'Applied', 'Balance'].map((label) => ({
+    label,
+    ...money,
+  }));
+  const entity = (label: string) =>
+    `${NS}:entity.custom_${label.toLowerCase().replace(/ /gu, '_')}`;
+  const lifecycle = (label: string) => ({
+    kind: 'declareLifecycle',
+    entity: entity(label),
+    initial: 'Draft',
+    states: [
+      { label: 'Draft' },
+      { label: 'Open' },
+      { label: 'Partially settled' },
+      { label: 'Settled' },
+      { label: 'Void' },
+    ],
+    transitions: [
+      { label: 'Issue', from: 'Draft', to: 'Open' },
+      { label: 'Void', from: 'Open', to: 'Void' },
+    ],
+  });
+  const document = (label: string, extra: readonly unknown[]) => ({
+    kind: 'addRecordType',
+    label,
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Currency', type: 'currency', required: true },
+      { label: 'Number', type: 'text' },
+      ...extra,
+      ...figures,
+    ],
+  });
+  const link = (from: string, to: string) => ({
+    kind: 'addLink',
+    entity: entity(from),
+    label: to,
+    target: entity(to),
+    required: true,
+  });
+  return [
+    {
+      kind: 'changeSet',
+      patches: [
+        {
+          kind: 'addRecordType',
+          label: party,
+          companyOwnership: 'tenantShared',
+          fields: [{ label: 'Name', type: 'text', required: true }],
+        },
+        document(debit, [{ label: 'Document date', type: 'date' }]),
+        lifecycle(debit),
+        {
+          kind: 'addLineTable',
+          entity: entity(debit),
+          label: 'Lines',
+          fields: [
+            { label: 'Item', type: 'text' },
+            { label: 'Amount', ...money },
+          ],
+        },
+        link(debit, party),
+        document(credit, [{ label: 'Amount', ...money }]),
+        lifecycle(credit),
+        link(credit, party),
+        {
+          kind: 'addRecordType',
+          label: application,
+          companyOwnership: 'entityOwned',
+          fields: [
+            { label: 'Name', type: 'text' },
+            { label: 'Amount', type: 'decimal', scale: 2 },
+          ],
+        },
+        link(application, credit),
+        link(application, debit),
+      ],
+    },
+  ];
+};
+const openItemKinds = ['declareOpenItem', 'declareOpenItemApplication'];
+export const OPEN_ITEM_CASES: readonly BuildCase[] = [
+  {
+    id: 'O01',
+    split: 'dev',
+    category: 'follow-up',
+    base: openItemBase('Client', 'Invoice', 'Payment', 'Payment application'),
+    request:
+      'Make invoices real receivables: an invoice is issued from draft with the next INV number of its company, totals its lines, and client payments (PAY numbers) are applied to invoices until they are paid.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['changeSet', ...openItemKinds],
+      requiredKinds: openItemKinds,
+      types: [
+        { names: ['invoice'], existing: 'custom_invoice', fields: [] },
+        { names: ['payment'], existing: 'custom_payment', fields: [] },
+      ],
+    },
+  },
+  {
+    id: 'O02',
+    split: 'test',
+    category: 'follow-up',
+    base: openItemBase(
+      'Supplier',
+      'Supplier bill',
+      'Bill payment',
+      'Bill payment application',
+    ),
+    request:
+      'Supplier bills are what we owe: number them BILL per company when entered, and let a bill payment pay off one or more bills.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['changeSet', ...openItemKinds],
+      requiredKinds: openItemKinds,
+      types: [
+        {
+          names: ['supplier bill', 'bill'],
+          existing: 'custom_supplier_bill',
+          fields: [],
+        },
+        {
+          names: ['bill payment', 'payment'],
+          existing: 'custom_bill_payment',
+          fields: [],
+        },
+      ],
     },
   },
 ];
@@ -2471,6 +2723,24 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       owner: 'PLANNER-1 slice 2',
       reason:
         'P01-P02 are written (MAP_FOLLOWUP_CASES) but not yet in BUILD_CASES.',
+    },
+    addDerivedValue: {
+      since: '2026-11-29',
+      owner: 'X12-DERIVED-CHAINS',
+      reason:
+        'D01-D03 are written (DERIVED_CHAIN_CASES) but not yet in BUILD_CASES; they need a capped live run.',
+    },
+    declareOpenItem: {
+      since: '2026-11-29',
+      owner: 'OPEN-ITEM-1 slice 4',
+      reason:
+        'O01-O02 are written (OPEN_ITEM_CASES) but not yet in BUILD_CASES; they need a capped live run.',
+    },
+    declareOpenItemApplication: {
+      since: '2026-11-29',
+      owner: 'OPEN-ITEM-1 slice 4',
+      reason:
+        'O01-O02 are written (OPEN_ITEM_CASES) but not yet in BUILD_CASES; they need a capped live run.',
     },
     declareDocumentTax: {
       since: '2026-11-28',

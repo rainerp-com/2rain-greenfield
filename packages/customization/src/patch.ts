@@ -8,6 +8,7 @@ import { PopupRevisionSchema } from '../../canonical-model/src/popup-actions.js'
 import { PresentationRevisionPatchSchema } from './presentation-revision.js';
 import { BoardViewRevisionSchema } from './board-revision.js';
 import { LayoutRevisionSchema } from './layout-revision.js';
+import { AddDerivedValueSchema } from './derived-value.js';
 import {
   COMPANY_ACCESS_INDEX,
   CURRENCY_MINOR_UNITS_V0,
@@ -25,6 +26,10 @@ import {
 } from '@north-star/canonical-model';
 import { z } from 'zod';
 import { DocumentTemplateRevisionSchema } from '../../canonical-model/src/document-template-schema.js';
+import {
+  DeclareOpenItemApplicationSchema,
+  DeclareOpenItemSchema,
+} from './open-item-role.js';
 import {
   DocumentCategoryDefinitionSchema,
   DocumentFieldDefinitionSchema,
@@ -393,6 +398,8 @@ const addRatePlanVersion = z.strictObject({
 
 const ChangeMemberSchema = z.discriminatedUnion('kind', [
   addRatePlanVersion,
+  DeclareOpenItemSchema,
+  DeclareOpenItemApplicationSchema,
   AddDateTimeFieldSchema,
   z.strictObject({
     kind: z.literal('addAddressField'),
@@ -415,6 +422,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,
+  AddDerivedValueSchema,
   addRecordType,
   addField,
   addChoice,
@@ -575,9 +583,12 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'saveListView',
   'addValidation',
   'addCalculatedDisplayField',
+  'addDerivedValue',
   'addMetricCard',
   'addDocumentField',
   'addUploadCategory',
+  'declareOpenItem',
+  'declareOpenItemApplication',
   'addDocumentTemplateRevision',
   'retireDocumentTemplate',
   'narrowPermission',
