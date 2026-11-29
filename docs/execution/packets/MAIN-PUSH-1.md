@@ -1,5 +1,7 @@
 # MAIN-PUSH-1
 
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46232568764
+
 - **Status:** DONE (branch packet/MAIN-PUSH-1, based on packet/CI-11; not merged, no PR). CI: not dispatched from this lane.
 - **Tip:** `d9c0bfa2` (code); this record follows it.
 - **Changed:** `.github/scripts/main-push-reuse.mjs` (new), `ci.yml` select job (new `reuse` step, `actions: read`), `.github/workflows/main-evidence.yml` (new), `test/architecture/main-push.test.ts` (new; inventory line in repository-hygiene).
