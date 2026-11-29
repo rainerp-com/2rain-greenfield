@@ -107,7 +107,7 @@
     {
       "name": "wf3-created-binding-keys",
       "claim": "A recordCreated approval binding gains no key (B4).",
-      "file": "db/migrations/0075_record_transition_occurrences.sql",
+      "file": "db/migrations/0077_engine_fact_occurrences.sql",
       "original": "           || CASE WHEN d.to_state IS NULL THEN '{}'::jsonb",
       "replacement": "           || CASE WHEN false THEN '{}'::jsonb",
       "test": {
