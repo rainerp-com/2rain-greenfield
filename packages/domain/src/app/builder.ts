@@ -25,7 +25,10 @@ import {
   withApprovalWorkspace,
   declareApprovalReadModels,
 } from '../purchasing/approval-workspace.js';
-import { salesModuleDefinition } from '../sales/definition.js';
+import {
+  salesModuleDefinition,
+  salesResolvedValues,
+} from '../sales/definition.js';
 import { orderEntrySurfaces } from './order-entry.js';
 import {
   declareLists,
@@ -389,6 +392,7 @@ export function composedApplicationDefinition(): Record<string, unknown> {
 
   const application = withDeclaredLists({
     assertions: merged(definitions, 'assertions'),
+    resolvedValues: salesResolvedValues(APPLICATION_NAMESPACE),
     capabilityRequirements: [
       sharedCapability,
       ...moduleCapabilities,

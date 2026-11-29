@@ -8,6 +8,7 @@ import {
   evaluateDerivedField,
   sameDecimal,
   type CompiledDerivedTotal,
+  type CompiledResolvedValue,
 } from '../../canonical-model/src/line-totals.js';
 import type { TemplateApplicationSelection } from '../../runtime/src/record-template-library.js';
 import {
@@ -1006,7 +1007,14 @@ export class PostgresModuleRuntimeInterpreter
                 client,
                 currentEntity,
                 request.definition,
-                entered,
+                await resolveStoredValues(
+                  client,
+                  currentStorage,
+                  currentEntity,
+                  request.definition,
+                  entered,
+                  request.context.principalId,
+                ),
               );
               await lockTotalledParents(
                 client,
@@ -1103,7 +1111,14 @@ export class PostgresModuleRuntimeInterpreter
                     client,
                     line,
                     create as RegisteredRecordOperationDefinition,
-                    seed,
+                    await resolveStoredValues(
+                      client,
+                      currentStorage,
+                      line,
+                      create as RegisteredRecordOperationDefinition,
+                      seed,
+                      request.context.principalId,
+                    ),
                   );
                   await prepareMutation(
                     client,
@@ -1174,7 +1189,14 @@ export class PostgresModuleRuntimeInterpreter
                       client,
                       line,
                       create as RegisteredRecordOperationDefinition,
-                      seed,
+                      await resolveStoredValues(
+                        client,
+                        currentStorage,
+                        line,
+                        create as RegisteredRecordOperationDefinition,
+                        seed,
+                        request.context.principalId,
+                      ),
                     );
                     await prepareMutation(
                       client,
@@ -1558,6 +1580,246 @@ function pinnedStorageTargetCacheIdentity(
     key.releaseId,
     key.contentHash,
   ]);
+}
+
+/** Resolve from the pinned storage bindings in the writer's tenant and company.
+ * The ranked rows and the fallback share a statement snapshot. A failed read
+ * aborts the write. Only an empty set of matching ranked rows admits fallback.
+ */
+async function readResolvedValue(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  rule: CompiledResolvedValue,
+  input: MutationInput,
+  values: Readonly<Record<string, ImmutableJsonValue>>,
+  company: string | null,
+) {
+  const unreadable = () =>
+    failure(
+      'MODULE_RESOLVED_VALUE_READ_FAILED',
+      'A declared value source could not be read.',
+      rule.fieldId,
+    );
+  const relation = (id: string) => {
+    const found = storage.relations.find((r) => r.relationId === id);
+    if (!found) throw unreadable();
+    return found;
+  };
+  const column = (e: StorageEntity, id: string) => {
+    const found = e.columns.find((c) => c.canonicalFieldId === id);
+    if (!found) throw unreadable();
+    return quoted(found.physicalName);
+  };
+  const params: unknown[] = [];
+  const bind = (value: unknown) => parameter(params, value);
+  const from = (e: StorageEntity) =>
+    'north_star_module.' + quoted(e.physicalTableName);
+  const live = (e: StorageEntity, a: string) =>
+    [
+      a + '.tenant_id = north_star_internal.trusted_tenant_id()',
+      a + '.environment_id = north_star_internal.trusted_environment_id()',
+      a + '.' + quoted(e.archive.archivedAtColumn) + ' IS NULL',
+      ...(e.legalEntity
+        ? [
+            a +
+              '.' +
+              quoted(e.legalEntity.column) +
+              ' = ' +
+              bind(company) +
+              '::uuid',
+          ]
+        : []),
+    ].join(' AND ');
+  const parent = relation(rule.parentRelationId);
+  const header = requiredEntity(storage, parent.targetEntityId);
+  const ref = requiredEntity(storage, rule.referenceEntityId);
+  const table = requiredEntity(storage, rule.tables.entityId);
+  const rows = requiredEntity(storage, rule.rows.entityId);
+  const assigned = requiredEntity(storage, rule.tables.assignment.entityId);
+  const pk = (e: StorageEntity) => quoted(e.recordIdentity.column);
+  const fk = (id: string) => quoted(relation(id).relationColumn.physicalName);
+  const parentId =
+    input.expectedRevision === null
+      ? bind(input.relations[rule.parentRelationId] ?? null) + '::uuid'
+      : '(SELECT l.' +
+        fk(rule.parentRelationId) +
+        ' FROM ' +
+        from(entity) +
+        ' l WHERE ' +
+        live(entity, 'l') +
+        ' AND l.' +
+        pk(entity) +
+        ' = ' +
+        bind(input.recordId) +
+        '::uuid)';
+  const headerValue = (id: string) => 'h.' + column(header, id);
+  const matches = rule.tables.match.map((m) => {
+    const rhs =
+      'value' in m
+        ? bind(m.value)
+        : m.options
+          ? 'CASE ' +
+            headerValue(m.headerFieldId) +
+            ' ' +
+            m.options
+              .map(
+                (o) =>
+                  'WHEN ' +
+                  bind(o.label) +
+                  ' THEN ' +
+                  bind(o.optionId) +
+                  '::text',
+              )
+              .join(' ') +
+            ' END'
+          : headerValue(m.headerFieldId);
+    return 't.' + column(table, m.fieldId) + ' = ' + rhs;
+  });
+  const selector = values[rule.referenceFieldId];
+  const quantity = values[rule.rows.quantityFieldId];
+  const fallback =
+    'CASE ' +
+    headerValue(rule.sourceByHeader.headerFieldId) +
+    ' ' +
+    rule.sourceByHeader.cases
+      .map(
+        (c) =>
+          'WHEN ' + bind(c.value) + ' THEN f.' + column(ref, c.sourceFieldId),
+      )
+      .join(' ') +
+    ' END';
+  const sql = `WITH h AS (SELECT * FROM ${from(header)} h WHERE ${live(header, 'h')}
+                           AND h.${pk(header)} = ${parentId} FOR NO KEY UPDATE)
+    SELECT candidate.value::text AS ranked, candidate.source_id, candidate.table_id,
+           ${fallback}::text AS fallback, f.${pk(ref)} AS fallback_id
+      FROM h JOIN ${from(ref)} f ON ${live(ref, 'f')} AND f.${pk(ref)}::text = ${bind(selector ?? null)}
+      LEFT JOIN LATERAL (
+        SELECT r.${column(rows, rule.rows.valueFieldId)} AS value, r.${pk(rows)} AS source_id, t.${pk(table)} AS table_id
+          FROM ${from(table)} t JOIN ${from(rows)} r ON r.${fk(rule.rows.relationId)} = t.${pk(table)}
+         WHERE ${live(table, 't')} AND ${live(rows, 'r')}
+           ${matches.map((m) => 'AND ' + m).join(' ')}
+           AND r.${column(rows, rule.rows.referenceFieldId)} = f.${pk(ref)}::text
+           AND r.${column(rows, rule.rows.minimumFieldId)} <= ${bind(quantity ?? null)}::numeric
+           AND EXISTS (SELECT 1 FROM ${from(assigned)} a WHERE ${live(assigned, 'a')}
+                 AND a.${fk(rule.tables.assignment.relationId)} = t.${pk(table)}
+                 AND a.${column(assigned, rule.tables.assignment.fieldId)} = ${headerValue(rule.tables.assignment.headerFieldId)})
+         ORDER BY t.${column(table, rule.tables.rankFieldId)} DESC, t.${pk(table)},
+                  r.${column(rows, rule.rows.minimumFieldId)} DESC, r.${column(rows, rule.rows.valueFieldId)}, r.${pk(rows)}
+         LIMIT 1
+      ) candidate ON true`;
+  let row: QueryResultRow | undefined;
+  try {
+    row = (await client.query(sql, params)).rows[0];
+  } catch {
+    throw unreadable();
+  }
+  if (!row || (row.source_id === null && row.fallback === null))
+    throw failure(
+      'MODULE_RESOLVED_VALUE_UNAVAILABLE',
+      'No declared source supplies a value.',
+      rule.fieldId,
+    );
+  const ranked = row.source_id !== null;
+  const value: unknown = ranked ? row.ranked : row.fallback;
+  const source: unknown = ranked ? row.source_id : row.fallback_id;
+  if (
+    typeof value !== 'string' ||
+    !/^-?\d+(?:\.\d+)?$/u.test(value) ||
+    typeof source !== 'string' ||
+    (ranked && typeof row.table_id !== 'string')
+  )
+    throw unreadable();
+  return {
+    value,
+    source,
+    table: ranked ? String(row.table_id) : null,
+    basis: ranked ? rule.basis.ranked : rule.basis.fallback,
+  };
+}
+
+async function resolveStoredValues(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  definition:
+    | RegisteredRecordOperationDefinition
+    | RegisteredTransitionOperationDefinition,
+  input: MutationInput,
+  actor: string,
+): Promise<MutationInput> {
+  const rules = definition.inputContract?.resolvedValues;
+  if (!rules?.length) return input;
+  const update = definition.effect.kind === 'updateRecordEffect';
+  const prior = update
+    ? await loadRawRecord(client, entity, input.recordId, false, [], true)
+    : null;
+  if (update && !prior) return input;
+  const patch = { ...input.patch };
+  const values = { ...prior?.values, ...patch };
+  const company =
+    update && entity.legalEntity
+      ? await readRecordCompany(client, entity, input.recordId)
+      : (input.systemInput?.value ?? null);
+  for (const rule of rules) {
+    // Evidence comes only from this write or the locked row.
+    for (const id of [
+      rule.basisFieldId,
+      rule.actorFieldId,
+      rule.referenceValueFieldId,
+      rule.tableFieldId,
+      rule.sourceRowFieldId,
+    ])
+      delete patch[id];
+    const supplied = patch[rule.fieldId];
+    const old = prior?.values;
+    const changedPrice =
+      supplied != null && !sameDecimal(supplied, old?.[rule.fieldId]);
+    const changedInput =
+      !old ||
+      values[rule.referenceFieldId] !== old[rule.referenceFieldId] ||
+      !sameDecimal(
+        values[rule.rows.quantityFieldId],
+        old[rule.rows.quantityFieldId],
+      );
+    if (
+      old &&
+      (old[rule.basisFieldId] === rule.basis.override ||
+        (!changedInput && old[rule.basisFieldId] != null))
+    ) {
+      if (!changedPrice) delete patch[rule.fieldId];
+      else if (
+        old[rule.basisFieldId] === rule.basis.override ||
+        !sameDecimal(supplied, old[rule.referenceValueFieldId])
+      ) {
+        patch[rule.basisFieldId] = rule.basis.override;
+        patch[rule.actorFieldId] = actor;
+      }
+      continue;
+    }
+    // Legacy rows have no authoritative evidence. Leave an unrelated patch alone.
+    if (old && !changedInput && !changedPrice) {
+      delete patch[rule.fieldId];
+      continue;
+    }
+    const result = await readResolvedValue(
+      client,
+      storage,
+      entity,
+      rule,
+      input,
+      values,
+      company,
+    );
+    const override = changedPrice && !sameDecimal(supplied, result.value);
+    patch[rule.fieldId] = override ? supplied : result.value;
+    patch[rule.basisFieldId] = override ? rule.basis.override : result.basis;
+    patch[rule.actorFieldId] = override ? actor : null;
+    patch[rule.tableFieldId] = result.table;
+    patch[rule.sourceRowFieldId] = result.source;
+    patch[rule.referenceValueFieldId] = result.value;
+  }
+  return { ...input, patch };
 }
 
 /**
@@ -8133,6 +8395,26 @@ function validateMutationInput(
   input: MutationInput,
   surface?: unknown,
 ): MutationInput {
+  if (contract.resolvedValues?.length) {
+    const patch = { ...input.patch };
+    for (const rule of contract.resolvedValues) {
+      for (const id of [
+        rule.basisFieldId,
+        rule.actorFieldId,
+        rule.referenceValueFieldId,
+        rule.tableFieldId,
+        rule.sourceRowFieldId,
+      ])
+        delete patch[id];
+      const value = patch[rule.fieldId];
+      if (typeof value === 'string' && /^-?(?:0|[1-9]\d*)\.\d+$/u.test(value))
+        patch[rule.fieldId] = value
+          .replace(/0+$/u, '')
+          .replace(/\.$/u, '')
+          .replace(/^-0$/u, '0');
+    }
+    input = { ...input, patch };
+  }
   const clears = emptyScopedUniqueTextPatch(
     contract.fields,
     input.patch,
