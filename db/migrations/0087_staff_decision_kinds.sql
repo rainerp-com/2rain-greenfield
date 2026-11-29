@@ -22,14 +22,12 @@ DECLARE item jsonb; BEGIN
   item := north_star_internal.staff_release_terms(t,e,target,kind);
   IF item->>'maker'=p::text OR EXISTS (SELECT FROM jsonb_array_elements(NULLIF(item->'patches','null')) patch
     WHERE patch->>'author'=p::text) THEN RAISE EXCEPTION 'decision requires a separate approver'; END IF;
-  RETURN item;
-END $$;
+  RETURN item; END $$;
 
 CREATE FUNCTION north_star_internal.staff_retry_target(t uuid,e uuid,p uuid,company uuid,kind text,outcome text,target uuid)
 RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   PERFORM 1 FROM platform.workflow_runs WHERE tenant_id=t AND environment_id=e AND run_id=target FOR UPDATE;
-  RETURN north_star_internal.staff_retry_terms(t,e,target,company);
-END $$;
+  RETURN north_star_internal.staff_retry_terms(t,e,target,company); END $$;
 
 -- A consumer applies the database effect, returning any remaining work the
 -- verifier must perform in this transaction. A SQL-only writer returns 'complete'.
@@ -46,10 +44,8 @@ DECLARE target jsonb; journal_count integer; BEGIN
     SELECT count(*)::integer INTO journal_count FROM jsonb_array_elements(target->'journal') AS entry(value)
       WHERE entry.value->>1 IN ('REQUEST','RESULT');
     IF NOT platform.workflow_apply_remedy((target->>'run')::uuid,(target->>'previousFence')::bigint,
-      (target->>'fence')::bigint,'retry',journal_count) THEN RAISE EXCEPTION 'reviewed workflow Retry is unavailable'; END IF;
-  END LOOP;
-  RETURN 'verify-retry-runtime';
-END $$;
+      (target->>'fence')::bigint,'retry',journal_count) THEN RAISE EXCEPTION 'reviewed workflow Retry is unavailable'; END IF; END LOOP;
+  RETURN 'verify-retry-runtime'; END $$;
 
 CREATE FUNCTION north_star_internal.staff_release_choices(t uuid,e uuid)
 RETURNS TABLE (id uuid,company uuid,created_at timestamptz) LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -86,8 +82,7 @@ DECLARE registration platform.staff_decision_kinds; BEGIN
     OR (answer IS NULL AND cardinality(registration.outcomes) <> 1)
     OR (answer IS NOT NULL AND NOT (answer=ANY(registration.outcomes)))
     THEN RAISE EXCEPTION 'decision scope refused'; END IF;
-  RETURN registration;
-END $$;
+  RETURN registration; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.staff_decision_registration(text,text,uuid) FROM PUBLIC;
 
 ALTER TABLE platform.staff_decision_proofs
@@ -100,8 +95,7 @@ ALTER TABLE platform.staff_decision_proofs
 CREATE FUNCTION north_star_internal.staff_check_proof_registration() RETURNS trigger
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   PERFORM north_star_internal.staff_decision_registration(NEW.decision_kind,NEW.outcome,NEW.company_id);
-  RETURN NEW;
-END $$;
+  RETURN NEW; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.staff_check_proof_registration() FROM PUBLIC;
 CREATE TRIGGER staff_check_proof_registration BEFORE INSERT ON platform.staff_decision_proofs
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.staff_check_proof_registration();
@@ -123,11 +117,9 @@ DECLARE registration platform.staff_decision_kinds; target uuid; item jsonb; ite
     IF item IS NULL THEN RAISE EXCEPTION 'decision target unavailable'; END IF;
     item := item || jsonb_build_object('targetDigest',encode(sha256(convert_to(
       jsonb_build_array(1,t,e,company,kind,target,item)::text,'UTF8')),'hex'));
-    items := items || jsonb_build_array(item);
-  END LOOP;
+    items := items || jsonb_build_array(item); END LOOP;
   RETURN jsonb_build_object('version',1,'tenant',t,'environment',e,'company',company,'principal',p,'kind',kind,
-    'outcome',answer,'targets',items);
-END $$;
+    'outcome',answer,'targets',items); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.staff_decision_terms(uuid,uuid,uuid,uuid,text,uuid[],text) FROM PUBLIC;
 
 CREATE OR REPLACE FUNCTION north_star_internal.staff_decision_terms(t uuid,e uuid,p uuid,company uuid,kind text,ids uuid[])
@@ -141,8 +133,7 @@ DECLARE s platform.staff_sessions; BEGIN
   s := north_star_internal.staff_decision_session(t,e,identity_key);
   terms := north_star_internal.staff_decision_terms(t,e,s.principal_id,company,kind,ids,answer);
   digest := encode(sha256(convert_to(terms::text,'UTF8')),'hex');
-  RETURN NEXT;
-END $$;
+  RETURN NEXT; END $$;
 REVOKE ALL ON FUNCTION platform.staff_review_decision(uuid,uuid,bytea,uuid,text,uuid[],text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.staff_review_decision(uuid,uuid,bytea,uuid,text,uuid[],text) TO north_star_identity;
 
@@ -205,8 +196,7 @@ DECLARE proof platform.staff_decision_proofs; s platform.staff_sessions; identit
   IF sha256(convert_to(facts::text,'UTF8')) IS DISTINCT FROM proof.decision_digest THEN RAISE EXCEPTION 'reviewed decision changed'; END IF;
   EXECUTE format('SELECT north_star_internal.%I($1,$2)',registration.consume_function)
     INTO verifier_action USING proof,facts;
-  RETURN facts || jsonb_build_object('verifierAction',verifier_action);
-END $$;
+  RETURN facts || jsonb_build_object('verifierAction',verifier_action); END $$;
 REVOKE ALL ON FUNCTION platform.staff_apply_decision(uuid,uuid,uuid,text,uuid,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.staff_apply_decision(uuid,uuid,uuid,text,uuid,uuid) TO north_star_activation_verifier;
 
@@ -223,9 +213,7 @@ LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 DECLARE k platform.staff_decision_kinds; BEGIN
   FOR k IN SELECT * FROM platform.staff_decision_kinds WHERE choices_reader IS NOT NULL LOOP
     RETURN QUERY EXECUTE format('SELECT $3,c.id,c.company,c.created_at,$4 FROM north_star_internal.%I($1,$2) c
-      ORDER BY c.created_at DESC,c.id LIMIT 64',k.choices_reader) USING t,e,k.kind,k.outcomes[1];
-  END LOOP;
-END $$;
+      ORDER BY c.created_at DESC,c.id LIMIT 64',k.choices_reader) USING t,e,k.kind,k.outcomes[1]; END LOOP; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.staff_decision_candidates(uuid,uuid) FROM PUBLIC;
 
 CREATE OR REPLACE FUNCTION platform.staff_review_choices(t uuid,e uuid,identity_key bytea)
