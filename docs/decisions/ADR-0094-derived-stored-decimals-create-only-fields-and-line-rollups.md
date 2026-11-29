@@ -218,6 +218,26 @@ total is an ordinary header column that any header reader can read, sort and fil
 field-level read rule withholds a stored total from a reader who is not allowed the line query, or the owner reverses Q4
 for stored totals. s3 does not start until this is settled.
 
+### Amendment X12 (2026-11-29, packet X12-DERIVED-CHAINS, chartered gap X12): chains and derived totals
+
+This amends the "No chaining" RULING above, as that ruling required for chains.
+- **Same-row chains.** A stored derived value may read other derived values of its own row. The binder orders each
+  record type's derived values by dependency (ties by field ID, so a release with no chain keeps its slice-1 bytes),
+  refuses a cycle at compile by naming its path (`a -> b -> a`), and pins that order. The interpreter evaluates each value
+  exactly once per write, in pinned order, reading the values before it as the write leaves them; each rounds once to its
+  own declared scale and a dependent reads the rounded value. Readers refuse a pinned list out of order. Operation reader
+  `DERIVED_CHAIN_OPERATION_READER` (12 on the branch; renumbered at merge) tops the operation ladder when any chain exists.
+- **Derived totals** (`derivedTotals`, optional v6): a non-stored header value computed on read from the get's totals,
+  the stored decimals the get selects and earlier derived totals, rounded half away from zero to its declared scale,
+  overflow refused by name. It must read a total or another derived total. It is WITHHELD when any operand is withheld
+  or not returned. A stored derived value never reads a total or a derived total. Query reader
+  `DERIVED_TOTAL_QUERY_READER` (8 on the branch).
+- **The s2 member and gaps b and c.** `addDerivedValue` declares a derived value, a total, a derived total or a
+  create-only field. The b/c admission check ships with it: Customize approval refuses a stored computation added, changed
+  or removed while its record type holds LIVE rows (`CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS`; release verification archives
+  every probe record it creates, so archived rows do not count, and a restored row keeps its earlier stored values until
+  its next update: first-tenant owed). A derived total needs no check.
+
 ## Consequences
 
 - A release that omits every key here compiles byte-identically. Every emission (`derivedFields`, `createOnlyFieldIds`,

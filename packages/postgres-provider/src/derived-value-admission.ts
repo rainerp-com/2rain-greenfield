@@ -66,7 +66,9 @@ export function changedStoredComputations(
 }
 
 /** The parent release's physical table of each entity it stores. */
-function physicalTables(release: ParsedRelease): ReadonlyMap<string, string> {
+function physicalTables(
+  release: ParsedRelease,
+): ReadonlyMap<string, { table: string; archivedAt: string }> {
   const { releaseManifest, artifacts } = release.compiled.bundle;
   const reference = releaseManifest.projections.find(
     (entry) => entry.familyId === PROJECTION_FAMILY_IDS.storageTarget,
@@ -85,26 +87,33 @@ function physicalTables(release: ParsedRelease): ReadonlyMap<string, string> {
   const payloads = chunks.length
     ? chunks.map(({ contentHash }) => decode(contentHash))
     : [manifest];
-  const tables = new Map<string, string>();
+  const tables = new Map<string, { table: string; archivedAt: string }>();
   for (const payload of payloads)
     for (const entity of (payload?.entities as
-      readonly { entityId: string; physicalTableName: string }[] | undefined) ??
-      [])
-      tables.set(entity.entityId, entity.physicalTableName);
+      | readonly {
+          entityId: string;
+          physicalTableName: string;
+          archive?: { archivedAtColumn?: string };
+        }[]
+      | undefined) ?? [])
+      tables.set(entity.entityId, {
+        table: entity.physicalTableName,
+        archivedAt: entity.archive?.archivedAtColumn ?? 'archived_at',
+      });
   return tables;
 }
 
 export class StoredComputationOnRowsRefusal extends Error {
   constructor(readonly entityId: string) {
     super(
-      'A stored computed value cannot be added or changed on a record type that already has records.',
+      `A stored computed value cannot be added or changed on a record type that already has records (${entityId}).`,
     );
   }
 }
 
 /**
  * Refuses (by name) when any changed stored computation governs a record
- * type that holds a row in this tenant environment. An entity the parent does
+ * type that holds a live row in this tenant environment. An entity the parent does
  * not store yet holds no rows.
  */
 export async function assertStoredComputationsOnEmptyTables(
@@ -122,13 +131,19 @@ export async function assertStoredComputationsOnEmptyTables(
   if (!changed.length) return;
   const tables = physicalTables(parent);
   for (const entityId of changed) {
-    const table = tables.get(entityId);
-    if (!table) continue;
-    if (!/^[a-z_][a-z0-9_]{0,62}$/u.test(table))
-      throw new TypeError(`unexpected physical table name for ${entityId}`);
+    const stored = tables.get(entityId);
+    if (!stored) continue;
+    const { table, archivedAt } = stored;
+    const name = /^[a-z_][a-z0-9_]{0,62}$/u;
+    if (!name.test(table) || !name.test(archivedAt))
+      throw new TypeError(`unexpected physical names for ${entityId}`);
+    // LIVE rows: release verification archives every probe record it
+    // creates, so archived rows include those (FIRST-TENANT-OWED: a restored
+    // row keeps the values stored before the rule until its next update).
     const held = await pool.query(
       `SELECT 1 FROM north_star_module."${table}"
-        WHERE tenant_id = $1 AND environment_id = $2 LIMIT 1`,
+        WHERE tenant_id = $1 AND environment_id = $2
+          AND "${archivedAt}" IS NULL LIMIT 1`,
       [scope.tenantId, scope.environmentId],
     );
     if (held.rowCount) throw new StoredComputationOnRowsRefusal(entityId);
