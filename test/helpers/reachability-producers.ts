@@ -361,6 +361,16 @@ export const reachabilityProducers = [
     'apps/web/playwright.customization.config.ts',
   ),
   playwrightProducer(
+    'browser-customization-fields',
+    'test:browser:customization-fields',
+    'apps/web/playwright.customization-fields.config.ts',
+  ),
+  playwrightProducer(
+    'browser-customization-orders',
+    'test:browser:customization-orders',
+    'apps/web/playwright.customization-orders.config.ts',
+  ),
+  playwrightProducer(
     'browser-rules',
     'test:browser:rules',
     'apps/web/playwright.rules.config.ts',

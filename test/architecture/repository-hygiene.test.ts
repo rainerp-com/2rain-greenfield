@@ -987,6 +987,8 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:browser:inventory',
     'corepack pnpm test:browser:composed',
     'corepack pnpm test:browser:customization',
+    'corepack pnpm test:browser:customization-fields',
+    'corepack pnpm test:browser:customization-orders',
     'corepack pnpm test:browser:rules',
     'corepack pnpm check:reachability',
   ];

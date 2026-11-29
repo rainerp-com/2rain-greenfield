@@ -260,6 +260,8 @@ echo "PERFORMANCE_GATE_PASS_SHA=$SHA" | tee -a "$LOG"
   corepack pnpm test:browser:inventory &&
   corepack pnpm test:browser:composed &&
   corepack pnpm test:browser:customization &&
+  corepack pnpm test:browser:customization-fields &&
+  corepack pnpm test:browser:customization-orders &&
   corepack pnpm test:browser:rules
 } 2>&1 | tee -a "$LOG"
 RC="${PIPESTATUS[0]}"

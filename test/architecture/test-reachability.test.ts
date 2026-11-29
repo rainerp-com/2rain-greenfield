@@ -795,7 +795,18 @@ test('the Playwright producers run every browser spec in exactly one job and rep
   );
   assert.ok(composed.length > 0, 'no composed-application journey was found');
   const customizationJobs = new Map([
-    ['customize.composed-application.spec.ts', 'browser-customization'],
+    [
+      'customize-journey-screens.composed-application.spec.ts',
+      'browser-customization',
+    ],
+    [
+      'customize-journey-fields.composed-application.spec.ts',
+      'browser-customization-fields',
+    ],
+    [
+      'customize-journey-orders.composed-application.spec.ts',
+      'browser-customization-orders',
+    ],
     ['customize-formulas.composed-application.spec.ts', 'browser-rules'],
     ['customize-inspection.composed-application.spec.ts', 'browser-rules'],
     ['customize-rules.composed-application.spec.ts', 'browser-rules'],

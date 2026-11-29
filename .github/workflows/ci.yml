@@ -960,6 +960,76 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  browser-customization-fields:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: Customization fields browser runner
+    runs-on: ubuntu-24.04
+    # Main's last five greens took 12.2-12.6 minutes. On a slow runner the
+    # same six tests took 16.5 and Chromium's system deps 3.1 (20.2 in all).
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Install Chromium
+        uses: ./.github/actions/install-chromium
+      - name: Run customization browser tests
+        run: corepack pnpm test:browser:customization-fields
+      - name: Retain customization browser executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-browser-customization-fields-${{ github.sha }}
+          path: test-results/reachability/browser-customization-fields.json
+          if-no-files-found: error
+          retention-days: 7
+
+  browser-customization-orders:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: Customization orders browser runner
+    runs-on: ubuntu-24.04
+    # Main's last five greens took 12.2-12.6 minutes. On a slow runner the
+    # same six tests took 16.5 and Chromium's system deps 3.1 (20.2 in all).
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Install Chromium
+        uses: ./.github/actions/install-chromium
+      - name: Run customization browser tests
+        run: corepack pnpm test:browser:customization-orders
+      - name: Retain customization browser executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-browser-customization-orders-${{ github.sha }}
+          path: test-results/reachability/browser-customization-orders.json
+          if-no-files-found: error
+          retention-days: 7
+
   browser-rules:
     needs: select
     if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
@@ -1102,6 +1172,8 @@ jobs:
       - browser-inventory
       - browser-composed
       - browser-customization
+      - browser-customization-fields
+      - browser-customization-orders
       - browser-rules
       - observability
     runs-on: ubuntu-24.04
