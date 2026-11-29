@@ -43,6 +43,7 @@ import {
 import { calculatedDisplayFieldSchema } from './calculated-display-schema.js';
 import { formulaValidationRuleSchema } from './formula-validation-schema.js';
 import { lineTotalsSchemas } from './line-totals-schema.js';
+import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
@@ -3430,6 +3431,7 @@ const v6NormalizedShape = {
   calculatedDisplayFields,
   ...lineTotals,
   ...openItems,
+  ...progressDeclarations,
   ...documentTaxes,
   operationRoleNarrowings,
   queries: z.array(normalizedV6QueryDefinition),
@@ -3582,6 +3584,7 @@ const v6AuthoredShape = {
   calculatedDisplayFields,
   ...lineTotals,
   ...openItems,
+  ...progressDeclarations,
   ...documentTaxes,
   operationRoleNarrowings,
   queries: z.array(authoredV6QueryDefinition),

@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  bindProgress,
+  normalizeApplicationPackage,
+  progressCatalogMatches,
+} from '../../packages/canonical-model/src/index.js';
+import { progressFixture } from '../fixtures/progress-quantity.js';
+import type { Authored } from '../helpers/line-totals-fixture.js';
+
+function normalized(authored: Authored) {
+  return normalizeApplicationPackage(authored);
+}
+test('progress binds two leaf documents to a single source measure and fences all source edits', () => {
+  for (const authored of [
+    progressFixture(),
+    progressFixture('Production order', ['Inspection log', 'Transfer log']),
+  ]) {
+    const revision = normalized(authored);
+    const bound = bindProgress(revision);
+    assert.ok(bound.status === 'bound', JSON.stringify(bound));
+    const blocks = [...bound.operations.values()];
+    assert.deepEqual(blocks.map((b) => b.action).sort(), [
+      'apply',
+      'apply',
+      'floor',
+      'floor',
+      'undo',
+      'undo',
+    ]);
+    for (const block of blocks)
+      if (block.action !== 'floor') {
+        assert.equal(
+          block.links[0]!.measure.id,
+          authored.progressMeasures[0].id,
+        );
+        assert.equal(
+          block.links[0]!.link.measureId,
+          authored.progressMeasures[0].id,
+        );
+      }
+    const operations = [...bound.operations].map(([operationId, progress]) => ({
+      operationId,
+      progress,
+    }));
+    assert.ok(progressCatalogMatches(revision, { operations }));
+    assert.equal(
+      progressCatalogMatches(revision, { operations: operations.slice(1) }),
+      false,
+    );
+  }
+});
+
+test('progress refuses unguarded generic writers, counted transitions, non-leaf targets and unsafe roles by name', () => {
+  const original = progressFixture();
+  const cases: [string, (a: Authored) => void, RegExp][] = [
+    [
+      'no header guard',
+      (a) => {
+        a.operations = a.operations.filter(
+          (op: Authored) =>
+            op.operationId !==
+            'northstar.app:operation.custom_work_ticket_update',
+        );
+      },
+      /line writers/u,
+    ],
+    ...['update', 'archive', 'restore'].map(
+      (kind): [string, (a: Authored) => void, RegExp] => [
+        kind,
+        (a) => {
+          const op = a.operations.find((o: Authored) =>
+            o.operationId.endsWith('custom_work_ticket_' + kind),
+          );
+          delete op.precondition;
+        },
+        /draft-only/u,
+      ],
+    ),
+    [
+      'extra counted transition',
+      (a) => {
+        const m = a.stateMachines.find(
+          (m: Authored) =>
+            m.entity.targetId === a.progressLinks[0].targetHeaderType,
+        );
+        m.transitions.push({
+          ...m.transitions[0],
+          orderKey:999, transitionId: 'northstar.app:transition.other',
+        });
+      },
+      /Every transition/u,
+    ],
+    [
+      'missing undo seat',
+      (a) => {
+        a.operations = a.operations.filter(
+          (op: Authored) =>
+            op.effect.transition?.targetId !==
+            a.progressLinks[0].undoTransition,
+        );
+      },
+      /Both progress transitions/u,
+    ],
+    [
+      'source is a target',
+      (a) => {
+        a.progressLinks[0].targetLineType =
+          a.progressMeasures[0].sourceLineType;
+      },
+      /leaf/u,
+    ],
+    [
+      'shared source',
+      (a) => {
+        a.entities.find(
+          (e: Authored) => e.entityId === a.progressMeasures[0].sourceLineType,
+        ).companyOwnership = 'tenantShared';
+      },
+      /company-scoped/u,
+    ],
+    [
+      'shared target',
+      (a) => {
+        a.entities.find(
+          (e: Authored) => e.entityId === a.progressLinks[0].targetLineType,
+        ).companyOwnership = 'tenantShared';
+      },
+      /company-scoped/u,
+    ],
+    [
+      'optional link',
+      (a) => {
+        a.relations.find(
+          (r: Authored) => r.relationId === a.progressLinks[0].sourceRelation,
+        ).required = false;
+      },
+      /company-scoped/u,
+    ],
+    [
+      'inexact cap',
+      (a) => {
+        a.progressMeasures[0].cap.fieldId = a.progressMeasures[0].unitField;
+      },
+      /exact quantity/u,
+    ],
+    [
+      'inexact target',
+      (a) => {
+        a.progressLinks[0].quantityField = a.progressLinks[0].unitField;
+      },
+      /exact consumed/u,
+    ],
+  ];
+  for (const [name, mutate, reason] of cases) {
+    const a = structuredClone(original);
+    mutate(a);
+    const result = bindProgress(normalized(a));
+    assert.ok(result.status === 'refused', name);
+    assert.match(result.message, reason, name);
+    assert.ok(result.subjectId, name);
+  }
+  for (const id of [
+    original.progressMeasures[0].sourceParentRelation,
+    original.progressLinks[0].lineParentRelation,
+    original.progressLinks[0].sourceRelation,
+  ])
+    assert.equal(
+      bindProgress(normalized(original), (r) => r !== id).status,
+      'refused',
+      id,
+    );
+});

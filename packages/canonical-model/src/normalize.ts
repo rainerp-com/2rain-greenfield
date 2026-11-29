@@ -432,6 +432,18 @@ export function normalizeApplicationPackage(
           compareCodeUnits(left.fieldId, right.fieldId),
         ),
       }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.progressMeasures && {
+        progressMeasures: [...authored.progressMeasures].sort((a, b) =>
+          compareCodeUnits(a.id, b.id),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.progressLinks && {
+        progressLinks: [...authored.progressLinks].sort((a, b) =>
+          compareCodeUnits(a.id, b.id),
+        ),
+      }),
     // OPEN-ITEM-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.openItems && {

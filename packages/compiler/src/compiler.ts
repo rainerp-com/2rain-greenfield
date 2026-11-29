@@ -85,6 +85,7 @@ import {
   OPEN_ITEM_POSTING_READER,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
+import {declaresProgress,PROGRESS_OPERATION_READER,bindProgress,progressCatalogMatches} from '../../canonical-model/src/progress.js';
 import {
   LINE_TRANSITION_OPERATION_READER,
   lineTransitionGuards,
@@ -597,6 +598,20 @@ function compileApplicationInternal(
     );
     return failure(
       [{ ...diagnostic, rule: lineTotals.message }],
+      maximumDiagnostics,
+    );
+  }
+
+  const progress = bindProgress(packageRevision);
+  if (progress.status === 'refused') {
+    const diagnostic = compilerDiagnostic(
+      'COMPILER_TYPE_INVALID',
+      'typeCheck',
+      progress.path,
+      progress.subjectId,
+    );
+    return failure(
+      [{ ...diagnostic, rule: progress.message }],
       maximumDiagnostics,
     );
   }
@@ -2492,29 +2507,31 @@ function verifyCompleteness(
     // posting reader (G12), then the document-tax reader (TAX-2), then the
     // line-transition reader (LINE-ROWS-1), then the document-posting reader
     // (DOCUMENT-POSTING), then the open-item reader (OPEN-ITEM-1).
-    (lineTotalsReaderFloors(packageRevision)?.chained
-      ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-      : hasOpenItemPostings(packageRevision)
-        ? operationFloor !== OPEN_ITEM_POSTING_READER
-        : declaresDocumentTaxes(packageRevision)
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitionGuards(packageRevision).size > 0
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : hasDocumentPosting(packageRevision)
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : declaresOpenItems(packageRevision)
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotalsRaiseOperationFloor(packageRevision)
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : hasRecordTemplateBinding(packageRevision)
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : hasBookingOperations(packageRevision)
-                      ? operationFloor !== bookingReaderFloor(packageRevision)
-                      : declaredRules &&
-                        operationFloor !==
-                          requiredFormulaValidationOperationReader(
-                            declaredRules,
-                          )) ||
+    (declaresProgress(packageRevision)
+      ? operationFloor !== PROGRESS_OPERATION_READER
+      : lineTotalsReaderFloors(packageRevision)?.chained
+        ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+        : hasOpenItemPostings(packageRevision)
+          ? operationFloor !== OPEN_ITEM_POSTING_READER
+          : declaresDocumentTaxes(packageRevision)
+            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+            : lineTransitionGuards(packageRevision).size > 0
+              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+              : hasDocumentPosting(packageRevision)
+                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                : declaresOpenItems(packageRevision)
+                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                  : lineTotalsRaiseOperationFloor(packageRevision)
+                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                    : hasRecordTemplateBinding(packageRevision)
+                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                      : hasBookingOperations(packageRevision)
+                        ? operationFloor !== bookingReaderFloor(packageRevision)
+                        : declaredRules &&
+                          operationFloor !==
+                            requiredFormulaValidationOperationReader(
+                              declaredRules,
+                            )) ||
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
     // X12: the derived-total reader tops the query ladder.
@@ -2582,6 +2599,24 @@ function verifyCompleteness(
   ) as StorageTargetPayload;
   // DOCUMENT-POSTING: every block checked against its registered engine, and
   // carried into the operation catalog byte-equal.
+  if (
+    !progressCatalogMatches(
+      packageRevision,
+      byFamily.get(PROJECTION_FAMILY_IDS.operationCatalog),
+      (id) =>
+        isStorageTargetV1(emittedStorage) &&
+        companyScopedRelation(emittedStorage, id),
+    )
+  ) {
+    diagnostics.push(
+      compilerDiagnostic(
+        'COMPILER_PROJECTION_INVARIANT_FAILED',
+        'verifyCompleteness',
+        '$.progressLinks',
+        packageRevision.package.packageId,
+      ),
+    );
+  }
   const documentPostingProblem = documentPostingDeclarationProblem(
     packageRevision,
     {
