@@ -31,6 +31,36 @@
           "expected": "north_star_runtime registered a decision kind"
         }
       ]
+    },
+    {
+      "name": "staff-registry-review-target-limit",
+      "claim": "Review refuses a batch for a single-target kind before the passkey ceremony.",
+      "file": "db/migrations/0087_staff_decision_kinds.sql",
+      "original": "staff_decision_registration(kind,answer,company,cardinality(ids));",
+      "replacement": "staff_decision_registration(kind,answer,company,1);",
+      "test": { "files": ["test/postgres/staff-decision-registry.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/staff-decision-registry.test.ts",
+          "name": "a single-target kind refuses a batch at review",
+          "expected": "single-target review admitted two targets"
+        }
+      ]
+    },
+    {
+      "name": "staff-registry-kind-authority",
+      "claim": "A release-eligible approver must also pass the registered kind's authority predicate.",
+      "file": "db/migrations/0087_staff_decision_kinds.sql",
+      "original": "format('SELECT north_star_internal.%I($1,$2,$3,$4,$5,$6,$7)',registration.authority_function)",
+      "replacement": "format('SELECT north_star_internal.%I($1,$2,$3,$4,$5,$6,$7)','staff_release_approver_authority')",
+      "test": { "files": ["test/postgres/staff-decision-registry.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/staff-decision-registry.test.ts",
+          "name": "a kind can require authority beyond release approval",
+          "expected": "review ignored the registered authority"
+        }
+      ]
     }
   ]
 }
