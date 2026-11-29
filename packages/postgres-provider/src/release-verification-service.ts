@@ -1,4 +1,8 @@
 import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
+import {
+  civilDateText,
+  civilDayNumber,
+} from '../../canonical-model/src/date-maths.js';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
 import {
   assertWorkflowEvidence,
@@ -2609,7 +2613,11 @@ class SemanticVerificationExecutor {
               inputOverrides[field.fieldId],
             )
           : operands.has(field.fieldId)
-            ? operands.get(field.fieldId)
+            ? dateTimeFixtureValue(
+                storageEntity,
+                field.fieldId,
+                operands.get(field.fieldId),
+              )
             : verificationFieldValue(field, token, storageEntity),
       ]),
     );
@@ -3525,7 +3533,8 @@ function derivedOperandValues(
     // X7: every date gets one day and every date-time one time (and a
     // witness moves them by a day or an hour or two), so a duration stays
     // well inside this bound in any unit.
-    if (term.kind === 'duration') return 10_000;
+    if (term.kind === 'duration')
+      return { days: 10_000, hours: 240_000, minutes: 15_000_000 }[term.unit];
     if (term.kind === 'shift') return 0;
     const left = bound(term.left);
     const right = bound(term.right);
@@ -3584,6 +3593,34 @@ function derivedOperandValues(
     }
   }
   for (const fieldId of fallback) out.set(fieldId, '1');
+  // X7: a duration's end is 1000 to 9999 days after its start (every date
+  // gets 2026-01-01 and every date-time 12:34 that day), so the derived value
+  // is as token-distinct as a scale-0 operand above, never the "0" a search
+  // probe would find inside other sentinel text.
+  const ends = new Set<string>();
+  const visit = (term: CompiledDerivedField['expression']): void => {
+    if (
+      term.kind === 'duration' &&
+      term.to.kind === 'field' &&
+      !derivedById.has(term.to.fieldId) &&
+      !(term.from.kind === 'field' && term.from.fieldId === term.to.fieldId)
+    )
+      ends.add(term.to.fieldId);
+    if (term.kind === 'arithmetic') [term.left, term.right].forEach(visit);
+    if (term.kind === 'duration') [term.from, term.to].forEach(visit);
+    if (term.kind === 'shift') [term.from, term.amount].forEach(visit);
+  };
+  for (const field of derived) visit(field.expression);
+  for (const fieldId of ends) {
+    const kind = fields.find((field) => field.fieldId === fieldId)?.fieldKind;
+    const date = civilDateText(
+      civilDayNumber('2026-01-01')! +
+        1000 +
+        (digest(fieldId).readUInt16BE(2) % 9000),
+    )!;
+    if (kind === 'dateFieldType') out.set(fieldId, date);
+    else if (kind === 'dateTimeFieldType') out.set(fieldId, `${date}T12:34`);
+  }
   return out;
 }
 
