@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { DRAFT_CUSTOMIZATION_TOOL } from '../../packages/customization/src/index.js';
-import { scriptedModel } from '../../packages/operations-agent/src/index.js';
+import { scriptedDrafter } from '../helpers/drafting-kind-choice.js';
 import { withAgentWorlds } from '../agent/agent-world.js';
 import { BUILD_CASES } from '../agent/build-eval-cases.js';
 import { runBuildCase } from '../agent/build-eval.js';
@@ -116,7 +116,7 @@ test(
         try {
           const found = BUILD_CASES.find((c) => c.id === id)!;
           return await runBuildCase(world, found, {
-            provider: () => scriptedModel([draft(ratePlan)]),
+            provider: () => scriptedDrafter([draft(ratePlan)]),
             log: () => {},
           });
         } finally {

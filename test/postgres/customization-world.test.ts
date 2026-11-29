@@ -6,6 +6,7 @@
  * harness's own end-state checks under the customized release, and again after
  * the rollback.
  */
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -63,13 +64,21 @@ const request =
  */
 const scriptedDrafter: DraftingModel = {
   modelId: 'scripted',
-  next: () =>
-    Promise.resolve({
-      text: '',
-      toolCalls: [
-        { id: 'draft-1', input: equipment, name: DRAFT_CUSTOMIZATION_TOOL },
-      ],
-    }),
+  next: (request) =>
+    Promise.resolve(
+      choosesKinds(request)
+        ? kindChoice([equipment])
+        : {
+            text: '',
+            toolCalls: [
+              {
+                id: 'draft-1',
+                input: equipment,
+                name: DRAFT_CUSTOMIZATION_TOOL,
+              },
+            ],
+          },
+    ),
 };
 
 test(

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { scriptedModel } from '../../packages/operations-agent/src/index.js';
+import type { scriptedModel } from '../../packages/operations-agent/src/index.js';
+import { scriptedDrafter } from '../helpers/drafting-kind-choice.js';
 import { withAgentWorlds } from '../agent/agent-world.js';
 import {
   runBuildCase,
@@ -23,7 +24,7 @@ test(
         const log: Record<string, unknown>[] = [];
         try {
           const result = await runBuildCase(world, byId(id), {
-            provider: () => scriptedModel(steps),
+            provider: () => scriptedDrafter(steps),
             log: (entry) => log.push(entry),
           });
           results.push(result);

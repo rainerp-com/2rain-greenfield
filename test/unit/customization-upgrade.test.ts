@@ -1,4 +1,5 @@
 import { DRAFTER_EXCEPTIONS } from '../../packages/customization/src/ai-draft-kinds.js';
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
   RECORD_TEMPLATE_CASES,
   templateBindingMisses,
@@ -774,30 +775,33 @@ test('record template bindings reproduce their authoring root and survive indepe
       const proposal = await customization.draftPatchFromRequest(
         {
           modelId: 'template-builder-parity',
-          next: async ({ tools }) => ({
-            text: '',
-            toolCalls: [
-              {
-                id: 'binding',
-                name: tools[0]!.name,
-                input: {
-                  kind: active.kind,
-                  templateBinding: {
-                    formId: active.body.formId,
-                    contextId: null,
-                    required: true,
-                    lifecycle: 'active',
-                    fields: active.body.columns.map(
-                      ({ fieldId, copyEligible }) => ({
-                        fieldId,
-                        copyEligible,
-                      }),
-                    ),
-                  },
+          next: async ({ tools }) =>
+            choosesKinds({ tools })
+              ? kindChoice([{ kind: active.kind }])
+              : {
+                  text: '',
+                  toolCalls: [
+                    {
+                      id: 'binding',
+                      name: tools[0]!.name,
+                      input: {
+                        kind: active.kind,
+                        templateBinding: {
+                          formId: active.body.formId,
+                          contextId: null,
+                          required: true,
+                          lifecycle: 'active',
+                          fields: active.body.columns.map(
+                            ({ fieldId, copyEligible }) => ({
+                              fieldId,
+                              copyEligible,
+                            }),
+                          ),
+                        },
+                      },
+                    },
+                  ],
                 },
-              },
-            ],
-          }),
         },
         'Use reviewed templates for the steps in this collection.',
         customization.customizationTargets(
@@ -1741,19 +1745,22 @@ test('the record template eval cases score a drafted binding in three businesses
       const drafted = await customization.draftPatchFromRequest(
         {
           modelId: 'template-eval-scripted',
-          next: async ({ tools }) => ({
-            text: '',
-            toolCalls: [
-              {
-                id: 'binding',
-                name: tools[0]!.name,
-                input: {
-                  kind: 'addRecordTemplateBindingRevision',
-                  templateBinding: input,
+          next: async ({ tools }) =>
+            choosesKinds({ tools })
+              ? kindChoice([{ kind: 'addRecordTemplateBindingRevision' }])
+              : {
+                  text: '',
+                  toolCalls: [
+                    {
+                      id: 'binding',
+                      name: tools[0]!.name,
+                      input: {
+                        kind: 'addRecordTemplateBindingRevision',
+                        templateBinding: input,
+                      },
+                    },
+                  ],
                 },
-              },
-            ],
-          }),
         },
         c.request,
         before,

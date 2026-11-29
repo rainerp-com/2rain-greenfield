@@ -11,6 +11,10 @@ import {
   type ModelAdapter,
 } from '../../../../packages/operations-agent/src/index.js';
 import { withEphemeralPostgres } from '../../../../test/helpers/postgres.js';
+import {
+  choosesKinds,
+  kindChoice,
+} from '../../../../test/helpers/drafting-kind-choice.js';
 
 /** The nth record id the first `erp_query` returned in the conversation. */
 function queriedRecord(
@@ -160,6 +164,18 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
           next: async (request) => {
             expect(request.signal).toBeDefined();
             expect(request.maxOutputTokens).toBeGreaterThan(0);
+            // DRAFT-BUDGET-1: the first stage chooses kinds from the catalog.
+            if (choosesKinds(request))
+              return {
+                ...kindChoice([{ kind: 'saveWorkflow' }]),
+                stop: 'tools',
+                usage: {
+                  inputTokens: 0,
+                  cacheReadTokens: 0,
+                  cacheWriteTokens: 0,
+                  outputTokens: 0,
+                },
+              };
             return {
               text: '',
               stop: 'tools',
