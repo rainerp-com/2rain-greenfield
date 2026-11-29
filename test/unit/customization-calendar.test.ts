@@ -15,6 +15,7 @@ import {
   type CalendarSource,
   type CalendarModel,
 } from '../../packages/canonical-model/src/index.js';
+import { dateTimeConsumerRefusal } from '../../packages/canonical-model/src/date-time-field.js';
 import { calendarBindingsProblem } from '../../packages/postgres-provider/src/calendar-admission.js';
 import {
   calendarEntry,
@@ -259,4 +260,42 @@ test('a repeated 01:30 business boundary assigns the second 01:15 to the new civ
   const w = calendarWindow('day', undefined, axis.zone, '01:30:00', instant);
   assert.equal(w.date, '2026-11-01');
   assert.equal(w.dayAt(instant), '2026-11-01');
+});
+
+test('a captured appointment is admitted as a typed Calendar point or a display fact, and refused as an ordinary endpoint', () => {
+  const fieldId = 'northstar.app:field.custom_job_appointment';
+  const ids = new Set([fieldId]);
+  const consumer = (sources: unknown[], lifecycle = 'active') => ({
+    surfaces: [
+      {
+        lifecycle,
+        calendar: {
+          body: {
+            sources,
+            facts: [{ fieldId, fieldType: 'dateTimeFieldType' }],
+          },
+        },
+      },
+    ],
+  });
+  assert.equal(
+    dateTimeConsumerRefusal(consumer([{ kind: 'typedPoint', fieldId }]), ids),
+    null,
+  );
+  assert.ok(
+    dateTimeConsumerRefusal(consumer([{ kind: 'point', fieldId }]), ids),
+  );
+  assert.ok(
+    dateTimeConsumerRefusal(
+      consumer([{ kind: 'pair', start: { fieldId } }]),
+      ids,
+    ),
+  );
+  assert.equal(
+    dateTimeConsumerRefusal(
+      consumer([{ kind: 'point', fieldId }], 'retired'),
+      ids,
+    ),
+    null,
+  );
 });

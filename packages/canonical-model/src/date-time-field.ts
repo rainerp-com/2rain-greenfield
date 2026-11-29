@@ -452,6 +452,8 @@ const ADMITTED = new Set([
   'surfaces.composition.fields.field',
   'surfaces.composition.children.columns.field',
   'surfaces.list.columns.field',
+  'surfaces.calendar.body.facts.fieldId',
+  'surfaces.calendar.body.title.fieldId',
   'formulaRules.fieldAnchors',
   // G1: an engine role that reads an instant reads the logical value's stored
   // UTC instant (and checks its captured zone) through the engine-role
@@ -502,6 +504,11 @@ export function dateTimeConsumerRefusal(
       if (!ids.has(value)) return;
       const path = keys.join('.');
       if (ADMITTED.has(path) || path.startsWith('surfaces.layouts.')) return;
+      if (
+        path === 'surfaces.calendar.body.sources.fieldId' &&
+        ancestors.at(-1)?.kind === 'typedPoint'
+      )
+        return;
       if (path.startsWith('formulaRules.')) {
         const operand = ancestors.findLast(
           (node) => node.kind === 'field' || node.kind === 'path',
@@ -544,8 +551,16 @@ export function dateTimeConsumerRefusal(
     }
     if (value && typeof value === 'object') {
       const node = value as Json;
-      for (const [key, child] of Object.entries(node))
+      for (const [key, child] of Object.entries(node)) {
+        if (
+          key === 'calendar' &&
+          keys.length === 1 &&
+          keys[0] === 'surfaces' &&
+          node.lifecycle === 'retired'
+        )
+          continue;
         walk(child, [...keys, key], [...ancestors, node]);
+      }
     }
   };
   walk(def, [], []);
