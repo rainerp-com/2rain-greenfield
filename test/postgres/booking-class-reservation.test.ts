@@ -302,7 +302,7 @@ const run = async (only: string): Promise<void> => {
         const out = await confirmed(2, 71, '08:00-09:00', 'unit', true);
         const next = await confirmed(4, 70, '09:00-11:00');
         const pinned = await confirmed(6, 70, '11:00-12:00');
-        await ok('assignUnit', assign(6, pinned, 71));
+        const reserved = await ok('assignUnit', assign(6, pinned, 71));
         await clock('2030-02-12T15:05Z');
         await ok('start', terms(2, out), 'unit');
         await clock('2030-02-12T16:05Z');
@@ -310,6 +310,15 @@ const run = async (only: string): Promise<void> => {
           (await apply('assignUnit', assign(4, next, 71))).refused,
           'booking.classUnitTaken',
           'assigned an overdue unit',
+        );
+        assert.equal(
+          (
+            await apply('changeInterval', {
+              ...terms(6, reserved),
+              interval: local('11:00-13:00'),
+            })
+          ).refused,
+          'booking.classUnitTaken',
         );
         const conflict = await one(70, utc('11:00-12:00'));
         assert.deepEqual([conflict.available, conflict.conflict], ['0', true]);
@@ -347,7 +356,7 @@ const run = async (only: string): Promise<void> => {
         await confirmed(2, 71, '09:00-10:00', 'unit');
         const result = await apply(
           'recordOutage',
-          outage(4, 71, '09:00-12:00'),
+          outage(2, 71, '09:00-12:00'),
         );
         assert.equal(
           result.state,

@@ -109,7 +109,7 @@ CREATE INDEX booking_class_places ON platform.booking_commitments (tenant_id,env
 -- and slot, so only the claim occupies the slot.
 DROP INDEX platform.booking_live_owner_slot;
 CREATE UNIQUE INDEX booking_live_owner_slot ON platform.booking_commitments (owner_key,slot_id)
-  WHERE state IN ('hold','confirmed','inUse') AND parent_id IS NULL;
+  WHERE state IN ('hold','confirmed','inUse') AND parent_id IS NULL AND binding->>'operation' IS DISTINCT FROM 'recordOutage';
 
 -- Assignment evidence: every pin, release, short mark and re-admission, tied to the
 -- claim revision that recorded it.
@@ -1155,9 +1155,6 @@ DECLARE
     INSERT INTO platform.booking_owner_cursors (tenant_id,environment_id,entity_id,company_id,record_id)
       VALUES (t,e,class_binding->>'ownerEntity',owner_company,owner_id) ON CONFLICT DO NOTHING;
     SELECT * INTO STRICT owner_row FROM platform.booking_owner_cursors WHERE (tenant_id,environment_id,entity_id,record_id)=(t,e,class_binding->>'ownerEntity',owner_id); END IF;
-  -- Q4: an outage takes the cursors of every owner with a live place on the unit, capped.
-  IF command='recordOutage' AND (SELECT count(*) FROM platform.booking_commitments p WHERE p.resource_key=unit_diary.resource_key
-    AND p.parent_id IS NOT NULL AND p.state IN ('hold','confirmed'))>64 THEN RAISE EXCEPTION 'booking.lockSetLimit'; END IF;
   PERFORM 1 FROM platform.booking_owner_cursors o WHERE o.owner_key=owner_row.owner_key OR EXISTS
     (SELECT FROM platform.booking_commitments f WHERE f.resource_key=ANY(keys) AND f.state IN ('hold','confirmed') AND f.owner_key=o.owner_key)
     ORDER BY o.owner_key FOR UPDATE;
@@ -1260,6 +1257,7 @@ DECLARE
         WHERE p.resource_key=unit_diary.resource_key AND p.parent_id IS NOT NULL AND p.state IN ('hold','confirmed')
           AND p.occupied_interval && term.occupied RETURNING p.booking_id)
         SELECT ARRAY(SELECT booking_id FROM released_pins ORDER BY booking_id) INTO pins;
+      IF cardinality(pins)>64 THEN RAISE EXCEPTION 'booking.lockSetLimit'; END IF;
       INSERT INTO platform.booking_commitments (tenant_id,environment_id,owner_key,slot_id,resource_key,kind,assigned_unit_key,
         fulfilment_mode,binding,calendar,entered_interval,agreed_interval,occupied_interval,quantity,unit,state,deadline,revision)
         VALUES (t,e,owner_row.owner_key,class_binding->>'slotId',unit_diary.resource_key,'unit',unit_diary.resource_key,
@@ -1296,6 +1294,11 @@ DECLARE
         IF NOT FOUND THEN RAISE EXCEPTION 'booking.staleRevision'; END IF; END LOOP;
       INSERT INTO platform.booking_class_assignments SELECT t,e,p.parent_id,c.revision,p.booking_id,p.resource_key,'released',input->>'reason',decision
         FROM platform.booking_commitments p JOIN platform.booking_commitments c ON c.booking_id=p.parent_id WHERE p.booking_id=ANY(pins);
+      -- Name the released pin in assignment history when that claim lost a place.
+      -- Anonymous losses are recorded by count in the same claim revision.
+      INSERT INTO platform.booking_class_assignments SELECT t,e,p.parent_id,c.revision,p.booking_id,p.resource_key,'short',input->>'reason',decision
+        FROM platform.booking_commitments p JOIN platform.booking_commitments c ON c.booking_id=p.parent_id
+        WHERE p.booking_id=ANY(pins) AND missing ? p.parent_id::text;
       result:=north_star_internal.booking_record_set(t,e,ARRAY[fact.booking_id]||parents,fact.booking_id,r,actor,action,key,input,decision,decision,
         jsonb_build_object('releasedPlaces',cardinality(pins),'shortPlaces',(SELECT coalesce(sum(value::integer),0) FROM jsonb_each_text(missing)),
           'limit',NOT now_answer.exact));
