@@ -41,11 +41,11 @@ Not a gate, but it matters for the switch: `platform.workflow_environment_ids()`
 | Release approval fabrication (row 28, first half) | **Closed in pilot.** The runtime cannot INSERT `release_approvals`. Only the activation verifier writes it, and a trigger binds each approval to a consumed staff proof. | 0058:28-40; `staff_bind_approval` 0055:294-312; `test/postgres/application-grants-by-mode.tsv` (pilot rows) |
 | Activation verification fabrication (row 28, second half) | **Closed in pilot.** Verification, swap and outcome inserts belong to the verifier (consumed by `staff_consume_decision`, run by `staff-main decisions/activate`). The workflow watermark reads `approver_id` and `approver_grants` from that staff-bound approval. | 0055:214-239; `apps/api/src/staff-decisions.ts`; `db/migrations/0070_record_creation_occurrences.sql:337-390` |
 | Workflow Retry | **Closed in pilot.** A SUSPENDED→RUNNABLE move needs a `retry` proof consumed in the same transaction. | `db/migrations/0064_staff_decision_corrections.sql:42-55` |
-| **Workflow approve/decline (Tier B human decision, row 27)** | **Shut but not solved, so still OPEN.** Fabrication is gone: the runtime lost EXECUTE and the worker cannot UPDATE decisions (0038:158-161). But `decision_kind` admits only `release`, `customize` and `retry` (0055:17), `staff-decisions.ts:30-41` has no workflow kind, and the pilot has no worklist. In pilot, a run that calls `requestApproval` **waits forever**. ADR-0081 lists the kind ("Workflow approve or decline", ADR-0081:179) and says dispatch must take the approver from the consumed proof row (:172-173). The gateway still loads `run.approver_id` (`workflow-gateway.ts:121-122`). | as cited |
+| **Workflow approve/decline (Tier B human decision, row 27)** | **Shut but not solved, so still OPEN.** Fabrication is gone: the runtime lost EXECUTE and the worker cannot UPDATE decisions (0038:158-161). But `decision_kind` admits only `release`, `customize` and `retry` (0055:17), `staff-decisions.ts:30-41` has no workflow kind, and the pilot has no worklist. In pilot, a run that calls `requestApproval` **waits forever**. ADR-0081 lists the kind ("Workflow approve or decline", ADR-0081:179) and says dispatch must recheck the person on the consumed proof (:172-173). Today the decider is checked only when deciding (0043:151-190). Replay treats the decision row as the approval (`workflow-execution.ts:1060-1075,1139-1147`). The approved call then dispatches under the automation actor plus the *activation* approver (`workflow-gateway.ts:120-122`), never under the person who approved the plan. On main, approval adds a gate on O0 creates; it does not widen to Tier B (`:289-306`). | as cited |
 | Provider connection / outward-send confirmation (CONNECT-1, row 25) | **Open, and not this gate.** This is SIGNIN-1 slice 2b as written (`SIGNIN-1.md:13-15`), which is **X16 outward messaging**, a later packet. | |
 
-The archive rows 27 and 28 are still marked FILED. Row 28 can be closed now, citing the
-evidence above. Row 27 closes with slice S1 below. **The gap list's "SIGNIN-1 s2b" name for
+The archive rows 27 and 28 are still marked FILED. Row 28's evidence is in place, but
+ADR-0081:235 closes "the two filed findings" together, so both close when S1 lands. **The gap list's "SIGNIN-1 s2b" name for
 X42 is wrong.** The runner gate is the unbuilt workflow decision kind plus sections 3-4.
 Slice 2b stays provider enablement and sends (X16).
 
@@ -65,9 +65,14 @@ boot. **Yes** in a demo-mode store, by design.
   run's company must also match every company in the request (`workflow-gateway.ts:139-195`, company check at :172-176).
   A payload that names another company is refused (`:309-312`). Unattended writes are
   limited to O0 `createRecordEffect` with verified Tier A proof (`:289-306`).
-- **Under staff identity this fails closed.** Nothing gives the automation principal a
-  membership (G7). Staff accounts hold `staff-owner` with no application permissions, so
-  `approver_grants` is empty as well. Every effect would be DENY. That is safe, but useless.
+- **Under staff identity this fails closed, on both sides.** Nothing gives the automation
+  principal a membership (G7). Staff accounts hold `staff-owner`, which has no application
+  permissions, and no product writer grants business roles. Policy reads
+  memberships → roles → permission grants (`current-policy.ts:270-300`). The pilot tests
+  grant staff business roles by raw admin SQL (`test/postgres/staff-signin.test.ts:665-684`).
+  So `approver_grants` is empty, and the intersection needs ALLOW from both sides
+  (`workflow-gateway.ts:144-155,181-193`). Every effect would be DENY. That is safe but
+  useless, and the same gap stops staff from using the ERP itself.
 - **Demo-shaped pieces.** The brief's premise does not hold:
   `registerBookingDueWork` and `registerDiscussionInboxWork` use **no demo cookies**. They run
   under the worker database role with no principal (`booking-capability-executor.ts:306-315`,
@@ -104,9 +109,10 @@ boot. **Yes** in a demo-mode store, by design.
 
 | Item | Turn-on blocker? | Why |
 |---|---|---|
-| **Backlog at turn-on** (new, found here) | **Blocker.** A stale mass effect is silent harm. | Each (pointer, fence) scan starts at `FIRST_UUID` (`workflow-consumer.ts:250-255`). Record occurrences are paged the same way. Turning the runner on months after activation would start a workflow for every event under the active release. |
+| **Backlog at turn-on** (new, found here) | **Blocker.** A stale mass effect is silent harm. | Each (pointer, fence) receipt scan starts at `FIRST_UUID` (`workflow-consumer.ts:250-255`). Record, transition and fact occurrences are claimed while `NOT resolved`, in random-UUID order (0077:151-217; ids from `gen_random_uuid()`, 0070:18). Turning the runner on months after activation would start a workflow for every event under the active release. **Ids are not commit-ordered, so a cut-over cannot be an id "position".** |
 | Tier B approve/decline path | **Blocker** for any workflow that asks for approval | Section 2 |
 | Automation actor grants | **Blocker.** Without them nothing runs. Given carelessly, a workflow acts in the wrong company. | Section 3 |
+| Staff (approver) business roles | **Blocker.** `approver_grants` is empty, so every effect is DENY. | Section 3; no product writer for `current_policy_permission_grants` |
 | A6 child process + named owner/deputy | **Blocker** (ADR hard gate) | Section 4 |
 | Mixed-binary deploy order (WF3 s1 rung 55, s1b) | **Blocker as a runbook line.** An old worker resolves occurrences INELIGIBLE for good (a lost effect). | FIRST-TENANT-OWED rows 10, 18. The rule: deploy the worker with or before the writer. |
 | Fact `causation_id` NULL (WF3 s1b) | Not for turn-on. It becomes a blocker with X2's admitted capability writers. | Main admits only unattended O0 create (`workflow-gateway.ts:289-306`). No unattended Booking command exists. |
@@ -119,12 +125,12 @@ boot. **Yes** in a demo-mode store, by design.
 ## 6. Proposal
 
 **General block (rules 16/17).** A **governed background-executor enablement**: one
-append-only, staff-proofed record per (environment, executor kind) with a list of companies
-and a cut-over position, enforced in the database. Executors process only enabled scopes and
+append-only, staff-proofed record per (environment, executor kind), with a list of companies
+and a cut-over snapshot, enforced in the database. Executors process only enabled scopes and
 treat work from before the cut-over as audited skips. The first executor kind is the workflow
 runner. The X16 send worker and reminder sweeps use the same block unchanged. The actor grant
-is the second general block: a **proof-consumed membership writer** for any principal kind in
-a company. Automation actors use it first, and staff business roles later. Three businesses:
+is the second general block: a **proof-consumed membership writer** that gives any principal
+kind (a staff person or an automation actor) a role in a company. X42 needs both uses. Three businesses:
 rentals (return-due reminder), handyman and appliance repair (booking no-show follow-up), and
 distribution (receipt posted, then a put-away task).
 
@@ -136,10 +142,11 @@ Enable needs a proof. Disable needs only an owner session, because stopping is l
 
 | Slice | What | Migration | Depends on |
 |---|---|---|---|
-| **S1 Workflow decision proof** | A `workflow` decision kind (approve/decline) and a terms reader covering plan, canonical arguments, run, occurrence, cursor, company, root and fence (ADR-0081:179). It is consumed in `staff_consume_decision` by the decision writer. Dispatch takes the approver from the consumed proof row and rechecks live authority. The pilot ERP shows a read-only worklist that hands off to the identity origin. Closes archive row 27. | 0087 | — |
-| **S2 Enablement + cut-over + actor grants** | `platform.background_executor_enablements` (append-only) with a `runner` decision kind (enable = proof; disable = owner session, audited). `workflow_environment_ids()` returns only enabled scopes in a pilot store; a demo store is unchanged. Claim records `BEFORE_ENABLEMENT` skips below the cut-over position. The consumed enable decision writes each approved workflow's automation membership for each named company, with exactly the definition's declared grants. Release approval in an enabled environment does the same for new workflows, since the approver already sees them (0055 `staff_release_terms` `workflowDefinitions`). | 0088 | S1 (same consume function) |
-| **S3 Production worker process** | `staff-main workflows` mode, a separate process. It reads `STAFF_WORKFLOW_WORKER_DATABASE_URL` and `STAFF_RUNTIME_DATABASE_URL` and calls `assertPilotDatabase` for both roles. It refuses a demo store. It starts `startWorkflowScheduler` with the existing registrations. A runbook gives the deploy order. G1 stays as it is for the demo. | none | S2 |
-| **S4 A6 Option A** | A credential-free child per step under a dedicated OS user with no network route. A test proves no credential variables, no key-file read and no database connection. The owner fills in the owner and deputy names. | none | parallel with S1 |
+| **S1 Workflow decision proof** | A `workflow` decision kind (approve/decline) and a terms reader covering plan, canonical arguments, run, occurrence, cursor, company, root and fence (ADR-0081:179). It is consumed in `staff_consume_decision`, which writes the decision row with `decided_by` = the proof's person. Dispatch of the approved call also rechecks that person's live authority alongside the actor and activation approver (`workflow-gateway.ts:120-195`). The pilot ERP shows a read-only worklist that hands off to the identity origin. Closes archive rows 27 and 28. | 0087 | — |
+| **S2 Governed membership writer** | A `grant` decision kind whose terms are principal, role, company (or unscoped) and the role's exact permission grants. Consumed by the activation verifier, it writes roles, grants and memberships, appends an audit row and bumps the policy epoch. Revoking needs only an owner session. It is used for staff business roles and for the automation actor (role = exactly the definition's declared `grants`, one membership per named company). A release approval in an environment with the runner enabled also grants new workflows to the enabled companies, since the approver already sees them (0055 `staff_release_terms` `workflowDefinitions`). | 0088 | S1 (same consume function) |
+| **S3 Enablement + cut-over** | `platform.background_executor_enablements` (append-only) with a `runner` decision kind (enable = proof; disable = owner session, audited). In a pilot store, `workflow_environment_ids()` returns only enabled scopes, and so does the discussion inbox, which uses the same `workerScopes` (`personal-inbox.ts:21`). A demo store is unchanged. **Cut-over = the enable transaction's `pg_current_snapshot()`.** `record_creation_occurrences` already carries `writer_xid` (0070:16), and `trust_outbox` gains a `writer_xid xid8 DEFAULT pg_current_xact_id()`. A row with `pg_visible_in_snapshot(writer_xid, cutover)` is resolved as an audited `BEFORE_ENABLEMENT` skip, never started. Every later enable takes a new snapshot. | 0089 | S2 |
+| **S4 Production worker process** | `staff-main workflows` mode, a separate process. It reads `STAFF_WORKFLOW_WORKER_DATABASE_URL` and `STAFF_RUNTIME_DATABASE_URL` and calls `assertPilotDatabase` for both roles. It refuses a demo store. It starts `startWorkflowScheduler` with the existing registrations. A runbook gives the deploy order (worker with or before writers). G1 stays as it is for the demo. | none | S3 |
+| **S5 A6 Option A** | A credential-free child per step under a dedicated OS user with no network route. A test proves no credential variables, no key-file read and no database connection. The owner fills in the owner and deputy names. | none | parallel with S1 |
 
 ### Expected-red controls (silent harm only)
 
@@ -148,11 +155,12 @@ Enable needs a proof. Disable needs only an owner session, because stopping is l
 3. A workflow decision by an automation principal or an ineligible person is refused.
 4. A direct INSERT into the enablement table by the runtime or worker is refused.
 5. The worker enumerates a non-enabled environment (filter removed): red.
-6. An event before the cut-over starts no run (cut-over check removed): red.
+6. An occurrence and a receipt committed before the enable snapshot start no run, while one committed after does (snapshot check removed: red).
 7. An automation actor's effect in company B with a grant only for company A is DENY (company scope dropped from the membership: red).
-8. A payload `legalEntityId` that differs from the run's company is refused (keep the control at gateway :309-312).
+8. A grant written without a consumed `grant` proof (direct INSERT by runtime or worker) is refused.
 9. The isolate child sees a credential variable or the key file (env passthrough restored): red.
 10. `staff-main workflows` on a demo store, or with a BYPASSRLS role: refused.
+(The existing payload-company refusal at gateway :309-312 is kept as is.)
 
 ### Rejected options
 
@@ -162,6 +170,8 @@ Enable needs a proof. Disable needs only an owner session, because stopping is l
 - **Run as the release approver.** Rejected: that fabricates a human actor, and the authority leaves with the person.
 - **Grant the automation actor every company at release approval.** Rejected: it acts in the wrong company.
 - **Catch-up replay by default.** Rejected: stale mass effects. A later explicit option is possible.
+- **Cut-over by outbox or occurrence id.** Rejected: random UUIDs, not commit-ordered, so the control would certify nothing.
+- **Leave staff business roles to a later packet.** Rejected: an empty `approver_grants` makes the runner DENY everything.
 - **A6 Option B (keep the thread).** Rejected in ADR-0073 A6.
 - **Treat SIGNIN-1 slice 2b as this gate.** Rejected: 2b is X16.
 
@@ -170,11 +180,11 @@ Enable needs a proof. Disable needs only an owner session, because stopping is l
 - **Who may enable:** a release-approver-eligible staff member with an unscoped membership, the same rule as release approval.
 - **Disable:** an owner session without a proof, audited.
 - **Backlog:** skip with an audited disposition.
-- **Booking sweep and discussion inbox:** run in the pilot worker process regardless of the switch. They are platform engine work with no guest code. The facts they write are cut over like any other.
+- **Disable, then re-enable:** the gap is skipped under the new snapshot, with no stale burst. The skips are listed in the worklist so a person can act on any that matter. A missed effect is visible, never silent.
+- **Booking sweep:** runs in the pilot worker process regardless of the switch. It is engine work with no guest code and no principal, and the facts it writes are cut over like any other. **Discussion inbox:** follows the switch, because it already uses the runner's enumeration.
 - **OS boundary:** `fork` with `uid`/`gid` of a dedicated `northstar-guest` user. The parent keeps only CAP_SETUID/CAP_SETGID, key files are 0600 to the service user, and an owner-match firewall rule drops network for that uid. Container isolation is deferred.
-- **Order:** S1 and S4 in parallel, then S2, then S3.
+- **Order:** S1 and S5 in parallel, then S2, S3 and S4.
 
-**Owed before first tenant beyond X42:** staff business-role administration, because staff
-hold no application grants either (G7). The general membership writer in S2 is built so that
-packet can reuse it. Also: named owner and deputy, the deploy-order runbook (S3), and X4/X2
-merged with the hardening rows above.
+**Owed before first tenant beyond X42:** a staff-facing screen for S2's grants (S2 ships the
+writer and the identity-origin review page only), the named owner and deputy, X4 and X2
+merged with the hardening rows above, and occurrence pruning (a first-tenant row).
