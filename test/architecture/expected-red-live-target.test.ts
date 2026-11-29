@@ -90,6 +90,9 @@ function normalise(text: string): string {
 
 const NAME = String.raw`((?:"[^"]+"|[a-z_][a-z0-9_$]*)(?:\.(?:"[^"]+"|[a-z_][a-z0-9_$]*))?)`;
 const unquote = (name: string): string => name.replaceAll('"', '');
+/** A capture group that the pattern guarantees matched. */
+const at = (match: RegExpExecArray, group: number): string =>
+  match[group] ?? '';
 
 /** Splits at top-level commas. */
 function splitTopLevel(text: string): string[] {
@@ -178,7 +181,9 @@ function privilegeKeys(
   for (const privilege of splitTopLevel(privileges)) {
     const match = /^([a-z ]+?)\s*(?:\(([^)]*)\))?$/u.exec(privilege.trim());
     if (match === null) continue;
-    const name = match[1].replace(/ privileges$/u, '').trim();
+    const name = at(match, 1)
+      .replace(/ privileges$/u, '')
+      .trim();
     const columns =
       match[2]?.split(',').map((column) => unquote(column.trim())) ?? [];
     for (const object of objects)
@@ -196,7 +201,7 @@ function functionRefs(list: string): string[] {
   return splitTopLevel(list).map((ref) => {
     const match = new RegExp(`^${NAME}\\s*(\\()?`, 'u').exec(ref);
     if (match === null) return `function ${ref}`;
-    const name = unquote(match[1]);
+    const name = unquote(at(match, 1));
     if (match[2] === undefined) return `function ${name}(*)`;
     return `function ${name}(${signature(balanced(ref, ref.indexOf('(')).inner)})`;
   });
@@ -212,8 +217,8 @@ export function effect(text: string): Effect {
       'u',
     ).exec(sql))
   ) {
-    const name = unquote(match[1]);
-    const key = `function ${name}(${signature(balanced(sql, match[0].length - 1).inner)})`;
+    const name = unquote(at(match, 1));
+    const key = `function ${name}(${signature(balanced(sql, at(match, 0).length - 1).inner)})`;
     return { defines: [key], supersedes: [key], object: key };
   }
   if (
@@ -222,7 +227,7 @@ export function effect(text: string): Effect {
         sql,
       ))
   ) {
-    const keys = functionRefs(match[1]);
+    const keys = functionRefs(at(match, 1));
     // A drop also removes the privileges granted or revoked on it.
     const revokes = keys.map(
       (key) => `on-function ${key.slice('function '.length)}`,
@@ -235,7 +240,7 @@ export function effect(text: string): Effect {
       'u',
     ).exec(sql))
   ) {
-    const key = `trigger ${unquote(match[2])}.${unquote(match[1])}`;
+    const key = `trigger ${unquote(at(match, 2))}.${unquote(at(match, 1))}`;
     return { defines: [key], supersedes: [key], object: key };
   }
   if (
@@ -246,7 +251,7 @@ export function effect(text: string): Effect {
   )
     return {
       defines: [],
-      supersedes: [`trigger ${unquote(match[2])}.${unquote(match[1])}`],
+      supersedes: [`trigger ${unquote(at(match, 2))}.${unquote(at(match, 1))}`],
     };
   if (
     (match = new RegExp(
@@ -254,7 +259,7 @@ export function effect(text: string): Effect {
       'u',
     ).exec(sql))
   ) {
-    const key = `policy ${unquote(match[3])}.${unquote(match[2])}`;
+    const key = `policy ${unquote(at(match, 3))}.${unquote(at(match, 2))}`;
     return match[1] === 'create'
       ? { defines: [key], supersedes: [key], object: key }
       : match[1] === 'alter'
@@ -264,18 +269,18 @@ export function effect(text: string): Effect {
   if (
     (match = new RegExp(`^create (?:or replace )?view ${NAME}`, 'u').exec(sql))
   ) {
-    const key = `view ${unquote(match[1])}`;
+    const key = `view ${unquote(at(match, 1))}`;
     return { defines: [key], supersedes: [key], object: key };
   }
   if ((match = new RegExp(`^drop view (?:if exists )?${NAME}`, 'u').exec(sql)))
-    return { defines: [], supersedes: [`view ${unquote(match[1])}`] };
+    return { defines: [], supersedes: [`view ${unquote(at(match, 1))}`] };
   if (
     (match = new RegExp(
       `^alter table (?:if exists )?(?:only )?${NAME} (enable|disable|force|no force) row level security`,
       'u',
     ).exec(sql))
   ) {
-    const key = `${match[2].endsWith('force') ? 'force-rls' : 'rls'} ${unquote(match[1])}`;
+    const key = `${at(match, 2).endsWith('force') ? 'force-rls' : 'rls'} ${unquote(at(match, 1))}`;
     return { defines: [key], supersedes: [key], object: key };
   }
   if (
@@ -283,7 +288,7 @@ export function effect(text: string): Effect {
       sql,
     ))
   ) {
-    const tables = splitTopLevel(match[1]).map(unquote);
+    const tables = splitTopLevel(at(match, 1)).map(unquote);
     return { defines: [], supersedes: tables.map((table) => `table ${table}`) };
   }
   if (
@@ -294,10 +299,12 @@ export function effect(text: string): Effect {
   ) {
     const onFunction = match[2] === 'function ';
     const objects = onFunction
-      ? functionRefs(match[3]).map((key) => `on-${key}`)
-      : splitTopLevel(match[3]).map((table) => `on-table ${unquote(table)}`);
-    const grantees = splitTopLevel(match[4]).map(unquote);
-    const defines = privilegeKeys(match[1], objects, grantees);
+      ? functionRefs(at(match, 3)).map((key) => `on-${key}`)
+      : splitTopLevel(at(match, 3)).map(
+          (table) => `on-table ${unquote(table)}`,
+        );
+    const grantees = splitTopLevel(at(match, 4)).map(unquote);
+    const defines = privilegeKeys(at(match, 1), objects, grantees);
     return {
       defines,
       supersedes: defines,
@@ -312,9 +319,9 @@ function covers(later: string, earlier: string): boolean {
   if (later === earlier) return true;
   // drop function f (no argument list) or a create of f: the unqualified-overload form
   const fn = /^function (.*)\(\*\)$/u.exec(later);
-  if (fn !== null && earlier.startsWith(`function ${fn[1]}(`)) return true;
+  if (fn !== null && earlier.startsWith(`function ${at(fn, 1)}(`)) return true;
   const onFn = /^on-function (.*)\(\*\)$/u.exec(later);
-  if (onFn !== null && earlier.startsWith(`revoke on-function ${onFn[1]}(`))
+  if (onFn !== null && earlier.startsWith(`revoke on-function ${at(onFn, 1)}(`))
     return true;
   // a dropped function drops the privileges revoked on it
   if (
@@ -325,7 +332,7 @@ function covers(later: string, earlier: string): boolean {
   // a dropped table drops its triggers, policies, RLS switches and privileges
   const table = /^table (.*)$/u.exec(later);
   if (table !== null) {
-    const name = table[1];
+    const name = at(table, 1);
     return (
       earlier.startsWith(`trigger ${name}.`) ||
       earlier.startsWith(`policy ${name}.`) ||
@@ -380,6 +387,7 @@ export function analyse(
   const ordered = [...migrations].sort((a, b) => (a.path < b.path ? -1 : 1));
   const parsed = ordered.map((migration) => ({
     path: migration.path,
+    sql: migration.sql,
     statements: splitStatements(migration.sql).map((statement) => ({
       ...statement,
       effect: effect(statement.text),
@@ -392,9 +400,9 @@ export function analyse(
     const fileIndex = parsed.findIndex(
       (migration) => migration.path === entry.file,
     );
-    if (fileIndex === -1) continue;
     const migration = parsed[fileIndex];
-    const at = ordered[fileIndex].sql.indexOf(entry.original);
+    if (migration === undefined) continue;
+    const at = migration.sql.indexOf(entry.original);
     assert.notEqual(
       at,
       -1,
@@ -411,20 +419,21 @@ export function analyse(
     classified += 1;
     let redefinedIn: string | undefined;
     let liveIn: string | undefined;
-    for (let file = fileIndex; file < parsed.length; file += 1) {
+    for (const [file, laterMigration] of parsed.entries()) {
+      if (file < fileIndex) continue;
       const from = file === fileIndex ? statementIndex + 1 : 0;
-      for (const later of parsed[file].statements.slice(from)) {
+      for (const later of laterMigration.statements.slice(from)) {
         const hit = later.effect.supersedes.some((key) =>
           statement.effect.defines.some((defined) => covers(key, defined)),
         );
         if (!hit) continue;
-        redefinedIn ??= parsed[file].path;
+        redefinedIn ??= laterMigration.path;
         // The live definition is the last later statement that re-establishes
         // one of the keys; a final drop with nothing after it leaves none.
         liveIn = later.effect.defines.some((key) =>
           statement.effect.defines.includes(key),
         )
-          ? parsed[file].path
+          ? laterMigration.path
           : undefined;
       }
     }
@@ -432,7 +441,7 @@ export function analyse(
       offenders.push({
         entry: entry.name,
         file: entry.file,
-        object: statement.effect.object ?? statement.effect.defines[0],
+        object: statement.effect.object ?? statement.effect.defines.join(', '),
         redefinedIn,
         liveIn: liveIn ?? 'nothing (it is dropped)',
       });
