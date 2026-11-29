@@ -120,7 +120,7 @@
     {
       "name": "x3-foreign-photo-evidence",
       "claim": "Evidence present means a published version in this very record's declared files slot and company scope; another record's photo never satisfies it (A9).",
-      "file": "db/migrations/0084_transition_guard_evidence.sql",
+      "file": "db/migrations/0086_transition_guard_evidence.sql",
       "original": "AND (v.owner_scope, v.entity_id, v.record_id, v.field_id) = (scope, entity, record_key, field)",
       "replacement": "AND (v.owner_scope, v.entity_id, v.field_id) = (scope, entity, field) AND record_key IS NOT NULL",
       "test": {
