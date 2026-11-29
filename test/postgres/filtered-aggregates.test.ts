@@ -305,13 +305,28 @@ test(
              VALUES ($1, $2, $3, 'g13-visit-reader')`,
             [tenantId, environmentId, role],
           );
-          const regranted = await pool.query(
-            `UPDATE platform.current_policy_permission_grants SET role_id = $3
-              WHERE tenant_id = $1 AND environment_id = $2 AND permission_id = $4
-                AND revoked_at IS NULL`,
-            [tenantId, environmentId, role, permissionId],
+          // Every existing grant of the visits' read is revoked; one role
+          // holds it again, joined below in one company at a time.
+          const revoked = await pool.query<{ resource_id: string }>(
+            `UPDATE platform.current_policy_permission_grants SET revoked_at = clock_timestamp()
+              WHERE tenant_id = $1 AND environment_id = $2 AND permission_id = $3
+                AND revoked_at IS NULL
+            RETURNING resource_id`,
+            [tenantId, environmentId, permissionId],
           );
-          assert.ok(regranted.rowCount);
+          assert.ok(revoked.rowCount);
+          await pool.query(
+            `INSERT INTO platform.current_policy_permission_grants
+               (tenant_id, environment_id, role_id, permission_id, resource_id)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [
+              tenantId,
+              environmentId,
+              role,
+              permissionId,
+              revoked.rows[0]!.resource_id,
+            ],
+          );
           const membership = randomUUID();
           await pool.query(
             `INSERT INTO platform.current_policy_memberships
