@@ -24,6 +24,7 @@ import {
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
 import { OPEN_ITEM_CASES } from '../agent/build-eval-cases.js';
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
   compileOpenItems,
   declareApplication,
@@ -261,14 +262,29 @@ test('unsafe declarations are refused, typed', () => {
 interface Seen {
   conversation: readonly DraftingConversationEntry[];
 }
+/** What each drafting stage was offered (DRAFT-BUDGET-1's two stages). */
+interface Offered {
+  catalog?: string;
+  drafting?: string;
+}
 function scripted(
   inputs: readonly unknown[],
   seen: Seen[] = [],
+  offered: Offered = {},
 ): DraftingModel {
   let index = 0;
   return {
     modelId: 'scripted',
     next(request) {
+      // Stage 1 chooses exactly the kinds the scripted drafts use.
+      if (choosesKinds(request)) {
+        offered.catalog = request.system;
+        return Promise.resolve(kindChoice(inputs.slice(index)));
+      }
+      offered.drafting = request.tools
+        .filter((tool) => tool.name === DRAFT_CUSTOMIZATION_TOOL)
+        .map((tool) => tool.description)
+        .join('\n');
       seen.push({ conversation: [...request.conversation] });
       const input = inputs[index];
       index += 1;
@@ -363,13 +379,23 @@ test('the drafter is told both members and drafts O01 into a release that compil
   assert.ok(
     DRAFTING_TOOL.description.includes('- declareOpenItemApplication {kind, '),
   );
+  const offered: Offered = {};
   const outcome = await draftPatchFromRequest(
-    scripted([o01Answer]),
+    scripted([o01Answer], [], offered),
     o01.request,
     targets,
     { definition: o01Base },
   );
   assert.equal(outcome.status, 'parsed', JSON.stringify(outcome));
+  // DRAFT-BUDGET-1: stage 1 reads one catalog line per member, no schema;
+  // stage 2 is offered the chosen members' schemas.
+  assert.match(offered.catalog ?? '', /^- declareOpenItem: /mu);
+  assert.match(offered.catalog ?? '', /^- declareOpenItemApplication: /mu);
+  assert.ok(!(offered.catalog ?? '').includes('- declareOpenItem {kind, '));
+  assert.ok((offered.drafting ?? '').includes('- declareOpenItem {kind, '));
+  assert.ok(
+    (offered.drafting ?? '').includes('- declareOpenItemApplication {kind, '),
+  );
   const drafted = (outcome as { patch: CustomizationPatch }).patch;
   const result = applyCustomizationPatches(o01Base, [drafted]);
   assert.ok(result.status === 'applied', JSON.stringify(result));
