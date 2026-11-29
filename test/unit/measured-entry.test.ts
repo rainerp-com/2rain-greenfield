@@ -22,6 +22,42 @@ test('Two independently named record groups compile executed coupled witnesses',
     package: { ...authored.package, provenance: 'firstParty' },
   });
   assert.equal(invalidQuantityEntry(normalized), undefined);
+  const priced = structuredClone(normalized);
+  assert.ok(priced.languageVersion === 'v6');
+  const fixed = structuredClone(cut);
+  delete fixed.owner;
+  delete fixed.conversion.ownerRelationId;
+  fixed.fixed = {
+    unitId: priced.capabilityRequirements[0]!.capabilityId,
+    code: 'L',
+  };
+  Object.assign(priced, { quantityEntries: [fixed] });
+  assert.equal(invalidQuantityEntry(priced), undefined);
+  const price = priced.fields.find(
+    (f) => f.entity.targetId === cut.entityId && f.fieldId.endsWith('_name'),
+  )!;
+  Object.assign(price, {
+    fieldType: {
+      schemaVersion: 'v6',
+      kind: 'moneyFieldType',
+      precision: 38,
+      scale: 2,
+      currencyCode: 'CAD',
+    },
+  });
+  Object.assign(priced, {
+    derivedDecimals: [
+      {
+        fieldId: price.fieldId,
+        expression: { kind: 'field', fieldId: cut.fieldId },
+      },
+    ],
+  });
+  assert.equal(
+    invalidQuantityEntry(priced),
+    cut.fieldId,
+    'a fixed-unit entry fed an amount with no saved price basis',
+  );
   const history = measuredFixture(true);
   const before = compileRental(history.authored, history.bindings);
   assert.ok(before.status === 'compiled', JSON.stringify(before.diagnostics));

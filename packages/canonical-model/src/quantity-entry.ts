@@ -1,3 +1,4 @@
+import { currencyBindingOf, derivedOperandIds } from './line-totals.js';
 import { canonicalize } from './canonicalize.js';
 import { z } from 'zod';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
@@ -299,6 +300,33 @@ export function invalidQuantityEntry(
           );
         }),
       ].some(touches)
+    )
+      return b.fieldId;
+    // Until an entered-price basis is declared, a converted input cannot feed
+    // an amount, including through an intermediate decimal or line rollup.
+    const quantities = new Set<string>([b.fieldId, b.enteredFieldId]);
+    const computations = [
+      ...(revision.derivedDecimals ?? []),
+      ...(revision.derivedTotals ?? []),
+      ...(revision.rollups ?? []),
+    ].map((c) => ({
+      target: c.fieldId,
+      operands:
+        'expression' in c
+          ? [...derivedOperandIds(c.expression)]
+          : [c.aggregandFieldId],
+    }));
+    let size: number;
+    do {
+      size = quantities.size;
+      for (const { target, operands } of computations)
+        if (operands.some((id) => quantities.has(id))) quantities.add(target);
+    } while (size !== quantities.size);
+    if (
+      activeFields.some(
+        (f) =>
+          quantities.has(f.fieldId) && currencyBindingOf(revision, f) !== null,
+      )
     )
       return b.fieldId;
     const protectedEntities = new Set([b.entityId, c.entityId, u.entityId]);
