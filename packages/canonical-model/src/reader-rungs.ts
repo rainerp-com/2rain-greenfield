@@ -86,6 +86,7 @@ import {
   OPEN_ITEM_OPERATION_READER,
   OPEN_ITEM_POSTING_READER,
 } from './open-item.js';
+import { PROGRESS_QUERY_READER } from './progress-reader.js';
 import { PROGRESS_OPERATION_READER } from './progress.js';
 import { POPUP_READER } from './popup-actions.js';
 import { OPTIONAL_DEPENDENCY_QUERY_READER } from './read-model-dependencies.js';
@@ -178,6 +179,7 @@ export const QUERY_READER_RUNGS = rungTable({
   CALCULATED_DISPLAY_QUERY_READER,
   DERIVED_TOTAL_QUERY_READER,
   OPTIONAL_DEPENDENCY_QUERY_READER,
+  PROGRESS_QUERY_READER,
   ROLLUP_QUERY_READER,
 });
 

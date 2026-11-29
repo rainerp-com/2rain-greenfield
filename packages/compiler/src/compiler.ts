@@ -92,6 +92,11 @@ import {
   progressCatalogMatches,
 } from '../../canonical-model/src/progress.js';
 import {
+  PROGRESS_QUERY_READER,
+  declaresProgressReader,
+  progressReaderCatalogMatches,
+} from '../../canonical-model/src/progress-reader.js';
+import {
   LINE_TRANSITION_OPERATION_READER,
   lineTransitionGuards,
 } from '../../canonical-model/src/line-rows.js';
@@ -1798,6 +1803,9 @@ function decorateV3ProjectionPlans(
                 minimumVersion: Math.max(
                   plan.requiredRuntimeCapability.minimumVersion,
                   hasListSums ? 3 : 2,
+                  declaresProgressReader(packageRevision)
+                    ? PROGRESS_QUERY_READER
+                    : 0,
                   hasBookingUsage(packageRevision)
                     ? BOOKING_USAGE_QUERY_READER
                     : 0,
@@ -2540,20 +2548,22 @@ function verifyCompleteness(
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
     // X12: the derived-total reader tops the query ladder.
-    (lineTotalsOf(packageRevision).derivedTotals.size > 0
-      ? queryFloor !== DERIVED_TOTAL_QUERY_READER
-      : hasBookingAvailability(packageRevision)
-        ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
-        : lineTotalsOf(packageRevision).rollups.size > 0
-          ? queryFloor !== ROLLUP_QUERY_READER
-          : hasBookingUsage(packageRevision) ||
-              declaresOptionalReadModelDependency(packageRevision.queries)
-            ? queryFloor !==
-              (declaresOptionalReadModelDependency(packageRevision.queries)
-                ? OPTIONAL_DEPENDENCY_QUERY_READER
-                : BOOKING_USAGE_QUERY_READER)
-            : declaredDisplays &&
-              queryFloor !== CALCULATED_DISPLAY_QUERY_READER) ||
+    (declaresProgressReader(packageRevision)
+      ? queryFloor !== PROGRESS_QUERY_READER
+      : lineTotalsOf(packageRevision).derivedTotals.size > 0
+        ? queryFloor !== DERIVED_TOTAL_QUERY_READER
+        : hasBookingAvailability(packageRevision)
+          ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
+          : lineTotalsOf(packageRevision).rollups.size > 0
+            ? queryFloor !== ROLLUP_QUERY_READER
+            : hasBookingUsage(packageRevision) ||
+                declaresOptionalReadModelDependency(packageRevision.queries)
+              ? queryFloor !==
+                (declaresOptionalReadModelDependency(packageRevision.queries)
+                  ? OPTIONAL_DEPENDENCY_QUERY_READER
+                  : BOOKING_USAGE_QUERY_READER)
+              : declaredDisplays &&
+                queryFloor !== CALCULATED_DISPLAY_QUERY_READER) ||
     ((declaredRules || declaredDisplays) &&
       (ruleReference?.instanceId !==
         `${packageRevision.package.namespace}:projection.formula-rule` ||
@@ -2605,6 +2615,10 @@ function verifyCompleteness(
   // DOCUMENT-POSTING: every block checked against its registered engine, and
   // carried into the operation catalog byte-equal.
   if (
+    !progressReaderCatalogMatches(
+      packageRevision,
+      byFamily.get(PROJECTION_FAMILY_IDS.queryCatalog),
+    ) ||
     !progressCatalogMatches(
       packageRevision,
       byFamily.get(PROJECTION_FAMILY_IDS.operationCatalog),

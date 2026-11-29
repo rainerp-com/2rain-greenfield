@@ -27,6 +27,11 @@ import {
   progressCatalogMatches,
 } from '../../canonical-model/src/progress.js';
 import {
+  PROGRESS_QUERY_READER,
+  declaresProgressReader,
+  progressReaderCatalogMatches,
+} from '../../canonical-model/src/progress-reader.js';
+import {
   LINE_TRANSITION_OPERATION_READER,
   lineTransitionGuards,
 } from '../../canonical-model/src/line-rows.js';
@@ -1105,6 +1110,10 @@ function definitionFromSnapshotRows(
     throw malformedProjection('line-total declarations do not bind');
   const progress = declaresProgress(declarations.definition);
   if (
+    !progressReaderCatalogMatches(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      query.payload,
+    ) ||
     !progressCatalogMatches(
       declarations.definition as unknown as VersionedNormalizedApplicationPackage,
       operation.payload,
@@ -1183,17 +1192,19 @@ function definitionFromSnapshotRows(
     isRecord(query.payload) ? query.payload.queries : undefined,
   );
   // X12: the derived-total reader tops the query ladder.
-  const featureFloor = lineTotals.derivedTotals
-    ? DERIVED_TOTAL_QUERY_READER
-    : hasBookingAvailability(query.payload)
-      ? BOOKING_AVAILABILITY_QUERY_READER
-      : lineTotals.query
-        ? ROLLUP_QUERY_READER
-        : optionalDependencies
-          ? OPTIONAL_DEPENDENCY_QUERY_READER
-          : usage
-            ? BOOKING_USAGE_QUERY_READER
-            : 0;
+  const featureFloor = declaresProgressReader(declarations.definition)
+    ? PROGRESS_QUERY_READER
+    : lineTotals.derivedTotals
+      ? DERIVED_TOTAL_QUERY_READER
+      : hasBookingAvailability(query.payload)
+        ? BOOKING_AVAILABILITY_QUERY_READER
+        : lineTotals.query
+          ? ROLLUP_QUERY_READER
+          : optionalDependencies
+            ? OPTIONAL_DEPENDENCY_QUERY_READER
+            : usage
+              ? BOOKING_USAGE_QUERY_READER
+              : 0;
   if (
     featureFloor
       ? queryFloor !== featureFloor
