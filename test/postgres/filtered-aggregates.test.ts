@@ -604,7 +604,9 @@ test(
                     idempotencyKey: randomUUID(),
                     confirmationGrant: null,
                   },
-                  mediation.issueInvocation(view, 'WORKFLOW'),
+                  // UI: no workflow run row exists; the construction is the
+                  // workflow dispatch's, the channel is not under test.
+                  mediation.issueInvocation(view, 'UI'),
                 ),
               );
             };
