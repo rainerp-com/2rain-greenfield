@@ -5,6 +5,7 @@ import test from 'node:test';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import {
   canonicalize,
+  CanonicalIdSchema,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import {
@@ -189,9 +190,9 @@ for (const supply of [true, false]) {
             if (!supply) {
               const p = await position();
               const column: DeclaredListColumn = {
-                columnId: ref('list_column.incoming'),
+                columnId: CanonicalIdSchema.parse(ref('list_column.incoming')),
                 label: 'Incoming',
-                field: metric('incoming'),
+                field: CanonicalIdSchema.parse(metric('incoming')),
                 role: 'value',
                 orderKey: 10,
                 priority: 1,
