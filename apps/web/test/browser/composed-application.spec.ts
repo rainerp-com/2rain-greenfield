@@ -1902,9 +1902,13 @@ async function expectRenderedRecordForm(
   await expect(
     page.getByRole('heading', { level: 1, name: heading }),
   ).toBeVisible();
+  // UX-FORM-QUIET: a new record has no facts yet; the slot is ready and empty.
   await expect(
     page.locator('[data-platform-slot="record:keyFacts"]'),
-  ).toContainText('New record');
+  ).toHaveAttribute('data-slot-state', 'ready');
+  await expect(
+    page.locator('[data-platform-slot="record:keyFacts"]'),
+  ).toHaveText('');
   // A real create form, not an empty panel: the posting form exists, carries
   // field controls, and has a save control bound to it by id.
   const form = page.locator('form#surface-record-form');
@@ -2627,9 +2631,13 @@ async function partyLifecycleJourney(
   await expect(
     page.getByRole('heading', { level: 1, name: 'New Party' }),
   ).toBeVisible();
+  // UX-FORM-QUIET: a new record has no facts yet; the slot is ready and empty.
   await expect(
     page.locator('[data-platform-slot="record:keyFacts"]'),
-  ).toContainText('New record');
+  ).toHaveAttribute('data-slot-state', 'ready');
+  await expect(
+    page.locator('[data-platform-slot="record:keyFacts"]'),
+  ).toHaveText('');
   await expect(
     page.locator('[data-platform-slot="record:sections"]'),
   ).toBeVisible();

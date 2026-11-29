@@ -1952,6 +1952,22 @@ async function submitSurfaceRuntimeIntentInContext(
     }
     throw error;
   }
+  // UX-FORM-QUIET: a required text field left blank on create is refused
+  // beside the field before anything is invoked; the provider refuses the same
+  // input by name for every other caller (validateMutationInput).
+  const blankRequired =
+    selection.selected.surfaceRole === 'form' && intent === 'create'
+      ? blankRequiredTextRefusal(operation, input)
+      : null;
+  if (blankRequired) {
+    const page = await renderSurfaceRuntimeWithData(
+      view,
+      requestUrl,
+      gateways,
+      { validation: blankRequired },
+    );
+    return { ...page, statusCode: 422 };
+  }
   if (
     operation.confirmation === 'humanRequired' &&
     typeof submission.confirmationGrant !== 'string'
@@ -3201,6 +3217,51 @@ function readEmptyIntent(
     invalidFormSubmission();
   }
   return value as EmptyIntent;
+}
+
+type FormFieldRefusal = {
+  fieldIds: readonly string[];
+  message: string;
+  proposedValues: Readonly<Record<string, unknown>>;
+  proposedRelations?: Readonly<Record<string, unknown>>;
+};
+
+function formFieldRefusal(
+  fieldIds: readonly string[],
+  input: SurfaceOperationInput,
+): FormFieldRefusal {
+  // The existing catalog entry for a form input the contract refuses; the
+  // field itself is named by aria-invalid beside its control.
+  const message = surfaceMessage('OPERATION_INPUT_INVALID');
+  const values = (input.values ?? input.patch) as
+    Readonly<Record<string, unknown>> | undefined;
+  const relations = input.relations;
+  return {
+    fieldIds,
+    message: `${message.sentence}.${message.nextAction ? ` ${message.nextAction}` : ''}`,
+    proposedValues: values ?? {},
+    ...(relations && typeof relations === 'object' && !Array.isArray(relations)
+      ? { proposedRelations: relations as Readonly<Record<string, unknown>> }
+      : {}),
+  };
+}
+
+/** The required text fields a create states as blank, refused by name. */
+function blankRequiredTextRefusal(
+  operation: CompiledSurfaceDataBinding['operations'][number],
+  input: SurfaceOperationInput,
+): FormFieldRefusal | null {
+  const values = input.values as Readonly<Record<string, unknown>> | undefined;
+  const blank = (operation.inputFields ?? [])
+    .filter(
+      (field) =>
+        field.required &&
+        field.kind === 'textFieldType' &&
+        typeof values?.[field.fieldId] === 'string' &&
+        (values[field.fieldId] as string).trim() === '',
+    )
+    .map((field) => field.fieldId);
+  return blank.length ? formFieldRefusal(blank, input) : null;
 }
 
 /**

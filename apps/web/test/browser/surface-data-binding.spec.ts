@@ -158,20 +158,25 @@ test.beforeAll(async () => {
   adoptedFieldKindUrl = await listen(adoptedFieldKindServer);
 });
 
-test('record title falls back to short identity when its compiled display value is absent', async ({
+test('a record whose title field is blank is named Untitled, never by a storage id', async ({
   page,
 }) => {
   await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
   await page.goto(
     `${baseUrl}/?surface=${encodeURIComponent(`${FIXTURE_IDS.namespace}:surface.master_record`)}&record=${encodeURIComponent(missingDisplayRecordId)}`,
   );
-  const expectedTitle = `${missingDisplayRecordId.slice(0, 8)}…${missingDisplayRecordId.slice(-4)}`;
+  // UX-FORM-QUIET: the declared title field is blank, so the page names the
+  // kind of record rather than a shortened id.
+  const expectedTitle = 'Untitled Master record';
   await expect(
     page.getByRole('heading', { level: 1, name: expectedTitle }),
   ).toBeVisible();
   await expect(
-    page.getByRole('heading', { level: 1, name: 'master' }),
+    page.getByRole('heading', { level: 1, name: 'master', exact: true }),
   ).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: /…/u })).toHaveCount(
+    0,
+  );
 });
 
 test('authored business labels survive while field prefixes follow canonical entity identity', async ({
@@ -823,7 +828,7 @@ for (const profile of [
     );
   });
 
-  test(`required unavailable text can be replaced with empty text (${profile.label})`, async ({
+  test(`required unavailable text is preserved quietly; its wire contract is unchanged (${profile.label})`, async ({
     page,
   }) => {
     await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
@@ -837,19 +842,11 @@ for (const profile of [
     const surfaceUrl = fieldKindFormUrl(url, recordId);
     await page.goto(surfaceUrl);
 
+    // UX-FORM-QUIET: required text is never blanked from the form; its
+    // companion is a hidden `nothing`, which also keeps the unavailable value.
     const emptyIntent = page.locator(`[name="empty:${nameId}"]`);
     await expect(emptyIntent).toHaveValue('nothing');
-    expect(
-      await emptyIntent.locator('option').evaluateAll((options) =>
-        options.map((option) => ({
-          text: option.textContent?.trim() ?? '',
-          value: (option as HTMLOptionElement).value,
-        })),
-      ),
-    ).toEqual([
-      { text: 'Leave unchanged', value: 'nothing' },
-      { text: 'Save an empty text value', value: 'emptyText' },
-    ]);
+    await expect(emptyIntent).toHaveAttribute('type', 'hidden');
 
     const renderedForm = await readRenderedForm(page);
     const original = profileExecutor.readRecord(recordId);
@@ -890,15 +887,19 @@ for (const profile of [
       delete form[`empty:${nameId}`];
     });
 
-    await emptyIntent.selectOption({ label: 'Save an empty text value' });
-    await page.locator(`[name="value:${numberId}"]`).fill('AFTER-EMPTY-TEXT');
-
-    const posted = capturePost(page);
+    // The wire still admits an explicit `emptyText` on update, posted by a
+    // caller other than this form.
     const before = profileExecutor.providerVerdicts.length;
-    await page.getByRole('button', { name: 'Save' }).click();
-    const params = new URLSearchParams(await posted);
-    expect(params.get(`value:${nameId}`)).toBe('');
-    expect(params.get(`empty:${nameId}`)).toBe('emptyText');
+    const accepted = await page.request.post(surfaceUrl, {
+      form: {
+        ...renderedForm,
+        idempotencyKey: randomUUID(),
+        [`empty:${nameId}`]: 'emptyText',
+        [`value:${numberId}`]: 'AFTER-EMPTY-TEXT',
+      },
+      headers: { authorization: 'fixture-user' },
+    });
+    assert.ok(accepted.status() < 400, String(accepted.status()));
     expect(profileExecutor.providerVerdicts.slice(before)).toEqual([
       {
         accepted: true,
@@ -907,7 +908,6 @@ for (const profile of [
         subjectId: null,
       },
     ]);
-    await expect(page.getByRole('status')).toContainText('Update complete');
 
     const stored = profileExecutor.readRecord(recordId);
     assert.ok(stored);
@@ -915,7 +915,7 @@ for (const profile of [
     assert.equal(stored.values[numberId], 'AFTER-EMPTY-TEXT');
   });
 
-  test(`representable required text remains intentionally blankable (${profile.label})`, async ({
+  test(`blanking required text on an update leaves it as stored (${profile.label})`, async ({
     page,
   }) => {
     await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
@@ -929,18 +929,8 @@ for (const profile of [
     await page.goto(fieldKindFormUrl(url, recordId));
 
     const emptyIntent = page.locator(`[name="empty:${nameId}"]`);
-    await expect(emptyIntent).toHaveValue('emptyText');
-    expect(
-      await emptyIntent.locator('option').evaluateAll((options) =>
-        options.map((option) => ({
-          text: option.textContent?.trim() ?? '',
-          value: (option as HTMLOptionElement).value,
-        })),
-      ),
-    ).toEqual([
-      { text: 'Leave unchanged', value: 'nothing' },
-      { text: 'Save an empty text value', value: 'emptyText' },
-    ]);
+    await expect(emptyIntent).toHaveValue('nothing');
+    await expect(emptyIntent).toHaveAttribute('type', 'hidden');
     await page.locator(`[name="value:${nameId}"]`).fill('');
     await page.locator(`[name="value:${numberId}"]`).fill('AFTER-EMPTY');
 
@@ -949,7 +939,7 @@ for (const profile of [
     await page.getByRole('button', { name: 'Save' }).click();
     const params = new URLSearchParams(await posted);
     expect(params.get(`value:${nameId}`)).toBe('');
-    expect(params.get(`empty:${nameId}`)).toBe('emptyText');
+    expect(params.get(`empty:${nameId}`)).toBe('nothing');
     expect(profileExecutor.providerVerdicts.slice(before)).toEqual([
       {
         accepted: true,
@@ -960,11 +950,11 @@ for (const profile of [
     ]);
     const stored = profileExecutor.readRecord(recordId);
     assert.ok(stored);
-    assert.equal(stored.values[nameId], '');
+    assert.equal(stored.values[nameId], 'Representable required text');
     assert.equal(stored.values[numberId], 'AFTER-EMPTY');
   });
 
-  test(`required text remains real empty text on create (${profile.label})`, async ({
+  test(`required text blank on create is refused (${profile.label})`, async ({
     page,
   }) => {
     await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
@@ -998,11 +988,40 @@ for (const profile of [
     assert.equal(profileExecutor.providerVerdicts.length, beforeRefusal);
     assert.equal(profileExecutor.readRecord(refusedRecordId), null);
 
+    // UX-FORM-QUIET: required means not blank on create. The control says so
+    // natively, and the server refuses it beside the field for any poster.
+    const name = page.locator(`[name="value:${nameId}"]`);
+    await expect(name).toHaveAttribute('required', '');
+    expect(
+      await name.evaluate(
+        (input) => (input as HTMLInputElement).validity.valueMissing,
+      ),
+    ).toBe(true);
+    const blank = await page.request.post(
+      `${url}/?surface=${encodeURIComponent(`${FIXTURE_IDS.namespace}:surface.master_form`)}`,
+      {
+        form: { ...renderedForm, idempotencyKey: randomUUID() },
+        headers: { authorization: 'fixture-user' },
+      },
+    );
+    assert.equal(blank.status(), 422);
+    const blankHtml = await blank.text();
+    assert.match(blankHtml, /data-form-validation-refusal/);
+    assert.match(
+      blankHtml,
+      new RegExp(
+        `aria-invalid="true"[^>]*name="value:${nameId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`,
+      ),
+    );
+    assert.equal(profileExecutor.providerVerdicts.length, beforeRefusal);
+    assert.equal(profileExecutor.readRecord(refusedRecordId), null);
+
+    await name.fill('Named on create');
     const posted = capturePost(page);
     const before = profileExecutor.providerVerdicts.length;
     await page.getByRole('button', { name: 'Save' }).click();
     const params = new URLSearchParams(await posted);
-    expect(params.get(`value:${nameId}`)).toBe('');
+    expect(params.get(`value:${nameId}`)).toBe('Named on create');
     expect(params.getAll(`empty:${nameId}`)).toEqual([]);
     expect(profileExecutor.providerVerdicts.slice(before)).toEqual([
       {
@@ -1016,7 +1035,7 @@ for (const profile of [
 
     const stored = profileExecutor.readRecord(String(params.get('recordId')));
     assert.ok(stored);
-    assert.equal(stored.values[nameId], '');
+    assert.equal(stored.values[nameId], 'Named on create');
     assert.equal(stored.values[numberId], 'CREATE-EMPTY-TEXT');
   });
 }
@@ -1119,7 +1138,7 @@ test('typed controls preserve and disclose every stored value they cannot displa
   }
 });
 
-test('blank plus explicit clear sends null while blank text can remain a real value', async ({
+test('blank plus explicit Clear sends null; a blank optional without a stored value states nothing', async ({
   page,
 }) => {
   await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
@@ -1129,12 +1148,21 @@ test('blank plus explicit clear sends null while blank text can remain a real va
   });
   await page.goto(formUrl(recordId));
   await page.locator(`[name="value:${EVERY_KIND_FIELD_IDS.due}"]`).fill('');
+  // UX-FORM-QUIET: the stored value's one small Clear disclosure.
+  await page
+    .locator(
+      `details.form-empty-intent:has([name="empty:${EVERY_KIND_FIELD_IDS.due}"]) > summary`,
+    )
+    .click();
   await page
     .locator(`[name="empty:${EVERY_KIND_FIELD_IDS.due}"]`)
     .selectOption('clear');
-  await page
-    .locator(`[name="empty:${FIXTURE_IDS.fieldIds.parentNotes}"]`)
-    .selectOption('emptyText');
+  // Notes has no stored value: no visible companion, and a hidden `nothing`.
+  const notesIntent = page.locator(
+    `[name="empty:${FIXTURE_IDS.fieldIds.parentNotes}"]`,
+  );
+  await expect(notesIntent).toHaveAttribute('type', 'hidden');
+  await expect(notesIntent).toHaveValue('nothing');
   await page
     .locator(`[name="value:${FIXTURE_IDS.fieldIds.parentNotes}"]`)
     .fill('');
@@ -1144,7 +1172,10 @@ test('blank plus explicit clear sends null while blank text can remain a real va
   const stored = fieldKindExecutor.readRecord(recordId);
   assert.ok(stored);
   assert.equal(stored.values[EVERY_KIND_FIELD_IDS.due], null);
-  assert.equal(stored.values[FIXTURE_IDS.fieldIds.parentNotes], '');
+  assert.equal(
+    Object.hasOwn(stored.values, FIXTURE_IDS.fieldIds.parentNotes),
+    false,
+  );
 });
 
 /**

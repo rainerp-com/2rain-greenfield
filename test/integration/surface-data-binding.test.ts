@@ -744,6 +744,199 @@ test('an optional boolean keeps its three states distinguishable', async () => {
   assert.doesNotMatch(yes, /<option value="false" selected>/u);
 });
 
+/** UX-FORM-QUIET: one harness for rendering and submitting the every-kind form. */
+async function everyKindForm(executor = new InMemoryGenericExecutor()) {
+  const compiled = compileFixture(
+    everyFieldKindModule(),
+    COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+  );
+  const policy = new RecordingPolicy('ALLOW');
+  const view = await issuedView(
+    runtimeEntry(compiled, policy, {
+      a: identity(tenantA, environmentA, principalA),
+    }),
+    'a',
+  );
+  const gateways = semanticGateways(policy, executor);
+  const url = (recordId?: string) =>
+    `/?surface=${encodeURIComponent(EVERY_KIND_FORM)}${recordId ? `&record=${encodeURIComponent(recordId)}` : ''}`;
+  /** The browser's own submission of a rendered form: every named control. */
+  const submissionOf = (html: string): Record<string, string> => {
+    const form = html.slice(
+      html.indexOf('<form id="surface-record-form"'),
+      html.indexOf('</form>', html.indexOf('<form id="surface-record-form"')),
+    );
+    const posted: Record<string, string> = {};
+    for (const [tag] of form.matchAll(/<(?:input|select|textarea)\b[^>]*>/gu)) {
+      const name = /\bname="([^"]+)"/u.exec(tag)?.[1];
+      if (!name) continue;
+      if (tag.startsWith('<select')) {
+        const rest = form.slice(form.indexOf(tag));
+        const options = rest.slice(0, rest.indexOf('</select>'));
+        posted[name] =
+          /<option value="([^"]*)" selected>/u.exec(options)?.[1] ??
+          /<option value="([^"]*)"/u.exec(options)?.[1] ??
+          '';
+      } else if (tag.startsWith('<textarea')) {
+        posted[name] = '';
+      } else if (/type="checkbox"/u.test(tag)) {
+        if (/\bchecked\b/u.test(tag))
+          posted[name] = /\bvalue="([^"]*)"/u.exec(tag)?.[1] ?? 'on';
+      } else {
+        posted[name] = /\bvalue="([^"]*)"/u.exec(tag)?.[1] ?? '';
+      }
+    }
+    return posted;
+  };
+  return { executor, gateways, submissionOf, url, view };
+}
+
+test('UX-FORM-QUIET: a create form shows only its fields; blank handling, required marking and the primary action are platform behaviour', async () => {
+  const html = await everyKindFormHtml(COMPILER_SEMANTIC_PROFILE_V2_VERSION);
+  assert.doesNotMatch(html, /is blank|Leave unchanged|Clear stored value/u);
+  assert.doesNotMatch(html, /<select name="empty:/u);
+  assert.doesNotMatch(html, /key-fact-grid|Create a record/u);
+  assert.match(html, /<h2>Details<\/h2>/u);
+  // Every companion still travels -- hidden, and stating nothing.
+  const companions = [...html.matchAll(/<[^>]*name="empty:[^"]+"[^>]*>/gu)];
+  assert.ok(companions.length > 0);
+  for (const [tag] of companions)
+    assert.match(tag, /^<input type="hidden" [^>]*value="nothing"/u, tag);
+  const name = controlFor(html, FIXTURE_IDS.fieldIds.parentName);
+  assert.match(name, /<input type="text"[^>]* required /u);
+  assert.match(
+    name,
+    /<span class="form-field__required" aria-hidden="true"><\/span>/u,
+  );
+  assert.doesNotMatch(
+    controlFor(html, EVERY_KIND_FIELD_IDS.due),
+    /required|form-field__required/u,
+  );
+});
+
+test('UX-FORM-QUIET: an update offers Clear only for a stored optional value and preserves an unavailable one', async () => {
+  const html = await everyKindFormHtml(
+    COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+    (executor) =>
+      executor.seedValues(tenantA, {
+        [FIXTURE_IDS.fieldIds.parentName]: 'Stored name',
+        [EVERY_KIND_FIELD_IDS.due]: '2026-03-04',
+        [EVERY_KIND_FIELD_IDS.count]: 'not a number',
+      }),
+  );
+  const companion = (fieldId: string) =>
+    html.slice(
+      html.indexOf(`name="value:${fieldId}"`),
+      html.indexOf(
+        '<div class="form-field',
+        html.indexOf(`name="value:${fieldId}"`),
+      ),
+    );
+  // A stored optional value: one collapsed native choice, defaulting to keep.
+  assert.match(
+    companion(EVERY_KIND_FIELD_IDS.due),
+    /<details class="form-empty-intent"><summary>Clear<\/summary>.*<select name="empty:[^"]+" data-empty-intent-for="[^"]+"[^>]*><option value="nothing" selected>Leave unchanged<\/option><option value="clear">Clear stored value<\/option><\/select>/u,
+  );
+  // An unavailable stored value: disclosed, and the default keeps it.
+  const count = companion(EVERY_KIND_FIELD_IDS.count);
+  assert.match(count, /data-unavailable-value-for=/u);
+  assert.match(count, /<option value="nothing" selected>/u);
+  // Nothing stored: only the hidden companion.
+  assert.match(
+    companion(EVERY_KIND_FIELD_IDS.weight),
+    /<input type="hidden" name="empty:[^"]+" value="nothing" data-empty-intent-for=/u,
+  );
+  assert.doesNotMatch(companion(EVERY_KIND_FIELD_IDS.weight), /<details/u);
+  // Required text: hidden `nothing`, never blankable from the form.
+  const name = companion(FIXTURE_IDS.fieldIds.parentName);
+  assert.match(
+    name,
+    /<input type="hidden" name="empty:[^"]+" value="nothing"/u,
+  );
+  assert.doesNotMatch(name, /<select|emptyText| required /u);
+});
+
+test('UX-FORM-QUIET: a required text field blank on create is refused beside the field and nothing is invoked', async () => {
+  const { executor, gateways, submissionOf, url, view } = await everyKindForm();
+  const page = await renderSurfaceRuntimeWithData(view, url(), gateways);
+  const submission = submissionOf(page.html);
+  submission[`value:${FIXTURE_IDS.fieldIds.parentNotes}`] = 'Typed notes';
+  for (const blank of ['', '   ']) {
+    const refused = await submitSurfaceRuntimeIntent(
+      view,
+      url(),
+      {
+        ...submission,
+        idempotencyKey: randomUUID(),
+        [`value:${FIXTURE_IDS.fieldIds.parentName}`]: blank,
+      },
+      gateways,
+    );
+    assert.equal(refused.statusCode, 422, JSON.stringify(blank));
+    assert.match(
+      refused.html,
+      /data-form-validation-refusal>Form input invalid\./u,
+    );
+    const name = controlFor(refused.html, FIXTURE_IDS.fieldIds.parentName);
+    assert.match(name, /aria-invalid="true"/u);
+    assert.match(name, /aria-describedby="record-form-validation"/u);
+    // The other values the user typed come back.
+    assert.match(refused.html, /value="Typed notes"/u);
+  }
+  assert.equal(executor.operationCalls.length, 0);
+});
+
+test('UX-FORM-QUIET: blank optional on create stores nothing; update leaves unchanged by default and Clear clears', async () => {
+  const { executor, gateways, submissionOf, url, view } = await everyKindForm();
+  const page = await renderSurfaceRuntimeWithData(view, url(), gateways);
+  const created = await submitSurfaceRuntimeIntent(
+    view,
+    url(),
+    {
+      ...submissionOf(page.html),
+      [`value:${FIXTURE_IDS.fieldIds.parentName}`]: 'Quiet create',
+    },
+    gateways,
+  );
+  assert.equal(created.statusCode, 200, created.html.slice(0, 400));
+  const createInput = asRecord(executor.operationCalls.at(-1)!.input);
+  assert.equal(
+    Object.hasOwn(asRecord(createInput.values), EVERY_KIND_FIELD_IDS.due),
+    false,
+  );
+
+  const recordId = executor.seedValues(tenantA, {
+    [FIXTURE_IDS.fieldIds.parentName]: 'Stored name',
+    [EVERY_KIND_FIELD_IDS.due]: '2026-03-04',
+  });
+  const editing = await renderSurfaceRuntimeWithData(
+    view,
+    url(recordId),
+    gateways,
+  );
+  const base = submissionOf(editing.html);
+  assert.equal(base[`empty:${EVERY_KIND_FIELD_IDS.due}`], 'nothing');
+  const update = async (extra: Record<string, string>) => {
+    const result = await submitSurfaceRuntimeIntent(
+      view,
+      url(recordId),
+      { ...base, idempotencyKey: randomUUID(), ...extra },
+      gateways,
+    );
+    assert.equal(result.statusCode, 200, result.html.slice(0, 400));
+    return asRecord(asRecord(executor.operationCalls.at(-1)!.input).patch);
+  };
+  // Default: the blanked control leaves the stored date alone.
+  const kept = await update({ [`value:${EVERY_KIND_FIELD_IDS.due}`]: '' });
+  assert.equal(Object.hasOwn(kept, EVERY_KIND_FIELD_IDS.due), false);
+  // Clear: the operator's explicit choice clears it.
+  const cleared = await update({
+    [`value:${EVERY_KIND_FIELD_IDS.due}`]: '',
+    [`empty:${EVERY_KIND_FIELD_IDS.due}`]: 'clear',
+  });
+  assert.equal(cleared[EVERY_KIND_FIELD_IDS.due], null);
+});
+
 test('a capability command is artifact-bound, render-minted, and deliberately confirmed', async () => {
   const definition = ordinaryModuleV1();
   const capabilityId = `${FIXTURE_IDS.namespace}:capability.post`;
@@ -14327,7 +14520,9 @@ test('LOCATIONS: a location changes its status with a reason in one update, its 
     formUrl(),
     f.gateways,
   );
-  assert.match(blank.html, /<dt>Fields<\/dt><dd>3 ready<\/dd>/u);
+  // UX-FORM-QUIET: the new form shows only its three fields, no fact card.
+  assert.equal(blank.html.match(/<div class="form-field">/gu)?.length, 3);
+  assert.doesNotMatch(blank.html, /key-fact-grid/u);
   const editing = await renderSurfaceRuntimeWithData(
     f.view,
     formUrl(hold),
