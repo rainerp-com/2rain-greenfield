@@ -33,6 +33,11 @@
           "file": "test/postgres/workflow-scheduled-field.test.ts",
           "name": "a registration never fires a record of another company",
           "expected": "a registration fired a record stored in another company"
+        },
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "an engine-written value arms and fires, attributed to the workflow principal when no change document names it",
+          "expected": "an engine-written value never fired"
         }
       ]
     },
