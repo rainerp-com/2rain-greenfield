@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { escapeIdentifier } from 'pg';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import {
   canonicalize,
@@ -14,6 +15,7 @@ import {
   stockField,
   stockQueryId,
 } from '../../packages/canonical-model/src/stock-projection.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { serializeRelease } from '../../packages/customization/src/index.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -68,12 +70,7 @@ for (const supply of [true, false]) {
     { timeout: 900_000 },
     async () => {
       const def = stockFixture(supply);
-      if (supply) {
-        // Retain the historical line's item link when its master is archived.
-        def.relations.find(
-          (r) => r.relationId === def.stockDemands![0]!.itemLink,
-        )!.archiveBehavior = 'retainReference';
-      } else {
+      if (!supply) {
         declareStockQuery(def);
         def.queries.find(
           (q) => q.queryId === stockQueryId(ns),
@@ -550,7 +547,15 @@ for (const supply of [true, false]) {
             );
             assert.ok(active);
             assert.equal(active.values[metric('shortage')], '8');
-            await move('item_archive', { recordId: item, revision: 1 });
+            // The writer protects posted movements' item references. Arrange a
+            // historical archived master while its real balance and holds survive.
+            const itemTable = escapeIdentifier(physicalNameFor('table', registry.items.entity));
+            const retired = await pool.query(
+              `UPDATE north_star_module.${itemTable} SET archived_at=now(), revision=revision+1
+               WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL`,
+              [tenantId, environmentId, item],
+            );
+            assert.equal(retired.rowCount, 1);
             const afterArchive = await query();
             assert.deepEqual(afterArchive.stockCoverage?.withheldFieldIds, []);
             assert.deepEqual(
