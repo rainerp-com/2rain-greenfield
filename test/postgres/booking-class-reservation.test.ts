@@ -380,9 +380,10 @@ test('booking class reservation', async (t) => {
               "another company's member was counted as capacity",
             );
             const second = await ok('hold', hold(14, 40, '13:00-14:00'));
-            assert.equal(
-              (await apply('assignUnit', assign(14, second, 42))).refused,
-              'booking.endpointUnavailable',
+            // The released writer's company rule refuses the other company's unit by name.
+            await assert.rejects(
+              apply('assignUnit', assign(14, second, 42)),
+              /booking\.endpointUnavailable/u,
             );
           } finally {
             who = staff;
