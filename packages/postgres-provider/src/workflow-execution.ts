@@ -1,3 +1,4 @@
+import { workflowIsolateHost } from './workflow-isolate-mode.js';
 import {
   LEGACY_WORKFLOW_SDK_VERSION,
   supportsWorkflowSdk,
@@ -764,10 +765,15 @@ export class PostgresWorkflowExecution {
       const base = new InMemoryWorkflowRun(workflow, event);
       const decision = await retryWorkflowStep(
         () =>
-          new InMemoryWorkflowRun(workflow, event, {
-            ...base.snapshot(),
-            prefix: journal.prefix,
-          }).step(),
+          new InMemoryWorkflowRun(
+            workflow,
+            event,
+            {
+              ...base.snapshot(),
+              prefix: journal.prefix,
+            },
+            { host: workflowIsolateHost(this.workerPool, this.runtimePool) },
+          ).step(),
         (reason) => attempts.push(reason),
       );
       if (

@@ -82,6 +82,7 @@ export class InMemoryWorkflowRun {
     event: WorkflowEvent,
     snapshot?: WorkflowJournalSnapshot,
     private readonly options: WorkflowIsolateOptions = {},
+    private readonly evaluate = runWorkflowIsolate,
   ) {
     this.#event = Object.freeze({ ...event });
     this.#binding = canonicalizeAndHash({
@@ -162,7 +163,8 @@ export class InMemoryWorkflowRun {
   }
 
   async #attempt(): Promise<WorkflowStep> {
-    const outcome = await runWorkflowIsolate(
+    const outcome = await this.evaluate(
+      this.workflow.sdk.release.tenantId,
       this.workflow.executable,
       canonicalize({ event: this.#event, prefix: this.#prefix }),
       {
@@ -256,13 +258,21 @@ export async function verifyWorkflowReplay(
   workflow: CompiledWorkflow,
   fixtures: readonly WorkflowVerificationFixture[],
   trace?: { readonly executable: string; readonly methods: readonly string[] },
+  options: WorkflowIsolateOptions = {},
+  evaluate = runWorkflowIsolate,
 ) {
   const journals = [];
   const coverage: (readonly number[])[] = [];
   if (!fixtures.length)
     throw new Error('Workflow verification requires a fixture');
   for (const { event, effects } of fixtures) {
-    const first = new InMemoryWorkflowRun(workflow, event);
+    const first = new InMemoryWorkflowRun(
+      workflow,
+      event,
+      undefined,
+      options,
+      evaluate,
+    );
     let cursor = 0;
     for (;;) {
       const step = await retryWorkflowStep(
@@ -290,10 +300,11 @@ export async function verifyWorkflowReplay(
     const recorded = first.snapshot();
     journals.push(recorded.prefix);
     if (trace) {
-      const outcome = await runWorkflowIsolate(
+      const outcome = await evaluate(
+        workflow.sdk.release.tenantId,
         trace.executable,
         canonicalize({ event, prefix: recorded.prefix }),
-        { traceMethods: trace.methods },
+        { ...options, traceMethods: trace.methods },
       );
       if (
         outcome.kind !== 'done' ||
@@ -305,10 +316,16 @@ export async function verifyWorkflowReplay(
       coverage.push(outcome.sites);
       continue;
     }
-    const replay = new InMemoryWorkflowRun(workflow, event, {
-      ...recorded,
-      terminal: null,
-    });
+    const replay = new InMemoryWorkflowRun(
+      workflow,
+      event,
+      {
+        ...recorded,
+        terminal: null,
+      },
+      options,
+      evaluate,
+    );
     const step = await replay.step();
     if (step.kind !== 'done')
       throw new Error(

@@ -141,7 +141,6 @@ export function runSandboxRequest<T>(
   const execArgv = [
     `--max-old-space-size=${heap}`,
     '--permission',
-    ...(kind === 'verifyWorkflowDraft' ? ['--allow-worker'] : []),
     ...['packages', 'node_modules', 'package.json'].map(
       (name) => `--allow-fs-read=${fileURLToPath(new URL(name, root))}`,
     ),

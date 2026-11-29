@@ -1,3 +1,5 @@
+import { selectLocalDemoWorkflowThread } from './workflow-isolate-mode.js';
+export { selfTestWorkflowIsolate } from './workflow-isolate.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import pg, { type Pool } from 'pg';
 import {
@@ -199,6 +201,7 @@ export function startWorkflowScheduler(
   reportFailure: () => void,
   registrations: readonly ((pool: Pool) => ScheduledWorker)[],
   writeInvariants: readonly ModuleWriteInvariantProvider[],
+  localDemoStoreUrl?: string,
 ) {
   validateRoleUrl(config.workerDatabaseUrl, 'north_star_workflow_worker');
   validateRoleUrl(config.runtimeDatabaseUrl, 'north_star_runtime');
@@ -220,14 +223,38 @@ export function startWorkflowScheduler(
     writeInvariants,
     config.businessClock,
   );
-  const stop = superviseWorkerPolls(
-    [...registrations.map((register) => register(workerPool)), worker],
-    reportFailure,
+  const ready =
+    localDemoStoreUrl === undefined
+      ? Promise.resolve()
+      : (async () => {
+          const installer = new pg.Pool({
+            connectionString: localDemoStoreUrl,
+            max: 1,
+          });
+          try {
+            await selectLocalDemoWorkflowThread(
+              installer,
+              workerPool,
+              runtimePool,
+            );
+          } finally {
+            await installer.end();
+          }
+        })();
+  const stop = ready.then(() =>
+    superviseWorkerPolls(
+      [...registrations.map((register) => register(workerPool)), worker],
+      reportFailure,
+    ),
   );
+  void stop.catch(reportFailure);
   return {
+    ready,
     worker,
     async close() {
-      await stop();
+      await (
+        await stop.catch(() => undefined)
+      )?.();
       await Promise.all([workerPool.end(), runtimePool.end()]);
     },
   };

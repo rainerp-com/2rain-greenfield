@@ -1,4 +1,9 @@
 import {
+  prepareWorkflowStep,
+  type WorkflowIsolateOutcome,
+} from './workflow-isolate.js';
+import { evaluateWorkflowStep } from './workflow-isolate-worker.js';
+import {
   WORKFLOW_SDK_VERSION,
   RemovedWorkflowAction,
 } from './workflow-sdk-version.js';
@@ -57,6 +62,16 @@ process.once(
           executable: compiled.traced,
           methods: compiled.sites.map((site) => site.method),
         },
+        {},
+        // This fork receives one draft and mocked fixtures only. Its parent
+        // enforces the verification-wide kill deadline; it has no live gateway.
+        async (_tenant, executable, input, options) =>
+          JSON.parse(
+            await evaluateWorkflowStep(
+              prepareWorkflowStep(executable, input, options),
+              () => {},
+            ),
+          ) as WorkflowIsolateOutcome,
       );
       response = JSON.stringify({
         status: 'passed',

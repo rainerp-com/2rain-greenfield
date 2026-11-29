@@ -1,9 +1,18 @@
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { z } from 'zod';
 import { Worker } from 'node:worker_threads';
 
 import { canonicalize } from '@north-star/canonical-model';
 
+import {
+  runTenantWorkflowChild,
+  startWatchdog,
+  WorkflowWatchdogExpired,
+} from './workflow-isolate-child.js';
+import type { WorkflowStepInput } from './workflow-isolate-worker.js';
+
+export { WorkflowWatchdogExpired };
 export const MAXIMUM_WORKFLOW_SOURCE_BYTES = 1024 * 1024;
 export const MAXIMUM_WORKFLOW_EFFECT_BYTES = 16 * 1024;
 export const MAXIMUM_WORKFLOW_EFFECTS = 64;
@@ -14,24 +23,24 @@ export interface WorkflowReplayEntry {
   readonly result: string;
 }
 
-export type WorkflowIsolateOutcome =
-  | {
-      readonly kind: 'execution-failed' | 'invalid-call' | 'cpu-limit';
-    }
-  | { readonly kind: 'done'; readonly sites?: readonly number[] }
-  | { readonly kind: 'call'; readonly request: string }
-  | {
-      readonly kind: 'changed-request' | 'unconsumed-prefix';
-      readonly cursor: number;
-    };
-
-export class WorkflowWatchdogExpired extends Error {
-  constructor() {
-    super('Workflow isolate watchdog expired');
-  }
-}
+const outcomeSchema = z.union([
+  z.strictObject({
+    kind: z.enum(['execution-failed', 'invalid-call', 'cpu-limit']),
+  }),
+  z.strictObject({
+    kind: z.literal('done'),
+    sites: z.array(z.int().nonnegative()).optional(),
+  }),
+  z.strictObject({ kind: z.literal('call'), request: z.string() }),
+  z.strictObject({
+    kind: z.enum(['changed-request', 'unconsumed-prefix']),
+    cursor: z.int().nonnegative(),
+  }),
+]);
+export type WorkflowIsolateOutcome = z.infer<typeof outcomeSchema>;
 
 export interface WorkflowIsolateOptions {
+  readonly host?: 'child-process' | 'local-demo-thread';
   readonly cpuMs?: number;
   readonly legacyWait?: boolean;
   readonly traceMethods?: readonly string[];
@@ -39,38 +48,57 @@ export interface WorkflowIsolateOptions {
   readonly startWatchdog?: (expire: () => void) => () => void;
 }
 
-export async function runWorkflowIsolate(
+export function prepareWorkflowStep(
   executable: string,
   input: string,
   options: WorkflowIsolateOptions = {},
-): Promise<WorkflowIsolateOutcome> {
+): WorkflowStepInput {
   if (Buffer.byteLength(input) > MAXIMUM_WORKFLOW_REPLAY_BYTES) {
     throw new Error('Workflow replay exceeds the byte limit');
   }
   if (Buffer.byteLength(executable) > MAXIMUM_WORKFLOW_SOURCE_BYTES) {
     throw new Error('Workflow executable exceeds the byte limit');
   }
+  return {
+    ...(options.legacyWait !== undefined && { legacyWait: options.legacyWait }),
+    ...(options.traceMethods && { traceMethods: options.traceMethods }),
+    cpuMs: options.cpuMs ?? 100,
+    executable,
+    input,
+    maximumCallBytes: MAXIMUM_WORKFLOW_EFFECT_BYTES,
+  };
+}
+
+export async function runWorkflowIsolate(
+  tenantId: string,
+  executable: string,
+  input: string,
+  options: WorkflowIsolateOptions = {},
+): Promise<WorkflowIsolateOutcome> {
+  const step = prepareWorkflowStep(executable, input, options);
+  if (options.host !== 'local-demo-thread') {
+    const { outcome } = await runTenantWorkflowChild(
+      tenantId,
+      step,
+      options.startWatchdog,
+    );
+    return outcomeSchema.parse(JSON.parse(outcome));
+  }
   const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
   const worker = new Worker(
-    new URL(`./workflow-isolate-worker.${extension}`, import.meta.url),
+    new URL(`./workflow-isolate-entry.${extension}`, import.meta.url),
     {
       env: {},
       execArgv: [],
       resourceLimits: { maxOldGenerationSizeMb: 32, stackSizeMb: 2 },
       workerData: {
-        legacyWait: options.legacyWait,
-        traceMethods: options.traceMethods,
-        cpuMs: options.cpuMs ?? 100,
-        // Compiled workers start independently of the application's resolver.
+        step,
         engine:
           typeof import.meta.resolve === 'function'
             ? import.meta.resolve('quickjs-emscripten')
             : pathToFileURL(
                 createRequire(import.meta.url).resolve('quickjs-emscripten'),
               ).href,
-        executable,
-        input,
-        maximumCallBytes: MAXIMUM_WORKFLOW_EFFECT_BYTES,
       },
     },
   );
@@ -93,7 +121,7 @@ export async function runWorkflowIsolate(
                 reject(new WorkflowWatchdogExpired()),
               );
             } else if (message.kind === 'outcome' && cancelWatchdog) {
-              resolve(JSON.parse(message.outcome) as WorkflowIsolateOutcome);
+              resolve(outcomeSchema.parse(JSON.parse(message.outcome)));
             } else {
               reject(new Error('Unexpected workflow isolate response'));
             }
@@ -116,9 +144,17 @@ export async function runWorkflowIsolate(
   }
 }
 
-function startWatchdog(expire: () => void): () => void {
-  const timer = setTimeout(expire, 500);
-  return () => clearTimeout(timer);
+/** S5 calls this for a provisioned tenant before starting a pilot worker. */
+export async function selfTestWorkflowIsolate(tenantId: string) {
+  const { identity, outcome } = await runTenantWorkflowChild(tenantId, {
+    cpuMs: 100,
+    executable: 'function run() {}',
+    input: '{"event":{},"prefix":[]}',
+    maximumCallBytes: MAXIMUM_WORKFLOW_EFFECT_BYTES,
+  });
+  if (JSON.parse(outcome)?.kind !== 'done')
+    throw new Error('Workflow isolate self-test failed');
+  return identity;
 }
 
 export function decodeWorkflowRequest(request: string): unknown {

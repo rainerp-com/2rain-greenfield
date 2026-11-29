@@ -1,37 +1,40 @@
 import { performance } from 'node:perf_hooks';
-import { parentPort, workerData } from 'node:worker_threads';
 
 import type * as QuickJS from 'quickjs-emscripten';
 
-const data = workerData as {
+export interface WorkflowStepInput {
   readonly traceMethods?: readonly string[];
   readonly cpuMs: number;
   readonly legacyWait?: boolean;
-  readonly engine: string;
   readonly executable: string;
   readonly input: string;
   readonly maximumCallBytes: number;
-};
+}
 
-const { newQuickJSWASMModule, newVariant, RELEASE_SYNC }: typeof QuickJS =
-  await import(data.engine);
-const pageCount = 256;
-const memory = new WebAssembly.Memory({
-  initial: pageCount,
-  maximum: pageCount,
-});
-const isolate = await newQuickJSWASMModule(
-  newVariant(RELEASE_SYNC, { wasmMemory: memory }),
-);
-if (isolate.getWasmMemory() !== memory)
-  throw new Error('Workflow WASM memory ceiling unavailable');
-const runtime = isolate.newRuntime();
-runtime.setMemoryLimit(4 * 1024 * 1024);
-runtime.setMaxStackSize(256 * 1024);
-const guest = runtime.newContext();
+export async function evaluateWorkflowStep(
+  data: WorkflowStepInput,
+  ready: () => void,
+  engine = 'quickjs-emscripten',
+): Promise<string> {
+  const { newQuickJSWASMModule, newVariant, RELEASE_SYNC }: typeof QuickJS =
+    await import(engine);
+  const pageCount = 256;
+  const memory = new WebAssembly.Memory({
+    initial: pageCount,
+    maximum: pageCount,
+  });
+  const isolate = await newQuickJSWASMModule(
+    newVariant(RELEASE_SYNC, { wasmMemory: memory }),
+  );
+  if (isolate.getWasmMemory() !== memory)
+    throw new Error('Workflow WASM memory ceiling unavailable');
+  const runtime = isolate.newRuntime();
+  runtime.setMemoryLimit(4 * 1024 * 1024);
+  runtime.setMaxStackSize(256 * 1024);
+  const guest = runtime.newContext();
 
-try {
-  const source = `
+  try {
+    const source = `
     (() => {
       'use strict';
       const world = globalThis;
@@ -189,32 +192,33 @@ try {
       return ${data.traceMethods ? 'stringify({kind:"done", sites})' : '\'{"kind":"done"}\''};
     })();
   `;
-  const deadline = performance.now() + data.cpuMs;
-  let interrupted = false;
-  runtime.setInterruptHandler(() => {
-    interrupted = performance.now() >= deadline;
-    return interrupted;
-  });
-  parentPort!.postMessage({ kind: 'ready' });
-  const result = guest.evalCode(source, 'workflow.js', { type: 'global' });
-  let outcome: string;
-  if (result.error) {
-    // Reading a guest exception can invoke its conversion hooks.
-    result.error.dispose();
-    if (!interrupted) throw new Error('Workflow isolate evaluation failed');
-    outcome = '{"kind":"cpu-limit"}';
-  } else {
-    try {
-      outcome =
-        interrupted || performance.now() >= deadline
-          ? '{"kind":"cpu-limit"}'
-          : guest.getString(result.value);
-    } finally {
-      result.value.dispose();
+    const deadline = performance.now() + data.cpuMs;
+    let interrupted = false;
+    runtime.setInterruptHandler(() => {
+      interrupted = performance.now() >= deadline;
+      return interrupted;
+    });
+    ready();
+    const result = guest.evalCode(source, 'workflow.js', { type: 'global' });
+    let outcome: string;
+    if (result.error) {
+      // Reading a guest exception can invoke its conversion hooks.
+      result.error.dispose();
+      if (!interrupted) throw new Error('Workflow isolate evaluation failed');
+      outcome = '{"kind":"cpu-limit"}';
+    } else {
+      try {
+        outcome =
+          interrupted || performance.now() >= deadline
+            ? '{"kind":"cpu-limit"}'
+            : guest.getString(result.value);
+      } finally {
+        result.value.dispose();
+      }
     }
+    return outcome;
+  } finally {
+    guest.dispose();
+    runtime.dispose();
   }
-  parentPort!.postMessage({ kind: 'outcome', outcome });
-} finally {
-  guest.dispose();
-  runtime.dispose();
 }

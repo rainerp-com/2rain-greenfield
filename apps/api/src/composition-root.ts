@@ -260,7 +260,9 @@ export async function startComposedApplication(
         },
         [registerBookingDueWork, registerDiscussionInboxWork],
         INVENTORY_WRITE_INVARIANTS,
+        options.databaseUrl,
       );
+      await workflows.ready;
     }
     if (
       runtime.identityMode === 'LOCAL_DEMO' &&
