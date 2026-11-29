@@ -80,6 +80,17 @@ function group(local: string, labels: string[]): QuantityEntry {
 }
 const cuts = ['Length', 'Cut count', 'Cut symbol', 'Length basis'];
 const visits = ['Volume', 'Meter reading', 'Meter symbol', 'Fluid basis'];
+const evidenceFields = [
+  'Top',
+  'Bottom',
+  'Orientation',
+  'Origin',
+  'Edition',
+  'Subject',
+  'Company stamp',
+  'Input places',
+  'Stored places',
+];
 export const cut = group('cut_ticket', cuts),
   visit = group('pump_visit', visits);
 export function measuredFixture(baseOnlyHistory = false) {
@@ -115,17 +126,7 @@ export function measuredFixture(baseOnlyHistory = false) {
             decimal(cols[1]!, 9),
             text(cols[2]!),
             text(cols[3]!),
-            ...[
-              'Top',
-              'Bottom',
-              'Orientation',
-              'Origin',
-              'Edition',
-              'Subject',
-              'Company stamp',
-              'Input places',
-              'Stored places',
-            ].map((s) => text(s)),
+            ...evidenceFields.map((s) => text(s)),
           ]),
     ]);
   }
@@ -186,4 +187,35 @@ export function measuredFixture(baseOnlyHistory = false) {
     relate(b.owner!.relationId, b.entityId, b.owner!.entityId, true);
   if (!baseOnlyHistory) authored.quantityEntries = [cut, visit];
   return { authored, bindings: result.permissionBindings };
+}
+
+// A document line takes its base from the header designated by its parent link.
+export function measuredTemplateFixture() {
+  const { authored } = measuredFixture();
+  const labels = ['Volume', 'Meter reading', 'Meter symbol', 'Fluid basis'];
+  const entry = group('specification_lines', labels);
+  entry.owner!.relationId = relation('specification_lines_parent');
+  const lines = applyCustomizationPatches(authored, [
+    CustomizationPatchSchema.parse({
+      kind: 'addLineTable',
+      entity: entry.owner!.entityId,
+      label: 'Readings',
+      fields: [
+        text('Name'),
+        decimal(labels[0]!, 9),
+        decimal(labels[1]!, 9),
+        text(labels[2]!),
+        text(labels[3]!),
+        ...evidenceFields.map((s) => text(s)),
+      ],
+    }),
+  ]);
+  assert.ok(lines.status === 'applied', JSON.stringify(lines));
+  const result = lines.authored as Authored;
+  result.quantityEntries = [entry];
+  return {
+    authored: result,
+    bindings: lines.permissionBindings,
+    entry,
+  };
 }

@@ -12,6 +12,7 @@ import { compileRental } from '../helpers/line-totals-fixture.js';
 import {
   cut,
   measuredFixture,
+  measuredTemplateFixture,
   visit,
 } from '../helpers/measured-entry-fixture.js';
 
@@ -135,5 +136,16 @@ test('Two independently named record groups compile executed coupled witnesses',
     () => releaseVerificationBinding(missing),
     { code: 'VERIFICATION_FIXTURE_MISSING' },
     'a coupled operation lost both its witness and source',
+  );
+});
+
+test('A measured template line may take its declared base from its document', () => {
+  const { authored, bindings } = measuredTemplateFixture();
+  const result = compileRental(authored, bindings);
+  assert.ok(result.status === 'compiled', JSON.stringify(result.diagnostics));
+  assert.ok(
+    releaseVerificationBinding(result).plan.scenarios.some(
+      (s) => s.kind === 'coupledRecord',
+    ),
   );
 });

@@ -60,6 +60,7 @@ export function invalidQuantityEntry(
       id: string,
       target: string,
       required: boolean,
+      parentAllowed = false,
     ) =>
       revision.relations.some(
         (r) =>
@@ -68,7 +69,8 @@ export function invalidQuantityEntry(
           r.relationId === id &&
           r.targetEntity.targetId === target &&
           r.required === required &&
-          r.ownership === 'reference' &&
+          (r.ownership === 'reference' ||
+            (parentAllowed && r.ownership === 'parentScopedChild')) &&
           r.cardinality === 'manyToOne',
       );
     const read = (
@@ -160,7 +162,7 @@ export function invalidQuantityEntry(
       Boolean(o) !== Boolean(c.ownerRelationId) ||
       (o &&
         (!entity(o.entityId) ||
-          !relation(b.entityId, o.relationId, o.entityId, true) ||
+          !relation(b.entityId, o.relationId, o.entityId, true, true) ||
           !relation(c.entityId, c.ownerRelationId!, o.entityId, false) ||
           !read(o, [o.baseCodeId]) ||
           !text(o.entityId, o.baseCodeId))) ||
