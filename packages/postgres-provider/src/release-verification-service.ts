@@ -1,3 +1,4 @@
+import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
 import {
@@ -1655,6 +1656,8 @@ class SemanticVerificationExecutor {
         return this.#uniqueField(scenario, token);
       case 'archiveRestrict':
         return this.#archiveRestrict(scenario, token);
+      case 'moveApprovalRefusal':
+        return this.#moveApprovalRefusal(scenario, token);
     }
   }
 
@@ -2359,6 +2362,41 @@ class SemanticVerificationExecutor {
         ],
       },
     };
+  }
+
+  /**
+   * X30-APPROVAL-BLOCK (X5): a move that declares approval is invoked on a
+   * fresh record with no decision and must refuse by its one code. The
+   * verifier's writer runs the same consume as every other writer (there is
+   * no verification skip), so this is the release's witness that the block
+   * is live in the binary that activates it.
+   */
+  async #moveApprovalRefusal(scenario: VerificationScenario, token: string) {
+    const operation = this.#requiredOperation(scenario.subjectId);
+    // The contract type names record effects only; a move is read as data.
+    const effect = operation.effect as {
+      readonly kind: string;
+      readonly entity?: { readonly targetId: string };
+      readonly approval?: unknown;
+    };
+    if (
+      effect.kind !== 'transitionStateEffect' ||
+      effect.entity?.targetId !== scenario.entityId ||
+      effect.approval === undefined
+    )
+      throw failure(
+        'VERIFICATION_MOVE_APPROVAL_INVALID',
+        'a move approval scenario names a move of its record type',
+      );
+    const record = await this.#create(scenario.entityId, token);
+    const refused = await this.#captureRejection(
+      this.#invokeOperation(operation, {
+        expectedRevision: 1,
+        recordId: record.recordId,
+      }),
+      [MOVE_APPROVAL_REQUIRED],
+    );
+    return { positiveProbe: refused };
   }
 
   async #archiveRestrict(scenario: VerificationScenario, token: string) {

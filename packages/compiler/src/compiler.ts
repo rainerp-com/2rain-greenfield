@@ -1,3 +1,4 @@
+import { moveApprovalProblem } from './move-approvals.js';
 import {
   declaresMoveApprovals,
   MOVE_APPROVAL_OPERATION_READER,
@@ -702,6 +703,24 @@ function compileApplicationInternal(
       maximumDiagnostics,
     );
   }
+  // X30-APPROVAL-BLOCK (X5): an approval binds, and no uncovered writer
+  // moves the approved lifecycle.
+  const approvalProblem = moveApprovalProblem(packageRevision);
+  if (approvalProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.stateMachines.transitions.approval',
+            approvalProblem.subject,
+          ),
+          rule: approvalProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
   if (conformanceMode === 'current') {
     const resolveStorageDiagnostics = validateResolveStorageConformance(
       packageRevision,

@@ -1844,6 +1844,22 @@ function validateOwnedReferences(
       '$.operations.readBack',
       operation.operationId,
     );
+    // X30-APPROVAL-BLOCK (X6): a change approval's decider and states.
+    if ('changeApproval' in operation && operation.changeApproval) {
+      check(
+        operation.changeApproval.decider,
+        'permissionReference',
+        '$.operations.changeApproval.decider',
+        operation.operationId,
+      );
+      for (const state of operation.changeApproval.whileIn)
+        check(
+          state,
+          'stateReference',
+          '$.operations.changeApproval.whileIn',
+          operation.operationId,
+        );
+    }
     visitPredicate(operation.precondition, (reference, path, expectedKind) =>
       check(
         reference,

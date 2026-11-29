@@ -102,6 +102,18 @@ interface RegisteredOperationDefinitionBase {
 }
 
 export interface RegisteredRecordOperationDefinition extends RegisteredOperationDefinitionBase {
+  /** X30-APPROVAL-BLOCK (X6): a change applied only by a decision. */
+  readonly changeApproval?: {
+    readonly deciderPermissionId: string;
+    readonly deciderResourceId: string;
+    readonly requesterMayDecide: boolean;
+    readonly header: {
+      readonly entityId: string;
+      readonly relationId: string | null;
+      readonly stateFieldId: string;
+    };
+    readonly stateIds: readonly string[];
+  };
   readonly effect: {
     readonly entity: {
       readonly kind: string;
@@ -1572,10 +1584,77 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'openItem') ? ['openItem'] : []),
       ...(Object.hasOwn(value, 'parentStates') ? ['parentStates'] : []),
       ...(Object.hasOwn(value, 'documentPosting') ? ['documentPosting'] : []),
+      ...(Object.hasOwn(value, 'changeApproval') ? ['changeApproval'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
     ],
     invalid,
   );
+  // X30-APPROVAL-BLOCK (X6): a change approval is closed and fully typed and
+  // rides only an update; a malformed one refuses the catalog rather than
+  // letting the change through unguarded.
+  if (Object.hasOwn(value, 'changeApproval')) {
+    const approval = value.changeApproval;
+    if (
+      !isRecord(approval) ||
+      !isRecord(value.effect) ||
+      value.effect.kind !== 'updateRecordEffect'
+    )
+      throw invalid('a change approval rides an update operation');
+    assertExactKeys(
+      approval,
+      [
+        'deciderPermissionId',
+        'deciderResourceId',
+        'header',
+        'requesterMayDecide',
+        'stateIds',
+      ],
+      invalid,
+    );
+    assertCanonicalId(
+      approval.deciderPermissionId,
+      'changeApproval.deciderPermissionId',
+      invalid,
+    );
+    assertCanonicalId(
+      approval.deciderResourceId,
+      'changeApproval.deciderResourceId',
+      invalid,
+    );
+    if (typeof approval.requesterMayDecide !== 'boolean')
+      throw invalid('a change approval states whether the requester decides');
+    const header = approval.header;
+    if (!isRecord(header)) throw invalid('a change approval names its header');
+    assertExactKeys(
+      header,
+      ['entityId', 'relationId', 'stateFieldId'],
+      invalid,
+    );
+    assertCanonicalId(
+      header.entityId,
+      'changeApproval.header.entityId',
+      invalid,
+    );
+    assertCanonicalId(
+      header.stateFieldId,
+      'changeApproval.header.stateFieldId',
+      invalid,
+    );
+    if (header.relationId !== null)
+      assertCanonicalId(
+        header.relationId,
+        'changeApproval.header.relationId',
+        invalid,
+      );
+    if (
+      !Array.isArray(approval.stateIds) ||
+      approval.stateIds.length === 0 ||
+      approval.stateIds.length > 32
+    )
+      throw invalid('a change approval names the header states it applies in');
+    for (const stateId of approval.stateIds)
+      assertCanonicalId(stateId, 'changeApproval.stateIds', invalid);
+  }
   if (
     hasLabel &&
     (typeof value.label !== 'string' ||

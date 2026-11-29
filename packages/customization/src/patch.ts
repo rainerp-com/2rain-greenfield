@@ -288,16 +288,35 @@ const extendLifecycle = z
   });
 
 /**
- * X30-APPROVAL-BLOCK: one action of a declared lifecycle needs an approval
- * of the record's current version. The requester may not decide unless
- * requesterMayDecide is true.
+ * X30-APPROVAL-BLOCK (X11): put the approval block on, or take it off
+ * (`required: false`): one lifecycle `action` of a record type, or the record
+ * type's edits (`changes: true`) while its lifecycle (or its header's, for a
+ * line table) is in one of `whileIn`. The requester may not decide unless
+ * requesterMayDecide is true. First-party record types are included.
  */
-const requireApproval = z.strictObject({
-  kind: z.literal('requireApproval'),
-  entity: canonicalId,
-  action: label,
-  requesterMayDecide: z.boolean().optional(),
-});
+const requireApproval = z
+  .strictObject({
+    kind: z.literal('requireApproval'),
+    entity: canonicalId,
+    action: label.optional(),
+    changes: z.literal(true).optional(),
+    whileIn: z.array(label).min(1).max(12).optional(),
+    requesterMayDecide: z.boolean().optional(),
+    required: z.boolean().optional(),
+  })
+  .refine(
+    (patch) => (patch.action === undefined) !== (patch.changes === undefined),
+    {
+      message: 'an approval names one action, or changes',
+    },
+  )
+  .refine(
+    (patch) =>
+      patch.changes === undefined
+        ? patch.whileIn === undefined
+        : patch.required === false || patch.whileIn !== undefined,
+    { message: 'an approval of changes names the states it applies in' },
+  );
 
 const addLineTable = z.strictObject({
   kind: z.literal('addLineTable'),

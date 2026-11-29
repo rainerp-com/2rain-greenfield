@@ -192,7 +192,7 @@ export const DRAFTER_KINDS = {
   requireApproval: {
     input: member('requireApproval'),
     guidance:
-      'One action of an existing lifecycle on a tenant record type needs an approval: the action runs only after a person holding the new "Approve <action>" permission approves the record as it is now; any later change to the record or its lines voids the approval. action is the action label. The requester cannot approve their own request unless requesterMayDecide is true. Never use it for first-party documents.',
+      'Put the approval block on (or, with required:false, take it off) for an existing record type, first-party included. Either one lifecycle action, by its label in action: the action then runs only after a person holding the new "Approve <action>" permission approves the record as it is now, and any later change to the record, its lines or its attachments voids the approval. Or the record type\'s edits, with changes:true and whileIn naming the lifecycle states (never the first one) in which an edit needs an approval: there an edit is proposed and applied only when approved. For a line table, entity is the line table and whileIn names its header\'s states. The requester cannot approve their own request unless requesterMayDecide is true.',
   },
   declareDocumentTax: {
     input: member('declareDocumentTax'),

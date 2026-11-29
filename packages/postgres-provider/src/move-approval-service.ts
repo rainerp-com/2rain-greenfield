@@ -1,26 +1,42 @@
 /**
- * X30-APPROVAL-BLOCK (skeleton): submit a move for approval and decide it.
+ * X30-APPROVAL-BLOCK: submit a move or a staged change for approval, decide
+ * it, and apply a decided change (rulings X1-X7).
  *
- * Both run in a trusted request transaction against the request's pinned
- * release: the move's compiled `approval` names the decider, so a caller can
- * never choose who decides. The image is computed from the stored rows under
- * the record lock, never supplied. Authority lives in the definer functions of
- * migration 0087 (the decider's live grant in the RECORD's company).
+ * Every call runs in a trusted request transaction against the request's
+ * pinned release: the compiled approval names the decider, so a caller can
+ * never choose who decides. Images are computed from stored rows under the
+ * header lock, never supplied (X4). Authority is the effective policy rule of
+ * migration 0087, evaluated for the caller BEFORE anything else is said about
+ * the record (X3), so a foreign record and a missing one answer alike.
  *
- * Skeleton scope: the build lane turns these into pinned platform operations
- * with a trust receipt (change document, event) and a worklist read model.
+ * Owed (named in the packet record): request and decide as pinned platform
+ * operations with a trust receipt and a worklist read model; the HTTP
+ * boundary repeating case 4's byte comparison.
  */
 import type pg from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
-import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  parsePinnedOperationCatalog,
+  type RegisteredOperationDefinition,
+  type RegisteredRecordOperationDefinition,
+  type RegisteredTransitionOperationDefinition,
+} from '../../runtime/src/semantic-operation-gateway.js';
 import {
   loadPinnedStorageTarget,
   ModuleRuntimeInterpreterError,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
-import { moveApprovalImage } from './move-approval.js';
+import {
+  approvalArgumentsDigest,
+  deciderNarrowing,
+  lockApprovalRecord,
+  moveApprovalImage,
+  requesterNarrowing,
+  rowImage,
+  stagedChangeApplication,
+} from './move-approval.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
 export type MoveApprovalDecisionOutcome =
@@ -28,126 +44,400 @@ export type MoveApprovalDecisionOutcome =
 
 const refuse = (code: string, message: string) =>
   new ModuleRuntimeInterpreterError(code, message);
+const notFound = () =>
+  refuse('MODULE_RECORD_NOT_FOUND', 'module record was not found');
+const notDeclared = () =>
+  refuse(
+    'MODULE_MOVE_APPROVAL_NOT_DECLARED',
+    'This action does not need an approval.',
+  );
 
-function approvalMove(view: RequestRuntimeView, operationId: string) {
-  const catalog = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  );
-  const definition = catalog.find(
-    (operation) => operation.operationId === operationId,
-  );
-  if (
-    !definition ||
-    definition.effect.kind !== 'transitionStateEffect' ||
-    !definition.effect.approval
-  )
-    throw refuse(
-      'MODULE_MOVE_APPROVAL_NOT_DECLARED',
-      'This action does not need an approval.',
+type Approvable =
+  | {
+      readonly kind: 'move';
+      readonly definition: RegisteredTransitionOperationDefinition;
+      readonly approval: NonNullable<
+        RegisteredTransitionOperationDefinition['effect']['approval']
+      >;
+      readonly headerEntityId: string;
+    }
+  | {
+      readonly kind: 'change';
+      readonly definition: RegisteredRecordOperationDefinition;
+      readonly approval: NonNullable<
+        RegisteredRecordOperationDefinition['changeApproval']
+      >;
+      readonly headerEntityId: string;
+    };
+
+function approvable(view: RequestRuntimeView, operationId: string): Approvable {
+  const definition: RegisteredOperationDefinition | undefined =
+    parsePinnedOperationCatalog(view.projections.operation.payload).find(
+      (operation) =>
+        operation.operationId === operationId &&
+        operation.lifecycle === 'active',
     );
-  return {
-    definition,
-    effect: definition.effect,
-    approval: definition.effect.approval,
-  };
+  if (
+    definition?.effect.kind === 'transitionStateEffect' &&
+    definition.effect.approval
+  )
+    return {
+      kind: 'move',
+      definition: definition as RegisteredTransitionOperationDefinition,
+      approval: definition.effect.approval,
+      headerEntityId: definition.effect.entity.targetId,
+    };
+  if (
+    definition?.effect.kind === 'updateRecordEffect' &&
+    'changeApproval' in definition &&
+    definition.changeApproval
+  )
+    return {
+      kind: 'change',
+      definition: definition as RegisteredRecordOperationDefinition,
+      approval: definition.changeApproval,
+      headerEntityId: definition.changeApproval.header.entityId,
+    };
+  throw notDeclared();
+}
+
+function sameScope(view: RequestRuntimeView, context: TrustedRequestContext) {
+  if (
+    view.tenantId !== context.tenantId ||
+    view.environmentId !== context.environmentId
+  )
+    throw notFound();
+}
+
+function entityOf(storage: StorageTargetPayloadV1, entityId: string) {
+  return storage.entities.find((candidate) => candidate.entityId === entityId);
+}
+
+export interface StagedChangeInvoker {
+  (
+    operationId: string,
+    input: Readonly<Record<string, unknown>>,
+    idempotencyKey: string,
+  ): Promise<unknown>;
 }
 
 export class PostgresMoveApprovalService {
   constructor(private readonly pool: pg.Pool) {}
 
-  /** Submit the record's current revision image for one declared move. */
-  async request(
+  async #begin<T>(
     view: RequestRuntimeView,
     context: TrustedRequestContext,
-    input: { operationId: string; recordId: string; expectedRevision: number },
-  ): Promise<string> {
-    const { definition, effect, approval } = approvalMove(
-      view,
-      input.operationId,
-    );
+    run: (client: pg.PoolClient, storage: StorageTargetPayloadV1) => Promise<T>,
+  ): Promise<T> {
+    sameScope(view, context);
     return withTrustedRequestTransaction(this.pool, context, async (client) => {
       const storage: StorageTargetPayloadV1 = await loadPinnedStorageTarget(
         client,
         { view, context } as never,
         () => undefined,
       );
-      const entity = storage.entities.find(
-        (candidate) => candidate.entityId === effect.entity.targetId,
+      return withModuleRuntimeRole(client, () => run(client, storage));
+    });
+  }
+
+  /** The caller's own authority, evaluated first (X3). */
+  async #callerHolds(
+    client: pg.PoolClient,
+    permissionId: string,
+    resourceId: string,
+    company: string | null,
+    narrowing: { deny: boolean; excluded: readonly string[] | null },
+  ): Promise<boolean> {
+    if (narrowing.deny) return false;
+    const held = await client.query<{ holds: boolean }>(
+      'SELECT north_star_internal.move_approval_caller_holds($1, $2, $3::uuid, $4::text[]) AS holds',
+      [permissionId, resourceId, company, narrowing.excluded],
+    );
+    return held.rows[0]?.holds === true;
+  }
+
+  /**
+   * Submit one declared move of the record's current revision image, with the
+   * arguments the move will be invoked with (X2). Only in the move's from-state
+   * (X10: a request is made where the move could run).
+   */
+  async request(
+    view: RequestRuntimeView,
+    context: TrustedRequestContext,
+    input: {
+      operationId: string;
+      recordId: string;
+      expectedRevision: number;
+      arguments?: Readonly<Record<string, unknown>>;
+    },
+  ): Promise<string> {
+    const target = approvable(view, input.operationId);
+    if (target.kind !== 'move') throw notDeclared();
+    const effect = target.definition.effect;
+    return this.#begin(view, context, async (client, storage) => {
+      const entity = entityOf(storage, effect.entity.targetId);
+      if (!entity) throw notFound();
+      const record = await lockApprovalRecord(
+        client,
+        entity,
+        input.recordId,
+        effect.stateFieldId,
       );
-      if (!entity)
-        throw refuse('MODULE_RECORD_NOT_FOUND', 'module record was not found');
-      return withModuleRuntimeRole(client, async () => {
-        const revision = await client.query<{ revision: string }>(
-          `SELECT "${entity.optimisticRevision.column}"::text AS revision
-             FROM north_star_module."${entity.physicalTableName}"
-            WHERE "${entity.recordIdentity.column}" = $1
-              AND "${entity.archive.archivedAtColumn}" IS NULL
-            FOR UPDATE`,
-          [input.recordId],
-        );
-        // Unknown, archived and another company's rows (RLS) read the same.
-        if (!revision.rows[0])
-          throw refuse(
-            'MODULE_RECORD_NOT_FOUND',
-            'module record was not found',
-          );
-        if (Number(revision.rows[0].revision) !== input.expectedRevision)
-          throw refuse(
-            'MODULE_REVISION_CONFLICT',
-            'module record revision does not match expectedRevision',
-          );
-        const image = await moveApprovalImage(
+      // X3: authority first; unknown, foreign and unauthorized read alike.
+      if (
+        !record ||
+        !(await this.#callerHolds(
           client,
-          storage,
-          entity,
-          input.recordId,
-          'held',
+          target.definition.permissionId,
+          entity.entityId,
+          record.company,
+          requesterNarrowing(view, target.definition),
+        )) ||
+        record.archived
+      )
+        throw notFound();
+      if (record.revision !== input.expectedRevision)
+        throw refuse(
+          'MODULE_REVISION_CONFLICT',
+          'module record revision does not match expectedRevision',
         );
-        if (!image)
-          throw refuse(
-            'MODULE_RECORD_NOT_FOUND',
-            'module record was not found',
-          );
-        const created = await client
-          .query<{ id: string | null }>(
-            'SELECT north_star_internal.move_approval_request($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9)::text AS id',
-            [
-              entity.entityId,
-              input.recordId,
-              image.company,
-              effect.transition.targetId,
-              approval.deciderPermissionId,
-              approval.deciderResourceId,
-              approval.requesterMayDecide,
-              image.digest,
-              definition.permissionId,
-            ],
-          )
-          .catch((error: unknown) => {
-            // No move permission in the record's company reads as an
-            // unknown record: no existence oracle across companies.
-            if ((error as { code?: unknown }).code === '42501')
-              throw refuse(
-                'MODULE_RECORD_NOT_FOUND',
-                'module record was not found',
-              );
-            throw error;
-          });
-        const id = created.rows[0]?.id;
-        if (!id)
-          throw refuse(
-            'MODULE_MOVE_APPROVAL_ALREADY_REQUESTED',
-            'This version of the record is already waiting for a decision or approved.',
-          );
-        return id;
+      if (record.state !== effect.fromStateId)
+        throw refuse(
+          'MODULE_OPERATION_PRECONDITION_REFUSED',
+          'This action cannot run from the record’s current state.',
+        );
+      const image = await moveApprovalImage(
+        client,
+        storage,
+        entity,
+        input.recordId,
+      );
+      if (!image) throw notFound();
+      return this.#insert(client, view, target, {
+        kind: 'move',
+        recordType: entity.entityId,
+        recordId: input.recordId,
+        company: image.company,
+        transitionId: effect.transition.targetId,
+        target: null,
+        argumentsDigest: approvalArgumentsDigest('move', {
+          ...input.arguments,
+          recordId: input.recordId,
+          expectedRevision: input.expectedRevision,
+        }),
+        stagedInput: null,
+        digest: image.digest,
+        requesterResource: entity.entityId,
       });
     });
   }
 
   /**
-   * Decide one request. The record row is locked first (FOR SHARE) and its
-   * image recomputed, so a decision on a record that changed since submit is
-   * refused as stale rather than recorded.
+   * X6: stage one change, as the typed input of its declared update
+   * operation, bound to the target row's and the header's images. One pending
+   * proposal per record (header).
+   */
+  async proposeChange(
+    view: RequestRuntimeView,
+    context: TrustedRequestContext,
+    input: {
+      operationId: string;
+      input: {
+        readonly recordId: string;
+        readonly expectedRevision: number;
+        readonly patch: Readonly<Record<string, unknown>>;
+      };
+    },
+  ): Promise<string> {
+    const target = approvable(view, input.operationId);
+    if (target.kind !== 'change') throw notDeclared();
+    const staged = input.input;
+    const allowed = new Set(
+      (target.definition.inputContract?.fields ?? []).map(
+        (field) => field.fieldId,
+      ),
+    );
+    if (
+      typeof staged.recordId !== 'string' ||
+      !Number.isSafeInteger(staged.expectedRevision) ||
+      !staged.patch ||
+      typeof staged.patch !== 'object' ||
+      Object.keys(staged.patch).length === 0 ||
+      Object.keys(staged.patch).some((fieldId) => !allowed.has(fieldId)) ||
+      Object.keys(staged).some(
+        (key) => !['recordId', 'expectedRevision', 'patch'].includes(key),
+      )
+    )
+      throw refuse(
+        'MODULE_CHANGE_APPROVAL_INPUT_INVALID',
+        'A proposed change names the record, its revision and the fields it changes.',
+      );
+    const stagedInput = {
+      expectedRevision: staged.expectedRevision,
+      patch: staged.patch,
+      recordId: staged.recordId,
+    };
+    return this.#begin(view, context, async (client, storage) => {
+      const entity = entityOf(
+        storage,
+        target.definition.effect.entity.targetId,
+      );
+      const header = entityOf(storage, target.headerEntityId);
+      if (!entity || !header) throw notFound();
+      // The target row first, then its header (line before header, X4).
+      const row = await lockApprovalRecord(client, entity, staged.recordId);
+      let headerId = staged.recordId;
+      if (row && target.approval.header.relationId !== null) {
+        const relation = storage.relations.find(
+          (candidate) =>
+            candidate.relationId === target.approval.header.relationId,
+        );
+        const parent = relation
+          ? await client.query<{ parent: string | null }>(
+              `SELECT "${relation.relationColumn.physicalName}"::text AS parent
+                 FROM north_star_module."${entity.physicalTableName}"
+                WHERE tenant_id = north_star_internal.trusted_tenant_id()
+                  AND environment_id = north_star_internal.trusted_environment_id()
+                  AND "${entity.recordIdentity.column}" = $1`,
+              [staged.recordId],
+            )
+          : null;
+        headerId = parent?.rows[0]?.parent ?? '';
+      }
+      const record = headerId
+        ? await lockApprovalRecord(
+            client,
+            header,
+            headerId,
+            target.approval.header.stateFieldId,
+          )
+        : null;
+      if (
+        !row ||
+        !record ||
+        !(await this.#callerHolds(
+          client,
+          target.definition.permissionId,
+          entity.entityId,
+          record.company,
+          requesterNarrowing(view, target.definition),
+        )) ||
+        row.archived ||
+        record.archived
+      )
+        throw notFound();
+      if (row.revision !== staged.expectedRevision)
+        throw refuse(
+          'MODULE_REVISION_CONFLICT',
+          'module record revision does not match expectedRevision',
+        );
+      if (
+        record.state === null ||
+        !target.approval.stateIds.includes(record.state)
+      )
+        throw refuse(
+          'MODULE_CHANGE_APPROVAL_NOT_NEEDED',
+          'This change needs no approval now: make it directly.',
+        );
+      const image = await moveApprovalImage(client, storage, header, headerId);
+      const targetDigest = await rowImage(client, entity, staged.recordId);
+      if (!image || !targetDigest) throw notFound();
+      const id = await this.#insert(client, view, target, {
+        kind: 'change',
+        recordType: header.entityId,
+        recordId: headerId,
+        company: record.company,
+        transitionId: null,
+        target: {
+          type: entity.entityId,
+          id: staged.recordId,
+          digest: targetDigest,
+        },
+        argumentsDigest: approvalArgumentsDigest('change', stagedInput),
+        stagedInput,
+        digest: image.digest,
+        requesterResource: entity.entityId,
+      });
+      return id;
+    });
+  }
+
+  async #insert(
+    client: pg.PoolClient,
+    view: RequestRuntimeView,
+    target: Approvable,
+    row: {
+      kind: 'move' | 'change';
+      recordType: string;
+      recordId: string;
+      company: string | null;
+      transitionId: string | null;
+      target: { type: string; id: string; digest: string } | null;
+      argumentsDigest: string;
+      stagedInput: unknown;
+      digest: string;
+      requesterResource: string;
+    },
+  ): Promise<string> {
+    const narrowing = requesterNarrowing(view, target.definition);
+    const created = await client
+      .query<{ id: string | null }>(
+        `SELECT north_star_internal.move_approval_request(
+           $1, $2, $3::uuid, $4::uuid, $5, $6, $7, $8::uuid, $9, $10::jsonb, $11,
+           $12::uuid, $13::bigint, $14, $15, $16, $17, $18, $19, $20::text[])::text AS id`,
+        [
+          row.kind,
+          row.recordType,
+          row.recordId,
+          row.company,
+          target.definition.operationId,
+          row.transitionId,
+          row.target?.type ?? null,
+          row.target?.id ?? null,
+          row.target?.digest ?? null,
+          row.stagedInput === null ? null : JSON.stringify(row.stagedInput),
+          row.argumentsDigest,
+          view.release.releaseId,
+          view.pointer.fence,
+          target.approval.deciderPermissionId,
+          target.approval.deciderResourceId,
+          target.approval.requesterMayDecide,
+          row.digest,
+          target.definition.permissionId,
+          row.requesterResource,
+          narrowing.excluded,
+        ],
+      )
+      .catch((error: unknown) => {
+        const code = (error as { code?: unknown }).code;
+        // No authority in the record's company reads as an unknown record.
+        if (code === '42501') throw notFound();
+        if (code === '40001')
+          throw refuse(
+            'MODULE_MOVE_APPROVAL_RELEASE_CHANGED',
+            'The application changed while this was being submitted; submit it again.',
+          );
+        throw error;
+      });
+    const id = created.rows[0]?.id;
+    if (!id)
+      throw row.kind === 'move'
+        ? refuse(
+            'MODULE_MOVE_APPROVAL_ALREADY_REQUESTED',
+            'This version of the record is already waiting for a decision or approved.',
+          )
+        : refuse(
+            'MODULE_CHANGE_APPROVAL_ALREADY_PENDING',
+            'A change of this record is already waiting for a decision.',
+          );
+    return id;
+  }
+
+  /**
+   * Decide a move (approve or decline), or decline a proposed change. The
+   * decider says what they reviewed (the operation and its arguments, X2);
+   * the header is locked and its image recomputed, so a record, operation,
+   * argument or release that changed since the request is `stale`.
    */
   async decide(
     view: RequestRuntimeView,
@@ -157,35 +447,143 @@ export class PostgresMoveApprovalService {
       recordId: string;
       approvalId: string;
       decision: 'APPROVED' | 'DECLINED';
+      arguments?: Readonly<Record<string, unknown>>;
+      expectedRevision?: number;
+      reason?: string;
     },
   ): Promise<MoveApprovalDecisionOutcome> {
-    const { effect } = approvalMove(view, input.operationId);
-    return withTrustedRequestTransaction(this.pool, context, async (client) => {
-      const storage: StorageTargetPayloadV1 = await loadPinnedStorageTarget(
-        client,
-        { view, context } as never,
-        () => undefined,
+    const target = approvable(view, input.operationId);
+    if (target.kind === 'change' && input.decision === 'APPROVED')
+      throw refuse(
+        'MODULE_CHANGE_APPROVAL_APPLY_REQUIRED',
+        'A proposed change is approved by applying it.',
       );
-      const entity = storage.entities.find(
-        (candidate) => candidate.entityId === effect.entity.targetId,
-      );
+    return this.#begin(view, context, async (client, storage) => {
+      const entity = entityOf(storage, target.headerEntityId);
       if (!entity) return 'notDecidable';
-      return withModuleRuntimeRole(client, async () => {
-        const image = await moveApprovalImage(
-          client,
-          storage,
-          entity,
+      const record = await lockApprovalRecord(client, entity, input.recordId);
+      if (!record) return 'notDecidable';
+      const narrowing = deciderNarrowing(
+        view,
+        target.approval.deciderPermissionId,
+      );
+      if (narrowing.deny) return 'notDecidable';
+      const image = await moveApprovalImage(
+        client,
+        storage,
+        entity,
+        input.recordId,
+      );
+      const outcome = await client.query<{
+        outcome: MoveApprovalDecisionOutcome;
+      }>(
+        `SELECT north_star_internal.move_approval_decide(
+           $1::uuid, $2, $3::uuid, $4::uuid, $5, $6, $7::uuid, $8::bigint, $9, $10, $11,
+           $12::text[]) AS outcome`,
+        [
+          input.approvalId,
+          entity.entityId,
           input.recordId,
-          'forShare',
-        );
-        const outcome = await client.query<{
-          outcome: MoveApprovalDecisionOutcome;
-        }>(
-          'SELECT north_star_internal.move_approval_decide($1::uuid, $2, $3) AS outcome',
-          [input.approvalId, input.decision, image?.digest ?? null],
-        );
-        return outcome.rows[0]!.outcome;
-      });
+          record.company,
+          target.definition.operationId,
+          approvalArgumentsDigest(target.kind, {
+            ...input.arguments,
+            recordId: input.recordId,
+            expectedRevision: input.expectedRevision ?? record.revision,
+          }),
+          view.release.releaseId,
+          view.pointer.fence,
+          input.decision,
+          image?.digest ?? null,
+          input.reason ?? null,
+          narrowing.excluded,
+        ],
+      );
+      return outcome.rows[0]!.outcome;
     });
+  }
+
+  /**
+   * X6: approve one proposed change by applying it. The staged operation is
+   * read back as stored (never re-supplied), then invoked through the
+   * operation gateway as the decider: the generic update writer checks the
+   * decision, both images and the input, applies the change through every
+   * validation and invariant, consumes the request and writes the trust
+   * receipt, all on the write's one transaction. The idempotency key is the
+   * request's id, so a replay answers with the same receipt.
+   */
+  async applyChange(
+    view: RequestRuntimeView,
+    context: TrustedRequestContext,
+    input: {
+      operationId: string;
+      recordId: string;
+      approvalId: string;
+      reason?: string;
+    },
+    invoke: StagedChangeInvoker,
+  ): Promise<{
+    readonly outcome: MoveApprovalDecisionOutcome;
+    readonly result?: unknown;
+  }> {
+    const target = approvable(view, input.operationId);
+    if (target.kind !== 'change') throw notDeclared();
+    if (view.principalId !== context.principalId) throw notFound();
+    const staged = await this.#begin(view, context, async (client, storage) => {
+      const entity = entityOf(storage, target.headerEntityId);
+      if (!entity) return null;
+      const record = await lockApprovalRecord(client, entity, input.recordId);
+      if (!record) return null;
+      const narrowing = deciderNarrowing(
+        view,
+        target.approval.deciderPermissionId,
+      );
+      if (narrowing.deny) return null;
+      const read = await client.query<{
+        staged: {
+          operationId: string;
+          targetId: string;
+          input: Record<string, unknown>;
+        } | null;
+      }>(
+        'SELECT north_star_internal.move_approval_staged_change($1::uuid, $2, $3::uuid, $4::uuid, $5::text[]) AS staged',
+        [
+          input.approvalId,
+          entity.entityId,
+          input.recordId,
+          record.company,
+          narrowing.excluded,
+        ],
+      );
+      return read.rows[0]?.staged ?? null;
+    });
+    if (!staged || staged.operationId !== target.definition.operationId)
+      return { outcome: 'notDecidable' };
+    try {
+      const result = await stagedChangeApplication.run(
+        {
+          approvalId: input.approvalId,
+          operationId: staged.operationId,
+          recordId: staged.targetId,
+          reason: input.reason ?? null,
+        },
+        () => invoke(staged.operationId, staged.input, input.approvalId),
+      );
+      return { outcome: 'decided', result };
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      const outcome =
+        code === 'MODULE_CHANGE_APPROVAL_STALE'
+          ? 'stale'
+          : code === 'MODULE_CHANGE_APPROVAL_SELF_REFUSED'
+            ? 'selfRefused'
+            : code === 'MODULE_CHANGE_APPROVAL_ALREADY_DECIDED'
+              ? 'alreadyDecided'
+              : code === 'MODULE_CHANGE_APPROVAL_NOT_DECIDABLE'
+                ? 'notDecidable'
+                : null;
+      if (outcome) return { outcome };
+      throw error;
+    }
   }
 }

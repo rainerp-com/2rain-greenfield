@@ -1,4 +1,5 @@
 import {
+  compiledApprovalBindings,
   declaresMoveApprovals,
   MOVE_APPROVAL_OPERATION_READER,
 } from '../../canonical-model/src/move-approval.js';
@@ -1216,6 +1217,43 @@ function verifyCompiledRelease(
       throw integrity(
         'LINE_TRANSITION_PROJECTION_CONTRACT_MISMATCH',
         'line transition header guards disagree with the released declarations',
+      );
+    // X30-APPROVAL-BLOCK (X5): every compiled move and change approval is the
+    // one the stored definition derives, both ways, so catalog bytes can
+    // neither drop an approval nor name another decider or header state.
+    const approvals = compiledApprovalBindings(
+      parseNormalizedApplicationPackageJson(revision.desiredState),
+    );
+    const derivedApprovals = [
+      ...[...approvals.moves].map(([id, value]) => [id, 'move', value]),
+      ...[...approvals.changes].map(([id, value]) => [id, 'change', value]),
+    ].sort(byOperation);
+    const catalogApprovals = (
+      Array.isArray(catalog?.operations)
+        ? (catalog.operations as unknown[])
+        : []
+    )
+      .flatMap((operation) =>
+        !isRecord(operation)
+          ? []
+          : [
+              ...(isRecord(operation.effect) &&
+              Object.hasOwn(operation.effect, 'approval')
+                ? [[operation.operationId, 'move', operation.effect.approval]]
+                : []),
+              ...(Object.hasOwn(operation, 'changeApproval')
+                ? [[operation.operationId, 'change', operation.changeApproval]]
+                : []),
+            ],
+      )
+      .sort(byOperation);
+    if (
+      approvals.problem ||
+      canonicalize(derivedApprovals) !== canonicalize(catalogApprovals)
+    )
+      throw integrity(
+        'MOVE_APPROVAL_PROJECTION_CONTRACT_MISMATCH',
+        'move or change approvals disagree with the released declarations',
       );
     // X12 fix round 2: every create/update's pinned `derivedFields` and every
     // get's pinned `derivedTotals` (evaluation order and absence defaults

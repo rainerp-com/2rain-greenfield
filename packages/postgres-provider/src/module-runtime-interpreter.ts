@@ -110,8 +110,37 @@ import type {
   AcceptedMutationCommand,
 } from '../../platform-runtime/src/trust/contracts.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
-import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
-import { consumeMoveApproval } from './move-approval.js';
+import {
+  CHANGE_APPROVAL_REQUIRED,
+  CHANGE_APPROVAL_STALE,
+  MOVE_APPROVAL_REQUIRED,
+} from '../../canonical-model/src/move-approval.js';
+import { consumeMoveApproval, gateChangeApproval } from './move-approval.js';
+
+/**
+ * X30 (X6): the writes that apply a decided staged change, by the header whose
+ * editable-state guard the decision supersedes. Set only by prepareMutation's
+ * change gate after the decision is consumed in the same transaction.
+ */
+const appliedChangeHeaders = new WeakMap<object, string>();
+
+/** X30 (X6): the stable refusals of a change that needs an approval. */
+const CHANGE_APPROVAL_CODES = Object.freeze({
+  required: CHANGE_APPROVAL_REQUIRED,
+  stale: CHANGE_APPROVAL_STALE,
+  notDecidable: 'MODULE_CHANGE_APPROVAL_NOT_DECIDABLE',
+  selfRefused: 'MODULE_CHANGE_APPROVAL_SELF_REFUSED',
+  alreadyDecided: 'MODULE_CHANGE_APPROVAL_ALREADY_DECIDED',
+});
+const CHANGE_APPROVAL_MESSAGES = Object.freeze({
+  required:
+    'This change needs an approval now: propose it, and it is applied when approved.',
+  stale:
+    'The record or its lines changed since this change was proposed; decline it and propose again.',
+  notDecidable: 'This proposed change was not found.',
+  selfRefused: 'You cannot approve your own proposed change.',
+  alreadyDecided: 'This proposed change was already decided.',
+});
 import {
   BUSINESS_DATE_FIELD_ID,
   type BoundFormulaValidation,
@@ -1814,26 +1843,29 @@ async function prepareMutation(
       'module record revision does not match expectedRevision',
     );
   }
-  // Prior image, for every effect that consumes an existing record. This is
-  // what stops a mutation of already-terminal evidence.
-  requirePrecondition(request.definition.precondition, prior.values, 'prior');
   // X30-APPROVAL-BLOCK: a move that declares approval runs only with a
-  // decision on the current revision image, consumed in this transaction.
-  // The prior read above holds the record lock (FOR UPDATE); lines are read
-  // FOR SHARE after it. Every writer of a generic move reaches this branch:
-  // UI, agent and workflow effects all enter through the operation gateway.
+  // decision on the current revision image, consumed in this transaction,
+  // BEFORE the move's own precondition, so release verification can witness
+  // the refusal on any fresh record (X5: there is no verification skip). The
+  // owner read and the prior read above hold the header row; lines are read
+  // under it without a lock (X4). Every writer of a generic move reaches this
+  // branch: UI, agent, workflow and import effects all enter through the
+  // operation gateway.
   if (
     kind === 'transitionStateEffect' &&
     request.definition.effect.kind === 'transitionStateEffect' &&
     request.definition.effect.approval &&
-    !verifying &&
     !(await consumeMoveApproval(
       client,
       storage,
       entity,
+      {
+        view: request.view,
+        definition:
+          request.definition as RegisteredTransitionOperationDefinition,
+        input: request.input,
+      },
       input.recordId,
-      request.definition.effect.transition.targetId,
-      request.definition.effect.approval,
     ))
   )
     throw failure(
@@ -1841,6 +1873,42 @@ async function prepareMutation(
       'This action needs an approval of the current version of the record.',
       request.definition.operationId,
     );
+  // X30-APPROVAL-BLOCK (X6): a change under approval in one of its header
+  // states runs only as the application of its one staged, decided change.
+  if (
+    kind === 'updateRecordEffect' &&
+    'changeApproval' in request.definition &&
+    request.definition.changeApproval
+  ) {
+    const gate = await gateChangeApproval(
+      client,
+      storage,
+      entity,
+      {
+        view: request.view,
+        definition: request.definition as RegisteredRecordOperationDefinition,
+        input: request.input,
+      },
+      input.recordId,
+    );
+    if (gate.outcome !== 'direct' && gate.outcome !== 'applied')
+      throw failure(
+        CHANGE_APPROVAL_CODES[gate.outcome],
+        CHANGE_APPROVAL_MESSAGES[gate.outcome],
+        request.definition.operationId,
+      );
+    // In the declared header states the decided change IS the edit
+    // authority: the header's editable-state guard yields to it (X9's
+    // released-state authority, in its general form), for this write only.
+    if (gate.outcome === 'applied')
+      appliedChangeHeaders.set(
+        request,
+        request.definition.changeApproval.header.entityId,
+      );
+  }
+  // Prior image, for every effect that consumes an existing record. This is
+  // what stops a mutation of already-terminal evidence.
+  requirePrecondition(request.definition.precondition, prior.values, 'prior');
   if (kind === 'updateRecordEffect') {
     // Projected image, a SEPARATE obligation. Without it an update could move
     // a record INTO the guarded state -- the prior image passes, and the row
@@ -2320,7 +2388,12 @@ async function executeMutationOnClient(
         storage,
         entity,
         input.recordId,
-        request.parentGuards,
+        appliedChangeHeaders.has(request)
+          ? request.parentGuards.filter(
+              (guard) =>
+                guard.parentEntityId !== appliedChangeHeaders.get(request),
+            )
+          : request.parentGuards,
       );
       await updateRecord(client, entity, input);
       break;

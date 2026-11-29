@@ -1,120 +1,130 @@
 # X30-APPROVAL-BLOCK · approval as a general block on any record
 
 Gap X30 (HANDCODED audit): a move on any record needs a decision bound to a revision image; a staged
-line change is applied on approval. Today only the first-party PO has it, hand-coded by name. Target:
-one declaration any record type takes, PO approval expressed with it, the named code deleted.
+change is applied on approval. Today only the first-party PO has it, hand-coded by name. Target: one
+declaration any record type takes, PO approval expressed with it, the named code deleted. Binding: the
+design read (PROCEED WITH AMENDMENTS) and the lead's rulings X1-X14
+(`origin/notes/CROSS-BUSINESS-GAPS:docs/design-notes/reads/X30-read.md`). This note states the build.
 
-## (a) Declaration — `approval` on a transition
+## (a) Declarations
 
-`transitionDefinition.approval?: { kind: 'moveApproval', decider: permissionReference,
-requesterMayDecide?: boolean }` (canonical, optional; absent stays absent, so no existing byte moves).
-- **Decider** is a declared `transition` permission whose resource is the machine's own entity
-  (`CANON_STATE_MACHINE_LOCALITY` otherwise), so a grant is always checked against this record type.
-- Compiled into the effect: `effect.approval = { deciderPermissionId, deciderResourceId,
-  requesterMayDecide }`; the runtime parser takes it closed (exact keys) or refuses the catalog.
-- Build lane: `threshold` = own field or derived total (X12) vs a literal, as an X3 predicate (absent
-  operand = block applies, never 0); `quorum` (N of M distinct deciders) counted on the same rows.
+- **Move:** `transitionDefinition.approval?: { kind: 'moveApproval', decider, requesterMayDecide? }`.
+- **Change (X6):** `operationDefinition.changeApproval?: { kind: 'changeApproval', decider,
+  requesterMayDecide?, whileIn: state[] }` on an **update** operation of a record type with a lifecycle
+  or of a line table of one. In a header state of `whileIn` the change runs only as the application of
+  its decided, staged operation; elsewhere it is direct (approval off keeps immediate change). `whileIn`
+  never names the initial state (verification and every create start there).
+- **Decider** is a `transition` permission whose resource is the approved (header) record type.
+- Binder `compiledApprovalBindings` (canonical-model) derives both compiled forms; the compiler emits
+  exactly them (`effect.approval`, `changeApproval`) and **release admission compares catalog and
+  declaration both ways** (`MOVE_APPROVAL_PROJECTION_CONTRACT_MISMATCH`, X5).
+- **Compile-time coverage (X5):** an approval is admitted only on a lifecycle `workflowTransitionTargets`
+  admits (every action a generic move, no capability writer or declared block moves it; the writer
+  census in `test/architecture/record-state-writers.test.ts`). The first-party PO ("Release order", a
+  capability move) and Books' draft (a document-posting block) are refused today. v6 only.
+- **Self-approval (X8):** general default `requesterMayDecide: false` (function check + table CHECK).
+  The PO keeps `true` (owner ruling APPROVALS-design A2), set in Stage 2.
 
-## Revision image (the binding)
+## Revision image (X7)
 
-sha256 of `[version, entityId, recordId, to_jsonb(row), per owned line table (parentScopedChild, by
-relation id): relationId, [to_jsonb(line) by record id]]`. Every column counts (revision, archive mark,
-company), so ANY write to the record or a line gives a new digest. Always computed from stored rows in
-the transaction, never supplied. Staleness is derived (image ≠ current): no sweeper.
+sha256 over `[version, entityId, recordId, to_jsonb(header), per owned line table (parentScopedChild,
+by relation id): relationId, [to_jsonb(line) by record id], 'attachments', [link, version, digest,
+field, category] of the record's document versions]`. Every column counts. **Owed before first
+tenant:** linked-record dependencies (a supplier's terms) are not in the image (PRE-EXISTING for PO).
 
-## (b) The move, the decision, authority
+## The binding (X1, X2)
 
-`platform.record_move_approvals` (0087): a sibling of `workflow_pending_approvals` (0036 ~L193), whose
-key and FK are a run's cursor and fence. Same vocabulary and decision CHECK (+ CONSUMED); RLS forced,
-no policy; only three definer functions touch it.
-- **Request** (`move_approval_request`): the requester holds the MOVE's own permission in the record's
-  company; one live (PENDING/APPROVED) row per (record, move, image).
-- **Decide**: the decider's live grant of the decider permission covers the RECORD's stored company
-  (shared record = tenant-wide); not the requester unless `requesterMayDecide` (also a table CHECK);
-  the image is recomputed, so a record changed since submit is `stale`, never approved.
-- **Move** (`prepareMutation`): consumes exactly one APPROVED row for this record, company, move,
-  decider fields and CURRENT image whose decider STILL holds the grant (ADR-0073: at decision and
-  before effect), marked CONSUMED in the move's transaction: one decision moves a record once.
-- Rows keep requested_by/decided_by/decided_at. Build lane: request and decide become pinned platform
-  operations with a trust receipt (change document + event), in the Approvals worklist and assistant.
+`platform.record_move_approvals` (0087) stores `legal_entity_id` (the record's STORED company), the
+`operation_id` (and transition), the reviewed `arguments_digest` (a move's input without record id
+and revision; a change's whole typed input), the `release_id` and `pointer_fence` it was requested
+under (verified active), the decider, and the image. Every lookup, decide UPDATE and consume UPDATE
+predicates on `legal_entity_id` (null-safe). A different operation, other arguments, a release change
+or a new image needs a fresh decision. Requested columns are immutable (trigger); the decision only
+moves forward (PENDING -> APPROVED | DECLINED | CONSUMED, APPROVED -> CONSUMED | replacement).
 
-**Refusal codes (stable).** Move: `MODULE_MOVE_APPROVAL_REQUIRED` (no valid decision, for any reason:
-none, pending, declined, stale, consumed, decider revoked). Decide outcomes: `notDecidable` (unknown id,
-or no grant in the record's company: one answer, no existence oracle), `selfRefused`, `alreadyDecided`,
-`stale`. Request: `MODULE_RECORD_NOT_FOUND` (unknown, archived, or no move permission in the record's
-company: same bytes), `MODULE_REVISION_CONFLICT`, `MODULE_MOVE_APPROVAL_ALREADY_REQUESTED`,
-`MODULE_MOVE_APPROVAL_NOT_DECLARED`.
+## Authority (X3)
 
-**Lock order** (request, decide, move, apply): record row (FOR UPDATE; decide FOR SHARE) → line rows
-by relation id, record id (FOR SHARE) → approval row (FOR UPDATE); a decision never locks its request
-first (as the PO executor). ADR-0094 line writers lock line → header: against a move that is a loud
-deadlock (40P01), never a stale image.
+The effective policy rule, in one definer (`move_approval_holds`, because the runtime's RLS shows a
+request only its own principal's grants and the move must check the DECIDER's): a live membership of a
+live role holding a live grant of the permission on its resource, company NULL or the record's stored
+company, role key not excluded by an operation role narrowing (the gateway's rule, shared through
+`operationRoleNarrowing`; a permission an operation narrows is denied outside that operation). Every
+function holds the policy epoch FOR SHARE first, so a policy change serializes after it. Request,
+decide and consume all evaluate it; the requester's authority is decided BEFORE any revision or
+state answer (`MODULE_RECORD_NOT_FOUND` for unknown, foreign and unauthorized alike). A decider who
+lost the grant or the company consumes nothing; another decider may replace the decision without
+editing the record.
 
-## (c) Staged line change (amendment)
+## Lock protocol (X4)
 
-`lineChangeApproval { decider, fields[], whileHeaderIn: states[] }` on a line table. In those header
-states a direct update of a listed field refuses (`MODULE_LINE_CHANGE_NEEDS_APPROVAL`); a proposal is
-stored as a `lineChange` request (listed fields only, typed) bound to the line's AND header's image. Approve = apply the patch through the generic update writer (same preconditions,
-validations, write invariants, period lock, derived totals) in the decide transaction, only if both
-images are still current (else `stale`, nothing applied). Reject = DECLINED, the patch kept as
-history, never applied. A proposed value is a literal or `currentValueOf(field)` read at apply time
-(this is how PO's "close the remainder = received quantity" is expressed). One pending proposal per line.
+ADR-0094's global order stands: existing line -> company -> header -> new lines; no writer takes a
+header and then an existing line. Request, decide and move hold the **header FOR UPDATE** and never
+lock an existing line row; the image (lines, attachments) is read under that lock. Every line writer
+takes the header FOR SHARE or stronger before writing and holds it to commit (generic update, archive,
+restore and line move through `requireExistingParentGuards`/`requireParentStates`; create through
+`requireRelationTarget`; the attachment publish's `lock_row => true`), which conflicts with FOR UPDATE:
+the line set is fixed while the image is read, and there is no cycle. The image digest under the header
+lock plays the role of ADR-0093's line-set version, which is not built on main (§5's trigger exists
+only in the ADR). Proof: `test/architecture/x30-line-writer-header-lock.test.ts`; race tests in the
+PostgreSQL file. A staged change takes its target row (prior read), then the header FOR UPDATE.
+Owed in Stage 2: the provider files that write PO lines (receiving, amendment) join the census.
 
-## (d) Every writer path
+## Every writer path (X5)
 
-`transitionRecordState` is reached only from `executeMutationOnClient`, and UI, agent and workflow
-effects all enter through the gateway, so the check sits in `prepareMutation`. Executor-moved machines
-(posting kernels, today's PO executor) are a bypass: the compiler refuses `approval` on them (census as
-X3 A2) until the executor calls `consumeMoveApproval`. Release verification (`verifying`) skips the
-consume, as X3 skips guard moves; owed: a witness that refuses without a decision. Workflow
-`requestApproval` (a run's plan) and a record decision stay two facts; a run's move needs both.
+Generic UI, agent, workflow and gateway `IMPORT` moves reach `prepareMutation`; the consume runs
+there, before the move's precondition, with **no verification skip**. Release verification
+witnesses it: a `moveApprovalRefusal` scenario per approved move invokes it on a fresh record without a
+decision and requires `MODULE_MOVE_APPROVAL_REQUIRED`. A workflow's own plan approval remains a
+separate fact; a run's move needs both.
 
-## (e) Customize `requireApproval`
+## Staged change (X6)
 
-`{ kind: 'requireApproval', entity, action, requesterMayDecide? }` (`apply/approval.ts`) mints
-`permission.<local>_approve_<action>` (transition, resource = the entity) and sets `approval`; no
-storage change. Owed (rule 12): fake-model drafter tests ("expenses need a manager's OK", "quotes need
-sign-off before Send"), eval cases in `test/agent/build-eval-cases.ts`, the lineChange member.
+`proposeChange` stores ONE immutable typed operation (the update's input: record id, expected
+revision, patch of declared fields) bound to the target row's image and the header's image; one pending
+proposal per record (header). `applyChange` reads it back as stored and invokes it through the
+operation gateway as the decider (who therefore also holds the update's own permission): the generic
+update writer locks the target, then the header, checks the decision, both images, the input digest
+and the release, consumes the request and writes the change and its trust receipt on ONE transaction,
+so a newer line or a failed validation leaves the line untouched and the request pending. The
+idempotency key is the request id: a replay answers with the same receipt. A stale proposal is
+declined to clear it. Quorum stays out.
+
+## Refusal codes (stable, new)
+
+Move: `MODULE_MOVE_APPROVAL_REQUIRED`. Request: `MODULE_RECORD_NOT_FOUND`, `MODULE_REVISION_CONFLICT`,
+`MODULE_OPERATION_PRECONDITION_REFUSED` (not in the move's from-state), `MODULE_MOVE_APPROVAL_ALREADY_REQUESTED`,
+`MODULE_MOVE_APPROVAL_NOT_DECLARED`, `MODULE_MOVE_APPROVAL_RELEASE_CHANGED`. Decide outcomes:
+`decided`, `notDecidable`, `selfRefused`, `alreadyDecided`, `stale`. Change: `MODULE_CHANGE_APPROVAL_REQUIRED`,
+`_STALE`, `_NOT_DECIDABLE`, `_SELF_REFUSED`, `_ALREADY_DECIDED`, `_ALREADY_PENDING`, `_NOT_NEEDED`,
+`_INPUT_INVALID`, `_APPLY_REQUIRED`.
+
+## (e) Customize `requireApproval` (X11)
+
+`{ kind: 'requireApproval', entity, action | changes: true + whileIn, requesterMayDecide?, required? }`
+puts the block on or, with `required: false`, takes it off; first-party record types included (no
+storage change; the compiler refuses an uncovered lifecycle). It mints `permission.<header>_approve_<action>`
+(or `_approve_changes` / `_approve_line_changes`), retired (not deleted) when taken off and reused when
+put back. Drafter guidance, fake-model tests (`test/unit/x30-approval-block.test.ts`) and eval cases
+F08-F10 (`test/agent/build-eval-cases.ts`).
 
 ## Reader rung, migration
 
-Operation rung 17 = top (16) + 1, renumbered at merge; tops all four ladders (compiler projections and
-self-check, release repository, request runtime view). Presence is `declaresMoveApprovals(definition)`,
-never a floor equality; it joins `otherFeature` so no rule demand is inferred from the floor.
-Migration 0087; pre-tenant (ADR-0066), no backfill.
+Operation rung 17 = top (16) + 1, renumbered at merge; tops all four ladders. Presence is
+`declaresMoveApprovals(definition)` (a transition approval or a change approval), never a floor
+equality. Migration 0087; pre-tenant (ADR-0066), no backfill.
 
-## (f) Migration plan for the first-party purchase order
+## (f) The first-party purchase order (Stages 2 and 3)
 
-1. `app.authored.json`: `approval` on "Place order" (draft → released) with decider
-   `permission.purchase_order_approve_place` granted to the role that approves today; amendment =
-   `lineChangeApproval` on order lines `{ fields: [ordered_quantity], whileHeaderIn: [released] }`.
-   `purchasing_settings` and its seed (`composition-root.ts` L190-L204, `purchaseOrdersRequireApproval`)
-   are replaced by Customize `requireApproval` on the first-party PO (the toggle is a release change,
-   as for any record type). Without it the PO places with no approval, as today's default.
-2. Delete `purchase-order-approval-executor.ts`, `purchase-order-approval.ts`, the
-   `purchase_order_approval` / `_amendment` / `purchasing_settings` record types and capability
-   `order_approvals`, `domain/src/purchasing/approval*.ts`, the by-name routes and web section rows;
-   lower `first-party-names.baseline.json` with `guard:lower-baseline` (counts only fall).
-3. Tests that move: `test/postgres/purchase-approvals.test.ts` (APPROVAL-PO) is rewritten on the
-   general block, keeping each pinned behaviour: submit only in draft, exact header+line revision
-   gating, replay idempotency, staged amendment applied atomically / discarded on reject, close-remainder,
-   continued receiving after amendment. Codes change from `INVENTORY_TRANSACTION_STATE_CONFLICT` to
-   the codes above; that is a declared behaviour change listed in the build record, not an assertion
-   edit to pass a gate. Also (each run on CI in files mode): `customization-validation-record-button`,
-   `customization-live-*`, `order-entry-fixture.ts`, `test/agent/{business-map,dev-tasks}.ts`,
-   `surface-runtime-contract`, goldens (`app.compiled.json`, inventory-contract, full-replay snapshot).
-4. **Fork for the design read:** today's executor never refuses self-approval. Byte-for-byte keeps
-   `requesterMayDecide: true` for the PO; the general default (false) tightens it. Recommendation: false.
+Stage 2 (after PR #150, X3-GUARDED-MOVES, is on main; X13 guard re-evaluated at consume): express PO
+approval and amendment in `app.authored.json` with `requesterMayDecide: true` (X8); the staged
+amendment reaches the governed amendment writer (receipt floor, released-state authority) through a
+declared operation (X9); preserve X10's behaviours; X12: a stored `purchasing_settings` approval ON
+becomes the carried declaration. Stage 3: delete the named code; the migration refuses loudly while
+pending PO approval or amendment rows exist; lower `first-party-names.baseline.json`.
 
-## Silent-harm risks and where each is closed
+## Silent-harm claims and their controls (`test/evidence/X30-APPROVAL-BLOCK.expected-red.json`)
 
-- **Approval reused after an edit:** digest over every column of the record and its lines; consume
-  matches the CURRENT image; decide recomputes (stale). Test: case 3.
-- **Self-approval:** definer check + table CHECK. Test: case 2.
-- **Cross-company decider:** grant must cover the record's STORED company, at decide and at consume;
-  foreign = unknown (`notDecidable`). Test: case 4.
-- **Stale staged change over a newer line:** applied only while both bound images are current, under
-  the lock order; otherwise nothing (build lane).
-- **Executor bypass:** compiler census refusal (build lane); generic paths share `prepareMutation`.
-- **Another move or decider; a revoked decider:** consume matches transition id and decider fields
-  (a release that changes the decider voids approvals) and rechecks the decider's live grant.
+Cross-company consume (X1, `x30-consume-company`); reuse after an edit or a new line
+(`x30-consume-image`); reuse on another move (X2, `x30-consume-operation`); a revoked decider (X3,
+`x30-consume-decider-authority`); a stale staged change applied (X6, `x30-apply-stale-change`);
+self-approval where not declared (X8, `x30-self-approval`).

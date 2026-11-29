@@ -215,14 +215,11 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       isRecord(input) && typeof input.operationId === 'string'
         ? this.#operations.get(input.operationId)
         : undefined;
-    const missingOperation =
-      this.#restrictedPermissions.has(request.permissionId) &&
-      (operation?.permissionId !== request.permissionId ||
-        operation.lifecycle !== 'active');
-    const excluded =
-      operation?.permissionId === request.permissionId
-        ? operation.excludedRoleKeys
-        : undefined;
+    const { deny: missingOperation, excluded } = roleNarrowingOf(
+      operation,
+      this.#restrictedPermissions.has(request.permissionId),
+      request.permissionId,
+    );
     if (!binding || missingOperation || scope.status === 'invalid') {
       return Object.freeze({
         decision: 'DENY' as const,
@@ -368,6 +365,57 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       return livePolicyVersion(client, context);
     });
   }
+}
+
+/**
+ * The operation role narrowing of one permission decision (ADR-0071 C1):
+ * a permission that some operation narrows is denied outside an active
+ * operation that carries it, and a decision through that operation excludes
+ * its role keys. The gateway above and X30's approval authority
+ * (`operationRoleNarrowing`) apply this one rule.
+ */
+function roleNarrowingOf(
+  operation: RegisteredOperationDefinition | undefined,
+  restricted: boolean,
+  permissionId: string,
+): {
+  readonly deny: boolean;
+  readonly excluded: readonly string[] | undefined;
+} {
+  return {
+    deny:
+      restricted &&
+      (operation?.permissionId !== permissionId ||
+        operation.lifecycle !== 'active'),
+    excluded:
+      operation?.permissionId === permissionId
+        ? operation.excludedRoleKeys
+        : undefined,
+  };
+}
+
+/**
+ * X30-APPROVAL-BLOCK (X3): the narrowing a release's catalog puts on one
+ * permission, decided through `operationId` (the requested operation) or
+ * through none (a decider permission). `deny` means no role may hold it.
+ */
+export function operationRoleNarrowing(
+  operations: readonly RegisteredOperationDefinition[],
+  permissionId: string,
+  operationId: string | null,
+): { readonly deny: boolean; readonly excluded: readonly string[] | null } {
+  const narrowing = roleNarrowingOf(
+    operationId === null
+      ? undefined
+      : operations.find((candidate) => candidate.operationId === operationId),
+    operations.some(
+      (candidate) =>
+        candidate.excludedRoleKeys !== undefined &&
+        candidate.permissionId === permissionId,
+    ),
+    permissionId,
+  );
+  return { deny: narrowing.deny, excluded: narrowing.excluded ?? null };
 }
 
 async function livePolicyVersion(

@@ -19,6 +19,7 @@ export interface VerificationScenario {
     | 'declaredEvidence'
     | 'enumReject'
     | 'formulaValidation'
+    | 'moveApprovalRefusal'
     | 'resolverAuthority'
     | 'searchableExclusion'
     | 'typedErrorSurface'

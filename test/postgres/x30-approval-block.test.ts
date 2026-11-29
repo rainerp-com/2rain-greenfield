@@ -1,13 +1,15 @@
 // postgres-suite: postgres-commercial
 /**
- * X30-APPROVAL-BLOCK (skeleton): approval as a general block on a lifecycle
- * move of a tenant record type built in Customize.
+ * X30-APPROVAL-BLOCK: approval as a general block on a lifecycle move and on
+ * a staged change of a record type built in Customize (rulings X1-X7).
  *
- * The move needs a decision bound to the record's revision image, decided by
- * a holder of the declared decider permission in the RECORD's company, never
- * by the requester. Cases: refused without a decision; allowed with one;
- * voided by an edit after the decision; a decider from another company is
- * refused (the same answer as an unknown request).
+ * The move needs a decision bound to the record, its stored company, the
+ * operation and reviewed arguments, the release and the revision image
+ * (header, lines, attachments), by a holder of the declared decider
+ * permission in the RECORD's company under the effective policy rule. A
+ * staged change is one immutable operation, applied only by its decision,
+ * on one transaction. Each silent-harm claim has a case named in
+ * test/evidence/X30-APPROVAL-BLOCK.expected-red.json.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -21,6 +23,10 @@ import {
 import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  parsePinnedOperationCatalog,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -32,21 +38,29 @@ const expense = `${NS}:entity.custom_expense`;
 const expenseName = `${NS}:field.custom_expense_name`;
 const expenseAmount = `${NS}:field.custom_expense_amount`;
 const expenseState = `${NS}:derived_state_field.machine.custom_expense`;
+const order = `${NS}:entity.custom_work_order`;
+const orderLines = `${order}_lines`;
 const pay = `${NS}:operation.custom_expense_action_pay`;
-const decider = `${NS}:permission.custom_expense_approve_pay`;
+const voidMove = `${NS}:operation.custom_expense_action_void`;
+const payDecider = `${NS}:permission.custom_expense_approve_pay`;
+const voidDecider = `${NS}:permission.custom_expense_approve_void`;
+const lineDecider = `${NS}:permission.custom_work_order_approve_line_changes`;
 const REQUIRED = 'MODULE_MOVE_APPROVAL_REQUIRED';
 
-async function outcomeOf(run: () => Promise<{ outcome: string }>) {
+async function outcomeOf(run: () => Promise<unknown>) {
   try {
-    return `accepted:${(await run()).outcome}`;
+    const result = (await run()) as { outcome?: unknown } | string;
+    return typeof result === 'string'
+      ? result
+      : `accepted:${String(result.outcome)}`;
   } catch (error) {
     return String((error as { code?: unknown }).code ?? error);
   }
 }
 
 test(
-  'a declared move approval binds a decision to the revision image, in the record company (X30)',
-  { timeout: 1_200_000 },
+  'a declared approval binds a decision to the record, its company, the move and its revision image (X30)',
+  { timeout: 1_800_000 },
   async (t) => {
     await withEphemeralPostgres(
       'x30-approval-block',
@@ -59,49 +73,104 @@ test(
         const opened = await openCustomizeService(options);
         const runtimePool = new pg.Pool({
           ...connection,
-          max: 3,
+          max: 6,
           user: 'north_star_runtime',
         });
         try {
           const { service } = opened;
           const world = worldOver(app.runtime, String(connection.database));
-          const drafted = await service.draft(
+          const activate = async (patches: unknown[]) => {
+            const drafted = await service.draft(
+              (patches.length === 1
+                ? patches[0]
+                : { kind: 'changeSet', patches }) as Parameters<
+                typeof service.draft
+              >[0],
+              'declarativeEditor',
+            );
+            assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+            await service.approve(drafted.patchId);
+            await service.activate(drafted.patchId);
+          };
+          await activate([
             {
-              kind: 'changeSet',
-              patches: [
-                {
-                  kind: 'addRecordType',
-                  label: 'Expense',
-                  companyOwnership: 'entityOwned',
-                  fields: [
-                    { label: 'Name', type: 'text' },
-                    { label: 'Amount', type: 'number' },
-                  ],
-                },
-                {
-                  kind: 'declareLifecycle',
-                  entity: expense,
-                  initial: 'Draft',
-                  states: [{ label: 'Draft' }, { label: 'Paid' }],
-                  transitions: [{ label: 'Pay', from: 'Draft', to: 'Paid' }],
-                },
-                { kind: 'requireApproval', entity: expense, action: 'Pay' },
+              kind: 'addRecordType',
+              label: 'Expense',
+              companyOwnership: 'entityOwned',
+              fields: [
+                { label: 'Name', type: 'text' },
+                { label: 'Amount', type: 'number' },
               ],
-            } as Parameters<typeof service.draft>[0],
-            'declarativeEditor',
-          );
-          assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
-          await service.approve(drafted.patchId);
-          await service.activate(drafted.patchId);
+            },
+            {
+              kind: 'addLineTable',
+              entity: expense,
+              label: 'Items',
+              fields: [
+                { label: 'Description', type: 'text' },
+                { label: 'Quantity', type: 'number' },
+              ],
+            },
+            {
+              kind: 'declareLifecycle',
+              entity: expense,
+              initial: 'Draft',
+              states: [
+                { label: 'Draft' },
+                { label: 'Paid' },
+                { label: 'Void' },
+              ],
+              transitions: [
+                { label: 'Pay', from: 'Draft', to: 'Paid' },
+                { label: 'Void', from: 'Draft', to: 'Void' },
+              ],
+            },
+            { kind: 'requireApproval', entity: expense, action: 'Pay' },
+            { kind: 'requireApproval', entity: expense, action: 'Void' },
+            {
+              kind: 'addRecordType',
+              label: 'Work order',
+              companyOwnership: 'entityOwned',
+              fields: [{ label: 'Name', type: 'text' }],
+            },
+            {
+              kind: 'addLineTable',
+              entity: order,
+              label: 'Lines',
+              fields: [
+                { label: 'Part', type: 'text' },
+                { label: 'Quantity', type: 'number' },
+              ],
+            },
+            {
+              kind: 'declareLifecycle',
+              entity: order,
+              initial: 'Draft',
+              states: [{ label: 'Draft' }, { label: 'Released' }],
+              transitions: [
+                { label: 'Release', from: 'Draft', to: 'Released' },
+              ],
+            },
+            {
+              kind: 'requireApproval',
+              entity: orderLines,
+              changes: true,
+              whileIn: ['Released'],
+            },
+          ]);
 
           const approvals = new PostgresMoveApprovalService(runtimePool);
-          const managerView = <T>(
+          const viewAs = <T>(
+            actor: 'manager' | 'buyer',
             run: (view: RequestRuntimeView) => Promise<T>,
           ) =>
             app.runtime.entry.run(
-              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              { headers: { cookie: `northstar-demo-actor=${actor}` } },
               run,
             );
+          const managerView = <T>(
+            run: (view: RequestRuntimeView) => Promise<T>,
+          ) => viewAs('manager', run);
           const [tenantId, environmentId, managerId] = await managerView(
             async (view) => [
               view.tenantId,
@@ -109,15 +178,46 @@ test(
               view.principalId,
             ],
           );
+          const buyerId = await viewAs(
+            'buyer',
+            async (view) => view.principalId,
+          );
           const contextFor = (principalId: string) =>
             new AuthenticatedRequestEntryAdapter(async () => ({
               tenantId,
               environmentId,
               principalId,
             })).enter({});
+          const catalog = await managerView(async (view) =>
+            parsePinnedOperationCatalog(view.projections.operation.payload),
+          );
+          const operationOf = (local: string) =>
+            catalog.find(
+              (operation) =>
+                operation.operationId === `${NS}:operation.${local}`,
+            )!;
+          /** A create's values: `given`, plus a value for every other required field. */
+          const filled = (
+            local: string,
+            given: Record<string, string>,
+          ): Record<string, string | boolean> => {
+            const values: Record<string, string | boolean> = { ...given };
+            for (const field of operationOf(local).inputContract!.fields)
+              if (field.required && !(field.fieldId in values))
+                values[field.fieldId] =
+                  field.fieldKind === 'booleanFieldType'
+                    ? false
+                    : field.fieldKind === 'dateFieldType'
+                      ? '2026-11-29'
+                      : field.fieldKind === 'enumFieldType'
+                        ? (field.enumOptionIds[0] ?? 'x')
+                        : field.fieldKind === 'textFieldType'
+                          ? 'x'
+                          : '1';
+            return values;
+          };
 
-          // A second company, and a decider whose ONLY membership holds the
-          // decider permission in company A.
+          // A second company.
           const otherCompany = randomUUID();
           const company = await world.invoke('legal_entity_create', {
             recordId: otherCompany,
@@ -129,23 +229,49 @@ test(
             },
           });
           assert.equal(company.outcome, 'succeeded', JSON.stringify(company));
-          const deciderA = randomUUID();
-          const roleId = randomUUID();
-          await pool.query(
-            `INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key)
-             VALUES ($1, $2, $3, 'x30-decider-a')`,
-            [tenantId, environmentId, roleId],
-          );
-          await pool.query(
-            `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
-             VALUES ($1, $2, $3, $4, $5)`,
-            [tenantId, environmentId, roleId, decider, expense],
-          );
-          await pool.query(
-            `INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
-             VALUES ($1, $2, $3, $4, $5, $6)`,
-            [tenantId, environmentId, randomUUID(), deciderA, roleId, COMPANY],
-          );
+
+          /** A principal holding `permissions` in `legalEntity` (null: all). */
+          const principal = async (
+            permissions: readonly [string, string][],
+            legalEntity: string | null,
+            principalId: string = randomUUID(),
+          ) => {
+            const roleId = randomUUID();
+            const membershipId = randomUUID();
+            await pool.query(
+              `INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key)
+               VALUES ($1, $2, $3, $4)`,
+              [tenantId, environmentId, roleId, `x30-${roleId.slice(0, 8)}`],
+            );
+            for (const [permissionId, resourceId] of permissions)
+              await pool.query(
+                `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+                 VALUES ($1, $2, $3, $4, $5)`,
+                [tenantId, environmentId, roleId, permissionId, resourceId],
+              );
+            await pool.query(
+              `INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
+               VALUES ($1, $2, $3, $4, $5, $6)`,
+              [
+                tenantId,
+                environmentId,
+                membershipId,
+                principalId,
+                roleId,
+                legalEntity,
+              ],
+            );
+            return { principalId, roleId, membershipId };
+          };
+          const deciderA = (
+            await principal(
+              [
+                [payDecider, expense],
+                [voidDecider, expense],
+              ],
+              COMPANY,
+            )
+          ).principalId;
 
           const createExpense = async (
             legalEntityId: string,
@@ -162,21 +288,26 @@ test(
             assert.ok(result.readBack, JSON.stringify(result));
             return result.readBack;
           };
-          const move = (record: { recordId: string; revision: number }) =>
+          const move = (
+            record: { recordId: string; revision: number },
+            operation = 'custom_expense_action_pay',
+          ) =>
             outcomeOf(() =>
-              world.invoke('custom_expense_action_pay', {
+              world.invoke(operation, {
                 recordId: record.recordId,
                 expectedRevision: record.revision,
               }),
             );
           const stateOf = async (recordId: string) =>
-            (await world.read('custom_expense', recordId)).values[
-              expenseState
-            ];
-          const submit = (record: { recordId: string; revision: number }) =>
+            (await world.read('custom_expense', recordId)).values[expenseState];
+          const submit = (
+            record: { recordId: string; revision: number },
+            operationId = pay,
+            requester = managerId,
+          ) =>
             managerView(async (view) =>
-              approvals.request(view, await contextFor(managerId), {
-                operationId: pay,
+              approvals.request(view, await contextFor(requester), {
+                operationId,
                 recordId: record.recordId,
                 expectedRevision: record.revision,
               }),
@@ -186,14 +317,17 @@ test(
             recordId: string,
             approvalId: string,
             decision: 'APPROVED' | 'DECLINED' = 'APPROVED',
+            operationId = pay,
           ) =>
-            managerView(async (view) =>
-              approvals.decide(view, await contextFor(principalId), {
-                operationId: pay,
-                recordId,
-                approvalId,
-                decision,
-              }),
+            outcomeOf(() =>
+              managerView(async (view) =>
+                approvals.decide(view, await contextFor(principalId), {
+                  operationId,
+                  recordId,
+                  approvalId,
+                  decision,
+                }),
+              ),
             );
 
           await t.test(
@@ -242,19 +376,22 @@ test(
                 await stateOf(record.recordId),
                 `${NS}:state.custom_expense_paid`,
               );
-              const row = await pool.query<{
-                status: string;
-                decided_by: string;
-                requested_by: string;
-              }>(
-                'SELECT status, decided_by, requested_by FROM platform.record_move_approvals WHERE approval_id = $1',
+              const row = await pool.query(
+                'SELECT status, decided_by, requested_by, legal_entity_id FROM platform.record_move_approvals WHERE approval_id = $1',
                 [approval],
               );
               assert.deepEqual(row.rows[0], {
                 status: 'CONSUMED',
                 decided_by: deciderA,
                 requested_by: managerId,
+                legal_entity_id: COMPANY,
               });
+              // Only from the move's from-state (X10): the record is Paid now.
+              const paid = await world.read('custom_expense', record.recordId);
+              assert.equal(
+                await outcomeOf(() => submit(paid)),
+                'MODULE_OPERATION_PRECONDITION_REFUSED',
+              );
             },
           );
 
@@ -292,7 +429,42 @@ test(
               await decide(deciderA, second.recordId, stale),
               'stale',
             );
+            // A stale request can be declined, which clears it.
+            assert.equal(
+              await decide(deciderA, second.recordId, stale, 'DECLINED'),
+              'decided',
+            );
           });
+
+          await t.test(
+            'a line added after the decision voids it (the image covers lines)',
+            async () => {
+              const record = await createExpense(COMPANY, 65);
+              const approval = await submit(record);
+              assert.equal(
+                await decide(deciderA, record.recordId, approval),
+                'decided',
+              );
+              const lineCreate = operationOf('custom_expense_lines_create');
+              const relationId =
+                lineCreate.inputContract!.relationInputs[0]!.relationId;
+              const line = await world.invoke('custom_expense_lines_create', {
+                recordId: randomUUID(),
+                legalEntityId: COMPANY,
+                values: filled('custom_expense_lines_create', {
+                  [`${NS}:field.custom_expense_lines_description`]: 'Taxi',
+                  [`${NS}:field.custom_expense_lines_quantity`]: '1',
+                }),
+                relations: { [relationId]: record.recordId },
+              });
+              assert.equal(line.outcome, 'succeeded', JSON.stringify(line));
+              assert.equal(
+                await move(record),
+                REQUIRED,
+                'X30 reuse: an approval survived a new line',
+              );
+            },
+          );
 
           await t.test(
             'a decider from another company is refused, as an unknown request',
@@ -316,6 +488,583 @@ test(
                 'a foreign request answers as an unknown one',
               );
               assert.equal(await move(record), REQUIRED);
+            },
+          );
+
+          await t.test(
+            'a forged approval of another company never moves the record (X1)',
+            async () => {
+              // A request of a B record, then a forged APPROVED row naming
+              // company A, whose decider holds the grant in A only.
+              const record = await createExpense(otherCompany, 85);
+              const approval = await submit(record);
+              await pool.query(
+                `UPDATE platform.record_move_approvals
+                  SET status = 'DECLINED', decided_by = $2, decided_at = clock_timestamp()
+                WHERE approval_id = $1`,
+                [approval, deciderA],
+              );
+              await pool.query(
+                `INSERT INTO platform.record_move_approvals
+                 SELECT tenant_id, environment_id, gen_random_uuid(), approval_kind, record_type,
+                        record_id, $2::uuid, operation_id, transition_id, target_type, target_id,
+                        target_digest, staged_input, arguments_digest, release_id, pointer_fence,
+                        decider_permission_id, decider_resource_id, requester_may_decide,
+                        image_digest, requested_by, requested_at, 'APPROVED', $3::uuid,
+                        clock_timestamp(), NULL, NULL
+                   FROM platform.record_move_approvals WHERE approval_id = $1`,
+                [approval, COMPANY, deciderA],
+              );
+              assert.equal(
+                await move(record),
+                REQUIRED,
+                'X30 cross-company consume: an approval of company A moved a company B record',
+              );
+            },
+          );
+
+          await t.test(
+            'a decision on one move never moves another (X2)',
+            async () => {
+              const record = await createExpense(COMPANY, 90);
+              const approval = await submit(record);
+              assert.equal(
+                await decide(deciderA, record.recordId, approval),
+                'decided',
+              );
+              assert.equal(
+                await move(record, 'custom_expense_action_void'),
+                REQUIRED,
+                'X30 transition reuse: a Pay approval moved the record by Void',
+              );
+              // The decider says what they reviewed: a Void decision on a Pay
+              // request is stale.
+              const other = await createExpense(COMPANY, 95);
+              const payRequest = await submit(other);
+              assert.equal(
+                await decide(
+                  deciderA,
+                  other.recordId,
+                  payRequest,
+                  'APPROVED',
+                  voidMove,
+                ),
+                'stale',
+              );
+              assert.equal(await move(record), 'accepted:succeeded');
+            },
+          );
+
+          await t.test(
+            'a revoked decider or one who lost the company consumes nothing; a replacement decision moves it (X3)',
+            async () => {
+              const revoked = await principal([[payDecider, expense]], COMPANY);
+              const record = await createExpense(COMPANY, 100);
+              const approval = await submit(record);
+              assert.equal(
+                await decide(revoked.principalId, record.recordId, approval),
+                'decided',
+              );
+              await pool.query(
+                `UPDATE platform.current_policy_permission_grants SET revoked_at = clock_timestamp()
+                  WHERE role_id = $1`,
+                [revoked.roleId],
+              );
+              assert.equal(
+                await move(record),
+                REQUIRED,
+                'X30 revoked decider: an approval moved after its decider lost the grant',
+              );
+              // A replacement decision, the record unedited.
+              const replacement = await principal(
+                [[payDecider, expense]],
+                COMPANY,
+              );
+              assert.equal(
+                await decide(
+                  replacement.principalId,
+                  record.recordId,
+                  approval,
+                ),
+                'decided',
+              );
+              assert.equal(await move(record), 'accepted:succeeded');
+              // A decider whose company moved from A to B.
+              const moved = await principal([[payDecider, expense]], COMPANY);
+              const second = await createExpense(COMPANY, 110);
+              const secondApproval = await submit(second);
+              assert.equal(
+                await decide(
+                  moved.principalId,
+                  second.recordId,
+                  secondApproval,
+                ),
+                'decided',
+              );
+              await pool.query(
+                `UPDATE platform.current_policy_memberships SET revoked_at = clock_timestamp()
+                  WHERE membership_id = $1`,
+                [moved.membershipId],
+              );
+              await principal(
+                [[payDecider, expense]],
+                otherCompany,
+                moved.principalId,
+              );
+              assert.equal(
+                await move(second),
+                REQUIRED,
+                'X30 revoked decider: an approval moved after its decider lost the company',
+              );
+            },
+          );
+
+          await t.test(
+            'authority is decided before any other answer about the record (X3)',
+            async () => {
+              const requesterA = (
+                await principal(
+                  [[`${NS}:permission.custom_expense_action_pay`, expense]],
+                  COMPANY,
+                )
+              ).principalId;
+              const foreign = await createExpense(otherCompany, 120);
+              const ask = (recordId: string, expectedRevision: number) =>
+                managerView(async (view) =>
+                  approvals
+                    .request(view, await contextFor(requesterA), {
+                      operationId: pay,
+                      recordId,
+                      expectedRevision,
+                    })
+                    .catch(
+                      (error: Error & { code?: string }) =>
+                        `${error.code}|${error.message}`,
+                    ),
+                );
+              const wrongRevision = await ask(
+                foreign.recordId,
+                foreign.revision + 5,
+              );
+              const missing = await ask(randomUUID(), 1);
+              assert.equal(
+                wrongRevision,
+                'MODULE_RECORD_NOT_FOUND|module record was not found',
+              );
+              assert.equal(
+                wrongRevision,
+                missing,
+                'a foreign record answers as a missing one',
+              );
+            },
+          );
+
+          await t.test(
+            'a staged line change is applied only by its decision, once, on one transaction (X6)',
+            async () => {
+              // The buyer decides: the decider grant, and the line writes.
+              const managerGrants = await pool.query<{
+                permission_id: string;
+                resource_id: string;
+              }>(
+                `SELECT DISTINCT g.permission_id, g.resource_id
+                 FROM platform.current_policy_memberships m
+                 JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
+                WHERE m.principal_id = $1 AND g.revoked_at IS NULL AND m.revoked_at IS NULL
+                  AND (g.resource_id = $2 OR g.resource_id = $3)`,
+                [managerId, order, orderLines],
+              );
+              await principal(
+                [
+                  ...managerGrants.rows
+                    .filter((row) => row.permission_id !== lineDecider)
+                    .map(
+                      (row) =>
+                        [row.permission_id, row.resource_id] as [
+                          string,
+                          string,
+                        ],
+                    ),
+                  [lineDecider, order],
+                ],
+                null,
+                buyerId,
+              );
+              const header = await world.invoke('custom_work_order_create', {
+                recordId: randomUUID(),
+                legalEntityId: COMPANY,
+                values: { [`${NS}:field.custom_work_order_name`]: 'WO-1' },
+              });
+              assert.ok(header.readBack, JSON.stringify(header));
+              const lineCreate = operationOf('custom_work_order_lines_create');
+              const relationId =
+                lineCreate.inputContract!.relationInputs[0]!.relationId;
+              const quantity = `${NS}:field.custom_work_order_lines_quantity`;
+              const line = await world.invoke(
+                'custom_work_order_lines_create',
+                {
+                  recordId: randomUUID(),
+                  legalEntityId: COMPANY,
+                  values: filled('custom_work_order_lines_create', {
+                    [`${NS}:field.custom_work_order_lines_part`]: 'Valve',
+                    [quantity]: '5',
+                  }),
+                  relations: { [relationId]: header.readBack!.recordId },
+                },
+              );
+              assert.ok(line.readBack, JSON.stringify(line));
+              const lineId = line.readBack!.recordId;
+              const readLine = () =>
+                world.read('custom_work_order_lines', lineId);
+              const edit = async (value: string) =>
+                outcomeOf(async () =>
+                  world.invoke('custom_work_order_lines_update', {
+                    recordId: lineId,
+                    expectedRevision: (await readLine()).revision,
+                    patch: { [quantity]: value },
+                  }),
+                );
+              // In Draft the change is direct.
+              assert.equal(await edit('6'), 'accepted:succeeded');
+              const released = await world.invoke(
+                'custom_work_order_action_release',
+                {
+                  recordId: header.readBack!.recordId,
+                  expectedRevision: header.readBack!.revision,
+                },
+              );
+              assert.equal(
+                released.outcome,
+                'succeeded',
+                JSON.stringify(released),
+              );
+              assert.equal(await edit('7'), 'MODULE_CHANGE_APPROVAL_REQUIRED');
+              const updateId = `${NS}:operation.custom_work_order_lines_update`;
+              const propose = async (value: string) =>
+                managerView(async (view) =>
+                  approvals.proposeChange(view, await contextFor(managerId), {
+                    operationId: updateId,
+                    input: {
+                      recordId: lineId,
+                      expectedRevision: (await readLine()).revision,
+                      patch: { [quantity]: value },
+                    },
+                  }),
+                );
+              const proposal = await propose('7');
+              assert.equal(
+                await outcomeOf(() => propose('8')),
+                'MODULE_CHANGE_APPROVAL_ALREADY_PENDING',
+                'one pending proposal per record',
+              );
+              const apply = (
+                approvalId: string,
+                actor: 'manager' | 'buyer' = 'buyer',
+              ) =>
+                viewAs(actor, async (view) =>
+                  approvals.applyChange(
+                    view,
+                    await contextFor(view.principalId),
+                    {
+                      operationId: updateId,
+                      recordId: header.readBack!.recordId,
+                      approvalId,
+                      reason: 'Supplier confirmed',
+                    },
+                    (operationId, input, idempotencyKey) =>
+                      app.runtime.operationGateway.invoke(
+                        view,
+                        {
+                          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                          operationId,
+                          input: input as never,
+                          idempotencyKey,
+                          confirmationGrant: null,
+                        },
+                        app.runtime.operationMediation.issueInvocation(
+                          view,
+                          'UI',
+                        ),
+                      ),
+                  ),
+                );
+              assert.equal(
+                (await apply(proposal, 'manager')).outcome,
+                'selfRefused',
+                'X30 self-approval: the proposer applied their own change',
+              );
+              const applied = await apply(proposal);
+              assert.equal(applied.outcome, 'decided', JSON.stringify(applied));
+              assert.equal((await readLine()).values[quantity], '7');
+              const row = await pool.query(
+                'SELECT status, decided_by, decision_reason FROM platform.record_move_approvals WHERE approval_id = $1',
+                [proposal],
+              );
+              assert.deepEqual(row.rows[0], {
+                status: 'CONSUMED',
+                decided_by: buyerId,
+                decision_reason: 'Supplier confirmed',
+              });
+              // A replay answers with the same trust receipt.
+              const replay = await apply(proposal);
+              assert.deepEqual(
+                (replay.result as { trust: unknown } | undefined)?.trust,
+                (applied.result as { trust: unknown }).trust,
+              );
+              // Stale: the header changed after the proposal (another writer
+              // of a released header: here its stored row, written directly).
+              const stale = await propose('9');
+              const headerTable = (
+                await pool.query<{ table_name: string }>(
+                  `SELECT c.relname AS table_name FROM pg_class c
+                     JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE n.nspname = 'north_star_module' AND c.relkind = 'r'
+                      AND c.relname NOT LIKE '%lines%'
+                      AND EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'record_id')
+                      AND EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'revision')
+                    ORDER BY c.relname`,
+                )
+              ).rows.map((row) => row.table_name);
+              let bumped = 0;
+              for (const table of headerTable)
+                bumped +=
+                  (
+                    await pool.query(
+                      `UPDATE north_star_module."${table}" SET revision = revision + 1 WHERE record_id = $1`,
+                      [header.readBack!.recordId],
+                    )
+                  ).rowCount ?? 0;
+              assert.equal(bumped, 1);
+              assert.equal(
+                (await apply(stale)).outcome,
+                'stale',
+                'X30 stale change: a proposal applied over a newer header',
+              );
+              assert.equal(
+                (await readLine()).values[quantity],
+                '7',
+                'X30 stale change: the line changed',
+              );
+              // A stale proposal is declined to clear it; then a new one.
+              assert.equal(
+                await outcomeOf(() =>
+                  viewAs('buyer', async (view) =>
+                    approvals.decide(view, await contextFor(buyerId), {
+                      operationId: updateId,
+                      recordId: header.readBack!.recordId,
+                      approvalId: stale,
+                      decision: 'DECLINED',
+                    }),
+                  ),
+                ),
+                'decided',
+              );
+              const fresh = await propose('10');
+              assert.equal((await apply(fresh)).outcome, 'decided');
+              assert.equal((await readLine()).values[quantity], '10');
+            },
+          );
+
+          await t.test(
+            'line writers and the move serialize on the header: no stale image, no deadlock (X4)',
+            async () => {
+              const tables = await pool.query<{ table_name: string }>(
+                `SELECT table_name FROM information_schema.tables
+                WHERE table_schema = 'north_star_module' ORDER BY table_name`,
+              );
+              const tableFor = async (recordId: string) => {
+                for (const { table_name } of tables.rows) {
+                  const found = await pool
+                    .query(
+                      `SELECT 1 FROM north_star_module."${table_name}" WHERE record_id = $1`,
+                      [recordId],
+                    )
+                    .catch(() => ({ rowCount: 0 }));
+                  if (found.rowCount) return table_name;
+                }
+                throw new Error(`no table holds ${recordId}`);
+              };
+              const lineCreate = operationOf('custom_expense_lines_create');
+              const relationId =
+                lineCreate.inputContract!.relationInputs[0]!.relationId;
+              const description = `${NS}:field.custom_expense_lines_description`;
+              const approvedWithLine = async (amount: number) => {
+                const record = await createExpense(COMPANY, amount);
+                const line = await world.invoke('custom_expense_lines_create', {
+                  recordId: randomUUID(),
+                  legalEntityId: COMPANY,
+                  values: filled('custom_expense_lines_create', {
+                    [description]: 'Hotel',
+                    [`${NS}:field.custom_expense_lines_quantity`]: '2',
+                  }),
+                  relations: { [relationId]: record.recordId },
+                });
+                assert.ok(line.readBack, JSON.stringify(line));
+                const approval = await submit(record);
+                assert.equal(
+                  await decide(deciderA, record.recordId, approval),
+                  'decided',
+                );
+                return { record, lineId: line.readBack!.recordId };
+              };
+              const first = await approvedWithLine(130);
+              const headerTable = await tableFor(first.record.recordId);
+              const lineTable = await tableFor(first.lineId);
+              const waitForLockWait = async (pid: number) => {
+                for (let attempt = 0; attempt < 200; attempt += 1) {
+                  const waiting = await pool.query(
+                    `SELECT 1 FROM pg_stat_activity
+                    WHERE wait_event_type = 'Lock' AND pid <> $1 AND datname = current_database()`,
+                    [pid],
+                  );
+                  if (waiting.rowCount) return;
+                  await new Promise((resolve) => setTimeout(resolve, 50));
+                }
+                throw new Error('the other writer never waited on the lock');
+              };
+              // A line writer mid-write (its own row, then the header FOR SHARE,
+              // as the generic writer does), against the move: the move waits,
+              // then sees the committed line and refuses.
+              for (const write of ['edit', 'insert', 'archive'] as const) {
+                const { record, lineId } =
+                  write === 'edit' ? first : await approvedWithLine(140);
+                const writer = await pool.connect();
+                try {
+                  await writer.query('BEGIN');
+                  const pid = (
+                    await writer.query<{ pid: number }>(
+                      'SELECT pg_backend_pid() AS pid',
+                    )
+                  ).rows[0]!.pid;
+                  await writer.query(
+                    `SELECT 1 FROM north_star_module."${lineTable}" WHERE record_id = $1 FOR UPDATE`,
+                    [lineId],
+                  );
+                  await writer.query(
+                    `SELECT 1 FROM north_star_module."${headerTable}" WHERE record_id = $1 FOR SHARE`,
+                    [record.recordId],
+                  );
+                  if (write === 'edit')
+                    await writer.query(
+                      `UPDATE north_star_module."${lineTable}" SET revision = revision + 1 WHERE record_id = $1`,
+                      [lineId],
+                    );
+                  else if (write === 'archive')
+                    await writer.query(
+                      `UPDATE north_star_module."${lineTable}" SET archived_at = clock_timestamp() WHERE record_id = $1`,
+                      [lineId],
+                    );
+                  else {
+                    const columns = (
+                      await writer.query<{ column_name: string }>(
+                        `SELECT column_name FROM information_schema.columns
+                          WHERE table_schema = 'north_star_module' AND table_name = $1
+                            AND is_generated = 'NEVER' AND column_name <> 'record_id'
+                          ORDER BY ordinal_position`,
+                        [lineTable],
+                      )
+                    ).rows.map((row) => `"${row.column_name}"`);
+                    await writer.query(
+                      `INSERT INTO north_star_module."${lineTable}" (record_id, ${columns.join(', ')})
+                       SELECT gen_random_uuid(), ${columns.join(', ')}
+                         FROM north_star_module."${lineTable}" WHERE record_id = $1`,
+                      [lineId],
+                    );
+                  }
+                  const moving = move(record);
+                  await waitForLockWait(pid);
+                  await writer.query('COMMIT');
+                  assert.equal(
+                    await moving,
+                    REQUIRED,
+                    `X30 lock protocol: the move accepted a stale image after a line ${write}`,
+                  );
+                } finally {
+                  writer.release();
+                }
+              }
+              // The reverse: a move holding the header; a generic line edit
+              // waits for it (it takes the header after its own row).
+              const held = await approvedWithLine(150);
+              const mover = await pool.connect();
+              try {
+                await mover.query('BEGIN');
+                const pid = (
+                  await mover.query<{ pid: number }>(
+                    'SELECT pg_backend_pid() AS pid',
+                  )
+                ).rows[0]!.pid;
+                await mover.query(
+                  `SELECT 1 FROM north_star_module."${headerTable}" WHERE record_id = $1 FOR UPDATE`,
+                  [held.record.recordId],
+                );
+                const editing = outcomeOf(async () =>
+                  world.invoke(`custom_expense_lines_update`, {
+                    recordId: held.lineId,
+                    expectedRevision: (
+                      await world.read('custom_expense_lines', held.lineId)
+                    ).revision,
+                    patch: { [description]: 'Hotel, two nights' },
+                  }),
+                );
+                await waitForLockWait(pid);
+                await mover.query('COMMIT');
+                assert.equal(await editing, 'accepted:succeeded');
+              } finally {
+                mover.release();
+              }
+              // Real writers racing: never a deadlock, never a stale image.
+              for (let round = 0; round < 4; round += 1) {
+                const { record, lineId } = await approvedWithLine(160 + round);
+                const [moved, edited] = await Promise.all([
+                  move(record),
+                  outcomeOf(async () =>
+                    world.invoke('custom_expense_lines_update', {
+                      recordId: lineId,
+                      expectedRevision: (
+                        await world.read('custom_expense_lines', lineId)
+                      ).revision,
+                      patch: { [description]: `Race ${round}` },
+                    }),
+                  ),
+                ]);
+                assert.notEqual(moved, '40P01');
+                assert.notEqual(edited, '40P01');
+                assert.ok(
+                  [REQUIRED, 'accepted:succeeded'].includes(moved),
+                  moved,
+                );
+              }
+            },
+          );
+
+          await t.test(
+            'a release change since the request needs a fresh decision (X2)',
+            async () => {
+              const record = await createExpense(COMPANY, 170);
+              const approval = await submit(record);
+              assert.equal(
+                await decide(deciderA, record.recordId, approval),
+                'decided',
+              );
+              await activate([
+                {
+                  kind: 'addField',
+                  entity: expense,
+                  field: { label: 'Note', type: 'text' },
+                },
+              ]);
+              assert.equal(
+                await move(record),
+                REQUIRED,
+                'X30 release reuse: an approval survived a release change',
+              );
+              const fresh = await submit(record);
+              assert.equal(
+                await decide(deciderA, record.recordId, fresh),
+                'decided',
+              );
+              assert.equal(await move(record), 'accepted:succeeded');
             },
           );
         } finally {

@@ -1,19 +1,26 @@
 /**
- * X30-APPROVAL-BLOCK: approval as a general block on a lifecycle move.
+ * X30-APPROVAL-BLOCK: approval as a general block on a lifecycle move, and on
+ * a declared change (rulings X1-X14, docs/design-notes/X30-APPROVAL-BLOCK.md).
  *
- * A transition may declare `approval`: the move runs only with a decision,
- * by a holder of the declared decider permission in the record's company,
- * on the exact stored revision image that was submitted. Any later change to
- * the record voids the decision (design note docs/design-notes/X30-APPROVAL-BLOCK.md).
+ * A transition may declare `approval`: the move runs only with a decision, by
+ * a holder of the declared decider permission in the record's company, on
+ * exactly the move, arguments, release and stored revision image that were
+ * submitted. An update operation may declare `changeApproval`: while the
+ * header's lifecycle is in one of its states the change is applied only by a
+ * decision on the staged, immutable operation.
  *
  * Operation-catalog floor 17 (family top + 1 on this branch; renumbered at
- * merge): the compiled transition effect carries `approval`, so an older
- * reader that would run the move unguarded refuses the release instead.
+ * merge): the compiled effect or operation carries the approval, so an older
+ * reader that would run it unguarded refuses the release instead.
  */
 export const MOVE_APPROVAL_OPERATION_READER = 17;
 
 /** The one stable refusal of a move that has no valid decision. */
 export const MOVE_APPROVAL_REQUIRED = 'MODULE_MOVE_APPROVAL_REQUIRED';
+/** A change under approval made directly, not by applying a decision. */
+export const CHANGE_APPROVAL_REQUIRED = 'MODULE_CHANGE_APPROVAL_REQUIRED';
+/** Applying a proposed change the record or release has moved past. */
+export const CHANGE_APPROVAL_STALE = 'MODULE_CHANGE_APPROVAL_STALE';
 
 /** The compiled form a transition effect carries when approval is declared. */
 export interface CompiledMoveApproval {
@@ -25,25 +32,243 @@ export interface CompiledMoveApproval {
   readonly requesterMayDecide: boolean;
 }
 
+/** The compiled form an update operation carries for a change approval. */
+export interface CompiledChangeApproval extends CompiledMoveApproval {
+  /** The header whose lifecycle gates the change, and how to reach it. */
+  readonly header: {
+    readonly entityId: string;
+    /** The line's parent relation; null when the operation edits the header. */
+    readonly relationId: string | null;
+    readonly stateFieldId: string;
+  };
+  /** The header states in which the change needs a decision. */
+  readonly stateIds: readonly string[];
+}
+
 interface ApprovalSource {
   readonly stateMachines?: readonly {
     readonly transitions?: readonly { readonly approval?: unknown }[];
   }[];
+  readonly operations?: readonly { readonly changeApproval?: unknown }[];
 }
 
 /** Presence is decided from the declaration, never from a floor. */
 export function declaresMoveApprovals(definition: unknown): boolean {
   if (!definition || typeof definition !== 'object') return false;
-  const machines = (definition as ApprovalSource).stateMachines;
+  const source = definition as ApprovalSource;
+  const machines = source.stateMachines;
+  const operations = source.operations;
   return (
-    Array.isArray(machines) &&
-    machines.some(
-      (machine) =>
-        Array.isArray(machine.transitions) &&
-        machine.transitions.some(
-          (transition: { readonly approval?: unknown }) =>
-            transition.approval !== undefined,
-        ),
-    )
+    (Array.isArray(machines) &&
+      machines.some(
+        (machine) =>
+          Array.isArray(machine.transitions) &&
+          machine.transitions.some(
+            (transition: { readonly approval?: unknown }) =>
+              transition.approval !== undefined,
+          ),
+      )) ||
+    (Array.isArray(operations) &&
+      operations.some(
+        (operation: { readonly changeApproval?: unknown }) =>
+          operation.changeApproval !== undefined,
+      ))
   );
+}
+
+interface BindingSource {
+  readonly operations: readonly {
+    readonly operationId: string;
+    readonly lifecycle?: string | undefined;
+    readonly effect: {
+      readonly kind: string;
+      readonly entity?: { readonly targetId: string };
+      readonly transition?: { readonly targetId: string };
+    };
+    readonly changeApproval?:
+      | {
+          readonly decider: { readonly targetId: string };
+          readonly requesterMayDecide?: boolean | undefined;
+          readonly whileIn: readonly { readonly targetId: string }[];
+        }
+      | undefined;
+  }[];
+  readonly permissions: readonly {
+    readonly permissionId: string;
+    readonly action: string;
+    readonly resource: { readonly targetId: string };
+  }[];
+  readonly relations: readonly {
+    readonly relationId: string;
+    readonly lifecycle?: string | undefined;
+    readonly ownership: string;
+    readonly sourceEntity: { readonly targetId: string };
+    readonly targetEntity: { readonly targetId: string };
+  }[];
+  readonly stateMachines: readonly {
+    readonly lifecycle?: string | undefined;
+    readonly entity: { readonly targetId: string };
+    readonly stateField?: { readonly fieldId: string };
+    readonly initialState: { readonly targetId: string };
+    readonly states: readonly { readonly stateId: string }[];
+    readonly transitions: readonly {
+      readonly transitionId: string;
+      readonly approval?:
+        | {
+            readonly decider: { readonly targetId: string };
+            readonly requesterMayDecide?: boolean | undefined;
+          }
+        | undefined;
+    }[];
+  }[];
+}
+
+/** Why one declared approval does not bind, or null. */
+export type ApprovalBindingProblem = {
+  readonly subject: string;
+  readonly rule: string;
+} | null;
+
+/**
+ * Every active operation's compiled approvals, derived from the stored
+ * definition: the move approval its transition declares and the change
+ * approval it declares. The compiler emits exactly these, and release
+ * admission compares the catalog with them both ways (X5), so forged catalog
+ * bytes can neither drop nor widen an approval. A declaration that does not
+ * bind is reported, never silently left out.
+ */
+export function compiledApprovalBindings(revision: BindingSource): {
+  readonly moves: ReadonlyMap<string, CompiledMoveApproval>;
+  readonly changes: ReadonlyMap<string, CompiledChangeApproval>;
+  readonly problem: ApprovalBindingProblem;
+} {
+  const moves = new Map<string, CompiledMoveApproval>();
+  const changes = new Map<string, CompiledChangeApproval>();
+  let problem: ApprovalBindingProblem = null;
+  const refuse = (subject: string, rule: string) => {
+    problem ??= { subject, rule };
+  };
+  const machines = revision.stateMachines.filter(
+    (machine) => machine.lifecycle !== 'retired',
+  );
+  const decider = (
+    permissionId: string,
+    entityId: string,
+    subject: string,
+  ): { permissionId: string; resourceId: string } | null => {
+    const permission = revision.permissions.find(
+      (candidate) => candidate.permissionId === permissionId,
+    );
+    if (
+      !permission ||
+      permission.action !== 'transition' ||
+      permission.resource.targetId !== entityId
+    ) {
+      refuse(
+        subject,
+        "An approval's decider is a transition permission on the approved record type.",
+      );
+      return null;
+    }
+    return { permissionId, resourceId: entityId };
+  };
+  for (const machine of machines)
+    for (const transition of machine.transitions) {
+      if (!transition.approval) continue;
+      const operation = revision.operations.find(
+        (candidate) =>
+          candidate.lifecycle !== 'retired' &&
+          candidate.effect.kind === 'transitionStateEffect' &&
+          candidate.effect.transition?.targetId === transition.transitionId,
+      );
+      const permission = decider(
+        transition.approval.decider.targetId,
+        machine.entity.targetId,
+        transition.transitionId,
+      );
+      if (!operation || !permission) {
+        if (!operation)
+          refuse(
+            transition.transitionId,
+            'An action that needs an approval is performed by an active generic move.',
+          );
+        continue;
+      }
+      moves.set(operation.operationId, {
+        deciderPermissionId: permission.permissionId,
+        deciderResourceId: permission.resourceId,
+        requesterMayDecide: transition.approval.requesterMayDecide === true,
+      });
+    }
+  for (const operation of revision.operations) {
+    const approval = operation.changeApproval;
+    if (!approval || operation.lifecycle === 'retired') continue;
+    const entityId = operation.effect.entity?.targetId;
+    if (operation.effect.kind !== 'updateRecordEffect' || !entityId) {
+      refuse(
+        operation.operationId,
+        'A change approval is declared on an update operation.',
+      );
+      continue;
+    }
+    // The operation edits a header that has a lifecycle, or one of its lines.
+    const own = machines.find(
+      (machine) => machine.entity.targetId === entityId,
+    );
+    const parent = own
+      ? undefined
+      : revision.relations.find(
+          (relation) =>
+            relation.lifecycle !== 'retired' &&
+            relation.ownership === 'parentScopedChild' &&
+            relation.sourceEntity.targetId === entityId,
+        );
+    const header =
+      own ??
+      (parent &&
+        machines.find(
+          (machine) => machine.entity.targetId === parent.targetEntity.targetId,
+        ));
+    if (!header?.stateField) {
+      refuse(
+        operation.operationId,
+        'A change approval edits a record with a lifecycle, or a line of one.',
+      );
+      continue;
+    }
+    const states = new Set(header.states.map(({ stateId }) => stateId));
+    const stateIds = [
+      ...new Set(approval.whileIn.map(({ targetId }) => targetId)),
+    ].sort();
+    if (
+      stateIds.some((stateId) => !states.has(stateId)) ||
+      // Verification and every create start in the initial state, and the
+      // initial state is where a record is drafted: it never needs one.
+      stateIds.includes(header.initialState.targetId)
+    ) {
+      refuse(
+        operation.operationId,
+        "A change approval names states of the header's lifecycle other than its first.",
+      );
+      continue;
+    }
+    const permission = decider(
+      approval.decider.targetId,
+      header.entity.targetId,
+      operation.operationId,
+    );
+    if (!permission) continue;
+    changes.set(operation.operationId, {
+      deciderPermissionId: permission.permissionId,
+      deciderResourceId: permission.resourceId,
+      header: {
+        entityId: header.entity.targetId,
+        relationId: parent?.relationId ?? null,
+        stateFieldId: header.stateField.fieldId,
+      },
+      requesterMayDecide: approval.requesterMayDecide === true,
+      stateIds,
+    });
+  }
+  return { moves, changes, problem };
 }

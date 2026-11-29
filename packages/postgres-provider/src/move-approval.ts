@@ -1,26 +1,98 @@
 /**
- * X30-APPROVAL-BLOCK: the revision image a move decision is bound to, and the
- * consume step the generic transition writer runs (design note
- * docs/design-notes/X30-APPROVAL-BLOCK.md).
+ * X30-APPROVAL-BLOCK: the revision image a decision is bound to, the consume
+ * step of the generic transition writer, and the apply step of the generic
+ * update writer for a staged change (design note
+ * docs/design-notes/X30-APPROVAL-BLOCK.md; rulings X1-X7).
  *
- * The image is the stored record row and every row of each line table it
- * owns (parent-scoped children), as PostgreSQL's own jsonb text, in a fixed
- * order. Every column counts, the revision included, so any write to the
- * record or one of its lines (an archive too) changes the digest.
+ * The image (X7) is the stored header row, every row of each line table it
+ * owns (parent-scoped children) and its attachment versions, as PostgreSQL's
+ * own jsonb text, in a fixed order. Every column counts, the revision, the
+ * archive mark and the company included, so any write to the record, a line
+ * or its attachments changes the digest. Linked records (a supplier's terms)
+ * are NOT in it: owed before the first tenant.
  *
- * Lock order (request, decide and move alike): the record row, then its line
- * rows by line table id and record id. The caller holds the record row lock
- * (the move's prior read is FOR UPDATE); lines are read FOR SHARE here.
+ * Lock protocol (X4, ADR-0094's global order: existing line -> company ->
+ * header -> new lines; no writer takes a header and then an existing line):
+ * request, decide and move hold the HEADER row FOR UPDATE (the move's own
+ * company read and prior read take it) and never lock an existing line row.
+ * The image is read under that lock. Every line writer takes the header FOR
+ * SHARE (or stronger) before it writes and holds it to commit (the generic
+ * writer's parent guards, a create's relation target read, a line move's
+ * header-state read; an attachment's record read), and FOR SHARE conflicts
+ * with FOR UPDATE, so the line set is fixed while the image is read: no
+ * stale image, and no lock cycle. A staged change locks its own target row
+ * (the prior read), then the header FOR UPDATE: line before header.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
+import { canonicalize } from '@north-star/canonical-model';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+import type {
+  RegisteredOperationDefinition,
+  RegisteredRecordOperationDefinition,
+  RegisteredTransitionOperationDefinition,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import { operationRoleNarrowing } from './current-policy.js';
 
 type StorageEntity = StorageTargetPayloadV1['entities'][number];
 
-export const MOVE_APPROVAL_IMAGE_VERSION = 'northstar.move-approval-image/v1';
+export const MOVE_APPROVAL_IMAGE_VERSION = 'northstar.move-approval-image/v2';
+const ARGUMENTS_VERSION = 'northstar.move-approval-arguments/v1';
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
+const sha256 = (value: string) =>
+  createHash('sha256').update(value).digest('hex');
+
+export interface LockedApprovalRecord {
+  /** The record's stored company; null for a shared record type. */
+  readonly company: string | null;
+  readonly revision: number;
+  readonly archived: boolean;
+  /** The stored lifecycle state, when asked for. */
+  readonly state: string | null;
+}
+
+/** The record (header) row FOR UPDATE, with what the approval needs of it. */
+export async function lockApprovalRecord(
+  client: PoolClient,
+  entity: StorageEntity,
+  recordId: string,
+  stateFieldId: string | null = null,
+): Promise<LockedApprovalRecord | null> {
+  const state = stateFieldId
+    ? entity.columns.find((column) => column.canonicalFieldId === stateFieldId)
+    : undefined;
+  if (stateFieldId && !state)
+    throw new Error('an approval names a state field its record type lacks');
+  const result = await client.query<{
+    company: string | null;
+    revision: string;
+    archived: boolean;
+    state: string | null;
+  }>(
+    `SELECT ${entity.legalEntity ? `r.${quoted(entity.legalEntity.column)}::text` : 'NULL::text'} AS company,
+            r.${quoted(entity.optimisticRevision.column)}::text AS revision,
+            r.${quoted(entity.archive.archivedAtColumn)} IS NOT NULL AS archived,
+            ${state ? `r.${quoted(state.physicalName)}::text` : 'NULL::text'} AS state
+       FROM north_star_module.${quoted(entity.physicalTableName)} AS r
+      WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
+        AND r.environment_id = north_star_internal.trusted_environment_id()
+        AND r.${quoted(entity.recordIdentity.column)} = $1
+      FOR UPDATE`,
+    [recordId],
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    company: row.company,
+    revision: Number(row.revision),
+    archived: row.archived,
+    state: row.state,
+  };
+}
 
 export interface MoveApprovalImage {
   readonly digest: string;
@@ -28,19 +100,23 @@ export interface MoveApprovalImage {
   readonly company: string | null;
 }
 
+/**
+ * The header's image. The caller holds the header row FOR UPDATE; the line
+ * rows are read without a lock under it (X4).
+ */
 export async function moveApprovalImage(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,
   recordId: string,
-  lockRecord: 'held' | 'forShare',
 ): Promise<MoveApprovalImage | null> {
   const header = await client.query<{ image: string; company: unknown }>(
     `SELECT to_jsonb(r)::text AS image,
             ${entity.legalEntity ? `r.${quoted(entity.legalEntity.column)}::text` : 'NULL::text'} AS company
        FROM north_star_module.${quoted(entity.physicalTableName)} AS r
-      WHERE r.${quoted(entity.recordIdentity.column)} = $1
-      ${lockRecord === 'forShare' ? 'FOR SHARE' : ''}`,
+      WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
+        AND r.environment_id = north_star_internal.trusted_environment_id()
+        AND r.${quoted(entity.recordIdentity.column)} = $1`,
     [recordId],
   );
   const row = header.rows[0];
@@ -67,9 +143,10 @@ export async function moveApprovalImage(
     const lines = await client.query<{ image: string }>(
       `SELECT to_jsonb(l)::text AS image
          FROM north_star_module.${quoted(source.physicalTableName)} AS l
-        WHERE l.${quoted(relation.relationColumn.physicalName)} = $1
-        ORDER BY l.${quoted(source.recordIdentity.column)}
-        FOR SHARE`,
+        WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
+          AND l.environment_id = north_star_internal.trusted_environment_id()
+          AND l.${quoted(relation.relationColumn.physicalName)} = $1
+        ORDER BY l.${quoted(source.recordIdentity.column)}`,
       [recordId],
     );
     parts.push(
@@ -77,51 +154,267 @@ export async function moveApprovalImage(
       lines.rows.map((line) => line.image),
     );
   }
+  // X7: the record's attachment versions (a new file version re-images it).
+  const attachments = await client.query<{ image: string }>(
+    'SELECT north_star_internal.move_approval_attachments($1, $2::uuid) AS image',
+    [entity.entityId, recordId],
+  );
+  parts.push('attachments', attachments.rows[0]?.image ?? '[]');
   return {
-    digest: createHash('sha256').update(JSON.stringify(parts)).digest('hex'),
+    digest: sha256(JSON.stringify(parts)),
     company: typeof row.company === 'string' ? row.company : null,
   };
 }
 
-export interface MoveApprovalDeclaration {
-  readonly deciderPermissionId: string;
-  readonly deciderResourceId: string;
-  readonly requesterMayDecide: boolean;
+/** One row's own image: the target of a staged change. */
+export async function rowImage(
+  client: PoolClient,
+  entity: StorageEntity,
+  recordId: string,
+): Promise<string | null> {
+  const result = await client.query<{ image: string }>(
+    `SELECT to_jsonb(r)::text AS image
+       FROM north_star_module.${quoted(entity.physicalTableName)} AS r
+      WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
+        AND r.environment_id = north_star_internal.trusted_environment_id()
+        AND r.${quoted(entity.recordIdentity.column)} = $1`,
+    [recordId],
+  );
+  const image = result.rows[0]?.image;
+  return image === undefined
+    ? null
+    : sha256(
+        JSON.stringify([
+          MOVE_APPROVAL_IMAGE_VERSION,
+          entity.entityId,
+          recordId,
+          image,
+        ]),
+      );
+}
+
+/**
+ * X2: what a decision is bound to besides the record: the operation and the
+ * reviewed arguments. A move's arguments are its input without the record id
+ * and revision (the image binds those); a staged change's are its whole input,
+ * the target's expected revision included.
+ */
+export function approvalArgumentsDigest(
+  kind: 'move' | 'change',
+  input: unknown,
+): string {
+  const value =
+    input && typeof input === 'object' && !Array.isArray(input)
+      ? Object.fromEntries(
+          Object.entries(input as Record<string, unknown>).filter(
+            ([key]) =>
+              kind === 'change' ||
+              (key !== 'recordId' && key !== 'expectedRevision'),
+          ),
+        )
+      : {};
+  // The operation is bound by its own column, not through this digest, so
+  // each binding term is decided by one predicate.
+  return sha256(
+    canonicalize({
+      arguments: value,
+      kind,
+      version: ARGUMENTS_VERSION,
+    } as never),
+  );
+}
+
+/** The decider permission's narrowing in the pinned catalog (X3). */
+export function deciderNarrowing(
+  view: RequestRuntimeView,
+  permissionId: string,
+): { readonly deny: boolean; readonly excluded: readonly string[] | null } {
+  return operationRoleNarrowing(
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    permissionId,
+    null,
+  );
+}
+
+/** The requested operation's own permission's narrowing (X3). */
+export function requesterNarrowing(
+  view: RequestRuntimeView,
+  operation: RegisteredOperationDefinition,
+): { readonly deny: boolean; readonly excluded: readonly string[] | null } {
+  return operationRoleNarrowing(
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    operation.permissionId,
+    operation.operationId,
+  );
 }
 
 /**
  * The move's own transaction consumes one APPROVED decision for exactly this
- * record, company, move, declared decider and current image, whose decider
- * still holds the grant in the record's company. False when there is none.
+ * record, company, operation, arguments, release, fence and current image,
+ * whose decider still holds the grant in the record's company. False when
+ * there is none. The caller holds the header row FOR UPDATE.
  */
 export async function consumeMoveApproval(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,
+  request: {
+    readonly view: RequestRuntimeView;
+    readonly definition: RegisteredTransitionOperationDefinition;
+    readonly input: unknown;
+  },
   recordId: string,
-  transitionId: string,
-  approval: MoveApprovalDeclaration,
 ): Promise<boolean> {
-  const image = await moveApprovalImage(
-    client,
-    storage,
-    entity,
-    recordId,
-    'held',
+  const approval = request.definition.effect.approval;
+  if (!approval) return true;
+  const narrowing = deciderNarrowing(
+    request.view,
+    approval.deciderPermissionId,
   );
+  if (narrowing.deny) return false;
+  // Re-take the header lock the move's reads hold (a no-op when held).
+  if (!(await lockApprovalRecord(client, entity, recordId))) return false;
+  const image = await moveApprovalImage(client, storage, entity, recordId);
   if (!image) return false;
   const result = await client.query<{ consumed: boolean }>(
-    'SELECT north_star_internal.move_approval_consume($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8) AS consumed',
+    'SELECT north_star_internal.move_approval_consume($1, $2::uuid, $3::uuid, $4, $5, $6::uuid, $7::bigint, $8, $9::text[]) AS consumed',
     [
       entity.entityId,
       recordId,
       image.company,
-      transitionId,
-      approval.deciderPermissionId,
-      approval.deciderResourceId,
-      approval.requesterMayDecide,
+      request.definition.operationId,
+      approvalArgumentsDigest('move', request.input),
+      request.view.release.releaseId,
+      request.view.pointer.fence,
       image.digest,
+      narrowing.excluded,
     ],
   );
   return result.rows[0]?.consumed === true;
+}
+
+/**
+ * X6: set by the approval service while the decider applies one staged
+ * change through the operation gateway; read only by the generic update
+ * writer for exactly that operation and target record.
+ */
+export interface StagedChangeApplication {
+  readonly approvalId: string;
+  readonly operationId: string;
+  readonly recordId: string;
+  readonly reason: string | null;
+}
+export const stagedChangeApplication =
+  new AsyncLocalStorage<StagedChangeApplication>();
+
+export type ChangeApprovalGate =
+  | { readonly outcome: 'direct' }
+  | { readonly outcome: 'applied' }
+  | { readonly outcome: 'required' }
+  | {
+      readonly outcome:
+        'notDecidable' | 'selfRefused' | 'alreadyDecided' | 'stale';
+    };
+
+/**
+ * The generic update writer's gate for an operation that declares a change
+ * approval. The caller holds the target row FOR UPDATE (its prior read) and
+ * has checked its revision. In a header state the approval names, the change
+ * runs only as the application of one pending staged change: the target and
+ * header images and the reviewed input must still be the staged ones, and
+ * the request is consumed here, in the write's own transaction, so a failed
+ * validation later in the write leaves the request pending and the row as it
+ * was. Outside those states the change is direct.
+ */
+export async function gateChangeApproval(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  request: {
+    readonly view: RequestRuntimeView;
+    readonly definition: RegisteredRecordOperationDefinition;
+    readonly input: unknown;
+  },
+  recordId: string,
+): Promise<ChangeApprovalGate> {
+  const approval = request.definition.changeApproval;
+  if (!approval) return { outcome: 'direct' };
+  const header = storage.entities.find(
+    (candidate) => candidate.entityId === approval.header.entityId,
+  );
+  if (!header) return { outcome: 'required' };
+  let headerId = recordId;
+  if (approval.header.relationId !== null) {
+    const relation = storage.relations.find(
+      (candidate) =>
+        candidate.relationId === approval.header.relationId &&
+        candidate.sourceEntityId === entity.entityId &&
+        candidate.ownership === 'parentScopedChild',
+    );
+    if (!relation) return { outcome: 'required' };
+    const parent = await client.query<{ parent: string | null }>(
+      `SELECT ${quoted(relation.relationColumn.physicalName)}::text AS parent
+         FROM north_star_module.${quoted(entity.physicalTableName)}
+        WHERE tenant_id = north_star_internal.trusted_tenant_id()
+          AND environment_id = north_star_internal.trusted_environment_id()
+          AND ${quoted(entity.recordIdentity.column)} = $1`,
+      [recordId],
+    );
+    const parentId = parent.rows[0]?.parent;
+    if (!parentId) return { outcome: 'required' };
+    headerId = parentId;
+  }
+  // Line before header (X4): the target row is held; now the header.
+  const locked = await lockApprovalRecord(
+    client,
+    header,
+    headerId,
+    approval.header.stateFieldId,
+  );
+  if (!locked) return { outcome: 'required' };
+  const staged = stagedChangeApplication.getStore();
+  const applying =
+    staged?.operationId === request.definition.operationId &&
+    staged.recordId === recordId;
+  if (locked.state === null || !approval.stateIds.includes(locked.state))
+    // Outside the gated states a change is direct; a staged one no longer
+    // applies (its header moved on), so applying it is stale.
+    return applying ? { outcome: 'stale' } : { outcome: 'direct' };
+  if (!applying) return { outcome: 'required' };
+  const narrowing = deciderNarrowing(
+    request.view,
+    approval.deciderPermissionId,
+  );
+  if (narrowing.deny) return { outcome: 'notDecidable' };
+  const image = await moveApprovalImage(client, storage, header, headerId);
+  const target = await rowImage(client, entity, recordId);
+  const result = await client.query<{ outcome: string }>(
+    'SELECT north_star_internal.move_approval_apply_change($1::uuid, $2, $3::uuid, $4::uuid, $5, $6, $7::uuid, $8, $9::uuid, $10::bigint, $11, $12, $13, $14::text[]) AS outcome',
+    [
+      staged.approvalId,
+      header.entityId,
+      headerId,
+      locked.company,
+      request.definition.operationId,
+      entity.entityId,
+      recordId,
+      approvalArgumentsDigest('change', request.input),
+      request.view.release.releaseId,
+      request.view.pointer.fence,
+      image?.digest ?? null,
+      target,
+      staged.reason,
+      narrowing.excluded,
+    ],
+  );
+  const outcome = result.rows[0]?.outcome;
+  if (outcome === 'decided') return { outcome: 'applied' };
+  if (
+    outcome === 'notDecidable' ||
+    outcome === 'selfRefused' ||
+    outcome === 'alreadyDecided' ||
+    outcome === 'stale'
+  )
+    return { outcome };
+  throw new Error('a change approval returned no outcome');
 }

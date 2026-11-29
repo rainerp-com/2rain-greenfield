@@ -3051,15 +3051,27 @@ export type FieldNumbering = z.infer<typeof FieldNumberingSchema>;
  * the renderer derives a label from the id as before.
  */
 const operationLabel = LabelSchema.optional();
+// X30-APPROVAL-BLOCK (X6): an update operation whose change, while the
+// header's lifecycle is in one of `whileIn`, is applied only by a decision on
+// the staged operation. Absent stays absent, so no existing byte moves.
+const changeApprovalDefinition = z.strictObject({
+  decider: CanonicalReferenceSchema,
+  kind: z.literal('changeApproval'),
+  requesterMayDecide: z.boolean().optional(),
+  schemaVersion: nodeVersion,
+  whileIn: z.array(CanonicalReferenceSchema).min(1).max(32),
+});
 const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   label: operationLabel,
   booking: BookingOperationBinding.optional(),
+  changeApproval: changeApprovalDefinition.optional(),
   // DOCUMENT-POSTING: the general document-posting binding (slice 1).
   documentPosting: DocumentPostingBinding.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   label: operationLabel,
   booking: BookingOperationBinding.optional(),
+  changeApproval: changeApprovalDefinition.optional(),
   documentPosting: DocumentPostingBinding.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.

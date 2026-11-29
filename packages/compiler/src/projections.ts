@@ -1,5 +1,6 @@
 import { lowerDeclaredReports } from './declared-reports.js';
 import {
+  compiledApprovalBindings,
   declaresMoveApprovals,
   MOVE_APPROVAL_OPERATION_READER,
 } from '../../canonical-model/src/move-approval.js';
@@ -1100,24 +1101,7 @@ function resolvedEffect(
   const transition = machine.transitions.find(
     (candidate) => candidate.transitionId === effect.transition.targetId,
   )!;
-  // X30: a declared approval travels in the compiled effect, with the
-  // decider's resource resolved here so the runtime never walks permissions.
-  const decider = transition.approval
-    ? packageRevision.permissions.find(
-        (permission) =>
-          permission.permissionId === transition.approval!.decider.targetId,
-      )
-    : undefined;
   return {
-    ...(transition.approval && decider
-      ? {
-          approval: {
-            deciderPermissionId: decider.permissionId,
-            deciderResourceId: decider.resource.targetId,
-            requesterMayDecide: transition.approval.requesterMayDecide === true,
-          },
-        }
-      : {}),
     entity: machine.entity,
     fromStateId: transition.fromState.targetId,
     kind: effect.kind,
@@ -1219,6 +1203,7 @@ function operationCatalogPayload(
   );
   // LINE-ROWS-1 (G6): a line transition names the header states it moves in.
   const lineGuards = lineTransitionGuards(packageRevision);
+  const approvals = compiledApprovalBindings(packageRevision);
   const excludedRoles = groupBy(
     'operationRoleNarrowings' in original
       ? (original.operationRoleNarrowings ?? [])
@@ -1235,7 +1220,18 @@ function operationCatalogPayload(
       ...('documentPosting' in operation && operation.documentPosting
         ? { documentPosting: operation.documentPosting }
         : {}),
-      effect: resolvedEffect(operation.effect, packageRevision),
+      // X30-APPROVAL-BLOCK: a declared move approval travels in the compiled
+      // effect, with the decider's resource resolved here so the runtime
+      // never walks permissions; a change approval on the operation itself.
+      effect: approvals.moves.has(operation.operationId)
+        ? {
+            approval: approvals.moves.get(operation.operationId),
+            ...(resolvedEffect(operation.effect, packageRevision) as object),
+          }
+        : resolvedEffect(operation.effect, packageRevision),
+      ...(approvals.changes.has(operation.operationId)
+        ? { changeApproval: approvals.changes.get(operation.operationId) }
+        : {}),
       // OPEN-ITEM-1: the compiled binding an issue or apply executes by.
       ...(openItems.operations.has(operation.operationId)
         ? { openItem: openItems.operations.get(operation.operationId) }
@@ -2728,6 +2724,18 @@ function verificationPlanPayload(
       subjectId: operationId,
     });
   }
+  // X30-APPROVAL-BLOCK (X5): every move that needs an approval is witnessed
+  // REFUSED without a decision on a fresh record, through the real writer.
+  for (const [operationId, approval] of [
+    ...compiledApprovalBindings(packageRevision).moves,
+  ].sort(([left], [right]) => (left < right ? -1 : 1)))
+    addScenario({
+      entityId: approval.deciderResourceId,
+      kind: 'moveApprovalRefusal',
+      probePolarity: 'declaredOutcome',
+      provider: 'realPostgresql',
+      subjectId: operationId,
+    });
   for (const assertion of packageRevision.assertions.filter(
     (entry) => entry.lifecycle === 'active',
   )) {
