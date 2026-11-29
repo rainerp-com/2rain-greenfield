@@ -18,6 +18,8 @@ export function normalizeBillingPlan(plan: AuthoredBillingPlan) {
             allowanceProration:
               component.allowanceProration ?? ('activeCoverage' as const),
           };
+        case 'percentage':
+          return component;
         case 'fixed': {
           const fee = component.occurrence;
           return {
@@ -44,3 +46,11 @@ export type TimeComponent = Extract<
   BillingPlan['components'][number],
   { kind: 'time' }
 >;
+
+/** Pricing and term pins share a table across changes to supplied classifications. */
+export function billingPricingPlan(plan: BillingPlan): BillingPlan {
+  if (!plan.bindings?.drafts?.lines) return plan;
+  const drafts = { ...plan.bindings.drafts };
+  delete drafts.lines;
+  return { ...plan, bindings: { ...plan.bindings, drafts } };
+}

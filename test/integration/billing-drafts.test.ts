@@ -1,0 +1,476 @@
+/**
+ * BILLING-1 s3b: a review's charges become draft lines against the
+ * service's coverage (the design note's worked numbers). Pure: an in-memory
+ * coverage stands in for the provider's tables, and each step does what one
+ * Generate does in its transaction.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { reviewArrearsCharges } from '../../packages/domain/src/billing/arrears.js';
+import {
+  chargeSetOf,
+  coverageEvidence,
+  EMPTY_BILLING_COVERAGE,
+  reusableDraft,
+  sameFence,
+  type BillingCoverage,
+  type BillingSourceFence,
+} from '../../packages/canonical-model/src/billing-charge-set.js';
+import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
+
+const start = '2027-06-10T06:00:00.000Z';
+const day = (n: number) =>
+  new Date(Date.parse(start) + 86_400_000 * n).toISOString();
+const old = '2020-01-01T00:00:00.000Z';
+
+function plan(
+  options: { window?: 'day'; timing?: 'advance' | 'arrears' } = {},
+) {
+  return {
+    schemaVersion: 'v6',
+    id: 'rent',
+    version: '1',
+    currency: 'CAD',
+    serviceUnit: 'each',
+    schedule: { kind: 'fixedDays', days: 7 },
+    ...(options.window && { pricingWindow: options.window }),
+    slots: [{ id: 'd', kind: 'money', currency: 'CAD', scale: 2 }],
+    components: [
+      {
+        kind: 'time',
+        id: 'time',
+        base: 'serviceInterval',
+        stage: 'beforeMinimum',
+        taxClassification: 'standard',
+        rates: { day: 'd' },
+        timing: { when: options.timing ?? 'advance' },
+      },
+    ],
+    bindings: {
+      quoteQueryId: 'q',
+      evidenceQueryId: 's',
+      agreedInterval: {
+        customerFieldId: 'c',
+        currencyFieldId: 'cur',
+        startFieldId: 'a',
+        endFieldId: 'b',
+        zone: 'America/Edmonton',
+      },
+      arrearsSource: { kind: 'agreedInterval' },
+      publishOperationId: 'p',
+      overrideOperationId: 'o',
+      assignmentOperationId: 'x',
+      termsQueryId: 't',
+      termsFieldId: 'tf',
+    },
+  };
+}
+type Plan = ReturnType<typeof plan>;
+function table(
+  p: Plan,
+  version: string,
+  value: string,
+  from = old,
+  at = old,
+  customerId?: string,
+) {
+  return {
+    schemaVersion: 'northstar.billing-rate-table/v1',
+    publishedAt: at,
+    version,
+    planDigest: compileRatePlan(p).digest,
+    currency: 'CAD',
+    effectiveFrom: from,
+    selector: customerId ? { kind: 'customer', customerId } : { kind: 'base' },
+    values: { d: value },
+  };
+}
+
+/** One service: its source, its stored coverage and its documents. */
+class Service {
+  coverage: BillingCoverage = EMPTY_BILLING_COVERAGE;
+  revision = 1;
+  end: number | null = null;
+  issued = new Set<string>();
+  customer = 'account';
+  quantity = '1';
+  /** The service-use counter: moves on a return or a corrected pickup
+   * without moving the record's revision. */
+  cursor = 1;
+  documents: string[] = [];
+  counterparty = new Map<string, string>();
+  supplements: readonly string[] = [];
+  #sets = 0;
+  #lines = 0;
+  constructor(
+    readonly p: Plan,
+    public tables: unknown[],
+  ) {}
+  get fence(): BillingSourceFence {
+    return {
+      recordId: 'agreement',
+      revision: this.revision,
+      cursor: String(this.cursor),
+    };
+  }
+  review(asOf: number) {
+    const state = coverageEvidence(
+      this.coverage,
+      this.fence,
+      start,
+      this.customer,
+    );
+    const end = this.end === null ? null : day(this.end);
+    const review = reviewArrearsCharges(
+      compileRatePlan(this.p).plan,
+      {
+        schemaVersion: 'northstar.billing-quote-evidence/v1',
+        release: 'r',
+        sourceQueryId: 's',
+        sourceRevision: String(this.revision),
+        cursor: String(this.revision),
+        serviceId: 'agreement',
+        companyId: 'co',
+        tenantId: 't',
+        environmentId: 'e',
+        customerId: this.customer,
+        serviceUnit: 'each',
+        currency: 'CAD',
+        anchor: start,
+        zone: 'America/Edmonton',
+        asOf: day(asOf),
+        periodStart: state.periodStart,
+        serviceEnd: end,
+        basis: 'agreed',
+        bands: [
+          {
+            id: 'band',
+            quantity: this.quantity,
+            intervals: [{ id: 'leg', revision: '1', start, end }],
+          },
+        ],
+        usage: [],
+        pauses: [],
+        assignments: [],
+        tables: this.tables as never,
+        allocations: state.allocations,
+        ...(state.termPins.length && { termPins: state.termPins }),
+      },
+      undefined,
+      { checkpoint: true },
+    );
+    return { review, checkpoint: state.periodStart };
+  }
+  /** One Generate: returns the drafted [from, to, cents] or a status. */
+  generate(asOf: number) {
+    const { review, checkpoint } = this.review(asOf);
+    if (review.status !== 'due') return review.status;
+    // A re-reviewed cycle is already checkpointed: only a cycle that closes
+    // after the checkpoint is a new closed cycle.
+    const closed =
+      review.cycle !== null &&
+      Date.parse(review.cycle.end) > Date.parse(checkpoint);
+    const set = chargeSetOf(
+      review.quote.lines,
+      closed,
+      this.coverage,
+      this.fence,
+    );
+    if (set.status === 'refused') return set.reason;
+    if (set.status !== 'draft') return set.status;
+    this.supplements = set.supplements;
+    // Only an open draft of the same counterparty, currency and company is
+    // reused (design read fix 4).
+    const open = reusableDraft(
+      this.documents
+        .filter(
+          (d) =>
+            !this.issued.has(d) &&
+            this.coverage.lines.some((l) => l.documentId === d && !l.released),
+        )
+        .map((d) => ({
+          documentId: d,
+          counterpartyId: this.counterparty.get(d)!,
+          currency: 'CAD',
+          companyId: 'co',
+        })),
+      { counterpartyId: this.customer, currency: 'CAD', companyId: 'co' },
+    );
+    const document = open ?? `D${String(this.documents.length + 1)}`;
+    if (!open) {
+      this.documents.push(document);
+      this.counterparty.set(document, this.customer);
+    }
+    const chargeSetId = `CS${String(++this.#sets)}`;
+    this.coverage = {
+      revision: this.coverage.revision + 1,
+      termPins: review.quote.terms,
+      pinsCustomerId: this.customer,
+      chargeSets: [
+        ...this.coverage.chargeSets,
+        { chargeSetId, cycleEnd: closed ? review.cycle!.end : null },
+      ],
+      lines: [
+        ...this.coverage.lines.map((l) =>
+          set.withdraw.includes(l.lineId) ? { ...l, released: true } : l,
+        ),
+        ...set.lines.map((l) => ({
+          lineId: `L${String(++this.#lines)}`,
+          documentId: document,
+          chargeSetId,
+          componentId: l.componentId,
+          occurrence: l.occurrence,
+          periodStart: l.periodStart,
+          periodEnd: l.periodEnd,
+          cents: l.cents,
+          issued: false,
+          released: false,
+          fence: this.fence,
+        })),
+      ],
+    };
+    return set.lines.map((l) => [
+      document,
+      (Date.parse(l.periodStart) - Date.parse(start)) / 86_400_000,
+      (Date.parse(l.periodEnd) - Date.parse(start)) / 86_400_000,
+      l.cents,
+    ]);
+  }
+  issue(document: string) {
+    // The issue fence: a live line whose source moved refuses.
+    const lines = this.coverage.lines.filter(
+      (l) => l.documentId === document && !l.released,
+    );
+    if (lines.some((l) => !sameFence(l.fence, this.fence)))
+      return 'openItem.lineSourceChanged';
+    this.issued.add(document);
+    this.coverage = {
+      ...this.coverage,
+      lines: this.coverage.lines.map((l) =>
+        l.documentId === document ? { ...l, issued: true } : l,
+      ),
+    };
+    return lines.reduce((sum, l) => sum + BigInt(l.cents), 0n).toString();
+  }
+  /** Void: every supplied row of the document is released. */
+  void(document: string) {
+    this.coverage = {
+      ...this.coverage,
+      lines: this.coverage.lines.map((l) =>
+        l.documentId === document ? { ...l, released: true } : l,
+      ),
+    };
+  }
+}
+
+test('s3b: a weekly rental in advance, day 0 to a day-8 return (design note 7)', () => {
+  const p = plan();
+  const s = new Service(p, [table(p, 't1', '30')]);
+  // Day 0: the first week, 210.00, on a new draft.
+  assert.deepEqual(s.generate(0), [['D1', 0, 7, '21000']]);
+  // A re-run adds nothing: the coverage already holds the week.
+  assert.equal(s.generate(0), 'nothingDue');
+  assert.equal(s.generate(0), 'nothingDue');
+  assert.equal(s.issue('D1'), '21000');
+  // Day 7: the second week opens: +210.00 for [7, 14) on a new draft.
+  assert.deepEqual(s.generate(7), [['D2', 7, 14, '21000']]);
+  assert.equal(s.generate(7), 'nothingDue');
+  // Day 8: returned, the end set to day 8 (revision 2): the draft is fenced.
+  s.revision = 2;
+  s.end = 8;
+  assert.equal(s.issue('D2'), 'openItem.lineSourceChanged');
+  // The refresh withdraws the stale 210.00 and drafts the 30.00 [7, 8).
+  assert.deepEqual(s.generate(8), [['D2', 7, 8, '3000']]);
+  assert.equal(s.issue('D2'), '3000');
+  // Day 9: the final cycle [7, 8) closes with nothing left: a zero charge
+  // set moves the checkpoint, and then nothing is due.
+  assert.deepEqual(s.generate(9), []);
+  assert.equal(s.generate(10), 'nothingDue');
+  // 240.00 = 8 x 30.00 billed once each.
+  const live = s.coverage.lines.filter((l) => !l.released);
+  assert.equal(
+    live.reduce((sum, l) => sum + BigInt(l.cents), 0n),
+    24000n,
+  );
+});
+
+test('s3b: carried pins keep an already billed week at its rate (s3a-ii-c review note 1)', () => {
+  const p = plan({ window: 'day' });
+  const s = new Service(p, [table(p, 't1', '30')]);
+  assert.deepEqual(s.generate(0), [['D1', 0, 7, '21000']]);
+  // CAD 40 from day 5, published on day 3, after week one was billed.
+  s.tables = [...s.tables, table(p, 't2', '40', day(5), day(3))];
+  // Week two at 40.00 a day; week one keeps 30.00: +280.00, not +300.00.
+  assert.deepEqual(s.generate(7), [['D1', 7, 14, '28000']]);
+  // Without the pins the same review re-prices week one (510.00 cumulative).
+  const fresh = new Service(p, s.tables);
+  assert.deepEqual(fresh.generate(7), [['D1', 0, 14, '51000']]);
+});
+
+test('s3b: arrears progresses past the first cycle through the checkpoint', () => {
+  const p = plan({ timing: 'arrears' });
+  const s = new Service(p, [table(p, 't1', '30')]);
+  s.end = 8;
+  assert.equal(s.generate(3), 'notDue');
+  assert.deepEqual(s.generate(7), [['D1', 0, 7, '21000']]);
+  // The next review starts at the checkpoint: the final cycle [7, 8).
+  assert.deepEqual(s.generate(8), [['D1', 7, 8, '3000']]);
+  // Past the last cycle, it is reviewed again (design read fix 1): nothing.
+  assert.equal(s.generate(9), 'nothingDue');
+});
+
+test('s3b: a negative difference refuses, never a negative line', () => {
+  const p = plan();
+  const s = new Service(p, [table(p, 't1', '30')]);
+  s.end = 10;
+  assert.deepEqual(s.generate(7), [['D1', 0, 10, '30000']]);
+  assert.equal(s.issue('D1'), '30000');
+  // Corrected to a nine-day hire after issue: 270.00 against 300.00 issued.
+  s.revision = 2;
+  s.end = 9;
+  assert.equal(s.generate(8), 'billing.negativeDifference');
+  // Shortened behind the checkpoint: the last cycle under the new end is
+  // reviewed, and the 210.00 too much stays a visible refusal.
+  s.end = 3;
+  assert.equal(s.generate(8), 'billing.negativeDifference');
+});
+
+/** Issue each weekly cycle through the return, at CAD 30 per day. */
+function issuedArrears(end = 21) {
+  const p = plan({ timing: 'arrears' });
+  const s = new Service(p, [table(p, 't1', '30')]);
+  s.end = end;
+  for (let from = 0; from < end; from += 7) {
+    const to = Math.min(from + 7, end);
+    const document = `D${String(from / 7 + 1)}`;
+    const cents = String((to - from) * 3000);
+    assert.deepEqual(s.generate(to), [[document, from, to, cents]]);
+    assert.equal(s.issue(document), cents);
+  }
+  return s;
+}
+
+test('s3b: a lengthened return after issue drafts the difference', () => {
+  const s = issuedArrears(17);
+  s.revision++;
+  s.end = 21;
+  // CAD 630 owed less 510 issued. Only the four uncovered days are drafted.
+  assert.deepEqual(s.generate(21), [['D4', 17, 21, '12000']]);
+  assert.equal(s.generate(21), 'nothingDue');
+});
+
+test('s3b: a return lengthened within the same week drafts one more day', () => {
+  const s = issuedArrears(8);
+  s.revision++;
+  s.end = 9;
+  assert.deepEqual(s.generate(9), [['D3', 8, 9, '3000']]);
+  assert.equal(s.generate(9), 'nothingDue');
+});
+
+test('s3b: removing an issued return bills the remaining days when the week closes', () => {
+  const s = issuedArrears(8);
+  s.revision++;
+  s.end = null;
+  assert.equal(s.generate(8), 'notDue');
+  assert.equal(s.generate(10), 'notDue');
+  assert.deepEqual(s.generate(15), [['D3', 8, 14, '18000']]);
+  assert.equal(s.issue('D3'), '18000');
+  assert.deepEqual(s.generate(21), [['D4', 14, 21, '21000']]);
+});
+
+test('s3b fix 1 and finding 8: a voided week after the last cycle is billed again, under its own period', () => {
+  const s = issuedArrears();
+  s.void('D2');
+  // 210.00 again, labelled [7, 14) (not the next line's), not a supplement.
+  assert.deepEqual(
+    s.generate(23),
+    [['D4', 7, 14, '21000']],
+    'a voided week after the last cycle must be billed again, under its own period (lost period)',
+  );
+  assert.deepEqual(s.supplements, []);
+  assert.equal(s.generate(23), 'nothingDue');
+});
+
+test('s3b fix 1: a return corrected after the last cycle is reviewed, the excess refused', () => {
+  const s = issuedArrears();
+  // Corrected to day 17: owed 510.00, billed 630.00: a visible refusal.
+  s.revision = 2;
+  s.end = 17;
+  assert.equal(
+    s.generate(23),
+    'billing.negativeDifference',
+    'an issued charge must keep counting after its source moves (double billing)',
+  );
+});
+
+test('s3b fix 1 and 7: a quantity change after the last cycle drafts a supplement', () => {
+  const s = issuedArrears();
+  s.revision = 2;
+  s.quantity = '2';
+  const drafted = s.generate(23);
+  assert.ok(Array.isArray(drafted));
+  assert.deepEqual(
+    drafted.map((l) => l[3]),
+    ['63000'],
+  );
+  // It adds no period: it corrects the issued ones, linked to them.
+  assert.deepEqual(s.supplements, ['D1', 'D2', 'D3']);
+  assert.equal(s.generate(23), 'nothingDue');
+});
+
+test('s3b fix 2: a service-use change fences the draft without a record revision', () => {
+  const p = plan();
+  const s = new Service(p, [table(p, 't1', '30')]);
+  assert.deepEqual(s.generate(0), [['D1', 0, 7, '21000']]);
+  // The pickup is corrected in Booking: the record's revision is unchanged.
+  s.cursor = 2;
+  assert.equal(
+    s.issue('D1'),
+    'openItem.lineSourceChanged',
+    'a draft must not issue after its service use moved (fence bypass)',
+  );
+});
+
+test('s3b fix 3: another customer starts with no pins, or refuses while an issued line is live', () => {
+  const p = plan();
+  const tables = [table(p, 't1', '30'), table(p, 'b1', '24', old, old, 'b')];
+  const s = new Service(p, tables);
+  assert.deepEqual(s.generate(0), [['D1', 0, 7, '21000']]);
+  // The link is corrected to B before issue: B's override, 168.00.
+  s.revision = 2;
+  s.customer = 'b';
+  const drafted = s.generate(1);
+  assert.ok(Array.isArray(drafted));
+  assert.deepEqual(
+    drafted.map((l) => l[3]),
+    ['16800'],
+    'another customer must never be priced at the pins chosen for the first (wrong price)',
+  );
+  assert.deepEqual(
+    drafted.map((l) => l[0]),
+    ['D2'],
+    "another customer's charges must never join the first customer's draft (wrong customer)",
+  );
+  assert.equal(s.issue('D2'), '16800');
+  // Back to A while B's week is issued: refused by name (void first).
+  s.revision = 3;
+  s.customer = 'account';
+  assert.throws(() => s.generate(2), { code: 'billing.customerChanged' });
+});
+
+test('s3b: a return before the first week ends re-drafts the days used (the PostgreSQL scenario)', () => {
+  const p = plan();
+  const s = new Service(p, [table(p, 't1', '30')]);
+  assert.deepEqual(s.generate(3), [['D1', 0, 7, '21000']]);
+  assert.equal(s.generate(3), 'nothingDue');
+  s.revision = 2;
+  s.end = 2;
+  assert.equal(s.issue('D1'), 'openItem.lineSourceChanged');
+  assert.deepEqual(s.generate(3), [['D1', 0, 2, '6000']]);
+  assert.equal(s.issue('D1'), '6000');
+  assert.equal(s.generate(3), 'nothingDue');
+  s.void('D1');
+  assert.deepEqual(s.generate(3), [['D2', 0, 2, '6000']]);
+  assert.equal(s.generate(3), 'nothingDue');
+});

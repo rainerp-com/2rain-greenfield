@@ -10,8 +10,10 @@ export * from './patch.js';
 export * from './release-envelope.js';
 export * from './render.js';
 export * from './sandbox.js';
+export * from './sandbox-step-cache.js';
 export * from './targets.js';
 export * from './calculated-display-draft.js';
+export * from './derived-value.js';
 export * from './ai-draft.js';
 
 export {
@@ -29,3 +31,9 @@ export * from './ai-draft-kinds.js';
 export * from './authoring-rules.js';
 export * from './field-member-draft.js';
 export * from './presentation-revision.js';
+export {
+  DeclareOpenItemApplicationSchema,
+  DeclareOpenItemSchema,
+  type DeclareOpenItem,
+  type DeclareOpenItemApplication,
+} from './open-item-role.js';

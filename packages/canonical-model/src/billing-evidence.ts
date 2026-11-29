@@ -1,5 +1,19 @@
 import { z } from 'zod';
 import { BillingRateTableSchema } from './billing.js';
+
+/** A review refusal that Generate can report as a named input error. */
+export class BillingReviewRefusal extends Error {
+  constructor(
+    readonly code:
+      | 'billing.invalidServicePeriod'
+      | 'billing.checkpointRequiresCutoverEvidence'
+      | 'billing.customerChanged',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 const id = z.string().min(1).max(160);
 const time = z.iso.datetime({ precision: 3 });
 const value = z.string().regex(/^(0|[1-9]\d{0,17})(\.\d{1,9})?$/u);
@@ -38,6 +52,9 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
   // Arrears can be reviewed after close, using terms published by the review.
   coverageThrough: time.optional(),
   serviceEnd: time.nullable(),
+  // The agreed end before actual use moves the service end (calculation v5).
+  // Advance fees are rated on agreed coverage; absent on earlier plans.
+  agreedEnd: time.nullable().optional(),
   periodStart: time,
   basis: z.enum(['actual', 'agreed', 'usageOnly']),
   // Each band follows the same commercial quantity through swaps and returns.
@@ -58,6 +75,20 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
       opening: z.strictObject({ at: time, reading: value }),
       closing: z.strictObject({ at: time, reading: value }),
     })
+    .optional(),
+  // BILLING-G8: cumulative readings of a meter stream beside an interval or
+  // service-use source. Absent on every earlier plan, so their bytes stay.
+  meterReadings: z
+    .array(
+      z.strictObject({
+        ...revision,
+        streamId: id,
+        unit: id,
+        at: time,
+        reading: value,
+      }),
+    )
+    .max(256)
     .optional(),
   usage: z
     .array(

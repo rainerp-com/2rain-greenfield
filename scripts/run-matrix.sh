@@ -214,7 +214,47 @@ echo "PERFORMANCE_GATE_PASS_SHA=$SHA" | tee -a "$LOG"
   corepack pnpm test:postgres:10 &&
   corepack pnpm test:postgres:11 &&
   corepack pnpm test:postgres:12 &&
+  corepack pnpm test:postgres:13 &&
+  corepack pnpm test:postgres:14 &&
+  corepack pnpm test:postgres:15 &&
+  corepack pnpm test:postgres:16 &&
+  corepack pnpm test:postgres:17 &&
+  corepack pnpm test:postgres:18 &&
+  corepack pnpm test:postgres:19 &&
+  corepack pnpm test:postgres:20 &&
+  corepack pnpm test:postgres:21 &&
+  corepack pnpm test:postgres:22 &&
+  corepack pnpm test:postgres:23 &&
+  corepack pnpm test:postgres:24 &&
+  corepack pnpm test:postgres:25 &&
+  corepack pnpm test:postgres:26 &&
+  corepack pnpm test:postgres:27 &&
+  corepack pnpm test:postgres:28 &&
+  corepack pnpm test:postgres:29 &&
+  corepack pnpm test:postgres:30 &&
+  corepack pnpm test:postgres:31 &&
+  corepack pnpm test:postgres:32 &&
+  corepack pnpm test:postgres:33 &&
+  corepack pnpm test:postgres:34 &&
+  corepack pnpm test:postgres:35 &&
+  corepack pnpm test:postgres:36 &&
+  corepack pnpm test:postgres:37 &&
+  corepack pnpm test:postgres:38 &&
+  corepack pnpm test:postgres:39 &&
+  corepack pnpm test:postgres:40 &&
+  corepack pnpm test:postgres:41 &&
+  corepack pnpm test:postgres:42 &&
+  corepack pnpm test:postgres:43 &&
+  corepack pnpm test:postgres:44 &&
+  corepack pnpm test:postgres:45 &&
+  corepack pnpm test:postgres:46 &&
+  corepack pnpm test:postgres:47 &&
+  corepack pnpm test:postgres:48 &&
+  corepack pnpm test:postgres:49 &&
+  corepack pnpm test:postgres:50 &&
   corepack pnpm test:postgres:composed &&
+  corepack pnpm test:postgres:composed-relation-install &&
+  corepack pnpm test:postgres:composed-advancement &&
   corepack pnpm test:postgres:commercial &&
   corepack pnpm test:postgres:sales &&
   corepack pnpm test:postgres:inventory:balances &&
@@ -226,6 +266,8 @@ echo "PERFORMANCE_GATE_PASS_SHA=$SHA" | tee -a "$LOG"
   corepack pnpm test:browser:inventory &&
   corepack pnpm test:browser:composed &&
   corepack pnpm test:browser:customization &&
+  corepack pnpm test:browser:customization-fields &&
+  corepack pnpm test:browser:customization-orders &&
   corepack pnpm test:browser:rules
 } 2>&1 | tee -a "$LOG"
 RC="${PIPESTATUS[0]}"

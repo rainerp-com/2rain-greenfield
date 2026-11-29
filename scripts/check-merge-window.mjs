@@ -7,6 +7,7 @@ import process from 'node:process';
 import console from 'node:console';
 import { git, requiresFull } from '../.github/scripts/ci-selection.mjs';
 export { docsOnly } from '../.github/scripts/ci-selection.mjs';
+import { buildModeSwitch } from './build-mode.mjs';
 
 const api = (path) =>
   JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8' }));
@@ -73,23 +74,53 @@ export function exactFull(run, candidate, jobs) {
   );
 }
 
-function checkTrain(base, candidate) {
+// BUILD-MODE-1, switch `trainCapLifted`: before the first tenant a train may
+// hold any number of merges. Every other rule is unchanged: each commit is a
+// two-parent merge, the first-parent chain ends at current origin/main, and
+// the exact tip still needs its full green below.
+export function checkTrain(base, candidate, trainCapLifted = false) {
   const chain = git(
     'rev-list',
     '--first-parent',
     '--parents',
-    '--max-count=4',
+    ...(trainCapLifted ? [] : ['--max-count=4']),
     `${base}..${candidate}`,
   )
     .trim()
     .split('\n')
     .map((line) => line.split(' '));
-  if (chain.length > 3)
+  if (!trainCapLifted && chain.length > 3)
     throw new Error('A train may contain at most three merges');
   if (chain.some((commit) => commit.length !== 3))
     throw new Error('Every train commit must be a two-parent merge');
   if (chain.at(-1)[1] !== base)
     throw new Error('Train first-parent chain must end at current origin/main');
+}
+
+export function sharedQueueCommit(candidateCommits, queueCommits) {
+  const queued = new Set(queueCommits);
+  return candidateCommits.find((commit) => queued.has(commit));
+}
+
+function checkLiveQueue(base, candidate) {
+  const refs = git('ls-remote', 'origin', 'refs/heads/gh-readonly-queue/*');
+  const tips = [];
+  for (const line of refs.trim().split('\n')) {
+    const [sha, ref] = line.split('\t');
+    if (!ref?.startsWith('refs/heads/gh-readonly-queue/main/')) continue;
+    // Fetch the advertised object, even when a local tracking ref is stale.
+    tips.push(sha);
+  }
+  if (!tips.length) return;
+  git('fetch', '--no-tags', 'origin', ...tips);
+  const sinceBase = (...heads) =>
+    git('rev-list', ...heads, '--not', base)
+      .trim()
+      .split(/\s+/u)
+      .filter(Boolean);
+  const shared = sharedQueueCommit(sinceBase(candidate), sinceBase(...tips));
+  if (shared)
+    throw new Error(`Train commit ${shared} is in the live main merge queue`);
 }
 
 function checkWindow(packet, candidate) {
@@ -100,7 +131,7 @@ function checkWindow(packet, candidate) {
   process.chdir(git('rev-parse', '--show-toplevel').trim());
   git('fetch', 'origin', 'main');
   const base = git('rev-parse', 'origin/main').trim();
-  checkTrain(base, candidate);
+  checkTrain(base, candidate, buildModeSwitch('trainCapLifted'));
   const latest = lastMainConclusion(
     workflowRuns('branch=main&event=push'),
     (run) =>
@@ -141,6 +172,7 @@ function checkWindow(packet, candidate) {
   ).trim();
   if (owner && owner !== packet && owner !== `packet/${packet}` && fullRange)
     throw new Error(`Merge window belongs to ${owner}`);
+  checkLiveQueue(base, candidate);
   if (
     git('ls-remote', '--exit-code', 'origin', 'refs/heads/main').split(
       /\s/u,

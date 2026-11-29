@@ -27,10 +27,12 @@ import {
   canonicalAuthoredProjection,
   canonicalize,
   normalizeApplicationPackage,
+  openItemRoleChange,
   parseNormalizedApplicationPackageJson,
 } from '@north-star/canonical-model';
 import {
-  compileInSandbox,
+  compileInSandboxWithStepCache,
+  createSandboxStepCache,
   SandboxFailure,
   finalFormulaConflict,
   UPGRADE_CODES_V1,
@@ -62,6 +64,8 @@ import {
 } from '@north-star/customization';
 import {
   PROJECTION_FAMILY_IDS,
+  workflowEngineFactTargets,
+  workflowTransitionTargets,
   type StorageTransitionEnvelope,
   compilerAttestationFromManifest,
   type ReleaseManifestEnvelope,
@@ -96,6 +100,10 @@ import {
   type PersistedReleaseIdentity,
   type ScopeIdentities,
 } from './composed-application-runtime.js';
+import {
+  assertStoredComputationsOnEmptyTables,
+  StoredComputationOnRowsRefusal,
+} from './derived-value-admission.js';
 import {
   CustomizationLineageError,
   readCustomizationLineage,
@@ -153,6 +161,7 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE'
   | 'CUSTOMIZE_CHANGE_NOT_FOUND'
   | 'CUSTOMIZE_DRAFT_STALE'
+  | 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS'
   | 'CUSTOMIZE_NOT_APPROVED'
   | 'REPORT_INDEX_UNAVAILABLE'
   | 'CUSTOMIZE_ALREADY_ACTIVE'
@@ -160,7 +169,29 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_ACTIVATION_FAILED'
   | 'CUSTOMIZE_ACTIVATION_UNVERIFIED'
   | 'CUSTOMIZE_RELEASE_REVISION_CONFLICT'
-  | 'CUSTOMIZE_ROLLBACK_NOT_REVERSIBLE';
+  | 'CUSTOMIZE_ROLLBACK_NOT_REVERSIBLE'
+  // OPEN-ITEM-1 s3 fix F1: a release that drops or changes a declared role.
+  | 'CUSTOMIZE_OPEN_ITEM_ROLE_KEPT';
+
+/**
+ * OPEN-ITEM-1 s3 fix F1: a declared open-item role is one-way. Its issued
+ * numbers count per company and series in a table no release owns, so no
+ * activation or rollback drops the role or changes its series.
+ */
+function assertOpenItemRolesKept(
+  live: ParsedRelease,
+  target: ParsedRelease,
+): void {
+  const change = openItemRoleChange(
+    parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes),
+    parseNormalizedApplicationPackageJson(target.normalizedDefinitionBytes),
+  );
+  if (change)
+    throw new CustomizationServiceRefusal(
+      'CUSTOMIZE_OPEN_ITEM_ROLE_KEPT',
+      `${change.subjectId}: ${change.message}`,
+    );
+}
 
 export class CustomizationServiceRefusal extends Error {
   override readonly name = 'CustomizationServiceRefusal';
@@ -486,6 +517,13 @@ interface ActiveState extends ReleaseState {
 
 export class PostgresCustomizationService {
   readonly #tip: ParsedRelease;
+  /**
+   * G18: compiled steps by the digest of their inputs, so reproducing a
+   * recorded chain compiles only the links this service has not compiled.
+   * Per instance (one workspace); every returned step is still checked
+   * against its record by the caller.
+   */
+  readonly #steps = createSandboxStepCache();
 
   #runtimeContext: TrustedRequestContext | undefined;
 
@@ -1392,6 +1430,31 @@ export class PostgresCustomizationService {
                     ? operation.effect.entity.targetId
                     : '',
                 ),
+              // The compiler's own recordTransitioned admission rule.
+              workflowTransitionTargets: [
+                ...workflowTransitionTargets(
+                  definition as Parameters<typeof workflowTransitionTargets>[0],
+                ),
+              ].map(([recordTypeId, { states }]) => ({
+                recordTypeId,
+                states: [...states].map(([stateId, state]) => ({
+                  stateId,
+                  label: state.label,
+                  fromStateIds: state.fromStateIds,
+                })),
+              })),
+              // The compiler's own engineFactChanged admission rule.
+              workflowEngineFactTargets: [
+                ...workflowEngineFactTargets(definition).values(),
+              ].map(({ factId, recordTypeId, values }) => ({
+                factId,
+                recordTypeId,
+                values: [...values].map(([valueId, value]) => ({
+                  valueId,
+                  label: value.label,
+                  fromValueIds: value.fromValueIds,
+                })),
+              })),
             }
           : {}),
       },
@@ -1432,6 +1495,9 @@ export class PostgresCustomizationService {
             workflowId: string;
             eventType: string;
             recordType: string | null;
+            toState: string | null;
+            fromState: string | null;
+            factId: string | null;
             body: string;
             grants: {
               queries: readonly string[];
@@ -1439,6 +1505,7 @@ export class PostgresCustomizationService {
             };
           }>(
             `SELECT d.workflow_id AS "workflowId", d.event_type AS "eventType", d.record_type AS "recordType",
+                  d.to_state AS "toState", d.from_state AS "fromState", d.fact_id AS "factId",
                   convert_from(b.bundle, 'UTF8')::jsonb->>'body' AS body, d.grants
              FROM platform.release_activation_verification_receipts AS v
              JOIN platform.release_activation_swap_receipts AS s
@@ -1476,15 +1543,21 @@ export class PostgresCustomizationService {
           )
         ).rows,
     );
-    return workflows.map(({ eventType, recordType, ...workflow }) => ({
-      ...workflow,
-      trigger:
-        eventType === RECEIPT_POSTED_EVENT.eventType
-          ? RECEIPT_POSTED_EVENT.label
-          : recordType
-            ? `Record created: ${recordType}`
-            : eventType,
-    }));
+    return workflows.map(
+      ({ eventType, recordType, toState, fromState, factId, ...workflow }) => ({
+        ...workflow,
+        trigger:
+          eventType === RECEIPT_POSTED_EVENT.eventType
+            ? RECEIPT_POSTED_EVENT.label
+            : recordType && factId && toState
+              ? `${factId} changed${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+              : recordType && toState
+                ? `Record moved${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                : recordType
+                  ? `Record created: ${recordType}`
+                  : eventType,
+      }),
+    );
   }
 
   /** What a change may target on the live release (plan §10.6 rules). */
@@ -2078,6 +2151,14 @@ export class PostgresCustomizationService {
             await this.#patch(context, patchId),
           );
       await this.#assertUpgradeBase(context, upgrade);
+      // ADR-0094 gaps b and c (X12): a stored computation never lands on a
+      // record type that already holds rows.
+      await assertStoredComputationsOnEmptyTables(
+        this.connection.adminPool,
+        context,
+        parent,
+        candidate,
+      ).catch(refuseStoredComputationOnRows);
       const identity = await this.#identity(context, record.resultingReleaseId);
       const admit = () =>
         ensureReleaseAdmitted(
@@ -2259,6 +2340,10 @@ export class PostgresCustomizationService {
         record.resultingReleaseId,
       );
       assertAgentOperationsPlannable(candidate);
+      assertOpenItemRolesKept(
+        await this.#loadRelease(context, active.releaseId),
+        candidate,
+      );
       if (approved.transition_plan_digest !== null) {
         const generation = await admin.query<{
           generation_id: string;
@@ -2342,6 +2427,7 @@ export class PostgresCustomizationService {
           admin,
           this.connection.identities,
           desiredState,
+          this.options.capabilityOperationExecutorFactories ?? [],
         );
       }
       return this.#swap(
@@ -2389,6 +2475,7 @@ export class PostgresCustomizationService {
         const parent = await this.#loadRelease(context, targetReleaseId);
         assertAgentOperationsPlannable(parent);
         const candidate = await this.#loadRelease(context, pointer.releaseId);
+        assertOpenItemRolesKept(candidate, parent);
         const target = await this.#identity(context, targetReleaseId);
         await assertExactSwapTriggerEnabled(admin);
         const attemptId = await approveReleaseWithoutStorageTransition(
@@ -2531,13 +2618,16 @@ export class PostgresCustomizationService {
     expectedReleaseId: MintedUuid,
     status: ActivationOutcome['status'],
   ): Promise<ActivationOutcome> {
+    // ADR-0094 gaps b and c: the kernel checks committed rows inside its swap
+    // transaction for every caller (X12 fix round 2); an approval or a
+    // rollback past a changed stored computation over live rows refuses here.
     const activated = await activateWithExactSwapTrigger(
       admin,
       this.options.activationKernel?.(this.connection.runtimePool) ??
         new PostgresReleaseActivationService(this.connection.runtimePool),
       await trustedContext(this.connection.identities.system),
       activationAttemptId,
-    );
+    ).catch(refuseStoredComputationOnRows);
     if (activated.status !== 'SWAPPED_VERIFIED') {
       throw new CustomizationServiceRefusal(
         'CUSTOMIZE_ACTIVATION_FAILED',
@@ -2924,7 +3014,7 @@ export class PostgresCustomizationService {
         'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
         'The historical compile has no recorded permission acknowledgement.',
       );
-    const response = await compileInSandbox(
+    const response = await compileInSandboxWithStepCache(
       {
         acknowledgement: this.options.acknowledgement,
         ...(activeRoleKeys && { activeRoleKeys }),
@@ -2945,6 +3035,7 @@ export class PostgresCustomizationService {
         startAt,
         ...(upgrade ? { upgradeBaseRoot: base.compiled.releaseRoot } : {}),
       },
+      this.#steps,
       this.options.sandbox,
     );
     if (response.status === 'compiled') return response;
@@ -3488,6 +3579,8 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_RECORD_TEMPLATE_CONFLICT',
   // UI-CUSTOM-1: a colour rule naming a value or column the list lacks.
   'CUSTOMIZE_PRESENTATION_CONFLICT',
+  // OPEN-ITEM-1 s3: a role naming a field, state or action the type lacks.
+  'CUSTOMIZE_OPEN_ITEM_CONFLICT',
 ] satisfies readonly PatchRefusalCode[]);
 
 export function classifyDraftOutcome(
@@ -3531,4 +3624,14 @@ function withWorkflowReview(
     ? [diff, 'Workflow review ' + review.digest, review.text].join('\n\n')
     : diff;
   return { renderedText, renderedDigest: renderedDiffDigest(renderedText) };
+}
+
+/** ADR-0094 gaps b and c: the named refusal, from any of its three sites. */
+function refuseStoredComputationOnRows(error: unknown): never {
+  if (error instanceof StoredComputationOnRowsRefusal)
+    throw new CustomizationServiceRefusal(
+      'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS',
+      error.message,
+    );
+  throw error;
 }

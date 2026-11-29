@@ -46,6 +46,26 @@ export type WorkflowEvent =
       readonly recordTypeId: string;
       readonly recordId: string;
       readonly legalEntityId: string;
+    }
+  | {
+      readonly type: 'recordTransitioned';
+      readonly eventId: string;
+      readonly recordTypeId: string;
+      readonly recordId: string;
+      readonly fromStateId: string;
+      readonly toStateId: string;
+      readonly legalEntityId: string;
+    }
+  | {
+      readonly type: 'engineFactChanged';
+      readonly eventId: string;
+      readonly factId: string;
+      readonly recordTypeId: string;
+      readonly recordId: string;
+      readonly subjectId: string;
+      readonly fromValueId: string;
+      readonly toValueId: string;
+      readonly legalEntityId: string;
     };
 
 export type WorkflowCall =
@@ -159,7 +179,11 @@ export function generateWorkflowSdk(
             const operation = operations.get(id);
             if (!operation || operation.tier !== 'o0')
               throw new Error(`Workflow operation grant refused: ${id}`);
-            parseMutationInput(operation, argumentsValue);
+            parseMutationInput(
+              operation,
+              argumentsValue,
+              view.projections.surface.payload,
+            );
           }
           return { kind, id, input: argumentsValue };
         }
@@ -206,7 +230,11 @@ export function generateWorkflowSdk(
             if (!operation || operation.tier !== 'o0' || !isRecord(value.input))
               throw new Error('Workflow approval operation grant refused');
             const input = value.input as Record<string, ImmutableJsonValue>;
-            parseMutationInput(operation, input);
+            parseMutationInput(
+              operation,
+              input,
+              view.projections.surface.payload,
+            );
             return {
               kind: 'requestApproval',
               summary: value.summary,

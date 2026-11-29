@@ -2,6 +2,7 @@ import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
+import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
 import {
   CUSTOMIZATION_CHANGE_MEMBER_KINDS,
   CUSTOMIZATION_MEMBER_SCHEMAS,
@@ -150,19 +151,19 @@ export const DRAFTER_KINDS = {
   addRatePlanVersion: {
     input: member('addRatePlanVersion'),
     guidance:
-      'Declare reusable period or usage pricing structure with named price slots. Choose a stable plan ID and version. Prices are published separately. Source attachment, invoice generation and issuing require their own capabilities.',
+      'Declare reusable period or usage pricing structure with named price slots. Choose a stable plan ID and version. Prices are published separately. Source attachment, invoice generation and issuing require their own capabilities. With more than one time rate, state the combination the business uses: prorate charges the longest rate that fits pro rata (10 days at a weekly rate is 10/7 weeks), ladder charges whole longer blocks then shorter ones (capAtNextTier: never more than one more longer block), bestPrice the cheapest cover. A cap can be a multiple of a rate ({rate, times}). A fee charged per seat, desk or unit sets perQuantity.',
   },
   addRecordType: {
     input: member('addRecordType'),
     hidden: ['companyAccessIndex'],
     guidance:
-      'A new kind of record with its own list, page and form. The first field is its name and must be type "text". A choice field lists its options. Field types: number is a whole number; decimal is an exact number with a scale (digits after the point); money is an amount with a currency, either fixed (one code for every record, such as a CAD deposit) or stored (each record names its own: add a field of type currency and point the money field at it by fieldLabel); quantity is an exact amount in a unit with a scale (weight in kg, hours in h); longText is notes or a description in paragraphs. These kinds are for your own record types and their line tables, not built-in ones; on a line table declare them when the line table is created. Use companyOwnership "entityOwned" for company-scoped documents or for links to a company-owned target. A later member of the same change set refers to it as northstar.app:entity.custom_<label in lowercase, punctuation and spaces replaced by underscores>.',
+      'A new kind of record with its own list, page and form. The first field is its name and must be type "text". A choice field lists its options. Field types: number is a whole number; decimal is an exact number with a scale (digits after the point); money is an amount with a currency, either fixed (one code for every record, such as a CAD deposit) or stored (each record names its own: add a field of type currency and point the money field at it by fieldLabel); quantity is an exact amount in a unit with a scale (weight in kg, hours in h); longText is notes or a description in paragraphs. These kinds are for your own record types and their line tables, not built-in ones; a line field is declared with the line table or added later with entity = the header record type ID followed by _lines. Use companyOwnership "entityOwned" for company-scoped documents or for links to a company-owned target. A later member of the same change set refers to it as northstar.app:entity.custom_<label in lowercase, punctuation and spaces replaced by underscores>.',
   },
   addField: {
     input: member('addField'),
     hidden: ['screens'],
     guidance:
-      'A new field on an existing record type, or on one created earlier in the change set. entity is a record type ID listed below. Field types: number is a whole number; decimal is an exact number with a scale (digits after the point); money is an amount with a currency, either fixed (one code for every record, such as a CAD deposit) or stored (each record names its own: add a field of type currency and point the money field at it by fieldLabel); quantity is an exact amount in a unit with a scale (weight in kg, hours in h); longText is notes or a description in paragraphs. These kinds are for your own record types and their line tables, not built-in ones; on a line table declare them when the line table is created.',
+      'A new field on an existing record type, or on one created earlier in the change set. entity is a record type ID listed below. Field types: number is a whole number; decimal is an exact number with a scale (digits after the point); money is an amount with a currency, either fixed (one code for every record, such as a CAD deposit) or stored (each record names its own: add a field of type currency and point the money field at it by fieldLabel); quantity is an exact amount in a unit with a scale (weight in kg, hours in h); longText is notes or a description in paragraphs. These kinds are for your own record types and their line tables, not built-in ones; a line field is declared with the line table or added later with entity = the header record type ID followed by _lines.',
   },
   addChoice: {
     input: member('addChoice'),
@@ -176,12 +177,22 @@ export const DRAFTER_KINDS = {
   addLink: {
     input: member('addLink'),
     guidance:
-      'A link from a record type created earlier in this same change set to a listed linkable record type or to another record type of the change set. Optional unless required is true.',
+      'A link from a record type created earlier in this same change set, or from the lines of a line table added earlier in this same change set (entity = the header record type ID followed by _lines; each line then links to one record, such as a unit or an item), to a listed linkable record type or to another record type of the change set. Optional unless required is true. A line carries at most four links.',
   },
   declareLifecycle: {
     input: member('declareLifecycle'),
     guidance:
-      "Named states and actions on a tenant record type; actions change the record's own status only. Roles: success, attention, blocked, inProgress. from, to and initial are state labels.",
+      "Named states and actions on a tenant record type, or on its lines (entity = the header record type ID followed by _lines) when each line moves on its own; actions change the record's own status only, and a line moves while its header is in a state with an action. Roles: success, attention, blocked, inProgress. from, to and initial are state labels.",
+  },
+  extendLifecycle: {
+    input: member('extendLifecycle'),
+    guidance:
+      'Grow an existing lifecycle: new states (appended) and new actions between existing or new states, by label. Never rename, remove or reorder an existing state or action. At most twelve states in all.',
+  },
+  declareDocumentTax: {
+    input: member('declareDocumentTax'),
+    guidance:
+      'Charge sales tax (GST, HST, VAT, sales or input tax) on a listed taxable document type. It adds a required "Tax code" on each line (a code of the tax catalog), a "Tax" total on the document that the platform assesses and writes at issue from the catalog rates, optionally a "Tax point" date (taxPoint) and line exemption fields (lineExemptions). Never compute tax or rates yourself. A credit-side document sets taxPoint true. Only for the taxable document types listed below; for any other record type return unsupported. Needs no other member.',
   },
   arrangeLayout: {
     input: member('arrangeLayout'),
@@ -207,6 +218,10 @@ export const DRAFTER_KINDS = {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,
     guidance:
       'Show an exact decimal value on a record page from the calculated display targets. Include listSurfaceId only when both fields are on that list. Needs its own draft.',
+  },
+  addDerivedValue: {
+    input: member('addDerivedValue'),
+    guidance: DERIVED_VALUE_DRAFTER_GUIDANCE,
   },
   addRecordTemplateBindingRevision: {
     input: z.strictObject({
@@ -252,7 +267,7 @@ export const DRAFTER_KINDS = {
   addDateTimeField: {
     input: member('addDateTimeField'),
     guidance:
-      'A date-and-time field (an instant with its time zone) on a tenant record type, including one created earlier in the change set. target is {kind: "tenantRecordType", recordTypeId: the entity ID}; fieldId is northstar.app:field.custom_<record type local>_<label in lowercase with underscores>.',
+      'A date-and-time field (an instant with its time zone) on a tenant record type or on its lines (each line its own start or end: recordTypeId = the header record type ID followed by _lines), including one created earlier in the change set. target is {kind: "tenantRecordType", recordTypeId: the entity ID}; fieldId is northstar.app:field.custom_<record type local>_<label in lowercase with underscores>.',
   },
   addAddressField: {
     input: DRAFTER_SELECTION_SCHEMAS.addAddressField,
@@ -278,6 +293,16 @@ export const DRAFTER_KINDS = {
     guidance:
       'A new internal upload category on a listed files field (filesField: its ID).',
   },
+  declareOpenItem: {
+    input: member('declareOpenItem'),
+    guidance:
+      'Make a company-owned record type you built a document a counterparty owes or is owed: an invoice, bill or fee note (side debit), a payment, receipt or credit note (side credit); receivable for customers, payable for suppliers. It needs, earlier in the change set or already built: a required link to the counterparty (counterparty: its relation ID northstar.app:relation.custom_<record type local>_<link label local>), a currency field, a text number field, money fields Subtotal, Total, Applied and Balance on that currency, a lifecycle with Draft, Open, Partially settled, Settled and Void and the actions Issue (Draft to Open) and optionally Void (Open to Void), and either a line table with a money amount (lines: {relation: northstar.app:relation.custom_<record type local>_lines_parent, amountField}) or an entered money amount (amountField). Field IDs are northstar.app:field.custom_<record type local>_<label local>, line fields northstar.app:field.custom_<record type local>_lines_<label local>, states northstar.app:state.custom_<record type local>_<state label local>, actions northstar.app:transition.custom_<record type local>_<action label local>. numbering.prefix is the number prefix in capitals, such as INV. The number and figures are written only when issued and paid.',
+  },
+  declareOpenItemApplication: {
+    input: member('declareOpenItemApplication'),
+    guidance:
+      "A record type that moves an amount from a credit-side document (source: its required link to it) to a debit-side document of the same direction (target: its required link to it), such as a payment application or a credit applied to an invoice. Declare both documents with declareOpenItem earlier. amountField is a decimal field at the documents' scale. Only the platform writes these records.",
+  },
   narrowPermission: {
     input: member('narrowPermission'),
     guidance:
@@ -291,7 +316,7 @@ export const DRAFTER_KINDS = {
   saveWorkflow: {
     input: WorkflowDraftSchema,
     guidance:
-      'An automation that runs when its trigger fires (a posted goods receipt, or a record of a listed type being created), written as a TypeScript function body with fixtures. Only when workflow declarations are given below.',
+      'An automation that runs when its trigger fires (a posted goods receipt, a record of a listed type being created, or a record of a listed type moving into a listed state), written as a TypeScript function body with fixtures. Only when workflow declarations are given below.',
   },
   changeSet: {
     input: z.strictObject({
@@ -375,8 +400,11 @@ function typeText(node: Json): string {
   if (node.format === 'uuid') return 'UUID';
   if (Array.isArray(node.enum))
     return node.enum.map((value) => JSON.stringify(value)).join('|');
-  if (Array.isArray(node.anyOf))
-    return (node.anyOf as Json[]).map(typeText).join(' or ');
+  // A discriminated union (schedules, slots, components, combination rules)
+  // renders oneOf, so the drafter sees each variant's keys, not "value".
+  for (const variants of [node.anyOf, node.oneOf])
+    if (Array.isArray(variants))
+      return (variants as Json[]).map(typeText).join(' or ');
   switch (node.type) {
     case 'string': {
       if (
@@ -432,7 +460,11 @@ function typeText(node: Json): string {
 
 /** One line per kind: its keys and their types, then its guidance. */
 export function describeDrafterKind(kind: DrafterKindName): string {
-  const spec: DrafterKind = DRAFTER_KINDS[kind];
+  return describeDrafterSpec(kind, DRAFTER_KINDS[kind]);
+}
+
+/** One kind's full description from its table entry (also for a simulated kind). */
+export function describeDrafterSpec(kind: string, spec: DrafterKind): string {
   const schema = jsonSchema(spec.input);
   const properties = (schema.properties ?? {}) as Record<string, Json>;
   const required = new Set((schema.required ?? []) as string[]);
@@ -445,8 +477,92 @@ export function describeDrafterKind(kind: DrafterKindName): string {
   return `- ${kind} {kind, ${keys.join(', ')}}: ${spec.guidance}`;
 }
 
-export function drafterKindLines(): readonly string[] {
-  return DRAFTER_KIND_NAMES.map(describeDrafterKind);
+export function drafterKindLines(
+  kinds: readonly DrafterKindName[] = DRAFTER_KIND_NAMES,
+): readonly string[] {
+  return kinds.map(describeDrafterKind);
+}
+
+// ------------------------------------------------- the catalog (DRAFT-BUDGET-1)
+
+/** The second stage's answer asking for kinds it was not offered. */
+export const NEED_KINDS = 'needKinds' as const;
+/** At most this many kinds are chosen for one request (stage 1). */
+export const MAX_CHOSEN_DRAFTER_KINDS = 12;
+const MAX_PURPOSE_LENGTH = 160;
+
+/**
+ * Kinds a request can be drafted with, as the first drafting stage chooses
+ * them: every covered kind but changeSet (grouping follows from choosing
+ * several kinds).
+ */
+export const DRAFTER_CATALOG_KINDS = Object.freeze(
+  DRAFTER_KIND_NAMES.filter((kind) => kind !== 'changeSet'),
+);
+
+/** A kind's one-line purpose: the first sentence of its own guidance. */
+export function drafterKindPurpose(spec: DrafterKind): string {
+  const guidance = spec.guidance;
+  const first = /^(.+?[.!?])(?:\s|$)/su.exec(guidance)?.[1] ?? guidance;
+  return first.length > MAX_PURPOSE_LENGTH
+    ? `${first.slice(0, MAX_PURPOSE_LENGTH - 1)}…`
+    : first;
+}
+
+/**
+ * The compact catalog the first stage reads: one line per kind, a name and a
+ * purpose, generated from the same table as the full descriptions. Its size
+ * grows by one short line per new member, never by a member's schema.
+ */
+export function drafterCatalogLines(
+  table: Readonly<Record<string, DrafterKind>> = DRAFTER_KINDS,
+): readonly string[] {
+  return Object.entries(table)
+    .filter(([kind]) => kind !== 'changeSet')
+    .map(([kind, spec]) => `- ${kind}: ${drafterKindPurpose(spec)}`);
+}
+
+export function isDrafterKind(kind: unknown): kind is DrafterKindName {
+  return (
+    typeof kind === 'string' &&
+    (DRAFTER_KIND_NAMES as readonly string[]).includes(kind)
+  );
+}
+
+/**
+ * The kinds one drafted tool input uses: its own kind and, for a change set,
+ * each member's. `unsupported` uses none. Unknown kinds are returned as
+ * written so the caller can refuse them.
+ */
+export function drafterKindsOf(input: unknown): readonly string[] {
+  const kind = (input as { kind?: unknown } | null)?.kind;
+  if (typeof kind !== 'string' || kind === 'unsupported') return [];
+  const patches = (input as { patches?: unknown }).patches;
+  const members =
+    kind === 'changeSet' && Array.isArray(patches)
+      ? patches.map((member) => (member as { kind?: unknown } | null)?.kind)
+      : [];
+  return [
+    ...new Set([
+      kind,
+      ...members.map((member) =>
+        typeof member === 'string' ? member : String(member),
+      ),
+    ]),
+  ];
+}
+
+/**
+ * The kinds the second stage is offered for a chosen set: the chosen kinds,
+ * plus changeSet when any of them may be a change-set member.
+ */
+export function offeredDrafterKinds(
+  chosen: readonly DrafterKindName[],
+): readonly DrafterKindName[] {
+  const set = new Set<DrafterKindName>(chosen);
+  if (chosen.some((kind) => DRAFTER_MEMBER_KINDS.includes(kind)))
+    set.add('changeSet');
+  return DRAFTER_KIND_NAMES.filter((kind) => set.has(kind));
 }
 
 function merge(schemas: readonly Json[]): Record<string, unknown> {
@@ -475,7 +591,11 @@ function merge(schemas: readonly Json[]): Record<string, unknown> {
  * top-level object) whose properties are the union of every covered kind's
  * keys, generated from the same schemas as the descriptions.
  */
-export function drafterToolSchema(): Readonly<Record<string, unknown>> {
+export function drafterToolSchema(
+  kinds: readonly DrafterKindName[] = DRAFTER_KIND_NAMES,
+  /** Kinds not offered that the model may ask for instead (kind "needKinds"). */
+  askable: readonly DrafterKindName[] = [],
+): Readonly<Record<string, unknown>> {
   const schemaOf = (kind: DrafterKindName) => {
     const spec: DrafterKind = DRAFTER_KINDS[kind];
     const schema = sanitize(jsonSchema(spec.input)) as Json;
@@ -483,30 +603,50 @@ export function drafterToolSchema(): Readonly<Record<string, unknown>> {
     for (const key of spec.hidden ?? []) delete properties[key];
     return { ...schema, properties };
   };
-  const members = DRAFTER_MEMBER_KINDS.map(schemaOf);
+  const memberKinds = DRAFTER_MEMBER_KINDS.filter((kind) =>
+    kinds.includes(kind),
+  );
   const memberSchema = {
     type: 'object',
     properties: {
-      kind: { type: 'string', enum: [...DRAFTER_MEMBER_KINDS] },
-      ...merge(members),
+      kind: { type: 'string', enum: [...memberKinds] },
+      ...merge(memberKinds.map(schemaOf)),
     },
     required: ['kind'],
   };
-  const top = DRAFTER_KIND_NAMES.filter((kind) => kind !== 'changeSet').map(
-    schemaOf,
-  );
+  const top = kinds.filter((kind) => kind !== 'changeSet').map(schemaOf);
   return Object.freeze({
     type: 'object',
     properties: {
-      kind: { type: 'string', enum: [...DRAFTER_KIND_NAMES, 'unsupported'] },
-      ...merge(top),
-      patches: {
-        type: 'array',
-        items: memberSchema,
-        minItems: 2,
-        maxItems: MAX_CUSTOMIZATION_CHANGE_PATCHES,
+      kind: {
+        type: 'string',
+        enum: [
+          ...kinds,
+          'unsupported',
+          ...(askable.length ? [NEED_KINDS] : []),
+        ],
       },
+      ...merge(top),
+      ...(kinds.includes('changeSet') && memberKinds.length
+        ? {
+            patches: {
+              type: 'array',
+              items: memberSchema,
+              minItems: 2,
+              maxItems: MAX_CUSTOMIZATION_CHANGE_PATCHES,
+            },
+          }
+        : {}),
       missingCapability: { type: 'string' },
+      ...(askable.length
+        ? {
+            needKinds: {
+              type: 'array',
+              items: { type: 'string', enum: [...askable] },
+              minItems: 1,
+            },
+          }
+        : {}),
     },
     required: ['kind'],
   });

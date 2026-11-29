@@ -5,13 +5,39 @@ import {
   BillingListAssignmentSchema,
   BILLING_INTERVAL_READER,
   BILLING_ARREARS_READER,
+  BILLING_RULES_READER,
+  BILLING_TIMING_READER,
+  BILLING_PRICING_READER,
+  BILLING_ADVANCE_TIME_READER,
+  BILLING_ROLE_SOURCE_READER,
+  BILLING_METER_READINGS_READER,
+  billingEvidenceQuery,
+  hasBillingMeterReadings,
+  hasBillingRules,
+  hasBillingAdvanceTime,
+  hasBillingAmountDiscount,
+  hasBillingPricing,
+  hasBillingTiming,
+  type BillingEvidenceQuery,
 } from '../../canonical-model/src/billing.js';
+import { serviceUseProvider } from '../../canonical-model/src/service-evidence.js';
+import {
+  BillingRoleBindingsSchema,
+  readsBeyondRecord,
+  runtimeBillingRoles,
+} from '../../canonical-model/src/billing-role-sources.js';
+import { isPlainRoleSource } from '../../canonical-model/src/engine-role-source.js';
+import { readEngineRoles } from './engine-role-reader.js';
 import {
   BillingQuoteEvidenceSchema,
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
 import { quoteBillingService } from '../../domain/src/billing/quote.js';
-import { canonicalize } from '../../canonical-model/src/canonicalize.js';
+import {
+  canonicalize,
+  canonicalizeAndHash,
+} from '../../canonical-model/src/canonicalize.js';
+import { billingPricingPlan } from '../../canonical-model/src/billing-normalization.js';
 import { compileRatePlan } from '../../domain/src/billing/terms.js';
 import {
   type ImmutableJsonValue,
@@ -23,31 +49,128 @@ import {
   type SemanticQueryReadModelExecutor,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
-import {
-  billingBookingUsage,
-  bookingPossessionServiceEnd,
-  fenceBillingBookingOwners,
-} from './billing-booking-usage.js';
+import { serviceUseFence } from './service-use-fence.js';
 import {
   dueArrearsCycle,
   reviewArrearsCharges,
 } from '../../domain/src/billing/arrears.js';
-import { BOOKING_USAGE_BINDING } from '../../canonical-model/src/booking.js';
 import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
+
+/** B7: the agreed band's commercial quantity is the record's own quantity
+ * field (seats, desks, units) when the plan binds one, else 1. A missing or
+ * non-numeric value is undefined, and the caller refuses; the evidence schema
+ * then requires an exact nonnegative decimal. */
+export function agreedQuantity(
+  values: Readonly<Record<string, ImmutableJsonValue>>,
+  quantityFieldId: string | undefined,
+): string | undefined {
+  if (quantityFieldId === undefined) return '1';
+  const value = values[quantityFieldId];
+  return typeof value === 'string' || typeof value === 'number'
+    ? String(value)
+    : undefined;
+}
+
+/** The parent a billed line's roles were read from, as a draft fences it. */
+function parentOf(parent: {
+  readonly queryId: string;
+  readonly record: { readonly recordId: string; readonly revision: number };
+}) {
+  return {
+    queryId: parent.queryId,
+    recordId: parent.record.recordId,
+    revision: parent.record.revision,
+  };
+}
+
+/** G1: the surface manifest's compiled role reads (absent: plain values). */
+export function billingRoleBindingsIn(payload: unknown) {
+  if (
+    !payload ||
+    typeof payload !== 'object' ||
+    !('billingRoleSources' in payload)
+  )
+    return [];
+  return BillingRoleBindingsSchema.parse(payload.billingRoleSources);
+}
 
 export function billingPlansIn(payload: unknown) {
   if (!payload || typeof payload !== 'object' || !('billingPlans' in payload))
     return [];
   return BillingPlansSchema.parse(payload.billingPlans);
 }
+/** A plan's compiled digest (s3b: a charge set records it). */
+export function billingPlanDigest(plan: BillingPlansItem) {
+  return canonicalizeAndHash(compileRatePlan(plan).plan).contentHash;
+}
+type BillingPlansItem = ReturnType<typeof billingPlansIn>[number];
+
+/**
+ * BILLING-1 s3b: what a service has already drafted, as the review reads it:
+ * the checkpoint (the cycle the review starts at), the cents of live lines
+ * per occurrence, and every term pin earlier reviews used. Only Generate
+ * supplies it; the quote read model reviews statelessly, as before.
+ */
+export interface BillingPriorCoverage {
+  readonly periodStart: string;
+  readonly allocations: BillingQuoteEvidence['allocations'];
+  readonly termPins: NonNullable<BillingQuoteEvidence['termPins']>;
+}
+
+type ReadModelRequest = Parameters<SemanticQueryReadModelExecutor>[0];
+
+type ReadModelResult = ReadModelRequest['result'];
+
+/** The quote's review of one billed record, before it is serialized. Named
+ * explicitly so the package's declaration emit never infers a type through
+ * another package's internal path (TS2742). */
+export type BillingServiceReview =
+  | {
+      readonly kind: 'review';
+      readonly plan: BillingPlansItem;
+      readonly review: Awaited<ReturnType<typeof readArrearsCycle>>;
+      readonly evidence: BillingQuoteEvidence;
+      readonly use: ReviewSide['use'];
+      readonly source: {
+        readonly entityId: string;
+        readonly recordId: string;
+        readonly revision: number;
+        readonly parent?: ReturnType<typeof parentOf> & {
+          readonly entityId: string;
+        };
+      };
+      readonly result: ReadModelResult;
+    }
+  | { readonly kind: 'quote'; readonly result: ReadModelResult };
+
 export function billingQuoteReadModel(
   pool: Pool,
 ): SemanticQueryReadModelExecutor {
-  return async ({ view, definition, result, arguments: args, gateway }) => {
+  return async (request) => {
+    const { result } = request;
     if (result.outcome !== 'exact' || !result.records.length) return result;
+    const reviewed = await billingServiceReview(pool, request);
+    return reviewed.result;
+  };
+}
+
+/**
+ * The quote read model's work for one billed record, shared with Generate
+ * charges (s3b), which passes the service's prior coverage. Without `prior`
+ * the evidence, the review and the serialized result are exactly the read
+ * model's (periodStart at the anchor, no allocations, no pins).
+ */
+export async function billingServiceReview(
+  pool: Pool,
+  { view, definition, result, arguments: args, gateway }: ReadModelRequest,
+  prior?: BillingPriorCoverage,
+): Promise<BillingServiceReview> {
+  {
+    if (result.outcome !== 'exact' || !result.records.length)
+      throw new Error('Unbound billing quote');
     const surface = view.projections.surface;
     const p = billingPlansIn(surface.payload).find(
       (p) => p.bindings?.quoteQueryId === definition.queryId,
@@ -55,9 +178,19 @@ export function billingQuoteReadModel(
     if (
       !p?.bindings ||
       (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
-        (p.bindings.arrearsSource
-          ? BILLING_ARREARS_READER
-          : BILLING_INTERVAL_READER) ||
+        (hasBillingMeterReadings(p)
+          ? BILLING_METER_READINGS_READER
+          : hasBillingAdvanceTime(p) || hasBillingAmountDiscount(p)
+            ? BILLING_ADVANCE_TIME_READER
+            : hasBillingPricing(p)
+              ? BILLING_PRICING_READER
+              : hasBillingTiming(p)
+                ? BILLING_TIMING_READER
+                : hasBillingRules(p)
+                  ? BILLING_RULES_READER
+                  : p.bindings.arrearsSource
+                    ? BILLING_ARREARS_READER
+                    : BILLING_INTERVAL_READER) ||
       definition.queryType !== 'get' ||
       result.records.length !== 1 ||
       !args ||
@@ -88,39 +221,79 @@ export function billingQuoteReadModel(
     ];
     if (typeof company !== 'string')
       throw new Error('Billing requires one company');
-    const read = await gateway.invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: source.queryId,
-      arguments: {
-        recordId: base.recordId,
-        [source.legalEntityScope.operand.parameterId]: company,
-      },
-    });
-    const row = read.records[0];
-    if (
-      read.outcome !== 'exact' ||
-      read.records.length !== 1 ||
-      row?.recordId !== base.recordId ||
-      row.revision !== base.revision ||
-      row.archived
-    )
-      throw new Error('Incomplete or stale service evidence');
     const fields = b.agreedInterval;
-    if (!fields || b.evidenceFieldId)
+    const roles = runtimeBillingRoles(
+      p,
+      billingRoleBindingsIn(surface.payload),
+    );
+    if (!fields || !roles || b.evidenceFieldId)
       throw new Error('BILLING_SOURCE_FIELDS_REQUIRED');
-    const customerId = row.values[fields.customerFieldId],
-      currency = row.values[fields.currencyFieldId],
-      anchor = row.values[fields.startFieldId],
-      end = row.values[fields.endFieldId];
-    // Both reads attest the same revision, company and commercial identity.
+    // G1: a role read beyond the billed record needs the role-source reader.
+    // A parent is read only by the quote's own declared parent dependency.
+    const parentQuery = definition.readModel?.queries.parent?.targetId;
+    if (
+      (readsBeyondRecord(roles) &&
+        (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+          BILLING_ROLE_SOURCE_READER) ||
+      Object.values(roles).some(
+        (role) => role?.parent && role.parent.queryId !== parentQuery,
+      )
+    )
+      throw new Error('Unbound billing quote');
+    // The billed record and, for a billed line, its parent, each read by its
+    // declared scoped get under the caller's grants and the same company.
+    const read = await readEngineRoles(
+      gateway,
+      view,
+      { queryId: source.queryId, recordId: base.recordId, company },
+      roles,
+    );
+    const row = read.record;
+    if (row.revision !== base.revision)
+      throw new Error('Incomplete or stale service evidence');
+    const role = (name: 'customer' | 'currency' | 'start' | 'end') => {
+      const value = read.values[name];
+      if (!value) throw new Error('BILLING_SOURCE_FIELDS_REQUIRED');
+      return value;
+    };
+    const customerId = role('customer').value,
+      currency = role('currency').value,
+      anchor = role('start').value,
+      end = role('end').value;
+    const quantity = read.values.quantity
+      ? agreedQuantity({ q: read.values.quantity.value }, 'q')
+      : '1';
+    // A logical start or end is measured in the plan's pinned zone, so its
+    // captured zone must be that zone: a wall time typed in another zone
+    // would silently move every day and month boundary.
+    for (const bound of [
+      role('start'),
+      role('end'),
+      ...[read.values.openingInstant, read.values.closingInstant].filter(
+        (v) => v !== undefined,
+      ),
+    ])
+      if (bound.zone !== undefined && bound.zone !== fields.zone)
+        throw Object.assign(
+          new Error(
+            'A billed date-time was captured in another zone than the plan',
+          ),
+          { code: 'BILLING_SOURCE_ZONE_MISMATCH' },
+        );
+    // Both reads attest the same revision, company and commercial identity;
+    // a stored value of the billed record is also attested by the quote read.
+    const attested = (role: 'customer' | 'currency', value: unknown) =>
+      !isPlainRoleSource(roles[role]) ||
+      base.values[roles[role].sourceId] === value;
     if (
       typeof customerId !== 'string' ||
       !customerId ||
       currency !== p.currency ||
-      base.values[fields.customerFieldId] !== customerId ||
-      base.values[fields.currencyFieldId] !== currency ||
+      !attested('customer', customerId) ||
+      !attested('currency', currency) ||
       typeof anchor !== 'string' ||
-      (typeof end !== 'string' && !(b.arrearsSource && end === null))
+      (typeof end !== 'string' && !(b.arrearsSource && end === null)) ||
+      quantity === undefined
     )
       throw new Error(
         'Billing source identity, currency or interval disagrees',
@@ -137,7 +310,7 @@ export function billingQuoteReadModel(
         }>('SELECT * FROM platform.billing_quote_terms($1,$2,$3,$4)', [
           view.release.releaseId,
           company,
-          canonicalize(plan),
+          canonicalize(billingPricingPlan(plan)),
           customerId,
         ]);
         return result.rows[0]!;
@@ -159,7 +332,11 @@ export function billingQuoteReadModel(
         ...(a.effectiveEnd ? { effectiveEnd: a.effectiveEnd } : {}),
       };
     });
-    const revision = String(row.revision);
+    // A billed line's parent revision is part of what was read: a header
+    // edit moves the source revision even though the line did not change.
+    const revision = read.parent
+      ? `${String(row.revision)}.${String(read.parent.record.revision)}`
+      : String(row.revision);
     const evidence = BillingQuoteEvidenceSchema.parse({
       schemaVersion: 'northstar.billing-quote-evidence/v1',
       tenantId: view.tenantId,
@@ -168,78 +345,179 @@ export function billingQuoteReadModel(
       serviceId: row.recordId,
       sourceQueryId: source.queryId,
       sourceRevision: revision,
-      cursor: revision,
+      // The cursor stays the billed record's own revision: a service-use
+      // fence compares it as before.
+      cursor: String(row.revision),
       release: view.release.contentHash,
       customerId,
       currency,
       serviceUnit: p.serviceUnit,
       zone: fields.zone,
       anchor,
-      periodStart: anchor,
+      periodStart: prior?.periodStart ?? anchor,
       serviceEnd: end,
       asOf: snapshot.as_of.toISOString(),
       basis: 'agreed',
       bands: [
         {
           id: row.recordId,
-          quantity: '1',
+          quantity,
           intervals: [{ id: row.recordId, revision, start: anchor, end }],
         },
       ],
       pauses: [],
+      ...(b.meterReadings && {
+        meterReadings: meterReadingsOf(b.meterReadings, row.values, revision),
+      }),
       usage: [],
       tables: snapshot.tables,
       assignments,
-      allocations: [],
+      allocations: prior?.allocations ?? [],
+      ...(prior?.termPins.length && { termPins: prior.termPins }),
     });
     const target = definition.readModel?.resultFields.explanation;
     if (!target) throw new Error('Missing quote explanation binding');
     const arrears = b.arrearsSource;
     if (arrears) {
+      // A meter's reading instants as their roles read them (a logical
+      // instant arrives as its stored UTC instant).
+      const meterRow = {
+        ...row,
+        values: {
+          ...row.values,
+          ...Object.fromEntries(
+            (['openingInstant', 'closingInstant'] as const).flatMap((name) => {
+              const source = roles[name],
+                value = read.values[name];
+              return source && value ? [[source.sourceId, value.value]] : [];
+            }),
+          ),
+        },
+      };
+      // With prior coverage, periodStart is a checkpoint (s3b fix 1), and
+      // a service-use review names the owner cursor it read (fix 2).
+      const side: ReviewSide = { checkpoint: prior !== undefined };
       const review = await readArrearsCycle(
         pool,
         { view, gateway },
         plan,
         evidence,
-        row,
+        meterRow,
         arrears,
+        side,
       );
       return {
-        ...result,
-        records: [
-          {
-            ...base,
-            values: { ...base.values, [target]: JSON.stringify(review) },
-          },
-        ],
+        kind: 'review' as const,
+        plan: p,
+        review,
+        evidence,
+        use: side.use,
+        source: {
+          entityId: row.entityId,
+          recordId: row.recordId,
+          revision: row.revision,
+          ...(read.parent && {
+            parent: {
+              ...parentOf(read.parent),
+              entityId: read.parent.record.entityId,
+            },
+          }),
+        },
+        result: {
+          ...result,
+          records: [
+            {
+              ...base,
+              // A billed line's parent is named beside the review, as in a
+              // quote, so a later draft can fence on the header it read.
+              values: {
+                ...base.values,
+                [target]: JSON.stringify(
+                  read.parent
+                    ? { ...review, source: { parent: parentOf(read.parent) } }
+                    : review,
+                ),
+              },
+            },
+          ],
+        },
       };
     }
     const quote = quoteBillingService(p, evidence);
     return {
-      ...result,
-      records: [
-        {
-          ...base,
-          values: {
-            ...base.values,
-            [target]: JSON.stringify({
-              ...quote,
-              plan: { id: p.id, version: p.version, digest: quote.planDigest },
-              source: {
-                queryId: source.queryId,
-                recordId: row.recordId,
-                revision: row.revision,
-                sourceRevision: evidence.sourceRevision,
-                cursor: evidence.cursor,
-                basis: evidence.basis,
-              },
-              release: evidence.release,
-            }),
+      kind: 'quote' as const,
+      result: {
+        ...result,
+        records: [
+          {
+            ...base,
+            values: {
+              ...base.values,
+              [target]: JSON.stringify({
+                ...quote,
+                plan: {
+                  id: p.id,
+                  version: p.version,
+                  digest: quote.planDigest,
+                },
+                source: {
+                  queryId: source.queryId,
+                  recordId: row.recordId,
+                  revision: row.revision,
+                  sourceRevision: evidence.sourceRevision,
+                  cursor: evidence.cursor,
+                  basis: evidence.basis,
+                  ...(read.parent && { parent: parentOf(read.parent) }),
+                },
+                release: evidence.release,
+              }),
+            },
           },
-        },
-      ],
+        ],
+      },
     };
-  };
+  }
+}
+
+/** A service-use owner a review read, at the cursor it read (s3b fix 2). */
+export interface BillingUseFence {
+  readonly binding: string;
+  readonly queryId: string;
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly cursor: string;
+}
+interface ReviewSide {
+  readonly checkpoint: boolean;
+  use?: BillingUseFence;
+}
+
+/** BILLING-G8: the billed record's cumulative readings. A pair with either
+ * value empty is not a reading yet; any other shape refuses. */
+function meterReadingsOf(
+  declared: NonNullable<NonNullable<BillingPlan['bindings']>['meterReadings']>,
+  values: Readonly<Record<string, ImmutableJsonValue>>,
+  revision: string,
+) {
+  return declared.flatMap((m) =>
+    m.readings.flatMap((r) => {
+      const reading = values[r.readingFieldId],
+        at = values[r.instantFieldId];
+      if (reading === null || at === null) return [];
+      if (typeof reading !== 'string' || typeof at !== 'string')
+        throw new Error('Incomplete billing meter source');
+      return [
+        {
+          id: r.readingFieldId,
+          revision,
+          streamId: m.streamId,
+          unit: m.unit,
+          at,
+          reading,
+        },
+      ];
+    }),
+  );
 }
 
 async function readArrearsCycle(
@@ -252,19 +530,29 @@ async function readArrearsCycle(
   evidence: BillingQuoteEvidence,
   row: SemanticRecordDto,
   arrears: NonNullable<NonNullable<BillingPlan['bindings']>['arrearsSource']>,
+  side: ReviewSide = { checkpoint: false },
 ) {
-  if (arrears.kind === 'bookingActuals')
-    return readBookingArrearsCycle(
+  const evidenceQuery = billingEvidenceQuery(arrears);
+  if (evidenceQuery)
+    return readServiceUseArrearsCycle(
       pool,
       { view, gateway },
       plan,
       evidence,
       row,
-      arrears,
+      evidenceQuery,
+      side,
     );
-  const cycle = dueArrearsCycle(plan, evidence);
-  if (!cycle) return { status: 'notDue' as const };
+  // An agreed interval reviews its closed cycle and, for an advance fee, its
+  // opened cycles (reviewArrearsCharges decides which are due).
   if (arrears.kind === 'periodMeter') {
+    // A meter plan never bills in advance (refused at parse).
+    // A checkpoint is moved before the cycle is chosen (the agreed end is
+    // already current here).
+    const cycle = dueArrearsCycle(plan, evidence, {
+      checkpoint: side.checkpoint,
+    });
+    if (!cycle) return { status: 'notDue' as const };
     const missing = [
       arrears.openingReadingFieldId,
       arrears.openingInstantFieldId,
@@ -294,10 +582,12 @@ async function readArrearsCycle(
       },
     };
   }
-  return reviewArrearsCharges(plan, evidence);
+  return reviewArrearsCharges(plan, evidence, undefined, {
+    checkpoint: side.checkpoint,
+  });
 }
 
-async function readBookingArrearsCycle(
+async function readServiceUseArrearsCycle(
   pool: Pool,
   {
     view,
@@ -306,82 +596,82 @@ async function readBookingArrearsCycle(
   plan: BillingPlan,
   evidence: BillingQuoteEvidence,
   row: SemanticRecordDto,
-  arrears: Extract<
-    NonNullable<NonNullable<BillingPlan['bindings']>['arrearsSource']>,
-    { kind: 'bookingActuals' }
-  >,
+  source: BillingEvidenceQuery,
+  side: ReviewSide = { checkpoint: false },
 ) {
   if (Date.parse(evidence.asOf) <= Date.parse(evidence.anchor))
     return { status: 'notDue' as const };
-  const usage = registeredSemanticQueryFromPinnedView(view, arrears.queryId);
+  const found = registeredSemanticQueryFromPinnedView(view, source.queryId);
+  const usage = found?.queryType === 'get' ? found : undefined;
+  const provider = serviceUseProvider(usage?.readModel?.binding);
+  const field = provider && usage?.readModel?.resultFields[provider.resultKey];
+  const fence = provider && serviceUseFence(provider.binding);
   if (
-    usage?.queryType !== 'get' ||
-    usage.readModel?.binding !== BOOKING_USAGE_BINDING ||
-    !usage.readModel.resultFields.usage ||
+    !usage ||
+    !provider ||
+    !field ||
+    !fence ||
     usage.sourceEntityId !== row.entityId ||
     usage.legalEntityScope?.cardinality !== 'exactlyOne'
   )
-    throw new Error('Billing requires scoped booking usage');
-  const readUsage = await gateway.invoke(view, {
+    throw new Error('Billing requires scoped service-use evidence');
+  const read = await gateway.invoke(view, {
     schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
     queryId: usage.queryId,
     arguments: {
       recordId: row.recordId,
       [usage.legalEntityScope.operand.parameterId]: evidence.companyId,
-      // Possession is read through the review instant, so a hire kept past
-      // its agreed end keeps earning cycles (ADR-0083, calculation v3).
-      usage: { from: evidence.anchor, until: evidence.asOf },
+      // Use is read through the review instant, so a hire kept past its
+      // agreed end keeps earning cycles (ADR-0083, calculation v3).
+      ...provider.window(evidence.anchor, evidence.asOf),
     },
   });
-  const owner = readUsage.records[0];
+  const owner = read.records[0];
   if (
-    readUsage.outcome !== 'exact' ||
-    readUsage.records.length !== 1 ||
+    read.outcome !== 'exact' ||
+    read.records.length !== 1 ||
     owner?.recordId !== row.recordId ||
     owner.entityId !== row.entityId ||
     owner.archived ||
     owner.revision !== row.revision
   )
-    throw new Error('Incomplete or stale billing booking owner');
-  const snapshot = owner.values[usage.readModel.resultFields.usage];
-  evidence.serviceEnd = bookingPossessionServiceEnd(
-    snapshot,
-    arrears.slotId,
-    evidence.serviceEnd,
-  );
-  const cycle = dueArrearsCycle(plan, evidence);
-  if (!cycle) return { status: 'notDue' as const };
-  Object.assign(
+    throw new Error('Incomplete or stale service-use owner');
+  const snapshot = provider.decode(owner.values[field]);
+  const review = reviewArrearsCharges(
+    plan,
     evidence,
-    billingBookingUsage(
+    {
       snapshot,
-      {
+      subjectId: source.subjectId,
+      ...(source.earlyReturn && { earlyReturn: source.earlyReturn }),
+      owner: {
         entityId: owner.entityId,
         recordId: owner.recordId,
         companyId: evidence.companyId,
       },
-      arrears.slotId,
-      plan.serviceUnit,
-      cycle.end,
-    ),
+    },
+    { checkpoint: side.checkpoint },
   );
+  side.use = {
+    binding: provider.binding,
+    queryId: usage.queryId,
+    entityId: owner.entityId,
+    recordId: owner.recordId,
+    cursor: snapshot.cursor,
+  };
+  if (review.status !== 'due') return review;
   await withTrustedRequestTransaction(
     pool,
     trustedContextForRequestRuntimeView(view),
     (client) =>
-      fenceBillingBookingOwners(
-        client,
-        view.release.releaseId,
-        view.pointer.fence,
-        [
-          {
-            queryId: usage.queryId,
-            entityId: owner.entityId,
-            recordId: owner.recordId,
-            cursor: evidence.cursor,
-          },
-        ],
-      ),
+      fence(client, view.release.releaseId, view.pointer.fence, [
+        {
+          queryId: usage.queryId,
+          entityId: owner.entityId,
+          recordId: owner.recordId,
+          cursor: evidence.cursor,
+        },
+      ]),
   );
-  return reviewArrearsCharges(plan, evidence);
+  return review;
 }

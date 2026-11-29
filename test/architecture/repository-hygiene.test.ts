@@ -13,7 +13,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
-import { reachabilityProducers } from '../helpers/reachability-producers.js';
+import {
+  readPostgresSuiteMembers,
+  postgresSuiteFiles,
+} from '../helpers/postgres-suites.js';
+import {
+  POSTGRES_SUITE_RUNNER,
+  reachabilityProducers,
+} from '../helpers/reachability-producers.js';
 
 const workflowPath = '.github/workflows/ci.yml';
 const packagePath = 'package.json';
@@ -24,6 +31,7 @@ const suiteDefinitions = [
     discoveryPattern: 'test/unit/**/*.test.ts',
     expectedFiles: [
       'test/unit/address-connector.test.ts',
+      'test/unit/apply-split-digests.test.ts',
       'test/unit/calculated-display.test.ts',
       'test/unit/canonical-model/diagnostic-ordering.test.ts',
       'test/unit/canonical-model/disclosure-tier.test.ts',
@@ -42,12 +50,18 @@ const suiteDefinitions = [
       'test/unit/customization-ai-draft-slice2.test.ts',
       'test/unit/customization-ai-draft.test.ts',
       'test/unit/customization-board.test.ts',
+      'test/unit/customization-display-limits.test.ts',
       'test/unit/customization-map.test.ts',
+      'test/unit/customization-sandbox-step-cache.test.ts',
+      'test/unit/customization-two-stage-draft.test.ts',
       'test/unit/customization-upgrade.test.ts',
       'test/unit/customization.test.ts',
       'test/unit/customize-screen.test.ts',
       'test/unit/date-time-field.test.ts',
+      'test/unit/derived-chains.test.ts',
+      'test/unit/derived-value-member.test.ts',
       'test/unit/dev-environment.test.ts',
+      'test/unit/document-tax-customize.test.ts',
       'test/unit/field-validation.test.ts',
       'test/unit/fixture-process.test.ts',
       'test/unit/formula-validation.test.ts',
@@ -56,21 +70,28 @@ const suiteDefinitions = [
       'test/unit/language-conformance-ledger.test.ts',
       'test/unit/language-coverage-credit.test.ts',
       'test/unit/line-logical-field.test.ts',
+      'test/unit/line-rows.test.ts',
+      'test/unit/line-totals.test.ts',
       'test/unit/location-definition.test.ts',
       'test/unit/logical-field.test.ts',
       'test/unit/map-imagery.test.ts',
+      'test/unit/merge-queue.test.ts',
       'test/unit/module-provider-error-mappings.test.ts',
       'test/unit/observability.test.ts',
+      'test/unit/open-item-customize.test.ts',
       'test/unit/openai-model.test.ts',
       'test/unit/party-definition.test.ts',
       'test/unit/production-start.test.ts',
       'test/unit/purchasing-definition.test.ts',
       'test/unit/query-catalog-memo.test.ts',
+      'test/unit/reader-rung-registry.test.ts',
       'test/unit/reminder-deadline.test.ts',
       'test/unit/request-work-meter.test.ts',
       'test/unit/sales-definition.test.ts',
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
+      'test/unit/tax-catalog-bindings.test.ts',
+      'test/unit/unique-scope.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
       'test/unit/workflow-triggers.test.ts',
       'test/unit/workspace-contract.test.ts',
@@ -82,10 +103,12 @@ const suiteDefinitions = [
     excludedFiles: ['test/compiler/performance-budget.test.ts'],
     expectedFiles: [
       'test/compiler/adopted-language-shape.test.ts',
+      'test/compiler/billing-supply-seam.test.ts',
       'test/compiler/booking-commitments.test.ts',
       'test/compiler/compiler-semantic-profile.test.ts',
       'test/compiler/determinism.test.ts',
       'test/compiler/disclosure-tier-projection.test.ts',
+      'test/compiler/document-posting.test.ts',
       'test/compiler/field-kind-projection.test.ts',
       'test/compiler/freeze-b.test.ts',
       'test/compiler/g2-module-conformance.test.ts',
@@ -110,12 +133,15 @@ const suiteDefinitions = [
     discoveryPattern: 'test/integration/**/*.test.ts',
     expectedFiles: [
       'test/integration/billing-booking-possession.test.ts',
+      'test/integration/billing-drafts.test.ts',
       'test/integration/billing-quote.test.ts',
       'test/integration/billing-release.test.ts',
+      'test/integration/billing-rules.test.ts',
       'test/integration/catalog-runtime.test.ts',
       'test/integration/disclosure-tier-round-trip.test.ts',
       'test/integration/document-http.test.ts',
       'test/integration/document-pdf.test.ts',
+      'test/integration/engine-role-binding.test.ts',
       'test/integration/field-kind-round-trip.test.ts',
       'test/integration/location-runtime.test.ts',
       'test/integration/module-runtime.test.ts',
@@ -139,6 +165,7 @@ const suiteDefinitions = [
   {
     discoveryPattern: 'test/architecture/**/*.test.ts',
     expectedFiles: [
+      'test/architecture/build-mode.test.ts',
       'test/architecture/business-calendar.test.ts',
       'test/architecture/canonical-contracts-purity.test.ts',
       'test/architecture/ci-main-push.test.ts',
@@ -148,14 +175,17 @@ const suiteDefinitions = [
       'test/architecture/dependency-boundaries.test.ts',
       'test/architecture/evidence-on-demand.test.ts',
       'test/architecture/ledger-journal-core.test.ts',
+      'test/architecture/main-push.test.ts',
       'test/architecture/module-conformance-runtime.test.ts',
       'test/architecture/module-press-law.test.ts',
       'test/architecture/pilot-identity-boundary.test.ts',
       'test/architecture/preflight.test.ts',
       'test/architecture/record-claim-fidelity.test.ts',
       'test/architecture/record-creation-writers.test.ts',
+      'test/architecture/record-state-writers.test.ts',
       'test/architecture/release-activation-boundary.test.ts',
       'test/architecture/release-persistence-boundary.test.ts',
+      'test/architecture/renumber.test.ts',
       'test/architecture/repository-hygiene.test.ts',
       'test/architecture/request-runtime-view-boundary.test.ts',
       'test/architecture/surface-data-binding.test.ts',
@@ -181,193 +211,9 @@ const suiteDefinitions = [
     ],
     script: 'test:agent',
   },
-  {
-    discoveryPattern: 'test/postgres/**/*.test.ts',
-    excludedFiles: [
-      'test/postgres/composed-application.test.ts',
-      'test/postgres/commercial-totals.test.ts',
-      'test/postgres/counter-sale.test.ts',
-      'test/postgres/customer-credit.test.ts',
-      'test/postgres/expected-receipts.test.ts',
-      'test/postgres/fulfillment.test.ts',
-      'test/postgres/order-lists-supply.test.ts',
-      'test/postgres/order-lists.test.ts',
-      'test/postgres/order-pages.test.ts',
-      'test/postgres/packing-retrieval.test.ts',
-      'test/postgres/payables.test.ts',
-      'test/postgres/price-lists.test.ts',
-      'test/postgres/purchase-approvals.test.ts',
-      'test/postgres/purchase-order-ending.test.ts',
-      'test/postgres/receivables.test.ts',
-      'test/postgres/receiving-authorization.test.ts',
-      'test/postgres/inventory-backdate-policy.test.ts',
-      'test/postgres/inventory-backup-restore.test.ts',
-      'test/postgres/inventory-dimension-set-replay.test.ts',
-      'test/postgres/inventory-documents.test.ts',
-      'test/postgres/inventory-onhand.test.ts',
-      'test/postgres/inventory-posting.test.ts',
-      'test/postgres/inventory-reconciliation.test.ts',
-      'test/postgres/inventory-stock-count.test.ts',
-      'test/postgres/inventory-stock-counts.test.ts',
-      'test/postgres/inventory-storage.test.ts',
-      'test/postgres/inventory-terminal-state.test.ts',
-      'test/postgres/inventory-valuation.test.ts',
-      'test/postgres/item-stock.test.ts',
-      'test/postgres/period-lock-commands.test.ts',
-      'test/postgres/replenishment.test.ts',
-      'test/postgres/stock-serializer.test.ts',
-    ],
-    expectedFiles: [
-      'test/postgres/address-authority.test.ts',
-      'test/postgres/address-connector.test.ts',
-      'test/postgres/agent-dev-tasks.test.ts',
-      'test/postgres/agent-tasks.test.ts',
-      'test/postgres/application-grants.test.ts',
-      'test/postgres/billing-terms.test.ts',
-      'test/postgres/board-policy.test.ts',
-      'test/postgres/booking-commitments.test.ts',
-      'test/postgres/booking-serving.test.ts',
-      'test/postgres/boot-capabilities.test.ts',
-      'test/postgres/build-eval.test.ts',
-      'test/postgres/business-calendar-reader.test.ts',
-      'test/postgres/business-calendar.test.ts',
-      'test/postgres/catalog-extras.test.ts',
-      'test/postgres/catalog-runtime.test.ts',
-      'test/postgres/communication-threads.test.ts',
-      'test/postgres/current-policy.test.ts',
-      'test/postgres/customization-display.test.ts',
-      'test/postgres/customization-formulas.test.ts',
-      'test/postgres/customization-governed-reads.test.ts',
-      'test/postgres/customization-inspection.test.ts',
-      'test/postgres/customization-live.test.ts',
-      'test/postgres/customization-validation.test.ts',
-      'test/postgres/customization-world.test.ts',
-      'test/postgres/customization.test.ts',
-      'test/postgres/date-time-field.test.ts',
-      'test/postgres/declared-list.test.ts',
-      'test/postgres/document-attachments.test.ts',
-      'test/postgres/document-numbering.test.ts',
-      'test/postgres/document-templates.test.ts',
-      'test/postgres/ledger-journal-core.test.ts',
-      'test/postgres/line-logical-fields.test.ts',
-      'test/postgres/location-runtime.test.ts',
-      'test/postgres/locations.test.ts',
-      'test/postgres/logical-fields.test.ts',
-      'test/postgres/migrations.test.ts',
-      'test/postgres/module-index-conformance.test.ts',
-      'test/postgres/module-runtime.test.ts',
-      'test/postgres/module-storage-transition.test.ts',
-      'test/postgres/observability-health.test.ts',
-      'test/postgres/party-runtime.test.ts',
-      'test/postgres/personal-inbox.test.ts',
-      'test/postgres/planner-map.test.ts',
-      'test/postgres/predicate-absent-semantics.test.ts',
-      'test/postgres/predicate-parity-corpus.test.ts',
-      'test/postgres/presentation-list.test.ts',
-      'test/postgres/query-aggregate-semantics.test.ts',
-      'test/postgres/query-filter-lowering.test.ts',
-      'test/postgres/read-snapshot.test.ts',
-      'test/postgres/record-template-library.test.ts',
-      'test/postgres/release-activation.test.ts',
-      'test/postgres/release-approval.test.ts',
-      'test/postgres/releases.test.ts',
-      'test/postgres/report-admission.test.ts',
-      'test/postgres/report-analysis-reader.test.ts',
-      'test/postgres/report-analysis.test.ts',
-      'test/postgres/report-company-reader.test.ts',
-      'test/postgres/report-reader-bounds.test.ts',
-      'test/postgres/report-v2-provider.test.ts',
-      'test/postgres/request-runtime-view.test.ts',
-      'test/postgres/saved-filter.test.ts',
-      'test/postgres/speed-fixes.test.ts',
-      'test/postgres/staff-signin.test.ts',
-      'test/postgres/storage-payload-family.test.ts',
-      'test/postgres/table-behavior.test.ts',
-      'test/postgres/tax-catalog.test.ts',
-      'test/postgres/tenant-isolation.test.ts',
-      'test/postgres/trust-substrate.test.ts',
-      'test/postgres/workflow-consumer.test.ts',
-      'test/postgres/workflow-record-created.test.ts',
-    ],
-    scripts: [
-      'test:postgres:1',
-      'test:postgres:2',
-      'test:postgres:3',
-      'test:postgres:4',
-      'test:postgres:5',
-      'test:postgres:6',
-      'test:postgres:7',
-      'test:postgres:8',
-      'test:postgres:9',
-      'test:postgres:10',
-      'test:postgres:11',
-      'test:postgres:12',
-    ],
-  },
-  {
-    discoveryPattern: 'test/postgres/composed-application.test.ts',
-    expectedFiles: ['test/postgres/composed-application.test.ts'],
-    script: 'test:postgres:composed',
-  },
-  {
-    // SPEED-1: the page budget serves the composed application beside the
-    // commercial workflows.
-    discoveryPattern:
-      '{test/postgres/**/@(commercial-totals|expected-receipts|payables|purchase-approvals|purchase-order-ending|receiving-authorization).test.ts,test/performance/page-budget.test.ts}',
-    expectedFiles: [
-      'test/performance/page-budget.test.ts',
-      'test/postgres/commercial-totals.test.ts',
-      'test/postgres/expected-receipts.test.ts',
-      'test/postgres/payables.test.ts',
-      'test/postgres/purchase-approvals.test.ts',
-      'test/postgres/purchase-order-ending.test.ts',
-      'test/postgres/receiving-authorization.test.ts',
-    ],
-    script: 'test:postgres:commercial',
-  },
-  {
-    discoveryPattern:
-      'test/postgres/**/@(counter-sale|customer-credit|fulfillment|order-lists-supply|order-lists|order-pages|packing-retrieval|price-lists|receivables).test.ts',
-    expectedFiles: [
-      'test/postgres/counter-sale.test.ts',
-      'test/postgres/customer-credit.test.ts',
-      'test/postgres/fulfillment.test.ts',
-      'test/postgres/order-lists-supply.test.ts',
-      'test/postgres/order-lists.test.ts',
-      'test/postgres/order-pages.test.ts',
-      'test/postgres/packing-retrieval.test.ts',
-      'test/postgres/price-lists.test.ts',
-      'test/postgres/receivables.test.ts',
-    ],
-    script: 'test:postgres:sales',
-  },
-  {
-    discoveryPattern:
-      'test/postgres/**/@(inventory-backdate-policy|inventory-backup-restore|inventory-dimension-set-replay|inventory-documents|inventory-onhand|inventory-posting|inventory-reconciliation|inventory-stock-count|inventory-stock-counts|inventory-storage|inventory-terminal-state|inventory-valuation|item-stock|period-lock-commands|replenishment|stock-serializer).test.ts',
-    expectedFiles: [
-      'test/postgres/inventory-backdate-policy.test.ts',
-      'test/postgres/inventory-backup-restore.test.ts',
-      'test/postgres/inventory-dimension-set-replay.test.ts',
-      'test/postgres/inventory-documents.test.ts',
-      'test/postgres/inventory-onhand.test.ts',
-      'test/postgres/inventory-posting.test.ts',
-      'test/postgres/inventory-reconciliation.test.ts',
-      'test/postgres/inventory-stock-count.test.ts',
-      'test/postgres/inventory-stock-counts.test.ts',
-      'test/postgres/inventory-storage.test.ts',
-      'test/postgres/inventory-terminal-state.test.ts',
-      'test/postgres/inventory-valuation.test.ts',
-      'test/postgres/item-stock.test.ts',
-      'test/postgres/period-lock-commands.test.ts',
-      'test/postgres/replenishment.test.ts',
-      'test/postgres/stock-serializer.test.ts',
-    ],
-    scripts: [
-      'test:postgres:inventory:balances',
-      'test:postgres:inventory:counts',
-      'test:postgres:inventory:posting',
-    ],
-  },
+  // HOT-FILES-1: the PostgreSQL suites are not listed here. Each test file
+  // names its suite in its own `// postgres-suite:` tag; the test below checks
+  // every package script runs exactly the files its tag names.
 ] as const;
 
 interface ShellToken {
@@ -446,7 +292,7 @@ test('suite commands exactly cover all independently discovered test files', () 
   const scripts = packageJson.scripts ?? {};
 
   for (const suite of suiteDefinitions) {
-    const scriptNames = 'scripts' in suite ? suite.scripts : [suite.script];
+    const scriptNames: readonly string[] = [suite.script];
     const command = scriptNames
       .map((script) => {
         assert.ok(scripts[script], `package.json is missing ${script}`);
@@ -488,6 +334,56 @@ test('suite commands exactly cover all independently discovered test files', () 
   }
 });
 
+test('every PostgreSQL test file runs in exactly one suite script, the one its tag names', () => {
+  const { scripts } = JSON.parse(readFileSync(packagePath, 'utf8')) as {
+    scripts: Record<string, string>;
+  };
+  const discovered = globSync('test/postgres/**/*.test.ts').sort();
+  assert.ok(
+    discovered.length > 100,
+    'test/postgres discovery returned too few files',
+  );
+  const members = readPostgresSuiteMembers();
+  // Every discovered file is tagged (the reader refuses an untagged one).
+  assert.deepEqual(
+    members
+      .map(({ file }) => file)
+      .filter((file) => file.startsWith('test/postgres/'))
+      .sort(),
+    discovered,
+  );
+  const runnerScripts = Object.entries(scripts).filter(([, command]) =>
+    command.includes(POSTGRES_SUITE_RUNNER),
+  );
+  const ran = new Map<string, string[]>();
+  for (const [script, command] of runnerScripts) {
+    const id = /run-postgres-suite\.ts (\S+)$/u.exec(command)?.[1];
+    assert.ok(id, `${script} does not name its suite`);
+    for (const file of postgresSuiteFiles(id)) {
+      ran.set(file, [...(ran.get(file) ?? []), script]);
+    }
+  }
+  for (const { file, suite } of members) {
+    assert.deepEqual(
+      ran.get(file),
+      [runnerScripts.find(([, command]) => command.endsWith(` ${suite}`))?.[0]],
+      `${file} (tag ${suite}) runs in ${String(ran.get(file)?.length ?? 0)} suite script(s)`,
+    );
+  }
+  // The general shards and the aggregates still cover every shard script.
+  for (let shard = 1; shard <= 50; shard += 1) {
+    assert.ok(
+      scripts[`test:postgres:${String(shard)}`]?.includes(
+        POSTGRES_SUITE_RUNNER,
+      ),
+    );
+    assert.match(
+      scripts['test:postgres'] ?? '',
+      new RegExp(`pnpm test:postgres:${String(shard)}(?: |'|$)`, 'u'),
+    );
+  }
+});
+
 test('every script-backed node producer names exactly the test arguments of its package script, in order', () => {
   const { scripts } = JSON.parse(readFileSync(packagePath, 'utf8')) as {
     scripts: Record<string, string>;
@@ -501,6 +397,17 @@ test('every script-backed node producer names exactly the test arguments of its 
     )
       continue;
     const script = producer.implementation.script;
+    if (scripts[script]!.includes(POSTGRES_SUITE_RUNNER)) {
+      assert.ok(
+        scripts[script]!.endsWith(
+          `-- node --import tsx ${POSTGRES_SUITE_RUNNER} ${producer.id}`,
+        ),
+        `${script} runs the PostgreSQL suite runner for another producer`,
+      );
+      assert.deepEqual(producer.argv, postgresSuiteFiles(producer.id));
+      checked += 1;
+      continue;
+    }
     const files = shellTokens(scripts[script]!)
       .map((token) => token.value)
       .filter((argument) => argument.endsWith('.test.ts'));
@@ -882,7 +789,47 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:10',
     'corepack pnpm test:postgres:11',
     'corepack pnpm test:postgres:12',
+    'corepack pnpm test:postgres:13',
+    'corepack pnpm test:postgres:14',
+    'corepack pnpm test:postgres:15',
+    'corepack pnpm test:postgres:16',
+    'corepack pnpm test:postgres:17',
+    'corepack pnpm test:postgres:18',
+    'corepack pnpm test:postgres:19',
+    'corepack pnpm test:postgres:20',
+    'corepack pnpm test:postgres:21',
+    'corepack pnpm test:postgres:22',
+    'corepack pnpm test:postgres:23',
+    'corepack pnpm test:postgres:24',
+    'corepack pnpm test:postgres:25',
+    'corepack pnpm test:postgres:26',
+    'corepack pnpm test:postgres:27',
+    'corepack pnpm test:postgres:28',
+    'corepack pnpm test:postgres:29',
+    'corepack pnpm test:postgres:30',
+    'corepack pnpm test:postgres:31',
+    'corepack pnpm test:postgres:32',
+    'corepack pnpm test:postgres:33',
+    'corepack pnpm test:postgres:34',
+    'corepack pnpm test:postgres:35',
+    'corepack pnpm test:postgres:36',
+    'corepack pnpm test:postgres:37',
+    'corepack pnpm test:postgres:38',
+    'corepack pnpm test:postgres:39',
+    'corepack pnpm test:postgres:40',
+    'corepack pnpm test:postgres:41',
+    'corepack pnpm test:postgres:42',
+    'corepack pnpm test:postgres:43',
+    'corepack pnpm test:postgres:44',
+    'corepack pnpm test:postgres:45',
+    'corepack pnpm test:postgres:46',
+    'corepack pnpm test:postgres:47',
+    'corepack pnpm test:postgres:48',
+    'corepack pnpm test:postgres:49',
+    'corepack pnpm test:postgres:50',
     'corepack pnpm test:postgres:composed',
+    'corepack pnpm test:postgres:composed-relation-install',
+    'corepack pnpm test:postgres:composed-advancement',
     'corepack pnpm test:postgres:commercial',
     'corepack pnpm test:postgres:sales',
     'corepack pnpm test:postgres:inventory:balances',
@@ -894,6 +841,8 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:browser:inventory',
     'corepack pnpm test:browser:composed',
     'corepack pnpm test:browser:customization',
+    'corepack pnpm test:browser:customization-fields',
+    'corepack pnpm test:browser:customization-orders',
     'corepack pnpm test:browser:rules',
     'corepack pnpm check:reachability',
   ];
@@ -903,9 +852,12 @@ test('CI runs every scaffold gate from a frozen install', () => {
   }
   assert.match(workflow, /^permissions:\n {2}contents: read$/mu);
   assert.match(workflow, /^ {2}quality:$/mu);
+  assert.match(workflow, /^ {2}architecture:$/mu);
   assert.match(workflow, /^ {2}performance:$/mu);
   assert.match(workflow, /^ {2}postgres:$/mu);
   assert.match(workflow, /^ {2}postgres-composed:$/mu);
+  assert.match(workflow, /^ {2}postgres-composed-relation-install:$/mu);
+  assert.match(workflow, /^ {2}postgres-composed-advancement:$/mu);
   assert.match(workflow, /^ {2}postgres-commercial:$/mu);
   assert.match(workflow, /^ {2}postgres-sales:$/mu);
   assert.match(workflow, /^ {2}postgres-inventory:$/mu);

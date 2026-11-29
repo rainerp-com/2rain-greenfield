@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "BUILD-MODE-2",
+  "entries": [
+    {
+      "name": "bm2-runtime-max-unclaimed",
+      "claim": "A renumber never raises the runtime's surface maximum to a rung the packet tip did not claim to read.",
+      "file": "scripts/renumber-rungs.mjs",
+      "original": "const target = surface.has(claimed) ? surface.get(claimed) : undefined;",
+      "replacement": "const target = Math.max(...surface.values());",
+      "test": {
+        "files": ["test/architecture/renumber.test.ts"],
+        "namePattern": "BUILD-MODE-2 rungs: the runtime maximum never rises for a rung the packet did not claim to read"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/renumber.test.ts",
+          "name": "BUILD-MODE-2 rungs: the runtime maximum never rises for a rung the packet did not claim to read",
+          "expected": "the runtime surface maximum rose for a rung the packet did not claim to read"
+        }
+      ]
+    },
+    {
+      "name": "bm2-base-migration-edited",
+      "claim": "A migration that reached main is never edited or renamed by a renumber.",
+      "file": "scripts/renumber-migrations.mjs",
+      "original": "if (readText(root, path) !== baseFile(root, base, path)) {",
+      "replacement": "if (false) {",
+      "test": {
+        "files": ["test/architecture/renumber.test.ts"],
+        "namePattern": "BUILD-MODE-2 migrations: refuses to rename, edit or drop a migration that reached main"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/renumber.test.ts",
+          "name": "BUILD-MODE-2 migrations: refuses to rename, edit or drop a migration that reached main",
+          "expected": "a change to a migration on main was not refused"
+        }
+      ]
+    },
+    {
+      "name": "bm2-base-rung-renumbered",
+      "claim": "A rung that reached main is never renumbered.",
+      "file": "scripts/renumber-rungs.mjs",
+      "original": "if (now.value !== value) {",
+      "replacement": "if (false) {",
+      "test": {
+        "files": ["test/architecture/renumber.test.ts"],
+        "namePattern": "BUILD-MODE-2 rungs: refuses a renumbered base rung, a removed one and a name without its family"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/renumber.test.ts",
+          "name": "BUILD-MODE-2 rungs: refuses a renumbered base rung, a removed one and a name without its family",
+          "expected": "a change to a rung on main was not refused"
+        }
+      ]
+    },
+    {
+      "name": "bm2-strict-untouched",
+      "claim": "In strict mode both scripts refuse before reading or writing.",
+      "file": "scripts/renumber-shared.mjs",
+      "original": "if (!renumberingAllowed(options.root)) {",
+      "replacement": "if (false) {",
+      "test": {
+        "files": ["test/architecture/renumber.test.ts"],
+        "namePattern": "BUILD-MODE-2 strict mode: both scripts refuse before reading or writing, exactly as before"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/renumber.test.ts",
+          "name": "BUILD-MODE-2 strict mode: both scripts refuse before reading or writing, exactly as before",
+          "expected": "strict mode \\(env\\) did not refuse"
+        }
+      ]
+    }
+  ]
+}

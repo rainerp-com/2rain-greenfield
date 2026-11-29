@@ -1,3 +1,4 @@
+import { UniqueScopeSchema } from './unique-scope.js';
 import { PopupRevisionSchema } from './popup-actions.js';
 import {
   compiledPresentationSchema,
@@ -6,11 +7,16 @@ import {
 import { AddressBindingSchema, MapPlacementSchema } from './address.js';
 import { DateTimeFieldDeclarationSchema } from './date-time-field.js';
 import { LogicalFieldDeclarationSchema } from './logical-field.js';
+import {
+  MAXIMUM_LIFECYCLE_STATES,
+  MAXIMUM_LINE_RELATIONS,
+} from './line-rows.js';
 import { BillingPlansSchema } from './billing.js';
 import { RecordTemplateBindingSchema } from './record-template.js';
 import { SurfaceMapSchema } from './map-view.js';
 import { SurfaceBoardSchema } from './board.js';
 import { BookingOperationBinding } from './booking.js';
+import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
 import { DOCUMENTS_PAYLOAD_VERSION } from './documents.js';
@@ -36,6 +42,9 @@ import {
 } from './constants.js';
 import { calculatedDisplayFieldSchema } from './calculated-display-schema.js';
 import { formulaValidationRuleSchema } from './formula-validation-schema.js';
+import { lineTotalsSchemas } from './line-totals-schema.js';
+import { openItemSchemas } from './open-item-schema.js';
+import { documentTaxSchemas } from './document-tax-schema.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
 
 const nodeVersion = z.enum(SUPPORTED_LANGUAGE_VERSIONS);
@@ -614,10 +623,17 @@ const authoredEntityDefinition = normalizedEntityDefinition.extend({
   lifecycle: z.enum(['active', 'retired']).optional(),
 });
 
+const scopedBusinessKey = z
+  .union([
+    z.enum(['none', 'tenantEnvironmentCaseInsensitiveUnique']),
+    z.strictObject({ scope: UniqueScopeSchema }),
+  ])
+  .optional();
 const normalizedFieldDefinition = z.strictObject({
-  businessKey: z
-    .enum(['none', 'tenantEnvironmentCaseInsensitiveUnique'])
-    .optional(),
+  businessKey: scopedBusinessKey.refine(
+    (key): boolean => typeof key !== 'object',
+    'Scoped uniqueness requires v6.',
+  ),
   classification: z.enum(['public', 'internal', 'confidential', 'restricted']),
   collation: z.enum(['binary', 'unicodeCaseInsensitive']).optional(),
   defaultSemantics: z
@@ -1206,7 +1222,9 @@ export const SurfaceCompositionSchema = z.strictObject({
               }),
             )
             .min(2)
-            .max(8),
+            // LINE-ROWS-1: one step per lifecycle state, up to twelve; more
+            // than eight raises the surface floor (LONG_LIFECYCLE_READER).
+            .max(MAXIMUM_LIFECYCLE_STATES),
           next: z
             .array(
               z.union([
@@ -1540,6 +1558,19 @@ const editorField = z.strictObject({
    */
   dateOnly: z.literal(true).optional(),
 });
+const editorRelation = z.strictObject({
+  fieldId: CanonicalIdSchema,
+  label: LabelSchema,
+  reference: editorField.shape.reference
+    .unwrap()
+    .pick({
+      queryId: true,
+      getQueryId: true,
+      labelFieldIds: true,
+      detailFieldIds: true,
+    })
+    .required({ getQueryId: true }),
+});
 export const SurfaceDocumentEditorSchema = z.strictObject({
   headerLabel: LabelSchema.optional(),
   linesLabel: LabelSchema.optional(),
@@ -1554,24 +1585,17 @@ export const SurfaceDocumentEditorSchema = z.strictObject({
   stateFieldId: CanonicalIdSchema.optional(),
   editableStateIds: z.array(CanonicalIdSchema).min(1).optional(),
   /** Create-only links, backed by the header operation's relation inputs. */
-  headerRelations: z
-    .array(
-      z.strictObject({
-        fieldId: CanonicalIdSchema,
-        label: LabelSchema,
-        reference: editorField.shape.reference
-          .unwrap()
-          .pick({
-            queryId: true,
-            getQueryId: true,
-            labelFieldIds: true,
-            detailFieldIds: true,
-          })
-          .required({ getQueryId: true }),
-      }),
-    )
+  headerRelations: z.array(editorRelation).min(1).max(12).optional(),
+  /**
+   * Create-only links of each line (LINE-ROWS-1), backed by the line create
+   * operation's relation inputs: chosen when the line is added, shown on a
+   * saved line without a picker. Optional v6 key, surface rung
+   * LINE_RELATION_READER.
+   */
+  lineRelations: z
+    .array(editorRelation)
     .min(1)
-    .max(12)
+    .max(MAXIMUM_LINE_RELATIONS)
     .optional(),
   // 30, widened from 20 (a document the narrower bound admitted is still
   // admitted): a sales order's header carries its ship-to and its charges.
@@ -2996,6 +3020,19 @@ export const FieldNumberingSchema = z.strictObject({
   prefix: z.string().regex(/^[A-Z][A-Z0-9]{0,7}$/u),
   minimumDigits: z.int().min(1).max(12),
   start: z.int().min(1).max(1_000_000_000),
+  /**
+   * OPEN-ITEM-1: assign the number when a declared open-item issue moves the
+   * record across this transition, not on create. Absent, a create assigns it
+   * as before. The field is then optional, carries no business key, and
+   * leaves every input.
+   */
+  assignOn: z.strictObject({ transitionId: CanonicalIdSchema }).optional(),
+  /**
+   * The series one number counts in: every record of the tenant (absent, the
+   * create-time sequence), or each company apart. Only an issue-assigned
+   * number is counted per company.
+   */
+  scope: z.enum(['tenant', 'legalEntity']).optional(),
 });
 export type FieldNumbering = z.infer<typeof FieldNumberingSchema>;
 /**
@@ -3008,10 +3045,13 @@ const operationLabel = LabelSchema.optional();
 const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   label: operationLabel,
   booking: BookingOperationBinding.optional(),
+  // DOCUMENT-POSTING: the general document-posting binding (slice 1).
+  documentPosting: DocumentPostingBinding.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   label: operationLabel,
   booking: BookingOperationBinding.optional(),
+  documentPosting: DocumentPostingBinding.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.
 const assistantConfirmation = {
@@ -3020,11 +3060,13 @@ const assistantConfirmation = {
 const normalizedV6FieldDefinition = normalizedV3FieldDefinition.extend({
   fieldType: FieldTypeSchema,
   ...assistantConfirmation,
+  businessKey: scopedBusinessKey,
   numbering: FieldNumberingSchema.optional(),
 });
 const authoredV6FieldDefinition = authoredV3FieldDefinition.extend({
   fieldType: FieldTypeSchema,
   ...assistantConfirmation,
+  businessKey: scopedBusinessKey,
   numbering: FieldNumberingSchema.optional(),
 });
 const companyOwnership = z.enum(['entityOwned', 'tenantShared']).optional();
@@ -3154,6 +3196,18 @@ const calculatedDisplayFields = z
   .max(128)
   .optional();
 
+// ADR-0094: derived stored decimals, line rollups and create-only fields.
+const lineTotals = lineTotalsSchemas(
+  CanonicalIdSchema,
+  LabelSchema,
+  CanonicalSignedDecimalStringSchema,
+);
+
+// OPEN-ITEM-1: the open-item role and its application type.
+const openItems = openItemSchemas(CanonicalIdSchema);
+// TAX-2: document tax on a type with an issuing role.
+const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
+
 const formulaRules = z
   .array(FormulaValidationRuleDefinitionSchema)
   .min(1)
@@ -3268,13 +3322,46 @@ export const RecordCreatedTriggerSchema = z.strictObject({
   triggerVersion: z.literal('v1'),
   recordTypeId: CanonicalIdSchema,
 });
+/**
+ * ADR-0073 A1 lifecycle member (WORKFLOW-3 s1): a record of the type entering
+ * `toStateId`, optionally only from `fromStateId`. Admission (compiler
+ * workflows.ts) requires a declared machine every transition of which a
+ * generic transition operation performs, so its governed writer names each
+ * move; a machine any other writer moves is refused by name.
+ */
+export const RecordTransitionedTriggerSchema = z.strictObject({
+  kind: z.literal('recordTransitioned'),
+  triggerVersion: z.literal('v1'),
+  recordTypeId: CanonicalIdSchema,
+  toStateId: CanonicalIdSchema,
+  fromStateId: CanonicalIdSchema.optional(),
+});
+/**
+ * ADR-0073 A1 engine-fact member (WORKFLOW-3 s1b): a fact an engine declares
+ * (engine-facts.ts) changing to `toValueId` on a subject owned by a record of
+ * `recordTypeId`, optionally only from `fromValueId`. Admission (compiler
+ * workflows.ts) requires an active engine binding of the release to declare
+ * the fact on that owner type, and refuses a value any timer move enters.
+ */
+export const EngineFactChangedTriggerSchema = z.strictObject({
+  kind: z.literal('engineFactChanged'),
+  triggerVersion: z.literal('v1'),
+  factId: CanonicalIdSchema,
+  recordTypeId: CanonicalIdSchema,
+  toValueId: CanonicalIdSchema,
+  fromValueId: CanonicalIdSchema.optional(),
+});
 export const WORKFLOW_TRIGGER_MEMBERS = Object.freeze({
   goodsReceiptPosted: z.literal('goodsReceiptPosted'),
   recordCreated: RecordCreatedTriggerSchema,
+  recordTransitioned: RecordTransitionedTriggerSchema,
+  engineFactChanged: EngineFactChangedTriggerSchema,
 });
 export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.goodsReceiptPosted,
   WORKFLOW_TRIGGER_MEMBERS.recordCreated,
+  WORKFLOW_TRIGGER_MEMBERS.recordTransitioned,
+  WORKFLOW_TRIGGER_MEMBERS.engineFactChanged,
 ]);
 export type WorkflowTrigger = z.infer<typeof WorkflowTriggerSchema>;
 export type WorkflowTriggerMember = keyof typeof WORKFLOW_TRIGGER_MEMBERS;
@@ -3341,6 +3428,9 @@ const v6NormalizedShape = {
   workflows,
   formulaRules,
   calculatedDisplayFields,
+  ...lineTotals,
+  ...openItems,
+  ...documentTaxes,
   operationRoleNarrowings,
   queries: z.array(normalizedV6QueryDefinition),
   languageVersion: v6NodeVersion,
@@ -3490,6 +3580,9 @@ const v6AuthoredShape = {
   workflows,
   formulaRules,
   calculatedDisplayFields,
+  ...lineTotals,
+  ...openItems,
+  ...documentTaxes,
   operationRoleNarrowings,
   queries: z.array(authoredV6QueryDefinition),
   languageVersion: v6NodeVersion,

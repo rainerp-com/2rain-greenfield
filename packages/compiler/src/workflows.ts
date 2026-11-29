@@ -1,4 +1,9 @@
 import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
+import { workflowTriggerReaderFloor } from '../../canonical-model/src/workflow-trigger-events.js';
+import {
+  engineFactDeclarations,
+  engineFactTriggerValues,
+} from '../../canonical-model/src/engine-facts.js';
 import { hashCanonical } from './hash.js';
 
 type CatalogEntry = Record<string, unknown>;
@@ -38,8 +43,17 @@ function selectGrants(
 }
 
 export class WorkflowTriggerBindingError extends Error {
-  constructor(readonly recordTypeId: string) {
-    super(`Workflow trigger record type does not resolve: ${recordTypeId}`);
+  constructor(
+    readonly recordTypeId: string,
+    /** The machine or state that refused, when the type itself resolved. */
+    readonly subject: string = recordTypeId,
+    readonly rule: string = 'Workflow trigger names a stored record type with one owning company.',
+  ) {
+    super(
+      subject === recordTypeId
+        ? `Workflow trigger record type does not resolve: ${recordTypeId}`
+        : `Workflow trigger does not resolve on ${recordTypeId}: ${subject}`,
+    );
   }
 }
 
@@ -87,23 +101,271 @@ export function workflowTriggerRecordTypes(
   );
 }
 
+interface MachineSource {
+  readonly stateMachines?: readonly {
+    readonly entity: { readonly targetId: string };
+    readonly lifecycle?: string;
+    readonly machineId: string;
+    readonly stateField?: { readonly fieldId: string };
+    readonly states: readonly {
+      readonly stateId: string;
+      readonly label: string;
+    }[];
+    readonly transitions: readonly {
+      readonly transitionId: string;
+      readonly fromState: { readonly targetId: string };
+      readonly toState: { readonly targetId: string };
+    }[];
+  }[];
+  readonly operations?: readonly {
+    readonly lifecycle?: string;
+    readonly effect: {
+      readonly kind: string;
+      readonly transition?: { readonly targetId: string };
+    };
+    /**
+     * A declared block that writes a header's state outside the generic
+     * transition writer (DOCUMENT-POSTING: the engine's definer moves the
+     * header from `state.from` to `state.to`).
+     */
+    readonly documentPosting?:
+      | {
+          readonly header?: { readonly entity?: string | undefined };
+          readonly state?: { readonly field?: string | undefined };
+        }
+      | undefined;
+  }[];
+}
+
+/**
+ * Amendment 10 (DOCUMENT-POSTING, TRAIN-AA): the record types and state fields
+ * an active operation's declared block moves outside the generic transition
+ * writer. Such a move is not a declared transition, so "every transition is
+ * generic" cannot see it; the machine is refused here instead.
+ */
+function blockMovedMachines(revision: MachineSource): {
+  readonly entities: ReadonlySet<string>;
+  readonly stateFields: ReadonlySet<string>;
+} {
+  const entities = new Set<string>();
+  const stateFields = new Set<string>();
+  for (const operation of revision.operations ?? []) {
+    if (operation.lifecycle === 'retired' || !operation.documentPosting)
+      continue;
+    const { header, state } = operation.documentPosting;
+    if (header?.entity) entities.add(header.entity);
+    if (state?.field) stateFields.add(state.field);
+  }
+  return { entities, stateFields };
+}
+
+function isBlockMoved(
+  machine: NonNullable<MachineSource['stateMachines']>[number],
+  moved: ReturnType<typeof blockMovedMachines>,
+): boolean {
+  return (
+    moved.entities.has(machine.entity.targetId) ||
+    (machine.stateField !== undefined &&
+      moved.stateFields.has(machine.stateField.fieldId))
+  );
+}
+
+/**
+ * ADR-0073 A1 recordTransitioned, WORKFLOW-3 s1 (orchestrator ruling Q3,
+ * 2026-11-28). Only the generic transition writer names a transition, so a
+ * machine is admissible only when EVERY declared transition is performed by an
+ * active generic transition operation. A machine with any other edge is moved
+ * by some other writer (the purchase and sales order lifecycles are moved by
+ * capability executors: test/architecture/record-state-writers.test.ts), and a
+ * workflow on it would silently miss those moves, so it is refused by name.
+ * A machine whose header an operation's declared block moves (a document
+ * posting's ready -> posted, amendment 10) is refused for the same reason.
+ * Returns, per admissible machine's record type, the states an admitted
+ * transition ends in and the states each is entered from.
+ */
+export function workflowTransitionTargets(revision: MachineSource): ReadonlyMap<
+  string,
+  {
+    readonly machineId: string;
+    readonly states: ReadonlyMap<
+      string,
+      { readonly label: string; readonly fromStateIds: readonly string[] }
+    >;
+  }
+> {
+  const generic = new Set(
+    (revision.operations ?? [])
+      .filter(
+        (operation) =>
+          operation.lifecycle !== 'retired' &&
+          operation.effect.kind === 'transitionStateEffect',
+      )
+      .map((operation) => operation.effect.transition?.targetId),
+  );
+  const moved = blockMovedMachines(revision);
+  const result = new Map<
+    string,
+    {
+      machineId: string;
+      states: Map<string, { label: string; fromStateIds: string[] }>;
+    }
+  >();
+  for (const machine of revision.stateMachines ?? []) {
+    if (machine.lifecycle === 'retired') continue;
+    if (isBlockMoved(machine, moved)) continue;
+    if (
+      machine.transitions.length === 0 ||
+      !machine.transitions.every(({ transitionId }) =>
+        generic.has(transitionId),
+      )
+    )
+      continue;
+    const labels = new Map(
+      machine.states.map(({ stateId, label }) => [stateId, label]),
+    );
+    const states = new Map<string, { label: string; fromStateIds: string[] }>();
+    for (const transition of machine.transitions) {
+      const to = transition.toState.targetId;
+      const entry = states.get(to) ?? {
+        label: labels.get(to) ?? to,
+        fromStateIds: [],
+      };
+      if (!entry.fromStateIds.includes(transition.fromState.targetId))
+        entry.fromStateIds.push(transition.fromState.targetId);
+      states.set(to, entry);
+    }
+    result.set(machine.entity.targetId, {
+      machineId: machine.machineId,
+      states,
+    });
+  }
+  return result;
+}
+
+/**
+ * ADR-0073 A1 engineFactChanged, WORKFLOW-3 s1b. Per (fact, owner type) an
+ * active engine binding of the revision declares, the values a trigger may
+ * name: entered by a declared move and by no timer move (E3; a timer move runs
+ * under the arming command's older release and would never start a run), each
+ * with the values it is entered from.
+ */
+export function workflowEngineFactTargets(revision: unknown): ReadonlyMap<
+  string,
+  {
+    readonly factId: string;
+    readonly recordTypeId: string;
+    readonly values: ReturnType<typeof engineFactTriggerValues>;
+  }
+> {
+  return new Map(
+    engineFactDeclarations(revision).map((declaration) => [
+      `${declaration.factId} ${declaration.ownerTypeId}`,
+      {
+        factId: declaration.factId,
+        recordTypeId: declaration.ownerTypeId,
+        values: engineFactTriggerValues(declaration),
+      },
+    ]),
+  );
+}
+
 export function assertWorkflowTriggers(
   workflows: readonly WorkflowDefinition[],
   storagePayload: unknown,
   operationsPayload: unknown,
-): boolean {
+  revision: MachineSource = {},
+): number {
   const admitted = workflowTriggerRecordTypes(
     storagePayload,
     operationsPayload,
   );
-  let general = false;
+  const transitions = workflowTransitionTargets(revision);
   for (const { trigger } of workflows) {
     if (typeof trigger === 'string') continue;
-    general = true;
     if (!admitted.has(trigger.recordTypeId))
       throw new WorkflowTriggerBindingError(trigger.recordTypeId);
+    if (trigger.kind === 'engineFactChanged') {
+      const declaration = engineFactDeclarations(revision).find(
+        (candidate) =>
+          candidate.factId === trigger.factId &&
+          candidate.ownerTypeId === trigger.recordTypeId,
+      );
+      if (!declaration)
+        throw new WorkflowTriggerBindingError(
+          trigger.recordTypeId,
+          trigger.factId,
+          'Workflow trigger fact is not declared on this record type by an active engine binding.',
+        );
+      const declared = new Set(
+        declaration.values.map(({ valueId }) => valueId),
+      );
+      for (const value of [trigger.toValueId, trigger.fromValueId])
+        if (value !== undefined && !declared.has(value))
+          throw new WorkflowTriggerBindingError(
+            trigger.recordTypeId,
+            value,
+            'Workflow trigger value is not declared by the fact.',
+          );
+      const target = engineFactTriggerValues(declaration).get(
+        trigger.toValueId,
+      );
+      if (!target)
+        throw new WorkflowTriggerBindingError(
+          trigger.recordTypeId,
+          trigger.toValueId,
+          declaration.moves.some(
+            ({ to, via }) => to === trigger.toValueId && via === 'timer',
+          )
+            ? 'Workflow trigger value is entered by an engine timer, which runs under an older release (owed: a timer-release ruling).'
+            : 'Workflow trigger value is entered by no declared move.',
+        );
+      if (
+        trigger.fromValueId !== undefined &&
+        !target.fromValueIds.includes(trigger.fromValueId)
+      )
+        throw new WorkflowTriggerBindingError(
+          trigger.recordTypeId,
+          trigger.fromValueId,
+          'Workflow trigger from-value has no declared move into its value.',
+        );
+      continue;
+    }
+    if (trigger.kind !== 'recordTransitioned') continue;
+    const target = transitions.get(trigger.recordTypeId);
+    if (!target) {
+      const machine = (revision.stateMachines ?? []).find(
+        (candidate) =>
+          candidate.lifecycle !== 'retired' &&
+          candidate.entity.targetId === trigger.recordTypeId,
+      );
+      throw new WorkflowTriggerBindingError(
+        trigger.recordTypeId,
+        machine?.machineId ?? trigger.recordTypeId,
+        !machine
+          ? 'Workflow trigger record type declares no state machine.'
+          : isBlockMoved(machine, blockMovedMachines(revision))
+            ? 'Workflow trigger machine is moved by a declared operation block (a document posting), so another writer moves it.'
+            : 'Workflow trigger machine has a transition no generic transition operation performs, so another writer moves it.',
+      );
+    }
+    const state = target.states.get(trigger.toStateId);
+    if (!state)
+      throw new WorkflowTriggerBindingError(
+        trigger.recordTypeId,
+        trigger.toStateId,
+        'Workflow trigger state is not entered by an admitted transition.',
+      );
+    if (
+      trigger.fromStateId !== undefined &&
+      !state.fromStateIds.includes(trigger.fromStateId)
+    )
+      throw new WorkflowTriggerBindingError(
+        trigger.recordTypeId,
+        trigger.fromStateId,
+        'Workflow trigger from-state has no admitted transition into its state.',
+      );
   }
-  return general;
+  return workflowTriggerReaderFloor(workflows.map(({ trigger }) => trigger));
 }
 
 export function workflowSdkBindingDigest(

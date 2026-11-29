@@ -1,3 +1,4 @@
+// postgres-suite: postgres-24 (estimate 210 s)
 /**
  * The operations agent end to end with the scripted fake model: each of the
  * ten pre-registered tasks on a fresh, uniquely named copy of the seeded

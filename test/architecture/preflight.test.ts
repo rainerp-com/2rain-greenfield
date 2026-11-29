@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -11,6 +17,7 @@ import {
   replaySnapshotWarning,
   steps,
 } from '../../scripts/preflight.mjs';
+import { buildModeSwitch } from '../../scripts/build-mode.mjs';
 
 /**
  * CI-8. `pnpm preflight` finds, without PostgreSQL, the mechanical reds lanes
@@ -177,32 +184,90 @@ test('the preflight command is a package script and the packet record makes it m
 });
 
 test('a stale language-coverage digest, decision or observation snapshot is named, each alone', () => {
-  const decisionsPath =
-    'test/fixtures/g2/language-conformance/coverage-decisions.json';
-  const original = JSON.parse(readFileSync(decisionsPath, 'utf8')) as {
-    ledgerDigest: string;
-    decisions: { ledgerDigest: string }[];
-    observationSnapshot: Record<string, unknown>;
-  };
+  // HOT-FILES-1: the reviewed base and the packet files carry no digest; in
+  // build mode preflight derives the digests and writes nothing, and in strict
+  // mode coverage-digests.json must be current, each stale part named alone.
   const dir = mkdtempSync(join(tmpdir(), 'ci-8-coverage-'));
-  const run = (edit: (document: typeof original) => void) => {
-    const document = structuredClone(original);
-    edit(document);
-    const path = join(dir, 'decisions.json');
-    writeFileSync(path, JSON.stringify(document));
+  const digestsPath = join(dir, 'digests.json');
+  const packets = join(dir, 'decisions');
+  mkdirSync(packets);
+  const run = (buildMode: 'off' | 'on', extra: Record<string, string> = {}) => {
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      PREFLIGHT_DIGESTS_PATH: digestsPath,
+      ...extra,
+    };
+    // BUILD-MODE-1: the strict behaviour is what most of this test pins.
+    if (buildMode === 'off') env.NORTH_STAR_BUILD_MODE = 'off';
+    else delete env.NORTH_STAR_BUILD_MODE;
     return spawnSync(
       process.execPath,
       ['--import', 'tsx', 'test/helpers/preflight-language-coverage.ts'],
-      {
-        encoding: 'utf8',
-        env: { ...process.env, PREFLIGHT_DECISIONS_PATH: path },
-      },
+      { encoding: 'utf8', env },
     );
   };
+  type Digests = {
+    ledgerDigest: string;
+    decisions: Record<string, { ledgerDigest: string }>;
+    observationSnapshot: Record<string, unknown>;
+  };
   try {
-    const clean = run(() => undefined);
+    const missing = run('off');
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /strict mode needs .*digests\.json/u);
+    const written = run('off', { PREFLIGHT_WRITE_DIGESTS: '1' });
+    assert.equal(written.status, 0, written.stderr);
+    const original = JSON.parse(readFileSync(digestsPath, 'utf8')) as Digests;
+    assert.equal(Object.keys(original.decisions).length, 3);
+    const strict = (edit: (digests: Digests) => void) => {
+      const digests = structuredClone(original);
+      edit(digests);
+      writeFileSync(digestsPath, JSON.stringify(digests));
+      return run('off');
+    };
+    if (buildModeSwitch('languageCoverageDigestRegeneration')) {
+      // Build mode: a stale or absent digests file does not matter and is
+      // never written; an obligation kind outside every reviewed list fails.
+      strict((value) => {
+        value.ledgerDigest = 'sha256:stale';
+      });
+      const derived = run('on');
+      assert.equal(derived.status, 0, derived.stderr);
+      assert.match(derived.stdout, /\(build mode\): digests derived/u);
+      assert.match(readFileSync(digestsPath, 'utf8'), /sha256:stale/u);
+      const base = JSON.parse(
+        readFileSync(
+          'test/fixtures/g2/language-conformance/coverage-decisions.json',
+          'utf8',
+        ),
+      ) as { obligationKinds: string[] };
+      const removed = base.obligationKinds[0]!;
+      base.obligationKinds = base.obligationKinds.slice(1);
+      const basePath = join(dir, 'base.json');
+      writeFileSync(basePath, JSON.stringify(base));
+      const newKind = run('on', {
+        PREFLIGHT_DECISIONS_PATH: basePath,
+        PREFLIGHT_DECISIONS_DIRECTORY: packets,
+      });
+      assert.equal(newKind.status, 1);
+      assert.match(
+        newKind.stderr,
+        /LANGUAGE_COVERAGE_PREFLIGHT_NEW_OBLIGATION_KIND/u,
+      );
+      // The packet's own file reviews the kind: green again, base untouched.
+      writeFileSync(
+        join(packets, 'SOME-PACKET.json'),
+        JSON.stringify({ packet: 'SOME-PACKET', obligationKinds: [removed] }),
+      );
+      const reviewed = run('on', {
+        PREFLIGHT_DECISIONS_PATH: basePath,
+        PREFLIGHT_DECISIONS_DIRECTORY: packets,
+      });
+      assert.equal(reviewed.status, 0, reviewed.stderr);
+    }
+    const clean = strict(() => undefined);
     assert.equal(clean.status, 0, clean.stderr);
-    const document = run((value) => {
+    const document = strict((value) => {
       value.ledgerDigest = 'sha256:stale';
     });
     assert.equal(document.status, 1);
@@ -210,20 +275,36 @@ test('a stale language-coverage digest, decision or observation snapshot is name
     assert.match(document.stderr, /ledgerDigest is sha256:stale/u);
     assert.doesNotMatch(document.stderr, /decision\(s\) name an older/u);
     assert.doesNotMatch(document.stderr, /observationSnapshot differs/u);
-    const decision = run((value) => {
-      if (value.decisions[0] === undefined) throw new Error('no decisions');
-      value.decisions[0].ledgerDigest = 'sha256:stale';
+    const decision = strict((value) => {
+      const first = Object.values(value.decisions)[0];
+      if (first === undefined) throw new Error('no decisions');
+      first.ledgerDigest = 'sha256:stale';
     });
     assert.equal(decision.status, 1);
     assert.match(decision.stderr, /decision\(s\) name an older ledger digest/u);
     assert.doesNotMatch(decision.stderr, /ledgerDigest is /u);
-    const snapshot = run((value) => {
+    const snapshot = strict((value) => {
       value.observationSnapshot = { stale: true };
     });
     assert.equal(snapshot.status, 1);
     assert.match(snapshot.stderr, /observationSnapshot differs/u);
-    assert.match(snapshot.stderr, /fresh observationSnapshot: /u);
     assert.doesNotMatch(snapshot.stderr, /ledgerDigest is /u);
+    // A rationale sentence added by a packet changes the decision record, so
+    // a strict tree whose digests predate it is refused until regenerated.
+    strict(() => undefined);
+    writeFileSync(
+      join(packets, 'LATER.json'),
+      JSON.stringify({
+        packet: 'LATER',
+        rationale: { unobserved: 'A later packet reviewed this.' },
+      }),
+    );
+    const moved = run('off', { PREFLIGHT_DECISIONS_DIRECTORY: packets });
+    assert.equal(moved.status, 1);
+    assert.match(
+      moved.stderr,
+      /decision\(s\) name an older ledger digest or decision record/u,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

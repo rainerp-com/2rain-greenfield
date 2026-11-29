@@ -3,7 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import {
+  narrowAcknowledgementToDeclared,
+  readUnboundPermissionAcknowledgementFor,
+} from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   canonicalize,
   normalizeApplicationPackage,
@@ -43,7 +46,103 @@ function compileFixture() {
   // Older-reader witnesses must reach the feature they exercise.
   for (const entity of authored.entities as { reportSource?: unknown }[])
     delete entity.reportSource;
-  return singleTransitionApplication(authored);
+  return singleTransitionApplication(withoutBooks(authored));
+}
+
+/**
+ * Books (ACCOUNTING-1 1a-ii) postdates every archived reader these fixtures
+ * feed: its permission is bound only in today's current-policy bindings, so
+ * an archived compiler would refuse it as unbound. The fixture keeps the
+ * features it isolates and leaves the Books module out, with the company
+ * page it composes restored to the archived declaration.
+ */
+function withoutBooks(authored: Record<string, unknown>) {
+  const books = ':module.bookkeeping_books';
+  type Entry = Record<string, unknown> & {
+    module?: { targetId: string };
+    permission?: { targetId: string };
+    effect?: { capability?: { targetId: string } };
+    entity?: { targetId: string };
+  };
+  const list = (key: string) => (authored[key] as Entry[] | undefined) ?? [];
+  const ofBooks = (entry: Entry) =>
+    entry.module?.targetId.endsWith(books) ?? false;
+  const operations = list('operations');
+  const removed = operations.filter(ofBooks);
+  // DOCUMENT-POSTING: Books also declares the journal draft and its lines.
+  const entities = new Set(
+    list('entities')
+      .filter(ofBooks)
+      .map((entity) => entity.entityId as string),
+  );
+  const queries = new Set(
+    list('queries')
+      .filter(ofBooks)
+      .map((query) => query.queryId as string),
+  );
+  const inEntity = (entry: Entry) =>
+    entry.entity !== undefined && entities.has(entry.entity.targetId);
+  const permissions = new Set(removed.map((o) => o.permission?.targetId));
+  const capabilities = new Set(
+    removed.map((o) => o.effect?.capability?.targetId),
+  );
+  const archivedSurfaces = new Map(
+    (historical!.surfaces as Entry[]).map((surface) => [
+      surface.surfaceId,
+      surface,
+    ]),
+  );
+  return {
+    ...authored,
+    assertions: list('assertions').filter(
+      (assertion) =>
+        !queries.has(
+          String(
+            (assertion.invocation as { query?: { targetId?: string } })?.query
+              ?.targetId,
+          ),
+        ),
+    ),
+    capabilityRequirements: list('capabilityRequirements').filter(
+      (requirement) => !capabilities.has(requirement.capabilityId as string),
+    ),
+    entities: list('entities').filter((entity) => !ofBooks(entity)),
+    fields: list('fields').filter((field) => !inEntity(field)),
+    modules: list('modules').filter(
+      (module) => !String(module.moduleId).endsWith(books),
+    ),
+    operations: operations.filter((operation) => !removed.includes(operation)),
+    permissions: list('permissions').filter(
+      (permission) =>
+        !permissions.has(permission.permissionId as string) &&
+        !entities.has(
+          String((permission.resource as { targetId?: string })?.targetId),
+        ),
+    ),
+    queries: list('queries').filter((query) => !ofBooks(query)),
+    relations: list('relations').filter(
+      (relation) =>
+        !entities.has(
+          String((relation.sourceEntity as { targetId?: string })?.targetId),
+        ) &&
+        !entities.has(
+          String((relation.targetEntity as { targetId?: string })?.targetId),
+        ),
+    ),
+    stateMachines: list('stateMachines').filter(
+      (machine) => !inEntity(machine),
+    ),
+    storageMappings: list('storageMappings').filter(
+      (mapping) => !inEntity(mapping),
+    ),
+    surfaces: list('surfaces')
+      .filter((surface) => !ofBooks(surface))
+      .map((surface) =>
+        JSON.stringify(surface).includes(':operation.bookkeeping_')
+          ? archivedSurfaces.get(surface.surfaceId)!
+          : surface,
+      ),
+  };
 }
 
 /** Install a test's chosen first-party source directly after the retained bootstrap. */
@@ -100,9 +199,13 @@ function compileAfter(
         normalizationProfileVersion: normalized.normalizationProfileVersion,
       },
     },
-    readUnboundPermissionAcknowledgementFor(
-      authoredPath,
-      normalized.package.packageId,
+    // Narrowed to what this first party declares (it may leave Books out).
+    narrowAcknowledgementToDeclared(
+      readUnboundPermissionAcknowledgementFor(
+        authoredPath,
+        normalized.package.packageId,
+      ),
+      new Set(normalized.permissions.map((p) => p.permissionId)),
     ),
   );
   assert.ok(

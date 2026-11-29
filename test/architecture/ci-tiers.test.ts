@@ -79,7 +79,9 @@ test('quick contains changed tests and the direct coverage for mapped source', (
       files: [
         'apps/web/test/browser/sales.spec.ts',
         'test/integration/billing-quote.test.ts',
-        'test/postgres/billing-terms.test.ts',
+        'test/postgres/billing-terms-compiler.test.ts',
+        'test/postgres/billing-terms-cycle-journeys.test.ts',
+        'test/postgres/billing-terms-quote-gateways.test.ts',
         'test/postgres/new.test.ts',
       ],
     },
@@ -259,6 +261,119 @@ test('check-records rejects a new packet missing the tier attached to its CI run
   }
 });
 
+test('BUILD-MODE-1: build mode reports a missing CI tier line without failing; off, it fails again', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'build-mode-record-'));
+  const script = resolve('scripts/check-record-ci-tier.mjs');
+  const run = (env: Record<string, string | undefined> = {}) =>
+    spawnSync(process.execPath, [script], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, NORTH_STAR_BUILD_MODE: undefined, ...env },
+    });
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=fixture@example.invalid',
+        'commit',
+        '--allow-empty',
+        '-qm',
+        'baseline',
+      ],
+      { cwd: dir },
+    );
+    mkdirSync(join(dir, 'docs/execution/packets'), { recursive: true });
+    writeFileSync(
+      join(dir, 'docs/execution/packets/new.md'),
+      'CI passed somewhere\n',
+    );
+    const config = (enabled: boolean, recordChecksReportOnly: boolean) =>
+      writeFileSync(
+        join(dir, 'build-mode.json'),
+        JSON.stringify({
+          enabled,
+          switches: { recordChecksReportOnly },
+          version: 1,
+        }),
+      );
+    config(true, true);
+    const reported = run();
+    assert.equal(reported.status, 0, reported.stderr);
+    assert.match(
+      reported.stderr,
+      /WARNING \(build mode, not failing\): .*expected one "CI tier/u,
+    );
+    for (const strict of [
+      () => run({ NORTH_STAR_BUILD_MODE: 'off' }),
+      () => (config(false, true), run()),
+      () => (config(true, false), run()),
+      () => (rmSync(join(dir, 'build-mode.json')), run()),
+    ]) {
+      const refused = strict();
+      assert.equal(refused.status, 1);
+      assert.match(refused.stderr, /expected one "CI tier/u);
+      assert.doesNotMatch(refused.stderr, /WARNING/u);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a CI tier run URL names the AnserBeg or rainerp-com owner and no other (REPO-MOVE)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repo-move-'));
+  const record = join(dir, 'docs/execution/packets/new.md');
+  const script = resolve('scripts/check-record-ci-tier.mjs');
+  const run = () =>
+    spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8' });
+  const url = (owner: string, suffix = '') =>
+    `https://github.com/${owner}/2rain-greenfield/actions/runs/123${suffix}`;
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=fixture@example.invalid',
+        'commit',
+        '--allow-empty',
+        '-qm',
+        'baseline',
+      ],
+      { cwd: dir },
+    );
+    mkdirSync(join(dir, 'docs/execution/packets'), { recursive: true });
+    for (const accepted of [
+      url('rainerp-com'),
+      url('rainerp-com', '/attempts/2'),
+      url('AnserBeg'),
+    ]) {
+      writeFileSync(record, `CI tier: full ${accepted}\n`);
+      assert.equal(run().status, 0, accepted);
+    }
+    for (const refused of [
+      url('someone-else'),
+      url('rainerp-comx'),
+      url('rainerp'),
+    ]) {
+      writeFileSync(record, `CI tier: full ${refused}\n`);
+      const result = run();
+      assert.equal(result.status, 1, refused);
+      assert.match(
+        result.stderr,
+        /https:\/\/github\.com\/rainerp-com\/2rain-greenfield\/actions\/runs\/<id>/u,
+      );
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a pending CI tier marker is accepted on a packet branch only (CI-8)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ci-8-pending-'));
   const record = join(dir, 'docs/execution/packets/new.md');
@@ -310,6 +425,27 @@ test('a pending CI tier marker is accepted on a packet branch only (CI-8)', () =
     // Anything but the exact marker is no declaration.
     writeFileSync(record, 'CI tier: pending soon\n');
     assert.equal(run('packet/CI-8').status, 1);
+
+    writeFileSync(
+      join(dir, 'build-mode.json'),
+      JSON.stringify({
+        version: 1,
+        enabled: true,
+        switches: { recordChecksReportOnly: true },
+      }),
+    );
+    const queue = 'gh-readonly-queue/main/pr-42-a';
+    const urlLine =
+      'CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/1\n';
+    writeFileSync(record, urlLine);
+    assert.equal(run(queue).status, 0);
+    for (const suffix of ['', urlLine]) {
+      writeFileSync(record, `CI tier: pending full\n${suffix}`);
+      const refused = run(queue);
+      assert.equal(refused.status, 1, refused.stderr);
+      assert.match(refused.stderr, /"CI tier: pending" is forbidden/u);
+      assert.doesNotMatch(refused.stderr, /WARNING/u);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -546,25 +682,33 @@ test('main pushes run in parallel per commit while packet refs cancel superseded
   // Nothing may hold a main run behind another one.
   assert.deepEqual(Object.keys(keys).sort(), ['cancel-in-progress', 'group']);
   // Evaluate the GitHub expressions; absent inputs compare like ''.
-  const evaluate = (text: string, ref: string, sha: string, inputs = {}) =>
+  const evaluate = (
+    text: string,
+    ref: string,
+    sha: string,
+    inputs = {},
+    event = 'push',
+  ) =>
     String(text).replace(/\$\{\{(.*?)\}\}/gu, (_, expression: string) =>
       String(
         new Function(
           'github',
           'inputs',
           'format',
+          'startsWith',
           `return (${expression
             .replaceAll(/(?<![=!])==(?!=)/gu, '===')
             .replaceAll('!=', '!==')
             .replaceAll('!===', '!==')});`,
         )(
-          { workflow: 'CI', ref, sha },
+          { workflow: 'CI', ref, sha, event_name: event },
           { tier: '', merge_sha: '', pr_number: '', ...inputs },
           (pattern: string, ...args: string[]) =>
             pattern.replace(
               /\{(\d)\}/gu,
               (_m, i: string) => args[Number(i)] ?? '',
             ),
+          (value: string, prefix: string) => value.startsWith(prefix),
         ),
       ),
     );
@@ -590,6 +734,19 @@ test('main pushes run in parallel per commit while packet refs cancel superseded
     policy(packet, 'a', { tier: 'full' }).group,
     policy(packet, 'a', { tier: 'quick' }).group,
   );
+  const queue = 'refs/heads/gh-readonly-queue/main/pr-42-a';
+  assert.equal(evaluate(keys.group, queue, 'a', {}, 'merge_group'), queue);
+  assert.equal(
+    evaluate(keys['cancel-in-progress'], queue, 'a', {}, 'merge_group'),
+    'true',
+  );
+  const title = workflow.match(/^run-name: (.+)$/mu)?.[1];
+  assert.ok(title);
+  assert.equal(
+    evaluate(title, queue, 'a', { tier: 'quick' }, 'workflow_dispatch'),
+    'CI full · a',
+  );
+  assert.equal(evaluate(title, pr, 'a', {}, 'merge_group'), 'CI full · a');
   // A promotion dispatched on main still cancels its own superseded promotion.
   const promoted = { merge_sha: 'm', pr_number: '7', tier: 'full' };
   assert.deepEqual(policy(main, 'a', promoted), {
@@ -597,4 +754,23 @@ test('main pushes run in parallel per commit while packet refs cancel superseded
     cancel: 'true',
   });
   assert.equal(policy(main, 'b', promoted).group, 'ci-CI-pr-7-auto');
+});
+
+test('the required CI gate always reports the conclusions of its three dependencies', () => {
+  const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+  assert.match(
+    workflow,
+    /^ {2}merge_group:\n {4}types: \[checks_requested\]$/mu,
+  );
+  assert.match(
+    workflow,
+    /BASE_SHA: \$\{\{ github\.event\.merge_group\.base_sha \|\| github\.event\.pull_request\.base\.sha \}\}/u,
+  );
+  const gate = workflow.match(/^ {2}ci-gate:\n((?: {4}[^\n]*\n)+)/mu)?.[1];
+  assert.ok(gate);
+  assert.match(gate, /^ {4}name: CI gate$/mu);
+  assert.match(gate, /^ {4}needs: \[select, promote, reachability\]$/mu);
+  assert.match(gate, /^ {4}if: always\(\)$/mu, 'CI gate must use always()');
+  assert.match(gate, /CI_JOB_RESULTS: \$\{\{ toJSON\(needs\) \}\}/u);
+  assert.match(gate, /^ {8}run: node \.github\/scripts\/ci-gate\.mjs$/mu);
 });

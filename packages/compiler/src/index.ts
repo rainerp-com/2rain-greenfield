@@ -133,4 +133,8 @@ export {
   type StorageTargetPayloadV1,
 } from './storage.js';
 export { workflowTierBDependencies } from './workflow-dependencies.js';
-export { workflowSdkBindingDigest } from './workflows.js';
+export {
+  workflowEngineFactTargets,
+  workflowSdkBindingDigest,
+  workflowTransitionTargets,
+} from './workflows.js';

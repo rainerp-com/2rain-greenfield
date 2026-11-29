@@ -48,6 +48,10 @@ import {
   partyModuleDefinition,
   platformModuleDefinition,
 } from '../../packages/domain/src/index.js';
+import {
+  BOOKKEEPING_NAMESPACE,
+  bookkeepingModuleDefinition,
+} from '../../packages/domain/src/bookkeeping/index.js';
 import { inventoryModuleDefinition } from '../../packages/domain/src/inventory/index.js';
 import { withoutStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
 import { purchasingModuleDefinition } from '../../packages/domain/src/purchasing/index.js';
@@ -74,6 +78,14 @@ const seamPaths = [
   'apps/web/src/surface-runtime.ts',
 ] as const;
 
+// Books acts on Inventory's legal-entity record, so, like Purchasing and
+// Sales, it is measured in the composed release.
+const bookkeepingStandaloneIdentity = () =>
+  bookkeepingModuleDefinition(BOOKKEEPING_NAMESPACE, {
+    entityId: 'northstar.app:entity.legal_entity',
+    getQueryId: 'northstar.app:query.legal_entity_get',
+  });
+
 const productModuleDefinitions = [
   { create: catalogModuleDefinition, sourceDirectory: 'catalog' },
   { create: inventoryModuleDefinition, sourceDirectory: 'inventory' },
@@ -82,6 +94,7 @@ const productModuleDefinitions = [
   { create: platformModuleDefinition, sourceDirectory: 'platform' },
   { create: purchasingModuleDefinition, sourceDirectory: 'purchasing' },
   { create: salesModuleDefinition, sourceDirectory: 'sales' },
+  { create: bookkeepingStandaloneIdentity, sourceDirectory: 'bookkeeping' },
 ] as const;
 
 test('compiled production modules match the reviewed surface-grammar debt baseline', () => {
@@ -98,7 +111,7 @@ test('compiled production modules match the reviewed surface-grammar debt baseli
   );
 
   console.log(formatProductSurfaceGrammarRatchet(result));
-  assert.equal(result.modulesRead, 7);
+  assert.equal(result.modulesRead, 8);
   assert.deepEqual(
     result.observations.map((observation) => ({
       moduleId: observation.moduleId,
@@ -305,8 +318,9 @@ test('compiled navigation stays flat within budget and groups mounted modules be
   // WAREHOUSE-MODE's Warehouse, + VALUATION's Inventory value List, +
   // APPROVALS' approval requests and settings (five), + SALES-EXTRAS' price
   // list, its prices and customers (nine) and its Counter sales worklist
-  // (one; INTEGRATION, decision I-M8(a)), + LOOP-1's Today launcher.
-  assert.equal(groupedManifest.surfaces.length, 124);
+  // (one; INTEGRATION, decision I-M8(a)), + LOOP-1's Today launcher, +
+  // DOCUMENT-POSTING's journal draft and its lines (six).
+  assert.equal(groupedManifest.surfaces.length, 130);
   assert.equal(
     groupedManifest.payloadSchemaVersion,
     COMPOSED_SURFACE_MANIFEST_PAYLOAD_VERSION,
@@ -424,7 +438,8 @@ test('compiled navigation stays flat within budget and groups mounted modules be
   // Inventory value List. APPROVALS: approvals and settings join Purchasing.
   // SALES-EXTRAS: the Price lists join the masters, and Counter sales
   // joins Sales beside its orders (INTEGRATION, decision I-M8(a)).
-  assert.equal(navigationSurfaceIds(grouped.entries).length, 25);
+  // DOCUMENT-POSTING: Books' Journal drafts list.
+  assert.equal(navigationSurfaceIds(grouped.entries).length, 26);
   // Business destinations lead; supporting masters share the overflow entry.
   assert.deepEqual(
     grouped.entries.map((entry) => entry.label),
@@ -878,9 +893,11 @@ function compileProductSurfaceGrammarObservations(): ProductSurfaceGrammarObserv
     // Purchasing and Sales declare registered Inventory boundaries and cannot
     // compile as false standalone modules. Compile either in the real composed
     // dependency context, then select exactly its authored surface locals.
-    const needsComposedContext = ['purchasing', 'sales'].includes(
-      sourceDirectory,
-    );
+    const needsComposedContext = [
+      'bookkeeping',
+      'purchasing',
+      'sales',
+    ].includes(sourceDirectory);
     const normalized = normalizeApplicationPackage(
       needsComposedContext ? composedApplicationDefinition() : definition,
     );
@@ -1084,6 +1101,15 @@ function composedApplicationWithInventory(): Record<string, unknown> {
  */
 function composedApplicationBelowNavigationBudget(): Record<string, unknown> {
   let composed = composedApplicationWithInventory();
+  // Books acts on Inventory's legal-entity record, so it goes with Inventory.
+  composed = withoutModule(
+    composed,
+    bookkeepingModuleDefinition('northstar.app', {
+      entityId: 'northstar.app:entity.legal_entity',
+      getQueryId: 'northstar.app:query.legal_entity_get',
+    }),
+    'bookkeeping_books',
+  );
   composed = withoutModule(
     composed,
     inventoryModuleDefinition('northstar.app', {
@@ -1617,7 +1643,7 @@ function navigationRuleIds(result: {
 // UI-CUSTOM-1: a declared tone in a declared list keeps the grammar. Read as
 // text, as the token block is: the rules the browser receives.
 const LEDGER_STYLES_PATH = 'apps/web/src/ledger-styles.ts';
-const COMPACT_BLOCK = '@container ledger (max-width:800px){';
+const COMPACT_BLOCK = '@container ledger (max-width:900px){';
 
 interface StyleRule {
   readonly selectors: readonly string[];
@@ -1631,14 +1657,23 @@ function ledgerStyleRules(): StyleRule[] {
     resolve(process.cwd(), LEDGER_STYLES_PATH),
     'utf8',
   );
-  const compactAt = source.indexOf(COMPACT_BLOCK);
-  assert.ok(compactAt > 0, 'the compact projection block not found');
-  let depth = 1;
-  let compactEnd = compactAt + COMPACT_BLOCK.length;
-  for (; compactEnd < source.length && depth > 0; compactEnd += 1) {
-    if (source[compactEnd] === '{') depth += 1;
-    if (source[compactEnd] === '}') depth -= 1;
+  // The stylesheet may open the compact query more than once (the shell, then
+  // Customize); a rule is compact when it sits inside any of those blocks.
+  const compactRanges: (readonly [number, number])[] = [];
+  for (
+    let compactAt = source.indexOf(COMPACT_BLOCK);
+    compactAt >= 0;
+    compactAt = source.indexOf(COMPACT_BLOCK, compactAt + 1)
+  ) {
+    let depth = 1;
+    let compactEnd = compactAt + COMPACT_BLOCK.length;
+    for (; compactEnd < source.length && depth > 0; compactEnd += 1) {
+      if (source[compactEnd] === '{') depth += 1;
+      if (source[compactEnd] === '}') depth -= 1;
+    }
+    compactRanges.push([compactAt, compactEnd]);
   }
+  assert.ok(compactRanges.length > 0, 'the compact projection block not found');
   const rules: StyleRule[] = [];
   for (const match of source
     .replaceAll(/\/\*[\s\S]*?\*\//gu, (comment) => ' '.repeat(comment.length))
@@ -1647,7 +1682,9 @@ function ledgerStyleRules(): StyleRule[] {
       selectors: match[1]!.split(',').map((s) => s.trim()),
       body: match[2]!,
       index: match.index,
-      compact: match.index > compactAt && match.index < compactEnd,
+      compact: compactRanges.some(
+        ([start, end]) => match.index > start && match.index < end,
+      ),
     });
   return rules;
 }
@@ -1734,6 +1771,19 @@ test('UI-CUSTOM-1: muted text on a tinted row reads at AA in both themes, and th
       `muted text below AA on a ${scheme} tinted row`,
     );
   }
+  const cardStyle = rules.find(
+    (rule) =>
+      rule.compact &&
+      rule.selectors.includes(
+        '.data-table-wrap:not([data-compact=scrollTable]) tr[data-compact-card=true]',
+      ) &&
+      rule.body.includes('background:'),
+  );
+  assert.match(
+    cardStyle?.body ?? '',
+    /background:var\(--card-ground,var\(--sheet\)\)/u,
+  );
+  assert.match(cardStyle?.body ?? '', /box-shadow:var\(--card-marker,none\)/u);
   // The tint outranks the row hover and comes after it.
   const hover = rules.find((rule) =>
     rule.selectors.includes('.data-table-wrap tbody tr:hover td'),
@@ -1766,7 +1816,11 @@ test('UI-CUSTOM-1: muted text on a tinted row reads at AA in both themes, and th
         ),
     );
     assert.ok(card, `the ${subjectId} tint is lost as a card`);
-    assert.match(card.body, /background:var\(--status-[a-z]+-ground\)/u);
+    assert.match(card.body, /--card-ground:var\(--status-[a-z]+-ground\)/u);
+    assert.match(
+      card.body,
+      /--card-marker:inset 3px 0 0 var\(--status-[a-z]+-ink\)/u,
+    );
     assert.equal(
       outranks(
         card.selectors[0]!,

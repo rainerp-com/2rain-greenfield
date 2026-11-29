@@ -144,6 +144,13 @@ New platform tables in `db/migrations` (number taken at merge per MIGRATION-RULE
   debits equal credits. Each is stricter than the trigger wording and has its own red. Both §6 keys are partial unique
   indexes (posting kinds; operation kinds) with exactly the stated columns and `NULLS NOT DISTINCT`, so one kind's
   null columns never collide on the other kind's key; the partial predicate is part of the unchangeable key shape.
+- **Amended 2026-11-28 (DOCUMENT-POSTING slice 1, design read amendment 8).** A manual or opening entry posted from a
+  staged document stores that document: its header entity as source type ID, its record ID and the header revision the
+  person confirmed. A unique partial index on (company, source type ID, record ID, entry ordinal) for those two kinds
+  is the backstop behind the document's state field (`ledger.documentPosted`): one document makes at most one entry per
+  ordinal. Manual and opening entries made without a document keep a null record ID. Staged amounts are exact decimals
+  (precision 18, scale 4) converted once in SQL to whole minor units; zero, negative and finer-than-minor-unit amounts
+  refuse by name and are never rounded.
 - **Alongside:** posted position per (company, record, rule, role, qualifier, currency, account), held queue, chart,
   map, closed-through date, books-start date and the balance projection (§9).
 
@@ -213,7 +220,21 @@ versions, shown as "waiting on held version n", until cleared. A re-post or free
   **Amended 2026-11-25 (slice 1a-i, ruling R4):** the full order is (company, record, rule) ascending; the record; the
   company closed-through row FOR SHARE; the company account-map row (slice 1a-iii); the entry's account rows ascending
   FOR SHARE; balance rows ascending, upserted in key order including rows that do not exist yet; the counter row last.
-  Close, books start, provisioning and an account edit each lock one row FOR UPDATE and nothing else.
+  Close and provisioning each lock one row FOR UPDATE and nothing else. The books operations (books start, an account
+  put, chart setup; migration 0074) lock, ahead of this order: the grant row FOR UPDATE; the active release pointer FOR
+  SHARE; the policy epoch FOR SHARE; the company's legal-entity master row FOR SHARE; then the company row (FOR UPDATE
+  for books start only, FOR SHARE otherwise); then account rows in account-code order.
+  **Amended 2026-11-28 (DOCUMENT-POSTING slice 1).** The document post (migration 0079) locks: the grant row
+  FOR UPDATE; the active release pointer FOR SHARE; the policy epoch FOR SHARE; the posted document's header FOR NO KEY
+  UPDATE (which a line writer's parent FOR SHARE conflicts with, so the line set is fixed to commit); the header
+  company's legal-entity master row FOR SHARE; then the journal order above. "The record" before the master row is
+  this section's position; no writer takes a master row and then a document header.
+  **Corrected 2026-11-26 (1a-i review, R4):** this order is acyclic only for a transaction that makes ONE writer
+  call. "Counter last" holds per call, not per transaction: after entry 1 a transaction holds the counter, and entry
+  2's balance (or record) rows can be held by a writer that waits on that counter, so two entries in one transaction
+  can deadlock. Until the fix, no caller makes two writer calls in one transaction. The fix lands before the first
+  multi-entry write (slice 1b: one entry per currency; re-post's reversal and replacement): every lock that precedes
+  the counter is taken for the whole transaction, in this order, before its first counter take.
 - **Holds, never drops.** All 15 reasons, classified:
   - *Input-derived (superseded by a later version):* unbalanced, unsupported currency, unrepresentable amount, source
     unreadable, tax evidence missing, rule ended, date moves across books start, predates rule.
@@ -385,3 +406,11 @@ removing one is not. The §3 list is ratified as written.
    the seed reads a fresh snapshot after the lock (under REPEATABLE READ the advisory-lock SELECT would freeze the
    snapshot before the LOCK and reopen the seed race). The trigger function is VOLATILE, so its post-lock statement
    takes a fresh snapshot.
+
+### 2026-11-28 amendment to §1 and §6 · Open-item issue and void
+
+An untaxed receivable with a declared posting rule posts in its issue transaction.
+Void reverses the stored lines on the later of the business day and the issue date.
+Both refuse closed books and record their posting disposition. Apply requires both ends
+to have the same issue-entry status. No additional posting rule may target that type.
+Billing-origin advance periods retain §1's deferral treatment and await the deferral slice.

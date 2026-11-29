@@ -1,0 +1,2011 @@
+import { randomUUID } from 'node:crypto';
+
+import type { PoolClient } from 'pg';
+
+import {
+  OPEN_ITEM_APPLY_CAPABILITY,
+  OPEN_ITEM_EVENT_SCHEMA_VERSION,
+  OPEN_ITEM_ISSUE_CAPABILITY,
+  OPEN_ITEM_UNAPPLY_CAPABILITY,
+  OPEN_ITEM_VOID_CAPABILITY,
+  openItemLineSetDigest,
+  type OpenItemLedger,
+  type OpenItemOperationBinding,
+  type OpenItemTypeBinding,
+} from '../../canonical-model/src/open-item.js';
+import {
+  lineExemptions,
+  TAX_CODE_PATTERN,
+  type LineExemption,
+} from '../../canonical-model/src/document-tax.js';
+import {
+  PROJECTION_FAMILY_IDS,
+  type StorageTargetPayloadV1,
+} from '@north-star/compiler';
+import {
+  SEMANTIC_OPERATION_RESULT_VERSION,
+  type RegisteredCapabilityOperationAuthorization as Authorization,
+  type RegisteredCapabilityOperationAuthorizationRequest as Preparation,
+  type RegisteredCapabilityOperationExecutionRequest as Execution,
+  type RegisteredCapabilityOperationExecutor,
+  type SemanticOperationResultEnvelope,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
+} from '../../runtime/src/semantic-query-gateway.js';
+import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
+import type {
+  PostgresCapabilityOperationExecutorContext,
+  PostgresCapabilityOperationExecutorFactory,
+} from './capability-operation-executor-factory.js';
+import {
+  auditFieldId,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
+import {
+  currentPolicyVersionOf,
+  isCurrentPolicyVersion,
+} from './current-policy.js';
+import { recordCreations } from './record-creation-occurrences.js';
+import { serviceUseFence } from './service-use-fence.js';
+import { withTrustedRequestTransaction } from './request-context.js';
+import { PostgresTrustService } from './trust/postgres-trust-service.js';
+
+/**
+ * The open-item core (OPEN-ITEM-1 slices 1 and 2): issue, apply, void and
+ * unapply, executed by the compiled binding an operation carries, over the
+ * release's generated tables.
+ * It names no record type, field or module: every name comes from the
+ * binding, every column from the active storage target.
+ *
+ * Issue: a draft becomes open (settled when its total is zero), numbered per
+ * company and series, its total frozen from its live lines (or its entered
+ * amount), applied zero and balance the total. Apply: amounts move from one
+ * credit-side source to debit-side targets of the same company, counterparty,
+ * currency and direction; each item's applied is the sum of its application
+ * lines across every application type naming it (its ledger), re-read under
+ * the locks before commit. Void: an open item nothing is applied to becomes
+ * void, keeping its number, with nothing left owed (balance zero). Unapply:
+ * application lines of one source are archived (kept, never deleted) and
+ * their amounts return to the source and each target.
+ *
+ * A person confirms each one: the gateway's grant is verified here, attested
+ * as the approval issuer, and consumed once in SQL (lock position 0), whose
+ * minted invocation is the trust receipt the deferred check verifies.
+ */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+const DIGEST = /^[0-9a-f]{64}$/u;
+const AMOUNT = /^(?:0|[1-9]\d{0,19})(?:\.\d{1,18})?$/u;
+const MAXIMUM_APPLICATION_LINES = 100;
+const INVALID = 'openItem.invalidOperation';
+
+type Entity = StorageTargetPayloadV1['entities'][number];
+type Row = Record<string, unknown>;
+type Kind = 'issue' | 'apply' | 'void' | 'unapply';
+type Version = OpenItemOperationBinding['bindingVersion'];
+const CAPABILITY: Readonly<Record<Kind, string>> = Object.freeze({
+  issue: OPEN_ITEM_ISSUE_CAPABILITY,
+  apply: OPEN_ITEM_APPLY_CAPABILITY,
+  void: OPEN_ITEM_VOID_CAPABILITY,
+  unapply: OPEN_ITEM_UNAPPLY_CAPABILITY,
+});
+const VERSION: Readonly<Record<Kind, Version>> = Object.freeze({
+  issue: 'openItem.issue/v1',
+  apply: 'openItem.apply/v1',
+  void: 'openItem.void/v1',
+  unapply: 'openItem.unapply/v1',
+});
+type Bound<V extends Version> = Extract<
+  OpenItemOperationBinding,
+  { bindingVersion: V }
+>;
+
+const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function refused(reason: string = INVALID): never {
+  throw Object.assign(new Error(reason), {
+    code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+  });
+}
+
+function quote(value: string): string {
+  if (!/^[a-z][a-z0-9_]{0,62}$/u.test(value))
+    throw new Error('Invalid storage identifier');
+  return `"${value}"`;
+}
+
+/** An exact decimal as integer units at `scale`, or null when it does not fit. */
+function units(value: unknown, scale: number): bigint | null {
+  if (typeof value !== 'string') return null;
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value);
+  if (!match) return null;
+  const fraction = (match[3] ?? '').replace(/0+$/u, '');
+  if (fraction.length > scale) return null;
+  const magnitude = BigInt(`${match[2]}${fraction.padEnd(scale, '0')}`);
+  return match[1] === '-' ? -magnitude : magnitude;
+}
+
+function decimal(value: bigint, scale: number): string {
+  const negative = value < 0n;
+  const digits = (negative ? -value : value)
+    .toString()
+    .padStart(scale + 1, '0');
+  const whole = digits.slice(0, digits.length - scale);
+  const fraction = digits.slice(digits.length - scale);
+  return `${negative ? '-' : ''}${whole}${scale > 0 ? `.${fraction}` : ''}`;
+}
+
+/** A line as the tax assessment takes it (TAX-2). */
+interface TaxLine {
+  readonly lineId: string;
+  readonly code: string;
+  readonly base: string;
+  readonly exemptions: readonly LineExemption[];
+}
+
+/** The physical names of one item type in the active storage target. */
+interface ItemStorage {
+  readonly binding: OpenItemTypeBinding;
+  readonly entity: Entity;
+  readonly table: string;
+  readonly company: string;
+  readonly column: (fieldId: string) => string;
+  readonly counterparty: string;
+  readonly lines?: {
+    readonly table: string;
+    readonly parent: string;
+    readonly amount: string;
+  };
+}
+
+class Storage {
+  constructor(private readonly target: StorageTargetPayloadV1) {}
+
+  entity(entityId: string): Entity {
+    const found = this.target.entities.filter(
+      (entry) => entry.entityId === entityId,
+    );
+    if (found.length !== 1 || !found[0]!.legalEntity)
+      throw new Error(`open-item storage is missing ${entityId}`);
+    return found[0]!;
+  }
+
+  column(entity: Entity, fieldId: string): string {
+    const found = entity.columns.filter(
+      (entry) => entry.canonicalFieldId === fieldId,
+    );
+    if (found.length !== 1)
+      throw new Error(`open-item storage is missing ${fieldId}`);
+    return quote(found[0]!.physicalName);
+  }
+
+  relation(entity: Entity, relationId: string): string {
+    const found = this.target.relations.find(
+      (entry) => entry.relationId === relationId,
+    );
+    if (!found || found.sourceEntityId !== entity.entityId)
+      throw new Error(`open-item storage is missing ${relationId}`);
+    return quote(found.relationColumn.physicalName);
+  }
+
+  item(binding: OpenItemTypeBinding): ItemStorage {
+    const entity = this.entity(binding.entityId);
+    const lineEntity = binding.lines
+      ? this.entity(binding.lines.entityId)
+      : undefined;
+    return {
+      binding,
+      entity,
+      table: `north_star_module.${quote(entity.physicalTableName)}`,
+      company: quote(entity.legalEntity!.column),
+      column: (fieldId) => this.column(entity, fieldId),
+      counterparty: this.relation(entity, binding.counterpartyRelationId),
+      ...(lineEntity && binding.lines
+        ? {
+            lines: {
+              table: `north_star_module.${quote(lineEntity.physicalTableName)}`,
+              parent: this.relation(lineEntity, binding.lines.relationId),
+              amount: this.column(lineEntity, binding.lines.amountFieldId),
+            },
+          }
+        : {}),
+    };
+  }
+}
+
+const unquote = (identifier: string) => identifier.slice(1, -1);
+
+interface Prepared {
+  readonly request: Preparation;
+  readonly binding: OpenItemOperationBinding;
+  readonly company: string;
+  readonly recordId: string;
+  readonly expectedRevision: number;
+  readonly arguments: Readonly<Record<string, unknown>>;
+  readonly applications: readonly {
+    readonly applicationId: string;
+    readonly target: string;
+    readonly amount: string;
+  }[];
+  /** An unapply's application lines, by record ID. */
+  readonly unapplied: readonly string[];
+}
+
+interface Change {
+  readonly fieldId: string;
+  readonly before: string | null;
+  readonly after: string | null;
+}
+
+interface Applied {
+  readonly revision: number;
+  readonly changes: readonly Change[];
+  readonly metadata: Readonly<Record<string, string | readonly string[]>>;
+}
+
+class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
+  readonly capabilityId: string;
+  readonly #prepared = new WeakMap<Authorization, Prepared>();
+  readonly #storage: Storage;
+
+  constructor(
+    private readonly context: PostgresCapabilityOperationExecutorContext,
+    storage: StorageTargetPayloadV1,
+    private readonly kind: Kind,
+  ) {
+    this.capabilityId = CAPABILITY[kind];
+    this.#storage = new Storage(storage);
+  }
+
+  async prepareAuthorization(request: Preparation): Promise<Authorization> {
+    const binding = request.definition.openItem;
+    const input = request.input;
+    const args = object(input) ? input.arguments : undefined;
+    const scope = request.readBackDefinition.legalEntityScope;
+    if (
+      !binding ||
+      binding.bindingVersion !== VERSION[this.kind] ||
+      request.definition.effect.capability.targetId !== this.capabilityId ||
+      request.readBackDefinition.queryType !== 'get' ||
+      !scope ||
+      scope.cardinality !== 'exactlyOne' ||
+      !object(input) ||
+      Object.keys(input).some(
+        (key) => !['recordId', 'expectedRevision', 'arguments'].includes(key),
+      ) ||
+      typeof input.recordId !== 'string' ||
+      !UUID.test(input.recordId) ||
+      typeof input.expectedRevision !== 'number' ||
+      !Number.isSafeInteger(input.expectedRevision) ||
+      input.expectedRevision < 1 ||
+      !object(args)
+    )
+      return refused();
+    const recordId = input.recordId;
+    let applications: Prepared['applications'] = [];
+    let unapplied: readonly string[] = [];
+    let source: OpenItemTypeBinding;
+    let readBackEntityId: string;
+    if (binding.bindingVersion === 'openItem.void/v1') {
+      if (Object.keys(args).length !== 0) return refused();
+      source = binding.item;
+      readBackEntityId = binding.item.entityId;
+    } else if (binding.bindingVersion === 'openItem.unapply/v1') {
+      const ids = args.applicationIds;
+      if (
+        Object.keys(args).some((key) => key !== 'applicationIds') ||
+        !Array.isArray(ids) ||
+        ids.length === 0 ||
+        ids.length > MAXIMUM_APPLICATION_LINES ||
+        ids.some((id) => typeof id !== 'string' || !UUID.test(id))
+      )
+        return refused();
+      unapplied = Object.freeze([...(ids as string[])]);
+      if (new Set(unapplied).size !== unapplied.length)
+        return refused('openItem.duplicateLine');
+      source = binding.source;
+      readBackEntityId = binding.application.entityId;
+    } else if (binding.bindingVersion === 'openItem.issue/v1') {
+      const lines = binding.item.lines !== undefined;
+      if (
+        Object.keys(args).some(
+          (key) =>
+            !['total', ...(lines ? ['lineSetDigest'] : [])].includes(key),
+        ) ||
+        typeof args.total !== 'string' ||
+        !AMOUNT.test(args.total) ||
+        (lines &&
+          (typeof args.lineSetDigest !== 'string' ||
+            !DIGEST.test(args.lineSetDigest)))
+      )
+        return refused();
+      source = binding.item;
+      readBackEntityId = binding.item.entityId;
+    } else {
+      const lines = args.lines;
+      if (
+        Object.keys(args).some((key) => key !== 'lines') ||
+        !Array.isArray(lines) ||
+        lines.length === 0 ||
+        lines.length > MAXIMUM_APPLICATION_LINES
+      )
+        return refused();
+      applications = lines.map((line: unknown) => {
+        if (
+          !object(line) ||
+          Object.keys(line).length !== 3 ||
+          typeof line.applicationId !== 'string' ||
+          !UUID.test(line.applicationId) ||
+          typeof line.target !== 'string' ||
+          !UUID.test(line.target) ||
+          typeof line.amount !== 'string' ||
+          !AMOUNT.test(line.amount)
+        )
+          return refused();
+        return Object.freeze({
+          applicationId: line.applicationId,
+          target: line.target,
+          amount: line.amount,
+        });
+      });
+      if (
+        new Set(applications.map((line) => line.target)).size !==
+          applications.length ||
+        new Set(applications.map((line) => line.applicationId)).size !==
+          applications.length
+      )
+        return refused('openItem.duplicateLine');
+      source = binding.source;
+      readBackEntityId = binding.application.entityId;
+    }
+    if (request.readBackDefinition.sourceEntityId !== readBackEntityId)
+      return refused();
+    // Amendment 4 at run time too: amounts move within one direction, from
+    // a credit-side item to a debit-side one. Decided on the binding alone,
+    // before any record is read.
+    if (
+      (binding.bindingVersion === 'openItem.apply/v1' ||
+        binding.bindingVersion === 'openItem.unapply/v1') &&
+      (binding.source.direction !== binding.target.direction ||
+        binding.source.side !== 'credit' ||
+        binding.target.side !== 'debit')
+    )
+      return refused('openItem.directionMismatch');
+    // The company is the STORED company of the source and of every target,
+    // never an input (prior rule 3): a principal of one company naming
+    // another company's records is decided for the records' company.
+    const company = await withTrustedRequestTransaction(
+      this.context.pool,
+      request.context,
+      async (client) => {
+        await client.query('SET TRANSACTION READ ONLY');
+        return withModuleRuntimeRole(client, async () => {
+          const stored = async (item: ItemStorage, ids: readonly string[]) =>
+            (
+              await client.query<{ company: string }>(
+                `SELECT ${item.company}::text AS company FROM ${item.table}
+                  WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
+                    AND archived_at IS NULL`,
+                [request.context.tenantId, request.context.environmentId, ids],
+              )
+            ).rows.map((row) => row.company);
+          const owner = await stored(this.#storage.item(source), [recordId]);
+          if (owner.length !== 1) return refused('openItem.recordMissing');
+          if (binding.bindingVersion === 'openItem.unapply/v1') {
+            // The targets and the lines' company come from the STORED lines.
+            const lines = this.#application(binding.application);
+            const rows = (
+              await client.query<{
+                company: string;
+                source: string;
+                target: string;
+              }>(
+                `SELECT ${lines.company}::text AS company, ${lines.source}::text AS source,
+                        ${lines.target}::text AS target
+                   FROM ${lines.table}
+                  WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
+                    AND archived_at IS NULL`,
+                [
+                  request.context.tenantId,
+                  request.context.environmentId,
+                  unapplied,
+                ],
+              )
+            ).rows;
+            if (rows.length !== unapplied.length)
+              return refused('openItem.recordMissing');
+            if (rows.some((row) => row.source !== recordId))
+              return refused('openItem.applicationMismatch');
+            const targets = [...new Set(rows.map((row) => row.target))];
+            const companies = await stored(
+              this.#storage.item(binding.target),
+              targets,
+            );
+            if (companies.length !== targets.length)
+              return refused('openItem.recordMissing');
+            if (
+              [...companies, ...rows.map((row) => row.company)].some(
+                (value) => value !== owner[0],
+              )
+            )
+              return refused('openItem.companyMismatch');
+          }
+          if (binding.bindingVersion === 'openItem.apply/v1') {
+            const targets = await stored(
+              this.#storage.item(binding.target),
+              applications.map((line) => line.target),
+            );
+            if (targets.length !== applications.length)
+              return refused('openItem.recordMissing');
+            if (targets.some((value) => value !== owner[0]))
+              return refused('openItem.companyMismatch');
+          }
+          return owner[0]!;
+        });
+      },
+    );
+    const readBackRecordId =
+      binding.bindingVersion === 'openItem.apply/v1'
+        ? applications[0]!.applicationId
+        : binding.bindingVersion === 'openItem.unapply/v1'
+          ? unapplied[0]!
+          : recordId;
+    const authorization: Authorization = Object.freeze({
+      decisionInput: Object.freeze({ legalEntityId: company }),
+      legalEntityReadScopeIds: Object.freeze([company]),
+      readBackArguments: Object.freeze({
+        [scope.operand.parameterId]: company,
+        recordId: readBackRecordId,
+      }),
+    });
+    this.#prepared.set(
+      authorization,
+      Object.freeze({
+        request,
+        binding,
+        company,
+        recordId,
+        expectedRevision: input.expectedRevision,
+        arguments: args,
+        applications,
+        unapplied,
+      }),
+    );
+    return authorization;
+  }
+
+  async execute(request: Execution): Promise<SemanticOperationResultEnvelope> {
+    const prepared = this.#prepared.get(request.authorization);
+    this.#prepared.delete(request.authorization);
+    if (
+      !prepared ||
+      prepared.request.context !== request.context ||
+      prepared.request.definition !== request.definition ||
+      prepared.request.input !== request.input ||
+      prepared.request.inputDigest !== request.inputDigest ||
+      prepared.request.readBackDefinition !== request.readBackDefinition ||
+      prepared.request.view !== request.view
+    )
+      return refused();
+    // The person's confirmation: the gateway grant, verified here and
+    // attested for the core, which consumes it first in the transaction.
+    const grant = this.context.verifyConfirmation?.(
+      request.view,
+      request.definition,
+      request.input,
+      request.confirmationGrant ?? null,
+    );
+    const actor = await this.context.actorIssuer.issue(request.context);
+    const human =
+      actor.actor.approvingHumanId ??
+      (actor.actor.executionPrincipal.kind === 'HUMAN'
+        ? actor.actor.executionPrincipal.principalId
+        : null);
+    if (!this.context.approvalPool || !grant || !human)
+      return refused('openItem.approvalRequired');
+    await this.context.approvalPool.query(
+      'SELECT platform.open_item_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
+      [
+        grant,
+        this.capabilityId,
+        request.context.tenantId,
+        request.context.environmentId,
+        request.context.principalId,
+        human,
+        request.view.release.releaseId,
+        request.view.pointer.fence,
+        request.definition.operationId,
+        request.idempotencyKey,
+        JSON.stringify(request.input),
+        request.channel,
+      ],
+    );
+    const binding = prepared.binding;
+    const recordType =
+      binding.bindingVersion === 'openItem.issue/v1' ||
+      binding.bindingVersion === 'openItem.void/v1'
+        ? binding.item.entityId
+        : binding.source.entityId;
+    const trust = await new PostgresTrustService(
+      this.context.pool,
+    ).executeIdempotentAcceptedMutation<{
+      readonly recordId: string;
+      readonly revision: number;
+    }>(
+      request.context,
+      actor,
+      {
+        actionId: request.definition.operationId,
+        idempotencyKey: request.idempotencyKey,
+        inputDigest: request.inputDigest,
+        releaseContentHash: request.view.release.contentHash,
+        releaseId: request.view.release.releaseId,
+      },
+      async (client) => {
+        // Lock position 0: the grant, consumed once for this exact request.
+        const consumed = await client.query<{ invocation: string }>(
+          'SELECT platform.open_item_consume_grant($1,$2,$3,$4,$5,$6,$7,$8) AS invocation',
+          [
+            grant,
+            this.capabilityId,
+            request.view.release.releaseId,
+            request.view.pointer.fence,
+            request.definition.operationId,
+            request.idempotencyKey,
+            JSON.stringify(request.input),
+            request.channel,
+          ],
+        );
+        const invocationId = consumed.rows[0]?.invocation;
+        if (typeof invocationId !== 'string' || !UUID.test(invocationId))
+          throw new Error('open-item grant consumption returned no invocation');
+        // The policy the gateway decided under still holds: its epoch row is
+        // held FOR SHARE to commit, so a revoked permission or membership
+        // waits behind this write or refuses it.
+        // Only a version this provider's live policy issued names an epoch;
+        // any other cannot be checked, so a money write refuses it by name
+        // rather than skip the check.
+        if (!isCurrentPolicyVersion(request.policyVersion))
+          return refused('openItem.policyUnverifiable');
+        const epoch = await client.query<{ policy_version: string }>(
+          'SELECT platform.lock_current_policy_epoch($1,$2) AS policy_version',
+          [request.context.tenantId, request.context.environmentId],
+        );
+        if (
+          currentPolicyVersionOf(epoch.rows[0]?.policy_version) !==
+          request.policyVersion
+        )
+          return refused('openItem.policyChanged');
+        const applied =
+          binding.bindingVersion === 'openItem.issue/v1'
+            ? await this.#issue(client, request, prepared, binding, grant)
+            : binding.bindingVersion === 'openItem.apply/v1'
+              ? await this.#apply(client, request, prepared, binding)
+              : binding.bindingVersion === 'openItem.void/v1'
+                ? await this.#void(client, request, prepared, binding, grant)
+                : await this.#unapply(client, request, prepared, binding);
+        if (
+          binding.bindingVersion === 'openItem.issue/v1' ||
+          binding.bindingVersion === 'openItem.void/v1'
+        ) {
+          await client.query('SELECT platform.open_item_post($1,$2,$3,$4)', [
+            grant,
+            request.view.release.releaseId,
+            request.definition.operationId,
+            prepared.recordId,
+          ]);
+        }
+        const metadata = {
+          legalEntityId: {
+            classification: 'INTERNAL' as const,
+            value: prepared.company,
+          },
+          operationId: {
+            classification: 'INTERNAL' as const,
+            value: request.definition.operationId,
+          },
+          ...Object.fromEntries(
+            Object.entries(applied.metadata).map(([key, value]) => [
+              key,
+              {
+                classification: 'INTERNAL' as const,
+                value: typeof value === 'string' ? value : [...value],
+              },
+            ]),
+          ),
+        };
+        return {
+          mutationResult: {
+            recordId: prepared.recordId,
+            revision: applied.revision,
+          },
+          command: {
+            actionId: request.definition.operationId,
+            causationId: null,
+            channel: request.channel,
+            correlationId: randomUUID(),
+            // Minted by the grant's consumption, verified at commit.
+            invocationId,
+            metadata,
+            releaseContentHash: request.view.release.contentHash,
+            releaseId: request.view.release.releaseId,
+            policy: {
+              decision: 'ALLOW' as const,
+              evaluatorVersion: request.policyEvaluatorVersion,
+              policyVersion: request.policyVersion,
+              relevantInputs: metadata,
+              schemaVersion: POLICY_DECISION_EVIDENCE_VERSION,
+            },
+            change: {
+              changeDocumentId: randomUUID(),
+              recordId: prepared.recordId,
+              recordType,
+              revision: applied.revision,
+              changes: applied.changes.map((change) => ({
+                classification: 'INTERNAL' as const,
+                fieldId: auditFieldId(change.fieldId),
+                oldState:
+                  change.before === null
+                    ? { state: 'ABSENT' as const }
+                    : { state: 'VALUE' as const, value: change.before },
+                newState:
+                  change.after === null
+                    ? { state: 'ABSENT' as const }
+                    : { state: 'VALUE' as const, value: change.after },
+              })),
+            },
+            event: {
+              eventId: randomUUID(),
+              eventSchemaVersion: OPEN_ITEM_EVENT_SCHEMA_VERSION,
+              eventType: request.definition.operationId.replace(
+                ':operation.',
+                ':event.',
+              ),
+              payload: metadata,
+            },
+            outbox: {
+              outboxId: randomUUID(),
+              deduplicationKey: `${request.definition.operationId}:${request.context.principalId}:${request.idempotencyKey}`,
+            },
+          },
+        };
+      },
+    );
+    let record: SemanticOperationResultEnvelope['readBack'] = null;
+    const readBackId = (
+      request.authorization.readBackArguments as { recordId: string }
+    ).recordId;
+    try {
+      const result = await this.context.queryGateway.invoke(request.view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: request.readBackDefinition.queryId,
+        arguments: request.authorization.readBackArguments,
+      });
+      record =
+        result.records.find((row) => row.recordId === readBackId) ?? null;
+    } catch (error) {
+      if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
+    }
+    return {
+      kind: 'semanticOperationResult',
+      schemaVersion: SEMANTIC_OPERATION_RESULT_VERSION,
+      operationId: request.definition.operationId,
+      outcome: 'succeeded',
+      readBack: record,
+      trust: {
+        changeDocumentId: trust.changeDocumentId,
+        domainEventId: trust.domainEventId,
+        invocationId: trust.invocationId,
+        outboxId: trust.outboxId,
+      },
+      unsupportedReason: null,
+    };
+  }
+
+  /** One item row, locked; refused unless it is live in the prepared company. */
+  async #lock(
+    client: PoolClient,
+    request: Execution,
+    item: ItemStorage,
+    company: string,
+    recordId: string,
+  ): Promise<Row> {
+    const result = await client.query<Row>(
+      `SELECT * FROM ${item.table}
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+        FOR NO KEY UPDATE`,
+      [request.context.tenantId, request.context.environmentId, recordId],
+    );
+    const row = result.rows[0];
+    if (!row || row.archived_at !== null)
+      return refused('openItem.recordMissing');
+    if (String(row[unquote(item.company)]) !== company)
+      return refused('openItem.companyMismatch');
+    return row;
+  }
+
+  async #update(
+    client: PoolClient,
+    request: Execution,
+    item: ItemStorage,
+    recordId: string,
+    revision: number,
+    values: readonly (readonly [string, string | null])[],
+  ): Promise<number> {
+    const updated = await client.query<{ revision: string }>(
+      `UPDATE ${item.table}
+          SET ${values.map(([column], index) => `${column}=$${String(index + 5)}`).join(',')},
+              revision=revision+1
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND revision=$4
+        RETURNING revision`,
+      [
+        request.context.tenantId,
+        request.context.environmentId,
+        recordId,
+        revision,
+        ...values.map(([, value]) => value),
+      ],
+    );
+    if (updated.rows.length !== 1) return refused('openItem.recordChanged');
+    return Number(updated.rows[0]!.revision);
+  }
+
+  /** The physical names of one application type. */
+  #application(application: Bound<'openItem.apply/v1'>['application']) {
+    const entity = this.#storage.entity(application.entityId);
+    return {
+      entity,
+      table: `north_star_module.${quote(entity.physicalTableName)}`,
+      company: quote(entity.legalEntity!.column),
+      source: this.#storage.relation(entity, application.sourceRelationId),
+      target: this.#storage.relation(entity, application.targetRelationId),
+      amount: this.#storage.column(entity, application.amountFieldId),
+    };
+  }
+
+  /**
+   * The counterparty lock (the core's own namespace), read from the item the
+   * request names before any row lock; callers re-check it under the row
+   * lock.
+   */
+  async #counterparty(
+    client: PoolClient,
+    request: Execution,
+    item: ItemStorage,
+    prepared: Prepared,
+  ): Promise<string> {
+    const scope = [request.context.tenantId, request.context.environmentId];
+    const party = await client.query<{ party: string | null }>(
+      `SELECT ${item.counterparty}::text AS party FROM ${item.table}
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+      [...scope, prepared.recordId],
+    );
+    const counterparty = party.rows[0]?.party;
+    if (typeof counterparty !== 'string')
+      return refused('openItem.recordMissing');
+    await client.query(
+      `SELECT pg_advisory_xact_lock(hashtextextended(
+         'northstar.openitem:counterparty:' || $1::text || ':' || $2::text || ':' || $3::text || ':' || $4::text, 0))`,
+      [...scope, prepared.company, counterparty],
+    );
+    return counterparty;
+  }
+
+  /** An item's live applied amount across every application type naming it. */
+  async #ledgerSum(
+    client: PoolClient,
+    request: Execution,
+    ledger: OpenItemLedger,
+    recordId: string,
+    scale: number,
+  ): Promise<bigint> {
+    let sum = 0n;
+    for (const entry of ledger) {
+      const entity = this.#storage.entity(entry.entityId);
+      const result = await client.query<{ sum: string | null }>(
+        `SELECT coalesce(sum(${this.#storage.column(entity, entry.amountFieldId)}), 0)::text AS sum
+           FROM north_star_module.${quote(entity.physicalTableName)}
+          WHERE tenant_id=$1 AND environment_id=$2
+            AND ${this.#storage.relation(entity, entry.relationId)}=$3
+            AND archived_at IS NULL`,
+        [request.context.tenantId, request.context.environmentId, recordId],
+      );
+      const value = units(result.rows[0]?.sum ?? null, scale);
+      if (value === null) return refused('openItem.appliedDiverged');
+      sum += value;
+    }
+    return sum;
+  }
+
+  /** Refused unless the item's stored applied equals its ledger's live sum. */
+  async #gate(
+    client: PoolClient,
+    request: Execution,
+    item: ItemStorage,
+    ledger: OpenItemLedger,
+    recordId: string,
+  ): Promise<void> {
+    const scale = item.binding.scale;
+    const stored = await client.query<{ applied: string | null }>(
+      `SELECT ${item.column(item.binding.appliedFieldId)}::text AS applied
+         FROM ${item.table}
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+      [request.context.tenantId, request.context.environmentId, recordId],
+    );
+    const applied = units(stored.rows[0]?.applied ?? null, scale);
+    if (
+      applied === null ||
+      applied !==
+        (await this.#ledgerSum(client, request, ledger, recordId, scale))
+    )
+      return refused('openItem.appliedDiverged');
+  }
+
+  async #issue(
+    client: PoolClient,
+    request: Execution,
+    prepared: Prepared,
+    binding: Bound<'openItem.issue/v1'>,
+    grant: string,
+  ): Promise<Applied> {
+    const item = this.#storage.item(binding.item);
+    const { scale, states } = binding.item;
+    const tax = binding.tax;
+    const stateColumn = item.column(binding.item.stateFieldId);
+    // Header lock first; a line writer takes the header FOR SHARE before its
+    // line (the parent guard), so the line set is frozen from here on, and
+    // no line is ever locked after a header.
+    const header = await withModuleRuntimeRole(client, async () => {
+      const row = await this.#lock(
+        client,
+        request,
+        item,
+        prepared.company,
+        prepared.recordId,
+      );
+      if (Number(row.revision) !== prepared.expectedRevision)
+        return refused('openItem.recordChanged');
+      if (row[unquote(stateColumn)] !== states.draft)
+        return refused('openItem.notDraft');
+      let total: bigint;
+      let taxLines: TaxLine[] = [];
+      let lineRows: readonly { record_id: string; revision: string }[] = [];
+      if (item.lines) {
+        const lineEntity = this.#storage.entity(binding.item.lines!.entityId);
+        const lineText = (fieldId: string | undefined) =>
+          fieldId === undefined
+            ? 'NULL'
+            : `${this.#storage.column(lineEntity, fieldId)}::text`;
+        const lines = await client.query<{
+          record_id: string;
+          revision: string;
+          amount: string | null;
+          tax_code: string | null;
+          exemption_reason: string | null;
+          exempt_components: string | null;
+        }>(
+          `SELECT record_id::text, revision::text, ${item.lines.amount}::text AS amount,
+                  ${tax ? lineText(tax.lineTaxCodeFieldId) : 'NULL'} AS tax_code,
+                  ${lineText(tax?.lineExemptionReasonFieldId)} AS exemption_reason,
+                  ${lineText(tax?.lineExemptComponentsFieldId)} AS exempt_components
+             FROM ${item.lines.table}
+            WHERE tenant_id=$1 AND environment_id=$2 AND ${item.lines.parent}=$3
+              AND archived_at IS NULL
+            ORDER BY record_id`,
+          [
+            request.context.tenantId,
+            request.context.environmentId,
+            prepared.recordId,
+          ],
+        );
+        if (lines.rows.length === 0) return refused('openItem.noLines');
+        if (
+          openItemLineSetDigest(
+            lines.rows.map((line) => ({
+              recordId: line.record_id,
+              revision: Number(line.revision),
+            })),
+          ) !== prepared.arguments.lineSetDigest
+        )
+          return refused('openItem.linesChanged');
+        lineRows = lines.rows;
+        total = 0n;
+        for (const line of lines.rows) {
+          const amount = units(line.amount, scale);
+          if (amount === null) return refused('openItem.lineAmountMissing');
+          if (amount < 0n) return refused('openItem.lineNegative');
+          total += amount;
+        }
+        // TAX-2: every line names its code from its STORED field; a blank
+        // code refuses by name and is never taxed as nothing.
+        if (tax)
+          taxLines = lines.rows.map((line) => {
+            const code = (line.tax_code ?? '').trim();
+            if (code === '') return refused('openItem.lineTaxCodeMissing');
+            const exemption = lineExemptions(
+              line.record_id,
+              line.exemption_reason,
+              line.exempt_components,
+            );
+            if (!exemption.ok) return refused('openItem.taxExemptionInvalid');
+            return {
+              lineId: line.record_id,
+              code,
+              base: decimal(units(line.amount, scale)!, scale),
+              exemptions: exemption.exemptions,
+            };
+          });
+      } else {
+        const amount = units(
+          row[unquote(item.column(binding.item.amountFieldId!))] ?? null,
+          scale,
+        );
+        if (amount === null) return refused('openItem.amountMissing');
+        if (amount < 0n) return refused('openItem.amountNegative');
+        total = amount;
+      }
+      // The figure the person previewed is the figure that is frozen; for a
+      // taxed type it is the grand total, checked once it is assessed.
+      if (!tax && units(prepared.arguments.total, scale) !== total)
+        return refused('openItem.totalChanged');
+      // The dates and currency the assessment reads, from the STORED row
+      // under the header lock, as text (never a client-side date).
+      const stored = tax
+        ? (
+            await client.query<{
+              document_date: string | null;
+              tax_point: string | null;
+              currency: string | null;
+            }>(
+              `SELECT ${item.column(tax.documentDateFieldId)}::text AS document_date,
+                      ${tax.taxPointFieldId ? `${item.column(tax.taxPointFieldId)}::text` : 'NULL'} AS tax_point,
+                      ${item.column(binding.item.currencyFieldId)}::text AS currency
+                 FROM ${item.table}
+                WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+              [
+                request.context.tenantId,
+                request.context.environmentId,
+                prepared.recordId,
+              ],
+            )
+          ).rows[0]
+        : undefined;
+      return { row, total, stored, taxLines, lineRows };
+    });
+    // TAX-2: assessed after the line-set check and before the counter, as
+    // the issue's own confirmed grant (the open-item guard refuses any
+    // other), from the stored lines, company, dates and currency.
+    let taxTotal = 0n;
+    let grand = header.total;
+    if (tax) {
+      const assessed = await client.query<{
+        assessment: { subtotal: string; taxTotal: string; grandTotal: string };
+      }>(
+        'SELECT platform.open_item_assess_tax($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) AS assessment',
+        [
+          grant,
+          prepared.company,
+          binding.item.entityId,
+          prepared.recordId,
+          tax.direction,
+          tax.effect,
+          header.stored?.currency ?? null,
+          header.stored?.tax_point ?? null,
+          header.stored?.document_date ?? null,
+          scale,
+          JSON.stringify(
+            header.taxLines.map(({ lineId, code, base }) => ({
+              lineId,
+              code,
+              base,
+            })),
+          ),
+          JSON.stringify(header.taxLines.flatMap((line) => line.exemptions)),
+        ],
+      );
+      const assessment = assessed.rows[0]?.assessment;
+      const subtotal = units(assessment?.subtotal ?? null, scale);
+      const taxed = units(assessment?.taxTotal ?? null, scale);
+      const total = units(assessment?.grandTotal ?? null, scale);
+      if (
+        subtotal !== header.total ||
+        taxed === null ||
+        total === null ||
+        total !== header.total + taxed
+      )
+        throw new Error('the tax assessment disagrees with the stored lines');
+      taxTotal = taxed;
+      grand = total;
+      if (units(prepared.arguments.total, scale) !== grand)
+        return refused('openItem.totalChanged');
+    }
+    // BILLING-1 s3b: a supplied line is issued only as it was supplied, from
+    // sources that have not moved (the issue fence), and exactly the issued
+    // set is marked issued.
+    const supplied = await this.#suppliedFence(
+      client,
+      request,
+      item,
+      binding.item,
+      header.row,
+      header.lineRows,
+    );
+    await client.query('SELECT platform.open_item_mark_supplied($1,$2,$3)', [
+      grant,
+      prepared.recordId,
+      supplied,
+    ]);
+    // Counter last: the number, drawn for this confirmed issue only.
+    const numbered = await client.query<{ number: string }>(
+      'SELECT platform.open_item_allocate_number($1,$2,$3,$4,$5,$6,$7) AS number',
+      [
+        grant,
+        prepared.company,
+        prepared.recordId,
+        binding.item.number.sequenceId,
+        binding.item.number.prefix,
+        binding.item.number.minimumDigits,
+        binding.item.number.start,
+      ],
+    );
+    const number = numbered.rows[0]?.number;
+    if (typeof number !== 'string') return refused('openItem.numberUnbound');
+    const subtotal = decimal(header.total, scale);
+    const total = decimal(grand, scale);
+    const zero = decimal(0n, scale);
+    const state = grand === 0n ? states.settled : states.open;
+    const figures: readonly (readonly [string, string])[] = [
+      [binding.item.numberFieldId, number],
+      [binding.item.subtotalFieldId, subtotal],
+      ...(tax
+        ? [[tax.taxTotalFieldId, decimal(taxTotal, scale)] as const]
+        : []),
+      [binding.item.totalFieldId, total],
+      [binding.item.appliedFieldId, zero],
+      [binding.item.balanceFieldId, total],
+      [binding.item.stateFieldId, state],
+    ];
+    const revision = await withModuleRuntimeRole(client, () =>
+      this.#update(
+        client,
+        request,
+        item,
+        prepared.recordId,
+        prepared.expectedRevision,
+        figures.map(([fieldId, value]) => [item.column(fieldId), value]),
+      ),
+    );
+    return {
+      revision,
+      changes: figures.map(([fieldId, after]) => {
+        const before = header.row[unquote(item.column(fieldId))];
+        return {
+          fieldId,
+          before:
+            before === null || before === undefined ? null : String(before),
+          after,
+        };
+      }),
+      metadata: { number, total },
+    };
+  }
+
+  /**
+   * The issue fence over supplied lines (BILLING-1 s3b, engine-neutral): a
+   * line written by no supplier (a person's extra charge) is issued as it
+   * stands. A supplied line is refused `openItem.lineSourceChanged` when its
+   * row is released or issued, its revision moved, the header's counterparty
+   * or currency differ from the supplied ones, a source record moved revision
+   * or was archived (each held FOR SHARE to commit), or a service-use cursor
+   * moved (compared through its registered fence). A supplied line still
+   * drafted on the item but not in the issued set refuses too (fix 5).
+   * Returns the supplied line IDs of the issued set.
+   */
+  async #suppliedFence(
+    client: PoolClient,
+    request: Execution,
+    item: ItemStorage,
+    binding: OpenItemTypeBinding,
+    header: Row,
+    lines: readonly { record_id: string; revision: string }[],
+  ): Promise<string[]> {
+    const rows = await client.query<{
+      line_id: string;
+      line_revision: string;
+      counterparty_id: string;
+      currency: string;
+      sources: { entityId: string; recordId: string; revision: number }[];
+      use_fences: {
+        binding: string;
+        queryId: string;
+        entityId: string;
+        recordId: string;
+        cursor: string;
+      }[];
+      issued: boolean;
+      released: boolean;
+    }>(
+      'SELECT line_id::text, line_revision::text, counterparty_id::text, currency, sources, use_fences, issued, released FROM platform.open_item_supplied_of($1)',
+      [String(header.record_id)],
+    );
+    if (!rows.rows.length) return [];
+    const changed = (): never => refused('openItem.lineSourceChanged');
+    const live = new Map(lines.map((line) => [line.record_id, line]));
+    const party = String(header[unquote(item.counterparty)]);
+    const currency = String(
+      header[unquote(item.column(binding.currencyFieldId))],
+    );
+    const issued: string[] = [];
+    for (const row of rows.rows) {
+      const line = live.get(row.line_id);
+      if (!line) {
+        if (!row.released && !row.issued) changed();
+        continue;
+      }
+      if (
+        row.released ||
+        row.issued ||
+        row.line_revision !== line.revision ||
+        row.counterparty_id !== party ||
+        row.currency !== currency
+      )
+        changed();
+      for (const source of row.sources) {
+        const entity = this.#storage.entity(source.entityId);
+        const held = await withModuleRuntimeRole(client, () =>
+          client.query<{ revision: string; archived: boolean }>(
+            `SELECT revision::text, archived_at IS NOT NULL AS archived
+               FROM north_star_module.${quote(entity.physicalTableName)}
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+              FOR SHARE`,
+            [
+              request.context.tenantId,
+              request.context.environmentId,
+              source.recordId,
+            ],
+          ),
+        );
+        const current = held.rows[0];
+        if (
+          !current ||
+          current.archived ||
+          current.revision !== String(source.revision)
+        )
+          changed();
+      }
+      for (const use of row.use_fences) {
+        const fence = serviceUseFence(use.binding);
+        if (!fence) return changed();
+        try {
+          await fence(
+            client,
+            request.view.release.releaseId,
+            request.view.pointer.fence,
+            [
+              {
+                queryId: use.queryId,
+                entityId: use.entityId,
+                recordId: use.recordId,
+                cursor: use.cursor,
+              },
+            ],
+          );
+        } catch {
+          changed();
+        }
+      }
+      issued.push(row.line_id);
+    }
+    return issued.sort();
+  }
+
+  async #apply(
+    client: PoolClient,
+    request: Execution,
+    prepared: Prepared,
+    binding: Bound<'openItem.apply/v1'>,
+  ): Promise<Applied> {
+    const source = this.#storage.item(binding.source);
+    const target = this.#storage.item(binding.target);
+    const lines = this.#application(binding.application);
+    const applicationEntity = lines.entity;
+    const applicationTable = lines.table;
+    const sourceColumn = lines.source;
+    const targetColumn = lines.target;
+    const amountColumn = lines.amount;
+    const scale = binding.source.scale;
+    const scope = [request.context.tenantId, request.context.environmentId];
+    return withModuleRuntimeRole(client, async () => {
+      const counterparty = await this.#counterparty(
+        client,
+        request,
+        source,
+        prepared,
+      );
+      // Every touched item, sorted by record ID, so one source across many
+      // targets and two sources on one target never wait on each other in a
+      // cycle. The second writer re-reads the balance the first committed.
+      const touched = [
+        { id: prepared.recordId, item: source },
+        ...prepared.applications.map((line) => ({
+          id: line.target,
+          item: target,
+        })),
+      ].sort((left, right) =>
+        left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+      );
+      const rows = new Map<string, Row>();
+      for (const { id, item } of touched)
+        rows.set(
+          id,
+          await this.#lock(client, request, item, prepared.company, id),
+        );
+      const sourceRow = rows.get(prepared.recordId)!;
+      if (Number(sourceRow.revision) !== prepared.expectedRevision)
+        return refused('openItem.recordChanged');
+      const live = (item: ItemStorage, row: Row) => {
+        const state = row[unquote(item.column(item.binding.stateFieldId))];
+        return (
+          state === item.binding.states.open ||
+          state === item.binding.states.partiallySettled
+        );
+      };
+      // A draft source's amount is still editable, and a void or settled one
+      // has nothing to give.
+      if (!live(source, sourceRow)) return refused('openItem.sourceNotOpen');
+      const currencyOf = (item: ItemStorage, row: Row) =>
+        row[unquote(item.column(item.binding.currencyFieldId))];
+      const partyOf = (item: ItemStorage, row: Row) =>
+        String(row[unquote(item.counterparty)]);
+      if (partyOf(source, sourceRow) !== counterparty)
+        return refused('openItem.recordChanged');
+      const sourceCurrency = currencyOf(source, sourceRow);
+      if (typeof sourceCurrency !== 'string' || sourceCurrency === '')
+        return refused('openItem.currencyMissing');
+      const figure = (item: ItemStorage, row: Row, fieldId: string) => {
+        const value = units(row[unquote(item.column(fieldId))] ?? null, scale);
+        if (value === null) return refused('openItem.figureMissing');
+        return value;
+      };
+      let given = 0n;
+      const updates: {
+        id: string;
+        item: ItemStorage;
+        row: Row;
+        moved: bigint;
+      }[] = [];
+      for (const line of prepared.applications) {
+        const row = rows.get(line.target)!;
+        if (!live(target, row)) return refused('openItem.targetNotOpen');
+        if (partyOf(target, row) !== counterparty)
+          return refused('openItem.counterpartyMismatch');
+        if (currencyOf(target, row) !== currencyOf(source, sourceRow))
+          return refused('openItem.currencyMismatch');
+        const amount = units(line.amount, scale);
+        if (amount === null || amount <= 0n)
+          return refused('openItem.amountInvalid');
+        if (amount > figure(target, row, binding.target.balanceFieldId))
+          return refused('openItem.exceedsBalance');
+        given += amount;
+        updates.push({ id: line.target, item: target, row, moved: amount });
+      }
+      if (given > figure(source, sourceRow, binding.source.balanceFieldId))
+        return refused('openItem.exceedsBalance');
+      updates.push({
+        id: prepared.recordId,
+        item: source,
+        row: sourceRow,
+        moved: given,
+      });
+      // The application lines: append-only, one per target.
+      for (const line of prepared.applications)
+        await client.query(
+          `INSERT INTO ${applicationTable}
+             (tenant_id,environment_id,${quote(applicationEntity.legalEntity!.column)},record_id,revision,archived_at,
+              ${sourceColumn},${targetColumn},${amountColumn})
+           VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7::numeric)`,
+          [
+            ...scope,
+            prepared.company,
+            line.applicationId,
+            prepared.recordId,
+            line.target,
+            decimal(units(line.amount, scale)!, scale),
+          ],
+        );
+      await recordCreations(
+        client,
+        applicationEntity,
+        prepared.company,
+        prepared.applications.map((line) => line.applicationId),
+      );
+      let sourceRevision = 0;
+      let sourceChanges: Change[] = [];
+      for (const update of updates) {
+        const b = update.item.binding;
+        const appliedBefore = figure(update.item, update.row, b.appliedFieldId);
+        const balanceBefore = figure(update.item, update.row, b.balanceFieldId);
+        const applied = appliedBefore + update.moved;
+        const balance = balanceBefore - update.moved;
+        const stateBefore = String(
+          update.row[unquote(update.item.column(b.stateFieldId))],
+        );
+        const state =
+          balance === 0n ? b.states.settled : b.states.partiallySettled;
+        const revision = await this.#update(
+          client,
+          request,
+          update.item,
+          update.id,
+          Number(update.row.revision),
+          [
+            [update.item.column(b.appliedFieldId), decimal(applied, scale)],
+            [update.item.column(b.balanceFieldId), decimal(balance, scale)],
+            [update.item.column(b.stateFieldId), state],
+          ],
+        );
+        if (update.id === prepared.recordId) {
+          sourceRevision = revision;
+          sourceChanges = [
+            {
+              fieldId: b.appliedFieldId,
+              before: decimal(appliedBefore, scale),
+              after: decimal(applied, scale),
+            },
+            {
+              fieldId: b.balanceFieldId,
+              before: decimal(balanceBefore, scale),
+              after: decimal(balance, scale),
+            },
+            { fieldId: b.stateFieldId, before: stateBefore, after: state },
+          ];
+        }
+      }
+      // The gate observes the fact: each touched item's applied equals the
+      // sum of its live application lines across its whole ledger, re-read
+      // under the held locks.
+      for (const update of updates)
+        await this.#gate(
+          client,
+          request,
+          update.item,
+          update.id === prepared.recordId
+            ? binding.sourceLedger
+            : binding.targetLedger,
+          update.id,
+        );
+      return {
+        revision: sourceRevision,
+        changes: sourceChanges,
+        metadata: {
+          targets: prepared.applications.map((line) => line.target),
+          applications: prepared.applications.map((line) => line.applicationId),
+          amount: decimal(given, scale),
+        },
+      };
+    });
+  }
+
+  /**
+   * Void: apply's locks in apply's order (counterparty, then the item row),
+   * so a void racing an apply either sees the apply committed and refuses,
+   * or commits first and the apply finds the item void. Only an open item
+   * with nothing applied (its stored applied AND its live ledger) is voided;
+   * it keeps its number, and nothing is owed on it (balance zero).
+   */
+  async #void(
+    client: PoolClient,
+    request: Execution,
+    prepared: Prepared,
+    binding: Bound<'openItem.void/v1'>,
+    grant: string,
+  ): Promise<Applied> {
+    const item = this.#storage.item(binding.item);
+    const { scale, states } = binding.item;
+    // A voided item's supplied lines are released (their supplier bills that
+    // coverage again on current evidence, BILLING-1 s3b), as the serving
+    // role: a refusal below rolls this back with the void.
+    await client.query('SELECT platform.open_item_mark_supplied($1,$2,NULL)', [
+      grant,
+      prepared.recordId,
+    ]);
+    const applied = await withModuleRuntimeRole(client, async () => {
+      const counterparty = await this.#counterparty(
+        client,
+        request,
+        item,
+        prepared,
+      );
+      const row = await this.#lock(
+        client,
+        request,
+        item,
+        prepared.company,
+        prepared.recordId,
+      );
+      if (
+        Number(row.revision) !== prepared.expectedRevision ||
+        String(row[unquote(item.counterparty)]) !== counterparty
+      )
+        return refused('openItem.recordChanged');
+      const stateColumn = item.column(binding.item.stateFieldId);
+      const balanceColumn = item.column(binding.item.balanceFieldId);
+      if (row[unquote(stateColumn)] !== states.open)
+        return refused('openItem.notOpen');
+      const applied = units(
+        row[unquote(item.column(binding.item.appliedFieldId))] ?? null,
+        scale,
+      );
+      if (applied === null) return refused('openItem.figureMissing');
+      if (
+        applied !== 0n ||
+        (await this.#ledgerSum(
+          client,
+          request,
+          binding.ledger,
+          prepared.recordId,
+          scale,
+        )) !== 0n
+      )
+        return refused('openItem.applied');
+      const zero = decimal(0n, scale);
+      const balanceBefore = row[unquote(balanceColumn)];
+      const revision = await this.#update(
+        client,
+        request,
+        item,
+        prepared.recordId,
+        prepared.expectedRevision,
+        [
+          [balanceColumn, zero],
+          [stateColumn, states.void],
+        ],
+      );
+      const number = row[unquote(item.column(binding.item.numberFieldId))];
+      return {
+        revision,
+        changes: [
+          {
+            fieldId: binding.item.balanceFieldId,
+            before:
+              balanceBefore === null || balanceBefore === undefined
+                ? null
+                : String(balanceBefore),
+            after: zero,
+          },
+          {
+            fieldId: binding.item.stateFieldId,
+            before: states.open,
+            after: states.void,
+          },
+        ],
+        metadata: { number: String(number) },
+      };
+    });
+    // TAX-2 (E9): a voided document's tax assessment, if it has one, is
+    // marked withdrawn under this void's own confirmed grant. It keeps its
+    // number and is never reissued, so the assessment stays as evidence.
+    await client.query('SELECT platform.open_item_withdraw_tax($1,$2,$3)', [
+      grant,
+      binding.item.entityId,
+      prepared.recordId,
+    ]);
+    return applied;
+  }
+
+  /**
+   * Unapply: application lines of one source are archived (kept, never
+   * deleted; the archive and this change document are the reversal) and
+   * their amounts return to the source and each target. The lines' targets
+   * come from the stored lines, read once to sort the item locks and again
+   * under them (locks: counterparty, items by record ID, then the lines,
+   * after the items as apply's inserts are).
+   */
+  async #unapply(
+    client: PoolClient,
+    request: Execution,
+    prepared: Prepared,
+    binding: Bound<'openItem.unapply/v1'>,
+  ): Promise<Applied> {
+    const source = this.#storage.item(binding.source);
+    const target = this.#storage.item(binding.target);
+    const lines = this.#application(binding.application);
+    const scale = binding.source.scale;
+    const scope = [request.context.tenantId, request.context.environmentId];
+    const read = async (lock: boolean) =>
+      (
+        await client.query<{
+          record_id: string;
+          company: string;
+          source: string;
+          target: string;
+          amount: string | null;
+          archived: boolean;
+        }>(
+          `SELECT record_id::text, ${lines.company}::text AS company,
+                  ${lines.source}::text AS source, ${lines.target}::text AS target,
+                  ${lines.amount}::text AS amount, archived_at IS NOT NULL AS archived
+             FROM ${lines.table}
+            WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
+            ORDER BY record_id${lock ? ' FOR NO KEY UPDATE' : ''}`,
+          [...scope, prepared.unapplied],
+        )
+      ).rows;
+    return withModuleRuntimeRole(client, async () => {
+      const counterparty = await this.#counterparty(
+        client,
+        request,
+        source,
+        prepared,
+      );
+      const seen = await read(false);
+      if (seen.length !== prepared.unapplied.length)
+        return refused('openItem.recordMissing');
+      const targets = [...new Set(seen.map((line) => line.target))];
+      const touched = [
+        { id: prepared.recordId, item: source },
+        ...targets.map((id) => ({ id, item: target })),
+      ].sort((left, right) =>
+        left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+      );
+      const rows = new Map<string, Row>();
+      for (const { id, item } of touched)
+        rows.set(
+          id,
+          await this.#lock(client, request, item, prepared.company, id),
+        );
+      const sourceRow = rows.get(prepared.recordId)!;
+      if (
+        Number(sourceRow.revision) !== prepared.expectedRevision ||
+        String(sourceRow[unquote(source.counterparty)]) !== counterparty
+      )
+        return refused('openItem.recordChanged');
+      // Under the item locks: each line still live, of this source, in this
+      // company, naming a target that is locked.
+      const moved = new Map<string, bigint>();
+      for (const line of await read(true)) {
+        if (line.archived) return refused('openItem.alreadyUnapplied');
+        if (line.source !== prepared.recordId)
+          return refused('openItem.applicationMismatch');
+        if (line.company !== prepared.company)
+          return refused('openItem.companyMismatch');
+        if (!rows.has(line.target) || line.target === prepared.recordId)
+          return refused('openItem.recordChanged');
+        const amount = units(line.amount, scale);
+        if (amount === null || amount <= 0n)
+          return refused('openItem.figureMissing');
+        moved.set(line.target, (moved.get(line.target) ?? 0n) + amount);
+      }
+      const given = [...moved.values()].reduce((sum, value) => sum + value, 0n);
+      const archived = await client.query(
+        `UPDATE ${lines.table} SET archived_at=clock_timestamp(), revision=revision+1
+          WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
+            AND archived_at IS NULL`,
+        [...scope, prepared.unapplied],
+      );
+      if (archived.rowCount !== prepared.unapplied.length)
+        return refused('openItem.alreadyUnapplied');
+      const figure = (item: ItemStorage, row: Row, fieldId: string) => {
+        const value = units(row[unquote(item.column(fieldId))] ?? null, scale);
+        if (value === null) return refused('openItem.figureMissing');
+        return value;
+      };
+      let sourceRevision = 0;
+      let sourceChanges: Change[] = [];
+      for (const { id, item } of touched) {
+        const row = rows.get(id)!;
+        const b = item.binding;
+        const stateBefore = String(row[unquote(item.column(b.stateFieldId))]);
+        if (
+          stateBefore !== b.states.open &&
+          stateBefore !== b.states.partiallySettled &&
+          stateBefore !== b.states.settled
+        )
+          return refused('openItem.notApplied');
+        const amount = id === prepared.recordId ? given : moved.get(id)!;
+        const appliedBefore = figure(item, row, b.appliedFieldId);
+        const balanceBefore = figure(item, row, b.balanceFieldId);
+        const applied = appliedBefore - amount;
+        const balance = balanceBefore + amount;
+        if (applied < 0n) return refused('openItem.appliedDiverged');
+        const state =
+          applied === 0n
+            ? b.states.open
+            : balance === 0n
+              ? b.states.settled
+              : b.states.partiallySettled;
+        const revision = await this.#update(
+          client,
+          request,
+          item,
+          id,
+          Number(row.revision),
+          [
+            [item.column(b.appliedFieldId), decimal(applied, scale)],
+            [item.column(b.balanceFieldId), decimal(balance, scale)],
+            [item.column(b.stateFieldId), state],
+          ],
+        );
+        if (id === prepared.recordId) {
+          sourceRevision = revision;
+          sourceChanges = [
+            {
+              fieldId: b.appliedFieldId,
+              before: decimal(appliedBefore, scale),
+              after: decimal(applied, scale),
+            },
+            {
+              fieldId: b.balanceFieldId,
+              before: decimal(balanceBefore, scale),
+              after: decimal(balance, scale),
+            },
+            { fieldId: b.stateFieldId, before: stateBefore, after: state },
+          ];
+        }
+      }
+      for (const { id, item } of touched)
+        await this.#gate(
+          client,
+          request,
+          item,
+          id === prepared.recordId
+            ? binding.sourceLedger
+            : binding.targetLedger,
+          id,
+        );
+      return {
+        revision: sourceRevision,
+        changes: sourceChanges,
+        metadata: {
+          targets,
+          unapplied: [...prepared.unapplied],
+          amount: decimal(given, scale),
+        },
+      };
+    });
+  }
+}
+
+/**
+ * The core's supply API (engine-neutral): a supplier capability drafts lines
+ * on a draft item of a declared type, inside its own accepted operation. The
+ * supplier never writes item rows: `writeSuppliedDraft` (before the receipt)
+ * creates the draft header when none is reused, archives the supplier's
+ * withdrawn lines and inserts the new ones; `recordSuppliedLines` (after the
+ * receipt, in the same transaction) writes their supplied rows, the fence
+ * issue reads. A reused draft must still be a live draft of the same company,
+ * counterparty and currency, held FOR SHARE before its lines are written.
+ *
+ * BILLING-SUPPLY-SEAM: a supplied line writes every classification the type
+ * declares (`suppliedLineCells`): its posting role into the line role field,
+ * its tax code into the line tax code field. The supplier passes the type's
+ * whole compiled issue binding, so a taxed type's tax block cannot be left
+ * out; issue stays the authority over what it posts and assesses.
+ */
+export type OpenItemIssueBinding = Extract<
+  OpenItemOperationBinding,
+  { bindingVersion: 'openItem.issue/v1' }
+>;
+
+export interface SuppliedLine {
+  readonly lineId: string;
+  /** Amount in minor units of two decimals (cents). */
+  readonly cents: string;
+  /** The posting role, on a type whose posting has a line role field. */
+  readonly roleId?: string | undefined;
+  /** The tax code, on a taxed type: written exactly as given. */
+  readonly taxCode?: string | undefined;
+}
+
+export interface SuppliedDraft {
+  readonly storage: StorageTargetPayloadV1;
+  readonly issue: OpenItemIssueBinding;
+  readonly tenantId: string;
+  readonly environmentId: string;
+  readonly company: string;
+  readonly counterpartyId: string;
+  readonly currency: string;
+  /** A draft to add to; absent creates a new one (no number). */
+  readonly documentId?: string | undefined;
+  readonly lines: readonly SuppliedLine[];
+  readonly withdraw: readonly string[];
+}
+
+/**
+ * The classification cells one supplied line writes, in a fixed order for a
+ * binding: the role when the posting has a line role field (one of its
+ * allowed roles, else `openItem.supplyRoleInvalid`), the tax code when the
+ * type is taxed (non-blank, in the catalog grammar, never trimmed, else
+ * `openItem.supplyTaxCodeMissing`). A role or code the type cannot store
+ * refuses (`supplyRoleUnbound`, `supplyTaxCodeUnbound`): it is never dropped,
+ * so a component's role is never booked to the default. Exemptions are not
+ * supplied: an exempt component takes an exempt code.
+ */
+export function suppliedLineCells(
+  issue: OpenItemIssueBinding,
+  line: Pick<SuppliedLine, 'roleId' | 'taxCode'>,
+): readonly { readonly fieldId: string; readonly value: string }[] {
+  const cells: { fieldId: string; value: string }[] = [];
+  const role = issue.item.posting?.counterRole;
+  if (role?.lineRoleFieldId !== undefined) {
+    if (line.roleId === undefined || !role.allowedRoleIds.includes(line.roleId))
+      return refused('openItem.supplyRoleInvalid');
+    cells.push({ fieldId: role.lineRoleFieldId, value: line.roleId });
+  } else if (line.roleId !== undefined)
+    return refused('openItem.supplyRoleUnbound');
+  if (issue.tax) {
+    if (line.taxCode === undefined || !TAX_CODE_PATTERN.test(line.taxCode))
+      return refused('openItem.supplyTaxCodeMissing');
+    cells.push({ fieldId: issue.tax.lineTaxCodeFieldId, value: line.taxCode });
+  } else if (line.taxCode !== undefined)
+    return refused('openItem.supplyTaxCodeUnbound');
+  return cells;
+}
+
+export async function writeSuppliedDraft(
+  client: PoolClient,
+  supply: SuppliedDraft,
+): Promise<{
+  readonly documentId: string | null;
+  readonly created: boolean;
+  readonly lines: readonly {
+    readonly lineId: string;
+    readonly revision: number;
+  }[];
+}> {
+  const storage = new Storage(supply.storage);
+  const binding = supply.issue.item;
+  const item = storage.item(binding);
+  if (!item.lines || !binding.lines || binding.scale < 2)
+    return refused('openItem.supplyUnbound');
+  const lines = item.lines;
+  const lineEntity = storage.entity(binding.lines.entityId);
+  // Every classification is checked before anything is written.
+  const cells = supply.lines.map((line) =>
+    suppliedLineCells(supply.issue, line),
+  );
+  const cellColumns = (cells[0] ?? []).map(
+    ({ fieldId }) => `,${storage.column(lineEntity, fieldId)}`,
+  );
+  const scope = [supply.tenantId, supply.environmentId];
+  const currencyColumn = item.column(binding.currencyFieldId);
+  const stateColumn = item.column(binding.stateFieldId);
+  return withModuleRuntimeRole(client, async () => {
+    if (!supply.lines.length) {
+      // Only withdrawn lines: no draft is created or locked.
+      await withdrawLines(client, lines.table, scope, supply.withdraw);
+      return { documentId: null, created: false, lines: [] };
+    }
+    let documentId = supply.documentId;
+    const created = documentId === undefined;
+    if (documentId === undefined) {
+      documentId = randomUUID();
+      await client.query(
+        `INSERT INTO ${item.table}
+           (tenant_id,environment_id,${item.company},record_id,revision,archived_at,
+            ${item.counterparty},${currencyColumn},${stateColumn})
+         VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7)`,
+        [
+          ...scope,
+          supply.company,
+          documentId,
+          supply.counterpartyId,
+          supply.currency,
+          binding.states.draft,
+        ],
+      );
+      await recordCreations(client, item.entity, supply.company, [documentId]);
+    } else {
+      const held = await client.query<Row>(
+        `SELECT * FROM ${item.table}
+          WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR SHARE`,
+        [...scope, documentId],
+      );
+      const row = held.rows[0];
+      if (
+        !row ||
+        row.archived_at !== null ||
+        row[unquote(stateColumn)] !== binding.states.draft ||
+        String(row[unquote(item.company)]) !== supply.company ||
+        String(row[unquote(item.counterparty)]) !== supply.counterpartyId ||
+        row[unquote(currencyColumn)] !== supply.currency
+      )
+        return refused('openItem.supplyTargetChanged');
+    }
+    await withdrawLines(client, lines.table, scope, supply.withdraw);
+    const factor = 10n ** BigInt(binding.scale - 2);
+    for (const [index, line] of supply.lines.entries())
+      await client.query(
+        `INSERT INTO ${lines.table}
+           (tenant_id,environment_id,${quote(lineEntity.legalEntity!.column)},record_id,revision,archived_at,
+            ${lines.parent},${lines.amount}${cellColumns.join('')})
+         VALUES ($1,$2,$3,$4,1,NULL,$5,$6::numeric${cellColumns.map((_, k) => `,$${String(k + 7)}`).join('')})`,
+        [
+          ...scope,
+          supply.company,
+          line.lineId,
+          documentId,
+          decimal(BigInt(line.cents) * factor, binding.scale),
+          ...cells[index]!.map(({ value }) => value),
+        ],
+      );
+    await recordCreations(
+      client,
+      lineEntity,
+      supply.company,
+      supply.lines.map((line) => line.lineId),
+    );
+    return {
+      documentId,
+      created,
+      lines: supply.lines.map((line) => ({ lineId: line.lineId, revision: 1 })),
+    };
+  });
+}
+
+/** Withdrawn supplied lines are archived (kept, never deleted). */
+async function withdrawLines(
+  client: PoolClient,
+  table: string,
+  scope: readonly string[],
+  withdraw: readonly string[],
+) {
+  if (withdraw.length)
+    await client.query(
+      `UPDATE ${table} SET archived_at=clock_timestamp(), revision=revision+1
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
+          AND archived_at IS NULL`,
+      [...scope, [...withdraw]],
+    );
+}
+
+export async function recordSuppliedLines(
+  client: PoolClient,
+  supply: {
+    readonly supplier: string;
+    readonly operationId: string;
+    readonly requestKey: string;
+    readonly rows: readonly {
+      readonly legalEntityId: string;
+      readonly itemId: string;
+      readonly lineId: string;
+      readonly lineRevision: number;
+      readonly counterpartyId: string;
+      readonly currency: string;
+      readonly supplyKey: string;
+      readonly sources: readonly {
+        readonly entityId: string;
+        readonly recordId: string;
+        readonly revision: number;
+      }[];
+      readonly useFences: readonly {
+        readonly binding: string;
+        readonly queryId: string;
+        readonly entityId: string;
+        readonly recordId: string;
+        readonly cursor: string;
+      }[];
+    }[];
+    readonly withdrawn: readonly string[];
+  },
+): Promise<void> {
+  await client.query(
+    'SELECT platform.open_item_supply_lines($1,$2,$3,$4::jsonb,$5::uuid[])',
+    [
+      supply.supplier,
+      supply.operationId,
+      supply.requestKey,
+      JSON.stringify(supply.rows),
+      [...supply.withdrawn],
+    ],
+  );
+}
+
+/** The supplied lines' items, revisions and archive state as the item tables
+ * hold them now (a supplier's view of hand edits to its drafts). */
+export async function suppliedLineStates(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  issue: OpenItemIssueBinding,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  lineIds: readonly string[],
+): Promise<
+  ReadonlyMap<
+    string,
+    {
+      readonly revision: number;
+      /** The stored line role and tax code (null when blank or undeclared):
+       * a supplier compares them with what it would supply now. */
+      readonly roleId: string | null;
+      readonly taxCode: string | null;
+      readonly archived: boolean;
+      readonly documentArchived: boolean;
+      readonly documentDraft: boolean;
+      readonly counterpartyId: string;
+      readonly currency: string;
+      readonly company: string;
+    }
+  >
+> {
+  if (!lineIds.length) return new Map();
+  const item = issue.item;
+  const storageOf = new Storage(storage);
+  const target = storageOf.item(item);
+  if (!target.lines || !item.lines) return refused('openItem.supplyUnbound');
+  const lineEntity = storageOf.entity(item.lines.entityId);
+  const lineText = (fieldId: string | undefined) =>
+    fieldId === undefined
+      ? 'NULL'
+      : `l.${storageOf.column(lineEntity, fieldId)}::text`;
+  const result = await withModuleRuntimeRole(client, () =>
+    client.query<{
+      record_id: string;
+      revision: string;
+      role: string | null;
+      tax_code: string | null;
+      archived: boolean;
+      document_archived: boolean;
+      state: string | null;
+      party: string | null;
+      currency: string | null;
+      company: string;
+    }>(
+      `SELECT l.record_id::text, l.revision::text, l.archived_at IS NOT NULL AS archived,
+              ${lineText(item.posting?.counterRole.lineRoleFieldId)} AS role,
+              ${lineText(issue.tax?.lineTaxCodeFieldId)} AS tax_code,
+              h.archived_at IS NOT NULL AS document_archived,
+              h.${target.column(item.stateFieldId)}::text AS state,
+              h.${target.counterparty}::text AS party,
+              h.${target.column(item.currencyFieldId)}::text AS currency,
+              h.${target.company}::text AS company
+         FROM ${target.lines!.table} l
+         JOIN ${target.table} h ON (h.tenant_id,h.environment_id,h.record_id)=(l.tenant_id,l.environment_id,l.${target.lines!.parent})
+        WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.record_id = ANY($3::uuid[])`,
+      [scope.tenantId, scope.environmentId, [...lineIds]],
+    ),
+  );
+  return new Map(
+    result.rows.map((row) => [
+      row.record_id,
+      {
+        revision: Number(row.revision),
+        roleId: row.role === '' ? null : row.role,
+        taxCode: row.tax_code === '' ? null : row.tax_code,
+        archived: row.archived,
+        documentArchived: row.document_archived,
+        documentDraft: row.state === item.states.draft,
+        counterpartyId: row.party ?? '',
+        currency: row.currency ?? '',
+        company: row.company,
+      },
+    ]),
+  );
+}
+
+const factory = (kind: Kind): PostgresCapabilityOperationExecutorFactory =>
+  Object.freeze({
+    capabilityId: CAPABILITY[kind],
+    singleUseConfirmation: true,
+    verificationRefusal: {
+      code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+      reason: INVALID,
+    },
+    create(context: PostgresCapabilityOperationExecutorContext) {
+      const storage = context.projection(PROJECTION_FAMILY_IDS.storageTarget)
+        .payload as StorageTargetPayloadV1;
+      if (storage.kind !== 'storageTargetPayload')
+        throw new Error('open-item core expected the active storage target');
+      return new OpenItemCapabilityExecutor(context, storage, kind);
+    },
+  });
+
+/** The open-item core's capabilities, each a general engine (rule 19). */
+export const OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOperationExecutorFactory[] =
+  Object.freeze([
+    factory('issue'),
+    factory('apply'),
+    factory('void'),
+    factory('unapply'),
+  ]);

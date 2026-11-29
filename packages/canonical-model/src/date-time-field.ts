@@ -12,6 +12,12 @@ import { z } from 'zod';
  * `dateOnly` editor's midnight-UTC encoding is never used.
  */
 export const DATE_TIME_FIELD_READER = 39;
+/**
+ * LINE-ROWS-1 (G7): a date-time field on a line row, entered in its header's
+ * editor and shown in the header page's line table. Rung 66 (claimed as 62;
+ * renumbered above BILLING-G8's 64 at TRAIN-AH).
+ */
+export const LINE_DATE_TIME_FIELD_READER = 66;
 export const DATE_TIME_PATCH_VERSION = 'northstar.date-time-field/v1';
 export const DATE_TIME_VALUE_VERSION = 'northstar.date-time-value/v1';
 export const DATE_TIME_ZONE_SOURCES = [
@@ -440,9 +446,22 @@ const ADMITTED = new Set([
   'queries.selections.field.targetId',
   'surfaces.form.fields.fieldId',
   'surfaces.documentEditor.headerFields.fieldId',
+  // LINE-ROWS-1 (G7): a line row's own date-time, entered with its line and
+  // shown in its header page's line table.
+  'surfaces.documentEditor.lineFields.fieldId',
   'surfaces.composition.fields.field',
+  'surfaces.composition.children.columns.field',
   'surfaces.list.columns.field',
   'formulaRules.fieldAnchors',
+  // G1: an engine role that reads an instant reads the logical value's stored
+  // UTC instant (and checks its captured zone) through the engine-role
+  // resolver: billing's agreed service start and end and a period meter's
+  // reading instants. Other billing positions (a customer, a currency, a
+  // quantity, a reading) stay refused.
+  'billingPlans.bindings.agreedInterval.startFieldId',
+  'billingPlans.bindings.agreedInterval.endFieldId',
+  'billingPlans.bindings.arrearsSource.openingInstantFieldId',
+  'billingPlans.bindings.arrearsSource.closingInstantFieldId',
 ]);
 
 const CONSUMERS: readonly (readonly [string, string])[] = [

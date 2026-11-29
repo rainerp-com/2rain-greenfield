@@ -109,4 +109,15 @@ export const PRODUCT_SURFACE_GRAMMAR_BASELINE = Object.freeze([
     // the form's missing sections slot adds 2: 95 + 2 = 97.
     violationCount: 97,
   }),
+  Object.freeze({
+    moduleId: 'northstar.bookkeeping:module.bookkeeping_books',
+    packageId: 'northstar.bookkeeping:package.bookkeeping_books',
+    sourceDirectory: 'bookkeeping',
+    // MEASURED from the composed release (DOCUMENT-POSTING slice 1, was 6 at
+    // ACCOUNTING-1 1a-ii when Books declared no surface). Books now declares
+    // the journal draft and its lines with the standard list, detail and form
+    // surfaces each, the same generic surface shape (and debt) as Location's
+    // entity, which measures 13 for one entity.
+    violationCount: 23,
+  }),
 ] as const satisfies readonly ProductSurfaceGrammarBaselineEntry[]);

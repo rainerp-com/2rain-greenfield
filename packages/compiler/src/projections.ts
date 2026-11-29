@@ -1,16 +1,38 @@
 import { lowerDeclaredReports } from './declared-reports.js';
+import {
+  DOCUMENT_TAX_OPERATION_READER,
+  declaresDocumentTaxes,
+} from '../../canonical-model/src/document-tax.js';
+import {
+  DOCUMENT_POSTING_OPERATION_READER,
+  hasDocumentPosting,
+} from '../../canonical-model/src/document-posting.js';
+import {
+  bindLineTotals,
+  DERIVED_CHAIN_OPERATION_READER,
+  DERIVED_TOTAL_QUERY_READER,
+  LINE_TOTALS_OPERATION_READER,
+  ROLLUP_QUERY_READER,
+  type BoundLineTotals,
+  type CompiledDerivedField,
+  type CompiledTotalledRelation,
+} from '../../canonical-model/src/line-totals.js';
+import { zeroComparesStoredMoney } from '../../canonical-model/src/formula-validation-bindings.js';
+import {
+  bindOpenItems,
+  declaresOpenItems,
+  hasOpenItemPostings,
+  OPEN_ITEM_POSTING_READER,
+  OPEN_ITEM_OPERATION_READER,
+  type BoundOpenItems,
+} from '../../canonical-model/src/open-item.js';
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
 import {
   REPORT_ANALYSIS_READER,
   REPORT_MEASURE_READER,
 } from '../../canonical-model/src/declared-report-v2.js';
-import {
-  BILLING_READER,
-  BILLING_ALLOCATION_READER,
-  BILLING_ARREARS_READER,
-  BILLING_CYCLE_CALCULATION,
-  BILLING_CALCULATION_VERSION,
-} from '../../canonical-model/src/billing.js';
+import { billingReleaseTerms } from '../../canonical-model/src/billing.js';
+import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
   POPUP_READER,
   compiledPopups,
@@ -19,6 +41,11 @@ import { compilePresentation } from '../../canonical-model/src/surface-presentat
 import { PRESENTATION_READER } from '../../canonical-model/src/surface-presentation-schema.js';
 import {
   DATE_TIME_FIELD_READER,
+  LINE_DATE_TIME_FIELD_READER,
+  LINE_TRANSITION_OPERATION_READER,
+  LONG_LIFECYCLE_READER,
+  lineTransitionGuards,
+  LINE_RELATION_READER,
   RECORD_TEMPLATE_READER,
   RECORD_TEMPLATE_OPERATION_READER,
   hasRecordTemplateBinding,
@@ -33,6 +60,9 @@ import {
   MAP_VIEW_READER,
   BOARD_READER,
   COMPANY_ACCESS_INDEX_READER,
+  UNIQUE_SCOPE_SURFACE_READER,
+  uniqueScope,
+  foldsUniqueText,
   REPORT_SOURCE_READER,
   boardPresentation,
   type BoardSource,
@@ -71,7 +101,6 @@ import {
 import { LINE_CREATE_VALUES_SURFACE_FLOOR } from '../../canonical-model/src/surface-workspace.js';
 import type { compileDocuments } from './documents.js';
 import {
-  RECORD_CREATED_TRIGGER_READER,
   WORKFLOW_PAYLOAD_VERSION,
   WORKFLOW_RUNTIME_CAPABILITY,
   WORKFLOW_SURFACE_FLOOR,
@@ -308,6 +337,8 @@ export function lowerBaseProjectionPayloads(
     currentStorageTarget,
     compilerSemanticProfileVersion,
     verificationPackageRevision,
+    lineTotalsOf(verificationPackageRevision),
+    openItemsOf(verificationPackageRevision),
   );
   // The reversibility declaration (AI-UNDO-1) needs the compiled input
   // contracts, which only current-language releases carry. The dispatch
@@ -351,18 +382,44 @@ export function lowerBaseProjectionPayloads(
     hasSavedListLayouts(verificationPackageRevision) ? 3 : 1,
     hasMetrics(verificationPackageRevision) ? 4 : 1,
   );
-  const operationFloor = hasRecordTemplateBinding(verificationPackageRevision)
-    ? RECORD_TEMPLATE_OPERATION_READER
-    : hasBookingOperations(verificationPackageRevision)
-      ? bookingReaderFloor(verificationPackageRevision)
-      : formulaRules
-        ? requiredFormulaValidationOperationReader(
-            formulaRules.bindings.map(({ rule }) => rule),
-          )
-        : 'operationRoleNarrowings' in verificationPackageRevision &&
-            verificationPackageRevision.operationRoleNarrowings
-          ? 2
-          : 1;
+  // ADR-0094: the line-totals reader is the highest operation floor; it
+  // claims every reader below it.
+  const lineTotals = lineTotalsOf(verificationPackageRevision);
+  // X12: a derived chain's reader tops the ladder, then (G12) the open-item
+  // posting reader, then the document-tax
+  // reader (TAX-2, an issue's tax block), then the line-transition reader
+  // (LINE-ROWS-1), then the document-posting reader (DOCUMENT-POSTING), then
+  // the open-item reader (OPEN-ITEM-1).
+  const operationFloor = lineTotals.chained
+    ? DERIVED_CHAIN_OPERATION_READER
+    : hasOpenItemPostings(verificationPackageRevision)
+      ? OPEN_ITEM_POSTING_READER
+      : declaresDocumentTaxes(verificationPackageRevision)
+        ? DOCUMENT_TAX_OPERATION_READER
+        : lineTransitionGuards(verificationPackageRevision).size > 0
+          ? LINE_TRANSITION_OPERATION_READER
+          : hasDocumentPosting(verificationPackageRevision)
+            ? DOCUMENT_POSTING_OPERATION_READER
+            : declaresOpenItems(verificationPackageRevision)
+              ? OPEN_ITEM_OPERATION_READER
+              : lineTotals.derived.size ||
+                  lineTotals.createOnly.size ||
+                  lineTotals.totalled.size ||
+                  zeroComparesStoredMoney(verificationPackageRevision)
+                ? LINE_TOTALS_OPERATION_READER
+                : hasRecordTemplateBinding(verificationPackageRevision)
+                  ? RECORD_TEMPLATE_OPERATION_READER
+                  : hasBookingOperations(verificationPackageRevision)
+                    ? bookingReaderFloor(verificationPackageRevision)
+                    : formulaRules
+                      ? requiredFormulaValidationOperationReader(
+                          formulaRules.bindings.map(({ rule }) => rule),
+                        )
+                      : 'operationRoleNarrowings' in
+                            verificationPackageRevision &&
+                          verificationPackageRevision.operationRoleNarrowings
+                        ? 2
+                        : 1;
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
@@ -383,10 +440,16 @@ export function lowerBaseProjectionPayloads(
       packageScope,
       queryCatalogPayload(packageRevision, currentStorageTarget),
       undefined,
-      calculatedFields.length > 0
+      calculatedFields.length > 0 || lineTotals.rollups.size > 0
         ? {
             ...runtimeCapabilities[PROJECTION_FAMILY_IDS.queryCatalog],
-            minimumVersion: CALCULATED_DISPLAY_QUERY_READER,
+            minimumVersion: Math.max(
+              calculatedFields.length > 0 ? CALCULATED_DISPLAY_QUERY_READER : 0,
+              lineTotals.rollups.size > 0 ? ROLLUP_QUERY_READER : 0,
+              lineTotals.derivedTotals.size > 0
+                ? DERIVED_TOTAL_QUERY_READER
+                : 0,
+            ),
           }
         : undefined,
     ),
@@ -436,7 +499,11 @@ export function lowerBaseProjectionPayloads(
       PROJECTION_FAMILY_IDS.verificationPlan,
       namespace,
       packageScope,
-      verificationPlanPayload(verificationPackageRevision, formulaRules),
+      verificationPlanPayload(
+        verificationPackageRevision,
+        formulaRules,
+        previousStorageTarget,
+      ),
     ),
   ];
   if (isModuleV1) {
@@ -601,7 +668,16 @@ export function lowerBaseProjectionPayloads(
           ...projection.requiredRuntimeCapability,
           minimumVersion: Math.max(
             projection.requiredRuntimeCapability.minimumVersion,
-            DATE_TIME_FIELD_READER,
+            // LINE-ROWS-1 (G7): a line row's date-time needs the line rung.
+            dateTimeBindings.some((binding) =>
+              packageRevision.relations.some(
+                (relation) =>
+                  relation.ownership === 'parentScopedChild' &&
+                  relation.sourceEntity.targetId === binding.entityId,
+              ),
+            )
+              ? LINE_DATE_TIME_FIELD_READER
+              : DATE_TIME_FIELD_READER,
           ),
         };
     }
@@ -677,27 +753,23 @@ export function lowerBaseProjectionPayloads(
       (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
     )!;
     const billingPlans = verificationPackageRevision.billingPlans;
-    const hasAgreedInterval = billingPlans.some(
-      (p) => p.bindings?.agreedInterval,
-    );
-    const hasArrears = billingPlans.some((p) => p.bindings?.arrearsSource);
+    // G1: each role read beyond a stored value of the billed record, as the
+    // binder resolved it (the binding check has already refused a plan whose
+    // roles cannot bind). Omitted when every role reads as before.
+    const roleBindings = billingRoleBindings(verificationPackageRevision) ?? [];
+    const terms = billingReleaseTerms(billingPlans, roleBindings);
     surface.payload = {
       ...(surface.payload as object),
       billingPlans,
-      ...(hasAgreedInterval && {
-        billingCalculationVersion: hasArrears
-          ? BILLING_CYCLE_CALCULATION
-          : BILLING_CALCULATION_VERSION,
+      ...(roleBindings.length > 0 && { billingRoleSources: roleBindings }),
+      ...(terms.calculation && {
+        billingCalculationVersion: terms.calculation,
       }),
     };
     surface.requiredRuntimeCapability = {
       ...surface.requiredRuntimeCapability,
       minimumVersion: Math.max(
-        hasArrears
-          ? BILLING_ARREARS_READER
-          : hasAgreedInterval
-            ? BILLING_ALLOCATION_READER
-            : BILLING_READER,
+        terms.floor,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
     };
@@ -719,19 +791,21 @@ export function appendWorkflowProjection(
   const surface = plans.find(
     ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
   )!;
-  const generalTrigger = assertWorkflowTriggers(
+  // Each member raises the floor to its own rung (B6), never "any object".
+  const triggerFloor = assertWorkflowTriggers(
     revision.workflows,
     plans.find(
       ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.storageTarget,
     )?.payload,
     operations,
+    revision,
   );
   surface.requiredRuntimeCapability = {
     ...surface.requiredRuntimeCapability,
     minimumVersion: Math.max(
       surface.requiredRuntimeCapability.minimumVersion,
       WORKFLOW_SURFACE_FLOOR,
-      generalTrigger ? RECORD_CREATED_TRIGGER_READER : 0,
+      triggerFloor,
     ),
   };
   plans.push(
@@ -1030,11 +1104,48 @@ function resolvedEffect(
   };
 }
 
+/**
+ * The bound ADR-0094 declarations. The compiler refuses a revision whose
+ * declarations do not bind before any projection is lowered, so a refusal
+ * here is unreachable for a compiled release and reads as none.
+ */
+export function lineTotalsOf(
+  revision: VersionedNormalizedApplicationPackage,
+): BoundLineTotals {
+  const bound = bindLineTotals(revision);
+  return bound.status === 'bound'
+    ? bound.binding
+    : {
+        derived: new Map(),
+        totalled: new Map(),
+        rollups: new Map(),
+        createOnly: new Map(),
+        derivedTotals: new Map(),
+        chained: false,
+        declared: false,
+      };
+}
+
+/**
+ * The bound open-item declarations (OPEN-ITEM-1). The compiler refuses a
+ * revision whose declarations do not bind before any projection is lowered.
+ */
+export function openItemsOf(
+  revision: VersionedNormalizedApplicationPackage,
+): BoundOpenItems {
+  const bound = bindOpenItems(revision);
+  return bound.status === 'bound'
+    ? bound.binding
+    : { declared: false, operations: new Map(), protectedFields: new Map() };
+}
+
 function operationCatalogPayload(
   packageRevision: NormalizedApplicationPackage,
   storageTarget: StorageTargetPayloadV1 | null,
   compilerSemanticProfileVersion: CompilerSemanticProfileVersion,
   original: VersionedNormalizedApplicationPackage,
+  lineTotals: BoundLineTotals,
+  openItems: BoundOpenItems,
 ): unknown {
   // Only authored capability Task bindings introduce this envelope. Existing
   // record/revision-only commands retain their exact closed contracts and bytes.
@@ -1082,6 +1193,8 @@ function operationCatalogPayload(
   const stateFieldIds = new Set(
     packageRevision.stateMachines.map((machine) => machine.stateField.fieldId),
   );
+  // LINE-ROWS-1 (G6): a line transition names the header states it moves in.
+  const lineGuards = lineTransitionGuards(packageRevision);
   const excludedRoles = groupBy(
     'operationRoleNarrowings' in original
       ? (original.operationRoleNarrowings ?? [])
@@ -1095,7 +1208,14 @@ function operationCatalogPayload(
       ...('booking' in operation && operation.booking
         ? { booking: operation.booking }
         : {}),
+      ...('documentPosting' in operation && operation.documentPosting
+        ? { documentPosting: operation.documentPosting }
+        : {}),
       effect: resolvedEffect(operation.effect, packageRevision),
+      // OPEN-ITEM-1: the compiled binding an issue or apply executes by.
+      ...(openItems.operations.has(operation.operationId)
+        ? { openItem: openItems.operations.get(operation.operationId) }
+        : {}),
       // Declared command words (presentation only); absent, the reader derives
       // a label from the id, so every existing catalog byte is unchanged.
       ...('label' in operation && typeof operation.label === 'string'
@@ -1103,6 +1223,9 @@ function operationCatalogPayload(
         : {}),
       lifecycle: operation.lifecycle,
       operationId: operation.operationId,
+      ...(lineGuards.has(operation.operationId)
+        ? { parentStates: lineGuards.get(operation.operationId) }
+        : {}),
       ...(excludedRoles.has(operation.operationId)
         ? {
             excludedRoleKeys: excludedRoles
@@ -1138,8 +1261,25 @@ function operationCatalogPayload(
                 : undefined,
               compilerSemanticProfileVersion,
               'booking' in operation ||
+                openItems.operations.has(operation.operationId) ||
                 argumentOperations.has(operation.operationId),
               templateOperations.has(operation.operationId),
+              'entity' in operation.effect
+                ? {
+                    derived: lineTotals.derived.get(
+                      operation.effect.entity.targetId,
+                    ),
+                    createOnly: lineTotals.createOnly.get(
+                      operation.effect.entity.targetId,
+                    ),
+                    totalled: lineTotals.totalled.get(
+                      operation.effect.entity.targetId,
+                    ),
+                    protectedIds: openItems.protectedFields.get(
+                      operation.effect.entity.targetId,
+                    ),
+                  }
+                : {},
             ),
             infrastructure: {
               archiveRepresentation: 'nullableArchivedAt',
@@ -1363,7 +1503,33 @@ function surfaceManifestPayload(
         (layout) => layout.placementRuleVersion === 1,
       ),
   );
+  // LINE-ROWS-1: a line's create-time links, or a dataset column naming a
+  // link of its own rows.
+  const lineRelations =
+    original.surfaces.some(
+      (surface) =>
+        'documentEditor' in surface &&
+        (surface.documentEditor as SurfaceDocumentEditor | undefined)
+          ?.lineRelations !== undefined,
+    ) ||
+    [...compositions.values()].some((value) =>
+      value?.children.some((child) =>
+        child.columns.some((column) => relationIds.has(column.field)),
+      ),
+    );
+  const uniqueFields = original.fields.flatMap((field) => {
+    const scope = uniqueScope(field.businessKey);
+    return scope ? [{ fieldId: field.fieldId, label: field.label, scope }] : [];
+  });
   const surfaceFloor = Math.max(
+    uniqueFields.length ? UNIQUE_SCOPE_SURFACE_READER : 0,
+    lineRelations ? LINE_RELATION_READER : 0,
+    // LINE-ROWS-1 (G6): a progression of more than eight lifecycle steps.
+    [...compositions.values()].some(
+      (value) => (value?.presentation?.progression?.steps.length ?? 0) > 8,
+    )
+      ? LONG_LIFECYCLE_READER
+      : 0,
     hasRecordTemplateBinding(original) ? RECORD_TEMPLATE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'map') ? MAP_VIEW_READER : 0,
     original.surfaces.some(
@@ -1414,6 +1580,7 @@ function surfaceManifestPayload(
   return {
     payload: {
       kind: 'surfaceManifestPayload',
+      ...(uniqueFields.length ? { uniqueFields } : {}),
       ...(navigation ? { navigation } : {}),
       schemaVersion: payloadSchemaVersion,
       surfaces: packageRevision.surfaces.map((surface) => {
@@ -2507,6 +2674,7 @@ function agentFigureLabels(figures: SurfaceListFigures) {
 function verificationPlanPayload(
   packageRevision: VersionedNormalizedApplicationPackage,
   formulaRules: FormulaRulePayload | null,
+  previousStorageTarget: StorageTargetPayloadV1 | null,
 ): unknown {
   const scenarios: Array<Record<string, unknown>> = [];
   const addScenario = (scenario: Record<string, unknown>) => {
@@ -2590,10 +2758,28 @@ function verificationPlanPayload(
   const materializedStateFieldIds = new Set(
     packageRevision.stateMachines.map((machine) => machine.stateField.fieldId),
   );
+  // OPEN-ITEM-1: the same shape for an open item's core-written figures and
+  // number. No create populates them (they leave every input; the core writes
+  // them at issue), so a probe through the create has no contract to probe.
+  // An application type has no create at all: only the core writes it.
+  const openItems = openItemsOf(packageRevision);
+  const coreWrittenFieldIds = new Set(
+    [...openItems.protectedFields.values()].flatMap((fields) => [...fields]),
+  );
+  const coreWrittenEntityIds = new Set(
+    [...openItems.operations.values()].flatMap((binding) =>
+      binding.bindingVersion === 'openItem.apply/v1' ||
+      binding.bindingVersion === 'openItem.unapply/v1'
+        ? [binding.application.entityId]
+        : [],
+    ),
+  );
   for (const field of packageRevision.fields.filter(
     (entry) =>
       entry.lifecycle === 'active' &&
-      !materializedStateFieldIds.has(entry.fieldId),
+      !materializedStateFieldIds.has(entry.fieldId) &&
+      !coreWrittenFieldIds.has(entry.fieldId) &&
+      !coreWrittenEntityIds.has(entry.entity.targetId),
   )) {
     if (field.fieldType.kind === 'enumFieldType') {
       addScenario({
@@ -2613,11 +2799,30 @@ function verificationPlanPayload(
         subjectId: field.fieldId,
       });
     }
-    if (field.businessKey === 'tenantEnvironmentCaseInsensitiveUnique') {
+    // On a populated table the approved attempt builds and verifies the new
+    // index after admission. Probe its enforcement on subsequent releases;
+    // indexes on same-plan tables are already present during admission.
+    const scope = uniqueScope(field.businessKey);
+    const existingTable = scope
+      ? previousStorageTarget?.entities.find(
+          (e) => e.entityId === field.entity.targetId,
+        )
+      : undefined;
+    if (
+      existingTable &&
+      !existingTable.columns.some((c) => c.canonicalFieldId === field.fieldId)
+    )
+      continue;
+    const fold = foldsUniqueText(field);
+    if (fold || (scope && field.fieldType.kind === 'integerFieldType')) {
       addScenario({
         entityId: field.entity.targetId,
-        kind: 'uniquenessFold',
-        nfkcPolicy: 'preserveCompatibilityDistinctions',
+        ...(fold
+          ? {
+              kind: 'uniquenessFold',
+              nfkcPolicy: 'preserveCompatibilityDistinctions',
+            }
+          : { kind: 'uniquenessExact' }),
         probePolarity: 'positiveAndNegative',
         provider: 'realPostgresql',
         subjectId: field.fieldId,
@@ -2626,7 +2831,9 @@ function verificationPlanPayload(
   }
   for (const relation of packageRevision.relations.filter(
     (entry) =>
-      entry.lifecycle === 'active' && entry.archiveBehavior === 'restrict',
+      entry.lifecycle === 'active' &&
+      entry.archiveBehavior === 'restrict' &&
+      !coreWrittenEntityIds.has(entry.sourceEntity.targetId),
   )) {
     addScenario({
       entityId: relation.sourceEntity.targetId,
@@ -2638,7 +2845,10 @@ function verificationPlanPayload(
     });
   }
   for (const query of packageRevision.queries.filter(
-    (entry) => entry.lifecycle === 'active' && entry.queryType === 'resolve',
+    (entry) =>
+      entry.lifecycle === 'active' &&
+      entry.queryType === 'resolve' &&
+      !coreWrittenEntityIds.has(entry.sourceEntity.targetId),
   )) {
     addScenario({
       entityId: query.sourceEntity.targetId,
@@ -2649,7 +2859,8 @@ function verificationPlanPayload(
     });
   }
   for (const entity of packageRevision.entities.filter(
-    (entry) => entry.lifecycle === 'active',
+    (entry) =>
+      entry.lifecycle === 'active' && !coreWrittenEntityIds.has(entry.entityId),
   )) {
     addScenario({
       entityId: entity.entityId,
@@ -2678,6 +2889,13 @@ function operationInputContract(
   compilerSemanticProfileVersion: CompilerSemanticProfileVersion,
   capabilityArguments: boolean,
   templateCreate: boolean,
+  lineTotals: {
+    readonly derived?: readonly CompiledDerivedField[] | undefined;
+    readonly createOnly?: readonly string[] | undefined;
+    readonly totalled?: readonly CompiledTotalledRelation[] | undefined;
+    /** OPEN-ITEM-1: core-written role fields, out of every input. */
+    readonly protectedIds?: ReadonlySet<string> | undefined;
+  },
 ): unknown {
   const effectKind = operation.effect.kind;
   const capabilityRecordScope = effectKind === 'registeredCapabilityEffect';
@@ -2689,10 +2907,26 @@ function operationInputContract(
       ? (field.numbering as FieldNumbering | undefined)
       : undefined;
   const allFields = allEntityFields;
-  const fields = allFields.filter((field) => !numberingOf(field));
+  // ADR-0094: a derived value is nobody's input, on create or update; a
+  // create-only field leaves the update's writable set. Each is named by its
+  // own key, emitted only when declared.
+  const derivedIds = new Set(
+    (lineTotals.derived ?? []).map(({ fieldId }) => fieldId),
+  );
+  const createOnlyIds = new Set(
+    effectKind === 'updateRecordEffect' ? (lineTotals.createOnly ?? []) : [],
+  );
+  const fields = allFields.filter(
+    (field) =>
+      !numberingOf(field) &&
+      !derivedIds.has(field.fieldId) &&
+      !createOnlyIds.has(field.fieldId) &&
+      !lineTotals.protectedIds?.has(field.fieldId),
+  );
+  // A number assigned at issue (OPEN-ITEM-1) is the core's, never a create's.
   const assignedFields = allFields.flatMap((field) => {
     const numbering = numberingOf(field);
-    return numbering
+    return numbering && !numbering.assignOn
       ? [
           {
             classification:
@@ -2774,10 +3008,9 @@ function operationInputContract(
               : [],
           fieldId: field.fieldId,
           fieldKind: field.fieldType.kind,
-          normalization:
-            field.businessKey === 'tenantEnvironmentCaseInsensitiveUnique'
-              ? 'unicodeCaseFoldNoCompatibilityNormalization'
-              : 'none',
+          normalization: foldsUniqueText(field)
+            ? 'unicodeCaseFoldNoCompatibilityNormalization'
+            : 'none',
           required: field.presence === 'required',
           temporal:
             field.fieldType.kind === 'dateFieldType'
@@ -2824,6 +3057,18 @@ function operationInputContract(
     ...(systemInput ? { systemInput } : {}),
     ...(effectKind === 'createRecordEffect' && assignedFields.length > 0
       ? { assignedFields }
+      : {}),
+    ...(writesFields && lineTotals.derived?.length
+      ? { derivedFields: lineTotals.derived }
+      : {}),
+    ...(createOnlyIds.size > 0
+      ? { createOnlyFieldIds: [...createOnlyIds].sort(compare) }
+      : {}),
+    ...((writesFields ||
+      effectKind === 'archiveRecordEffect' ||
+      effectKind === 'restoreRecordEffect') &&
+    lineTotals.totalled?.length
+      ? { totalledRelations: lineTotals.totalled }
       : {}),
     writableFieldIds: writesFields
       ? fields.map((field) => field.fieldId).sort(compare)

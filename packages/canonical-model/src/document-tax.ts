@@ -1,0 +1,326 @@
+import { z } from 'zod';
+
+import type { VersionedNormalizedApplicationPackage } from './schemas.js';
+import type { DocumentTaxDeclaration } from './document-tax-schema.js';
+
+/**
+ * TAX-2: document tax (docs/design-notes/TAX-2.md and its design read). Any
+ * document type that carries an issuing role with lines (today: an open item)
+ * declares tax with one `documentTaxes` entry: the line field holding each
+ * line's catalog code, optional line exemption fields, an optional tax-point
+ * date, and the core-written tax total. Everything else (lines, line amounts,
+ * document date, currency, subtotal, total, direction and side) is read from
+ * the issuing role, so one block serves a rental invoice, a distributor
+ * invoice, a clinic charge and a purchase bill (input tax) unchanged.
+ *
+ * At issue the platform assesses the document from its STORED lines at the
+ * rate in force on its tax point (the declared date, else the document date),
+ * rounded once per component per document, and freezes the grand total
+ * (subtotal + tax). Tenant code never computes tax.
+ *
+ * The binder refuses by name what the assessment could not keep safe: a type
+ * with no issuing role or no lines, no document date to fall back to, a
+ * second entry for one type, a money scale above the catalog's 6 places, a
+ * line code that is not a required text field, half an exemption pair, a
+ * tax point that is not a date, a credit-side type with no declared tax point
+ * (a credit reverses at the original's rate), and a tax total that a generic
+ * write could set or that is not an optional exact decimal at the item's
+ * scale. Omission emits nothing, so a release without the key keeps the bytes
+ * the preceding compiler produced.
+ */
+// Operation catalog reader 14 reads an issue binding's tax block (TAX-2).
+// Assigned by the orchestrator (NUMBER-RESERVATIONS.md; 12 and 13 belong to
+// packets not yet merged); it claims every reader below.
+export const DOCUMENT_TAX_OPERATION_READER = 14;
+export const DOCUMENT_TAX_BINDING_VERSION = 'documentTax/v1' as const;
+/** The largest money scale the tax catalog computes at (0081: scale 0-6). */
+export const DOCUMENT_TAX_MAXIMUM_SCALE = 6;
+/** The tax catalog's code grammar (0072_tax_catalog.sql's CHECK). A
+ * supplier checks a code it writes against it, exactly, never trimmed. */
+export const TAX_CODE_PATTERN = /^[A-Z0-9][A-Z0-9_-]{0,31}$/u;
+
+export {
+  documentTaxSchemas,
+  type DocumentTaxDeclaration,
+} from './document-tax-schema.js';
+
+const ID =
+  /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u;
+const id = z.string().max(180).regex(ID);
+
+/** The compiled tax block an issue binding carries: field IDs, no columns. */
+export const DocumentTaxBinding = z.strictObject({
+  bindingVersion: z.literal(DOCUMENT_TAX_BINDING_VERSION),
+  /** receivable = output tax, payable = input tax. */
+  direction: z.enum(['output', 'input']),
+  /** debit side = a charge, credit side = a credit. Amounts stay positive. */
+  effect: z.enum(['charge', 'credit']),
+  documentDateFieldId: id,
+  taxPointFieldId: id.optional(),
+  taxTotalFieldId: id,
+  lineTaxCodeFieldId: id,
+  lineExemptionReasonFieldId: id.optional(),
+  lineExemptComponentsFieldId: id.optional(),
+});
+export type DocumentTaxBinding = z.infer<typeof DocumentTaxBinding>;
+
+/** What the binder reads of an issuing role: the open item's declaration. */
+export interface DocumentTaxIssuer {
+  readonly entityId: string;
+  readonly direction: 'receivable' | 'payable';
+  readonly side: 'debit' | 'credit';
+  readonly documentDateFieldId?: string | undefined;
+  /** The issuing role's own written figures (a tax total is not one). */
+  readonly roleFieldIds: readonly string[];
+  readonly lineEntityId?: string | undefined;
+  readonly scale: number;
+}
+
+export type DocumentTaxesBinding =
+  | {
+      readonly status: 'bound';
+      /** The tax block by document entity ID. */
+      readonly taxes: ReadonlyMap<string, DocumentTaxBinding>;
+    }
+  | {
+      readonly status: 'refused';
+      readonly path: string;
+      readonly subjectId: string;
+      readonly message: string;
+    };
+
+type PackageV6 = Extract<
+  VersionedNormalizedApplicationPackage,
+  { languageVersion: 'v6' }
+>;
+type Field = PackageV6['fields'][number];
+
+export function documentTaxDeclarationsOf(
+  revision: VersionedNormalizedApplicationPackage,
+): readonly DocumentTaxDeclaration[] {
+  if (revision.languageVersion !== 'v6') return [];
+  return (
+    (
+      revision as PackageV6 & {
+        documentTaxes?: readonly DocumentTaxDeclaration[];
+      }
+    ).documentTaxes ?? []
+  );
+}
+
+/** True when the revision declares document tax (the reader floor). */
+export function declaresDocumentTaxes(
+  revision: VersionedNormalizedApplicationPackage,
+): boolean {
+  return documentTaxDeclarationsOf(revision).length > 0;
+}
+
+/** True when an untyped normalized definition carries the key. */
+export function hasDocumentTaxes(definition: unknown): boolean {
+  return (
+    typeof definition === 'object' &&
+    definition !== null &&
+    Array.isArray((definition as { documentTaxes?: unknown }).documentTaxes) &&
+    (definition as { documentTaxes: unknown[] }).documentTaxes.length > 0
+  );
+}
+
+/**
+ * Binds every `documentTaxes` entry against the issuing roles already bound.
+ * A revision without the key binds to an empty map.
+ */
+export function bindDocumentTaxes(
+  revision: VersionedNormalizedApplicationPackage,
+  issuers: ReadonlyMap<string, DocumentTaxIssuer>,
+): DocumentTaxesBinding {
+  const declarations = documentTaxDeclarationsOf(revision);
+  const taxes = new Map<string, DocumentTaxBinding>();
+  if (declarations.length === 0) return { status: 'bound', taxes };
+  const v6 = revision as PackageV6 & {
+    rollups?: readonly { readonly fieldId: string }[];
+    derivedDecimals?: readonly { readonly fieldId: string }[];
+  };
+  const path = '$.documentTaxes';
+  const refuse = (
+    subjectId: string,
+    message: string,
+  ): DocumentTaxesBinding => ({
+    status: 'refused',
+    path,
+    subjectId,
+    message,
+  });
+  const fields = new Map<string, Field>(v6.fields.map((f) => [f.fieldId, f]));
+  const computed = new Set([
+    ...(v6.rollups ?? []).map((r) => r.fieldId),
+    ...(v6.derivedDecimals ?? []).map((d) => d.fieldId),
+  ]);
+  const fieldOf = (
+    entityId: string | undefined,
+    fieldId: string | undefined,
+  ) => {
+    const field = fieldId === undefined ? undefined : fields.get(fieldId);
+    return field &&
+      entityId !== undefined &&
+      field.entity.targetId === entityId &&
+      field.lifecycle === 'active'
+      ? field
+      : undefined;
+  };
+  for (const declaration of declarations) {
+    const subject = declaration.entityId;
+    const issuer = issuers.get(declaration.entityId);
+    if (!issuer || issuer.lineEntityId === undefined)
+      return refuse(
+        subject,
+        'Tax is declared on a document type that carries an issuing role with lines.',
+      );
+    if (taxes.has(declaration.entityId))
+      return refuse(subject, 'Declare tax on a document type once.');
+    if (issuer.documentDateFieldId === undefined)
+      return refuse(
+        subject,
+        'A taxed document declares its document date: the tax point falls back to it.',
+      );
+    if (issuer.scale > DOCUMENT_TAX_MAXIMUM_SCALE)
+      return refuse(
+        subject,
+        `A taxed document's money scale is at most ${String(DOCUMENT_TAX_MAXIMUM_SCALE)} places.`,
+      );
+    const code = fieldOf(issuer.lineEntityId, declaration.lineTaxCodeFieldId);
+    if (
+      !code ||
+      code.fieldType.kind !== 'textFieldType' ||
+      code.presence !== 'required'
+    )
+      return refuse(
+        declaration.lineTaxCodeFieldId,
+        'The line tax code is a required text field of the line type, holding a catalog code.',
+      );
+    const reason = declaration.lineExemptionReasonFieldId;
+    const exempt = declaration.lineExemptComponentsFieldId;
+    if ((reason === undefined) !== (exempt === undefined))
+      return refuse(
+        reason ?? exempt ?? subject,
+        'A line exemption declares its reason and the components it exempts together.',
+      );
+    for (const fieldId of [reason, exempt])
+      if (
+        fieldId !== undefined &&
+        (fieldOf(issuer.lineEntityId, fieldId)?.fieldType.kind !==
+          'textFieldType' ||
+          fieldId === declaration.lineTaxCodeFieldId ||
+          reason === exempt)
+      )
+        return refuse(
+          fieldId,
+          'A line exemption field is its own text field of the line type.',
+        );
+    if (
+      declaration.taxPointFieldId !== undefined &&
+      fieldOf(declaration.entityId, declaration.taxPointFieldId)?.fieldType
+        .kind !== 'dateFieldType'
+    )
+      return refuse(
+        declaration.taxPointFieldId,
+        'The tax point is a date field of the document.',
+      );
+    if (issuer.side === 'credit' && declaration.taxPointFieldId === undefined)
+      return refuse(
+        subject,
+        "A credit-side taxed document declares its tax point: the original document's, so a credit reverses at the rate the original bore.",
+      );
+    const total = fieldOf(declaration.entityId, declaration.taxTotalFieldId);
+    if (
+      !total ||
+      total.fieldType.kind !== 'exactDecimalFieldType' ||
+      total.fieldType.scale !== issuer.scale
+    )
+      return refuse(
+        declaration.taxTotalFieldId,
+        'The tax total is an exact decimal field of the document at its money scale.',
+      );
+    if (
+      issuer.roleFieldIds.includes(declaration.taxTotalFieldId) ||
+      declaration.taxTotalFieldId === declaration.taxPointFieldId
+    )
+      return refuse(
+        declaration.taxTotalFieldId,
+        'The tax total is its own field, apart from every issuing role.',
+      );
+    if (computed.has(declaration.taxTotalFieldId))
+      return refuse(
+        declaration.taxTotalFieldId,
+        'The core writes the tax total at issue; it is not a total or derived value.',
+      );
+    if (total.presence === 'required')
+      return refuse(
+        declaration.taxTotalFieldId,
+        'The tax total is absent on a draft, so the field is optional.',
+      );
+    taxes.set(declaration.entityId, {
+      bindingVersion: DOCUMENT_TAX_BINDING_VERSION,
+      direction: issuer.direction === 'receivable' ? 'output' : 'input',
+      effect: issuer.side === 'debit' ? 'charge' : 'credit',
+      documentDateFieldId: issuer.documentDateFieldId,
+      ...(declaration.taxPointFieldId !== undefined
+        ? { taxPointFieldId: declaration.taxPointFieldId }
+        : {}),
+      taxTotalFieldId: declaration.taxTotalFieldId,
+      lineTaxCodeFieldId: declaration.lineTaxCodeFieldId,
+      ...(reason !== undefined && exempt !== undefined
+        ? {
+            lineExemptionReasonFieldId: reason,
+            lineExemptComponentsFieldId: exempt,
+          }
+        : {}),
+    });
+  }
+  return { status: 'bound', taxes };
+}
+
+const COMPONENT = /^[a-z0-9][a-z0-9.-]{0,63}$/u;
+
+/**
+ * A line's exemption as the assessment takes it, from the line's STORED
+ * reason and component list. Both blank: no exemption. One without the
+ * other, or a component ID that is not one, refuses by name: a typo must
+ * never fall through to "taxed" or to "exempt".
+ */
+export function lineExemptions(
+  lineId: string,
+  reason: string | null,
+  components: string | null,
+):
+  | { readonly ok: true; readonly exemptions: readonly LineExemption[] }
+  | { readonly ok: false } {
+  const why = (reason ?? '').trim();
+  const ids = (components ?? '')
+    .split(/[\s,]+/u)
+    .filter((part) => part.length > 0);
+  if (why === '' && ids.length === 0) return { ok: true, exemptions: [] };
+  if (
+    why === '' ||
+    ids.length === 0 ||
+    why.length > 500 ||
+    ids.some((part) => !COMPONENT.test(part)) ||
+    new Set(ids).size !== ids.length
+  )
+    return { ok: false };
+  return {
+    ok: true,
+    exemptions: ids.map((componentId) => ({
+      componentId,
+      scope: 'line' as const,
+      lineId,
+      reason: why,
+    })),
+  };
+}
+
+export interface LineExemption {
+  readonly componentId: string;
+  readonly scope: 'line';
+  readonly lineId: string;
+  readonly reason: string;
+}

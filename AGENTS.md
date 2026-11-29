@@ -37,7 +37,9 @@ chartered once, worked continuously and merged on CI green. **A vertical is neve
 splits only at a user-observable boundary, and only by the orchestrator.
 
 **Partition by dependency, not by file.** The serialization in this codebase is
-the mount chain — `builder.ts`, the release lineage, the migration number — plus
+the mount chain — `builder.ts`, the release lineage, the migration number (in build mode, renumbered at merge by
+`scripts/renumber-migrations.mjs` and `scripts/renumber-rungs.mjs`; strict mode:
+still serializes) — plus
 the posting kernel and the three record files. Two verticals that both mount a
 module or both enter the posting kernel run **one after the other**; leases
 between them are pointless; two that share none of that run in parallel with no
@@ -101,9 +103,10 @@ continues. Mechanics: `mission-cadence`.
 
 ## 5. Gates
 
-- [Tiered CI](docs/execution/evidence-on-demand.md#packet-and-main-ci) runs quick on docs-only main ranges and full on executable, Critical or unbound ranges. Before pushing, run `node scripts/check-merge-window.mjs <owner> <tip>`. Executable or Critical integrations need an exact full green on that tip.
-- Lanes run no local PostgreSQL, so a migration or release change gets its schema snapshots from CI, never by hand: `gh workflow run evidence.yml --ref <branch carrying the workflow> -f mode=snapshots -f ref=<branch or full sha>`, then `gh run download <run-id> -n schema-snapshots-<full sha> -D <dir>` and copy `db/schema.snapshot.json` and `test/postgres/fresh-tenant-full-replay-schema.snapshot.json` in. [Details](docs/execution/evidence-on-demand.md#regenerating-the-schema-snapshots-without-postgresql-ci-9). The PostgreSQL shards each stay under an estimated time budget, checked by `pnpm preflight` ([how](docs/execution/evidence-on-demand.md#postgresql-shard-time-budget-ci-9)).
-- Integrate up to three consecutive `--no-ff` merges on current main. Record each second parent in its own review-log row as `merged — no Critical path` or `merged — unread`.
+- For the [merge queue](docs/execution/evidence-on-demand.md#packet-and-main-ci), lanes may open PRs from `packet/<ID>`. Include `docs/execution/packets/<ID>.md` with its PR run URL before queueing. A pending CI tier is ineligible. The orchestrator queues PRs, with a Critical read first for changes to `.github/` or §4 Critical paths.
+- Each queue entry must pass full CI on its cumulative SHA. Migration and rung PRs use the train until MERGE-QUEUE-1 control 4 is green and HOT-FILES-1 is on main. The orchestrator batches ledger and review-log rows on the fallback train.
+- Lanes never push main, use `--admin` or bypass a ruleset. Before every direct main push the orchestrator runs `node scripts/check-merge-window.mjs <owner> <tip>`. Executable or Critical ranges and red main require exact full green. Live main queue commits are ineligible for trains.
+- Lanes get migration and release schema snapshots [from CI](docs/execution/evidence-on-demand.md#regenerating-the-schema-snapshots-without-postgresql-ci-9). The evidence workflow runs up to five named tests in files mode. Preflight checks the [PostgreSQL shard budget](docs/execution/evidence-on-demand.md#postgresql-shard-time-budget-ci-9).
 - **Evidence depth is proportionate.** One discriminating red per claim that a
   silent harm cannot happen. Elsewhere: tests. Nothing else is owed.
 - Docs-only commits re-run `scripts/check-records.sh` only; CI covers the rest
@@ -159,4 +162,4 @@ packet at a time; the tier matrix and the Fable confirm; the two-REVISE cap and
 the convergence questions; Band A negative controls outside the Critical set;
 the local full matrix as the acceptance gate; four parallel lanes; the
 orchestrator-never-edits rule; unbounded packet records. Each is preserved
-verbatim in the skills' `ARCHIVE.md` files with its date and its incidents.
+in the skills' `ARCHIVE.md` files with its date and its incidents.

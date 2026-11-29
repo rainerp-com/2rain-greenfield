@@ -53,6 +53,7 @@ import {
   SHARED_LIST_QUERY_VERSION,
 } from '../../../packages/runtime/src/list-behavior/index.js';
 
+import { compactCardFacts } from './compact-card.js';
 import { escapeHtml, shortIdentity } from './html.js';
 import {
   presentRow,
@@ -1801,10 +1802,11 @@ function renderListSurfaceContent(
   const selectable = hasNamedSlot(surface, 'bulkActions');
   const formId = bulkSelectionFormId(surface);
   const recordLabel = entityLabel(surface);
+  const cardFact = compactCardFacts(surface.fieldIds);
   return `<section class="panel data-panel" data-data-state="exact"><div class="panel__heading"><div><h2>${escapeHtml(recordLabel)}</h2></div><span class="status-pill">${records.length} visible</span></div><div class="data-table-wrap" data-list-rendering="responsive-single"><table><thead><tr>${selectable ? '<th scope="col">Select</th>' : ''}<th scope="col">${escapeHtml(recordLabel)}</th>${surface.fieldIds.map((fieldId) => `<th scope="col">${escapeHtml(fieldLabel(fieldId, sourceEntityId))}</th>`).join('')}<th scope="col">Status</th></tr></thead><tbody>${records
     .map((record) => {
       const title = listRecordTitle(surface, record, linkContext);
-      return `<tr data-compact-card="true" data-record-id="${escapeHtml(record.recordId)}">${selectable ? selectionCell(formId, record, recordLabel, title) : ''}<td data-column-label="${escapeHtml(recordLabel)}" data-column-priority="0">${detail ? `<a class="record-link" href="${escapeHtml(surfaceHref(detail, record.recordId, record.archived, linkContext))}" aria-label="Open ${escapeHtml(recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title)}</td>${surface.fieldIds.map((fieldId, index) => `<td data-column-label="${escapeHtml(fieldLabel(fieldId, sourceEntityId))}" data-column-priority="${String(index + 1)}" data-field-id="${escapeHtml(fieldId)}">${renderValue(record.values[fieldId])}</td>`).join('')}<td data-column-label="Status" data-column-priority="${String(surface.fieldIds.length + 1)}">${record.archived ? 'Archived' : 'Active'}</td></tr>`;
+      return `<tr data-compact-card="true" data-record-id="${escapeHtml(record.recordId)}">${selectable ? selectionCell(formId, record, recordLabel, title) : ''}<td data-column-label="${escapeHtml(recordLabel)}" data-column-priority="0" data-cell-role="title">${detail ? `<a class="record-link" href="${escapeHtml(surfaceHref(detail, record.recordId, record.archived, linkContext))}" aria-label="Open ${escapeHtml(recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title)}</td>${surface.fieldIds.map((fieldId, index) => `<td data-column-label="${escapeHtml(fieldLabel(fieldId, sourceEntityId))}" data-column-priority="${String(index + 1)}"${cardFact(fieldId)} data-field-id="${escapeHtml(fieldId)}">${renderValue(record.values[fieldId])}</td>`).join('')}<td data-column-label="Status" data-cell-role="status" data-column-priority="${String(surface.fieldIds.length + 1)}">${record.archived ? 'Archived' : 'Active'}</td></tr>`;
     })
     .join('')}</tbody></table></div></section>`;
 }
@@ -1838,13 +1840,14 @@ function renderSharedListSurface(
   const selectable = hasNamedSlot(surface, 'bulkActions');
   const formId = bulkSelectionFormId(surface);
   const recordLabel = entityLabel(surface);
+  const cardFact = compactCardFacts(columns);
   const body =
     view.rows.length === 0
       ? `<div class="data-empty" data-data-state="empty" data-list-zero-input="true"><h3>No records yet</h3><p>This search has zero visible records for the current tenant, environment, and principal.</p></div>`
       : `<div class="data-table-wrap" data-list-rendering="responsive-single"><table><thead><tr>${selectable ? '<th scope="col">Select</th>' : ''}<th scope="col">${escapeHtml(recordLabel)}</th>${columns.map((column) => `<th scope="col">${escapeHtml(fieldLabel(column.columnId, sourceEntityId))}</th>`).join('')}<th scope="col">Status</th></tr></thead><tbody>${view.rows
           .map((row) => {
             const title = listRecordTitle(surface, row.record, linkContext);
-            return `<tr data-compact-card="true" data-record-id="${escapeHtml(row.record.recordId)}">${selectable ? selectionCell(formId, row.record, recordLabel, title) : ''}<td data-column-label="${escapeHtml(recordLabel)}" data-column-priority="0">${detail ? `<a class="record-link" href="${escapeHtml(surfaceHref(detail, row.record.recordId, row.archived, linkContext))}" aria-label="Open ${escapeHtml(recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title)}</td>${columns.map((column, index) => `<td data-column-label="${escapeHtml(fieldLabel(column.columnId, sourceEntityId))}" data-column-priority="${String(index + 1)}" ${column.kind === 'relation' ? 'data-relation-id' : 'data-field-id'}="${escapeHtml(column.columnId)}">${renderValue(row.cells[column.columnId])}</td>`).join('')}<td data-column-label="Status" data-column-priority="${String(columns.length + 1)}"><span class="status-pill" data-status-role="${row.archived ? 'attention' : 'success'}">${row.archived ? 'Archived' : 'Active'}</span></td></tr>`;
+            return `<tr data-compact-card="true" data-record-id="${escapeHtml(row.record.recordId)}">${selectable ? selectionCell(formId, row.record, recordLabel, title) : ''}<td data-column-label="${escapeHtml(recordLabel)}" data-column-priority="0" data-cell-role="title">${detail ? `<a class="record-link" href="${escapeHtml(surfaceHref(detail, row.record.recordId, row.archived, linkContext))}" aria-label="Open ${escapeHtml(recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title)}</td>${columns.map((column, index) => `<td data-column-label="${escapeHtml(fieldLabel(column.columnId, sourceEntityId))}" data-column-priority="${String(index + 1)}"${cardFact(column)} ${column.kind === 'relation' ? 'data-relation-id' : 'data-field-id'}="${escapeHtml(column.columnId)}">${renderValue(row.cells[column.columnId])}</td>`).join('')}<td data-column-label="Status" data-cell-role="status" data-column-priority="${String(columns.length + 1)}"><span class="status-pill" data-status-role="${row.archived ? 'attention' : 'success'}">${row.archived ? 'Archived' : 'Active'}</span></td></tr>`;
           })
           .join('')}</tbody></table></div>`;
   const search = renderListSearch(surface, view.listCoverage, linkContext);
@@ -3158,6 +3161,8 @@ function tonePill(applied: AppliedTone): string {
 export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const { list, state, coverage, base } = input;
   const columns = orderedColumns(list, state.viewId);
+  const titleColumn =
+    columns.find((column) => column.role === 'title') ?? columns[0]!;
   const fixed = new Map(
     list.views
       .find((view) => view.viewId === state.viewId)
@@ -3325,11 +3330,32 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       const judged = tones.length ? presentRow(tones, record.values) : null;
       for (const ruleId of judged?.unavailable ?? [])
         if (declaredRuleIds.has(ruleId)) unavailable.add(ruleId);
-      const cells = columns
-        .map((column) => {
+      const values = columns.map((column) => {
+        const late = overdueDays(list, column, record, input.now);
+        const tone = judged?.cells.get(column.field);
+        const role =
+          column === titleColumn
+            ? 'title'
+            : column.role === 'status' || tone || late !== null
+              ? 'status'
+              : null;
+        return { column, late, tone, role };
+      });
+      const cardFact = compactCardFacts(
+        values.filter(({ role }) => !role),
+        ({ column }) => column.priority,
+      );
+      const cells = values
+        .map((value) => {
+          const { column, late, tone, role } = value;
           const text = declaredCellText(column, record, input.present);
-          const cellTone = judged?.cells.get(column.field);
-          const pill = cellTone ? tonePill(cellTone) : '';
+          const pill = tone ? tonePill(tone) : '';
+          const card =
+            list.compact === 'scrollTable'
+              ? ''
+              : role
+                ? ` data-cell-role="${role}"`
+                : cardFact(value);
           // The label leads and the column id ends the cell's attributes, as
           // readers of the List's markup expect; the kind sits between.
           // A zero figure reads faint, so the figures that matter stand out
@@ -3338,8 +3364,8 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
             text !== null &&
             kind(column) !== '' &&
             /^-?0(?:\.0+)?$/u.test(text);
-          const label = `data-column-label="${escapeHtml(column.label)}"${kind(column)}${zero ? ' data-zero' : ''}${sized(column)} data-column-priority="${String(column.priority)}" data-column-id="${escapeHtml(column.columnId)}"`;
-          if (column.role === 'title') {
+          const label = `data-column-label="${escapeHtml(column.label)}"${column.format === 'date' && !list.compact ? ' data-cell-kind="date"' : kind(column)}${zero ? ' data-zero' : ''}${sized(column)}${card} data-column-priority="${String(column.priority)}" data-column-id="${escapeHtml(column.columnId)}"`;
+          if (column === titleColumn) {
             const title = text ?? record.recordId.slice(0, 8);
             const href = input.detailHref(record);
             return `<td ${label}>${clipped(column, href ? `<a class="record-link" href="${escapeHtml(href)}" aria-label="Open ${escapeHtml(input.recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title))}${record.archived ? ' <span class="status-pill" data-status-role="attention">Archived</span>' : ''}${judged?.row ? tonePill(judged.row) : ''}${pill}</td>`;
@@ -3357,7 +3383,6 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           }
           // A declared overdue date reads "N days late" when the row meets its
           // view's conditions -- the same ones its tab was counted by.
-          const late = overdueDays(list, column, record, input.now);
           // A holding tone rule follows -- among them what the row is short
           // of now, which the List's supply declares (SUPPLY-WARNINGS).
 
@@ -3365,11 +3390,8 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
         })
         .join('');
       const title =
-        declaredCellText(
-          columns.find((column) => column.role === 'title')!,
-          record,
-          input.present,
-        ) ?? record.recordId.slice(0, 8);
+        declaredCellText(titleColumn, record, input.present) ??
+        record.recordId.slice(0, 8);
       const rowTone = judged?.row
         ? ` data-row-tone="${judged.row.tone}" data-tone-rule="${escapeHtml(judged.row.ruleId)}"`
         : '';

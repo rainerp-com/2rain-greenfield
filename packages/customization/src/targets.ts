@@ -1,4 +1,8 @@
 import { mapTargets, type MapTarget } from './map-revision.js';
+import type {
+  WorkflowEngineFactTarget,
+  WorkflowTransitionTarget,
+} from '../../canonical-model/src/workflow-trigger-events.js';
 import {
   presentationTargets,
   type PresentationTarget,
@@ -84,10 +88,26 @@ export interface CustomizationTargets {
     readonly label: string;
   }[];
   readonly calculatedDisplayTargets?: readonly CalculatedDisplayTarget[];
+  /**
+   * TAX-2: document types declareDocumentTax may tax: an open item with lines
+   * and a document date, not taxed yet. A credit-side one needs a tax point.
+   */
+  readonly documentTaxTargets?: readonly DocumentTaxTarget[];
   readonly validationTargets?: readonly LiteralValidationTarget[];
   readonly workflowSdk?: string;
   /** Record types whose creations the release's create operations record (ADR-0073 A1). */
   readonly workflowRecordTypeIds?: readonly string[];
+  /**
+   * Per admissible machine, the states a recordTransitioned trigger may name:
+   * computed by the compiler's own admission rule (workflowTransitionTargets).
+   */
+  readonly workflowTransitionTargets?: readonly WorkflowTransitionTarget[];
+  /**
+   * Per (fact, owner type) an engine binding declares, the values an
+   * engineFactChanged trigger may name: the compiler's own admission rule
+   * (workflowEngineFactTargets).
+   */
+  readonly workflowEngineFactTargets?: readonly WorkflowEngineFactTarget[];
   readonly linkTargets?: readonly {
     readonly entityId: string;
     readonly label: string;
@@ -147,6 +167,13 @@ export interface CustomizationTargets {
   }[];
 }
 
+export interface DocumentTaxTarget {
+  readonly entityId: string;
+  readonly label: string;
+  readonly side: 'debit' | 'credit';
+  readonly direction: 'receivable' | 'payable';
+}
+
 export interface MetricListTarget {
   readonly surfaceId: string;
   readonly label: string;
@@ -169,6 +196,16 @@ export function customizationTargets(definition: {
     readonly DocumentTemplateRevision[] | undefined;
   readonly calculatedDisplayFields?: LayoutDefinition['calculatedDisplayFields'];
   readonly documentFields?: readonly Json[] | undefined;
+  readonly documentTaxes?: readonly { readonly entityId: string }[] | undefined;
+  readonly openItems?:
+    | readonly {
+        readonly entityId: string;
+        readonly side: string;
+        readonly direction: string;
+        readonly documentDateFieldId?: string | undefined;
+        readonly lines?: unknown;
+      }[]
+    | undefined;
   readonly entities: readonly Json[];
   readonly fields: readonly Json[];
   readonly languageVersion?: string;
@@ -701,7 +738,32 @@ export function customizationTargets(definition: {
         })
         .sort((left, right) => left.label.localeCompare(right.label))
     : [];
+  const taxed = new Set(
+    (definition.documentTaxes ?? []).map((tax) => String(tax.entityId)),
+  );
+  const documentTaxTargets: DocumentTaxTarget[] = (definition.openItems ?? [])
+    .filter(
+      (item) =>
+        item.lines !== undefined &&
+        item.documentDateFieldId !== undefined &&
+        !taxed.has(String(item.entityId)) &&
+        definition.entities.some(
+          (entity) =>
+            entity.entityId === item.entityId && entity.lifecycle !== 'retired',
+        ),
+    )
+    .map((item) => ({
+      entityId: String(item.entityId),
+      label: entityLabel.get(String(item.entityId)) ?? String(item.entityId),
+      side: item.side === 'credit' ? ('credit' as const) : ('debit' as const),
+      direction:
+        item.direction === 'payable'
+          ? ('payable' as const)
+          : ('receivable' as const),
+    }))
+    .sort((left, right) => left.label.localeCompare(right.label));
   return Object.freeze({
+    ...(documentTaxTargets.length ? { documentTaxTargets } : {}),
     ...(validationTargets.length ? { validationTargets } : {}),
     ...(calculatedDisplayTargets.length ? { calculatedDisplayTargets } : {}),
     ...(definition.operationRoleNarrowings && {

@@ -1050,6 +1050,8 @@ async function inventoryNavigationJourney(
     'Price lists',
     'Tax codes',
     'Locations',
+    // DOCUMENT-POSTING: Books' Journal drafts, a one-destination group.
+    'Books',
     // LOOK-1 round 3: the groups' occasional destinations, in one Settings.
     'Purchasing settings',
     'Stock movements',
@@ -1168,7 +1170,20 @@ async function inventoryNavigationJourney(
 
   await page.setViewportSize({ height: 844, width: 390 });
   await expect(responsiveList).toHaveCount(1);
-  await expect(firstResponsiveRow).toHaveCSS('display', 'grid');
+  await expect(firstResponsiveRow).toHaveCSS('display', 'flex');
+  const titleLink = firstResponsiveRow.locator(
+    'td[data-cell-role="title"] .record-link',
+  );
+  const selector = firstResponsiveRow.locator('.record-selector');
+  const titleBox = (await titleLink.boundingBox())!;
+  const selectBox = (await selector.boundingBox())!;
+  for (const box of [titleBox, selectBox]) {
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+  }
+  expect(selectBox.x + selectBox.width).toBeLessThanOrEqual(titleBox.x);
+  expect(selectBox.y).toBeLessThan(titleBox.y + titleBox.height);
+  expect(titleBox.y).toBeLessThan(selectBox.y + selectBox.height);
   // LOOK-1 (owner ruling): at phone width the sidebar is a drawer behind the
   // menu button; opened, it shows at most five top-level entries, each group
   // a disclosure.

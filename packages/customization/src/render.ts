@@ -69,10 +69,24 @@ export interface DiffDefinition extends LayoutDefinition {
     readonly label: string;
   }[];
   readonly billingPlans?: readonly BillingPlan[];
+  /** TAX-2: document tax declarations (declareDocumentTax). */
+  readonly documentTaxes?: readonly {
+    readonly entityId: string;
+    readonly lineTaxCodeFieldId: string;
+    readonly lineExemptionReasonFieldId?: string | undefined;
+    readonly lineExemptComponentsFieldId?: string | undefined;
+    readonly taxPointFieldId?: string | undefined;
+    readonly taxTotalFieldId: string;
+  }[];
   readonly entities: readonly Json[];
   readonly fields: readonly Json[];
   readonly operations?: readonly Json[];
   readonly calculatedDisplayFields?: readonly CalculatedDisplayField[];
+  /** X12: computed values (ADR-0094 declarations). */
+  readonly derivedDecimals?: readonly Json[];
+  readonly rollups?: readonly Json[];
+  readonly derivedTotals?: readonly Json[];
+  readonly createOnlyFields?: readonly Json[];
   readonly formulaRules?: readonly {
     readonly ruleId: string;
     readonly targetId: string;
@@ -154,7 +168,12 @@ export function renderReleaseDiff(input: {
         terms =
           fee.kind === 'oneOff'
             ? `One charge from “${c.amount}” at ${fee.at}.`
-            : `Charge “${c.amount}” ${billingScheduleText(fee.cadence)}. Proration ${fee.feeProration}, pause policy ${fee.fixedFeeDuringPause}.`;
+            : `Charge “${c.amount}” ${billingScheduleText(fee.cadence)}. Proration ${fee.feeProration}, pause policy ${fee.fixedFeeDuringPause}.` +
+              (c.minimumTerm
+                ? ` Minimum term ${c.minimumTerm.count} ${c.minimumTerm.period} from the agreed start.`
+                : '');
+      } else if (c.kind === 'percentage') {
+        terms = `Charge “${c.rate}” percent of component “${c.base.componentId}” at its ${c.base.stage} amount, before tax.`;
       } else {
         const basis = c.allowanceBasis;
         const allowance =
@@ -165,13 +184,37 @@ export function renderReleaseDiff(input: {
             : basis.quantity;
         terms = `Stream “${c.streamId}” in ${c.unit} with allowance “${allowance}” ${basis.kind} and overage rate “${c.overageRate}”. Allowance proration ${c.allowanceProration}.`;
       }
+      if (c.kind !== 'percentage' && c.discount)
+        terms +=
+          c.discount.kind === 'percent'
+            ? ` Discount “${c.discount.rate}” percent (reason ${c.discount.reason}) after the minimum and cap.`
+            : ` Discount “${c.discount.amount}” once per occurrence (reason ${c.discount.reason}), never below zero.`;
+      // BILLING-SUPPLY-SEAM: a drafted line's role and tax code beside the
+      // classification, which is a label: the code is the only tax input.
+      const drafted = plan.bindings?.drafts?.lines?.find(
+        (entry) => entry.componentId === c.id,
+      );
+      const code = drafted?.taxCode;
+      const classes = [
+        ...(drafted?.roleId ? [`posting role “${drafted.roleId}”`] : []),
+        ...(code && 'code' in code
+          ? [`tax code “${code.code}” for every company`]
+          : code
+            ? [
+                `the tax code stored in “${String(to.fields.find((f) => f.fieldId === code.fieldId)?.label ?? code.fieldId)}” on the billed record`,
+              ]
+            : []),
+      ];
       lines.push(
-        `Component “${c.id}”. ${terms} Tax classification “${c.taxClassification}”.`,
+        `Component “${c.id}”. ${terms} Tax classification “${c.taxClassification}”.` +
+          (classes.length
+            ? ` Drafted lines carry ${classes.join(' and ')}${code ? '; issue taxes the code, never the classification' : ''}.`
+            : ''),
       );
     }
     for (const slot of plan.slots)
       lines.push(
-        `Publish “${slot.id}” in ${slot.kind === 'money' ? slot.currency : slot.unit} with up to ${slot.scale} decimal places.`,
+        `Publish “${slot.id}” in ${slot.kind === 'money' ? slot.currency : slot.kind === 'quantity' ? slot.unit : 'percent'} with up to ${slot.scale} decimal places.`,
       );
   }
   for (const plan of from.billingPlans ?? [])
@@ -179,6 +222,18 @@ export function renderReleaseDiff(input: {
       lines.push(
         `Removes rate plan “${plan.id}” version ${plan.version} from this release.`,
       );
+  const fieldLabel = (definition: DiffDefinition, fieldId: string) =>
+    String(
+      definition.fields.find((field) => field.fieldId === fieldId)?.label ??
+        fieldId,
+    );
+  for (const tax of to.documentTaxes ?? []) {
+    if (from.documentTaxes?.some((t) => t.entityId === tax.entityId)) continue;
+    const name = (fieldId: string) => `“${fieldLabel(to, fieldId)}”`;
+    lines.push(
+      `Adds tax to “${entityLabel(to, tax.entityId)}”: each line names its tax code in ${name(tax.lineTaxCodeFieldId)}; at issue the platform assesses tax from the tax catalog and writes ${name(tax.taxTotalFieldId)}, which nobody enters.${tax.taxPointFieldId ? ` The tax point is ${name(tax.taxPointFieldId)}, else the document date.` : ' The tax point is the document date.'}${tax.lineExemptionReasonFieldId && tax.lineExemptComponentsFieldId ? ` A line may be exempt, with ${name(tax.lineExemptionReasonFieldId)} and ${name(tax.lineExemptComponentsFieldId)}.` : ''}`,
+    );
+  }
   const activeTemplates = (definition: DiffDefinition) =>
     new Map(
       (definition.documentTemplatePointers ?? []).flatMap(
@@ -416,6 +471,70 @@ export function renderReleaseDiff(input: {
       lines.push(
         `Removes the calculated display field “${field.label}” from ${entityLabel(from, field.entityId)}.`,
       );
+  }
+  // X12: computed values, each named with the formula it is computed by.
+  const valueLabel = (fieldId: string) =>
+    String(
+      to.fields.find((field) => field.fieldId === fieldId)?.label ??
+        [...(to.rollups ?? []), ...(to.derivedTotals ?? [])].find(
+          (entry) => entry.fieldId === fieldId,
+        )?.label ??
+        fieldId,
+    );
+  const formula = (term: Json): string =>
+    term.kind === 'field'
+      ? `“${valueLabel(String(term.fieldId))}”`
+      : term.kind === 'decimalLiteral'
+        ? String(term.value)
+        : `(${formula(term.left as Json)} ${
+            { add: '+', subtract: '−', multiply: '×' }[
+              String(term.operator) as 'add'
+            ]
+          } ${formula(term.right as Json)})`;
+  // X12 fix round: every absence default is shown, so the approver reads
+  // the formula the server actually runs.
+  const defaults = (entry: Json): string =>
+    ((entry.absentAs ?? []) as readonly Json[])
+      .map(
+        (fallback) =>
+          ` A missing “${valueLabel(String(fallback.fieldId))}” counts as ${String(fallback.value)}.`,
+      )
+      .join('');
+  const computedLines: [keyof DiffDefinition, (entry: Json) => string][] = [
+    [
+      'derivedDecimals',
+      (entry) =>
+        `Computes “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)} on every save, rounded half away from zero to its decimal places; nobody types it in.${defaults(entry)}`,
+    ],
+    [
+      'rollups',
+      (entry) =>
+        `Shows “${String(entry.label)}” on ${entityLabel(to, String(entry.entityId))} as the sum of “${valueLabel(String(entry.aggregandFieldId))}” over its live lines, computed when it is read.`,
+    ],
+    [
+      'derivedTotals',
+      (entry) =>
+        `Shows “${String(entry.label)}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)}, computed when it is read and rounded to ${String(entry.scale)} decimal places.${defaults(entry)}`,
+    ],
+    [
+      'createOnlyFields',
+      (entry) =>
+        `Fixes “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} when a record is created; it cannot be changed later.`,
+    ],
+  ];
+  for (const [key, describe] of computedLines) {
+    const before = (from[key] ?? []) as readonly Json[];
+    const after = (to[key] ?? []) as readonly Json[];
+    for (const entry of after) {
+      const prior = before.find((old) => old.fieldId === entry.fieldId);
+      if (!prior || JSON.stringify(prior) !== JSON.stringify(entry))
+        lines.push(describe(entry));
+    }
+    for (const entry of before)
+      if (!after.some((next) => next.fieldId === entry.fieldId))
+        lines.push(
+          `Stops computing “${String(entry.label ?? valueLabel(String(entry.fieldId)))}” on ${entityLabel(from, String(entry.entityId))}.`,
+        );
   }
   for (const rule of to.formulaRules ?? []) {
     if (!from.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
@@ -856,6 +975,15 @@ export function renderedDiffDigest(text: string): string {
 function describeField(field: Json, to?: DiffDefinition): string {
   const fieldType = field.fieldType as Json;
   const required = field.presence === 'required' ? ', required' : '';
+  const scope = (field.businessKey as Json | undefined)?.scope;
+  const unique =
+    scope === 'everywhere'
+      ? ', unique across all companies'
+      : scope === 'company'
+        ? ', unique within each company'
+        : scope === 'parent'
+          ? ', unique within each parent record'
+          : '';
   const logical = to ? logicalBindingsOf(to).get(String(field.fieldId)) : null;
   if (logical) {
     const label = String(field.label);
@@ -904,9 +1032,9 @@ function describeField(field: Json, to?: DiffDefinition): string {
   }
   switch (fieldType.kind) {
     case 'textFieldType':
-      return `${String(field.label)} (text${required})`;
+      return `${String(field.label)} (text${required}${unique})`;
     case 'integerFieldType':
-      return `${String(field.label)} (whole number${required})`;
+      return `${String(field.label)} (whole number${required}${unique})`;
     case 'dateFieldType':
       return `${String(field.label)} (date${required})`;
     case 'booleanFieldType':

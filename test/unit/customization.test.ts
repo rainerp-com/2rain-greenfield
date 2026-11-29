@@ -7,6 +7,7 @@ import test from 'node:test';
 
 import type pg from 'pg';
 import { applicationBeforeStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
+import { acknowledgementForBase } from '../helpers/reports-preceding-release.js';
 import { renderCompositionFields } from '../../apps/web/src/surface-composition.js';
 import {
   declaredListArguments,
@@ -61,6 +62,7 @@ import {
   authorizeSharedListFields,
   parseSharedListArguments,
 } from '../../packages/runtime/src/list-behavior/index.js';
+import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
 
 const authoredPath = resolve('apps/web/release/app.authored.json');
 const authored = JSON.parse(readFileSync(authoredPath, 'utf8')) as Record<
@@ -649,6 +651,37 @@ test('tenant line tables use the document editor with or without company scope a
   );
 });
 
+test('a lifecycle on a line table applies, never a crash (GAP-DISCOVERY R3e; LINE-ROWS-1 G6)', () => {
+  const header = {
+    fields: [{ label: 'Name', type: 'text' }],
+    kind: 'addRecordType',
+    label: 'Service visit',
+  };
+  const lines = {
+    entity: 'northstar.app:entity.custom_service_visit',
+    fields: [{ label: 'Task', type: 'text' }],
+    kind: 'addLineTable',
+    label: 'Tasks',
+  };
+  const lineLifecycle = {
+    entity: 'northstar.app:entity.custom_service_visit_lines',
+    initial: 'Booked',
+    kind: 'declareLifecycle',
+    states: [{ label: 'Booked' }, { label: 'Done' }],
+    transitions: [{ from: 'Booked', label: 'Finish', to: 'Done' }],
+  };
+  for (const chain of [
+    [patch({ kind: 'changeSet', patches: [header, lines, lineLifecycle] })],
+    [
+      patch({ kind: 'changeSet', patches: [header, lines] }),
+      patch(lineLifecycle),
+    ],
+  ]) {
+    const outcome = applyCustomizationPatches(authored, chain);
+    assert.equal(outcome.status, 'applied', JSON.stringify(outcome));
+  }
+});
+
 test('a chain re-applies its recorded prefix exactly and the next patch builds on it', async () => {
   const choice = patch({
     enumField: 'northstar.app:field.custom_equipment_status',
@@ -685,7 +718,12 @@ function sandboxRequest(chain: readonly CustomizationPatch[]) {
 
 function surfaceCompatibilityRequest(chain: readonly CustomizationPatch[]) {
   const { authored: base, release } = applicationBeforeStockCountWorkflow();
-  return { acknowledgement, base, chain, tip: release.application };
+  return {
+    acknowledgement: acknowledgementForBase(base),
+    base,
+    chain,
+    tip: release.application,
+  };
 }
 
 test('a change set compiles only its final definition and refuses a broken dependency order', async () => {
@@ -1148,7 +1186,12 @@ test('permission narrowing compiles an exact active action on one role', async (
     (projection) =>
       projection.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
   )!;
-  assert.equal(catalog.requiredRuntimeCapability.minimumVersion, 2);
+  // The narrowing reader is 2; the composed base also carries Books'
+  // document-posting block, whose reader tops the ladder (DOCUMENT-POSTING).
+  assert.equal(
+    catalog.requiredRuntimeCapability.minimumVersion,
+    DOCUMENT_POSTING_OPERATION_READER,
+  );
   assert.equal(
     unsupportedRuntimeCapability(
       catalog.familyId,
@@ -2543,7 +2586,7 @@ test('addAddressField and addMapPlacement replay on a compatible base and identi
           normalizationProfileVersion: normalized.normalizationProfileVersion,
         },
       },
-      acknowledgement,
+      acknowledgementForBase(compatibility.authored),
     );
     assert.ok(result.status === 'compiled', JSON.stringify(result.diagnostics));
     return {
@@ -2587,7 +2630,7 @@ test('addAddressField and addMapPlacement replay on a compatible base and identi
   const source = original.steps.at(-1)!.release;
   const replay = (next: typeof compatible) =>
     compileInSandbox({
-      acknowledgement,
+      acknowledgement: acknowledgementForBase(compatibility.authored),
       base: next.base,
       chain,
       tip: source,

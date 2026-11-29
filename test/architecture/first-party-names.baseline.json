@@ -341,14 +341,6 @@
         "name:goods_receipt": 5
       }
     },
-    "packages/compiler/src/billing.ts": {
-      "owner": "GENERALIZE-1",
-      "cluster": "C12",
-      "expires": "2027-03-31",
-      "names": {
-        "engine:booking": 14
-      }
-    },
     "packages/compiler/src/compiler.ts": {
       "owner": "GENERALIZE-1",
       "cluster": "C8",
@@ -413,6 +405,8 @@
         "field:stock_count_recorded_at": 1,
         "field:stock_count_state": 14,
         "name:advance_period_lock": 4,
+        "name:bookkeeping_draft": 2,
+        "name:bookkeeping_draft_line": 2,
         "name:customer_credit": 2,
         "name:customer_invoice": 5,
         "name:customer_invoice_line": 3,
@@ -459,7 +453,7 @@
       "cluster": "C8",
       "expires": "2027-03-31",
       "names": {
-        "engine:billing": 18,
+        "engine:billing": 9,
         "engine:booking": 9,
         "name:stock_count": 4
       }
@@ -474,14 +468,44 @@
         "name:inventory_period_lock": 4
       }
     },
-    "packages/customization/src/apply.ts": {
+    "packages/customization/src/apply/editor.ts": {
       "owner": "GENERALIZE-1",
       "cluster": "C8",
       "expires": "2027-03-31",
       "names": {
-        "engine:billing": 3,
-        "name:inventory": 1,
-        "name:standard_surface_content": 3
+        "name:standard_surface_content": 1
+      }
+    },
+    "packages/customization/src/apply/list-view.ts": {
+      "owner": "GENERALIZE-1",
+      "cluster": "C8",
+      "expires": "2027-03-31",
+      "names": {
+        "name:standard_surface_content": 1
+      }
+    },
+    "packages/customization/src/apply/metric-card.ts": {
+      "owner": "GENERALIZE-1",
+      "cluster": "C8",
+      "expires": "2027-03-31",
+      "names": {
+        "name:inventory": 1
+      }
+    },
+    "packages/customization/src/apply/rate-plan.ts": {
+      "owner": "GENERALIZE-1",
+      "cluster": "C8",
+      "expires": "2027-03-31",
+      "names": {
+        "engine:billing": 3
+      }
+    },
+    "packages/customization/src/apply/record-type.ts": {
+      "owner": "GENERALIZE-1",
+      "cluster": "C8",
+      "expires": "2027-03-31",
+      "names": {
+        "name:standard_surface_content": 1
       }
     },
     "packages/customization/src/patch.ts": {
@@ -521,21 +545,11 @@
         "name:shipment": 1
       }
     },
-    "packages/postgres-provider/src/billing-booking-usage.ts": {
-      "owner": "GENERALIZE-1",
-      "cluster": "C12",
-      "expires": "2027-03-31",
-      "names": {
-        "engine:booking": 33,
-        "import:packages/domain/src/billing/fraction#decimal": 1
-      }
-    },
     "packages/postgres-provider/src/billing-quote.ts": {
-      "owner": "GENERALIZE-1",
+      "owner": "BILLING-1",
       "cluster": "C12",
       "expires": "2027-03-31",
       "names": {
-        "engine:booking": 16,
         "import:packages/domain/src/billing/arrears#dueArrearsCycle": 1,
         "import:packages/domain/src/billing/arrears#reviewArrearsCharges": 1,
         "import:packages/domain/src/billing/quote#quoteBillingService": 1,
@@ -1305,7 +1319,7 @@
       "cluster": "C8",
       "expires": "2027-03-31",
       "names": {
-        "engine:billing": 45,
+        "engine:billing": 11,
         "engine:booking": 16
       }
     },

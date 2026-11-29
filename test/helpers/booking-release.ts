@@ -8,9 +8,15 @@ import {
   BOOKING_USAGE_BINDING,
   BOOKING_USAGE_CAPABILITY,
   BOOKING_USAGE_QUERY_READER,
+  BOOKING_AVAILABILITY_BINDING,
+  BOOKING_AVAILABILITY_CAPABILITY,
+  BOOKING_AVAILABILITY_QUERY_READER,
   parseAuthoredApplicationPackageJson,
 } from '../../packages/canonical-model/src/index.js';
-import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import {
+  narrowAcknowledgementToDeclared,
+  readUnboundPermissionAcknowledgementFor,
+} from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   compileApplicationRelease,
   expectedActiveReleaseFrom,
@@ -31,14 +37,21 @@ export const usageQuery = 'northstar.app:query.item_usage';
 export const usagePermission = 'northstar.app:permission.item_usage';
 export const stewardPermission = 'northstar.app:permission.item_use_steward';
 export const usageField = 'northstar.app:metric.owner_usage';
+export const availabilityQuery = 'northstar.app:query.item_availability';
+export const availabilityPermission =
+  'northstar.app:permission.item_availability';
+export const availabilityField = 'northstar.app:metric.availability';
 export const ref = (kind: string, targetId: string) => ({
   kind,
   targetId,
   schemaVersion: 'v6',
 });
 export function bookingRelease(
-  mode: 'operation' | 'query',
+  mode: 'operation' | 'query' | 'availability',
   ordinaryCorrection = false,
+  /** BOOKING-2 refusals: no booking operation binds the type, or the
+   * availability read reuses the resource's own read permission. */
+  availabilityFault?: 'unbound' | 'sharedPermission',
 ) {
   const source = parseAuthoredApplicationPackageJson(
     JSON.stringify(applicationBeforeStockCountWorkflow().authored),
@@ -57,16 +70,21 @@ export function bookingRelease(
   const requirement = source.capabilityRequirements.find((c) =>
     c.declaredEffects.includes('appendFact'),
   )!;
+  const steward = {
+    ...read,
+    action: 'transition' as const,
+    permissionId: stewardPermission,
+  };
   const permissions =
     mode === 'query'
       ? [{ ...read, permissionId: usagePermission }]
-      : [
-          {
-            ...read,
-            action: 'transition' as const,
-            permissionId: stewardPermission,
-          },
-        ];
+      : mode === 'availability'
+        ? [
+            steward,
+            { ...read, permissionId: usagePermission },
+            { ...read, permissionId: availabilityPermission },
+          ]
+        : [steward];
   const binding = {
     bindingVersion: 'booking.fulfilment/v1',
     declarationRevision: 'northstar.app:revision.bookable',
@@ -102,6 +120,25 @@ export function bookingRelease(
       resultFields: { usage: usageField },
     },
   };
+  // BOOKING-2: the item a booking operation binds as its resource.
+  const availability = {
+    ...query,
+    queryId: availabilityQuery,
+    permission:
+      availabilityFault === 'sharedPermission'
+        ? detail.permission
+        : ref('permissionReference', availabilityPermission),
+    selections: detail.selections.map((s, i) => ({
+      ...s,
+      selectionId: 'northstar.app:selection.availability_' + String(i),
+    })),
+    readModel: {
+      capability: ref('capabilityReference', BOOKING_AVAILABILITY_CAPABILITY),
+      binding: BOOKING_AVAILABILITY_BINDING,
+      queries: { resource: ref('queryReference', detailQuery) },
+      resultFields: { availability: availabilityField },
+    },
+  };
   const operation = {
     ...lookup,
     operationId: 'northstar.app:operation.correct_use',
@@ -126,18 +163,33 @@ export function bookingRelease(
     ...source,
     permissions: [...source.permissions, ...permissions],
     operations:
-      mode === 'operation'
-        ? [...source.operations, operation]
-        : source.operations,
-    queries: mode === 'query' ? [...source.queries, query] : source.queries,
+      mode === 'query' || availabilityFault === 'unbound'
+        ? source.operations
+        : [...source.operations, operation],
+    queries:
+      mode === 'query'
+        ? [...source.queries, query]
+        : mode === 'availability'
+          ? [...source.queries, query, availability]
+          : source.queries,
     capabilityRequirements: [
       ...source.capabilityRequirements,
       {
         ...requirement,
         capabilityId:
-          mode === 'operation' ? BOOKING_CAPABILITY : BOOKING_USAGE_CAPABILITY,
-        declaredEffects: mode === 'operation' ? ['appendFact'] : ['read'],
+          mode === 'query' ? BOOKING_USAGE_CAPABILITY : BOOKING_CAPABILITY,
+        declaredEffects: mode === 'query' ? ['read'] : ['appendFact'],
       },
+      // One release serves every Booking read, so one boot proves both.
+      ...(mode === 'availability'
+        ? [BOOKING_USAGE_CAPABILITY, BOOKING_AVAILABILITY_CAPABILITY].map(
+            (capabilityId) => ({
+              ...requirement,
+              capabilityId,
+              declaredEffects: ['read'],
+            }),
+          )
+        : []),
     ],
   });
   const prior = parseCompiledApplication(
@@ -147,9 +199,13 @@ export function bookingRelease(
     bytes,
     expectedActiveReleaseFrom(prior.application.compiled),
   );
-  const ack = readUnboundPermissionAcknowledgementFor(
-    authoredPath,
-    source.package.packageId,
+  // Narrowed to the fixture's permissions, which leave out Books.
+  const ack = narrowAcknowledgementToDeclared(
+    readUnboundPermissionAcknowledgementFor(
+      authoredPath,
+      source.package.packageId,
+    ),
+    new Set(source.permissions.map((p) => p.permissionId)),
   );
   const compiled = compileApplicationRelease(
     {
@@ -172,8 +228,13 @@ export function bookingRelease(
       ],
     },
   );
-  if (ordinaryCorrection) {
+  if (ordinaryCorrection || availabilityFault) {
     assert.equal(compiled.status, 'failed');
+    if (availabilityFault)
+      assert.ok(
+        JSON.stringify(compiled.diagnostics).includes(availabilityQuery),
+        JSON.stringify(compiled.diagnostics),
+      );
     return;
   }
   assert.ok(
@@ -190,7 +251,9 @@ export function bookingRelease(
     )?.requiredRuntimeCapability.minimumVersion,
     mode === 'operation'
       ? BOOKING_FULFILMENT_READER
-      : BOOKING_USAGE_QUERY_READER,
+      : mode === 'availability'
+        ? BOOKING_AVAILABILITY_QUERY_READER
+        : BOOKING_USAGE_QUERY_READER,
   );
   return {
     schemaVersion: 'northstar.web:compiled-application-release/v2',

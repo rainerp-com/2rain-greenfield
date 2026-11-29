@@ -3,6 +3,11 @@ import test from 'node:test';
 import { format } from 'node:util';
 
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
+import { runThenCleanup } from '../../packages/postgres-provider/src/run-then-cleanup.js';
+import {
+  SemanticOperationExecutionFailedError,
+  typedOperationFailure,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import {
   ModuleRuntimeInterpreterError,
@@ -99,4 +104,119 @@ test('an unregistered provider failure keeps only exact schema metadata', () => 
   assert.doesNotMatch(renderedError, /private-parameter-9921/u);
   assert.doesNotMatch(renderedError, /customer_name/u);
   assert.doesNotMatch(renderedError, /UPDATE control/u);
+});
+
+// ERROR-SURFACE-1: first error and SQLSTATE must reach the caller.
+const pgError = (code: string, message: string) =>
+  Object.assign(new Error(message), { code });
+
+test('runThenCleanup keeps the first error and attaches the cleanup error', async () => {
+  const first = pgError('53100', 'could not extend file');
+  const second = new Error('archive failed');
+  await assert.rejects(
+    runThenCleanup(
+      () => Promise.reject(first),
+      () => Promise.reject(second),
+    ),
+    (error) => {
+      assert.equal(error, first);
+      assert.equal((error as { cleanupError?: unknown }).cleanupError, second);
+      return true;
+    },
+  );
+});
+
+test('runThenCleanup makes the cleanup failure visible in the rendered error', async () => {
+  const first = pgError('53100', 'could not extend file');
+  const second = new Error('archive failed: probe records p1,p2 not archived');
+  await assert.rejects(
+    runThenCleanup(
+      () => Promise.reject(first),
+      () => Promise.reject(second),
+    ),
+    (error) => {
+      assert.equal((error as { code?: string }).code, '53100');
+      assert.ok(Object.keys(error as object).includes('cleanupError'));
+      for (const text of [String(error), (error as Error).message]) {
+        assert.match(text, /could not extend file/);
+        assert.match(text, /cleanup also failed: archive failed/);
+        assert.match(text, /probe records p1,p2 not archived/);
+      }
+      return true;
+    },
+  );
+});
+
+test('runThenCleanup wraps a non-object first error with the cleanup error', async () => {
+  const second = new Error('archive failed');
+  await assert.rejects(
+    runThenCleanup(
+      () => Promise.reject('boom'),
+      () => Promise.reject(second),
+    ),
+    (error) => {
+      assert.ok(error instanceof AggregateError);
+      assert.deepEqual(error.errors, ['boom', second]);
+      return true;
+    },
+  );
+});
+
+test('runThenCleanup throws the cleanup error when only cleanup fails', async () => {
+  const second = new Error('archive failed');
+  await assert.rejects(
+    runThenCleanup(
+      async () => 1,
+      () => Promise.reject(second),
+    ),
+    (error) => error === second,
+  );
+});
+
+test('runThenCleanup returns the result and always runs cleanup', async () => {
+  let cleaned = 0;
+  assert.equal(
+    await runThenCleanup(
+      async () => 7,
+      async () => void cleaned++,
+    ),
+    7,
+  );
+  assert.equal(cleaned, 1);
+});
+
+for (const code of ['53100', '53200', '53300', '57P01', '57P02', '57P03']) {
+  test(`typedOperationFailure carries SQLSTATE ${code}`, () => {
+    const error = typedOperationFailure(
+      pgError(code, 'No space left on device'),
+    );
+    assert.ok(error instanceof SemanticOperationExecutionFailedError);
+    assert.equal(error.code, 'SEMANTIC_OPERATION_EXECUTION_FAILED');
+    assert.equal(error.sqlState, code);
+    assert.equal(error.detail, 'No space left on device');
+    assert.match(error.message, new RegExp(code));
+  });
+}
+
+test('typedOperationFailure finds the SQLSTATE in an AggregateError and a cause', () => {
+  const inner = pgError('53100', 'disk full');
+  const agg = typedOperationFailure(new AggregateError([inner], 'x'));
+  assert.equal(
+    (agg as SemanticOperationExecutionFailedError).sqlState,
+    '53100',
+  );
+  const caused = typedOperationFailure(new Error('wrap', { cause: inner }));
+  assert.equal(
+    (caused as SemanticOperationExecutionFailedError).sqlState,
+    '53100',
+  );
+});
+
+test('business refusals and other faults keep their classification', () => {
+  const refusal = pgError('PURCHASE_ORDER_CLOSED', 'closed');
+  assert.equal(typedOperationFailure(refusal), refusal);
+  const unique = typedOperationFailure(pgError('23505', 'duplicate key'));
+  assert.ok(unique instanceof SemanticOperationExecutionFailedError);
+  assert.equal(unique.sqlState, null);
+  assert.equal(unique.message, 'semantic operation execution failed');
 });

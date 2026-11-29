@@ -65,6 +65,11 @@ import {
   type ReferenceLookup,
 } from './editor-controls.js';
 import { escapeHtml as h } from './html.js';
+import { dateTimeBindings } from './date-time-field.js';
+import {
+  DATE_TIME_VALUE_VERSION,
+  SavedDateTimeSchema,
+} from '@north-star/canonical-model';
 import { figuresArgument } from './list-declaration.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
 import { operationMessageRef } from './gateway-error-codes.js';
@@ -463,6 +468,11 @@ async function editorResponse(
             recordId: current.recordId,
           },
           [{ fieldId: definition.lineNumberFieldId, direction: 'ascending' }],
+          (definition.lineRelations ?? []).map((field) => ({
+            relationId: field.fieldId,
+            fieldId: field.reference.labelFieldIds[0]!,
+            queryId: field.reference.queryId,
+          })),
         )
       ).map((value) => row(value));
     else buffer.lines.push(withDefaults(row(), definition.lineFields, now));
@@ -475,10 +485,29 @@ async function editorResponse(
   const headerRelations = definition.headerRelations
     ? headerRelationInputs(view, recordRead)
     : new Map();
+  // LINE-ROWS-1: a line's links are chosen when the line is added and are
+  // read-only once it is saved, as a header's are (create-only relations).
+  const lineRelationFields = definition.lineRelations ?? [];
+  const logicalDateTimes = dateTimeBindings(view.projections.surface.payload);
+  const lineRelationIds = new Set<string>(
+    lineRelationFields.map((field) => field.fieldId),
+  );
+  const lineRelations = definition.lineRelations
+    ? headerRelationInputs(
+        view,
+        surfaceFor(surfaces, definition.lineFormSurfaceId),
+      )
+    : new Map();
+  const lineInputFields: SurfaceDocumentEditor['lineFields'] = [
+    ...definition.lineFields,
+    ...lineRelationFields,
+  ];
+  const lineFieldsOf = (line: DraftRow) =>
+    line.record ? definition.lineFields : lineInputFields;
   const rowsOf = (fieldId: string) =>
     headerFields.some((value) => value.fieldId === fieldId)
       ? { rows: [buffer.header], fields: headerFields }
-      : { rows: buffer.lines, fields: definition.lineFields };
+      : { rows: buffer.lines, fields: lineInputFields };
   const findRow = (rowId: string) =>
     buffer.header.id === rowId
       ? buffer.header
@@ -1315,7 +1344,7 @@ async function editorResponse(
     }
     return known;
   };
-  const referenceFields = [...headerFields, ...definition.lineFields].filter(
+  const referenceFields = [...headerFields, ...lineInputFields].filter(
     (field) => field.reference,
   );
   /**
@@ -1506,19 +1535,23 @@ async function editorResponse(
         operationFor(view, surfaceFor(surfaces, surfaceId), 'create')
           .inputFields ?? []
       ).map((value) => [value.fieldId, value] as const),
-      ...(surfaceId === definition.headerFormSurfaceId
-        ? [...headerRelations].map(
-            ([fieldId, relation]) =>
-              [
-                fieldId,
-                {
-                  fieldId,
-                  kind: 'textFieldType' as const,
-                  required: relation.required,
-                },
-              ] as const,
-          )
-        : []),
+      ...[
+        ...(surfaceId === definition.headerFormSurfaceId
+          ? headerRelations
+          : surfaceId === definition.lineFormSurfaceId
+            ? lineRelations
+            : new Map()),
+      ].map(
+        ([fieldId, relation]) =>
+          [
+            fieldId,
+            {
+              fieldId,
+              kind: 'textFieldType' as const,
+              required: relation.required,
+            },
+          ] as const,
+      ),
     ]);
   /**
    * Required values still empty and decimals the contract cannot hold, named
@@ -1572,7 +1605,7 @@ async function editorResponse(
       if (!line.removed)
         check(
           line,
-          definition.lineFields,
+          lineFieldsOf(line),
           definition.lineFormSurfaceId,
           `Line ${index + 1}`,
         );
@@ -1591,7 +1624,12 @@ async function editorResponse(
     const { rows, fields } = rowsOf(field.fieldId);
     // The row and field must belong together; a header field cannot be aimed at
     // a line, and a removed or foreign row is refused rather than re-targeted.
-    if (!draft || !rows.includes(draft) || !fields.includes(field)) {
+    if (
+      !draft ||
+      !rows.includes(draft) ||
+      !fields.includes(field) ||
+      (draft.record !== null && lineRelationIds.has(field.fieldId))
+    ) {
       invalidTarget();
       return true;
     }
@@ -1998,17 +2036,42 @@ async function editorResponse(
     {
       compiled: Map<string, CompiledSurfaceField>;
       inputs: Map<string, CompiledSurfaceInputField>;
+      readOnly: (
+        fieldId: string,
+        saved: boolean,
+      ) => CompiledSurfaceInputField | undefined;
     }
   >();
   const shape = (surfaceId: string) => {
     let known = shapes.get(surfaceId);
     if (!known) {
       const target = surfaceFor(surfaces, surfaceId);
+      const inputs = inputsOf(surfaceId);
+      // Read from the bindings directly: a surface without an update (or a
+      // create) still renders exactly as before.
+      const bound = readCompiledSurfaceDataBinding(view, target).operations;
+      const derived = new Map(
+        bound
+          .filter((value) => value.intent === 'create')
+          .flatMap((value) => value.derivedFields ?? [])
+          .map((value) => [value.fieldId, value]),
+      );
+      let createOnly: ReadonlySet<string> | undefined;
       known = {
         compiled: new Map(
           (target.fields ?? []).map((value) => [value.fieldId, value]),
         ),
-        inputs: inputsOf(surfaceId),
+        inputs,
+        readOnly: (fieldId, saved) => {
+          if (derived.has(fieldId)) return derived.get(fieldId);
+          if (!saved) return undefined;
+          createOnly ??= new Set(
+            bound
+              .filter((value) => value.intent === 'update')
+              .flatMap((value) => value.createOnlyFieldIds ?? []),
+          );
+          return createOnly.has(fieldId) ? inputs.get(fieldId) : undefined;
+        },
       };
       shapes.set(surfaceId, known);
     }
@@ -2048,15 +2111,19 @@ async function editorResponse(
     accessibleName: string | null,
     focus: string | null,
   ) => {
-    const { compiled, inputs } = shape(surfaceId);
-    const input = inputs.get(field.fieldId);
+    const { compiled, inputs, readOnly } = shape(surfaceId);
+    // ADR-0094: a derived value is shown read-only; a create-only field is
+    // read-only on a saved row. Any other field the create does not offer
+    // still refuses.
+    const fixed = readOnly(field.fieldId, draft.record !== null);
+    const input = inputs.get(field.fieldId) ?? fixed;
     if (!input) throw new Error('Editor field unavailable');
     return {
       row: draft,
       field,
       compiled: compiled.get(field.fieldId),
       input,
-      frozen: locked,
+      frozen: locked || fixed !== undefined,
       index,
       accessibleName,
       focus,
@@ -2065,6 +2132,7 @@ async function editorResponse(
         draft.id === buffer.header.id && lineSourceIds.has(field.fieldId),
       // A line amount reads the currency its header stores.
       header: draft.id === buffer.header.id ? undefined : buffer.header,
+      logicalDateTime: logicalDateTimes.has(field.fieldId),
     };
   };
   const referenceContext = async (
@@ -2542,7 +2610,7 @@ async function editorResponse(
               refusedLabels.push(
                 ...captureDraftFields(
                   line,
-                  definition.lineFields,
+                  lineFieldsOf(line),
                   lineInputs,
                   submission,
                 ),
@@ -3069,6 +3137,7 @@ async function editorResponse(
         const label = `${h(field.label)}${
           field.presentation?.kind !== 'derived' &&
           !field.dateOnly &&
+          !logicalDateTimes.has(field.fieldId) &&
           shape(definition.headerFormSurfaceId).inputs.get(field.fieldId)
             ?.temporal?.timezoneSemantics === 'utcInstant'
             ? ' (UTC)'
@@ -3110,10 +3179,10 @@ async function editorResponse(
     // visual aid, never the only label.
     // A line's fields declared `disclosure: 'more'` wait in its own More
     // cell (LOOK-1 round 3); each control keeps its own accessible name.
-    const lineMore = definition.lineFields.some(
+    const lineMore = lineInputFields.some(
       (field) => field.disclosure === 'more',
     );
-    const shownLineFields = definition.lineFields.filter(
+    const shownLineFields = lineInputFields.filter(
       (field) => field.disclosure !== 'more',
     );
     const figure = (fieldId: string) =>
@@ -3128,16 +3197,21 @@ async function editorResponse(
         if (line.removed)
           return `<tr data-draft-line="${h(line.id)}" class="draft-line draft-line--removed"><td colspan="${shownLineFields.length + (lineMore ? 2 : 1)}">Line ${number} · removed · pending governed archive</td></tr>`;
         const rendered = await Promise.all(
-          definition.lineFields.map(async (field, position) => ({
+          lineInputFields.map(async (field, position) => ({
             field,
-            html: await control(
-              definition.lineFormSurfaceId,
-              line,
-              field,
-              index * 100 + position,
-              frozen,
-              `Line ${number} ${field.label.toLowerCase()}`,
-            ),
+            // A saved line's link is shown, never offered: the update
+            // contract carries no relations, so a picker would change nothing.
+            html:
+              line.record && lineRelationIds.has(field.fieldId)
+                ? `<span class="draft-line__fixed" aria-label="${h(`Line ${number} ${field.label.toLowerCase()}`)}">${h(line.record.relationLabels?.[field.fieldId]?.label ?? '—')}</span>`
+                : await control(
+                    definition.lineFormSurfaceId,
+                    line,
+                    field,
+                    index * 100 + position,
+                    frozen,
+                    `Line ${number} ${field.label.toLowerCase()}`,
+                  ),
           })),
         );
         const cells = rendered
@@ -3419,6 +3493,34 @@ function headerRelationInputs(
   );
 }
 
+/**
+ * ADR-0094: the editor fields one row's save writes. A field the server
+ * derives is never sent; on a saved row a field the update contract names
+ * create-only is never sent. Any other field the operation does not offer
+ * still refuses ("Editor field unavailable"): absence alone is never read as
+ * permission, so the fail-closed guard stays.
+ */
+export function editorFieldsToSave<F extends { readonly fieldId: string }>(
+  fields: readonly F[],
+  operation: {
+    readonly inputFields: readonly { readonly fieldId: string }[] | null;
+    readonly derivedFields?: readonly { readonly fieldId: string }[];
+    readonly createOnlyFieldIds?: readonly string[];
+  },
+  saved: boolean,
+): readonly F[] {
+  const allowed = new Set(operation.inputFields?.map((f) => f.fieldId));
+  const derived = new Set(operation.derivedFields?.map((f) => f.fieldId));
+  const createOnly = new Set(saved ? (operation.createOnlyFieldIds ?? []) : []);
+  return fields.filter((field) => {
+    if (derived.has(field.fieldId) || createOnly.has(field.fieldId))
+      return false;
+    if (!allowed.has(field.fieldId))
+      throw new Error('Editor field unavailable');
+    return true;
+  });
+}
+
 function plan(
   view: RequestRuntimeView,
   surfaces: readonly CompiledSurfaceDefinition[],
@@ -3426,6 +3528,7 @@ function plan(
 ): SaveStep[] {
   const definition = buffer.definition;
   const steps: SaveStep[] = [];
+  const logicalDateTimes = dateTimeBindings(view.projections.surface.payload);
   const save = {
     instant: new Date().toISOString(),
     principalId: trustedContextForRequestRuntimeView(view).principalId,
@@ -3446,12 +3549,36 @@ function plan(
       operation.inputFields?.map((field) => [field.fieldId, field]),
     );
     const values: Values = {};
-    for (const field of row.removed ? [] : fields) {
-      if (!allowed.has(field.fieldId))
-        throw new Error('Editor field unavailable');
+    const written = row.removed
+      ? []
+      : editorFieldsToSave(fields, operation, row.record !== null);
+    // ADR-0087 logical date-times (LINE-ROWS-1): written whole as a civil
+    // entry the server resolves; a saved value whose civil time is unchanged
+    // is not sent, so it keeps its capture.
+    const untouchedDateTimes = new Set<string>();
+    for (const field of written) {
       let value = row.values[field.fieldId] ?? null;
       if (allowed.get(field.fieldId)!.required && value === null)
         throw new Error('Required editor field absent');
+      if (logicalDateTimes.has(field.fieldId)) {
+        const saved = SavedDateTimeSchema.safeParse(
+          row.record?.values[field.fieldId],
+        );
+        const civil = SavedDateTimeSchema.safeParse(value).success
+          ? (value as { civil: string }).civil.slice(0, 16)
+          : typeof value === 'string' && value
+            ? value.slice(0, 16)
+            : null;
+        if (saved.success && saved.data.civil.slice(0, 16) === civil) {
+          untouchedDateTimes.add(field.fieldId);
+          continue;
+        }
+        values[field.fieldId] =
+          civil === null
+            ? null
+            : { schemaVersion: DATE_TIME_VALUE_VERSION, civil };
+        continue;
+      }
       if (
         typeof value === 'string' &&
         DECIMAL_KINDS.includes(allowed.get(field.fieldId)!.kind)
@@ -3479,6 +3606,18 @@ function plan(
     const relations: Values = {};
     if (!row.record && row !== buffer.header) {
       relations[definition.parentRelationId] = buffer.header.id;
+      // LINE-ROWS-1: the line's create-time links, each one the line create
+      // operation admits as a relation input.
+      if (definition.lineRelations) {
+        const admitted = headerRelationInputs(view, surface);
+        for (const field of definition.lineRelations) {
+          if (!admitted.has(field.fieldId))
+            throw new Error('Editor relation input unavailable');
+          const value = row.values[field.fieldId];
+          if (typeof value === 'string' && value)
+            relations[field.fieldId] = value;
+        }
+      }
     } else if (!row.record && definition.headerRelations) {
       const admitted = headerRelationInputs(view, surface);
       for (const field of definition.headerRelations) {
@@ -3512,12 +3651,14 @@ function plan(
     if (
       row.record &&
       !row.removed &&
-      fields.every((field) =>
-        sameValue(
-          allowed.get(field.fieldId)!.kind,
-          row.record!.values[field.fieldId],
-          values[field.fieldId],
-        ),
+      written.every(
+        (field) =>
+          untouchedDateTimes.has(field.fieldId) ||
+          sameValue(
+            allowed.get(field.fieldId)!.kind,
+            row.record!.values[field.fieldId],
+            values[field.fieldId],
+          ),
       )
     )
       return;

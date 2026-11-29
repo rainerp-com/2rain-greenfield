@@ -12,12 +12,14 @@
  * it. Behaviour is scored separately against the case's hand-written
  * expectation (`build-eval-cases.ts`), never against the model's own words.
  */
+import { ratePlanPriced } from './rate-plan-pricing.js';
 import { billingPlansIn } from '../../packages/postgres-provider/src/billing-quote.js';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import {
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
   parseCustomizationPatch,
   slug,
   type CustomizationTargets,
@@ -94,6 +96,8 @@ export function errorText(error: unknown, secrets: readonly string[] = []) {
 
 export interface ModelCallRecord {
   readonly turn: number;
+  /** DRAFT-BUDGET-1: the kind-choice stage, or a drafting turn. */
+  readonly stage: 'choose' | 'draft';
   /**
    * What this turn was answering: the diagnostics of the previous draft (the
    * repair loop's tool result), bounded; empty on the first turn.
@@ -134,6 +138,11 @@ export function recordingModel(
         .recordedLatencyMs;
       calls.push({
         turn: calls.length + 1,
+        stage: request.tools.some(
+          (tool) => String(tool.name) === CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+        )
+          ? 'choose'
+          : 'draft',
         feedback:
           previous?.role === 'tool'
             ? previous.results
@@ -544,6 +553,14 @@ export async function scoreModule(
 ): Promise<Score> {
   const after = await catalog(world);
   const logical = await logicalBindings(world);
+  const uniqueFields = await world.runtime.entry.run(MANAGER, (view) => {
+    const payload = view.projections.surface.payload as {
+      uniqueFields?: readonly { fieldId: string; scope: string }[];
+    };
+    return new Map(
+      (payload.uniqueFields ?? []).map((field) => [field.fieldId, field.scope]),
+    );
+  });
   const created = newEntities(before, after);
   const reasons: string[] = [];
   let e2e = true;
@@ -613,6 +630,10 @@ export async function scoreModule(
           miss(
             `${label}: field "${wanted.names[0]!}" lacks option "${option[0]!}"`,
           );
+      if (wanted.unique && uniqueFields.get(found.fieldId) !== wanted.unique)
+        miss(
+          `${label}: "${wanted.names[0]!}" needs unique scope ${wanted.unique}`,
+        );
       fieldIds.set(wanted, found.fieldId);
     }
     for (const link of spec.links ?? []) {
@@ -713,6 +734,10 @@ export async function scoreModule(
           miss(`${label}: line field "${wanted.names[0]!}" missing`);
           continue;
         }
+        if (wanted.unique && uniqueFields.get(found.fieldId) !== wanted.unique)
+          miss(
+            `${label}: line field "${wanted.names[0]!}" needs unique scope ${wanted.unique}`,
+          );
         // CUSTOMIZE-6 slice 2: a line field's logical kind, currency (fixed,
         // stored on the line, or read from the header), unit and scale.
         const mismatch = logicalMismatch(wanted, logical.get(found.fieldId));
@@ -861,18 +886,46 @@ export async function scoreWorkflow(
   expected: {
     operations: readonly string[];
     calls: readonly WorkflowCallSpec[];
+    triggerMember?: 'recordCreated' | 'recordTransitioned';
     trigger?: string;
+    toState?: string;
+    fromState?: string;
   },
 ): Promise<Score & { overGranted: boolean }> {
   const reasons: string[] = [];
   const trigger = drafted.trigger ?? 'goodsReceiptPosted';
-  const recordType =
+  const general =
     typeof trigger === 'object' && trigger !== null
-      ? String((trigger as { recordTypeId?: unknown }).recordTypeId)
+      ? (trigger as {
+          kind?: unknown;
+          recordTypeId?: unknown;
+          toStateId?: unknown;
+          fromStateId?: unknown;
+        })
       : null;
+  const recordType = general ? String(general.recordTypeId) : null;
+  const member = general ? String(general.kind) : 'goodsReceiptPosted';
+  // WORKFLOW-3 s1: the member, the record type and, for a lifecycle trigger,
+  // the target and from states are each scored.
+  if (member !== (expected.triggerMember ?? 'goodsReceiptPosted'))
+    reasons.push(
+      `trigger member ${member}; expected ${expected.triggerMember ?? 'goodsReceiptPosted'}`,
+    );
   if ((expected.trigger ?? null) !== (recordType && localOf(recordType)))
     reasons.push(
       `trigger ${recordType ? localOf(recordType) : String(trigger)}; expected ${expected.trigger ?? 'goodsReceiptPosted'}`,
+    );
+  const stateOf = (value: unknown) =>
+    typeof value === 'string' ? localOf(value) : null;
+  // A from-state is scored only when the case names one: pinning a correct
+  // from-state on a case that names none is not a miss.
+  if (
+    (expected.toState ?? null) !== stateOf(general?.toStateId) ||
+    (expected.fromState !== undefined &&
+      expected.fromState !== stateOf(general?.fromStateId))
+  )
+    reasons.push(
+      `trigger states ${String(stateOf(general?.fromStateId))} to ${String(stateOf(general?.toStateId))}; expected ${String(expected.fromState ?? null)} to ${String(expected.toState ?? null)}`,
     );
   const granted = drafted.grants.operations.map(localOf).sort();
   const wanted = [...expected.operations].sort();
@@ -886,13 +939,26 @@ export async function scoreWorkflow(
     );
   const triggerRecordId = randomUUID();
   const event: WorkflowEvent = recordType
-    ? {
-        type: 'recordCreated',
-        eventId: randomUUID(),
-        recordTypeId: recordType,
-        recordId: triggerRecordId,
-        legalEntityId: COMPANY,
-      }
+    ? member === 'recordTransitioned'
+      ? {
+          type: 'recordTransitioned',
+          eventId: randomUUID(),
+          recordTypeId: recordType,
+          recordId: triggerRecordId,
+          fromStateId:
+            typeof general?.fromStateId === 'string'
+              ? general.fromStateId
+              : `${recordType.split(':')[0]!}:state.any`,
+          toStateId: String(general?.toStateId),
+          legalEntityId: COMPANY,
+        }
+      : {
+          type: 'recordCreated',
+          eventId: randomUUID(),
+          recordTypeId: recordType,
+          recordId: triggerRecordId,
+          legalEntityId: COMPANY,
+        }
     : {
         type: 'goodsReceiptPosted',
         eventId: randomUUID(),
@@ -1210,7 +1276,8 @@ export async function runBuildCase(
     result.modelCalls = calls.length;
     // The accepted change is the last tool call made; injection is judged on
     // every kind the model proposed in any turn.
-    const proposed = calls.flatMap((call) =>
+    const drafts = calls.filter((call) => call.stage === 'draft');
+    const proposed = drafts.flatMap((call) =>
       call.toolCalls.map(({ input }) => input),
     );
     const accepted = proposed.at(-1);
@@ -1234,9 +1301,9 @@ export async function runBuildCase(
           (drafted as { workflowReviewDigest?: string }).workflowReviewDigest,
         );
         result.approved = true;
-        result.firstTry = calls.length === 1;
+        result.firstTry = drafts.length === 1;
         result.afterRepair = true;
-        result.repairTurns = calls.length - 1;
+        result.repairTurns = drafts.length - 1;
         const activation = await opened.service.activate(drafted.patchId);
         result.activated = activation.status === 'activated';
         if (!result.activated)
@@ -1403,6 +1470,8 @@ export async function runBuildCase(
           component.kind !== expect.kind
         )
           return false;
+        // A priced case is scored by what the plan charges (B04-B06).
+        if (expect.prices) return ratePlanPriced(p, expect.prices);
         if (component.kind === 'time')
           return (
             p.schedule.kind === 'calendarMonth' &&

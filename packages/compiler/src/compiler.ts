@@ -4,11 +4,17 @@ import {
   addressColumnId,
   addressComponents,
 } from '@north-star/canonical-model';
+import {
+  DOCUMENT_TAX_OPERATION_READER,
+  declaresDocumentTaxes,
+} from '../../canonical-model/src/document-tax.js';
 import { compileAddressBindings } from './address.js';
 import { compileDateTimeFields } from './date-time.js';
 import { compileLogicalFields } from './logical-fields.js';
 import {
   BOOKING_USAGE_QUERY_READER,
+  BOOKING_AVAILABILITY_QUERY_READER,
+  hasBookingAvailability,
   hasBookingUsage,
   bookingReaderFloor,
   bookingDeclarationProblem,
@@ -61,6 +67,35 @@ import {
   RECORD_TEMPLATE_OPERATION_READER,
 } from '../../canonical-model/src/record-template.js';
 import { compileCalculatedDisplayFields } from './calculated-display-plan.js';
+import {
+  bindLineTotals,
+  lineTotalsReaderFloors,
+  readsRollups,
+  DERIVED_CHAIN_OPERATION_READER,
+  DERIVED_TOTAL_QUERY_READER,
+  LINE_TOTALS_OPERATION_READER,
+  ROLLUP_QUERY_READER,
+} from '../../canonical-model/src/line-totals.js';
+import { lineTotalsOf } from './projections.js';
+import {
+  bindOpenItems,
+  declaresOpenItems,
+  hasOpenItemPostings,
+  openItemPostingCatalogMatches,
+  OPEN_ITEM_POSTING_READER,
+  OPEN_ITEM_OPERATION_READER,
+} from '../../canonical-model/src/open-item.js';
+import {
+  LINE_TRANSITION_OPERATION_READER,
+  lineTransitionGuards,
+} from '../../canonical-model/src/line-rows.js';
+import {
+  DOCUMENT_POSTING_OPERATION_READER,
+  documentPostingCatalogTerms,
+  documentPostingDeclarationProblem,
+  hasDocumentPosting,
+} from '../../canonical-model/src/document-posting.js';
+import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
 import {
   compileLiteralFormulaRules,
   FORMULA_RULE_PAYLOAD_VERSION,
@@ -551,6 +586,36 @@ function compileApplicationInternal(
     );
   }
 
+  // ADR-0094: derived stored decimals, rollups and create-only fields.
+  const lineTotals = bindLineTotals(packageRevision);
+  if (lineTotals.status === 'refused') {
+    const diagnostic = compilerDiagnostic(
+      'COMPILER_TYPE_INVALID',
+      'typeCheck',
+      lineTotals.path,
+      lineTotals.subjectId,
+    );
+    return failure(
+      [{ ...diagnostic, rule: lineTotals.message }],
+      maximumDiagnostics,
+    );
+  }
+
+  // OPEN-ITEM-1: the open-item role and its application type.
+  const openItems = bindOpenItems(packageRevision);
+  if (openItems.status === 'refused') {
+    const diagnostic = compilerDiagnostic(
+      'COMPILER_TYPE_INVALID',
+      'typeCheck',
+      openItems.path,
+      openItems.subjectId,
+    );
+    return failure(
+      [{ ...diagnostic, rule: openItems.message }],
+      maximumDiagnostics,
+    );
+  }
+
   const semanticProfileDigest = hashCanonical(
     HASH_DOMAINS.profile,
     input.profile,
@@ -610,9 +675,9 @@ function compileApplicationInternal(
               'COMPILER_TYPE_INVALID',
               'typeCheck',
               '$.workflows',
-              error.recordTypeId,
+              error.subject,
             ),
-            rule: 'Workflow trigger names a stored record type with one owning company.',
+            rule: error.rule,
           },
         ],
         maximumDiagnostics,
@@ -1686,9 +1751,27 @@ function decorateV3ProjectionPlans(
         queries: Array<Record<string, unknown>>;
         schemaVersion: string;
       };
+      // ADR-0094: each active get of a totalled record carries its on-read
+      // totals; emitted only when declared.
+      const { rollups, derivedTotals } = lineTotalsOf(packageRevision);
+      const rollupsOf = (query: (typeof packageRevision.queries)[number]) => {
+        const declared = readsRollups(query)
+          ? rollups.get(query.sourceEntity.targetId)
+          : undefined;
+        // X12: a get's derived totals ride beside its totals, in order.
+        const totals = declared?.length
+          ? derivedTotals.get(query.sourceEntity.targetId)
+          : undefined;
+        return declared?.length
+          ? {
+              rollups: declared,
+              ...(totals?.length ? { derivedTotals: totals } : {}),
+            }
+          : {};
+      };
       return {
         ...plan,
-        ...(hasReadModels || hasListSums
+        ...(hasReadModels || hasListSums || rollups.size > 0
           ? {
               requiredRuntimeCapability: {
                 capabilityId: 'northstar.runtime:capability.query-catalog',
@@ -1698,9 +1781,14 @@ function decorateV3ProjectionPlans(
                   hasBookingUsage(packageRevision)
                     ? BOOKING_USAGE_QUERY_READER
                     : 0,
+                  hasBookingAvailability(packageRevision)
+                    ? BOOKING_AVAILABILITY_QUERY_READER
+                    : 0,
                   hasOptionalDependencies
                     ? OPTIONAL_DEPENDENCY_QUERY_READER
                     : 0,
+                  rollups.size > 0 ? ROLLUP_QUERY_READER : 0,
+                  derivedTotals.size > 0 ? DERIVED_TOTAL_QUERY_READER : 0,
                 ),
               },
             }
@@ -1781,6 +1869,7 @@ function decorateV3ProjectionPlans(
                     permissionId: query.permission.targetId,
                     queryId: query.queryId,
                     queryType: query.queryType,
+                    ...rollupsOf(query),
                     resolveMatchKeys: (query.resolveMatchKeys ?? []).map(
                       (matchKey) => ({
                         authority: matchKey.authority,
@@ -2397,24 +2486,52 @@ function verifyCompleteness(
   if (
     ruleProjection.length !==
       Number(Boolean(declaredRules || declaredDisplays)) ||
-    // The record template reader is the highest operation floor; it claims
-    // the Booking and validation readers below it (projections.ts).
-    (hasRecordTemplateBinding(packageRevision)
-      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-      : hasBookingOperations(packageRevision)
-        ? operationFloor !== bookingReaderFloor(packageRevision)
-        : declaredRules &&
-          operationFloor !==
-            requiredFormulaValidationOperationReader(declaredRules)) ||
+    // The line-totals reader (ADR-0094) is the highest operation floor, then
+    // the record template reader; each claims every reader below it.
+    // X12: a derived chain's reader tops the ladder, then the open-item
+    // posting reader (G12), then the document-tax reader (TAX-2), then the
+    // line-transition reader (LINE-ROWS-1), then the document-posting reader
+    // (DOCUMENT-POSTING), then the open-item reader (OPEN-ITEM-1).
+    (lineTotalsReaderFloors(packageRevision)?.chained
+      ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+      : hasOpenItemPostings(packageRevision)
+        ? operationFloor !== OPEN_ITEM_POSTING_READER
+        : declaresDocumentTaxes(packageRevision)
+          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+          : lineTransitionGuards(packageRevision).size > 0
+            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+            : hasDocumentPosting(packageRevision)
+              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+              : declaresOpenItems(packageRevision)
+                ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                : lineTotalsRaiseOperationFloor(packageRevision)
+                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                  : hasRecordTemplateBinding(packageRevision)
+                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                    : hasBookingOperations(packageRevision)
+                      ? operationFloor !== bookingReaderFloor(packageRevision)
+                      : declaredRules &&
+                        operationFloor !==
+                          requiredFormulaValidationOperationReader(
+                            declaredRules,
+                          )) ||
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
-    (hasBookingUsage(packageRevision) ||
-    declaresOptionalReadModelDependency(packageRevision.queries)
-      ? queryFloor !==
-        (declaresOptionalReadModelDependency(packageRevision.queries)
-          ? OPTIONAL_DEPENDENCY_QUERY_READER
-          : BOOKING_USAGE_QUERY_READER)
-      : declaredDisplays && queryFloor !== CALCULATED_DISPLAY_QUERY_READER) ||
+    // X12: the derived-total reader tops the query ladder.
+    (lineTotalsOf(packageRevision).derivedTotals.size > 0
+      ? queryFloor !== DERIVED_TOTAL_QUERY_READER
+      : hasBookingAvailability(packageRevision)
+        ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
+        : lineTotalsOf(packageRevision).rollups.size > 0
+          ? queryFloor !== ROLLUP_QUERY_READER
+          : hasBookingUsage(packageRevision) ||
+              declaresOptionalReadModelDependency(packageRevision.queries)
+            ? queryFloor !==
+              (declaresOptionalReadModelDependency(packageRevision.queries)
+                ? OPTIONAL_DEPENDENCY_QUERY_READER
+                : BOOKING_USAGE_QUERY_READER)
+            : declaredDisplays &&
+              queryFloor !== CALCULATED_DISPLAY_QUERY_READER) ||
     ((declaredRules || declaredDisplays) &&
       (ruleReference?.instanceId !==
         `${packageRevision.package.namespace}:projection.formula-rule` ||
@@ -2463,6 +2580,41 @@ function verifyCompleteness(
   const emittedStorage = byFamily.get(
     PROJECTION_FAMILY_IDS.storageTarget,
   ) as StorageTargetPayload;
+  // DOCUMENT-POSTING: every block checked against its registered engine, and
+  // carried into the operation catalog byte-equal.
+  const documentPostingProblem = documentPostingDeclarationProblem(
+    packageRevision,
+    {
+      engines: DOCUMENT_POSTING_ENGINES,
+      companyScopedRelation: (relationId) =>
+        isStorageTargetV1(emittedStorage) &&
+        companyScopedRelation(emittedStorage, relationId),
+    },
+  );
+  if (
+    !openItemPostingCatalogMatches(
+      packageRevision,
+      byFamily.get(PROJECTION_FAMILY_IDS.operationCatalog),
+    ) ||
+    documentPostingProblem ||
+    canonicalize(documentPostingCatalogTerms(packageRevision)) !==
+      canonicalize(
+        documentPostingCatalogTerms(
+          byFamily.get(PROJECTION_FAMILY_IDS.operationCatalog),
+        ),
+      )
+  ) {
+    diagnostics.push({
+      ...compilerDiagnostic(
+        'COMPILER_DOCUMENT_POSTING_INVALID',
+        'verifyCompleteness',
+        '$.operations.documentPosting',
+        documentPostingProblem?.operationId ??
+          packageRevision.package.packageId,
+      ),
+      rule: documentPostingProblem?.reason ?? 'catalog',
+    });
+  }
   const storageFieldIds = isStorageTargetV1(emittedStorage)
     ? emittedStorage.entities.flatMap((entity) =>
         entity.columns.map((field) => field.canonicalFieldId),
@@ -2901,4 +3053,33 @@ function setsEqual(left: Set<string>, right: Set<string>): boolean {
 
 function compare(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/** ADR-0094: any declaration an older operation reader would skip or refuse. */
+function lineTotalsRaiseOperationFloor(
+  revision: VersionedNormalizedApplicationPackage,
+): boolean {
+  return lineTotalsReaderFloors(revision)?.operation ?? false;
+}
+
+/**
+ * DOCUMENT-POSTING check 3: the compiled line relation's foreign key carries
+ * the company, and both ends are company-owned, so a line's company is its
+ * header's by construction (storage.ts, `sameEntity`).
+ */
+function companyScopedRelation(
+  storage: StorageTargetPayloadV1,
+  relationId: string,
+): boolean {
+  const relation = storage.relations.find((r) => r.relationId === relationId);
+  if (!relation) return false;
+  const owned = (entityId: string) =>
+    storage.entities.find((e) => e.entityId === entityId)?.legalEntity !==
+    undefined;
+  return (
+    relation.foreignKey.sourceColumns.includes('legal_entity_id') &&
+    relation.foreignKey.targetColumns.includes('legal_entity_id') &&
+    owned(relation.sourceEntityId) &&
+    owned(relation.targetEntityId)
+  );
 }

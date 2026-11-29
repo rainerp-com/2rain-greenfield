@@ -1,6 +1,10 @@
 import {
   BILLING_CALCULATION_VERSION,
   BILLING_CYCLE_CALCULATION,
+  BILLING_RULES_CALCULATION,
+  BILLING_TIMING_CALCULATION,
+  hasBillingRules,
+  hasBillingV5Keys,
   type BillingPlan,
 } from '../../../canonical-model/src/billing.js';
 import {
@@ -18,13 +22,23 @@ import {
   type Span,
 } from './calendar.js';
 import {
-  bestCover,
+  capValue,
   durationFloor,
+  priceCover,
   timeline,
   type CoverBlock,
 } from './cover.js';
 import { decimal, type Fraction, integer, one, zero } from './fraction.js';
-import { occurrences, pricingWindows, type Occurrence } from './occurrences.js';
+import {
+  bindingTerm,
+  occurrences,
+  openedOccurrences,
+  owedAdvanceOccurrences,
+  pricingWindows,
+  type Occurrence,
+} from './occurrences.js';
+import { periodUsage, readingSegments } from './meter-readings.js';
+import { committedIntervalId } from './service-use.js';
 import {
   compileRatePlan,
   digest,
@@ -108,13 +122,62 @@ export interface BillingQuoteLine {
   reservedCents: string;
   differenceCents: string;
   derivation: readonly unknown[];
+  /** B13 (calculation v5): present only on a discounted line. The line's
+   * entitlement is the net; gross = net + discount exactly in cents. */
+  discount?: {
+    kind: 'percent' | 'amount';
+    reason: string;
+    rate?: string;
+    amount?: string;
+    rateVersion?: string;
+    grossExact: string;
+    discountExact: string;
+    grossCents: string;
+    discountCents: string;
+  };
 }
 const occurrenceId = (...parts: string[]) => JSON.stringify(parts);
+type Component = BillingPlan['components'][number];
+/** B2: a recurring fixed fee declared in advance (calculation v5). */
+export function isAdvanceFee(c: Component): c is Extract<
+  Component,
+  { kind: 'fixed' }
+> & {
+  occurrence: Extract<
+    Extract<Component, { kind: 'fixed' }>['occurrence'],
+    { kind: 'recurring' }
+  >;
+} {
+  return (
+    c.kind === 'fixed' &&
+    c.occurrence.kind === 'recurring' &&
+    c.timing?.when === 'advance'
+  );
+}
+/** s3a-ii-c: a time component declared in advance (calculation v5). */
+export function isAdvanceTime(
+  c: Component,
+): c is Extract<Component, { kind: 'time' }> {
+  return c.kind === 'time' && c.timing?.when === 'advance';
+}
+/** The newest calculation a plan's declared keys require. */
+function planCalculation<T extends CalculationVersion>(
+  plan: unknown,
+  otherwise: T,
+) {
+  return hasBillingV5Keys(plan)
+    ? BILLING_TIMING_CALCULATION
+    : hasBillingRules(plan)
+      ? BILLING_RULES_CALCULATION
+      : otherwise;
+}
 const legacyCalculation = 'northstar.billing-calculation/v1';
 type CalculationVersion =
   | typeof legacyCalculation
   | typeof BILLING_CALCULATION_VERSION
-  | typeof BILLING_CYCLE_CALCULATION;
+  | typeof BILLING_CYCLE_CALCULATION
+  | typeof BILLING_RULES_CALCULATION
+  | typeof BILLING_TIMING_CALCULATION;
 
 function termPin(at: number, selection: ReturnType<typeof selectTable>) {
   const { publishedAt, ...table } = selection.table;
@@ -131,7 +194,12 @@ export function quoteBillingService(
   planInput: unknown,
   evidenceInput: unknown,
 ) {
-  return calculate(planInput, evidenceInput);
+  return calculate(
+    planInput,
+    evidenceInput,
+    undefined,
+    planCalculation(planInput, BILLING_CALCULATION_VERSION),
+  );
 }
 
 export function quoteBillingCycle(
@@ -143,7 +211,7 @@ export function quoteBillingCycle(
     plan,
     { ...evidence, coverageThrough: through },
     undefined,
-    BILLING_CYCLE_CALCULATION,
+    planCalculation(plan, BILLING_CYCLE_CALCULATION),
   );
 }
 export function replayBillingQuote(
@@ -190,11 +258,33 @@ function calculate(
   const anchor = instant(e.anchor),
     asOf = instant(e.asOf),
     serviceEnd = e.serviceEnd === null ? null : instant(e.serviceEnd);
+  // Calculation v4 rates the rule keys in either mode; a plan without them
+  // keeps the version it was first quoted under.
+  const cycle = e.coverageThrough !== undefined;
   if (
-    (algorithm === BILLING_CYCLE_CALCULATION) !==
-    (e.coverageThrough !== undefined)
+    algorithm === BILLING_RULES_CALCULATION ||
+    algorithm === BILLING_TIMING_CALCULATION
+      ? false
+      : (algorithm === BILLING_CYCLE_CALCULATION) !== cycle
   )
     throw new Error('Billing cycle requires its coverage boundary');
+  // Calculation v5 rates timing and the pricing keys beside any rule key; v4
+  // only rule keys.
+  const timed = hasBillingV5Keys(plan);
+  if (timed !== (algorithm === BILLING_TIMING_CALCULATION))
+    throw new Error('Billing timing requires calculation v5');
+  if (
+    !timed &&
+    hasBillingRules(plan) !== (algorithm === BILLING_RULES_CALCULATION)
+  )
+    throw new Error('Billing rate rules require calculation v4');
+  const advance = plan.components.filter(isAdvanceFee);
+  const advanceTime = plan.components.filter(isAdvanceTime);
+  const advancing = advance.length > 0 || advanceTime.length > 0;
+  if (advancing && (!cycle || e.agreedEnd === undefined))
+    throw new Error(
+      'Advance billing requires a cycle review and its agreed end',
+    );
   const coverageThrough = e.coverageThrough ? instant(e.coverageThrough) : asOf;
   if (coverageThrough > asOf)
     throw new Error('Billing coverage is not delivered');
@@ -202,7 +292,14 @@ function calculate(
     periodStart = instant(e.periodStart);
   if (through - anchor > 3660 * 86_400_000)
     throw new Error('Billing service exceeds the calendar horizon');
-  if (through <= anchor || periodStart < anchor || periodStart >= through)
+  // An advance review may owe opened cycles before any cycle has closed; its
+  // arrears prefix is then empty and only advance components are rated.
+  const advanceOnly = advancing && through === periodStart;
+  if (
+    advanceOnly
+      ? periodStart < anchor
+      : through <= anchor || periodStart < anchor || periodStart >= through
+  )
     throw new Error('Invalid billing prefix');
   const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   e.bands.sort((a, b) => order(a.id, b.id));
@@ -235,7 +332,7 @@ function calculate(
     throw new Error('Prior allocation requires pinned billing terms');
   if (
     e.periodMeter &&
-    (algorithm !== BILLING_CYCLE_CALCULATION ||
+    (!cycle ||
       e.basis !== 'usageOnly' ||
       e.usage.length ||
       e.pauses.length ||
@@ -253,6 +350,34 @@ function calculate(
     throw new Error(
       'Billing requires complete boundary readings for one unpaused meter cycle',
     );
+  // BILLING-G8: cumulative readings replace usage entries for their stream,
+  // and a periodMeter record is a different meter source.
+  const readingStreams = new Map<string, typeof e.meterReadings & {}>();
+  if (e.meterReadings) {
+    distinct(
+      e.meterReadings.map((r) => occurrenceId(r.streamId, r.id)),
+      'meter reading',
+    );
+    e.meterReadings.sort(
+      (a, b) => order(a.streamId, b.streamId) || order(a.id, b.id),
+    );
+    for (const r of e.meterReadings) {
+      const meter = plan.components.find(
+        (c) => c.kind === 'meter' && c.streamId === r.streamId,
+      );
+      if (
+        e.periodMeter ||
+        meter?.kind !== 'meter' ||
+        meter.unit !== r.unit ||
+        e.usage.some((u) => u.streamId === r.streamId)
+      )
+        throw new Error('Billing meter readings require their own meter');
+      readingStreams.set(r.streamId, [
+        ...(readingStreams.get(r.streamId) ?? []),
+        r,
+      ]);
+    }
+  }
   const calendar = new BillingCalendar(anchor, e.zone, pinned),
     coverage = deriveCoverage(e, anchor, through);
   const windows = pricingWindows(
@@ -305,20 +430,69 @@ function calculate(
   if (allocations.size !== e.allocations.length)
     throw new Error('Duplicate prior allocation');
   const lines: BillingQuoteLine[] = [];
+  // Each rated line's exact gross and net, for percentage components, which
+  // are rated after their base although components sort by id.
+  const rated: {
+    componentId: string;
+    occurrence: string;
+    start: number;
+    end: number;
+    opening: number;
+    gross: Fraction;
+    net: Fraction;
+  }[] = [];
+  const hundred = integer(100);
+  /** The share a percent discount keeps, under one table's values. */
+  const kept = (c: Component, values: Readonly<Record<string, string>>) =>
+    'discount' in c && c.discount?.kind === 'percent'
+      ? one.minus(decimal(values[c.discount.rate]!).over(hundred))
+      : one;
   function line(
     c: BillingPlan['components'][number],
     occurrence: string,
     start: number,
     end: number,
-    earned: Fraction,
+    gross: Fraction,
     derivation: readonly unknown[],
+    // The opening whose terms rated the line, and the net when the caller
+    // discounted it window by window (time); otherwise the table discounts.
+    priced: {
+      opening: number;
+      table?: { version: string; values: Readonly<Record<string, string>> };
+      net?: Fraction;
+    },
   ) {
     const key = occurrenceId(c.id, occurrence),
       prior = allocations.get(key);
     allocations.delete(key);
+    const off = 'discount' in c ? c.discount : undefined;
+    // A caller-supplied net (time) is discounted window by window; an amount
+    // discount there would be dropped silently. The schema refuses it on time,
+    // so this guard is unreachable while that refusal holds (fail closed).
+    if (off?.kind === 'amount' && priced.net !== undefined)
+      throw new Error('Amount discount on a window-discounted billing line');
+    // A percent discount scales the line; an amount discount is taken once
+    // per occurrence and clamped so the net is never negative (ADR-0083).
+    const earned =
+      priced.net ??
+      (off?.kind === 'amount'
+        ? gross.minus(decimal(priced.table!.values[off.amount]!)).max(zero)
+        : off
+          ? gross.times(kept(c, priced.table!.values))
+          : gross);
+    rated.push({
+      componentId: c.id,
+      occurrence,
+      start,
+      end,
+      opening: priced.opening,
+      gross,
+      net: earned,
+    });
     const cents = earned.cents(),
       allocated = prior?.allocatedCents ?? '0',
       reserved = prior?.reservedCents ?? '0';
+    const grossCents = gross.cents();
     lines.push({
       componentId: c.id,
       occurrence,
@@ -333,6 +507,27 @@ function calculate(
       reservedCents: reserved,
       differenceCents: String(cents - BigInt(allocated) - BigInt(reserved)),
       derivation,
+      ...(off && {
+        discount: {
+          kind: off.kind,
+          reason: off.reason,
+          ...(priced.table &&
+            priced.net === undefined &&
+            (off.kind === 'amount'
+              ? {
+                  amount: priced.table.values[off.amount]!,
+                  rateVersion: priced.table.version,
+                }
+              : {
+                  rate: priced.table.values[off.rate]!,
+                  rateVersion: priced.table.version,
+                })),
+          grossExact: gross.toString(),
+          discountExact: gross.minus(earned).toString(),
+          grossCents: String(grossCents),
+          discountCents: String(grossCents - cents),
+        },
+      }),
     });
   }
   const budget = { remaining: 100000 };
@@ -340,20 +535,106 @@ function calculate(
     string,
     { quantity: Fraction; blocks: CoverBlock[] }[]
   >();
-  for (const c of plan.components.filter((c) => c.kind === 'time')) {
+  const agreedEnd =
+    e.agreedEnd === null || e.agreedEnd === undefined
+      ? Number.POSITIVE_INFINITY
+      : instant(e.agreedEnd);
+  const advanceCoverage = advance.length
+    ? union([
+        { start: anchor, end: agreedEnd },
+        ...deriveCoverage(e, anchor, Math.min(serviceEnd ?? asOf, asOf))
+          .eligible,
+      ])
+    : [];
+  // A declared early-return rule can hold the service end past the last
+  // return (its minimum term, or the agreed end): the committed interval
+  // from the return to that end. A cycle that opens after the return is owed
+  // only because of that hold, so it is rated on the committed interval
+  // alone, never on the agreed interval (ruling 2026-11-28: a minimum term is
+  // charged exactly, prorated, never more).
+  const committed = advancing
+    ? union(
+        e.bands.flatMap((b) =>
+          b.intervals
+            .filter((s) => s.id === committedIntervalId(b.id) && s.end)
+            .map((s) => ({ start: instant(s.start), end: instant(s.end!) })),
+        ),
+      )
+    : [];
+  // The hold starts once every band has been returned: a band still in use
+  // (or never held) keeps the agreed floor for every cycle (review note 3).
+  const heldFrom = e.bands.map((b) =>
+    Math.min(
+      ...b.intervals
+        .filter((s) => s.id === committedIntervalId(b.id) && s.end)
+        .map((s) => instant(s.start)),
+    ),
+  );
+  const committedFrom =
+    committed.length && heldFrom.every(Number.isFinite)
+      ? Math.max(...heldFrom)
+      : Number.POSITIVE_INFINITY;
+  // Advance time (s3a-ii-c): the agreed interval is a floor through the end
+  // of the latest owed invoice cycle (clipped to the agreed end). Once every
+  // band is returned, a held end (an early-return term, or the agreed end
+  // under agreedEnd) caps the floor and falls due at the return, as a fee
+  // term falls due at the service end (ruling 2026-11-28): a cycle that
+  // opens after the return adds no floor of its own, so the hold is charged
+  // exactly. Actual use past the floor is billed in arrears on top.
+  const heldThrough = Number.isFinite(committedFrom)
+    ? Math.max(...committed.map((s) => s.end))
+    : anchor;
+  const advancedThrough =
+    advanceTime.length && plan.schedule.kind !== 'onServiceEnd'
+      ? openedOccurrences(calendar, plan.schedule, asOf, serviceEnd)
+          .filter((o) => o.start < committedFrom)
+          .reduce(
+            (m, o) => Math.max(m, Math.min(o.fullEnd, agreedEnd)),
+            heldThrough,
+          )
+      : anchor;
+  // The time the rent bills, for the meter allowance (ruling 2026-11-28:
+  // the allowance follows billed time, including an opened cycle's floor and
+  // held time, never beyond it). Arrears time bills its actual coverage.
+  const billedTime: Span[] = [];
+  let timeRated = false;
+  for (const c of advanceOnly
+    ? advanceTime
+    : plan.components.filter((c) => c.kind === 'time')) {
     if (e.basis === 'usageOnly')
       throw new Error('Time component requires service intervals');
+    const ahead = isAdvanceTime(c) && advancedThrough > anchor;
+    // One commercial quantity carries the agreed floor; several bands would
+    // need the agreed quantity of each.
+    if (isAdvanceTime(c) && coverage.bands.length !== 1)
+      throw new Error('Advance time requires one commercial quantity');
+    const timeThrough = ahead ? Math.max(through, advancedThrough) : through;
+    const timeWindows =
+      timeThrough > through
+        ? pricingWindows(calendar, plan.pricingWindow, timeThrough, serviceEnd)
+        : windows;
     for (const band of coverage.bands) {
+      const active = ahead
+        ? union([...band.active, { start: anchor, end: advancedThrough }])
+        : band.active;
+      timeRated = true;
+      billedTime.push(...active);
+      // Gross and net run side by side: the net discounts each window's
+      // capped amount at that window's rate, and the enrollment floor at the
+      // first positive window's rate (B13: after the minimum and the cap).
       let total = zero,
-        enrollmentFloor: Fraction | null = null;
+        totalNet = zero,
+        enrollmentFloor: Fraction | null = null,
+        floorKept = one,
+        opening: number | null = null;
       const trace = [];
-      for (const w of windows) {
-        const segments = timeline(calendar, w.day, w.next, band.active);
+      for (const w of timeWindows) {
+        const segments = timeline(calendar, w.day, w.next, active);
         if (!segments.length) continue;
         const t = terms(w.start).table,
           values = t.values;
-        const cover = bestCover(segments, w.monthDays, c, values, budget);
-        const cap = c.cap ? decimal(values[c.cap]!) : null;
+        const cover = priceCover(segments, w.monthDays, c, values, budget);
+        const cap = capValue(c, values);
         const floor: Fraction =
           c.minimumScope === 'perEnrollment' && enrollmentFloor !== null
             ? zero
@@ -366,14 +647,19 @@ function calculate(
                 values,
                 budget,
               );
-        if (enrollmentFloor === null)
+        const keep = kept(c, values);
+        if (enrollmentFloor === null) {
           enrollmentFloor = cap ? floor.min(cap) : floor;
+          floorKept = keep;
+          opening = w.start;
+        }
         const gross =
           c.minimumScope === 'perPricingWindow'
             ? cover.price.max(floor)
             : cover.price;
         const net = cap ? gross.min(cap) : gross;
         total = total.plus(net);
+        totalNet = totalNet.plus(net.times(keep));
         const blockKey = occurrenceId(c.id, iso(w.start));
         const grants = winning.get(blockKey) ?? [];
         grants.push({ quantity: band.quantity, blocks: cover.blocks });
@@ -387,6 +673,9 @@ function calculate(
           floor: floor.toString(),
           cap: cap?.toString() ?? null,
           capped: net.toString(),
+          ...(c.discount?.kind === 'percent' && {
+            discountRate: values[c.discount.rate],
+          }),
           quantity: band.quantity.toString(),
           blocks: cover.blocks.map((b) => ({
             period: b.period,
@@ -395,47 +684,197 @@ function calculate(
           })),
         });
       }
-      if (c.minimumScope === 'perEnrollment' && enrollmentFloor)
+      if (c.minimumScope === 'perEnrollment' && enrollmentFloor) {
         total = total.max(enrollmentFloor);
+        totalNet = totalNet.max(enrollmentFloor.times(floorKept));
+      }
       line(
         c,
         occurrenceId('time', band.id),
         periodStart,
-        through,
+        timeThrough,
         total.times(band.quantity),
         trace,
+        {
+          opening: opening ?? anchor,
+          ...(c.discount && { net: totalNet.times(band.quantity) }),
+        },
       );
     }
   }
   const cycles = occurrences(calendar, plan.schedule, through, serviceEnd);
-  for (const c of plan.components) {
+  // Readings are attributed by possession: each use leg minus pauses, never
+  // a held interval after the last return (nothing is used while held), kept
+  // apart where legs adjoin. A usage-only service is one leg.
+  const possession: Span[] = [];
+  const bounds = {
+    pickup: Number.POSITIVE_INFINITY,
+    lastReturn: Number.NEGATIVE_INFINITY,
+    junctions: new Set<number>(),
+  };
+  if (e.meterReadings) {
+    // One cumulative counter against a per-unit allowance (design read
+    // finding 4): several units refuse until an owner rules per-unit hours.
+    if (coverage.bands.some((b) => b.quantity.compare(one) !== 0))
+      throw new Error('Billing meter readings require one commercial unit');
+    const legs: { bandId?: string; span: Span }[] =
+      e.basis === 'usageOnly'
+        ? [{ span: { start: anchor, end: through } }]
+        : e.bands.flatMap((b) =>
+            b.intervals
+              .filter((s) => s.id !== committedIntervalId(b.id))
+              .map((s) => ({
+                bandId: b.id,
+                span: {
+                  start: Math.max(instant(s.start), anchor),
+                  end: Math.min(s.end ? instant(s.end) : through, through),
+                },
+              })),
+          );
+    // The raw bounds, before the review clip and the pauses (build review
+    // finding 1): an open leg has not been returned.
+    const raw =
+      e.basis === 'usageOnly'
+        ? [{ start: anchor, end: serviceEnd ?? Number.POSITIVE_INFINITY }]
+        : e.bands.flatMap((b) =>
+            b.intervals
+              .filter((s) => s.id !== committedIntervalId(b.id))
+              .map((s) => ({
+                start: instant(s.start),
+                end: s.end ? instant(s.end) : Number.POSITIVE_INFINITY,
+              })),
+          );
+    for (const r of raw) {
+      bounds.pickup = Math.min(bounds.pickup, r.start);
+      bounds.lastReturn = Math.max(bounds.lastReturn, r.end);
+      if (raw.some((o) => o.start === r.end)) bounds.junctions.add(r.end);
+    }
+    for (const { bandId, span } of legs)
+      possession.push(
+        ...exclude(
+          [span].filter((s) => s.end > s.start),
+          union(
+            e.pauses
+              .filter((p) => !bandId || !p.bandId || p.bandId === bandId)
+              .map((p) => ({
+                start: instant(p.start),
+                end: p.end ? instant(p.end) : through,
+              })),
+          ),
+        ),
+      );
+  }
+  const pendingReadings: { componentId: string; start: string; end: string }[] =
+    [];
+  // Advance horizon (B2): the agreed interval is billed whole for each opened
+  // cycle, never clipped to the review instant, together with any actual use
+  // through it (an overrun past the agreed end is billed on top). An early
+  // end never reduces an opened cycle (keepPaidPeriod).
+  for (const c of advanceOnly ? advance : plan.components) {
     if (c.kind === 'fixed') {
       const fee = c.occurrence;
+      // A per-quantity fee multiplies by the service's one commercial
+      // quantity (seats, desks, units from the source). Several quantity
+      // bands would need a quantity per instant, so they refuse.
+      if (c.perQuantity && coverage.bands.length !== 1)
+        throw new Error('A per-quantity fee requires one commercial quantity');
+      const quantity = c.perQuantity ? coverage.bands[0]!.quantity : one;
+      const perQuantity = c.perQuantity
+        ? { quantity: quantity.toString() }
+        : {};
       if (fee.kind === 'oneOff') {
         const period = fee.at === 'serviceStart' ? cycles[0] : cycles.at(-1);
         if (!period || (fee.at === 'serviceEnd' && through !== serviceEnd))
           continue;
-        const t = terms(fee.at === 'serviceEnd' ? through : anchor).table;
+        const at = fee.at === 'serviceEnd' ? through : anchor;
+        const t = terms(at).table;
         line(
           c,
           occurrenceId(fee.at),
           period.start,
           period.end,
-          decimal(t.values[c.amount]!),
-          [{ rateVersion: t.version, at: fee.at, rate: t.values[c.amount] }],
+          decimal(t.values[c.amount]!).times(quantity),
+          [
+            {
+              rateVersion: t.version,
+              at: fee.at,
+              rate: t.values[c.amount],
+              ...perQuantity,
+            },
+          ],
+          { opening: at, table: t },
         );
         continue;
       }
-      for (const o of occurrences(
-        calendar,
-        fee.cadence,
-        through,
-        serviceEnd,
-      ).filter((o) => o.closed)) {
+      if (isAdvanceFee(c)) {
+        // A binding minimum term adds [service end, term end): cycles that
+        // open only because of it are rated on the term alone, never on the
+        // agreed interval past the service end.
+        const { owed, binding } = owedAdvanceOccurrences(
+          calendar,
+          fee.cadence,
+          c.minimumTerm,
+          asOf,
+          serviceEnd,
+        );
+        // A fee term binds beside the committed interval too: a cycle that
+        // opens after the return but before the held end still owes the term.
+        const held = binding ? [binding] : [];
+        const opened = binding
+          ? union([...advanceCoverage, binding])
+          : advanceCoverage;
+        const afterReturn = binding
+          ? union([...committed, binding])
+          : committed;
+        for (const o of owed) {
+          const ms = covered(
+            o.term ? held : o.start >= committedFrom ? afterReturn : opened,
+            o.start,
+            o.fullEnd,
+          );
+          const fraction = prorate(ms, o, fee.feeProration),
+            t = terms(o.start).table;
+          line(
+            c,
+            occurrenceId('fee', iso(o.fullStart)),
+            o.start,
+            o.term ? o.end : o.fullEnd,
+            decimal(t.values[c.amount]!).times(fraction).times(quantity),
+            [
+              {
+                timing: 'advance',
+                rateVersion: t.version,
+                rate: t.values[c.amount],
+                eligibleMs: ms,
+                basisMs: o.fullEnd - o.fullStart,
+                fraction: fraction.toString(),
+                ...perQuantity,
+                ...(binding && { minimumTermEnd: iso(binding.end) }),
+              },
+            ],
+            { opening: o.start, table: t },
+          );
+        }
+        continue;
+      }
+      // In arrears a binding term is due in the review that reaches the
+      // service end: the cycles to the term end are rated on actual coverage
+      // united with [service end, term end), each under its natural identity.
+      const binding =
+        through === serviceEnd
+          ? bindingTerm(calendar, c.minimumTerm, serviceEnd, through)
+          : null;
+      const actual =
+        fee.fixedFeeDuringPause === 'suspend'
+          ? coverage.active
+          : coverage.eligible;
+      for (const o of binding
+        ? occurrences(calendar, fee.cadence, binding.end, null)
+        : occurrences(calendar, fee.cadence, through, serviceEnd).filter(
+            (o) => o.closed,
+          )) {
         const ms = covered(
-          fee.fixedFeeDuringPause === 'suspend'
-            ? coverage.active
-            : coverage.eligible,
+          binding ? union([...actual, binding]) : actual,
           o.start,
           o.end,
         );
@@ -446,7 +885,7 @@ function calculate(
           occurrenceId('fee', iso(o.fullStart)),
           o.start,
           o.end,
-          decimal(t.values[c.amount]!).times(fraction),
+          decimal(t.values[c.amount]!).times(fraction).times(quantity),
           [
             {
               rateVersion: t.version,
@@ -454,13 +893,21 @@ function calculate(
               eligibleMs: ms,
               basisMs: o.fullEnd - o.fullStart,
               fraction: fraction.toString(),
+              ...perQuantity,
+              ...(binding && { minimumTermEnd: iso(binding.end) }),
             },
           ],
+          { opening: o.start, table: t },
         );
       }
     } else if (c.kind === 'meter') {
       const basis = c.allowanceBasis,
         periods = basis.kind === 'perCycle' ? cycles : windows;
+      // A declared stream with no reading yet pends; it never rates as zero
+      // use on the usage-entry path (build review finding 2).
+      const points =
+        e.meterReadings &&
+        readingSegments(readingStreams.get(c.streamId) ?? [], asOf);
       const events = e.usage
         .filter((u) => u.streamId === c.streamId)
         .map((u) => {
@@ -490,9 +937,27 @@ function calculate(
           };
         });
       for (const o of periods.filter((o) => o.closed)) {
+        // Readings: the period's use, or pending until a boundary reading
+        // exists (no line; the review lists it and bills everything else).
+        const read =
+          points && periodUsage(points, possession, bounds, o.start, o.end);
+        if (read === null) {
+          pendingReadings.push({
+            componentId: c.id,
+            start: iso(o.start),
+            end: iso(o.end),
+          });
+          continue;
+        }
         const t = terms(o.start).table;
+        // Beside readings, the allowance accrues with billed time over the
+        // whole period (ruling 2026-11-28): a cycle clipped at the return
+        // keeps the floor billed past it, and held time earns its hours. The
+        // usage-entry path keeps actual coverage, byte for byte (finding 5).
         const fraction = prorate(
-          covered(coverage.active, o.start, o.end),
+          timeRated && points
+            ? covered(union(billedTime), o.start, o.fullEnd)
+            : covered(coverage.active, o.start, o.end),
           o,
           c.allowanceProration,
         );
@@ -511,7 +976,8 @@ function calculate(
         const used = events.filter(
           (u) => u.active && o.start <= u.at && u.at < o.end,
         );
-        let usage = used.reduce((v, u) => v.plus(decimal(u.quantity)), zero);
+        let usage =
+          read ?? used.reduce((v, u) => v.plus(decimal(u.quantity)), zero);
         if (e.periodMeter) {
           if (
             iso(o.start) !== e.periodMeter.opening.at ||
@@ -542,8 +1008,39 @@ function calculate(
               rate: rate.toString(),
             },
           ],
+          { opening: o.start, table: t },
         );
       }
+    }
+  }
+  // Percentage components (the reserved row): each mirrors its base's lines,
+  // rated after them on the base's exact gross or net, rounded once. Its
+  // rate is read at the base line's opening (for time, the first positive
+  // pricing window, as for the enrollment minimum).
+  for (const c of plan.components) {
+    if (c.kind !== 'percentage') continue;
+    for (const base of rated.filter(
+      (r) => r.componentId === c.base.componentId,
+    )) {
+      const t = terms(base.opening).table;
+      const on = c.base.stage === 'gross' ? base.gross : base.net;
+      line(
+        c,
+        occurrenceId('pct', base.occurrence),
+        base.start,
+        base.end,
+        on.times(decimal(t.values[c.rate]!).over(hundred)),
+        [
+          {
+            rateVersion: t.version,
+            rate: t.values[c.rate],
+            base: c.base.componentId,
+            stage: c.base.stage,
+            baseExact: on.toString(),
+          },
+        ],
+        { opening: base.opening, table: t },
+      );
     }
   }
   if (allocations.size)
@@ -554,6 +1051,7 @@ function calculate(
     algorithm,
     planDigest,
     lines,
+    ...(e.meterReadings && { pendingReadings }),
     coverage: coverage.bands.map((b) => ({
       band: b.id,
       active: b.active,

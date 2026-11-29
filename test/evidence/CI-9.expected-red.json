@@ -42,8 +42,8 @@
       "name": "ci9-shard-budget-real-layout",
       "claim": "The checked-in shard layout is measured against the recorded budget, so a layout over it fails.",
       "file": "test/helpers/postgres-shard-estimates.json",
-      "original": "\"budgetSeconds\": 1100,",
-      "replacement": "\"budgetSeconds\": 900,",
+      "original": "\"budgetSeconds\": 480,",
+      "replacement": "\"budgetSeconds\": 400,",
       "test": {
         "files": ["test/architecture/test-reachability.test.ts"],
         "namePattern": "no general PostgreSQL shard is estimated over its time budget"
@@ -52,7 +52,7 @@
         {
           "file": "test/architecture/test-reachability.test.ts",
           "name": "no general PostgreSQL shard is estimated over its time budget",
-          "expected": "over the 900 s budget"
+          "expected": "over the 400 s budget"
         }
       ]
     },
@@ -130,10 +130,10 @@
     },
     {
       "name": "ci9-shard-estimate-table-drift",
-      "claim": "The estimates table names exactly the files the shards run, so a new or renamed postgres test cannot hide behind the default.",
-      "file": "test/helpers/postgres-shard-estimates.json",
-      "original": "\"test/postgres/address-authority.test.ts\": 145,",
-      "replacement": "\"test/postgres/address-authority-gone.test.ts\": 145,",
+      "claim": "Every estimate is a tag on a file a shard runs, so a postgres test retagged to a suite no producer runs cannot hide behind the default (HOT-FILES-1: the estimate table moved into the // postgres-suite: tags).",
+      "file": "test/postgres/application-grants.test.ts",
+      "original": "// postgres-suite: postgres-3 (estimate 11 s)",
+      "replacement": "// postgres-suite: postgres-99 (estimate 11 s)",
       "test": {
         "files": ["test/architecture/test-reachability.test.ts"],
         "namePattern": "no general PostgreSQL shard is estimated over its time budget"
@@ -142,7 +142,7 @@
         {
           "file": "test/architecture/test-reachability.test.ts",
           "name": "no general PostgreSQL shard is estimated over its time budget",
-          "expected": "has no recorded estimate in test/helpers/postgres-shard-estimates.json"
+          "expected": "an estimated file \\(a // postgres-suite: tag\\) names a suite no shard producer runs"
         }
       ]
     }

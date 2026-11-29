@@ -1,7 +1,20 @@
 import {
+  parseCompiledDerivedFields,
+  parseCompiledTotalledRelations,
+  parseCreateOnlyFieldIds,
+  type CompiledDerivedField,
+  type CompiledTotalledRelation,
+} from '../../canonical-model/src/line-totals.js';
+import { DocumentPostingBinding } from '../../canonical-model/src/document-posting.js';
+import {
   BOOKING_CAPABILITY,
   BookingOperationBinding,
 } from '@north-star/canonical-model';
+import {
+  OPEN_ITEM_BINDING_CAPABILITY,
+  OPEN_ITEM_CAPABILITIES,
+  OpenItemOperationBinding,
+} from '../../canonical-model/src/open-item.js';
 import { authorizedDateTimeWorkingCompany } from './date-time-working-company.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
 import {
@@ -107,6 +120,10 @@ export interface RegisteredRecordOperationDefinition extends RegisteredOperation
 
 export interface RegisteredCapabilityOperationDefinition extends RegisteredOperationDefinitionBase {
   readonly booking?: BookingOperationBinding;
+  /** OPEN-ITEM-1: the compiled binding an issue or apply executes by. */
+  readonly openItem?: OpenItemOperationBinding;
+  /** DOCUMENT-POSTING: the released document-posting binding. */
+  readonly documentPosting?: DocumentPostingBinding;
   readonly effect: {
     readonly capability: {
       readonly kind: string;
@@ -143,6 +160,15 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
       readonly schemaVersion: string;
       readonly targetId: string;
     };
+  };
+  /**
+   * LINE-ROWS-1 (G6): a line row's transition moves while its header is in
+   * one of these compiled states, instead of the header's editable state.
+   */
+  readonly parentStates?: {
+    readonly relationId: string;
+    readonly stateFieldId: string;
+    readonly stateIds: readonly string[];
   };
   readonly tier: 'o0';
 }
@@ -208,6 +234,12 @@ export interface RegisteredOperationInputContract {
   readonly systemInput?: RegisteredOperationSystemInput;
   /** Fields a create assigns on the server; none of them is an input. */
   readonly assignedFields?: readonly RegisteredOperationAssignedField[];
+  /** ADR-0094: derived targets the server computes on create and update. */
+  readonly derivedFields?: readonly CompiledDerivedField[];
+  /** ADR-0094: fields an update refuses, named for the editor (update only). */
+  readonly createOnlyFieldIds?: readonly string[];
+  /** ADR-0094: a line write's totalled parent: header lock and maximum. */
+  readonly totalledRelations?: readonly CompiledTotalledRelation[];
   readonly writableFieldIds: readonly string[];
 }
 
@@ -610,9 +642,52 @@ export class SemanticOperationExecutionFailedError extends Error {
   readonly code = 'SEMANTIC_OPERATION_EXECUTION_FAILED' as const;
   override readonly name = 'SemanticOperationExecutionFailedError';
 
-  constructor() {
-    super('semantic operation execution failed');
+  /** SQLSTATE of a resource/availability fault (class 53 or 57), else null. */
+  readonly sqlState: string | null;
+  /** The underlying fault's message, carried only for resource faults. */
+  readonly detail: string | null;
+
+  constructor(cause?: unknown) {
+    const fault = resourceFaultOf(cause);
+    super(
+      fault
+        ? `semantic operation execution failed: SQLSTATE ${fault.sqlState}: ${fault.message}`
+        : 'semantic operation execution failed',
+      fault ? { cause } : undefined,
+    );
+    this.sqlState = fault?.sqlState ?? null;
+    this.detail = fault?.message ?? null;
   }
+}
+
+/**
+ * PostgreSQL resource (class 53, e.g. 53100 disk_full) and operator/availability
+ * (class 57, e.g. 57P01-57P03) SQLSTATEs. These are infrastructure faults, not
+ * business refusals; the first one must stay visible to the caller and logs.
+ */
+export function resourceFaultOf(
+  error: unknown,
+): { sqlState: string; message: string } | null {
+  if (typeof error !== 'object' || error === null) return null;
+  const candidates: unknown[] = [error];
+  if (error instanceof AggregateError) candidates.push(...error.errors);
+  if ('cause' in error) candidates.push(error.cause);
+  for (const candidate of candidates) {
+    if (
+      typeof candidate === 'object' &&
+      candidate !== null &&
+      'code' in candidate &&
+      typeof candidate.code === 'string' &&
+      /^(?:53|57)[0-9A-Z]{3}$/.test(candidate.code)
+    ) {
+      const message =
+        'message' in candidate && typeof candidate.message === 'string'
+          ? candidate.message
+          : '';
+      return { sqlState: candidate.code, message };
+    }
+  }
+  return null;
 }
 
 export class SemanticOperationPolicyDeniedError extends Error {
@@ -1488,6 +1563,9 @@ export function assertPinnedOperationDefinition(
       ...(hasInputContract ? ['inputContract'] : []),
       ...(hasLabel ? ['label'] : []),
       ...(Object.hasOwn(value, 'booking') ? ['booking'] : []),
+      ...(Object.hasOwn(value, 'openItem') ? ['openItem'] : []),
+      ...(Object.hasOwn(value, 'parentStates') ? ['parentStates'] : []),
+      ...(Object.hasOwn(value, 'documentPosting') ? ['documentPosting'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
     ],
     invalid,
@@ -1544,6 +1622,42 @@ export function assertPinnedOperationDefinition(
     )
       throw invalid(
         'booking operation requires a released binding and the declared approval',
+      );
+  }
+  // OPEN-ITEM-1: an open-item operation carries exactly its binding, and a
+  // binding rides only the person-confirmed core operation it was compiled for.
+  const openItemCapability =
+    isRecord(value.effect.capability) &&
+    typeof value.effect.capability.targetId === 'string' &&
+    OPEN_ITEM_CAPABILITIES.includes(value.effect.capability.targetId);
+  if (Object.hasOwn(value, 'openItem') || openItemCapability) {
+    const binding = OpenItemOperationBinding.safeParse(value.openItem);
+    if (
+      !binding.success ||
+      value.effect.kind !== 'registeredCapabilityEffect' ||
+      !isRecord(value.effect.capability) ||
+      value.effect.capability.targetId !==
+        OPEN_ITEM_BINDING_CAPABILITY[binding.data.bindingVersion] ||
+      value.confirmation !== 'humanRequired'
+    )
+      throw invalid(
+        'open-item operation requires its released binding and the declared approval',
+      );
+  }
+  if (Object.hasOwn(value, 'documentPosting')) {
+    // DOCUMENT-POSTING: a block rides only its engine's confirmation-class
+    // capability operation.
+    const binding = DocumentPostingBinding.safeParse(value.documentPosting);
+    if (
+      !binding.success ||
+      value.effect.kind !== 'registeredCapabilityEffect' ||
+      !isRecord(value.effect.capability) ||
+      value.effect.capability.targetId !== binding.data.engine ||
+      value.confirmation !== 'humanRequired' ||
+      value.tier !== 'o1'
+    )
+      throw invalid(
+        'document-posting operation requires its engine capability and the declared approval',
       );
   }
   if (value.effect.kind === 'registeredCapabilityEffect') {
@@ -1621,6 +1735,32 @@ export function assertPinnedOperationDefinition(
     );
     assertCanonicalId(value.effect.fromStateId, 'effect.fromStateId', invalid);
     assertCanonicalId(value.effect.toStateId, 'effect.toStateId', invalid);
+    if (Object.hasOwn(value, 'parentStates')) {
+      const guard = value.parentStates;
+      if (!isRecord(guard))
+        throw invalid('a line transition names its header states');
+      assertExactKeys(
+        guard,
+        ['relationId', 'stateFieldId', 'stateIds'],
+        invalid,
+      );
+      assertCanonicalId(guard.relationId, 'parentStates.relationId', invalid);
+      assertCanonicalId(
+        guard.stateFieldId,
+        'parentStates.stateFieldId',
+        invalid,
+      );
+      if (
+        !Array.isArray(guard.stateIds) ||
+        guard.stateIds.length > 12 ||
+        new Set(guard.stateIds).size !== guard.stateIds.length
+      )
+        throw invalid('a line transition names at most twelve header states');
+      for (const stateId of guard.stateIds)
+        assertCanonicalId(stateId, 'parentStates.stateIds', invalid);
+    }
+  } else if (Object.hasOwn(value, 'parentStates')) {
+    throw invalid('only a transition names header states');
   } else {
     // Load-bearing O0 fence: capability admission must never make an entity-
     // less record effect valid. The complete entity reference remains required
@@ -1884,10 +2024,14 @@ function assertOperationInputContract(
   }
   const hasSystemInput = Object.hasOwn(value, 'systemInput');
   const hasAssignedFields = Object.hasOwn(value, 'assignedFields');
+  const lineTotalKeys = (
+    ['createOnlyFieldIds', 'derivedFields', 'totalledRelations'] as const
+  ).filter((key) => Object.hasOwn(value, key));
   assertExactKeys(
     value,
     [
       ...(hasAssignedFields ? ['assignedFields'] : []),
+      ...lineTotalKeys,
       'closedArgumentKeys',
       'fields',
       'relationInputs',
@@ -1934,6 +2078,16 @@ function assertOperationInputContract(
         throw invalid('pinned assigned field has an invalid shape');
     }
   }
+  // ADR-0094 keys, each read exactly by the one shared reader.
+  if (
+    (Object.hasOwn(value, 'derivedFields') &&
+      parseCompiledDerivedFields(value.derivedFields) === null) ||
+    (Object.hasOwn(value, 'createOnlyFieldIds') &&
+      parseCreateOnlyFieldIds(value.createOnlyFieldIds) === null) ||
+    (Object.hasOwn(value, 'totalledRelations') &&
+      parseCompiledTotalledRelations(value.totalledRelations) === null)
+  )
+    throw invalid('pinned line-total contract has an invalid shape');
   if (
     (value.schemaVersion !== 'northstar.module-input-contract/v1' &&
       value.schemaVersion !== 'northstar.module-input-contract/v2' &&
@@ -2319,12 +2473,12 @@ function stableFailureCode(error: unknown): string {
   return 'SEMANTIC_OPERATION_EXECUTION_FAILED';
 }
 
-function typedOperationFailure(error: unknown): Error {
+export function typedOperationFailure(error: unknown): Error {
   return error instanceof Error &&
     (stableFailureCode(error) !== 'SEMANTIC_OPERATION_EXECUTION_FAILED' ||
       error instanceof RequestRuntimeViewIntegrityError)
     ? error
-    : new SemanticOperationExecutionFailedError();
+    : new SemanticOperationExecutionFailedError(error);
 }
 
 function resolveOperationComparisonAgainstImage(

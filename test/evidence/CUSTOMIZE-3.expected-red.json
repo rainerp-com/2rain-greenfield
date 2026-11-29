@@ -9,12 +9,14 @@
       "original": "  const kind = patchKind(input);",
       "replacement": "  const kind = patchKind(input);\n  if (kind === 'unrecognizedTestKind')\n    return parseCustomizationPatch({ ...(input as object), kind: 'addRecordType' });",
       "test": {
-        "files": ["test/postgres/customization-live.test.ts"],
+        "files": [
+          "test/postgres/customization-live-draft-and-purchase-order.test.ts"
+        ],
         "namePattern": "a drafted change is recorded append-only"
       },
       "kills": [
         {
-          "file": "test/postgres/customization-live.test.ts",
+          "file": "test/postgres/customization-live-draft-and-purchase-order.test.ts",
           "name": "a drafted change is recorded append-only beside its tenant revision and staged release, and nothing goes live",
           "expected": "the write parser refuses the unrecognized patch kind"
         }
@@ -27,12 +29,14 @@
       "original": "coalesce(sum(${qualified(sourceAlias, sumColumn.physicalName)}::numeric), 0)::text AS list_sum",
       "replacement": "coalesce(sum(${qualified(sourceAlias, sumColumn.physicalName)}::numeric) FILTER (WHERE false), 0)::text AS list_sum",
       "test": {
-        "files": ["test/postgres/customization-governed-reads.test.ts"],
+        "files": [
+          "test/postgres/customization-governed-reads-today-card.test.ts"
+        ],
         "namePattern": "an approved Today card reads the exact sum before pagination and disappears on rollback"
       },
       "kills": [
         {
-          "file": "test/postgres/customization-governed-reads.test.ts",
+          "file": "test/postgres/customization-governed-reads-today-card.test.ts",
           "name": "an approved Today card reads the exact sum before pagination and disappears on rollback",
           "expected": "the exact sum covers the matching rows beyond the first page"
         }
@@ -45,12 +49,14 @@
       "original": "!excluded.includes(row.role_key)",
       "replacement": "Boolean(row.role_key)",
       "test": {
-        "files": ["test/postgres/customization-governed-reads.test.ts"],
+        "files": [
+          "test/postgres/customization-governed-reads-view-and-role.test.ts"
+        ],
         "namePattern": "a role restriction denies the actual operation and rollback restores its permission"
       },
       "kills": [
         {
-          "file": "test/postgres/customization-governed-reads.test.ts",
+          "file": "test/postgres/customization-governed-reads-view-and-role.test.ts",
           "name": "a role restriction denies the actual operation and rollback restores its permission",
           "expected": "the selected role cannot perform the live operation"
         }
@@ -63,12 +69,12 @@
       "original": "  const first = observeValidationRefusals(bindings, {",
       "replacement": "  const first = observeValidationRefusals([], {",
       "test": {
-        "files": ["test/postgres/customization-validation.test.ts"],
+        "files": ["test/postgres/customization-validation-literal.test.ts"],
         "namePattern": "literal validation checks changed values, keeps old records and refuses an older serving reader"
       },
       "kills": [
         {
-          "file": "test/postgres/customization-validation.test.ts",
+          "file": "test/postgres/customization-validation-literal.test.ts",
           "name": "literal validation checks changed values, keeps old records and refuses an older serving reader",
           "expected": "verification negative probe unexpectedly succeeded"
         }
@@ -88,7 +94,7 @@
         {
           "file": "test/postgres/current-policy.test.ts",
           "name": "current policy evaluates live grants and scope under the non-admin runtime role",
-          "expected": "the directory only returns roles from the caller\u2019s environment"
+          "expected": "the directory only returns roles from the caller’s environment"
         }
       ]
     },

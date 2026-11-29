@@ -105,6 +105,14 @@ At `eda6d12f`, the regression tests caught direct grants, the notes binding, the
 3. Rule 16 follow-up seen in this round: the quote query's permission must still be named `<namespace>:permission.billing_quote` (`packages/compiler/src/billing.ts`). Replace the name with a declared binding.
 4. A second booking for the same owner in the slot inside the review window refuses the review. Decide how several bookings in one slot are billed: in turn, or as separate services.
 
+Slice 3a-i built tasks 1 to 4 above and the B8 rename, B1 and B7 ([record](BILLING-1-s3a-i.md)). Task 4 is a ruling proposal there; the free-text meter unit in finding 5 stays open.
+
+Slice 3a-ii-a adds per-component timing: a recurring fixed fee billed in advance under keepPaidPeriod, calculation v5 ([record](BILLING-1-s3a-ii.md)). The minimum charge, discounts, percentage components and time in advance are later 3a-ii slices.
+
+Slice 3a-ii-b adds the minimum charge from the agreed start (a fee minimum term), percent discounts and percentage components, pricing reader 57 provisional ([record](BILLING-1-s3a-ii-b.md)). Time in advance (e) and amount discounts (f) remain.
+
+Slice 3a-ii-c adds time billed in advance per invoice cycle (e), advance-time reader 59, assigned at TRAIN-AC ([record](BILLING-1-s3a-ii-c.md)).
+
 ## Test it yourself
 
 Run `node --import tsx --test test/integration/billing-quote.test.ts`. The three-business test expects CAD 100.00 for hire after a pause, CAD 8.25 for usage above allowance and CAD 15.50 for a prorated contract.

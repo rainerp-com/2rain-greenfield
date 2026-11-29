@@ -53,7 +53,7 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
 
   assert.match(
     workflow,
-    /^on:\n {2}pull_request:\n {4}types: \[labeled, synchronize, opened, reopened\]\n {2}workflow_dispatch:\n {4}inputs:\n {6}ref:\n(?: {8}.+\n)+? {6}controls:\n(?: {8}.+\n)+ {6}mode:\n(?: {8}.+\n)+\n/mu,
+    /^on:\n {2}pull_request:\n {4}types: \[labeled, synchronize, opened, reopened\]\n {2}workflow_dispatch:\n {4}inputs:\n {6}ref:\n(?: {8}.+\n)+? {6}controls:\n(?: {8}.+\n)+(?: {6}files:\n(?: {8}.+\n)+)? {6}mode:\n(?: {8}.+\n)+\n/mu,
     'a labelled pull request or a dispatch with a ref, a controls filter and a mode',
   );
   assert.match(
@@ -103,6 +103,8 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
     '${{ needs.select-controls.outputs.head_sha }}',
     '${{ github.event.pull_request.head.sha }}',
     '${{ inputs.ref }}',
+    '${{ inputs.ref }}',
+    '${{ needs.select-files.outputs.head_sha }}',
   ]);
   assert.equal(
     checkouts.length,
@@ -114,6 +116,8 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
     'control',
     'regen-snapshot',
     'snapshot-dispatch',
+    'select-files',
+    'files',
   ]);
   const select = workflowJob(workflow, 'select-controls');
   const control = workflowJob(workflow, 'control');
@@ -152,6 +156,9 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
       'PR_BODY',
       'if',
       'ref',
+      'if',
+      'ref',
+      'FILES',
     ],
   );
   // The cited SHA is the resolved commit, never github.sha (on a dispatch that

@@ -30,9 +30,40 @@ test('the checked manifest classifies every current table exactly once', () => {
   const tables = enumerateTenantTablesFromSnapshot(loadSnapshot());
   const verified = verifyTenantCompleteness(manifest, tables);
 
-  assert.equal(verified.tableCount, 156);
-  assert.equal(verified.tenantScopedCount, 140);
-  assert.equal(verified.tenantIndependentCount, 16);
+  // No hand-typed totals: the table count derives from the snapshot, and the
+  // tenant-independent set (the isolation boundary) is pinned by name, so an
+  // added or removed table reds by name and parallel packets that add
+  // tenant-scoped tables merge cleanly.
+  assert.equal(verified.tableCount, tables.length);
+  assert.equal(
+    verified.tenantScopedCount + verified.tenantIndependentCount,
+    verified.tableCount,
+  );
+  assert.deepEqual(
+    verified.classifications
+      .filter(({ classification }) => classification === 'tenant-independent')
+      .map(({ schema, table }) => `${schema}.${table}`)
+      .sort(),
+    [
+      'north_star_internal.analysis_operator_controls',
+      'north_star_internal.module_fold_function_ddl_witnesses',
+      'north_star_internal.module_storage_elements',
+      'north_star_internal.schema_migrations',
+      'north_star_internal.staff_store_mode',
+      'north_star_internal.workflow_start_limits',
+      'platform.immutable_release_write_guard',
+      'platform.ledger_chart_starter_accounts',
+      'platform.ledger_core_roles',
+      'platform.ledger_currencies',
+      'platform.release_activation_write_guard',
+      'platform.release_artifact_blobs',
+      'platform.tax_jurisdictions',
+      'platform.tax_starter_codes',
+      'platform.tax_starter_components',
+      'platform.tax_starter_rates',
+      'platform.trust_immutable_write_guard',
+    ],
+  );
   assert.equal(
     verified.classifications.find(
       ({ schema, table }) => schema === 'platform' && table === 'tenants',

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import test from 'node:test';
 
 import {
@@ -230,6 +231,10 @@ function scripted(
   return {
     modelId: 'scripted',
     next(request) {
+      if (choosesKinds(request))
+        return Promise.resolve(
+          kindChoice(turns.slice(index).map((turn) => turn?.toolInput)),
+        );
       seen.push({
         system: request.system,
         toolNames: request.tools.map((tool) => tool.name),
@@ -377,14 +382,17 @@ test('one tool call drafts an ordered change set and separate proposals cannot d
   );
   const separate: DraftingModel = {
     modelId: 'scripted',
-    next: async () => ({
-      text: '',
-      toolCalls: change.patches.map((input, index) => ({
-        id: String(index),
-        input,
-        name: DRAFT_CUSTOMIZATION_TOOL,
-      })),
-    }),
+    next: async (request) =>
+      choosesKinds(request)
+        ? kindChoice(change.patches)
+        : {
+            text: '',
+            toolCalls: change.patches.map((input, index) => ({
+              id: String(index),
+              input,
+              name: DRAFT_CUSTOMIZATION_TOOL,
+            })),
+          },
   };
   assert.deepEqual(await draftPatchFromRequest(separate, request, targets), {
     status: 'invalid',
@@ -774,4 +782,74 @@ test('the drafter emits v2 reports and named measures from the generated schema:
       describeDrafterKind('addMeasureRevision'),
     ),
   );
+});
+
+test('LINE-ROWS-1: the drafter emits a line link, a line lifecycle, a line date-time and an add-only lifecycle extension', async () => {
+  const job = 'northstar.app:entity.custom_job';
+  const lines = `${job}_lines`;
+  const module = {
+    kind: 'changeSet',
+    patches: [
+      { ...equipment },
+      {
+        kind: 'addRecordType',
+        label: 'Job',
+        fields: [{ label: 'Name', type: 'text' }],
+      },
+      {
+        kind: 'addLineTable',
+        entity: job,
+        label: 'Tasks',
+        fields: [{ label: 'Description', type: 'text' }],
+      },
+      {
+        kind: 'addLink',
+        entity: lines,
+        label: 'Equipment',
+        target: 'northstar.app:entity.custom_equipment',
+        required: true,
+      },
+      {
+        kind: 'declareLifecycle',
+        entity: lines,
+        initial: 'Booked',
+        states: [{ label: 'Booked' }, { label: 'Out' }],
+        transitions: [{ label: 'Deliver', from: 'Booked', to: 'Out' }],
+      },
+      {
+        kind: 'addDateTimeField',
+        schemaVersion: 'northstar.date-time-field/v1',
+        target: { kind: 'tenantRecordType', recordTypeId: lines },
+        fieldId: 'northstar.app:field.custom_job_lines_starts_at',
+        label: 'Starts at',
+        required: false,
+        zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+      },
+    ],
+  };
+  const drafted = await draftPatchFromRequest(
+    scripted([{ toolInput: module }]),
+    'Jobs with task lines; each line names its equipment, goes out on its own and has its own start time',
+    targets,
+  );
+  assert.equal(drafted.status, 'parsed', JSON.stringify(drafted));
+  const extension = {
+    kind: 'extendLifecycle',
+    entity: 'northstar.app:entity.custom_equipment',
+    states: [{ label: 'Soft down', role: 'attention' }],
+    transitions: [
+      { label: 'Flag soft down', from: 'In service', to: 'Soft down' },
+    ],
+  };
+  assert.deepEqual(
+    await draftPatchFromRequest(
+      scripted([{ toolInput: extension }]),
+      'Add a Soft down status to equipment',
+      targets,
+    ),
+    { patch: extension, status: 'parsed' },
+  );
+  // The tool states the new member to the model, generated from its schema.
+  assert.match(DRAFTING_TOOL.description, /extendLifecycle/u);
+  assert.match(DRAFTING_TOOL.description, /_lines/u);
 });

@@ -1,8 +1,10 @@
 import {
-  RECORD_TEMPLATE_OPERATION_READER,
-  CONNECTOR_FAMILY,
-  OPTIONAL_DEPENDENCY_QUERY_READER,
-} from '@north-star/canonical-model';
+  AGENT_READER_MAXIMUM,
+  OPERATION_READER_MAXIMUM,
+  QUERY_READER_MAXIMUM,
+  SURFACE_READER_MAXIMUM,
+} from '../../canonical-model/src/reader-rungs.js';
+import { CONNECTOR_FAMILY } from '@north-star/canonical-model';
 import {
   assertTrustedRequestContext,
   type AuthenticatedRequestEntryAdapter,
@@ -10,8 +12,6 @@ import {
   type UntrustedRequestInput,
 } from './request-context.js';
 import { DOCUMENTS_PROJECTION_FAMILY } from '../../canonical-model/src/documents.js';
-import { REVERSIBILITY_AGENT_READER } from '../../canonical-model/src/reversibility.js';
-import { LINE_LOGICAL_FIELD_READER } from '../../canonical-model/src/logical-field.js';
 import {
   WORKFLOW_PROJECTION_FAMILY,
   WORKFLOW_RUNTIME_CAPABILITY,
@@ -179,9 +179,9 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
   }),
   [REQUEST_RUNTIME_PROJECTION_FAMILIES.agent]: {
     capabilityId: 'northstar.runtime:capability.agent-discovery',
-    // 2 assistant confirmation declarations, 3 saved list layouts, 4 metric
-    // cards, 5 the reversibility declaration (AI-UNDO-1).
-    maximumSupportedVersion: REVERSIBILITY_AGENT_READER,
+    // HOT-FILES-1: the highest rung in AGENT_READER_RUNGS (reader-rungs.ts); a new
+    // rung is registered there, never written here.
+    maximumSupportedVersion: AGENT_READER_MAXIMUM,
   },
   [REQUEST_RUNTIME_PROJECTION_FAMILIES.catalog]: {
     capabilityId: 'northstar.runtime:capability.semantic-model',
@@ -189,7 +189,9 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
   },
   [REQUEST_RUNTIME_PROJECTION_FAMILIES.operation]: {
     capabilityId: 'northstar.runtime:capability.operation-catalog',
-    maximumSupportedVersion: RECORD_TEMPLATE_OPERATION_READER,
+    // HOT-FILES-1: the highest rung in OPERATION_READER_RUNGS (reader-rungs.ts); a new
+    // rung is registered there, never written here.
+    maximumSupportedVersion: OPERATION_READER_MAXIMUM,
   },
   [REQUEST_RUNTIME_FORMULA_RULE_FAMILY]: {
     capabilityId: 'northstar.runtime:capability.formula-rule',
@@ -197,68 +199,15 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
   },
   [REQUEST_RUNTIME_PROJECTION_FAMILIES.query]: {
     capabilityId: 'northstar.runtime:capability.query-catalog',
-    // 2 read models, 3 list sums, 4 calculated displays, 5 booking owner
-    // usage, 6 optional read-model dependencies.
-    maximumSupportedVersion: OPTIONAL_DEPENDENCY_QUERY_READER,
+    // HOT-FILES-1: the highest rung in QUERY_READER_RUNGS (reader-rungs.ts); a new
+    // rung is registered there, never written here.
+    maximumSupportedVersion: QUERY_READER_MAXIMUM,
   },
   [REQUEST_RUNTIME_PROJECTION_FAMILIES.surface]: {
     capabilityId: 'northstar.runtime:capability.surface-manifest',
-    // 8 adds declared workspaces and the shared scoped draft document editor.
-    // 9 adds picker eligibility and typed Task input presentation.
-    // 10 adds declared Lists: columns, saved views, filters, sort and export.
-    // 11 adds editor defaults and scoped pickers.
-    // 12 adds List progress, open and before-today views and overdue dates.
-    // 13 adds List row actions and supplementary (omitted-when-denied) progress.
-    // 14 adds record alerts and progression, multi-row Tasks and record
-    // columns and links that name a relation of their record.
-    // 15 adds composition datasets scoped by a field of their own entity.
-    // 16 adds a draft editor's create values.
-    // 17 adds List figures, views keeping a band, and Record form references.
-    // 18 adds a launcher Task's tiles and scan box (WAREHOUSE-MODE).
-    // 19 adds a Record form's omitted fields and a figure's parent reached
-    // through a reference field (LOCATIONS).
-    // 20 adds searches through children, figure choices, band cases by an
-    // enumeration or against a figure, and Task inputs leaving the record out
-    // (CATALOG-EXTRAS).
-    // 21 adds a List progress's supply and the views and row actions that
-    // keep covered or short rows (SUPPLY-WARNINGS).
-    // 22 adds ranked editor defaults (a customer's price lists) and Tasks of
-    // up to twelve steps whose per-row steps read their row's read-backs
-    // (SALES-EXTRAS, which numbered it 15 in parallel; renumbered by
-    // INTEGRATION after its ADR-0066 re-baseline).
-    // 23 adds declared Record form fields and empty Detail values.
-    // 24 adds tenant-authored saved List layouts.
-    // 25 adds Today metric cards.
-    // 26 adds header relations, relation List columns and shared or lifecycle-less editors.
-    // 27 adds internal document attachments. 28 adds record and form layout revisions.
-    // 29 adds workflows, 30 billing, 31 Address fields and 32 map placements.
-    // 33 adds Board lifecycle views and form-based moves.
-    // 34 reads the versioned placement rule on replayed layouts.
-    // 35 adds draft line create values.
-    // 36 binds agreed billing intervals to selected source fields.
-    // 37 replaces Board v1 with Board v2: chosen stages, moves and facts by
-    // stable ID with pinned contracts, labels from the release.
-    // 38 adds document templates and governed PDF generation.
-    // 39 reads tenant dateTime fields (ADR-0087).
-    // 40 adds custom buttons that open a record Task.
-    // 41 pins the terms and assignment at first billing allocation.
-    // 42 adds company access indexes, 43 report sources and 44 grouped reports.
-    // 45 reads closed-cycle charge reviews and their source contracts.
-    // 46 reads viewport declarations and renders Map views (one rung).
-    // 47 adds declared presentation: tone rules on list cells and rows,
-    // column sizing and list density.
-    // 48 applies versioned record templates at create (assigned at TRAIN-M).
-    // 49 reads declared logical value kinds: decimal, money, quantity, long
-    // text and currency code (assigned at TRAIN-O).
-    // 50 reads general workflow trigger members (ADR-0073 A1; WORKFLOW-2,
-    // assigned at TRAIN-Q).
-    // 51 reads v2 reports: calendar and age dimensions, declared to-one
-    // links and line grain, min, max, average and distinct counts, and
-    // approved measure references. 52 reads named measures (REPORTS-1 s2,
-    // assigned at its main-compat merge).
-    // 53 reads logical fields on line tables and an amount whose currency
-    // is read from the line header (CUSTOMIZE-6 s2; assigned at TRAIN-S).
-    maximumSupportedVersion: LINE_LOGICAL_FIELD_READER,
+    // HOT-FILES-1: the highest rung in SURFACE_READER_RUNGS (reader-rungs.ts); a new
+    // rung is registered there, never written here.
+    maximumSupportedVersion: SURFACE_READER_MAXIMUM,
   },
 });
 

@@ -59,9 +59,9 @@
     {
       "name": "presentation-stale-revision",
       "claim": "Editing a presentation requires its current revision as predecessor.",
-      "file": "packages/customization/src/apply.ts",
-      "original": "        stalePresentation ||",
-      "replacement": "        false ||",
+      "file": "packages/customization/src/apply/presentation.ts",
+      "original": "    stalePresentation ||",
+      "replacement": "    false ||",
       "test": {
         "files": ["test/unit/surface-presentation.test.ts"],
         "namePattern": "persists choices by stable ID"
@@ -204,8 +204,8 @@
       "name": "presentation-tint-as-card",
       "claim": "R5: a toned row keeps its tint in the 800px card projection.",
       "file": "apps/web/src/ledger-styles.ts",
-      "original": ".data-table-wrap tr[data-compact-card=true][data-row-tone=blocked]{background",
-      "replacement": ".data-table-wrap tr[data-compact-card=true][data-row-tone=blocked] td{background",
+      "original": ".data-table-wrap tr[data-compact-card=true][data-row-tone=blocked]{--card-ground",
+      "replacement": ".data-table-wrap tr[data-compact-card=true][data-row-tone=blocked] td{--card-ground",
       "test": {
         "files": ["test/architecture/surface-grammar-conformance.test.ts"],
         "namePattern": "muted text on a tinted row"
@@ -275,9 +275,9 @@
     {
       "name": "presentation-present-after-retire",
       "claim": "D4: a retired list presentation is followed by a new one.",
-      "file": "packages/customization/src/apply.ts",
-      "original": "        (prior?.status !== 'active' && patch.status === 'retired') ||",
-      "replacement": "        prior?.status === 'retired' ||",
+      "file": "packages/customization/src/apply/presentation.ts",
+      "original": "    (prior?.status !== 'active' && patch.status === 'retired') ||",
+      "replacement": "    prior?.status === 'retired' ||",
       "test": {
         "files": ["test/unit/surface-presentation.test.ts"],
         "namePattern": "a retired presentation is followed"
@@ -347,9 +347,9 @@
     {
       "name": "presentation-superseded-apply-gate",
       "claim": "D6: apply skips the authoring gate for a superseded revision (the apply layer alone).",
-      "file": "packages/customization/src/apply.ts",
-      "original": "      if (identityOnly) return null;",
-      "replacement": "      if (false) return null;",
+      "file": "packages/customization/src/apply/presentation.ts",
+      "original": "  if (identityOnly) return null;",
+      "replacement": "  if (false) return null;",
       "test": {
         "files": ["test/unit/customization-upgrade.test.ts"],
         "namePattern": "a superseded presentation revision"

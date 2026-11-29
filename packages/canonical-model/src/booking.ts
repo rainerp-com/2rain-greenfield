@@ -1,5 +1,15 @@
 import { z } from 'zod';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
+import {
+  registerEngineFactProvider,
+  type EngineFactDeclaration,
+} from './engine-facts.js';
+import {
+  registerServiceUseProvider,
+  SERVICE_USE_SNAPSHOT_VERSION,
+  type ServiceUseProvider,
+  type ServiceUseSnapshot,
+} from './service-evidence.js';
 
 export const BOOKING_CAPABILITY = 'northstar.booking:capability.commitments';
 export const BOOKING_USAGE_CAPABILITY =
@@ -7,6 +17,19 @@ export const BOOKING_USAGE_CAPABILITY =
 export const BOOKING_USAGE_BINDING =
   'northstar.booking:protocol.owner_usage_v1';
 export const BOOKING_USAGE_QUERY_READER = 5;
+/** BOOKING-2: which bookable records are free over a window, or how much of a
+ * pool remains. A Q2 get on the resource entity; the highest query feature. */
+export const BOOKING_AVAILABILITY_CAPABILITY =
+  'northstar.booking:capability.availability';
+export const BOOKING_AVAILABILITY_BINDING =
+  'northstar.booking:protocol.availability_v1';
+export const BOOKING_AVAILABILITY_QUERY_READER = 8;
+/** Extra candidates one availability read may name beside its anchor record. */
+export const BOOKING_AVAILABILITY_MAX_AMONG = 15;
+const BOOKING_READ_CAPABILITIES: Readonly<Record<string, string>> = {
+  [BOOKING_USAGE_CAPABILITY]: 'owner',
+  [BOOKING_AVAILABILITY_CAPABILITY]: 'resource',
+};
 export const BOOKING_OPERATION_READER = 5;
 export const BOOKING_FULFILMENT_READER = 6;
 const id = z
@@ -96,6 +119,8 @@ export function hasBookingOperations(value: unknown): boolean {
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** The released terms of every Booking read (owner usage and availability),
+ * compared between the package and its compiled query catalog. */
 export function bookingUsageCatalogTerms(value: unknown): unknown[] {
   if (!record(value) || !Array.isArray(value.queries)) return [];
   const queries = value.queries.filter(record);
@@ -110,23 +135,42 @@ export function bookingUsageCatalogTerms(value: unknown): unknown[] {
   ];
   return queries.flatMap((q) => {
     const model = q.readModel;
-    if (
-      !record(model) ||
-      !record(model.capability) ||
-      model.capability.targetId !== BOOKING_USAGE_CAPABILITY
-    )
-      return [];
-    const owner =
-      record(model.queries) && record(model.queries.owner)
-        ? model.queries.owner.targetId
+    const capability =
+      record(model) && record(model.capability)
+        ? model.capability.targetId
         : undefined;
-    const source = queries.find((candidate) => candidate.queryId === owner);
+    const key =
+      typeof capability === 'string'
+        ? BOOKING_READ_CAPABILITIES[capability]
+        : undefined;
+    if (!record(model) || !key) return [];
+    const dependency =
+      record(model.queries) && record(model.queries[key])
+        ? model.queries[key].targetId
+        : undefined;
+    const source = queries.find(
+      (candidate) => candidate.queryId === dependency,
+    );
     return [[terms(q), model, source ? terms(source) : null]];
   });
 }
 
+function bookingReadCapability(value: unknown, capability: string) {
+  return bookingUsageCatalogTerms(value).some(
+    (entry) =>
+      Array.isArray(entry) &&
+      record(entry[1]) &&
+      record(entry[1].capability) &&
+      entry[1].capability.targetId === capability,
+  );
+}
+
 export function hasBookingUsage(value: unknown): boolean {
-  return bookingUsageCatalogTerms(value).length > 0;
+  return bookingReadCapability(value, BOOKING_USAGE_CAPABILITY);
+}
+
+export function hasBookingAvailability(value: unknown): boolean {
+  return bookingReadCapability(value, BOOKING_AVAILABILITY_CAPABILITY);
 }
 
 /** The provider may use only the released entities and the read permissions
@@ -136,6 +180,14 @@ export function bookingDeclarationProblem(
 ): string | undefined {
   const configs = new Map<string, string>();
   for (const query of pkg.queries) {
+    if (
+      'readModel' in query &&
+      query.readModel?.capability.targetId === BOOKING_AVAILABILITY_CAPABILITY
+    ) {
+      const problem = bookingAvailabilityProblem(pkg, query);
+      if (problem) return problem;
+      continue;
+    }
     if (
       query.tier === 'q2' &&
       (!('readModel' in query) ||
@@ -321,6 +373,67 @@ export function bookingDeclarationProblem(
   return undefined;
 }
 
+type PackageQuery = VersionedNormalizedApplicationPackage['queries'][number];
+
+/** An availability read: a Q2 get on a record type that an active booking
+ * operation binds as its resource, over a distinct Q0 get of that same type,
+ * behind its own read permission and declared capability. */
+function bookingAvailabilityProblem(
+  pkg: VersionedNormalizedApplicationPackage,
+  query: PackageQuery,
+): string | undefined {
+  if (!('readModel' in query) || !query.readModel) return query.queryId;
+  const model = query.readModel;
+  const entity = query.sourceEntity.targetId;
+  const source = pkg.queries.find(
+    (q) => q.queryId === model.queries.resource?.targetId,
+  );
+  const bound = pkg.operations.filter(
+    (op) =>
+      op.lifecycle === 'active' &&
+      'booking' in op &&
+      op.booking &&
+      op.booking.resourceEntity === entity &&
+      op.effect.kind === 'registeredCapabilityEffect' &&
+      op.effect.capability.targetId === BOOKING_CAPABILITY,
+  );
+  return model.binding !== BOOKING_AVAILABILITY_BINDING ||
+    !model.resultFields.availability ||
+    Object.keys(model.resultFields).length !== 1 ||
+    Object.keys(model.queries).length !== 1 ||
+    query.queryType !== 'get' ||
+    query.tier !== 'q2' ||
+    query.lifecycle !== 'active' ||
+    query.filter.kind !== 'booleanPredicate' ||
+    !query.filter.value ||
+    !source ||
+    source.queryType !== 'get' ||
+    source.tier !== 'q0' ||
+    source.lifecycle !== 'active' ||
+    ('readModel' in source && source.readModel) ||
+    source.filter.kind !== 'booleanPredicate' ||
+    !source.filter.value ||
+    source.sourceEntity.targetId !== entity ||
+    source.permission.targetId === query.permission.targetId ||
+    bound.length === 0 ||
+    !pkg.permissions.some(
+      (p) =>
+        p.permissionId === query.permission.targetId &&
+        p.action === 'read' &&
+        p.resource.targetId === entity &&
+        p.lifecycle === 'active',
+    ) ||
+    !pkg.capabilityRequirements.some(
+      (c) =>
+        c.capabilityId === BOOKING_AVAILABILITY_CAPABILITY &&
+        c.capabilityVersion === 1 &&
+        c.lifecycle === 'active' &&
+        c.supportStatus === 'supported',
+    )
+    ? query.queryId
+    : undefined;
+}
+
 export function bookingCatalogTerms(value: unknown): [unknown, unknown][] {
   if (
     !value ||
@@ -335,3 +448,207 @@ export function bookingCatalogTerms(value: unknown): [unknown, unknown][] {
       : [],
   );
 }
+
+// ---- Booking declares its commitment state as an engine fact ----
+
+/**
+ * ADR-0073 A1 engineFactChanged (WORKFLOW-3 s1b). A commitment's state is a
+ * Booking fact, not a declared record machine. Every state change ends in one
+ * of Booking's two history writers, which name it (migration
+ * 0078_booking_engine_facts.sql): one occurrence per commitment and revision,
+ * owned by the binding's owner record. A create (a new hold, or an import of a
+ * confirmed or in-use commitment) is not a change and names nothing.
+ */
+export const BOOKING_COMMITMENT_STATE_FACT =
+  'northstar.booking:fact.commitment-state';
+export const BOOKING_COMMITMENT_SUBJECT = 'northstar.booking:entity.booking';
+/** Stored state to value ID; the SQL emit maps the same seven states. */
+export const BOOKING_COMMITMENT_VALUES = Object.freeze({
+  hold: 'northstar.booking:value.hold',
+  confirmed: 'northstar.booking:value.confirmed',
+  inUse: 'northstar.booking:value.in-use',
+  returned: 'northstar.booking:value.returned',
+  completed: 'northstar.booking:value.completed',
+  noShow: 'northstar.booking:value.no-show',
+  cancelled: 'northstar.booking:value.cancelled',
+});
+type CommitmentState = keyof typeof BOOKING_COMMITMENT_VALUES;
+const COMMITMENT_LABELS: Readonly<Record<CommitmentState, string>> = {
+  hold: 'Hold',
+  confirmed: 'Confirmed',
+  inUse: 'In use',
+  returned: 'Returned',
+  completed: 'Completed',
+  noShow: 'No-show',
+  cancelled: 'Cancelled',
+};
+/**
+ * Every move a Booking writer makes (0059/0062 booking_fulfil, booking_apply,
+ * booking_apply_kit, booking_finalize_due, the hold expiry). Timer moves run
+ * under the arming command's release, so a value any timer enters is refused
+ * as a trigger (E3): cancelled, completed and no-show.
+ */
+const COMMITMENT_MOVES: readonly (readonly [
+  CommitmentState,
+  CommitmentState,
+  'command' | 'timer',
+])[] = [
+  ['hold', 'confirmed', 'command'],
+  ['hold', 'cancelled', 'command'],
+  ['hold', 'cancelled', 'timer'],
+  ['confirmed', 'cancelled', 'command'],
+  ['confirmed', 'inUse', 'command'],
+  ['confirmed', 'noShow', 'command'],
+  ['confirmed', 'noShow', 'timer'],
+  ['confirmed', 'completed', 'timer'],
+  ['noShow', 'inUse', 'command'],
+  ['inUse', 'returned', 'command'],
+  ['completed', 'noShow', 'command'],
+  ['noShow', 'completed', 'command'],
+];
+
+/** One commitment-state fact per owner type an active binding names. */
+export function bookingEngineFacts(
+  value: unknown,
+): readonly EngineFactDeclaration[] {
+  if (!record(value) || !Array.isArray(value.operations)) return [];
+  const owners = new Set<string>();
+  for (const operation of value.operations) {
+    if (!record(operation) || operation.lifecycle === 'retired') continue;
+    const parsed = BookingOperationBinding.safeParse(operation.booking);
+    if (parsed.success && parsed.data.operation !== 'setCapacity')
+      owners.add(parsed.data.ownerEntity);
+  }
+  const states = Object.keys(BOOKING_COMMITMENT_VALUES) as CommitmentState[];
+  return [...owners].sort().map((ownerTypeId) => ({
+    factId: BOOKING_COMMITMENT_STATE_FACT,
+    subjectId: BOOKING_COMMITMENT_SUBJECT,
+    ownerTypeId,
+    values: states.map((state) => ({
+      valueId: BOOKING_COMMITMENT_VALUES[state],
+      label: COMMITMENT_LABELS[state],
+    })),
+    moves: COMMITMENT_MOVES.map(([from, to, via]) => ({
+      from: BOOKING_COMMITMENT_VALUES[from],
+      to: BOOKING_COMMITMENT_VALUES[to],
+      via,
+    })),
+  }));
+}
+
+registerEngineFactProvider({
+  provider: 'northstar.booking',
+  declarations: bookingEngineFacts,
+});
+
+// ---- Booking implements the service-use evidence protocol ----
+
+/** Booking stamps its decision clock in microseconds. The protocol carries
+ * whole milliseconds, so every instant is truncated toward the past. The
+ * truncation is monotone: Booking's no-overlap and pause-inside-use rules
+ * still hold, and a sub-millisecond span becomes empty. */
+export function truncateBookingInstant(value: string) {
+  return new Date(value.replace(/(\.\d{3})\d+/u, '$1')).toISOString();
+}
+const bookingInstant = z.iso.datetime({ offset: true });
+/** Validates a Booking instant, then truncates it. Canonical contracts only
+ * validate (no schema transform), so the truncation is an explicit step. */
+function effectiveInstant(value: unknown) {
+  return truncateBookingInstant(bookingInstant.parse(value));
+}
+const ownerUsage = z.object({
+  schemaVersion: z.literal('booking.ownerUsage/v1'),
+  ownerRef: z.object({ entityId: z.string(), recordId: z.string() }),
+  ownerScope: z.object({ kind: z.literal('company'), companyId: z.string() }),
+  asOf: bookingInstant,
+  cursor: z.string().regex(/^(0|[1-9]\d*)$/u),
+  highWater: z.string(),
+  hasMore: z.literal(false),
+  changes: z.array(z.never()),
+  bookings: z.array(
+    z.object({
+      bookingId: z.string(),
+      slotId: z.string(),
+      fulfilmentMode: z.string(),
+      unit: z.string(),
+    }),
+  ),
+  evidence: z.array(
+    z.object({
+      id: z.string(),
+      bookingId: z.string(),
+      revision: z.int().positive(),
+      kind: z.enum(['use', 'pause', 'assignment', 'attendance']),
+      voided: z.boolean(),
+      effectiveStart: z.string(),
+      effectiveEnd: z.string().nullable(),
+      quantity: z.string().nullable(),
+      unit: z.string().nullable(),
+    }),
+  ),
+});
+
+/** One engagement per booking. Each booking carries only its own unvoided
+ * use and pause facts (a fact of another booking never joins it); assignment
+ * and attendance facts are not use. A tracked booking reports actual use. */
+export function bookingServiceUse(value: unknown): ServiceUseSnapshot {
+  const usage = ownerUsage.parse(value);
+  const facts = (bookingId: string, kind: 'use' | 'pause') =>
+    usage.evidence.filter(
+      (r) => r.bookingId === bookingId && !r.voided && r.kind === kind,
+    );
+  const span = (r: (typeof usage.evidence)[number]) => ({
+    id: r.id,
+    revision: String(r.revision),
+    start: effectiveInstant(r.effectiveStart),
+    end: r.effectiveEnd === null ? null : effectiveInstant(r.effectiveEnd),
+  });
+  return {
+    schemaVersion: SERVICE_USE_SNAPSHOT_VERSION,
+    owner: { ...usage.ownerRef, companyId: usage.ownerScope.companyId },
+    asOf: effectiveInstant(usage.asOf),
+    cursor: usage.cursor,
+    complete: usage.cursor === usage.highWater,
+    engagements: usage.bookings.map((b) => ({
+      id: b.bookingId,
+      subjectId: b.slotId,
+      mode: b.fulfilmentMode === 'tracked' ? 'actual' : 'planned',
+      unit: b.unit,
+      legs: facts(b.bookingId, 'use').map((r) => ({
+        ...span(r),
+        quantity: r.quantity,
+        unit: r.unit,
+      })),
+      pauses: facts(b.bookingId, 'pause').map(span),
+    })),
+  };
+}
+
+const bookingServiceUseProvider: ServiceUseProvider = {
+  binding: BOOKING_USAGE_BINDING,
+  resultKey: 'usage',
+  // A subject is a tracked slot whose owner is the queried record type and
+  // whose unit is the consumer's, at a scale the protocol's quantities carry.
+  subjectProblem(pkg, query, subjectId, unit) {
+    if (
+      !('readModel' in query) ||
+      query.readModel?.capability.targetId !== BOOKING_USAGE_CAPABILITY
+    )
+      return 'booking.usageCapabilityRequired';
+    const declared = pkg.operations.some(
+      (op) =>
+        op.lifecycle === 'active' &&
+        'booking' in op &&
+        op.booking &&
+        op.booking.slotId === subjectId &&
+        op.booking.ownerEntity === query.sourceEntity.targetId &&
+        op.booking.fulfilmentMode === 'tracked' &&
+        op.booking.unit === unit &&
+        op.booking.scale <= 9,
+    );
+    return declared ? undefined : 'booking.trackedSlotRequired';
+  },
+  window: (from, until) => ({ usage: { from, until } }),
+  decode: bookingServiceUse,
+};
+registerServiceUseProvider(bookingServiceUseProvider);

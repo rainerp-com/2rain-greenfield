@@ -1,5 +1,6 @@
 import { TemplateBindingPatchSchema } from './record-template-binding.js';
 import { BillingPlanSchema } from '../../canonical-model/src/billing.js';
+import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
 import { MapViewRevisionSchema } from './map-revision.js';
 import { AddReportRevisionSchema } from './report-revision.js';
 import { AddMeasureRevisionSchema } from './measure-revision.js';
@@ -7,12 +8,14 @@ import { PopupRevisionSchema } from '../../canonical-model/src/popup-actions.js'
 import { PresentationRevisionPatchSchema } from './presentation-revision.js';
 import { BoardViewRevisionSchema } from './board-revision.js';
 import { LayoutRevisionSchema } from './layout-revision.js';
+import { AddDerivedValueSchema } from './derived-value.js';
 import {
   COMPANY_ACCESS_INDEX,
   CURRENCY_MINOR_UNITS_V0,
   STORED_CURRENCY_CODES,
   LOGICAL_DECIMAL_MAXIMUM_SCALE,
   UnitLabelSchema,
+  UniqueScopeSchema,
   DATE_TIME_PATCH_VERSION,
   DateTimeZoneSourceSchema,
   CalculatedDisplayFieldDefinitionSchema,
@@ -23,6 +26,10 @@ import {
 } from '@north-star/canonical-model';
 import { z } from 'zod';
 import { DocumentTemplateRevisionSchema } from '../../canonical-model/src/document-template-schema.js';
+import {
+  DeclareOpenItemApplicationSchema,
+  DeclareOpenItemSchema,
+} from './open-item-role.js';
 import {
   DocumentCategoryDefinitionSchema,
   DocumentFieldDefinitionSchema,
@@ -38,6 +45,8 @@ import {
  * Targets are canonical ids, never labels, so re-applying a recorded patch to
  * the base it was authored against is deterministic interpretation.
  */
+export const MAXIMUM_LIFECYCLE_TRANSITIONS = 24;
+
 export const CUSTOMIZATION_PATCH_VERSION =
   'northstar.customization-patch/v1' as const;
 
@@ -117,6 +126,9 @@ export const CustomFieldSchema = z
         'text is one line; longText is paragraphs; number is a whole number; decimal is an exact number with a scale; money is an exact amount with a currency; quantity is an exact amount in a unit; currency is a three-letter currency code (CAD, USD or EUR) that a stored money field reads.',
       ),
     required: z.boolean().optional(),
+    unique: UniqueScopeSchema.optional().describe(
+      'A new text or whole-number field may be unique everywhere in the tenant environment, per company on company-owned types, or per parent on line tables. Text ignores case. Omit to allow duplicates.',
+    ),
     options: z.array(label).min(1).max(20).optional(),
     scale: z
       .int()
@@ -231,7 +243,9 @@ const declareLifecycle = z.strictObject({
       }),
     )
     .min(2)
-    .max(8),
+    // LINE-ROWS-1 (G6; owner ruling 2026-11-28): up to twelve states. A
+    // twelve-state process needs more than twelve moves, so 24.
+    .max(MAXIMUM_LIFECYCLE_STATES),
   transitions: z
     .array(
       z.strictObject({
@@ -241,8 +255,37 @@ const declareLifecycle = z.strictObject({
       }),
     )
     .min(1)
-    .max(12),
+    .max(MAXIMUM_LIFECYCLE_TRANSITIONS),
 });
+
+/**
+ * LINE-ROWS-1 (G6; owner ruling 2026-11-28): a declared lifecycle grows
+ * add-only after publish. New states append after the existing ones and new
+ * actions join existing or new states; nothing existing is renamed, removed,
+ * reordered or re-pointed, and the initial state stays. At most twelve
+ * states in all.
+ */
+const extendLifecycle = z
+  .strictObject({
+    kind: z.literal('extendLifecycle'),
+    entity: canonicalId,
+    states: z
+      .array(
+        z.strictObject({
+          label,
+          role: z
+            .enum(['success', 'attention', 'blocked', 'inProgress'])
+            .optional(),
+        }),
+      )
+      .max(MAXIMUM_LIFECYCLE_STATES - 2),
+    transitions: z
+      .array(z.strictObject({ label, from: label, to: label }))
+      .max(MAXIMUM_LIFECYCLE_TRANSITIONS),
+  })
+  .refine((value) => value.states.length + value.transitions.length > 0, {
+    message: 'an extension adds at least one state or action',
+  });
 
 const addLineTable = z.strictObject({
   kind: z.literal('addLineTable'),
@@ -320,6 +363,28 @@ export const AddDateTimeFieldSchema = z.strictObject({
   zoneSource: DateTimeZoneSourceSchema,
 });
 
+// TAX-2: declare document tax on a document type that already carries an
+// issuing role with lines (an open item). The member adds the fields the tax
+// block names, by IDs generated from the entity and fixed labels, and appends
+// the `documentTaxes` entry; the platform assesses tax at issue.
+export const DeclareDocumentTaxSchema = z.strictObject({
+  kind: z.literal('declareDocumentTax'),
+  schemaVersion: z.literal('v6'),
+  entity: canonicalId.describe('A listed taxable document type, by its ID.'),
+  taxPoint: z
+    .boolean()
+    .optional()
+    .describe(
+      'Add an optional "Tax point" date on the document: the date tax is assessed at, else the document date. Required for a credit-side document, which carries the original document\'s date.',
+    ),
+  lineExemptions: z
+    .boolean()
+    .optional()
+    .describe(
+      'Add optional "Exemption reason" and "Exempt components" text fields on each line.',
+    ),
+});
+
 // Price publication and source attachment have separate authority. This
 // authored member carries structural choices only.
 const rateStructure = z
@@ -333,6 +398,8 @@ const addRatePlanVersion = z.strictObject({
 
 const ChangeMemberSchema = z.discriminatedUnion('kind', [
   addRatePlanVersion,
+  DeclareOpenItemSchema,
+  DeclareOpenItemApplicationSchema,
   AddDateTimeFieldSchema,
   z.strictObject({
     kind: z.literal('addAddressField'),
@@ -355,12 +422,15 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,
+  AddDerivedValueSchema,
   addRecordType,
   addField,
   addChoice,
   addLink,
   addLineTable,
   declareLifecycle,
+  extendLifecycle,
+  DeclareDocumentTaxSchema,
   arrangeLayout,
   saveListView,
   DocumentTemplateRevisionSchema.extend({
@@ -499,6 +569,8 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addLink',
   'addLineTable',
   'declareLifecycle',
+  'extendLifecycle',
+  'declareDocumentTax',
   'arrangeLayout',
   'addLayoutRevision',
   'addMapViewRevision',
@@ -511,9 +583,12 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'saveListView',
   'addValidation',
   'addCalculatedDisplayField',
+  'addDerivedValue',
   'addMetricCard',
   'addDocumentField',
   'addUploadCategory',
+  'declareOpenItem',
+  'declareOpenItemApplication',
   'addDocumentTemplateRevision',
   'retireDocumentTemplate',
   'narrowPermission',

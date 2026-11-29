@@ -10,8 +10,13 @@ export const operationsBrowserSpecs =
 export const composedApplicationSpecs = /composed-application\.spec\.ts$/u;
 export const customizationRulesSpecs =
   /(?:^|\/)customize-(?:rules|formulas|inspection)\.composed-application\.spec\.ts$/u;
+// CI-12: the Customize journeys are three spec files, one CI job each.
 export const customizationBrowserSpecs =
-  /(?:^|\/)customize\.composed-application\.spec\.ts$/u;
+  /(?:^|\/)customize-journey-screens\.composed-application\.spec\.ts$/u;
+export const customizationFieldsSpecs =
+  /(?:^|\/)customize-journey-fields\.composed-application\.spec\.ts$/u;
+export const customizationOrdersSpecs =
+  /(?:^|\/)customize-journey-orders\.composed-application\.spec\.ts$/u;
 
 /**
  * The inventory and item stock specs; every one also matches the rule above.
