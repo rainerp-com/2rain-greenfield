@@ -549,7 +549,9 @@ for (const supply of [true, false]) {
             assert.equal(active.values[metric('shortage')], '8');
             // The writer protects posted movements' item references. Arrange a
             // historical archived master while its real balance and holds survive.
-            const itemTable = escapeIdentifier(physicalNameFor('table', registry.items.entity));
+            const itemTable = escapeIdentifier(
+              physicalNameFor('table', registry.items.entity),
+            );
             const retired = await pool.query(
               `UPDATE north_star_module.${itemTable} SET archived_at=now(), revision=revision+1
                WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL`,
