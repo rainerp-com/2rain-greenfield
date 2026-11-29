@@ -521,6 +521,7 @@ test('BUILD-MODE-2 rungs: every rung on this tree has a family, and the ladder n
   }
   assert.deepEqual(Object.keys(FAMILY_EXCEPTIONS), [
     'BOOKING_FULFILMENT_READER',
+    'OPEN_ITEM_POSTING_READER',
   ]);
   assert.ok(
     plan.ladder.literal !== undefined,

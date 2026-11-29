@@ -472,11 +472,20 @@ export function renderReleaseDiff(input: {
               String(term.operator) as 'add'
             ]
           } ${formula(term.right as Json)})`;
+  // X12 fix round: every absence default is shown, so the approver reads
+  // the formula the server actually runs.
+  const defaults = (entry: Json): string =>
+    ((entry.absentAs ?? []) as readonly Json[])
+      .map(
+        (fallback) =>
+          ` A missing “${valueLabel(String(fallback.fieldId))}” counts as ${String(fallback.value)}.`,
+      )
+      .join('');
   const computedLines: [keyof DiffDefinition, (entry: Json) => string][] = [
     [
       'derivedDecimals',
       (entry) =>
-        `Computes “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)} on every save, rounded half away from zero to its decimal places; nobody types it in.`,
+        `Computes “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)} on every save, rounded half away from zero to its decimal places; nobody types it in.${defaults(entry)}`,
     ],
     [
       'rollups',
@@ -486,7 +495,7 @@ export function renderReleaseDiff(input: {
     [
       'derivedTotals',
       (entry) =>
-        `Shows “${String(entry.label)}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)}, computed when it is read and rounded to ${String(entry.scale)} decimal places.`,
+        `Shows “${String(entry.label)}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)}, computed when it is read and rounded to ${String(entry.scale)} decimal places.${defaults(entry)}`,
     ],
     [
       'createOnlyFields',

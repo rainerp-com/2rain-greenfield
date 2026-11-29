@@ -7,7 +7,7 @@
 //
 // A rung constant is `export const NAME_READER|NAME_FLOOR = <int>;` in
 // packages/canonical-model/src (tests excluded). Its family comes from its name
-// (FAMILY_SUFFIXES; FAMILY_EXCEPTIONS for the one base name that breaks it). A
+// (FAMILY_SUFFIXES; FAMILY_EXCEPTIONS for the base names that break it). A
 // family's top on <base> is its highest constant, and for surface also the
 // runtime's literal surface maximum. New constants (names not on <base>) whose
 // values collide with or sit at or below that top move, in their current order,
@@ -62,6 +62,7 @@ export const FAMILY_SUFFIXES = Object.freeze([
 /** Names on main whose suffix does not give their family. Never grows. */
 export const FAMILY_EXCEPTIONS = Object.freeze({
   BOOKING_FULFILMENT_READER: 'operation',
+  OPEN_ITEM_POSTING_READER: 'operation',
 });
 const DECLARATION =
   /^export const ([A-Z][A-Z0-9_]*_(?:READER|FLOOR)) = (\d+);$/gmu;

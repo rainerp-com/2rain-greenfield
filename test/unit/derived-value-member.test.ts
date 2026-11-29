@@ -138,6 +138,9 @@ test('X12 member: the placed chain binds to exactly the fixture declarations, th
     'as the sum of “Net” over its live lines',
     'Shows “Grand total”',
     'Fixes “Currency”',
+    // X12 fix round: every absence default is shown to the approver.
+    'A missing “Discount” counts as 0.',
+    'A missing “Freight” counts as 0.',
   ])
     assert.ok(text.includes(phrase), `the diff does not say ${phrase}`);
 });

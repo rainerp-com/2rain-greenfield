@@ -2850,10 +2850,15 @@ export async function activateWithExactSwapTrigger(
   activation: PostgresReleaseActivationService,
   systemContext: TrustedRequestContext,
   activationAttemptId: MintedUuid,
+  beforeSwap?: () => Promise<void>,
 ) {
   await assertExactSwapTriggerEnabled(adminPool);
   try {
-    return await activation.activate(systemContext, { activationAttemptId });
+    return await activation.activate(
+      systemContext,
+      { activationAttemptId },
+      beforeSwap,
+    );
   } finally {
     await assertExactSwapTriggerEnabled(adminPool);
   }

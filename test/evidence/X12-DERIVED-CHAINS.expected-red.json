@@ -118,13 +118,67 @@
       "replacement": "    if (held.rowCount && false) throw new StoredComputationOnRowsRefusal(entityId);",
       "test": {
         "files": ["test/postgres/derived-chains.test.ts"],
-        "namePattern": "^X12 member: a tenant drafts and approves the chain through Customize on empty tables; once records exist a stored computation is refused by name and a derived total is not$"
+        "namePattern": "^X12 member: a tenant drafts and approves the chain through Customize on empty tables; once records exist a stored computation is refused by name at approval, at activation and at rollback, and a derived total is not$"
       },
       "kills": [
         {
           "file": "test/postgres/derived-chains.test.ts",
-          "name": "X12 member: a tenant drafts and approves the chain through Customize on empty tables; once records exist a stored computation is refused by name and a derived total is not",
+          "name": "X12 member: a tenant drafts and approves the chain through Customize on empty tables; once records exist a stored computation is refused by name at approval, at activation and at rollback, and a derived total is not",
           "expected": "a stored computation was admitted over existing records"
+        }
+      ]
+    },
+    {
+      "name": "x12-activate-rows-under-swap",
+      "claim": "A stored computation approved on empty tables is refused at activation (and a rollback past one is refused) when rows were saved after the approval; the check runs inside the swap with the pointer locked (fix round 1: stale stored values beside new ones).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "        ? () => assertNoLiveRows(admin, context, governed)",
+      "replacement": "        ? undefined",
+      "test": {
+        "files": ["test/postgres/derived-chains.test.ts"],
+        "namePattern": "^X12 member: a tenant drafts and approves the chain through Customize on empty tables; once records exist a stored computation is refused by name at approval, at activation and at rollback, and a derived total is not$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/derived-chains.test.ts",
+          "name": "X12 member: a tenant drafts and approves the chain through Customize on empty tables; once records exist a stored computation is refused by name at approval, at activation and at rollback, and a derived total is not",
+          "expected": "a stored computation approved on empty tables went live over records saved after its approval"
+        }
+      ]
+    },
+    {
+      "name": "x12-absent-total-no-default",
+      "claim": "An absence default may not name a total or derived total in a derived total (fix round 2: an absent subtotal read as a number, a partial sum).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "        rollupTypes.get(entry.fieldId)?.entityId === declaration.entityId ||",
+      "replacement": "        false ||",
+      "test": {
+        "files": ["test/unit/derived-chains.test.ts"],
+        "namePattern": "^X12 fix round: an absence default on a total in a derived total is refused, so an absent subtotal never reads as a number$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/derived-chains.test.ts",
+          "name": "X12 fix round: an absence default on a total in a derived total is refused, so an absent subtotal never reads as a number",
+          "expected": "an absence default on a total was admitted"
+        }
+      ]
+    },
+    {
+      "name": "x12-no-core-written-operand",
+      "claim": "A stored derived value may not read a figure the core writes on an open item or taxed document (fix round 3: a stored value never re-derived after issue or payment).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      if (written)",
+      "replacement": "      if (written && false)",
+      "test": {
+        "files": ["test/unit/derived-chains.test.ts"],
+        "namePattern": "^X12 fix round: a stored derived value cannot read a figure the core writes on an open item or a taxed document$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/derived-chains.test.ts",
+          "name": "X12 fix round: a stored derived value cannot read a figure the core writes on an open item or a taxed document",
+          "expected": "the balance was read"
         }
       ]
     }

@@ -340,3 +340,85 @@ test('X12 compiler: a chain raises the operation floor and a derived total the q
     LINE_TOTALS_OPERATION_READER,
   );
 });
+
+test('X12 fix round: an absence default on a total in a derived total is refused, so an absent subtotal never reads as a number', () => {
+  // Lines 100.00, (no amount), 50.00 and freight 25.00: the subtotal is
+  // absent; a default of 0 would read the total as 25.00.
+  const defaulted = chainAuthored();
+  defaulted.derivedTotals = [
+    {
+      ...grandTotal,
+      absentAs: [
+        { fieldId: SUBTOTAL, value: '0' },
+        { fieldId: FREIGHT, value: '0' },
+      ],
+    },
+  ];
+  refuses(
+    defaulted,
+    'An absence default cannot name a total or a derived total: an absent total stays absent, it never counts as a number.',
+    'an absence default on a total was admitted',
+  );
+  // A default on a stored operand (freight) stays admitted.
+  assert.equal(bind(chainAuthored()).status, 'bound');
+});
+
+test('X12 fix round: a stored derived value cannot read a figure the core writes on an open item or a taxed document', () => {
+  // The roles are attached to the normalized package: the binder reads them
+  // by field (open-item binding itself is not under test here).
+  const normalized = () =>
+    structuredClone(normalizeApplicationPackage(chainAuthored())) as Record<
+      string,
+      unknown
+    >;
+  const opensItem = (role: string) => {
+    const authored = normalized();
+    // The discount derivation reads l('discount'); name it as the core's.
+    const roles: Record<string, string> = {
+      numberFieldId: h('number'),
+      subtotalFieldId: h('oi_subtotal'),
+      totalFieldId: h('oi_total'),
+      appliedFieldId: h('oi_applied'),
+      balanceFieldId: h('oi_balance'),
+    };
+    roles[role] = l('discount');
+    authored.openItems = [
+      {
+        schemaVersion: 'v6',
+        entityId: CONTRACT,
+        side: 'debit',
+        currencyFieldId: h('currency'),
+        ...roles,
+      },
+    ];
+    return authored;
+  };
+  for (const [role, name] of [
+    ['balanceFieldId', 'balance'],
+    ['totalFieldId', 'total'],
+    ['appliedFieldId', 'applied amount'],
+    ['subtotalFieldId', 'subtotal'],
+  ] as const) {
+    const result = bindLineTotals(opensItem(role) as never);
+    assert.equal(result.status, 'refused', `the ${name} was read`);
+    assert.equal(
+      result.status === 'refused' && result.message,
+      `A stored derived value cannot read the document's ${name}, which the server writes; compute it as a derived total of the record instead.`,
+    );
+  }
+  const taxed = normalized();
+  taxed.documentTaxes = [
+    {
+      schemaVersion: 'v6',
+      entityId: CONTRACT,
+      lineTaxCodeFieldId: l('tax_code'),
+      taxTotalFieldId: l('discount'),
+    },
+  ];
+  const result = bindLineTotals(taxed as never);
+  assert.equal(result.status, 'refused', 'the tax total was read');
+  assert.equal(
+    result.status === 'refused' && result.message,
+    "A stored derived value cannot read the document's tax total, which the server writes; compute it as a derived total of the record instead.",
+  );
+});

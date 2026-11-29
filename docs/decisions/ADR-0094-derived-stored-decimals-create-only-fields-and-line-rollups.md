@@ -226,17 +226,23 @@ This amends the "No chaining" RULING above, as that ruling required for chains.
   refuses a cycle at compile by naming its path (`a -> b -> a`), and pins that order. The interpreter evaluates each value
   exactly once per write, in pinned order, reading the values before it as the write leaves them; each rounds once to its
   own declared scale and a dependent reads the rounded value. Readers refuse a pinned list out of order. Operation reader
-  `DERIVED_CHAIN_OPERATION_READER` (12 on the branch; renumbered at merge) tops the operation ladder when any chain exists.
+  `DERIVED_CHAIN_OPERATION_READER` (16, above open-item posting 15) tops the operation ladder when any chain exists.
 - **Derived totals** (`derivedTotals`, optional v6): a non-stored header value computed on read from the get's totals,
   the stored decimals the get selects and earlier derived totals, rounded half away from zero to its declared scale,
   overflow refused by name. It must read a total or another derived total. It is WITHHELD when any operand is withheld
   or not returned. A stored derived value never reads a total or a derived total. Query reader
-  `DERIVED_TOTAL_QUERY_READER` (8 on the branch).
+  `DERIVED_TOTAL_QUERY_READER` (9, above booking availability 8).
 - **The s2 member and gaps b and c.** `addDerivedValue` declares a derived value, a total, a derived total or a
   create-only field. The b/c admission check ships with it: Customize approval refuses a stored computation added, changed
   or removed while its record type holds LIVE rows (`CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS`; release verification archives
   every probe record it creates, so archived rows do not count, and a restored row keeps its earlier stored values until
-  its next update: first-tenant owed). A derived total needs no check.
+  its next update: first-tenant owed). A derived total needs no check. Fix round: approval and activation are separate
+  calls, so activation runs the same live-row check again inside the kernel's swap transaction, after the live pointer
+  row is locked FOR UPDATE (a module write commits under the pointer's exact fence, so none lands unseen), and a
+  rollback whose target changes a stored computation refuses the same way. An absence default may not name a total or
+  a derived total (an absent total is never a number), and the approver's text shows every absence default. A stored
+  derived value may not read a figure the core writes by direct update on an open item or a taxed document (number,
+  subtotal, total, applied, balance, tax total); the author is pointed to a derived total, read fresh.
 
 ## Consequences
 

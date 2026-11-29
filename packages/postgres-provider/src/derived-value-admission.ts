@@ -111,36 +111,53 @@ export class StoredComputationOnRowsRefusal extends Error {
   }
 }
 
+/** A changed stored computation's live table: what its rows are checked in. */
+export interface GovernedTable {
+  readonly entityId: string;
+  readonly table: string;
+  readonly archivedAt: string;
+}
+
 /**
- * Refuses (by name) when any changed stored computation governs a record
- * type that holds a live row in this tenant environment. An entity the parent does
- * not store yet holds no rows.
+ * The tables whose rows a move from `live` to `next` would leave under a
+ * stale stored rule. `live` is the release whose storage holds the rows now;
+ * an entity it does not store holds no rows. Empty when no stored
+ * computation changes.
  */
-export async function assertStoredComputationsOnEmptyTables(
-  pool: Pool,
-  scope: { readonly tenantId: string; readonly environmentId: string },
-  parent: ParsedRelease,
-  candidate: ParsedRelease,
-): Promise<void> {
+export function storedComputationTables(
+  live: ParsedRelease,
+  next: ParsedRelease,
+): readonly GovernedTable[] {
   const definition = (release: ParsedRelease) =>
     JSON.parse(new TextDecoder().decode(release.normalizedDefinitionBytes));
-  const changed = changedStoredComputations(
-    definition(parent),
-    definition(candidate),
-  );
-  if (!changed.length) return;
-  const tables = physicalTables(parent);
+  const changed = changedStoredComputations(definition(live), definition(next));
+  if (!changed.length) return [];
+  const tables = physicalTables(live);
+  const governed: GovernedTable[] = [];
+  const name = /^[a-z_][a-z0-9_]{0,62}$/u;
   for (const entityId of changed) {
     const stored = tables.get(entityId);
     if (!stored) continue;
-    const { table, archivedAt } = stored;
-    const name = /^[a-z_][a-z0-9_]{0,62}$/u;
-    if (!name.test(table) || !name.test(archivedAt))
+    if (!name.test(stored.table) || !name.test(stored.archivedAt))
       throw new TypeError(`unexpected physical names for ${entityId}`);
-    // LIVE rows: release verification archives every probe record it
-    // creates, so archived rows include those (FIRST-TENANT-OWED: a restored
-    // row keeps the values stored before the rule until its next update).
-    const held = await pool.query(
+    governed.push({ entityId, ...stored });
+  }
+  return governed;
+}
+
+/**
+ * Refuses (by name) when any governed table holds a LIVE row in this tenant
+ * environment. Release verification archives every probe record it creates,
+ * so archived rows include those (FIRST-TENANT-OWED: a restored row keeps the
+ * values stored before the rule until its next update).
+ */
+export async function assertNoLiveRows(
+  queryable: Pick<Pool, 'query'>,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  governed: readonly GovernedTable[],
+): Promise<void> {
+  for (const { entityId, table, archivedAt } of governed) {
+    const held = await queryable.query(
       `SELECT 1 FROM north_star_module."${table}"
         WHERE tenant_id = $1 AND environment_id = $2
           AND "${archivedAt}" IS NULL LIMIT 1`,
@@ -148,4 +165,22 @@ export async function assertStoredComputationsOnEmptyTables(
     );
     if (held.rowCount) throw new StoredComputationOnRowsRefusal(entityId);
   }
+}
+
+/**
+ * Refuses (by name) when any changed stored computation governs a record
+ * type that holds a live row in this tenant environment (the approve-time
+ * check; activate and rollback run `assertNoLiveRows` again under the swap).
+ */
+export async function assertStoredComputationsOnEmptyTables(
+  pool: Pick<Pool, 'query'>,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  parent: ParsedRelease,
+  candidate: ParsedRelease,
+): Promise<void> {
+  await assertNoLiveRows(
+    pool,
+    scope,
+    storedComputationTables(parent, candidate),
+  );
 }

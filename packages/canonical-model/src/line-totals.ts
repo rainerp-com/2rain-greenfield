@@ -35,13 +35,13 @@ import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 export const LINE_TOTALS_OPERATION_READER = 8;
 // Query catalog reader 7: a get's on-read rollup (assigned at merge).
 export const ROLLUP_QUERY_READER = 7;
-// Operation catalog reader 12 (X12): a derived value reads another derived
+// Operation catalog reader 16 (X12): a derived value reads another derived
 // value of its row, so the pinned order is the evaluation order. An older
 // reader would evaluate a dependent against its operand's PRIOR value.
-export const DERIVED_CHAIN_OPERATION_READER = 12;
-// Query catalog reader 8 (X12): a get's derived totals, computed on read from
+export const DERIVED_CHAIN_OPERATION_READER = 16;
+// Query catalog reader 9 (X12): a get's derived totals, computed on read from
 // its totals, stored decimals and other derived totals.
-export const DERIVED_TOTAL_QUERY_READER = 8;
+export const DERIVED_TOTAL_QUERY_READER = 9;
 /** The maximum a drafter offers when the author names none (owner Q3). */
 export const DEFAULT_MAXIMUM_LINES = 1_000;
 export const MAXIMUM_DERIVED_DEPTH = 4;
@@ -878,6 +878,30 @@ export function bindLineTotals(
   const derivedTotalIds = new Set(
     declarations.derivedTotals.map((d) => d.fieldId),
   );
+  // Figures the core writes by direct update on an open item (OPEN-ITEM-1)
+  // and a taxed document (TAX-2), by field, with the role's name.
+  const coreWritten = new Map<string, string>();
+  {
+    const roles = v6 as PackageV6 & {
+      openItems?: readonly {
+        readonly numberFieldId: string;
+        readonly subtotalFieldId: string;
+        readonly totalFieldId: string;
+        readonly appliedFieldId: string;
+        readonly balanceFieldId: string;
+      }[];
+      documentTaxes?: readonly { readonly taxTotalFieldId: string }[];
+    };
+    for (const item of roles.openItems ?? []) {
+      coreWritten.set(item.numberFieldId, 'number');
+      coreWritten.set(item.subtotalFieldId, 'subtotal');
+      coreWritten.set(item.totalFieldId, 'total');
+      coreWritten.set(item.appliedFieldId, 'applied amount');
+      coreWritten.set(item.balanceFieldId, 'balance');
+    }
+    for (const tax of roles.documentTaxes ?? [])
+      coreWritten.set(tax.taxTotalFieldId, 'tax total');
+  }
 
   // Create-only fields.
   const createOnly = new Map<string, string[]>();
@@ -987,6 +1011,16 @@ export function bindLineTotals(
           path,
           id,
           'A stored derived value cannot read a total; compute it as a derived total of the record instead.',
+        );
+      // X12 fix round: nor a figure the core writes on an open item or a
+      // taxed document (it writes them directly and never re-derives this
+      // row, so the stored value would go stale).
+      const written = coreWritten.get(operand);
+      if (written)
+        return refuse(
+          path,
+          id,
+          `A stored derived value cannot read the document's ${written}, which the server writes; compute it as a derived total of the record instead.`,
         );
       if (operand === id)
         return refuse(
@@ -1467,6 +1501,19 @@ export function bindLineTotals(
           path,
           id,
           'An absence default names one operand of this derivation once.',
+        );
+      // X12 fix round: a total is absent only when a live line has no amount
+      // (or it is withheld), never a number; a default would turn that into
+      // a partial sum.
+      if (
+        rollupTypes.get(entry.fieldId)?.entityId === declaration.entityId ||
+        derivedTotalDeclarations.get(entry.fieldId)?.entityId ===
+          declaration.entityId
+      )
+        return refuse(
+          path,
+          id,
+          'An absence default cannot name a total or a derived total: an absent total stays absent, it never counts as a number.',
         );
       (absentAs ??= {})[entry.fieldId] = entry.value;
     }

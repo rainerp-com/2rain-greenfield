@@ -247,7 +247,7 @@ test(
 );
 
 test(
-  'X12 member: a tenant drafts and approves the chain through Customize on empty tables; once records exist a stored computation is refused by name and a derived total is not',
+  'X12 member: a tenant drafts and approves the chain through Customize on empty tables; once records exist a stored computation is refused by name at approval, at activation and at rollback, and a derived total is not',
   { timeout: 900_000 },
   async () => {
     await withEphemeralPostgres(
@@ -272,6 +272,19 @@ test(
             assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
             await service.approve(drafted.patchId);
             await service.activate(drafted.patchId);
+            // X12 fix round: a stored computation approved while the tables
+            // are still empty ...
+            const stored = await service.draft(
+              {
+                kind: 'addDerivedValue',
+                schemaVersion: 'v6',
+                entity: `${NS}:entity.custom_rental_contract_lines`,
+                value: { kind: 'createOnly', fieldId: l('item') },
+              },
+              'visualBuilder',
+            );
+            assert.ok(stored.status === 'drafted', JSON.stringify(stored));
+            await service.approve(stored.patchId);
 
             const header = await world.invoke('custom_rental_contract_create', {
               recordId: randomUUID(),
@@ -302,21 +315,19 @@ test(
             );
 
             // With a line stored, a stored computation on the lines refuses.
-            const stored = await service.draft(
-              {
-                kind: 'addDerivedValue',
-                schemaVersion: 'v6',
-                entity: `${NS}:entity.custom_rental_contract_lines`,
-                value: { kind: 'createOnly', fieldId: l('item') },
-              },
-              'visualBuilder',
-            );
-            assert.ok(stored.status === 'drafted', JSON.stringify(stored));
             await assert.rejects(
               service.approve(stored.patchId),
               (error: Error & { code?: string }) =>
                 error.code === 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS',
               'a stored computation was admitted over existing records',
+            );
+            // ... and approved before the line was saved under the live rule is
+            // refused at activation too (checked again under the swap).
+            await assert.rejects(
+              service.activate(stored.patchId),
+              (error: Error & { code?: string }) =>
+                error.code === 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS',
+              'a stored computation approved on empty tables went live over records saved after its approval',
             );
             // A derived total is computed on read, so records do not block it.
             const onRead = await service.draft(
@@ -340,6 +351,35 @@ test(
             );
             assert.ok(onRead.status === 'drafted', JSON.stringify(onRead));
             await service.approve(onRead.patchId);
+            // X12 fix round: rolling the chain back would leave the line
+            // computed under it beside the base's rule, so it refuses the same
+            // way, and the chain stays live.
+            await assert.rejects(
+              service.rollback(),
+              (error: Error & { code?: string }) =>
+                error.code === 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS',
+              'a rollback past a stored computation was admitted over live records',
+            );
+            const after = await world.invoke(
+              'custom_rental_contract_lines_create',
+              {
+                recordId: randomUUID(),
+                legalEntityId: COMPANY,
+                values: {
+                  [l('line_number')]: '2',
+                  [l('item')]: 'Loader',
+                  [l('days')]: '1',
+                  [l('daily_rate')]: '10',
+                },
+                relations: { [PARENT]: header.readBack!.recordId },
+              },
+            );
+            assert.equal(after.outcome, 'succeeded', JSON.stringify(after));
+            assert.equal(
+              canonical(after.readBack!.values[LINE_NET]),
+              '10',
+              'the refused rollback did not leave the chain live',
+            );
           } finally {
             await opened.close();
           }

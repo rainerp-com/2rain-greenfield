@@ -244,7 +244,7 @@ export interface RegisteredQueryDefinition extends RegisteredQueryDefinitionBase
   readonly listSumFields?: readonly string[];
   /** ADR-0094: the get's on-read totals (query catalog reader 7). */
   readonly rollups?: readonly CompiledRollup[];
-  /** X12: the get's derived totals, in evaluation order (reader 8). */
+  /** X12: the get's derived totals, in evaluation order (reader 9). */
   readonly derivedTotals?: readonly CompiledDerivedTotal[];
   readonly readModel?: QueryReadModel;
   readonly parameters?: readonly RegisteredQueryParameterDefinition[];
