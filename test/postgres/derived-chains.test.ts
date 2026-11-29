@@ -21,7 +21,11 @@ import {
 } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { assertNoLiveRowsUnderSwap } from '../../packages/postgres-provider/src/derived-value-admission.js';
 import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
-import { withActivationVerifierTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import {
+  withActivationVerifierTransaction,
+  withTrustedRequestTransaction,
+} from '../../packages/postgres-provider/src/request-context.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import {
   activeReleaseId,
   equipment,
@@ -517,22 +521,41 @@ test(
             assert.equal(line.outcome, 'succeeded', JSON.stringify(line));
             const live = await activeReleaseId(pool, system.tenantId);
             assert.ok(live);
-            // The staff verifier's role answers the same check on its own
-            // swap client (no module-table grant of its own).
+            // The swap's own check, on a swap client of the runtime role.
             await assert.rejects(
-              withActivationVerifierTransaction(
-                verifierPool,
-                system,
-                (client) =>
-                  assertNoLiveRowsUnderSwap(
-                    client,
-                    system,
-                    live,
-                    stored.releaseId,
-                  ),
+              withTrustedRequestTransaction(runtimePool, system, (client) =>
+                assertNoLiveRowsUnderSwap(
+                  client,
+                  system,
+                  live,
+                  stored.releaseId,
+                ),
               ),
               refused,
-              'the staff verifier role did not see the committed line',
+              'the swap probe did not see the committed line',
+            );
+            // The staff verifier reads no module table itself; the probe
+            // answers it in every store mode (its kernel-table reads are the
+            // pilot store's existing grants).
+            const probed = await withActivationVerifierTransaction(
+              verifierPool,
+              system,
+              (client) =>
+                client.query<{ held: boolean | null }>(
+                  'SELECT north_star_internal.module_table_holds_live_rows($1, $2) AS held',
+                  [
+                    physicalNameFor(
+                      'table',
+                      `${NS}:entity.custom_rental_contract_lines`,
+                    ),
+                    'archived_at',
+                  ],
+                ),
+            );
+            assert.equal(
+              probed.rows[0]?.held,
+              true,
+              'the staff verifier role cannot see the committed line through the probe',
             );
             // A kernel caller that supplies no check of its own (the staff
             // verifier's shape) is refused inside the swap.

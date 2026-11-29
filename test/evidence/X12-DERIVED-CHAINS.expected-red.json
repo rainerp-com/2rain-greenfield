@@ -189,7 +189,7 @@
     },
     {
       "name": "x12-swap-probe-reads-rows",
-      "claim": "The swap's row probe (module_table_holds_live_rows, on the swap transaction's own client) sees a committed live row under either swap role, the runtime and the staff verifier, neither of which reads module tables itself (X12-check B2).",
+      "claim": "The swap's row probe (module_table_holds_live_rows, on the swap transaction's own client) sees a committed live row on the swap's own client; neither swap role (runtime, staff verifier) reads a module table itself (X12-check B2).",
       "file": "packages/postgres-provider/src/derived-value-admission.ts",
       "original": "    if (held.rows[0]?.held === true)",
       "replacement": "    if (held.rows[0]?.held === true && false)",
@@ -201,7 +201,7 @@
         {
           "file": "test/postgres/derived-chains.test.ts",
           "name": "X12 fix round 2: the kernel swap checks committed rows for a caller that supplies no check, under either swap role, and a table a rolled-back release left behind is checked",
-          "expected": "the staff verifier role did not see the committed line"
+          "expected": "the swap probe did not see the committed line"
         }
       ]
     },
