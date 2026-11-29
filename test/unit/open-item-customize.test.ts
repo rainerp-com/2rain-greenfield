@@ -609,10 +609,9 @@ test('TAX-TOTAL-RULE-1: a validation rule on a taxed document’s tax total is r
   // it binds to create and update only and never refuses the invoice that
   // issues with 0.00 of tax. The binder must refuse it.
   const { authored, bindings } = openItemAuthored({ tax: 'receivable' });
-  const tax =
-    (authored.documentTaxes as Authored[] | undefined)?.find(
-      (entry) => entry.entityId === noteValidation.rule.entity?.targetId,
-    ) ?? (authored.documentTaxes as Authored[] | undefined)?.[0];
+  const tax = (authored.documentTaxes as Authored[] | undefined)?.find(
+    (entry) => entry.entityId === noteValidation.rule.targetId,
+  );
   assert.ok(tax, 'the taxed fixture declares document tax');
   const fieldId = String(tax.taxTotalFieldId);
   const untouched = structuredClone(authored);
