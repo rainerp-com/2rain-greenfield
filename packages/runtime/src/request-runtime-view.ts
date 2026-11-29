@@ -1,5 +1,5 @@
 import { BOOKING_AVAILABILITY_QUERY_READER } from '../../canonical-model/src/booking.js';
-import { DOCUMENT_TAX_OPERATION_READER } from '../../canonical-model/src/document-tax.js';
+import { OPEN_ITEM_POSTING_READER } from '../../canonical-model/src/open-item.js';
 import { CONNECTOR_FAMILY } from '@north-star/canonical-model';
 import {
   assertTrustedRequestContext,
@@ -191,9 +191,10 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // operation's open-item binding (OPEN-ITEM-1); 10 its void, unapply and
     // ledger bindings (OPEN-ITEM-1 s2); 11 reads the document-posting binding
     // (DOCUMENT-POSTING); 12 a line transition's compiled header states
-    // (LINE-ROWS-1); 14 an issue binding's tax block (TAX-2; 13 is another
-    // packet's number, gaps tolerated).
-    maximumSupportedVersion: DOCUMENT_TAX_OPERATION_READER,
+    // (LINE-ROWS-1); 14 an issue binding's tax block (TAX-2); 15 an open
+    // item's posting at issue and void (G12; 13 is another packet's number,
+    // gaps tolerated).
+    maximumSupportedVersion: OPEN_ITEM_POSTING_READER,
   },
   [REQUEST_RUNTIME_FORMULA_RULE_FAMILY]: {
     capabilityId: 'northstar.runtime:capability.formula-rule',

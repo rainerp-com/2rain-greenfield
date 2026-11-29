@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { canonicalize } from './canonicalize.js';
+import { postingCounterRole } from './open-item-schema.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import {
   bindDocumentTaxes,
@@ -55,6 +57,44 @@ export const OPEN_ITEM_EVENT_SCHEMA_VERSION = 'northstar.open-item-event/v1';
 // Assigned at merge (MIGRATION-RULE capability rung rule); it claims every
 // reader below.
 export const OPEN_ITEM_OPERATION_READER = 10;
+export const OPEN_ITEM_POSTING_READER = 15;
+
+export function hasOpenItemPostings(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    Array.isArray(definition.openItemPostings) &&
+    definition.openItemPostings.length > 0
+  );
+}
+
+// ADR-0093 §3 core account kinds available to the counter leg. Tax and
+// subledger-owned roles have no counter-leg authority.
+const counterRoles = new Set(
+  [
+    'cash',
+    'undeposited_funds',
+    'prepaid_expense',
+    'inventory_asset',
+    'fixed_asset',
+    'other_current_asset',
+    'currency_clearing',
+    'deferred_revenue',
+    'accrued_liability',
+    'other_current_liability',
+    'loan',
+    'owner_equity',
+    'retained_earnings',
+    'opening_balance',
+    'revenue',
+    'other_income',
+    'discounts_given',
+    'expense',
+    'cost_of_sales',
+    'other_expense',
+    'bank_fees',
+    'rounding_difference',
+  ].map((name) => `northstar.ledger:role.${name}`),
+);
 
 /**
  * The line set a person confirms an issue against: each live line's record ID
@@ -97,6 +137,14 @@ const id = z.string().max(180).regex(ID);
 /** One item type as the core reads it: field and relation IDs, no columns. */
 const itemBinding = z.strictObject({
   entityId: id,
+  posting: z
+    .strictObject({
+      id,
+      version: z.int().positive(),
+      documentDateFieldId: id,
+      counterRole: postingCounterRole(id),
+    })
+    .optional(),
   direction: z.enum(['receivable', 'payable']),
   side: z.enum(['debit', 'credit']),
   counterpartyRelationId: id,
@@ -291,16 +339,16 @@ export function bindOpenItems(
           'A number assigned at a transition is the number role of an open item issued across it.',
       };
   }
-  if (!declaresOpenItems(revision)) {
-    // Tax is assessed by an issuing role; with none, nothing would assess it.
-    if (declaresDocumentTaxes(revision))
-      return {
-        status: 'refused',
-        path: '$.documentTaxes',
-        subjectId: '$.documentTaxes',
-        message:
-          'Tax is declared on a document type that carries an issuing role with lines.',
-      };
+  // Tax is assessed by an issuing role; with none, nothing would assess it.
+  if (!declaresOpenItems(revision) && declaresDocumentTaxes(revision))
+    return {
+      status: 'refused',
+      path: '$.documentTaxes',
+      subjectId: '$.documentTaxes',
+      message:
+        'Tax is declared on a document type that carries an issuing role with lines.',
+    };
+  if (!declaresOpenItems(revision) && !hasOpenItemPostings(revision)) {
     // An open-item operation with no declaration would reach the core unbound.
     const stray = revision.operations.find(
       (operation) =>
@@ -414,6 +462,59 @@ export function bindOpenItems(
   const claimed = new Set<string>();
   const voids = new Map<string, string>();
   const issuers = new Map<string, DocumentTaxIssuer>();
+  const postings = v6.openItemPostings ?? [];
+  // These optional sibling declarations are independently versioned.
+  const siblings = v6 as typeof v6 & {
+    documentTaxes?: readonly { entityId: string }[];
+    postingRules?: readonly { sourceTypeId: string }[];
+  };
+  const seenTypes = new Set<string>();
+  const seenRules = new Set<string>();
+  for (const rule of postings) {
+    const type = rule.openItemEntityId;
+    const item = items.find((candidate) => candidate.entityId === type);
+    const role = rule.counterRole;
+    const reject = (message: string) =>
+      refuse('$.openItemPostings', rule.id, message);
+    if (!item || item.direction !== 'receivable' || !item.documentDateFieldId)
+      return reject(
+        'Untaxed receivable posting requires an open item with a document date.',
+      );
+    if (seenTypes.has(type) || seenRules.has(rule.id))
+      return reject('One distinct posting rule issues each open item type.');
+    seenTypes.add(type);
+    seenRules.add(rule.id);
+    if (
+      v6.operations.some((op) => op.documentPosting?.header.entity === type) ||
+      siblings.postingRules?.some((other) => other.sourceTypeId === type)
+    )
+      return reject(
+        'An open item posting owns all posting for its record type.',
+      );
+    if (siblings.documentTaxes?.some((tax) => tax.entityId === type))
+      return reject('This posting version requires an untaxed document.');
+    if (
+      new Set(role.allowedRoleIds).size !== role.allowedRoleIds.length ||
+      !role.allowedRoleIds.includes(role.defaultRoleId) ||
+      role.allowedRoleIds.some((id) => !counterRoles.has(id))
+    )
+      return reject(
+        'Counter roles must be distinct known non-control, non-tax roles and include the default.',
+      );
+    if (role.lineRoleFieldId) {
+      const source =
+        item.lines &&
+        relations.get(item.lines.relationId)?.sourceEntity.targetId;
+      if (
+        !source ||
+        fieldOf(source, role.lineRoleFieldId)?.fieldType.kind !==
+          'textFieldType'
+      )
+        return reject(
+          'The line role must be a stored text field of the item’s own lines.',
+        );
+    }
+  }
   for (const item of items) {
     const path = '$.openItems';
     const subject = item.entityId;
@@ -700,7 +801,18 @@ export function bindOpenItems(
       claimed.add(item.void.operationId);
       voids.set(item.void.operationId, item.entityId);
     }
+    const posting = postings.find(
+      (rule) => rule.openItemEntityId === item.entityId,
+    );
     const binding: OpenItemTypeBinding = {
+      ...(posting && {
+        posting: {
+          id: posting.id,
+          version: posting.version,
+          counterRole: posting.counterRole,
+          documentDateFieldId: item.documentDateFieldId!,
+        },
+      }),
       entityId: item.entityId,
       direction: item.direction,
       side: item.side,
@@ -983,4 +1095,43 @@ export function bindOpenItems(
       protectedFields,
     },
   };
+}
+
+/** The released procedure reads the operation catalog directly. Its source
+ * fields, sides and roles must agree with the declarations even when the
+ * artifacts have individually valid hashes. */
+export function openItemPostingCatalogMatches(
+  definition: VersionedNormalizedApplicationPackage,
+  catalog: unknown,
+): boolean {
+  const operations =
+    isRecord(catalog) && Array.isArray(catalog.operations)
+      ? catalog.operations
+          .filter(isRecord)
+          .filter((op) => isRecord(op.openItem))
+      : [];
+  if (!hasOpenItemPostings(definition))
+    return operations.every((op) => {
+      const binding = op.openItem as Record<string, unknown>;
+      return [binding.item, binding.source, binding.target].every(
+        (item) => !isRecord(item) || !('posting' in item),
+      );
+    });
+  const expected = bindOpenItems(definition);
+  if (
+    expected.status !== 'bound' ||
+    expected.binding.operations.size !== operations.length
+  )
+    return false;
+  const seen = new Set<string>();
+  return operations.every((op) => {
+    if (typeof op.operationId !== 'string' || seen.has(op.operationId))
+      return false;
+    seen.add(op.operationId);
+    const binding = expected.binding.operations.get(op.operationId);
+    return (
+      binding !== undefined &&
+      canonicalize(binding) === canonicalize(op.openItem)
+    );
+  });
 }

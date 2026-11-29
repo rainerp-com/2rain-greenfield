@@ -189,12 +189,9 @@ test('declareDocumentTax refuses by name what the tax block could not keep safe'
       .missingCapability,
     'document tax without a document date',
   );
-  // A credit without its tax point (once it has a document date).
-  const dated = applied(authored, {
-    kind: 'addField',
-    entity: CREDIT,
-    field: { label: 'Document date', type: 'date' },
-  });
+  // A credit without its tax point (once it has a document date). The
+  // fixture's credit note carries a Document date field (G12); bind it.
+  const dated = structuredClone(authored);
   dated.openItems.find(
     (item: Authored) => item.entityId === CREDIT,
   ).documentDateFieldId =
