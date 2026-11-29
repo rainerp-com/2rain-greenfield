@@ -86,8 +86,10 @@ ALTER TABLE platform.booking_commitments DROP CONSTRAINT booking_commitments_res
 CREATE FUNCTION north_star_internal.booking_guard_fixed_unit() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE decision timestamptz; proposed tstzrange; BEGIN
+  -- Confirming a hold extends it past its deadline: it must clear any outage recorded since.
   IF TG_OP='UPDATE' AND OLD.resource_key=NEW.resource_key AND OLD.occupied_interval @> NEW.occupied_interval
-    AND OLD.state IN ('hold','confirmed','inUse') AND (NEW.state<>'inUse' OR OLD.state='inUse') THEN RETURN NEW; END IF;
+    AND OLD.state IN ('hold','confirmed','inUse') AND (NEW.state<>'inUse' OR OLD.state='inUse')
+    AND NOT (OLD.state='hold' AND NEW.state='confirmed') THEN RETURN NEW; END IF;
   SELECT greatest(north_star_internal.booking_now(),d.decision_floor) INTO decision FROM platform.booking_resources d
     WHERE d.resource_key=NEW.resource_key;
   proposed:=NEW.occupied_interval*tstzrange(decision,NULL,'[)');
@@ -1074,7 +1076,7 @@ DECLARE change_op jsonb; BEGIN
     owner_entity,coalesce(change_op->'excludedRoleKeys','[]'));
   PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,change_op#>>'{booking,ownerReadPermission}',owner_entity);
   RETURN true;
-EXCEPTION WHEN raise_exception THEN RETURN false; END $$;
+EXCEPTION WHEN raise_exception THEN IF SQLERRM='booking.endpointUnavailable' THEN RETURN false; END IF; RAISE; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.booking_outage_owner_allowed(uuid,uuid,uuid,jsonb,uuid,jsonb,text,text,uuid,uuid,text,jsonb) FROM PUBLIC;
 
 CREATE FUNCTION north_star_internal.booking_apply_class(t uuid,e uuid,r uuid,fence_number bigint,op jsonb,key uuid,input jsonb,actor jsonb)
@@ -1093,7 +1095,7 @@ DECLARE
   prior_fact platform.booking_commitments; fact platform.booking_commitments; place platform.booking_commitments;
   released platform.booking_commitments; prior_answers jsonb; now_answer record; auto boolean:=false; readmit boolean:=false;
   endpoint record; plans jsonb; pins uuid[]; missing jsonb; affected record; change_op jsonb;
-  places integer; parents uuid[]; denied uuid[]:='{}'; latest integer; change text; result jsonb; receipt uuid:=gen_random_uuid(); BEGIN
+  places integer; parents uuid[]; denied uuid[]:='{}'; denied_short integer:=0; latest integer; change text; result jsonb; receipt uuid:=gen_random_uuid(); BEGIN
   PERFORM north_star_internal.booking_require_isolation();
   IF command IS NULL OR command NOT IN ('assignUnit','releaseUnit','addMember','removeMember','recordOutage')
     OR class_binding->>'kind' IS DISTINCT FROM 'class' OR class_binding->>'memberEntity' IS NULL OR class_binding->>'memberReadPermission' IS NULL
@@ -1317,6 +1319,7 @@ DECLARE
           WHERE booking_id=affected.booking_id AND revision=affected.revision;
         IF NOT FOUND THEN RAISE EXCEPTION 'booking.staleRevision'; END IF; END LOOP;
       parents:=ARRAY(SELECT x FROM unnest(parents) x WHERE NOT (x=ANY(denied)) ORDER BY x);
+      SELECT coalesce(sum(value::integer),0) INTO denied_short FROM jsonb_each_text(missing) WHERE key::uuid=ANY(denied);
       missing:=missing-ARRAY(SELECT x::text FROM unnest(denied) x);
       INSERT INTO platform.booking_class_assignments SELECT t,e,p.parent_id,c.revision,p.booking_id,p.resource_key,'released',input->>'reason',decision
         FROM platform.booking_commitments p JOIN platform.booking_commitments c ON c.booking_id=p.parent_id WHERE p.booking_id=ANY(pins);
@@ -1327,8 +1330,8 @@ DECLARE
         WHERE p.booking_id=ANY(pins) AND missing ? p.parent_id::text;
       result:=north_star_internal.booking_record_set(t,e,ARRAY[fact.booking_id]||parents,fact.booking_id,r,actor,action,key,input,decision,decision,
         jsonb_build_object('releasedPlaces',cardinality(pins),'shortPlaces',(SELECT coalesce(sum(value::integer),0) FROM jsonb_each_text(missing)),
-          'conflictPlaces',(SELECT count(*) FROM platform.booking_commitments p WHERE p.resource_key=unit_diary.resource_key
-            AND p.parent_id IS NOT NULL AND p.state IN ('hold','confirmed') AND p.occupied_interval && term.occupied),
+          'conflictPlaces',denied_short+(SELECT count(*) FROM platform.booking_commitments p WHERE p.resource_key=unit_diary.resource_key
+            AND p.parent_id IS NOT NULL AND p.state IN ('hold','confirmed','inUse') AND p.occupied_interval && term.occupied),
           'limit',NOT now_answer.exact));
       RETURN result; END CASE;
   EXCEPTION WHEN exclusion_violation THEN

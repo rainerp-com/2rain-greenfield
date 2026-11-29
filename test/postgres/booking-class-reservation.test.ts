@@ -463,6 +463,32 @@ const run = async (only: string): Promise<void> => {
       }
       if (
         only ===
+        'a held place kept through an outage cannot be confirmed onto the broken unit'
+      ) {
+        await enroll(70, 71);
+        const claim = await ok('hold', hold(3, 70, '09:00-11:00'));
+        const pinned = await ok('assignUnit', assign(3, claim, 71));
+        await admin.query(
+          `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+          VALUES($1,$2,$3,'example.booking:permission.visit','example.booking:entity.visit')`,
+          [tenant, environment, fixtureId('shared-reader')],
+        );
+        await refreshPolicy();
+        who = fixtureId('ordinary');
+        await as(left, who);
+        const partial = await ok('recordOutage', outage(4, 71, '09:00-10:00'));
+        assert.equal(partial.conflictPlaces, 1);
+        assert.equal((await places(claim.bookingId))[0]!.state, 'hold');
+        who = staff;
+        await as(left, who);
+        assert.equal(
+          (await apply('confirm', terms(3, pinned))).refused,
+          'booking.unitOutage',
+          'a held place was confirmed onto a broken unit',
+        );
+      }
+      if (
+        only ===
         'a corrected direct use cannot overlap prior possession of a class unit'
       ) {
         await enroll(70, 71);
@@ -1056,6 +1082,7 @@ for (const name of [
   'an outage persists across a direct booking and blocks the rest of its window',
   'the outage witness identifies both named and anonymous unserviceable places',
   'outage authorizes each affected owner and emits one scoped notification per owner',
+  'a held place kept through an outage cannot be confirmed onto the broken unit',
   'a corrected direct use cannot overlap prior possession of a class unit',
   'class capacity requires both member reads in the member company',
   'automatic assignment replay rechecks the unit named in its receipt',

@@ -229,6 +229,24 @@
           "expected": "counted a member without its availability grant"
         }
       ]
+    },
+    {
+      "name": "booking-class-confirm-through-outage",
+      "claim": "Confirming a hold kept through an outage cannot commit the broken unit.",
+      "file": "db/migrations/0084_booking_class_reservation.sql",
+      "original": "\n    AND NOT (OLD.state='hold' AND NEW.state='confirmed') THEN RETURN NEW; END IF;",
+      "replacement": " THEN RETURN NEW; END IF;",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^a held place kept through an outage cannot be confirmed onto the broken unit$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "a held place kept through an outage cannot be confirmed onto the broken unit",
+          "expected": "a held place was confirmed onto a broken unit"
+        }
+      ]
     }
   ]
 }
