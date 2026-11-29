@@ -602,3 +602,52 @@ test('the formula projection rung is selected by a line lifecycle, a document po
   }
   assert.equal(formulaDeclaredAboveRuleRungs(none), false);
 });
+
+test('TAX-TOTAL-RULE-1: a validation rule on a taxed document’s tax total is refused (it never fires)', () => {
+  // "Tax greater than 0" on an invoice (a stored-currency figure admits only a
+  // bound against zero): the core writes the tax total at issue, so a rule on
+  // it binds to create and update only and never refuses the invoice that
+  // issues with 0.00 of tax. The binder must refuse it.
+  const { authored, bindings } = openItemAuthored({ tax: 'receivable' });
+  const tax =
+    (authored.documentTaxes as Authored[] | undefined)?.find(
+      (entry) => entry.entityId === noteValidation.rule.entity?.targetId,
+    ) ?? (authored.documentTaxes as Authored[] | undefined)?.[0];
+  assert.ok(tax, 'the taxed fixture declares document tax');
+  const fieldId = String(tax.taxTotalFieldId);
+  const untouched = structuredClone(authored);
+  authored.formulaRules = [
+    ...((authored.formulaRules as Authored[] | undefined) ?? []),
+    {
+      ...noteValidation.rule,
+      ruleId: `${NS}:rule.custom_fee_note_tax_charged`,
+      message: 'Tax is charged.',
+      fieldAnchors: [fieldId],
+      predicate: {
+        schemaVersion: 'v6',
+        kind: 'comparison',
+        operator: 'greaterThan',
+        left: { schemaVersion: 'v6', kind: 'field', fieldId, select: 'value' },
+        right: {
+          schemaVersion: 'v6',
+          kind: 'literal',
+          scalar: {
+            kind: 'decimal',
+            value: '0',
+            precision: 18,
+            scale: 2,
+            currency: null,
+            unit: null,
+          },
+        },
+      },
+    },
+  ];
+  assert.match(
+    compileRefusal(authored, bindings) ?? '',
+    /validate what a person enters, not the figure the core writes/u,
+    'a rule on the tax total was accepted: an invoice issues with 0.00 of tax and the rule never refuses',
+  );
+  // The taxed fixture without the rule still compiles.
+  assert.equal(compileRefusal(untouched, bindings), null);
+});
