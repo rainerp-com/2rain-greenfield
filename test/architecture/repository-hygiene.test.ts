@@ -86,6 +86,7 @@ const suiteDefinitions = [
     excludedFiles: ['test/compiler/performance-budget.test.ts'],
     expectedFiles: [
       'test/compiler/adopted-language-shape.test.ts',
+      'test/compiler/billing-supply-seam.test.ts',
       'test/compiler/booking-commitments.test.ts',
       'test/compiler/compiler-semantic-profile.test.ts',
       'test/compiler/determinism.test.ts',
@@ -196,6 +197,8 @@ const suiteDefinitions = [
     discoveryPattern: 'test/postgres/**/*.test.ts',
     excludedFiles: [
       'test/postgres/billing-drafts.test.ts',
+      'test/postgres/billing-supply-posting.test.ts',
+      'test/postgres/billing-supply-tax.test.ts',
       'test/postgres/composed-application.test.ts',
       'test/postgres/line-rows.test.ts',
       'test/postgres/commercial-totals.test.ts',
@@ -372,10 +375,12 @@ const suiteDefinitions = [
     // SPEED-1: the page budget serves the composed application beside the
     // commercial workflows.
     discoveryPattern:
-      '{test/postgres/**/@(billing-drafts|commercial-totals|document-tax-issue|engine-role-binding|expected-receipts|open-item-posting|open-items|payables|purchase-approvals|purchase-order-ending|receiving-authorization|workflow-engine-fact).test.ts,test/performance/page-budget.test.ts}',
+      '{test/postgres/**/@(billing-drafts|billing-supply-posting|billing-supply-tax|commercial-totals|document-tax-issue|engine-role-binding|expected-receipts|open-item-posting|open-items|payables|purchase-approvals|purchase-order-ending|receiving-authorization|workflow-engine-fact).test.ts,test/performance/page-budget.test.ts}',
     expectedFiles: [
       'test/performance/page-budget.test.ts',
       'test/postgres/billing-drafts.test.ts',
+      'test/postgres/billing-supply-posting.test.ts',
+      'test/postgres/billing-supply-tax.test.ts',
       'test/postgres/commercial-totals.test.ts',
       'test/postgres/document-tax-issue.test.ts',
       'test/postgres/engine-role-binding.test.ts',

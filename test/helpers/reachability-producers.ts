@@ -85,6 +85,7 @@ export const reachabilityProducers = [
   ]),
   nodeProducer('compiler', 'quality', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
+    'test/compiler/billing-supply-seam.test.ts',
     'test/compiler/booking-commitments.test.ts',
     'test/compiler/compiler-semantic-profile.test.ts',
     'test/compiler/determinism.test.ts',
@@ -276,6 +277,8 @@ export const reachabilityProducers = [
       'test/postgres/workflow-engine-fact.test.ts',
       'test/postgres/engine-role-binding.test.ts',
       'test/postgres/billing-drafts.test.ts',
+      'test/postgres/billing-supply-tax.test.ts',
+      'test/postgres/billing-supply-posting.test.ts',
       // SPEED-1: the page budget serves the composed application too.
       'test/performance/page-budget.test.ts',
     ],
