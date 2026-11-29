@@ -57,8 +57,8 @@
       "name": "x9-grant",
       "claim": "The kernel requires a matching durable human confirmation.",
       "file": "db/migrations/0090_document_stock_issue.sql",
-      "original": "IF NOT FOUND THEN RAISE EXCEPTION 'inventory.documentApprovalRequired'; END IF;\nEND $$;",
-      "replacement": "IF NOT FOUND THEN RETURN; END IF;\nEND $$;",
+      "original": "IF NOT FOUND THEN RAISE EXCEPTION 'inventory.documentApprovalRequired'; END IF; END $$;",
+      "replacement": "IF NOT FOUND THEN RETURN; END IF; END $$;",
       "test": {
         "files": ["test/postgres/document-stock-issue.test.ts"]
       },

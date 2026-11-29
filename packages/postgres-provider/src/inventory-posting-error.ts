@@ -74,6 +74,10 @@ export class InventoryPostingError extends Error {
     message: string,
     readonly details: Readonly<Record<string, string>> = Object.freeze({}),
   ) {
-    super(`${code}: ${message}`);
+    super(
+      code === 'INVENTORY_DOCUMENT_UNAVAILABLE'
+        ? message
+        : `${code}: ${message}`,
+    );
   }
 }

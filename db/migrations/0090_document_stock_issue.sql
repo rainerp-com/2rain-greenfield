@@ -2,7 +2,7 @@
 -- is independent of the operation, release, request, revision and line set.
 ALTER TABLE platform.semantic_operation_receipts DROP CONSTRAINT semantic_operation_receipts_input_digest_version;
 ALTER TABLE platform.semantic_operation_receipts ADD CONSTRAINT semantic_operation_receipts_input_digest_version
-  CHECK (input_digest_version IN (1,2,3,4,5,6,7));
+  CHECK (input_digest_version IN (1, 2, 3, 4, 5, 6, 7));
 
 CREATE TABLE platform.inventory_document_grants (
   grant_id uuid PRIMARY KEY,
@@ -44,8 +44,7 @@ LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   IF TG_TABLE_NAME='inventory_document_grants' AND TG_OP='UPDATE' THEN
     IF OLD.consumed_at IS NULL AND NEW.consumed_at IS NOT NULL AND
        (to_jsonb(NEW)-'invocation_id'-'transaction_id'-'consumed_at')=(to_jsonb(OLD)-'invocation_id'-'transaction_id'-'consumed_at')
-       THEN RETURN NEW; END IF;
-  END IF;
+       THEN RETURN NEW; END IF; END IF;
   RAISE EXCEPTION 'inventory.documentImmutable'; END $$;
 CREATE TRIGGER inventory_grant_immutable BEFORE UPDATE OR DELETE ON platform.inventory_document_grants
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.inventory_document_immutable();
@@ -75,8 +74,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
     (g,north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),
      nullif(current_setting('north_star.principal_id',true),'')::uuid,r,f,op,c,entity,record,revision,digest,ch,h)
     FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'inventory.documentApprovalRequired'; END IF;
-END $$;
+  IF NOT FOUND THEN RAISE EXCEPTION 'inventory.documentApprovalRequired'; END IF; END $$;
 
 CREATE FUNCTION platform.inventory_finish_document(g uuid,inv uuid,tx uuid,facts jsonb) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -98,8 +96,7 @@ DECLARE a platform.inventory_document_grants; BEGIN
     FROM jsonb_to_recordset(facts) x(movement_id uuid,source_line_entity_id text,source_line_id uuid,cost_object_entity_id text,
       cost_object_record_id uuid,item_id uuid,location_id uuid,base_unit_id text,quantity_delta numeric,effective_at timestamptz,
       recorded_at timestamptz,business_day date)
-    WHERE x.cost_object_entity_id IS NOT NULL AND x.cost_object_record_id IS NOT NULL AND x.quantity_delta<0;
-END $$;
+    WHERE x.cost_object_entity_id IS NOT NULL AND x.cost_object_record_id IS NOT NULL AND x.quantity_delta<0; END $$;
 
 -- Return a comparison only. Every projected column is checked on the fresh and
 -- replay paths, including the full set (no omitted or additional movement).

@@ -417,7 +417,7 @@ test(
                     review(fresh.id),
                     {
                       code: 'INVENTORY_DOCUMENT_UNAVAILABLE',
-                      message: 'INVENTORY_DOCUMENT_UNAVAILABLE: Unavailable',
+                      message: 'Unavailable',
                       details: {},
                     },
                     'foreign and unknown cost objects must be unavailable',
@@ -442,7 +442,7 @@ test(
                   review(fresh.id),
                   {
                     code: 'INVENTORY_DOCUMENT_UNAVAILABLE',
-                    message: 'INVENTORY_DOCUMENT_UNAVAILABLE: Unavailable',
+                    message: 'Unavailable',
                     details: {},
                   },
                   'unreadable location was revealed',
