@@ -597,6 +597,7 @@ export function compileOpenItems(
   bindings: readonly unknown[],
   predecessor?: Parameters<typeof expectedActiveReleaseFrom>[0],
 ): CompileResult {
+  const authoredPath = resolve('apps/web/release/app.authored.json');
   const parent =
     predecessor ??
     parseCompiledApplication(
@@ -606,6 +607,10 @@ export function compileOpenItems(
     ...authored,
     package: { ...authored.package, provenance: 'firstParty' },
   });
+  const acknowledgement = readUnboundPermissionAcknowledgementFor(
+    authoredPath,
+    normalized.package.packageId,
+  );
   return compileApplicationRelease(
     {
       kind: 'compilerInput',
@@ -621,26 +626,14 @@ export function compileOpenItems(
         normalizationProfileVersion: normalized.normalizationProfileVersion,
       },
     },
-    openItemAcknowledgement(normalized.package.packageId, bindings),
+    {
+      ...acknowledgement,
+      evaluatorBindings: [
+        ...(acknowledgement.evaluatorBindings ?? []),
+        ...(bindings as NonNullable<typeof acknowledgement.evaluatorBindings>),
+      ],
+    },
   );
-}
-
-/** Use the same evaluator bindings when Customize verifies a workflow on this fixture. */
-export function openItemAcknowledgement(
-  packageId: string,
-  bindings: readonly unknown[],
-) {
-  const acknowledgement = readUnboundPermissionAcknowledgementFor(
-    resolve('apps/web/release/app.authored.json'),
-    packageId,
-  );
-  return {
-    ...acknowledgement,
-    evaluatorBindings: [
-      ...(acknowledgement.evaluatorBindings ?? []),
-      ...(bindings as NonNullable<typeof acknowledgement.evaluatorBindings>),
-    ],
-  };
 }
 
 /** The installable compiled application for the fixture package. */

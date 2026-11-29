@@ -122,6 +122,17 @@ interface MachineSource {
     }[];
   }[];
   readonly operations?: readonly {
+    readonly operationId?: string;
+    readonly documentPosting?:
+      | {
+          readonly header: { readonly entity: string };
+          readonly state: {
+            readonly field: string;
+            readonly from: string;
+            readonly to: string;
+          };
+        }
+      | undefined;
     readonly lifecycle?: string;
     readonly effect: {
       readonly kind: string;
@@ -156,6 +167,9 @@ export function workflowTransitionTargets(
       .map((operation) => operation.effect.transition?.targetId),
   );
 
+  const blocks = (revision.operations ?? []).filter(
+    (op) => op.lifecycle !== 'retired' && op.documentPosting,
+  );
   const result = new Map<
     string,
     {
@@ -171,6 +185,19 @@ export function workflowTransitionTargets(
         move.recordTypeId === machine.entity.targetId &&
         move.fieldId === machine.stateField?.fieldId,
     );
+    if (
+      blocks.some(
+        ({ operationId, documentPosting: block }) =>
+          block?.header.entity === machine.entity.targetId &&
+          !engine.some(
+            (move) =>
+              move.operationId === operationId &&
+              move.from === block.state.from &&
+              move.to === block.state.to,
+          ),
+      )
+    )
+      continue;
     const moves = [...engine.map(({ from, to, via }) => ({ from, to, via }))];
     for (const transition of machine.transitions) {
       if (generic.has(transition.transitionId))

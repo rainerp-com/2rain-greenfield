@@ -9,6 +9,7 @@ import {
 } from './open-item.js';
 
 export interface EngineTransitionMove extends EngineFactMove {
+  readonly operationId: string;
   readonly recordTypeId: string;
   readonly fieldId: string;
 }
@@ -16,10 +17,12 @@ export interface EngineTransitionMove extends EngineFactMove {
 type State = keyof OpenItemTypeBinding['states'];
 
 function itemMoves(
+  operationId: string,
   item: OpenItemTypeBinding,
   pairs: readonly (readonly [State, State])[],
 ): EngineTransitionMove[] {
   return pairs.map(([from, to]) => ({
+    operationId,
     recordTypeId: item.entityId,
     fieldId: item.stateFieldId,
     from: item.states[from],
@@ -36,6 +39,7 @@ export function engineTransitionMoves(
   if (!Array.isArray(operations)) return [];
   const moves: EngineTransitionMove[] = [];
   for (const operation of operations as {
+    operationId: string;
     lifecycle?: string;
     effect?: { kind?: string; capability?: { targetId?: string } };
     documentPosting?: unknown;
@@ -52,10 +56,12 @@ export function engineTransitionMoves(
       if (
         block.engine === capability &&
         DOCUMENT_POSTING_ENGINES.some(
-          ({ capabilityId }) => capabilityId === capability,
+          (engine) =>
+            engine.capabilityId === capability && engine.recordsTransitions,
         )
       )
         moves.push({
+          operationId: operation.operationId,
           recordTypeId: block.header.entity,
           fieldId: block.state.field,
           from: block.state.from,
@@ -69,13 +75,15 @@ export function engineTransitionMoves(
       continue;
     if (isOpenItemIssue(binding))
       moves.push(
-        ...itemMoves(binding.item, [
+        ...itemMoves(operation.operationId, binding.item, [
           ['draft', 'open'],
           ['draft', 'settled'],
         ]),
       );
     else if (binding.bindingVersion === 'openItem.void/v1')
-      moves.push(...itemMoves(binding.item, [['open', 'void']]));
+      moves.push(
+        ...itemMoves(operation.operationId, binding.item, [['open', 'void']]),
+      );
     else {
       const pairs: readonly [State, State][] =
         binding.bindingVersion === 'openItem.apply/v1'
@@ -90,7 +98,7 @@ export function engineTransitionMoves(
               ['settled', 'partiallySettled'],
             ];
       for (const item of [binding.source, binding.target])
-        moves.push(...itemMoves(item, pairs));
+        moves.push(...itemMoves(operation.operationId, item, pairs));
     }
   }
   return moves;

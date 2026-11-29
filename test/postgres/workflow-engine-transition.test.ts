@@ -1,19 +1,18 @@
-// postgres-suite: postgres-commercial (estimate 240 s)
+// postgres-suite: postgres-37 (estimate 300 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { escapeLiteral } from 'pg';
 
-import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
-import { openComposedApplicationRuntime } from '../../apps/api/src/composition-root.js';
+import {
+  openComposedApplicationRuntime,
+  openCustomizeService,
+} from '../../apps/api/src/composition-root.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import {
   rolePool,
   trustedContext,
 } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import { openCustomizationService } from '../../packages/postgres-provider/src/customization-service.js';
-import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
-import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { storeWorkflowBundle } from '../../packages/postgres-provider/src/workflow-bundle.js';
 import { compileWorkflowBody } from '../../packages/postgres-provider/src/workflow-compile.js';
@@ -21,15 +20,10 @@ import { PostgresWorkflowConsumer } from '../../packages/postgres-provider/src/w
 import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workflow-sdk.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
-import { migrationsDirectory } from '../helpers/customization-fixture.js';
 import {
-  openItemAcknowledgement,
   openItemApplication,
-  openItemAuthored,
   NOTE,
   RECEIPT,
-  line,
-  NOTE_LINES_PARENT,
 } from '../helpers/open-item-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -50,7 +44,6 @@ test(
         const databaseUrl = `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`;
         const tenantSlug = 'workflow-engine-transition';
         const compiledApplication = openItemApplication(posting);
-        const { authored, bindings } = openItemAuthored(posting);
         const runtime = await openComposedApplicationRuntime({
           databaseUrl,
           tenantSlug,
@@ -58,24 +51,11 @@ test(
         });
         const worker = rolePool(databaseUrl, 'north_star_workflow_worker', 2);
         const writer = rolePool(databaseUrl, 'north_star_runtime', 2);
-        const customization = await openCustomizationService({
+        const customization = await openCustomizeService({
           databaseUrl,
           tenantSlug,
           compiledApplication,
-          migrationsDirectory,
-          firstPartyAuthored: {
-            ...authored,
-            package: { ...authored.package, provenance: 'firstParty' },
-          },
-          acknowledgement: openItemAcknowledgement(
-            authored.package.packageId,
-            bindings,
-          ),
-          capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
-          providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
-          writeInvariants: INVENTORY_WRITE_INVARIANTS,
-          localDemoIdentity: true,
-          sandbox: { wallClockLimitMilliseconds: 300_000 },
+          sandboxWallClockMilliseconds: 300_000,
         });
         try {
           const { tenantId, environmentId } = runtime.identity;
@@ -230,7 +210,7 @@ test(
             );
 
           const draft = async (
-            kind: 'fee_note' | 'receipt',
+            kind: 'fee_note' | 'receipt' | 'credit_note',
             total: string,
             company = COMPANY,
           ) => {
@@ -253,22 +233,24 @@ test(
                 },
               }),
             );
-            if (kind === 'fee_note')
+            if (kind !== 'receipt')
               await ok(
-                world.invoke('custom_fee_note_lines_create', {
+                world.invoke('custom_' + kind + '_lines_create', {
                   recordId: lineId,
                   legalEntityId: company,
                   values: {
-                    [line('line_number')]: '1',
-                    [line('item')]: 'Service',
-                    [line('amount')]: total,
+                    [field('lines_line_number')]: '1',
+                    [field('lines_item')]: 'Service',
+                    [field('lines_amount')]: total,
                   },
-                  relations: { [NOTE_LINES_PARENT]: id },
+                  relations: {
+                    [ns + 'relation.custom_' + kind + '_lines_parent']: id,
+                  },
                 }),
               );
             const operation = 'custom_' + kind + '_action_issue';
             const args =
-              kind === 'fee_note'
+              kind !== 'receipt'
                 ? {
                     lineSetDigest: openItemLineSetDigest([
                       { recordId: lineId, revision: 1 },
@@ -324,9 +306,12 @@ test(
               for (const company of [COMPANY, otherCompany]) {
                 const note = await draft('fee_note', '50', company);
                 const first = await ok(note.issue());
-                const replay = await ok(note.issue());
+                const replay = await note.issue().then(
+                  (result) => result.trust,
+                  (error: unknown) => String(error),
+                );
                 assert.deepEqual(
-                  replay.trust,
+                  replay,
                   first.trust,
                   'replay must return the original receipt',
                 );
@@ -373,28 +358,30 @@ test(
             'a deferred refusal after the issue rolls back the move and its start',
             async () => {
               const receipt = await draft('receipt', '15');
-              await pool.query(`CREATE FUNCTION public.x2_refuse_issue() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'X2 late issue refusal'; END $$;
-          CREATE CONSTRAINT TRIGGER x2_late_refusal AFTER INSERT ON platform.record_creation_occurrences DEFERRABLE INITIALLY DEFERRED
-          FOR EACH ROW WHEN (NEW.kind='transitioned' AND NEW.record_id=${escapeLiteral(receipt.id)}::uuid) EXECUTE FUNCTION public.x2_refuse_issue()`);
+              // Lose this posting's disposition after the journal write. The
+              // grant's deferred check runs at commit, after the move and seal.
+              await pool.query(`CREATE FUNCTION public.x2_skip_disposition() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
+                CREATE TRIGGER x2_skip_disposition BEFORE INSERT ON platform.open_item_post_dispositions
+                FOR EACH ROW WHEN (NEW.record_id=${escapeLiteral(receipt.id)}::uuid) EXECUTE FUNCTION public.x2_skip_disposition()`);
               const outcome = await receipt.issue().then(
                 (r) => JSON.stringify(r),
                 (e: unknown) => String(e),
               );
-              assert.match(
-                outcome,
-                /X2 late issue refusal/u,
-                'the issue reached the deferred refusal',
-              );
               await consumer.claim(scope);
+              assert.deepEqual(
+                await starts(receipt.id),
+                [],
+                'rolled-back issue started a workflow',
+              );
               assert.deepEqual(
                 await moves(receipt.id),
                 [],
                 'rolled-back occurrence escaped',
               );
-              assert.deepEqual(
-                await starts(receipt.id),
-                [],
-                'rolled-back issue started a workflow',
+              assert.match(
+                outcome,
+                /openItemPost\.missingDisposition/u,
+                'the issue reached the deferred refusal',
               );
               assert.equal(
                 (
@@ -456,13 +443,13 @@ test(
             'a second part-payment commits without an equal-state occurrence',
             async () => {
               const note = await draft('fee_note', '100'),
-                receipt = await draft('receipt', '60');
+                credit = await draft('credit_note', '60');
               await ok(note.issue());
-              await ok(receipt.issue());
+              await ok(credit.issue());
               for (const expectedRevision of [2, 3]) {
                 const outcome = await world
-                  .invoke('custom_receipt_application_create', {
-                    recordId: receipt.id,
+                  .invoke('custom_credit_application_create', {
+                    recordId: credit.id,
                     expectedRevision,
                     arguments: {
                       lines: [
@@ -480,7 +467,7 @@ test(
                   );
                 assert.equal(outcome, 'succeeded', 'part-payment must commit');
               }
-              for (const id of [note.id, receipt.id])
+              for (const id of [note.id, credit.id])
                 assert.equal(
                   (await moves(id)).length,
                   2,
