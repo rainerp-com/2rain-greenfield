@@ -9,11 +9,13 @@ import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provi
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import {
+  compositionRelationTargets,
   loadSurfaceComposition,
   renderCompositionChildren,
   renderCompositionFields,
 } from '../../apps/web/src/surface-composition.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   custodyApplication,
@@ -149,10 +151,24 @@ test(
                     'northstar.app:surface.custom_holding_detail',
                 );
                 assert.ok(surface);
+                const record = await runtime.queryGateway.invoke(view, {
+                  schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                  queryId: surface.dataSourceQueryId,
+                  arguments: {
+                    recordId: position.recordId,
+                    includeArchived: false,
+                    'northstar.app:parameter.custom_holding_get_legal_entity_scope':
+                      COMPANY,
+                    relationTargets: [
+                      ...compositionRelationTargets(view, surface),
+                    ],
+                  },
+                });
+                assert.ok(record.records[0]);
                 const data = await loadSurfaceComposition(
                   view,
                   surface,
-                  shown,
+                  record.records[0],
                   '/record',
                   COMPANY,
                   runtime,

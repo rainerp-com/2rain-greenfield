@@ -154,6 +154,7 @@ export function compositionRelationTargets(
     'revision',
     ...definition.selections.map((selection) => selection.fieldId),
     ...Object.values(definition.readModel?.resultFields ?? {}),
+    ...(definition.rollups ?? []).map((rollup) => rollup.fieldId),
     ...calculatedDisplaysForQuery(view, definition.queryId).map(
       ({ declaration }) => declaration.fieldId,
     ),
@@ -419,6 +420,10 @@ async function present(
         label === null
           ? text(null)
           : referenceLabel(view, column.reference!.labelField.targetId, label);
+      continue;
+    }
+    if (record.withheldFieldIds?.includes(column.field)) {
+      cells[column.columnId] = 'Unavailable';
       continue;
     }
     const value = recordValue(record, column.field);
