@@ -37,7 +37,9 @@ chartered once, worked continuously and merged on CI green. **A vertical is neve
 splits only at a user-observable boundary, and only by the orchestrator.
 
 **Partition by dependency, not by file.** The serialization in this codebase is
-the mount chain — `builder.ts`, the release lineage, the migration number — plus
+the mount chain — `builder.ts`, the release lineage, the migration number (in build mode, renumbered at merge by
+`scripts/renumber-migrations.mjs` and `scripts/renumber-rungs.mjs`; strict mode:
+still serializes) — plus
 the posting kernel and the three record files. Two verticals that both mount a
 module or both enter the posting kernel run **one after the other**; leases
 between them are pointless; two that share none of that run in parallel with no
@@ -160,4 +162,4 @@ packet at a time; the tier matrix and the Fable confirm; the two-REVISE cap and
 the convergence questions; Band A negative controls outside the Critical set;
 the local full matrix as the acceptance gate; four parallel lanes; the
 orchestrator-never-edits rule; unbounded packet records. Each is preserved
-verbatim in the skills' `ARCHIVE.md` files with its date and its incidents.
+in the skills' `ARCHIVE.md` files with its date and its incidents.
