@@ -1,0 +1,13 @@
+# G13 final check of fix round 2 (Codex gpt-6.2-astra, read-only, tip f58b257d2)
+
+FIX
+
+- **B3 remains open for workflows.** With serving narrowing enabled and the automation principal and approver holding the required North grants, an unattended work-order create with an hour limit of `0` passes on zero recent hours. It should return `MODULE_VALIDATION_OPERAND_UNREADABLE`. Workflow dispatch creates a fresh interpreter whose narrowing flag defaults to `false` and invokes the operation without the query-gateway hook. `packages/postgres-provider/src/workflow-gateway.ts:213` · `packages/postgres-provider/src/module-runtime-interpreter.ts:362` · `packages/postgres-provider/src/module-runtime-interpreter.ts:2298`
+- The UI and in-process agent share the configured gateways. The terminal agent opens a separate runtime on the same database without passing the serving narrowing. `packages/postgres-provider/src/serving-gateways.ts:201` · `apps/api/src/agent-cli.ts:89`
+- **B6 closes the Inventory relocation case but still admits a server-written child.** Move only `purchase_order_amendment` to Catalog and declare `maximumLines: 1` on the order line’s amendment count. The binder misses its `reference` relation. With one live amendment for an older line revision and approval required, `purchase_order_line_amend` inserts a second live amendment for the current revision. The count reaches 2. `packages/canonical-model/src/filtered-aggregates.ts:189` · `packages/postgres-provider/src/purchase-order-approval-executor.ts:405`
+- **B5 closes.** `required` and both comparison operands receive the 40-character check, including inside nested predicates. A 41-digit stored integer makes both the get and the rule refuse the total. Verified by source inspection only. `packages/postgres-provider/src/module-runtime-interpreter.ts:8113` · `packages/postgres-provider/src/module-runtime-interpreter.ts:8237`
+
+## LEAD-C ruling (2026-11-29): round 3, two items only, fail-closed shape
+- B3 workflow/terminal-agent: an interpreter that has no narrowing hook must FAIL CLOSED. If the deployment configures query-policy narrowing and this interpreter was built without the hook, a rule's aggregate read is UNREADABLE (never "no narrowing"). Also wire the hook into workflow dispatch and agent-cli when it is cheap. PG: the review's unattended work-order create refuses UNREADABLE.
+- B6: the server-written set also follows `reference` relations into server-written record types (and any relation kind, not only parent-scoped lines). PG/unit: the moved purchase_order_amendment case refuses at compile.
+Nothing else changes. After this round, a check on that diff only, then the queue.
