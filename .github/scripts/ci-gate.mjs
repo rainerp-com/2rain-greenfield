@@ -16,7 +16,7 @@ export function passesGate(eventName, ref, { select, promote, reachability }) {
     return promote?.result === 'skipped' && reachability?.result === 'success';
 
   return (
-    eventName === 'pull_request' &&
+    (eventName === 'pull_request' || eventName === 'workflow_dispatch') &&
     !queue &&
     tier === 'full' &&
     selectedPromotion === 'true' &&

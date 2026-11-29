@@ -35,7 +35,7 @@ test('the merge group event and every queue ref require full selection', async (
   );
 });
 
-test('CI gate accepts a successful direct run or a successful PR promotion', async () => {
+test('CI gate accepts a successful direct run or a successful non-queue promotion', async () => {
   const { passesGate } = await script('.github/scripts/ci-gate.mjs');
   for (const tier of ['quick', 'full']) {
     const select = { result: 'success', outputs: { tier, promote: 'false' } };
@@ -46,8 +46,11 @@ test('CI gate accepts a successful direct run or a successful PR promotion', asy
   }
   assert.equal(passesGate('merge_group', queueRef, direct), true);
   assert.equal(passesGate('pull_request', prRef, promoted), true);
-  assert.equal(passesGate('workflow_dispatch', prRef, promoted), false);
+  const packetRef = 'refs/heads/packet/MERGE-QUEUE-1';
+  assert.equal(passesGate('workflow_dispatch', packetRef, promoted), true);
   assert.equal(passesGate('pull_request', queueRef, promoted), false);
+  assert.equal(passesGate('workflow_dispatch', queueRef, promoted), false);
+  assert.equal(passesGate('merge_group', packetRef, promoted), false);
   for (const result of ['skipped', 'cancelled', 'failure']) {
     assert.equal(
       passesGate('pull_request', prRef, {

@@ -425,6 +425,27 @@ test('a pending CI tier marker is accepted on a packet branch only (CI-8)', () =
     // Anything but the exact marker is no declaration.
     writeFileSync(record, 'CI tier: pending soon\n');
     assert.equal(run('packet/CI-8').status, 1);
+
+    writeFileSync(
+      join(dir, 'build-mode.json'),
+      JSON.stringify({
+        version: 1,
+        enabled: true,
+        switches: { recordChecksReportOnly: true },
+      }),
+    );
+    const queue = 'gh-readonly-queue/main/pr-42-a';
+    const urlLine =
+      'CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/1\n';
+    writeFileSync(record, urlLine);
+    assert.equal(run(queue).status, 0);
+    for (const suffix of ['', urlLine]) {
+      writeFileSync(record, `CI tier: pending full\n${suffix}`);
+      const refused = run(queue);
+      assert.equal(refused.status, 1, refused.stderr);
+      assert.match(refused.stderr, /"CI tier: pending" is forbidden/u);
+      assert.doesNotMatch(refused.stderr, /WARNING/u);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

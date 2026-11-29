@@ -50,9 +50,10 @@ const branch = (
   git('rev-parse', '--abbrev-ref', 'HEAD')
 ).trim();
 const pendingAllowed = /^packet\//u.test(branch);
+const queueBranch = branch.startsWith('gh-readonly-queue/');
 // BUILD-MODE-1, switch `recordChecksReportOnly`: before the first tenant a
-// record's tier line is reported but does not fail the run. With the switch
-// off (or NORTH_STAR_BUILD_MODE=off) every finding fails, as before.
+// record's tier line is reported but does not fail the run, except for pending
+// declarations on queue branches. With the switch off every finding fails.
 const reportOnly = buildModeSwitch('recordChecksReportOnly', {
   root: git('rev-parse', '--show-toplevel').trim(),
 });
@@ -75,11 +76,18 @@ for (const path of readdirSync(directory, { recursive: true }).map((path) =>
     /-(?:charter|test-it-yourself|review-prompt|design)\.md$/u.test(path)
   )
     continue;
+  const pending = [...body.matchAll(pendingLine)].length;
+  if (queueBranch && pending > 0) {
+    console.error(
+      `${path}: "CI tier: pending" is forbidden on queue branch "${branch}". Replace it with the real run URL.`,
+    );
+    process.exitCode = 1;
+    continue;
+  }
   if (legacy.has(path)) {
     const before = new Set(runLinks(git('show', `${baseline}:${path}`)));
     if (runLinks(body).every((link) => before.has(link))) continue;
   }
-  const pending = [...body.matchAll(pendingLine)].length;
   if ([...body.matchAll(line)].length + pending !== 1) {
     report(
       `${path}: expected one "CI tier: quick|full https://github.com/rainerp-com/2rain-greenfield/actions/runs/<id>" line (or "CI tier: pending quick|full" on a packet/* branch)`,
