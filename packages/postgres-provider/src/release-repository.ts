@@ -1,6 +1,8 @@
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
+  bindLineTotals,
   lineTotalsReaderFloors,
+  readsRollups,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
@@ -931,6 +933,7 @@ function verifyCompiledRelease(
     if (
       revision.languageVersion === 'v6' &&
       (reference.familyId === PROJECTION_FAMILY_IDS.operationCatalog ||
+        reference.familyId === PROJECTION_FAMILY_IDS.queryCatalog ||
         reference.familyId === PROJECTION_FAMILY_IDS.storageTarget)
     )
       documentPostingPayloads.set(
@@ -1193,6 +1196,21 @@ function verifyCompiledRelease(
       throw integrity(
         'LINE_TRANSITION_PROJECTION_CONTRACT_MISMATCH',
         'line transition header guards disagree with the released declarations',
+      );
+    // X12 fix round 2: every create/update's pinned `derivedFields` and every
+    // get's pinned `derivedTotals` (evaluation order and absence defaults
+    // included) are exactly what the binder derives from the stored
+    // definition, both ways: hash-consistent catalog bytes can neither
+    // substitute an operand, default an absent total, nor reorder a chain.
+    const derivedMismatch = derivedPinsMismatch(
+      parseNormalizedApplicationPackageJson(revision.desiredState),
+      catalog,
+      documentPostingPayloads.get(PROJECTION_FAMILY_IDS.queryCatalog),
+    );
+    if (derivedMismatch)
+      throw integrity(
+        'DERIVED_VALUE_PROJECTION_CONTRACT_MISMATCH',
+        `derived values or derived totals disagree with the released declarations (${derivedMismatch})`,
       );
   }
   if (hasReports) {
@@ -2068,4 +2086,70 @@ function storageRelationCarriesCompany(
     owned(relation.sourceEntityId) &&
     owned(relation.targetEntityId)
   );
+}
+
+/**
+ * X12 fix round 2: the first operation or query whose pinned derived values
+ * or derived totals differ from the binder's output for its entity, by ID;
+ * `null` when every pin matches (absent on both sides included).
+ */
+export function derivedPinsMismatch(
+  definition: VersionedNormalizedApplicationPackage,
+  operationCatalog: Record<string, unknown> | undefined,
+  queryCatalog: Record<string, unknown> | undefined,
+): string | null {
+  const bound = bindLineTotals(definition);
+  const binding = bound.status === 'bound' ? bound.binding : null;
+  const pinned = (catalog: Record<string, unknown> | undefined, key: string) =>
+    new Map(
+      (Array.isArray(catalog?.[key]) ? (catalog[key] as unknown[]) : [])
+        .filter(isRecord)
+        .map((entry) => [String(entry.operationId ?? entry.queryId), entry]),
+    );
+  const operations = pinned(operationCatalog, 'operations');
+  const queries = pinned(queryCatalog, 'queries');
+  const differs = (expected: unknown, actual: unknown) =>
+    canonicalize(
+      (expected as unknown[] | undefined)?.length ? expected : null,
+    ) !== canonicalize(actual === undefined ? null : actual);
+  const declaredOperations = new Set<string>();
+  for (const operation of definition.operations) {
+    declaredOperations.add(operation.operationId);
+    const effect = operation.effect as {
+      readonly kind: string;
+      readonly entity?: { readonly targetId: string };
+    };
+    const writes =
+      effect.entity !== undefined &&
+      (effect.kind === 'createRecordEffect' ||
+        effect.kind === 'updateRecordEffect');
+    const expected = writes
+      ? binding?.derived.get(effect.entity!.targetId)
+      : undefined;
+    const contract = operations.get(operation.operationId)?.inputContract;
+    const actual = isRecord(contract) ? contract.derivedFields : undefined;
+    if (differs(expected, actual)) return operation.operationId;
+  }
+  for (const [operationId, operation] of operations)
+    if (
+      !declaredOperations.has(operationId) &&
+      isRecord(operation.inputContract) &&
+      Object.hasOwn(operation.inputContract, 'derivedFields')
+    )
+      return operationId;
+  const declaredQueries = new Set<string>();
+  for (const query of definition.queries) {
+    declaredQueries.add(query.queryId);
+    const entityId = query.sourceEntity.targetId;
+    const expected =
+      readsRollups(query) && binding?.rollups.get(entityId)?.length
+        ? binding.derivedTotals.get(entityId)
+        : undefined;
+    if (differs(expected, queries.get(query.queryId)?.derivedTotals))
+      return query.queryId;
+  }
+  for (const [queryId, query] of queries)
+    if (!declaredQueries.has(queryId) && Object.hasOwn(query, 'derivedTotals'))
+      return queryId;
+  return null;
 }

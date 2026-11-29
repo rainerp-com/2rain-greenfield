@@ -14,7 +14,19 @@ import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { registeredSemanticQueryFromPinnedView } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
-import { startRuntime } from '../helpers/customization-fixture.js';
+import {
+  ensureScope,
+  rolePool,
+  trustedContext,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { assertNoLiveRowsUnderSwap } from '../../packages/postgres-provider/src/derived-value-admission.js';
+import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
+import { withActivationVerifierTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import {
+  activeReleaseId,
+  equipment,
+  startRuntime,
+} from '../helpers/customization-fixture.js';
 import {
   chainAuthored,
   chainPatchedAuthored,
@@ -384,6 +396,165 @@ test(
             await opened.close();
           }
         } finally {
+          await runtime.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
+
+test(
+  'X12 fix round 2: the kernel swap checks committed rows for a caller that supplies no check, under either swap role, and a table a rolled-back release left behind is checked',
+  { timeout: 900_000 },
+  async () => {
+    await withEphemeralPostgres(
+      'derived-swap',
+      async ({ connection, pool }) => {
+        const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+        const compiledApplication = rentalApplication(chainPatchedAuthored());
+        const runtime = await startRuntime(databaseUrl, 'derived-swap', {
+          compiledApplication,
+        });
+        const runtimePool = rolePool(databaseUrl, 'north_star_runtime', 2);
+        const verifierPool = rolePool(
+          databaseUrl,
+          'north_star_activation_verifier',
+          1,
+        );
+        const refused = (error: Error & { code?: string }) =>
+          error.code === 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS';
+        try {
+          const world = worldOver(runtime, String(connection.database));
+          const opened = await openCustomizeService({
+            databaseUrl,
+            tenantSlug: 'derived-swap',
+            compiledApplication: compiledApplication as never,
+          });
+          try {
+            const service = opened.service;
+            const system = await trustedContext(
+              (await ensureScope(pool, 'derived-swap', 'production')).system,
+            );
+
+            // B3: a record type saved to, then rolled back, leaves its table
+            // and rows behind; reintroducing it with a stored computation
+            // checks that table although the live release does not store it.
+            const added = await service.draft(equipment, 'visualBuilder');
+            assert.ok(added.status === 'drafted', JSON.stringify(added));
+            await service.approve(added.patchId);
+            await service.activate(added.patchId);
+            const saved = await world.invoke('custom_equipment_create', {
+              recordId: randomUUID(),
+              values: {
+                [`${NS}:field.custom_equipment_name`]: 'Forklift 3',
+                [`${NS}:field.custom_equipment_serial_number`]: 'FL-0003',
+              },
+            });
+            assert.equal(saved.outcome, 'succeeded', JSON.stringify(saved));
+            await service.rollback();
+            const reintroduced = await service.draft(
+              {
+                kind: 'changeSet',
+                patches: [
+                  equipment,
+                  {
+                    kind: 'addDerivedValue',
+                    schemaVersion: 'v6',
+                    entity: `${NS}:entity.custom_equipment`,
+                    value: {
+                      kind: 'createOnly',
+                      fieldId: `${NS}:field.custom_equipment_serial_number`,
+                    },
+                  },
+                ],
+              } as never,
+              'visualBuilder',
+            );
+            assert.ok(
+              reintroduced.status === 'drafted',
+              JSON.stringify(reintroduced),
+            );
+            await assert.rejects(
+              service.approve(reintroduced.patchId),
+              refused,
+              'a stored computation was admitted over rows a rolled-back release left behind',
+            );
+
+            // B2: approved while the lines table is empty ...
+            const stored = await service.draft(
+              {
+                kind: 'addDerivedValue',
+                schemaVersion: 'v6',
+                entity: `${NS}:entity.custom_rental_contract_lines`,
+                value: { kind: 'createOnly', fieldId: l('item') },
+              },
+              'visualBuilder',
+            );
+            assert.ok(stored.status === 'drafted', JSON.stringify(stored));
+            const approved = await service.approve(stored.patchId);
+            // ... then a line is committed under the live rule.
+            const header = await world.invoke('custom_rental_contract_create', {
+              recordId: randomUUID(),
+              legalEntityId: COMPANY,
+              values: { [h('name')]: 'Spring hire', [h('currency')]: 'USD' },
+            });
+            assert.equal(header.outcome, 'succeeded', JSON.stringify(header));
+            const line = await world.invoke(
+              'custom_rental_contract_lines_create',
+              {
+                recordId: randomUUID(),
+                legalEntityId: COMPANY,
+                values: {
+                  [l('line_number')]: '1',
+                  [l('item')]: 'Excavator',
+                  [l('days')]: '2',
+                  [l('daily_rate')]: '10',
+                },
+                relations: { [PARENT]: header.readBack!.recordId },
+              },
+            );
+            assert.equal(line.outcome, 'succeeded', JSON.stringify(line));
+            const live = await activeReleaseId(pool, system.tenantId);
+            assert.ok(live);
+            // The staff verifier's role answers the same check on its own
+            // swap client (no module-table grant of its own).
+            await assert.rejects(
+              withActivationVerifierTransaction(
+                verifierPool,
+                system,
+                (client) =>
+                  assertNoLiveRowsUnderSwap(
+                    client,
+                    system,
+                    live,
+                    stored.releaseId,
+                  ),
+              ),
+              refused,
+              'the staff verifier role did not see the committed line',
+            );
+            // A kernel caller that supplies no check of its own (the staff
+            // verifier's shape) is refused inside the swap.
+            await assert.rejects(
+              new PostgresReleaseActivationService(runtimePool).activate(
+                system,
+                { activationAttemptId: approved.activationAttemptId },
+              ),
+              refused,
+              'a kernel activation with no caller check went live over committed records',
+            );
+            assert.equal(
+              await activeReleaseId(pool, system.tenantId),
+              live,
+              'the refused swap moved the pointer',
+            );
+          } finally {
+            await opened.close();
+          }
+        } finally {
+          await verifierPool.end();
+          await runtimePool.end();
           await runtime.close();
         }
       },

@@ -237,9 +237,15 @@ This amends the "No chaining" RULING above, as that ruling required for chains.
   or removed while its record type holds LIVE rows (`CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS`; release verification archives
   every probe record it creates, so archived rows do not count, and a restored row keeps its earlier stored values until
   its next update: first-tenant owed). A derived total needs no check. Fix round: approval and activation are separate
-  calls, so activation runs the same live-row check again inside the kernel's swap transaction, after the live pointer
-  row is locked FOR UPDATE (a module write commits under the pointer's exact fence, so none lands unseen), and a
-  rollback whose target changes a stored computation refuses the same way. An absence default may not name a total or
+  calls, so the activation kernel itself (fix round 2: for every activate and rollback caller, the staff verifier
+  included) runs the live-row check inside its swap transaction, on that transaction's client, after the live pointer
+  row is locked FOR UPDATE, through `module_table_holds_live_rows` (neither swap role reads module tables). The claim is
+  committed rows at the swap: an ordinary write still uncommitted when the swap checks is a race owed before first
+  tenant (a hot-path write fence). A rollback whose target changes a stored computation refuses the same way. The
+  tables checked are those EITHER release names for a changed entity (a table a rolled-back release left behind can
+  still hold rows); a named table is skipped only once confirmed absent. Release admission binds every get's pinned
+  `derivedTotals` and every create/update's pinned `derivedFields` (order and absence defaults included) to the
+  binder's output, both ways (`DERIVED_VALUE_PROJECTION_CONTRACT_MISMATCH`). An absence default may not name a total or
   a derived total (an absent total is never a number), and the approver's text shows every absence default. A stored
   derived value may not read a figure the core writes by direct update on an open item or a taxed document (number,
   subtotal, total, applied, balance, tax total); the author is pointed to a derived total, read fresh.

@@ -99,11 +99,8 @@ import {
   type ScopeIdentities,
 } from './composed-application-runtime.js';
 import {
-  assertNoLiveRows,
   assertStoredComputationsOnEmptyTables,
-  type GovernedTable,
   StoredComputationOnRowsRefusal,
-  storedComputationTables,
 } from './derived-value-admission.js';
 import {
   CustomizationLineageError,
@@ -2312,14 +2309,6 @@ export class PostgresCustomizationService {
         record.resultingReleaseId,
       );
       assertAgentOperationsPlannable(candidate);
-      // ADR-0094 gaps b and c (X12 fix round): approval is a separate call,
-      // so a row saved under the live rule after it would keep its stale
-      // stored value beside rows under the new rule. The rows are checked
-      // again inside the swap (#swap).
-      const governed = storedComputationTables(
-        await this.#loadRelease(context, active.releaseId),
-        candidate,
-      );
       if (approved.transition_plan_digest !== null) {
         const generation = await admin.query<{
           generation_id: string;
@@ -2412,7 +2401,6 @@ export class PostgresCustomizationService {
         approved.activation_attempt_id,
         record.resultingReleaseId,
         'activated',
-        governed,
       );
     });
   }
@@ -2453,11 +2441,6 @@ export class PostgresCustomizationService {
         assertAgentOperationsPlannable(parent);
         const candidate = await this.#loadRelease(context, pointer.releaseId);
         const target = await this.#identity(context, targetReleaseId);
-        // ADR-0094 gaps b and c (X12 fix round): rolling back past a changed
-        // stored computation would leave rows computed under the live rule
-        // beside the target's rule; refused like a change while rows are
-        // live, inside the swap (#swap).
-        const governed = storedComputationTables(candidate, parent);
         await assertExactSwapTriggerEnabled(admin);
         const attemptId = await approveReleaseWithoutStorageTransition(
           this.connection.runtimePool,
@@ -2476,7 +2459,6 @@ export class PostgresCustomizationService {
           attemptId,
           targetReleaseId,
           'rolledBack',
-          governed,
         );
       },
     );
@@ -2599,19 +2581,16 @@ export class PostgresCustomizationService {
     activationAttemptId: MintedUuid,
     expectedReleaseId: MintedUuid,
     status: ActivationOutcome['status'],
-    governed: readonly GovernedTable[] = [],
   ): Promise<ActivationOutcome> {
-    // The row check runs again inside the swap transaction, with the live
-    // pointer locked: no write can commit at the old fence after it.
+    // ADR-0094 gaps b and c: the kernel checks committed rows inside its swap
+    // transaction for every caller (X12 fix round 2); an approval or a
+    // rollback past a changed stored computation over live rows refuses here.
     const activated = await activateWithExactSwapTrigger(
       admin,
       this.options.activationKernel?.(this.connection.runtimePool) ??
         new PostgresReleaseActivationService(this.connection.runtimePool),
       await trustedContext(this.connection.identities.system),
       activationAttemptId,
-      governed.length
-        ? () => assertNoLiveRows(admin, context, governed)
-        : undefined,
     ).catch(refuseStoredComputationOnRows);
     if (activated.status !== 'SWAPPED_VERIFIED') {
       throw new CustomizationServiceRefusal(
