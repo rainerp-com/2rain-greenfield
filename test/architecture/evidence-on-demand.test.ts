@@ -195,7 +195,7 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
   );
   assert.match(control, /^ {4}timeout-minutes: 45$/mu);
   assert.match(control, /^ {6}fail-fast: false$/mu);
-  assert.match(control, /^ {6}max-parallel: 4$/mu);
+  assert.match(control, /^ {6}max-parallel: 40$/mu);
   assert.match(
     control,
     /^ {8}control: \$\{\{ fromJSON\(needs\.select-controls\.outputs\.names\) \}\}$/mu,
