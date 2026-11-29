@@ -349,6 +349,39 @@ test(
                 }),
               );
               assert.equal(raised, 'MODULE_VALIDATION_REFUSED');
+              // N2: with no read snapshot held, each update decides its
+              // deferred grant on its own locked client. More concurrent
+              // updates than the runtime pool's six connections all finish;
+              // a second checkout per update would wedge the pool.
+              const jobs = [];
+              for (let index = 0; index < 8; index += 1) {
+                const created = await createJob(COMPANY, homeAccount, 10);
+                assert.ok(created.readBack, JSON.stringify(created));
+                jobs.push(created.readBack);
+              }
+              let timer: NodeJS.Timeout | undefined;
+              const updates = await Promise.race([
+                Promise.all(
+                  jobs.map((record) =>
+                    outcomeOf(() =>
+                      world.invoke('custom_job_update', {
+                        recordId: record.recordId,
+                        expectedRevision: record.revision,
+                        patch: { [jobAmount]: '20' },
+                      }),
+                    ),
+                  ),
+                ),
+                new Promise<'wedged'>((resolve) => {
+                  timer = setTimeout(() => resolve('wedged'), 120_000);
+                }),
+              ]);
+              clearTimeout(timer);
+              assert.deepEqual(
+                updates,
+                jobs.map(() => 'accepted:succeeded'),
+                'G16 pool wedge: concurrent updates did not all finish',
+              );
               // In B the user holds no Account read: unreadable, never admitted.
               const inB = randomUUID();
               assert.equal(

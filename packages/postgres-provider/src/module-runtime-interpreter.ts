@@ -1347,11 +1347,14 @@ export class PostgresModuleRuntimeInterpreter
             request.context,
             () => authorize(owner),
           );
+          // G16 N2: decided on this write's locked client, so an update
+          // never holds one connection while waiting for a second.
           if (deferValidationReads)
-            for (const queryId of await this.#authorizeValidationReads(
-              request,
-              parsedInput,
-              owner,
+            for (const queryId of await withRecordCompanyPolicyClient(
+              this.pool,
+              client,
+              request.context,
+              () => this.#authorizeValidationReads(request, parsedInput, owner),
             ))
               authorizedValidationReads.add(queryId);
         },
@@ -1714,15 +1717,25 @@ async function lockTotalledParents(
       parentId = typeof value === 'string' ? value : null;
     }
     if (parentId === null) continue;
-    await client.query(
+    // G16 N1: the header is looked up in the writer's company BEFORE it is
+    // locked or counted, so another company's header id is neither locked
+    // nor counted and refuses later exactly as an unknown id does.
+    const company = writerCompany(entity, input);
+    const headerScope = companyScopedTargetColumn(header, relation, company);
+    const locked = await client.query(
       `SELECT 1
          FROM north_star_module.${quoted(header.physicalTableName)}
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()
-          AND ${quoted(header.recordIdentity.column)} = $1
+          AND ${quoted(header.recordIdentity.column)} = $1${
+            headerScope ? ` AND ${quoted(headerScope)} = $2::uuid` : ''
+          }
         FOR NO KEY UPDATE`,
-      [parentId],
+      headerScope ? [parentId, company] : [parentId],
     );
+    // No header here: the link check refuses it by name (an unknown id has
+    // no lines to count either).
+    if (!locked.rowCount) continue;
     if (kind !== 'createRecordEffect' && kind !== 'restoreRecordEffect')
       continue;
     const live = await client.query<{ lines: string }>(
@@ -1741,6 +1754,34 @@ async function lockTotalledParents(
         relationId,
       );
   }
+}
+
+/** The writer's company when the input names the entity's own company column. */
+function writerCompany(entity: StorageEntity, input: MutationInput) {
+  return entity.legalEntity &&
+    input.systemInput?.contract.physicalColumn === entity.legalEntity.column &&
+    typeof input.systemInput.value === 'string'
+    ? input.systemInput.value
+    : null;
+}
+
+/**
+ * G16 A3: the target's company column when a link's foreign key carries it
+ * and the writer's company is known, so another company's id is looked up in
+ * the writer's company and refuses exactly as an unknown id does.
+ */
+function companyScopedTargetColumn(
+  target: StorageEntity,
+  relation: StorageTargetPayloadV1['relations'][number],
+  sourceCompany: string | null,
+): string | null {
+  const scope = legalEntityReadScopeRequirement(target);
+  return sourceCompany !== null &&
+    scope &&
+    relation.foreignKey.sourceColumns.includes(scope.column) &&
+    relation.foreignKey.targetColumns.includes(scope.column)
+    ? scope.column
+    : null;
 }
 
 /** Hold the ownership row through policy, idempotency replay and the write. */
@@ -2675,12 +2716,7 @@ async function insertRecord(
       relation,
       recordId,
       parentGuards,
-      entity.legalEntity &&
-        input.systemInput?.contract.physicalColumn ===
-          entity.legalEntity.column &&
-        typeof input.systemInput.value === 'string'
-        ? input.systemInput.value
-        : null,
+      writerCompany(entity, input),
     );
     columns.push(relation.relationColumn.physicalName);
     parameters.push(parameter(values, recordId));
@@ -2854,15 +2890,14 @@ async function requireRelationTarget(
   // G16 A3: over a link whose foreign key carries the company, another
   // company's id is looked up in the writer's company, so it refuses exactly
   // as an unknown id does (no existence oracle across companies).
-  const targetScope = legalEntityReadScopeRequirement(target);
-  if (
-    sourceCompany !== null &&
-    targetScope &&
-    relation.foreignKey.sourceColumns.includes(targetScope.column) &&
-    relation.foreignKey.targetColumns.includes(targetScope.column)
-  )
+  const targetScope = companyScopedTargetColumn(
+    target,
+    relation,
+    sourceCompany,
+  );
+  if (targetScope)
     predicates.push(
-      `${quoted(targetScope.column)} = ${parameter(values, sourceCompany)}::uuid`,
+      `${quoted(targetScope)} = ${parameter(values, sourceCompany)}::uuid`,
     );
   const result = await client.query<QueryResultRow>(
     selectSql(target, predicates, 'LIMIT 1 FOR SHARE'),

@@ -10,6 +10,7 @@ import {
   AMOUNT,
   h,
   l,
+  NS,
   TEMPLATE_FORM,
   TOTAL,
 } from '../helpers/line-totals-fixture.js';
@@ -329,6 +330,72 @@ test(
           '70',
           'the header total is not the sum of its template lines',
         );
+      },
+    );
+  },
+);
+
+test(
+  'LINE-TOTALS-s1 maximum: another company header id refuses as an unknown id and is never locked (G16 N1)',
+  { timeout: 900_000 },
+  async () => {
+    await withRental(
+      'line-totals-parent-oracle',
+      { validations: false, maximumLines: 1 },
+      async (world, pool) => {
+        const { contract, line } = arrange(world);
+        const south = randomUUID();
+        const created = await world.invoke('legal_entity_create', {
+          recordId: south,
+          values: {
+            [`${NS}:field.legal_entity_code`]: 'SOUTH',
+            [`${NS}:field.legal_entity_name`]: 'South',
+            [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+            [`${NS}:field.legal_entity_is_default`]: false,
+          },
+        });
+        assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
+        // South's contract is at its line maximum.
+        const southern = await contract(south);
+        const filled = await line(
+          southern.recordId,
+          { days: '1', daily_rate: '1' },
+          south,
+        );
+        assert.equal(filled.outcome, 'succeeded', JSON.stringify(filled));
+        const unknown = await outcome(
+          line(randomUUID(), { days: '1', daily_rate: '1' }),
+        );
+        assert.match(unknown, /^MODULE_RELATION_TARGET_NOT_FOUND /u);
+        // South's header held by South's own writer: a line in the default
+        // company naming it neither waits on that lock nor counts its lines.
+        const table = await tableHolding(pool, southern.recordId);
+        const holder = await pool.connect();
+        try {
+          await holder.query('BEGIN');
+          await holder.query(
+            `SELECT 1 FROM north_star_module.${escapeIdentifier(table)}
+              WHERE record_id = $1 FOR NO KEY UPDATE`,
+            [southern.recordId],
+          );
+          let timer: NodeJS.Timeout | undefined;
+          const crossed = await Promise.race([
+            outcome(line(southern.recordId, { days: '1', daily_rate: '1' })),
+            new Promise<string>((resolve) => {
+              timer = setTimeout(() => resolve('waited on the lock'), 15_000);
+            }),
+          ]);
+          clearTimeout(timer);
+          await holder.query('ROLLBACK');
+          assert.equal(
+            crossed,
+            unknown,
+            'G16 line parent oracle: another company header id was told apart from an unknown id',
+          );
+        } finally {
+          await holder.query('ROLLBACK').catch(() => undefined);
+          holder.release();
+        }
       },
     );
   },

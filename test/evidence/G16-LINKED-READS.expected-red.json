@@ -40,7 +40,7 @@
       "name": "g16-link-existence-oracle",
       "claim": "Over a company-carrying link, another company's record id refuses exactly as an unknown id, so a writer cannot probe which ids exist in another company.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "`${quoted(targetScope.column)} = ${parameter(values, sourceCompany)}::uuid`",
+      "original": "`${quoted(targetScope)} = ${parameter(values, sourceCompany)}::uuid`",
       "replacement": "`${parameter(values, sourceCompany)}::uuid IS NOT NULL`",
       "test": {
         "files": ["test/postgres/g16-linked-reads.test.ts"]
@@ -50,6 +50,23 @@
           "file": "test/postgres/g16-linked-reads.test.ts",
           "name": "a plain link answers another company id as an unknown id",
           "expected": "G16 existence oracle"
+        }
+      ]
+    },
+    {
+      "name": "g16-line-parent-oracle",
+      "claim": "A line created under another company's header id is never locked or counted against that header, so it refuses exactly as an unknown header id (no existence oracle through the line maximum, no lock on the other company's header).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "headerScope ? ` AND ${quoted(headerScope)} = $2::uuid` : ''",
+      "replacement": "headerScope ? ` AND $2::uuid IS NOT NULL` : ''",
+      "test": {
+        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-totals-maximum-and-template.test.ts",
+          "name": "LINE-TOTALS-s1 maximum: another company header id refuses as an unknown id and is never locked (G16 N1)",
+          "expected": "G16 line parent oracle"
         }
       ]
     }
