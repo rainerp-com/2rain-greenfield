@@ -4,12 +4,12 @@ import type { SemanticQueryGateway } from '../../../packages/runtime/src/semanti
 import { workspaceList } from './workspace-entry.js';
 
 import { renderCompanyAddressSettings } from './customize-screen.js';
-import { SURFACE_STYLESHEET } from './surface-runtime.js';
 
 export async function addressSettings(
   view: RequestRuntimeView,
   addresses: AddressGateway,
   queries: SemanticQueryGateway,
+  stylesheetHref: string,
   form?: Readonly<Record<string, string>>,
 ) {
   const catalog = view.projections.query.payload as unknown as {
@@ -70,9 +70,5 @@ export async function addressSettings(
       label: typeof label === 'string' ? label : c.recordId,
     };
   });
-  return renderCompanyAddressSettings(
-    choices,
-    accounts,
-    SURFACE_STYLESHEET.href,
-  );
+  return renderCompanyAddressSettings(choices, accounts, stylesheetHref);
 }
