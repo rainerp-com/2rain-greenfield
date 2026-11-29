@@ -115,6 +115,88 @@ export function fieldTypeKindOf(
     ? 'enumFieldType'
     : null;
 }
+export function collectionBindingConflicts(
+ def: BoardSource, body: Omit<BoardBody, 'grouping' | 'version'>, boundFields: BoardBody['facts'],
+): BoardBindingConflict[] {
+  const out: BoardBindingConflict[] = [];
+  const retired = (subject: string, observed: unknown = null) =>
+    out.push({ code: 'RETIRED_TARGET', subject, expected: subject, observed });
+  const changed = (subject: string, expected: unknown, observed: unknown) =>
+    out.push({ code: 'INCOMPATIBLE_TYPE', subject, expected, observed });
+  const surface = (sid: string) =>
+    def.surfaces.find((s) => s.surfaceId === sid);
+  const query = (qid: string) => def.queries.find((q) => q.queryId === qid);
+  const list = surface(body.listSurfaceId);
+  if (!active(list)) retired(body.listSurfaceId, list ? 'retired' : null);
+  else if (
+    list.archetype !== 'list' ||
+    (target(list.dataSource) !== body.listQuery.queryId &&
+      (list.workspace as { entry?: { authorizationQueryId?: string } })?.entry
+        ?.authorizationQueryId !== body.listQuery.queryId)
+  )
+    changed(
+      body.listSurfaceId,
+      { archetype: 'list', readsQueryId: body.listQuery.queryId },
+      { archetype: list.archetype, readsQueryId: target(list.dataSource) },
+    );
+  const listQuery = query(body.listQuery.queryId);
+  if (!active(listQuery))
+    retired(body.listQuery.queryId, listQuery ? 'retired' : null);
+  else {
+    const selected = new Set(selectedFieldIds(listQuery));
+    const expected = {
+      queryType: 'list',
+      sourceEntityId: body.entityId,
+      tier: body.listQuery.tier,
+      companyScope: body.listQuery.companyScope,
+      selects: boundFields.map((f) => f.fieldId),
+    };
+    const observed = {
+      queryType: listQuery.queryType,
+      sourceEntityId: target(listQuery.sourceEntity),
+      tier: listQuery.tier,
+      companyScope: companyScopeOf(listQuery),
+      selects: expected.selects.filter((f) => selected.has(f)),
+    };
+    if (JSON.stringify(observed) !== JSON.stringify(expected))
+      changed(body.listQuery.queryId, expected, observed);
+  }
+  const record = surface(body.recordSurfaceId);
+  if (!active(record)) retired(body.recordSurfaceId, record ? 'retired' : null);
+  else if (
+    record.surfaceRole !== 'record' ||
+    target(record.dataSource) !== body.getQueryId
+  )
+    changed(
+      body.recordSurfaceId,
+      { surfaceRole: 'record', getQueryId: body.getQueryId },
+      {
+        surfaceRole: record.surfaceRole,
+        getQueryId: target(record.dataSource),
+      },
+    );
+  const getQuery = query(body.getQueryId);
+  if (!active(getQuery)) retired(body.getQueryId, getQuery ? 'retired' : null);
+  else if (
+    getQuery.queryType !== 'get' ||
+    target(getQuery.sourceEntity) !== body.entityId
+  )
+    changed(
+      body.getQueryId,
+      { queryType: 'get', sourceEntityId: body.entityId },
+      {
+        queryType: getQuery.queryType,
+        sourceEntityId: target(getQuery.sourceEntity),
+      },
+    );
+  for (const field of boundFields) {
+    const kind = fieldTypeKindOf(def, field.fieldId);
+    if (kind === null) retired(field.fieldId);
+    else if (kind !== field.fieldType)
+      changed(field.fieldId, field.fieldType, kind);
+  }
+  return out;
+}
 export const boardDigest = (body: BoardBody) =>
   canonicalizeAndHash(body).contentHash;
 /** ADR-0086 item 2: the operation contract, never its label or live policy. */
@@ -172,84 +254,11 @@ export function boardBindingConflicts(
   def: BoardSource,
   body: BoardBody,
 ): BoardBindingConflict[] {
-  const out: BoardBindingConflict[] = [];
+  const out = collectionBindingConflicts(def, body, [body.title, body.grouping.state, ...body.facts]);
   const retired = (subject: string, observed: unknown = null) =>
     out.push({ code: 'RETIRED_TARGET', subject, expected: subject, observed });
   const changed = (subject: string, expected: unknown, observed: unknown) =>
     out.push({ code: 'INCOMPATIBLE_TYPE', subject, expected, observed });
-  const surface = (sid: string) =>
-    def.surfaces.find((s) => s.surfaceId === sid);
-  const query = (qid: string) => def.queries.find((q) => q.queryId === qid);
-  const list = surface(body.listSurfaceId);
-  if (!active(list)) retired(body.listSurfaceId, list ? 'retired' : null);
-  else if (
-    list.archetype !== 'list' ||
-    (target(list.dataSource) !== body.listQuery.queryId &&
-      (list.workspace as { entry?: { authorizationQueryId?: string } })?.entry
-        ?.authorizationQueryId !== body.listQuery.queryId)
-  )
-    changed(
-      body.listSurfaceId,
-      { archetype: 'list', readsQueryId: body.listQuery.queryId },
-      { archetype: list.archetype, readsQueryId: target(list.dataSource) },
-    );
-  const boundFields = [body.title, body.grouping.state, ...body.facts];
-  const listQuery = query(body.listQuery.queryId);
-  if (!active(listQuery))
-    retired(body.listQuery.queryId, listQuery ? 'retired' : null);
-  else {
-    const selected = new Set(selectedFieldIds(listQuery));
-    const expected = {
-      queryType: 'list',
-      sourceEntityId: body.entityId,
-      tier: body.listQuery.tier,
-      companyScope: body.listQuery.companyScope,
-      selects: boundFields.map((f) => f.fieldId),
-    };
-    const observed = {
-      queryType: listQuery.queryType,
-      sourceEntityId: target(listQuery.sourceEntity),
-      tier: listQuery.tier,
-      companyScope: companyScopeOf(listQuery),
-      selects: expected.selects.filter((f) => selected.has(f)),
-    };
-    if (JSON.stringify(observed) !== JSON.stringify(expected))
-      changed(body.listQuery.queryId, expected, observed);
-  }
-  const record = surface(body.recordSurfaceId);
-  if (!active(record)) retired(body.recordSurfaceId, record ? 'retired' : null);
-  else if (
-    record.surfaceRole !== 'record' ||
-    target(record.dataSource) !== body.getQueryId
-  )
-    changed(
-      body.recordSurfaceId,
-      { surfaceRole: 'record', getQueryId: body.getQueryId },
-      {
-        surfaceRole: record.surfaceRole,
-        getQueryId: target(record.dataSource),
-      },
-    );
-  const getQuery = query(body.getQueryId);
-  if (!active(getQuery)) retired(body.getQueryId, getQuery ? 'retired' : null);
-  else if (
-    getQuery.queryType !== 'get' ||
-    target(getQuery.sourceEntity) !== body.entityId
-  )
-    changed(
-      body.getQueryId,
-      { queryType: 'get', sourceEntityId: body.entityId },
-      {
-        queryType: getQuery.queryType,
-        sourceEntityId: target(getQuery.sourceEntity),
-      },
-    );
-  for (const field of boundFields) {
-    const kind = fieldTypeKindOf(def, field.fieldId);
-    if (kind === null) retired(field.fieldId);
-    else if (kind !== field.fieldType)
-      changed(field.fieldId, field.fieldType, kind);
-  }
   const { grouping } = body;
   const machine = def.stateMachines?.find(
     (m) => m.machineId === grouping.machineId,

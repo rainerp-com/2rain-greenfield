@@ -59,6 +59,7 @@ import {
   type AddressProjection,
   MAP_VIEW_READER,
   BOARD_READER,
+  CALENDAR_READER,
   COMPANY_ACCESS_INDEX_READER,
   UNIQUE_SCOPE_SURFACE_READER,
   uniqueScope,
@@ -1522,6 +1523,7 @@ function surfaceManifestPayload(
     return scope ? [{ fieldId: field.fieldId, label: field.label, scope }] : [];
   });
   const surfaceFloor = Math.max(
+    original.surfaces.some(s=>s.archetype==='calendar')?CALENDAR_READER:0,
     uniqueFields.length ? UNIQUE_SCOPE_SURFACE_READER : 0,
     lineRelations ? LINE_RELATION_READER : 0,
     // LINE-ROWS-1 (G6): a progression of more than eight lifecycle steps.
@@ -1680,6 +1682,7 @@ function surfaceManifestPayload(
           ...(declared && 'measure' in declared && declared.measure
             ? { measure: declared.measure }
             : {}),
+          ...(declared && 'calendar' in declared && declared.calendar?{calendar:declared.calendar}:{}),
           ...(declared && 'board' in declared && declared.board
             ? {
                 board: declared.board,

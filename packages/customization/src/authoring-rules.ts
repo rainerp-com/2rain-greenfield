@@ -43,6 +43,7 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_RECORD_TEMPLATE_CONFLICT: [
     'A record template selects a listed collection, its declared context and compatible fields, including every required column.',
   ],
+  CUSTOMIZE_CALENDAR_CONFLICT:['Choose a listed date or compatible endpoints, an axis zone and up to three facts.'],
   CUSTOMIZE_BOARD_CONFLICT: [
     "A board groups a list by its record type's lifecycle: choose stages from that lifecycle, moves between the chosen stages and at most three facts.",
   ],
