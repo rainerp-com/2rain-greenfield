@@ -71,7 +71,7 @@ export const COMPILER_AUTHORING_RULES: readonly string[] = Object.freeze([
   'A lifecycle declares 2 to 8 states and 1 to 12 transitions. Its initial state is one of its states; every action goes from a declared state to a different declared state.',
   'Lifecycles and line tables go only on tenant record types (ones created by customization). A record type has at most one line table and one lifecycle, and a declared lifecycle cannot be edited later.',
   'A line table includes a text field that names a row.',
-  'A link to the same record type must be optional. A record page shows at most four links.',
+  'A link to the same record type must be optional. A record type holds any number of links; a list shows its first 16 columns, a record page its first 48 entries and four related records by default; the rest stay stored and are reached through Arrange and the form.',
   'An Address field goes on a record type with a record page; a map placement names an Address field and an existing section of that record page.',
   'arrangeLayout with upFront names added fields of one listed form; order, hide and relabel arrange list columns only. Today has at most eight metric cards.',
 ]);

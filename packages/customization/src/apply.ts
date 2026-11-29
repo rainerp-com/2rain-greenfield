@@ -223,6 +223,19 @@ export function isTenantId(id: string): boolean {
 type Outcome =
   Omit<CustomizationRefusal, 'patchIndex'> | UnsupportedCustomization;
 
+/**
+ * Display limits (X10). These bound what a list or record page shows by
+ * default, never what a record type stores. They stay because the canonical
+ * schema bounds them (SurfaceListSchema columns, SurfaceCompositionSchema
+ * fields and actions) to protect the page payload and the list statement's
+ * select width; anything past them remains a stored, queryable field that
+ * Arrange can bring into view.
+ */
+export const LIST_COLUMN_DISPLAY_LIMIT = 16;
+export const RECORD_FIELD_DISPLAY_LIMIT = 48;
+export const RECORD_ACTION_DISPLAY_LIMIT = 24;
+export const RECORD_RELATED_DISPLAY_LIMIT = 4;
+
 export const ADD_LINK_LATER_CAPABILITY = 'links on a published record type';
 
 export function addLinkLaterRefusal(): UnsupportedCustomization {
@@ -759,11 +772,10 @@ function addLink(
       'This record type already has a link with that name.',
     );
   const columns = listing.columns as Json[];
-  if (existing.length >= 4 || columns.length >= 16)
-    return unsupported(
-      'additional links on this record type',
-      'A record page can show four links and a list can show sixteen columns.',
-    );
+  // Display rule (X10): a record type holds any number of links. The list shows
+  // at most LIST_COLUMN_DISPLAY_LIMIT columns and the record page at most
+  // RECORD_FIELD_DISPLAY_LIMIT entries by default; a link past either stays
+  // stored, queryable and available to Arrange, just not shown by default.
   push(authored, 'relations', {
     archiveBehavior: 'restrict',
     cardinality: 'manyToOne',
@@ -805,35 +817,45 @@ function addLink(
       targetId: targetLabel.fieldId,
     },
   });
-  fields.push({ ...column, reference: reference(targetLabel.getQueryId) });
+  // The record's get states each shown related record in one read, so the
+  // schema allows four per record page; links past four stay stored and are
+  // still picked on the form, and are not added to the page's default view.
+  const showOnPage =
+    fields.filter((field) => field.reference).length <
+      RECORD_RELATED_DISPLAY_LIMIT &&
+    fields.length < RECORD_FIELD_DISPLAY_LIMIT;
   const actions = composition.actions as Json[];
-  actions.push({
-    actionId: `${namespace}:action.${local}_open_${slug(patch.label)}`,
-    label: `Open ${patch.label}`,
-    description: `Open the linked ${patch.label}.`,
-    orderKey: nextOrder(actions),
-    conditions: [],
-    inputs: [],
-    steps: [],
-    navigate: {
-      surface: {
-        kind: 'surfaceReference',
-        schemaVersion: version,
-        targetId: targetLabel.surfaceId,
+  if (showOnPage)
+    fields.push({ ...column, reference: reference(targetLabel.getQueryId) });
+  if (showOnPage && actions.length < RECORD_ACTION_DISPLAY_LIMIT)
+    actions.push({
+      actionId: `${namespace}:action.${local}_open_${slug(patch.label)}`,
+      label: `Open ${patch.label}`,
+      description: `Open the linked ${patch.label}.`,
+      orderKey: nextOrder(actions),
+      conditions: [],
+      inputs: [],
+      steps: [],
+      navigate: {
+        surface: {
+          kind: 'surfaceReference',
+          schemaVersion: version,
+          targetId: targetLabel.surfaceId,
+        },
+        query: reference(targetLabel.pageQueryId).query,
+        record: { source: 'record', field: relationId },
       },
-      query: reference(targetLabel.pageQueryId).query,
-      record: { source: 'record', field: relationId },
-    },
-  });
-  columns.push({
-    ...column,
-    orderKey: nextOrder(columns),
-    reference: reference(targetLabel.queryId),
-    relation: true,
-    priority: columns.length,
-    role: 'value',
-    sortable: true,
-  });
+    });
+  if (columns.length < LIST_COLUMN_DISPLAY_LIMIT)
+    columns.push({
+      ...column,
+      orderKey: nextOrder(columns),
+      reference: reference(targetLabel.queryId),
+      relation: true,
+      priority: columns.length,
+      role: 'value',
+      sortable: true,
+    });
   if (form.documentEditor)
     appendEditorLink(
       form.documentEditor as Json,
@@ -1086,11 +1108,17 @@ function declareLifecycle(
     label: 'Status',
     orderKey: nextOrder(columns),
   };
-  if (columns.length === 16)
-    return unsupported(
-      'a status column on a full list',
-      'Hide one list column before adding a lifecycle. A list can show up to 16 columns.',
-    );
+  if (columns.length >= LIST_COLUMN_DISPLAY_LIMIT) {
+    // The status is what a person scans a list for: it takes the last
+    // non-title column's place. That field stays available to Arrange.
+    const demote = columns.findLastIndex((column) => column.role !== 'title');
+    if (demote < 0)
+      return unsupported(
+        'a status column on a list with no replaceable column',
+        'Hide one list column before adding a lifecycle.',
+      );
+    columns.splice(demote, 1);
+  }
   columns.push({
     ...statusColumn,
     priority: columns.length,
@@ -1384,22 +1412,24 @@ function addRecordType(
     ...(surfaceRole === 'list'
       ? {
           list: {
-            columns: fieldIds.slice(0, 16).map((fieldId, index) => ({
-              columnId: id(
-                'list_column',
-                `_list_${fieldId
-                  .split('.')
-                  .at(-1)!
-                  .slice(local.length + 1)}`,
-              ),
-              field: fieldId,
-              label: fields[index]!.label.trim(),
-              orderKey: (index + 1) * 10,
-              priority: index,
-              role: index === 0 ? 'title' : 'value',
-              sortable: true,
-              ...(fields[index]!.type === 'date' ? { format: 'date' } : {}),
-            })),
+            columns: fieldIds
+              .slice(0, LIST_COLUMN_DISPLAY_LIMIT)
+              .map((fieldId, index) => ({
+                columnId: id(
+                  'list_column',
+                  `_list_${fieldId
+                    .split('.')
+                    .at(-1)!
+                    .slice(local.length + 1)}`,
+                ),
+                field: fieldId,
+                label: fields[index]!.label.trim(),
+                orderKey: (index + 1) * 10,
+                priority: index,
+                role: index === 0 ? 'title' : 'value',
+                sortable: true,
+                ...(fields[index]!.type === 'date' ? { format: 'date' } : {}),
+              })),
             defaultSort: [],
             filters: [],
             kind: 'surfaceList',
@@ -2281,7 +2311,7 @@ function addField(
       if (
         surface.surfaceId !== `${namespace}:surface.${entityLocal}_list` ||
         !declared ||
-        (declared.columns as Json[]).length >= 16
+        (declared.columns as Json[]).length >= LIST_COLUMN_DISPLAY_LIMIT
       ) {
         continue;
       }
@@ -2330,7 +2360,10 @@ function addField(
         ((form.fields ??= []) as Json[]).push(presentation);
       }
       const composition = surface.composition as Json | undefined;
-      if (composition) {
+      if (
+        composition &&
+        (composition.fields as Json[]).length < RECORD_FIELD_DISPLAY_LIMIT
+      ) {
         const fields = composition.fields as Json[];
         fields.push({
           columnId: `${namespace}:column.${fieldLocal}`,
