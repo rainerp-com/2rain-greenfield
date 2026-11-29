@@ -1,15 +1,15 @@
 # X31 PROGRESS-QTY s1b · company-scoped staging reader · migration 0088 · query rung 10
 
-- The declared query stages exact stored cap less signed consumption. Issuing the ticket repeats the bounds check. The source parent archive now checks every consumed line under the parent lock.
-- Test it yourself with `node --import tsx --test test/postgres/progress-quantity.test.ts`. A draft leaves 6.25 hours available, issuing 4.25 offers 2, and reopening returns those 4.25.
-- [Five files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311053346) and [11 mutation controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311057567) passed on `a5e3405a6`. The [CI snapshot](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46310943741) changed two routines and the new execute grant. [Replay, tenant inventory and rung registry](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311861749) passed on `5fb2d6fc3` after classifying s1a’s allocation table.
-- checklist: pass
-- Company scope. The requested company must match the stored source and parent. The source and every contributing type require live read grants there. Unknown, foreign and denied IDs share one serialized not-found result.
-- Feature presence. The declared progress read model selects query rung 10. Compilation, release admission and serving verify its measure and dependent reads.
-- SavedDateTime. Parent archives use the existing typed source-edit projection and readback. Staging reads the declared exact quantity and unit columns.
-- Absent inputs. A missing cap, unit, live parent or grant withholds the row. A complete authorized read of an empty allocation history yields zero consumed.
-- SQL targets. The s1a cap-floor control now mutates the replacement in 0088. The four new controls target the live reader and parent floor.
-- Paths. Gateway and direct SQL reads enforce scope. Apply and undo share signed facts. The generic archive path checks the parent floor before writing.
-- Evidence. The files run covers the progress, module-runtime, party-runtime and catalog-extras refusal tests, plus the binder.
-- Bound parameters. Each USING argument has a matching `$n` in the live SQL and in its mutations.
-- Undo underflow retains the s1a refusal code. A separate code would require replacing the posting function in a migration.
+CI tier: pending full
+
+- checklist: pass. Staging subtracts live consumption from stored cap. Issue repeats the bounds check. Parent archive checks every consumed line under lock.
+- Test it yourself with `node --import tsx --test test/postgres/progress-quantity.test.ts`. Issuing 4.25 of 6.25 offers 2. Issue those 2 and reopen the first ticket to see 4.25 available.
+- Company scope. SQL checks the semantic-query boundary, the acting company's legal-entity read scope and all contributing type grants before reading either endpoint. Source and parent must belong to that company.
+- Refusals. Missing, foreign and denied sources and unknown company UUIDs return the same serialized progress result. Other readers retain their typed scope errors.
+- Live allocations. Each uncompensated original must match an authorized current measure and link in its posting release. A dropped or repointed link withholds the row, and fully compensated history permits staging.
+- Row consistency. Staging passes the source revision into the stable SQL read. A concurrent cap edit withholds the stale row. Missing caps, units, parents or grants also withhold it.
+- Feature presence. The declared progress read model selects rung 10. Compilation, release admission and serving verify its measure and dependent reads.
+- SavedDateTime. Parent archive uses the typed source-edit projection and readback. Staging uses the declared exact quantity and unit columns.
+- Paths and SQL. Gateway and direct SQL share the grant and company checks. Apply, undo and the parent floor use the same allocation history. Every bound parameter is referenced, including in the company-predicate control.
+- [Five refusal and reader suites](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46318507140) passed on `084bc5bb3`. [Migration replay, tenant inventory and binder](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46319168472) passed on `413c5cba7` with the [CI-generated schema](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46318505688).
+- All [14 mutation controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46318508026) reproduced the declared red and restored green on `084bc5bb3`, including the new runtime-grant, historical-link and unknown-company controls. The cap-floor control targets its replacement in 0088.
