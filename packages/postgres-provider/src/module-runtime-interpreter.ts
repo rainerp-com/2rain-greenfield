@@ -2026,8 +2026,26 @@ async function loadFormulaPaths(
       continue;
     }
     const target = requiredEntity(storage, relation.targetEntityId);
-    // Previously compiled paths carry no issued company scope.
-    if (legalEntityReadScopeRequirement(target)) continue;
+    // G16: RLS fences only the tenant and environment, so a company-owned
+    // target is read here in the source record's own company, and only over
+    // a link whose foreign key carries the company. Anything else stays
+    // unread, which the rule reports as an unreadable operand (fail closed).
+    const targetScope = legalEntityReadScopeRequirement(target);
+    let company: string | null = null;
+    if (targetScope) {
+      if (
+        !source.legalEntity ||
+        !relation.foreignKey.sourceColumns.includes(targetScope.column) ||
+        !relation.foreignKey.targetColumns.includes(targetScope.column)
+      )
+        continue;
+      company = prior
+        ? await readRecordCompany(client, source, prior.recordId)
+        : typeof input.systemInput?.value === 'string'
+          ? input.systemInput.value
+          : null;
+      if (company === null) continue;
+    }
     const selected = new Map<string, string>();
     for (const path of pathsByRelation.get(relationId) ?? []) {
       if (
@@ -2053,9 +2071,11 @@ async function loadFormulaPaths(
     const values = await client.query(
       `SELECT ${[...selected.values()].join(', ')}
          FROM north_star_module.${quoted(target.physicalTableName)}
-        WHERE ${quoted(target.recordIdentity.column)} = $1 AND ${archivePredicate(target, false).join(' AND ')}
+        WHERE ${quoted(target.recordIdentity.column)} = $1 AND ${archivePredicate(target, false).join(' AND ')}${
+          targetScope ? ` AND ${quoted(targetScope.column)} = $2::uuid` : ''
+        }
         FOR SHARE`,
-      [recordId],
+      targetScope ? [recordId, company] : [recordId],
     );
     const row = values.rows[0];
     if (row)

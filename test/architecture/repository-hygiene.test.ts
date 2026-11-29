@@ -51,6 +51,7 @@ const suiteDefinitions = [
       'test/unit/field-validation.test.ts',
       'test/unit/fixture-process.test.ts',
       'test/unit/formula-validation.test.ts',
+      'test/unit/g16-linked-reads.test.ts',
       'test/unit/inventory-definition.test.ts',
       'test/unit/inventory-valuation.test.ts',
       'test/unit/language-conformance-ledger.test.ts',
@@ -198,6 +199,7 @@ const suiteDefinitions = [
       'test/postgres/engine-role-binding.test.ts',
       'test/postgres/expected-receipts.test.ts',
       'test/postgres/fulfillment.test.ts',
+      'test/postgres/g16-linked-reads.test.ts',
       'test/postgres/open-items.test.ts',
       'test/postgres/order-lists-supply.test.ts',
       'test/postgres/order-lists.test.ts',
@@ -356,12 +358,13 @@ const suiteDefinitions = [
     // SPEED-1: the page budget serves the composed application beside the
     // commercial workflows.
     discoveryPattern:
-      '{test/postgres/**/@(commercial-totals|engine-role-binding|expected-receipts|open-items|payables|purchase-approvals|purchase-order-ending|receiving-authorization|workflow-engine-fact).test.ts,test/performance/page-budget.test.ts}',
+      '{test/postgres/**/@(commercial-totals|engine-role-binding|expected-receipts|g16-linked-reads|open-items|payables|purchase-approvals|purchase-order-ending|receiving-authorization|workflow-engine-fact).test.ts,test/performance/page-budget.test.ts}',
     expectedFiles: [
       'test/performance/page-budget.test.ts',
       'test/postgres/commercial-totals.test.ts',
       'test/postgres/engine-role-binding.test.ts',
       'test/postgres/expected-receipts.test.ts',
+      'test/postgres/g16-linked-reads.test.ts',
       'test/postgres/open-items.test.ts',
       'test/postgres/payables.test.ts',
       'test/postgres/purchase-approvals.test.ts',

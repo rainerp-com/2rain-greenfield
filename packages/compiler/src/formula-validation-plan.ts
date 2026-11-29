@@ -14,7 +14,10 @@ import {
   type ValidationRelatedValues,
   type ValidationWitness,
 } from './formula-validation-witness.js';
-import { resolveLegalEntityFamily } from './conformance.js';
+import {
+  resolveLegalEntityFamily,
+  resolveLegalEntityRelationSemantics,
+} from './conformance.js';
 import { hashCanonical } from './hash.js';
 
 export const FORMULA_RULE_PAYLOAD_VERSION =
@@ -82,9 +85,25 @@ export function compileLiteralFormulaRules(
         revision.package.packageId,
         target,
       );
+      // G16: a company-owned target is admitted only through a link whose
+      // foreign key carries the company (`sameEntity`) and a company-scoped
+      // get; the runtime then reads it in the source record's company.
+      const source = revision.entities.find(
+        (entity) => entity.entityId === rule.targetId,
+      );
+      const reader = revision.queries.find(
+        (query) => query.queryId === path.readQueryId,
+      );
       if (
         family.status === 'classified' &&
-        family.classification === 'entityOwned'
+        family.classification === 'entityOwned' &&
+        (!source ||
+          reader?.legalEntityScope?.cardinality !== 'exactlyOne' ||
+          resolveLegalEntityRelationSemantics(
+            revision.package.packageId,
+            source,
+            target,
+          ) !== 'sameEntity')
       )
         return {
           status: 'refused',
