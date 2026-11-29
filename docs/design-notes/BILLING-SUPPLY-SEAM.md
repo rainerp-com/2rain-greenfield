@@ -43,6 +43,8 @@ one per component. Compile refusals (BILLING_DRAFT_TARGET_INVALID with a named m
 - document is taxed (`documentTaxes`): every component has a `taxCode`; `{code}` matches the grammar; `{fieldId}` is an active
   text field of the billed record's own entity (the evidence query's source). Untaxed: no `taxCode`;
 - the written-field set gains the line role and tax code fields when supplied, so a required line code no longer refuses the plan.
+A plan on a taxed (or line-role posting) type that compiled before X1 stops compiling until it declares its lines: it could
+never issue (loud, design read item d).
 `taxCode` is the only tax input to the document; a component's `taxClassification` is pricing evidence (a label). The release
 preview prints each drafted component's role and code beside it, and says a literal code bills every company the same (a
 tenant whose companies are in different regions uses the field form).

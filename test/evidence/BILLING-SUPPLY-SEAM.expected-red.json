@@ -121,6 +121,23 @@
           "expected": "a mangled code must refuse loudly, never be written trimmed or upper-cased"
         }
       ]
+    },
+    {
+      "name": "supply-seam-stale-code",
+      "claim": "An unissued supplied line whose stored tax code differs from the current plan is re-drafted by the next Generate (design read amendment 2a).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "                    (issued.tax !== undefined &&",
+      "replacement": "                    (false &&",
+      "test": {
+        "files": ["test/postgres/billing-supply-tax.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-supply-tax.test.ts",
+          "name": "a draft line whose stored code differs from the plan is re-drafted by the next Generate",
+          "expected": "a line whose stored code no longer matches the plan must be re-drafted"
+        }
+      ]
     }
   ]
 }

@@ -13,6 +13,7 @@ import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
 import { WAIVER } from '../helpers/billing-drafts-fixture.js';
+import { line, NOTE_LINES } from '../helpers/open-item-fixture.js';
 import {
   CODE_FIELD,
   withBillingDraftsWorld,
@@ -145,6 +146,30 @@ test(
               await w.issue(draft!.note, '242.55'),
               'succeeded',
               'the refreshed draft must issue at the new code’s total',
+            );
+          },
+        );
+
+        await t.test(
+          'a draft line whose stored code differs from the plan is re-drafted by the next Generate',
+          async () => {
+            const s = await w.service('Recoded Hire', 'TEST-GST');
+            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+            const time = (await s.lines()).find((l) => l.amount === '210.00')!;
+            // The code an earlier release supplied, without a revision bump
+            // (as a release change leaves a drafted line).
+            const lines = w.physical(NOTE_LINES);
+            await w.pool.query(
+              `UPDATE ${lines.table} SET ${lines.column(line('tax_code'))}=$4
+                WHERE (tenant_id, environment_id, record_id) = ($1,$2,$3)`,
+              [w.tenant, w.environment, time.lineId, 'TEST-GST-PST'],
+            );
+            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+            const after = (await s.lines()).find((l) => l.amount === '210.00')!;
+            assert.deepEqual(
+              [after.note, after.code, after.lineId === time.lineId],
+              [time.note, 'TEST-GST', false],
+              'a line whose stored code no longer matches the plan must be re-drafted (rent taxed at a code the plan no longer supplies)',
             );
           },
         );
