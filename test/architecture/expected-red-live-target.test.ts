@@ -769,7 +769,7 @@ function repositoryEntries(): ManifestEntry[] {
 }
 
 /** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 324;
+const CLASSIFIED = 340;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -778,6 +778,7 @@ const CLASSIFIED = 324;
  * EXCLUDE).
  */
 const PINNED_UNCLASSIFIED = [
+  'booking-class-outage-overlap', // unnamed ADD EXCLUDE (0088 booking_commitments)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
   'ledger-balanced-definer', // ALTER FUNCTION ... SECURITY DEFINER (0074)
