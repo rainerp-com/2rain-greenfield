@@ -111,6 +111,11 @@
           "file": "test/postgres/workflow-scheduled-field.test.ts",
           "name": "a lagging worker fires an engine-written date late, never skips it",
           "expected": "a late poll lost an engine-written reminder"
+        },
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "R1: an engine-set date followed by an unrelated clerk edit before the poll still fires, marked late",
+          "expected": "a lagging worker skipped an engine-written reminder"
         }
       ]
     },
@@ -128,6 +133,11 @@
           "file": "test/postgres/workflow-scheduled-field.test.ts",
           "name": "one bad stored value never stalls the claim: it is invalid by name and the rest still fire",
           "expected": "one bad stored value stalled every workflow in the tenant"
+        },
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "R5: a refusal that cannot itself be recorded rolls back again and surfaces both errors; the claim keeps its healthy rows",
+          "expected": "a refusal that could not be recorded aborted the claim"
         }
       ]
     },
@@ -135,8 +145,8 @@
       "name": "x4-anchor-changed-time",
       "claim": "R1 (fix round 3): a lagging worker never silently skips a reminder. With no positively identified value-changing write (an engine write) the time is never guessed from the poll: the registration arms and fires late, marked '.late'.",
       "file": "packages/postgres-provider/src/workflow-consumer.ts",
-      "original": "  const enteredAt = row.entered_at;",
-      "replacement": "  const enteredAt = row.entered_at ?? now;",
+      "original": "            enteredAt: row.entered_at,",
+      "replacement": "            enteredAt: row.entered_at ?? now,",
       "test": {
         "files": ["test/postgres/workflow-scheduled-field.test.ts"]
       },
@@ -240,7 +250,7 @@
     },
     {
       "name": "x4-source-retained",
-      "claim": "R3 (fix round 3): the source revision and document for the field are retained across unrelated later writes, so an engine status-only write never discards the clerk's attribution.",
+      "claim": "R3 (fix round 3): the source revision and document for the field are retained across unrelated later writes (an engine status-only write, or a same-value resave), so they never discard the clerk's attribution.",
       "file": "db/migrations/0084_scheduled_field_registrations.sql",
       "original": "             AND c.invocation_outcome = 'SUCCEEDED' AND c.revision <= upto",
       "replacement": "             AND c.invocation_outcome = 'SUCCEEDED' AND c.revision = upto",
@@ -252,6 +262,11 @@
           "file": "test/postgres/workflow-scheduled-field.test.ts",
           "name": "R3: an engine write that changes no date keeps the clerk’s attribution",
           "expected": "an unrelated engine write discarded the clerk’s attribution"
+        },
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "R2: a same-value resave does not turn an armed reminder past",
+          "expected": "a same-value resave re-decided an armed reminder"
         }
       ]
     },

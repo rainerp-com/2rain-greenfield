@@ -1135,7 +1135,11 @@ test(
               assert.equal(edited.outcome, 'succeeded', JSON.stringify(edited));
               // The instant (+57) and the date (+60) both passed before this poll.
               clock = new Date(Date.now() + 61 * DAY);
-              assert.equal(await consumer.claim(scope), 1);
+              assert.equal(
+                await consumer.claim(scope),
+                1,
+                'a lagging worker skipped an engine-written reminder',
+              );
               assert.deepEqual(
                 await sources([engineSet]),
                 {

@@ -852,9 +852,6 @@ async function upsertDateRegistration(
   refusal: string | null,
 ): Promise<void> {
   const scopeKeys = [scope.tenant_id, scope.environment_id];
-  // Fix round 3 (R1): the past-date rule is judged against the identified
-  // write that changed the anchor; with none, the registration arms.
-  const enteredAt = row.entered_at;
   const derived: ScheduleDerivation =
     refusal !== null
       ? { status: 'invalid', reason: refusal }
@@ -867,7 +864,9 @@ async function upsertDateRegistration(
             offset: trigger.offset,
             zone: row.time_zone,
             dayBoundary: row.day_boundary,
-            enteredAt,
+            // Fix round 3 (R1): judged against the identified write that
+            // changed the anchor; with none, the registration arms.
+            enteredAt: row.entered_at,
             activatedAt: watermark.captured_at,
             backfill: row.backfill,
           });
@@ -921,7 +920,7 @@ async function upsertDateRegistration(
       row.calendar_version,
       tzdb,
       SCHEDULE_BOUNDARY_RULE,
-      enteredAt,
+      row.entered_at,
       row.source_change_document_id,
       source,
       row.cause_workflow_id,
