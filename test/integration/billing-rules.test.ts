@@ -799,7 +799,7 @@ test('an arrears review refuses an invalid service period', () => {
   ] as const)
     assert.throws(
       () => dueArrearsCycle(dailyHire, { ...e, ...change }),
-      /Invalid billing service period/,
+      { code: 'billing.invalidServicePeriod' },
       name,
     );
 });

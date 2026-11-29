@@ -357,6 +357,8 @@ export interface OpenItemOptions {
    * every item in this direction (payable: a purchase bill's input tax).
    */
   readonly tax?: 'receivable' | 'payable';
+  /** More Customize patches after the fixture's own (BILLING-1 s3b). */
+  readonly extraPatches?: readonly unknown[];
 }
 
 /** The patched package with the open-item role given as data. */
@@ -385,6 +387,7 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
           },
         ]
       : []),
+    ...(options.extraPatches ?? []),
   ]);
   let authored = patchedAuthored;
   let bindings = patchedBindings;

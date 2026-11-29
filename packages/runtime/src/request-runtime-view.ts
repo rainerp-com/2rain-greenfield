@@ -289,9 +289,11 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // a line's create-time links and dataset columns naming a link of their
     // rows; LINE_DATE_TIME_FIELD_READER reads date-time fields on line rows;
     // LONG_LIFECYCLE_READER reads a record progression of 9-12 lifecycle steps.
+    // BILLING_DRAFT_READER reads a plan whose charges are drafted as document
+    // lines (BILLING-1 s3b; renumbered above LINE-ROWS-1 at TRAIN-AH).
     // A literal, because the name law keeps engine names out of this generic
     // file; request-runtime-view.test.ts pins it to the constant.
-    maximumSupportedVersion: 67,
+    maximumSupportedVersion: 68,
   },
 });
 

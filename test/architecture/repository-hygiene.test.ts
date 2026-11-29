@@ -115,6 +115,7 @@ const suiteDefinitions = [
     discoveryPattern: 'test/integration/**/*.test.ts',
     expectedFiles: [
       'test/integration/billing-booking-possession.test.ts',
+      'test/integration/billing-drafts.test.ts',
       'test/integration/billing-quote.test.ts',
       'test/integration/billing-release.test.ts',
       'test/integration/billing-rules.test.ts',
@@ -194,6 +195,7 @@ const suiteDefinitions = [
   {
     discoveryPattern: 'test/postgres/**/*.test.ts',
     excludedFiles: [
+      'test/postgres/billing-drafts.test.ts',
       'test/postgres/composed-application.test.ts',
       'test/postgres/line-rows.test.ts',
       'test/postgres/commercial-totals.test.ts',
@@ -369,9 +371,10 @@ const suiteDefinitions = [
     // SPEED-1: the page budget serves the composed application beside the
     // commercial workflows.
     discoveryPattern:
-      '{test/postgres/**/@(commercial-totals|document-tax-issue|engine-role-binding|expected-receipts|open-items|payables|purchase-approvals|purchase-order-ending|receiving-authorization|workflow-engine-fact).test.ts,test/performance/page-budget.test.ts}',
+      '{test/postgres/**/@(billing-drafts|commercial-totals|document-tax-issue|engine-role-binding|expected-receipts|open-items|payables|purchase-approvals|purchase-order-ending|receiving-authorization|workflow-engine-fact).test.ts,test/performance/page-budget.test.ts}',
     expectedFiles: [
       'test/performance/page-budget.test.ts',
+      'test/postgres/billing-drafts.test.ts',
       'test/postgres/commercial-totals.test.ts',
       'test/postgres/document-tax-issue.test.ts',
       'test/postgres/engine-role-binding.test.ts',
