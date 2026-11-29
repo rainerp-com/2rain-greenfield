@@ -68,7 +68,12 @@ for (const supply of [true, false]) {
     { timeout: 900_000 },
     async () => {
       const def = stockFixture(supply);
-      if (!supply) {
+      if (supply) {
+        // Retain the historical line's item link when its master is archived.
+        def.relations.find(
+          (r) => r.relationId === def.stockDemands![0]!.itemLink,
+        )!.archiveBehavior = 'retainReference';
+      } else {
         declareStockQuery(def);
         def.queries.find(
           (q) => q.queryId === stockQueryId(ns),
@@ -290,7 +295,7 @@ for (const supply of [true, false]) {
               return;
             }
             const inbound = await ticket();
-            const incomingLine = await part(inbound.recordId, '1', '4');
+            await part(inbound.recordId, '1', '4');
             await move('custom_ticket_action_receive', inbound);
             // Arrange a real posting and two independent live engine holds. None
             // of the declared ticket lines owns either hold.
@@ -390,13 +395,7 @@ for (const supply of [true, false]) {
               return created.readBack;
             }
             const other = (await createCompany('SOUTH')).recordId;
-            const foreignLine = await part(
-              (await ticket(other)).recordId,
-              '1',
-              '99',
-              'EA',
-              other,
-            );
+            await part((await ticket(other)).recordId, '1', '99', 'EA', other);
             const p = await position();
             assert.equal(
               p.values[metric('demand')],
@@ -543,8 +542,6 @@ for (const supply of [true, false]) {
                 denied.rows.map((r) => r.role_id),
               ],
             );
-            await move('custom_ticket_lines_archive', incomingLine);
-            await move('custom_ticket_lines_archive', foreignLine);
             const activeItem = '71000000-0000-4000-8000-000000000013';
             await part(demand.recordId, '10', '8', 'EA', COMPANY, activeItem);
             const beforeArchive = await query();
