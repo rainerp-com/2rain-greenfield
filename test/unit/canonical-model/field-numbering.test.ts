@@ -8,7 +8,11 @@ import {
 import { composedApplicationDefinition } from '../../../packages/domain/src/app/builder.js';
 
 type Json = Record<string, unknown>;
-type Application = Json & { fields: Json[]; surfaces: Json[] };
+type Application = Json & {
+  entities: Json[];
+  fields: Json[];
+  surfaces: Json[];
+};
 const ns = 'northstar.app';
 
 function application(): Application {
@@ -272,7 +276,13 @@ test('a numbering the runtime could not honour is refused by name', () => {
 test('a company-owned document number refuses scoped keys by field name', () => {
   for (const scope of ['everywhere', 'company']) {
     const app = application();
-    field(app, 'sales_order_number').businessKey = { scope };
+    const number = field(app, 'sales_order_number');
+    number.businessKey = { scope };
+    number.collation = 'unicodeCaseInsensitive';
+    const owner = app.entities.find(
+      (entity) => entity.entityId === `${ns}:entity.sales_order`,
+    )!;
+    owner.companyOwnership = 'entityOwned';
     assert.throws(
       () => normalizeApplicationPackage(app as never),
       (error: unknown) => {
@@ -284,6 +294,7 @@ test('a company-owned document number refuses scoped keys by field name', () => 
               diagnostic.rule ===
                 'a document number cannot declare a scoped unique key',
           ),
+          JSON.stringify(error.diagnostics),
         );
         return true;
       },

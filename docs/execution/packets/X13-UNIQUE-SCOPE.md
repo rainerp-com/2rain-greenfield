@@ -1,5 +1,6 @@
 # X13 · Scoped unique fields
 
+Fix round complete on executable `f1b7fa96035f0847da8e0e9cce11c91a97784aa1`. PostgreSQL and repository hygiene passed. [Hosted evidence](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46250898269)
 Customize and its AI drafter declare live uniqueness across the tenant environment, within each company, or within each line’s parent. The same rule covers rental asset tags, service serials and distribution part numbers.
 On create, update and restore, optional scoped text stores an empty string as NULL. Required scoped text, such as the test’s Required code, refuses an empty string by field name.
 On a company-owned type, the “Across all companies” scope discloses only that the value exists elsewhere. The refusal names the field and omits the record and company.
