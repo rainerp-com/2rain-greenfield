@@ -47,6 +47,26 @@ function link(ctx: Context, entity: Entity, id: string) {
   if (!relation) throw new Error('Missing bound relation');
   return quote(relation.relationColumn.physicalName);
 }
+// A link can arrive as an operation relation or as its declared storage field.
+function suppliedLink(
+  ctx: Context,
+  id: string | undefined,
+): string | null | undefined {
+  if (!id) return undefined;
+  if (Object.hasOwn(ctx.relations, id)) return ctx.relations[id];
+  const relation = ctx.storage.relations.find(
+    (r) => r.sourceEntityId === ctx.entity.entityId && r.relationId === id,
+  );
+  if (relation?.relationColumn.origin !== 'field') return undefined;
+  const column = ctx.entity.columns.find(
+    (c) => c.physicalName === relation.relationColumn.physicalName,
+  );
+  if (!column || !Object.hasOwn(ctx.patch, column.canonicalFieldId))
+    return undefined;
+  const value = ctx.patch[column.canonicalFieldId];
+  if (value !== null && typeof value !== 'string') unavailable(ctx);
+  return value;
+}
 function scoped(entity: Entity) {
   return `tenant_id=north_star_internal.trusted_tenant_id() AND environment_id=north_star_internal.trusted_environment_id()${entity.legalEntity ? ' AND ' + quote(entity.legalEntity.column) + '=$1::uuid' : ''}`;
 }
@@ -99,9 +119,13 @@ async function checkRule(ctx: Context, b: QuantityEntry, values: Values) {
     'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
     [JSON.stringify([rule.entityId, ctx.company])],
   );
-  const candidate = ctx.prior
-    ? `SELECT ${from} AS f, ${to} AS t, ${owner ?? 'NULL::uuid'} AS o FROM ${table(rule)} WHERE ${scoped(rule)} AND ${quote(rule.recordIdentity.column)}=$2`
-    : 'SELECT $3::uuid AS f,$4::uuid AS t,$5::uuid AS o';
+  const links = [c.fromRelationId, c.toRelationId, c.ownerRelationId].map(
+    (id) => suppliedLink(ctx, id),
+  );
+  const candidate = `SELECT CASE WHEN $3 THEN $4::uuid ELSE ${from} END AS f,
+    CASE WHEN $5 THEN $6::uuid ELSE ${to} END AS t,
+    CASE WHEN $7 THEN $8::uuid ELSE ${owner ?? 'NULL::uuid'} END AS o
+    FROM (VALUES (1)) seed(x) LEFT JOIN ${table(rule)} ON ${scoped(rule)} AND ${quote(rule.recordIdentity.column)}=$2`;
   const ownerEntity = b.owner && storageEntity(ctx, b.owner.entityId);
   const checkOwner = ownerEntity
     ? `AND (o IS NULL OR EXISTS(SELECT 1 FROM ${table(ownerEntity)} WHERE ${active(ownerEntity)} AND ${quote(ownerEntity.recordIdentity.column)}=o FOR SHARE))`
@@ -118,15 +142,7 @@ async function checkRule(ctx: Context, b: QuantityEntry, values: Values) {
     [
       ctx.company,
       ctx.recordId,
-      ...(ctx.prior
-        ? []
-        : [
-            ctx.relations[c.fromRelationId],
-            ctx.relations[c.toRelationId],
-            c.ownerRelationId
-              ? (ctx.relations[c.ownerRelationId] ?? null)
-              : null,
-          ]),
+      ...links.flatMap((value) => [value !== undefined, value ?? null]),
     ],
   );
   if (!result.rows[0]?.usable) unavailable(ctx);
@@ -157,7 +173,8 @@ async function resolve(
     rules = storageEntity(ctx, b.conversion.entityId);
   const o = b.owner && storageEntity(ctx, b.owner.entityId);
   const ownerLink = b.owner && link(ctx, ctx.entity, b.owner.relationId);
-  const ownerId = b.owner && ctx.relations[b.owner.relationId];
+  const ownerId = suppliedLink(ctx, b.owner?.relationId);
+  if (ownerId === null) unavailable(ctx);
   const owner =
     o && b.owner
       ? `SELECT ${quote(o.recordIdentity.column)} AS owner_id, ${field(o, b.owner.baseCodeId)} AS base FROM ${table(o)}
@@ -247,7 +264,17 @@ export async function prepareQuantities(
     const amount = has(b.enteredFieldId),
       code = has(b.enteredCodeId),
       base = has(b.fieldId);
-    if (!amount && !code && !base) continue;
+    if (!amount && !code && !base) {
+      if (
+        ctx.prior?.[b.fieldId] != null &&
+        suppliedLink(ctx, b.owner?.relationId) !== undefined
+      )
+        throw ctx.refuse(
+          'UNIT_ENTRY_GROUP_INVALID',
+          'Supply the complete measured quantity',
+        );
+      continue;
+    }
     const clear =
       amount &&
       code &&
