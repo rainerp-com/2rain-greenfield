@@ -46,7 +46,10 @@ export function importApplication() {
         kind: 'addRecordType',
         label: 'Delivery note',
         companyOwnership: 'entityOwned',
-        fields: [{ label: 'Description', type: 'text', required: true }],
+        fields: [
+          { label: 'Description', type: 'text', required: true },
+          { label: 'Destination', type: 'text', required: true },
+        ],
       },
     ].map((p) => CustomizationPatchSchema.parse(p)),
   );
@@ -57,8 +60,8 @@ export function importApplication() {
   );
   if (applied.status !== 'applied') throw new Error('invalid import fixture');
   const authored = applied.authored;
-  const code = field(customer, 'customer_code');
-  const name = field(customer, 'trading_name');
+  const code = field(keyless, 'description');
+  const name = field(keyless, 'destination');
   const operand = (fieldId: string) => ({
     kind: 'field',
     schemaVersion: 'v6',
@@ -70,14 +73,14 @@ export function importApplication() {
     {
       kind: 'validationRule',
       schemaVersion: 'v6',
-      ruleId: ns + 'validation.customer_name_differs_from_code',
-      targetId: ns + 'entity.' + customer,
-      boundOperationIds: [ns + 'operation.' + customer + '_create'],
+      ruleId: ns + 'validation.destination_differs_from_description',
+      targetId: ns + 'entity.' + keyless,
+      boundOperationIds: [ns + 'operation.' + keyless + '_create'],
       trigger: { kind: 'afterDefaultsOrChangedFields', schemaVersion: 'v6' },
       absence: { kind: 'validationThreeValued', schemaVersion: 'v6' },
       effect: 'refuse',
       existingRecords: 'grandfather',
-      message: 'Enter a name different from the code.',
+      message: 'Enter a destination different from the description.',
       fieldAnchors: [name],
       predicate: {
         kind: 'comparison',
@@ -96,7 +99,7 @@ export function importApplication() {
   }[];
   for (const [local, fields] of [
     [customer, ['customer_code', 'trading_name']],
-    [keyless, ['description']],
+    [keyless, ['description', 'destination']],
   ] as const) {
     const list = surfaces.find(
       (s) => s.surfaceId === ns + 'surface.' + local + '_list',

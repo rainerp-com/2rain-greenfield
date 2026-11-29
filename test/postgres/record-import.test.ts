@@ -226,7 +226,7 @@ test(
           // An unrelated keyless type has no natural key to catch a replay.
           const delivery = taskId(keyless);
           const artifact = Buffer.from(
-            'Description\nFirst\nSecond\nThird\n',
+            'Description,Destination\nFirst,West\nSecond,North\nThird,West\n',
           ).toString('base64');
           const reviewDelivery = async () => {
             const { jobId } = await submit(
@@ -239,6 +239,7 @@ test(
                 jobId,
                 revision: '1',
                 'column-1': field(keyless, 'description'),
+                'column-2': field(keyless, 'destination'),
               },
               delivery,
             );
@@ -269,24 +270,30 @@ test(
           assert.equal(duplicate.code, 'import.alreadyCommitted');
           assert.equal(duplicate.receiptId, firstReceipt.receiptId);
 
-          const invalid = { customer_code: 'X-7', trading_name: 'X-7' };
-          await assert.rejects(world.create(customer, invalid), {
+          const invalid = { description: 'X-7', destination: 'X-7' };
+          await assert.rejects(world.create(keyless, invalid), {
             code: 'MODULE_VALIDATION_REFUSED',
           });
-          const bad = await submit({
-            importAction: 'upload',
-            artifact: Buffer.from(
-              'Customer Code,Trading Name\nX-7,X-7',
-            ).toString('base64'),
-          });
-          await submit({
-            importAction: 'rehearse',
-            ...bad,
-            revision: '1',
-            'column-1': field(customer, 'customer_code'),
-            'column-2': field(customer, 'trading_name'),
-          });
-          const checked = await read(bad.jobId);
+          const bad = await submit(
+            {
+              importAction: 'upload',
+              artifact: Buffer.from(
+                'Description,Destination\nX-7,X-7',
+              ).toString('base64'),
+            },
+            delivery,
+          );
+          await submit(
+            {
+              importAction: 'rehearse',
+              ...bad,
+              revision: '1',
+              'column-1': field(keyless, 'description'),
+              'column-2': field(keyless, 'destination'),
+            },
+            delivery,
+          );
+          const checked = await read(bad.jobId, delivery);
           assert.ok(checked.stage === 'review');
           assert.equal(
             checked.rows[0]?.code,
@@ -294,7 +301,7 @@ test(
             'import skipped the interactive cross-field validation',
           );
           assert.deepEqual(checked.rows[0]?.fieldAnchors, [
-            field(customer, 'trading_name'),
+            field(keyless, 'destination'),
           ]);
           assert.equal(checked.terms, null);
 
