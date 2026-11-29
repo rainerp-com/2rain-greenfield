@@ -1,5 +1,4 @@
 import { ROLLUP_QUERY_READER } from '../../canonical-model/src/line-totals.js';
-import { DOCUMENT_POSTING_OPERATION_READER } from '../../canonical-model/src/document-posting.js';
 import { LINE_TRANSITION_OPERATION_READER } from '../../canonical-model/src/line-rows.js';
 import { CONNECTOR_FAMILY } from '@north-star/canonical-model';
 import {
