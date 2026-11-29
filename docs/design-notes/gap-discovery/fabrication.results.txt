@@ -1,0 +1,38 @@
+A F1a      applied+compiled
+A F1b      unsupported  {"message":"Choose a tenant record type with its own list and record page.","missingCapability":"links on this source record type","status":"unsupported","patchIndex":1}
+A F2a      applied+compiled
+A F2b      invalid  {"issues":["patches.1.states: Too big: expected array to have <=8 items"],"status":"invalid"}
+A F3a      applied+compiled
+A F3b      applied+compiled
+A F3c      unsupported  {"message":"Choose a tenant record type with its own list and record page.","missingCapability":"links on this source record type","status":"unsupported","patchIndex":4}
+A F3d      applied+compiled
+A F2c      applied+compiled
+A F4a      applied+compiled
+A F4b      unsupported  {"message":"Add these fields to your own record types for now.","missingCapability":"decimal, money, quantity, currency and long-text fields on built-in record types","status":"unsupported","patchIndex":8}
+A F5a      unsupported  {"message":"Choose a tenant record type with its own list and record page.","missingCapability":"links on this source record type","status":"unsupported","patchIndex":8}
+A F6a      unsupported  {"message":"Choose a tenant record type with its own list and record page.","missingCapability":"links on this source record type","status":"unsupported","patchIndex":8}
+A F6b      unsupported  {"message":"Choose a tenant record type with its own list and record page.","missingCapability":"links on this source record type","status":"unsupported","patchIndex":8}
+A F6c      applied+compiled
+A F7a      unsupported  {"message":"Choose a tenant record type with its own list and record page.","missingCapability":"links on this source record type","status":"unsupported","patchIndex":9}
+A F8a      applied+compiled
+A F8b      apply-threw  "TypeError: Cannot read properties of undefined (reading 'columns')"
+A F8c      applied+compiled
+A F8d      applied+compiled
+A F9a      applied+compiled
+A F9b      applied, compile threw  ["CANON_VALIDATION_BINDING_UNSUPPORTED | $.formulaRules[0] | Bind the rule to active create and update operations for this record type."]
+A F9c      applied, compile threw  ["CANON_VALIDATION_BINDING_UNSUPPORTED | $.formulaRules[0] | Compare a supported field on this record with a typed value."]
+A F10a     applied+compiled
+A F11a     applied+compiled
+A F11b     invalid  {"issues":["ratePlan.components.0.occurrence.at: Invalid option: expected one of \"serviceStart\"|\"serviceEnd\"","ratePlan.components.0.occurrence: Unrecognized key: \"stateId\""],"status":"invalid"}
+A F11c     invalid  {"issues":["ratePlan: A percentage names one non-percentage component as its base"],"status":"invalid"}
+A F12a     refused  {"code":"CUSTOMIZE_TARGET_NOT_FOUND","message":"Choose a sum declared for this list.","status":"refused","patchIndex":19}
+B FB1      compiled
+B FB2      compiled
+B FB2b     compiled
+B FB3      compiled
+B FB3b     compile-threw  ["CANON_DATE_TIME_CONSUMER_UNSUPPORTED | $.derivedDecimals | "]
+B FB3c     failed  ["COMPILER_TYPE_INVALID | $.derivedDecimals | northstar.app:field.custom_time_entry_cost"]
+B FB4      failed  ["COMPILER_TYPE_INVALID | $.rollups | northstar.app:field.custom_job_operation_logged_hours"]
+B FB5      failed  ["COMPILER_TYPE_INVALID | $.rollups | northstar.app:field.custom_fab_job_material_cost_total"]
+B FB6      failed  ["COMPILER_DOCUMENT_POSTING_INVALID | $.operations.documentPosting | northstar.app:operation.custom_job_material_issue"]
+B FB7      compiled
