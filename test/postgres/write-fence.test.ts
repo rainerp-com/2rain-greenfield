@@ -134,15 +134,18 @@ test(
               `${NS}:entity.custom_rental_contract_lines`,
             );
             const { tenantId, environmentId } = world.runtime.identity;
-            // The tenant's own environment only: release verification
-            // arranges its records in a verification environment.
-            const lineCount = async () =>
+            // Live rows of the tenant's environment, the kernel probe's own
+            // rule: release verification archives the records it arranges.
+            const lineCount = async (recordId?: string) =>
               Number(
                 (
                   await pool.query<{ n: string }>(
                     `SELECT count(*) AS n FROM north_star_module.${lines}
-                      WHERE tenant_id = $1 AND environment_id = $2`,
-                    [tenantId, environmentId],
+                      WHERE tenant_id = $1 AND environment_id = $2
+                        AND ${recordId ? 'record_id = $3' : 'archived_at IS NULL'}`,
+                    recordId
+                      ? [tenantId, environmentId, recordId]
+                      : [tenantId, environmentId],
                   )
                 ).rows[0]?.n,
               );
@@ -150,6 +153,7 @@ test(
             // (B) swap first. The blocker holds the write's idempotency
             // serializer, which the trust service takes before the fence.
             const first = await createOnly('item');
+            let racedId = '';
             const key = randomUUID();
             const blockerB = await pool.connect();
             try {
@@ -165,12 +169,12 @@ test(
                   ].join('\u001f'),
                 ],
               );
+              const raced = lineInput('1');
+              racedId = raced.recordId;
               const write = settle(
-                world.invoke(
-                  'custom_rental_contract_lines_create',
-                  lineInput('1'),
-                  { idempotencyKey: key },
-                ),
+                world.invoke('custom_rental_contract_lines_create', raced, {
+                  idempotencyKey: key,
+                }),
               );
               assert.ok(
                 await waiters(pool, 1, write),
@@ -193,10 +197,11 @@ test(
               blockerB.release();
             }
             assert.equal(
-              await lineCount(),
+              await lineCount(racedId),
               0,
               'a row committed under a release that is no longer live',
             );
+            assert.equal(await lineCount(), 0);
 
             // (A) write first. The blocker holds the header table, whose row
             // a line write locks after its fence (ADR-0094 obligation 9).
