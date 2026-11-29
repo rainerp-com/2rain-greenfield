@@ -95,6 +95,7 @@ import {
   readDeclaredListState,
 } from '../../apps/web/src/list-declaration.js';
 import {
+  renderSurfaceRuntime,
   renderSurfaceRuntimeWithData,
   semanticOperationRequestFor,
   submitSurfaceRuntimeIntent,
@@ -16372,4 +16373,55 @@ test('SECTION-BLOCKS-s1: the purchase order, sales order and shipment pages and 
     await readFile(SECTION_BLOCKS_GOLDEN, 'utf8'),
     'a change to these pages or to a command response from them must be deliberate: regenerate with SECTION_BLOCKS_GOLDEN_WRITE=1',
   );
+});
+
+/**
+ * UX-EMPTY-WORDING: a List offers "New" and "Show archived" only when its
+ * record type has a create form / an archive operation, and an empty List
+ * carries its own "New <record>" link exactly when that creation is offered.
+ */
+test('UX-EMPTY-WORDING: empty lists offer New only when creation is offered; a read-only list shows neither New nor Show archived', async () => {
+  const f = await orderEntryWitness();
+  const id = (kind: string, local: string) => `${f.ns}:${kind}.${local}`;
+  const open = async (local: string, company?: string) =>
+    renderSurfaceRuntimeWithData(
+      f.view,
+      `/?${new URLSearchParams({ surface: id('surface', local), ...(company ? { collectionCompany: company } : {}) }).toString()}`,
+      f.gateways,
+    );
+  // A list whose record type can be created and archived keeps both controls.
+  const editable = await open('item_list');
+  assert.equal(editable.statusCode, 200);
+  assert.match(editable.html, /class="primary-action"[^>]*>New</u);
+  assert.match(editable.html, /data-archive-view="hidden"/u);
+  assert.doesNotMatch(editable.html, /data-empty-create/u);
+  // Archive every item: the default view is now empty.
+  for (const [recordId, row] of f.executor.rows)
+    if (row.entityId === id('entity', 'item'))
+      f.executor.rows.set(recordId, { ...row, archived: true });
+  // Nothing saved yet: the empty state carries the same primary link to the
+  // same form as the heading's "New".
+  const empty = await open('item_list');
+  assert.equal(empty.statusCode, 200);
+  const heading = /<a class="primary-action" href="([^"]+)">New<\/a>/u.exec(
+    empty.html,
+  );
+  assert.ok(heading, 'the heading offers New');
+  const inEmpty =
+    /data-list-empty="view"[\s\S]*?<a class="primary-action" data-empty-create href="([^"]+)">New [^<]+<\/a>/u.exec(
+      empty.html,
+    );
+  assert.ok(inEmpty, 'the empty state offers its own New link');
+  assert.equal(inEmpty[1], heading[1]);
+  assert.doesNotMatch(empty.html, /Records appear here as soon as/u);
+  // A read-only (report-like) list offers neither, and no empty-state link.
+  const readOnly = renderSurfaceRuntime(
+    f.view,
+    `/?surface=${encodeURIComponent(id('surface', 'inventory_value_list'))}`,
+  );
+  assert.equal(readOnly.statusCode, 200);
+  assert.match(readOnly.html, /data-platform-slot="list:title"/u);
+  assert.doesNotMatch(readOnly.html, /class="primary-action"[^>]*>New</u);
+  assert.doesNotMatch(readOnly.html, /Show archived|data-archive-view/u);
+  assert.doesNotMatch(readOnly.html, /data-empty-create/u);
 });

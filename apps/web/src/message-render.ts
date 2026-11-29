@@ -28,10 +28,16 @@ export {
  * monospace for identifiers, codes and hashes, so an identifier inside prose was
  * already the wrong typography.
  */
+/** The one plain heading above a page-level fault a worker can meet. */
+export function diagnosticEyebrow(): string {
+  return 'Something went wrong';
+}
+
 export function messageBody(
   ref: SurfaceMessageRef,
   eyebrow: string,
   headingTag: 'h1' | 'h2',
+  reference = false,
 ): string {
   const message = surfaceMessage(ref.code);
   // Both of these are observed per element by the gate, not merely concatenated
@@ -47,7 +53,7 @@ export function messageBody(
       : `<p data-message-next-action>${escapeHtml(message.nextAction)}</p>`;
   // The code stays in the page for support and the gates, never in the text a
   // person reads (LOOP-1): plain words only.
-  return `${eyebrow ? `<p class="eyebrow">${escapeHtml(eyebrow)}</p>` : ''}<${headingTag} data-message-sentence>${escapeHtml(message.sentence)}</${headingTag}><p data-message-detail>${escapeHtml(message.detail)}</p>${nextAction}${subject}<code data-message-code hidden>${escapeHtml(ref.code)}</code>`;
+  return `${eyebrow ? `<p class="eyebrow">${escapeHtml(eyebrow)}</p>` : ''}<${headingTag} data-message-sentence>${escapeHtml(message.sentence)}</${headingTag}><p data-message-detail>${escapeHtml(message.detail)}</p>${nextAction}${subject}<code data-message-code hidden>${escapeHtml(ref.code)}</code>${reference ? `<p class="message-reference" data-message-reference>Reference: ${escapeHtml(ref.code)}</p>` : ''}`;
 }
 
 /**

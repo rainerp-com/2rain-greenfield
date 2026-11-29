@@ -1401,7 +1401,7 @@ test('a provider refusal cannot be manufactured into browser success', async ({
   await expectCompleteMessage(page, {
     code: 'OPERATION_REFUSED',
     fullText:
-      'APPLICATION DIAGNOSTIC Operation refused The provider refused this operation for a reason this application cannot yet present in plain language. Give the refusal code to an administrator before trying this operation again. MODULE_REQUIRED_FIELD_MISSINGOPERATION_REFUSED',
+      'SOMETHING WENT WRONG Operation refused The provider refused this operation for a reason this application cannot yet present in plain language. Give the refusal code to an administrator before trying this operation again. MODULE_REQUIRED_FIELD_MISSING Reference: OPERATION_REFUSED',
     subject: 'MODULE_REQUIRED_FIELD_MISSING',
   });
   assert.deepEqual(executor.providerVerdicts.slice(before), [
@@ -1779,7 +1779,7 @@ test('invalid binding, unsupported query, and unavailable runtime view remain di
     const invalidCode = await expectCompleteMessage(page, {
       code: 'INVALID_SURFACE_BINDING',
       fullText:
-        'PINNED RELEASE DIAGNOSTIC Surface binding unreadable The selected surface does not have a valid pinned semantic binding. INVALID_SURFACE_BINDING Release d4000000…0004 · fence 1',
+        'SOMETHING WENT WRONG This page cannot be shown The page is not connected to its data correctly. Reference: INVALID_SURFACE_BINDING Release d4000000…0004 · fence 1',
     });
     await expect(page.locator('[data-platform-slot]')).toHaveCount(0);
 
@@ -1790,7 +1790,7 @@ test('invalid binding, unsupported query, and unavailable runtime view remain di
     const unsupportedCode = await expectCompleteMessage(page, {
       code: 'QUERY_UNSUPPORTED',
       fullText:
-        '! RELEASE DIAGNOSTIC Capability unavailable The pinned release does not provide this semantic data capability. QUERY_UNSUPPORTED',
+        '! SOMETHING WENT WRONG This view is not available Your app does not provide this view of the data. Reference: QUERY_UNSUPPORTED',
     });
 
     const unavailableResponse = await page.goto(unavailableUrl);
@@ -1798,7 +1798,7 @@ test('invalid binding, unsupported query, and unavailable runtime view remain di
     const unavailableCode = await expectCompleteMessage(page, {
       code: 'REQUEST_RUNTIME_VIEW_UNAVAILABLE',
       fullText:
-        'APPLICATION DIAGNOSTIC Application shell unavailable The request could not construct its pinned runtime view. REQUEST_RUNTIME_VIEW_UNAVAILABLE',
+        'SOMETHING WENT WRONG Your app is not available Your app could not be opened just now. Reference: REQUEST_RUNTIME_VIEW_UNAVAILABLE',
     });
 
     expect(new Set([invalidCode, unsupportedCode, unavailableCode]).size).toBe(

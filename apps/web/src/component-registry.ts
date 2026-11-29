@@ -91,6 +91,7 @@ import type { SharedListCoverage } from '../../../packages/runtime/src/list-beha
 import type { QueryDiagnosticCode } from './message-catalog.js';
 import {
   messageAttributes,
+  diagnosticEyebrow,
   messageBody,
   type SurfaceMessageRef,
 } from './message-render.js';
@@ -685,6 +686,63 @@ function renderBoardSlot(context: SurfaceComponentContext) {
     surfaceSlotRegistry['board:' + context.slot.slot]?.className ?? '',
   );
 }
+/**
+ * What a List's record type offers, read from the compiled surfaces and their
+ * bindings: the form that can start a record, and whether records can be
+ * archived. A control is shown only when the thing it opens exists.
+ */
+function offeredIntent(
+  context: SurfaceComponentContext,
+  surface: CompiledSurfaceDefinition,
+  intent: SurfaceOperationIntent,
+): boolean {
+  if (
+    !surfaceSupportsRuntimeIntent(
+      context.view,
+      surface,
+      context.surfaces ?? [],
+      intent,
+    )
+  )
+    return false;
+  try {
+    return readCompiledSurfaceDataBinding(
+      context.view,
+      surface,
+    ).operations.some((operation) => operation.intent === intent);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A List that reads the entity's records beside the entity's own List -- a
+ * valuation, a stock position -- is a read-only view of them: creating and
+ * archiving belong to the List the entity's record pages hang from.
+ */
+function listIsRecordTypesOwn(context: SurfaceComponentContext): boolean {
+  const own = relatedSurface(context, 'list');
+  return own === undefined || own.surfaceId === context.surface.surfaceId;
+}
+
+function listCreateLink(
+  context: SurfaceComponentContext,
+): { readonly href: string; readonly label: string } | null {
+  if (!listIsRecordTypesOwn(context)) return null;
+  const form = relatedSurface(context, 'form');
+  if (!form || !offeredIntent(context, form, 'create')) return null;
+  return {
+    href: surfaceHref(form, undefined, false, context),
+    label: entityLabel(context.surface),
+  };
+}
+
+function listArchivable(context: SurfaceComponentContext): boolean {
+  if (!listIsRecordTypesOwn(context)) return false;
+  const record = relatedSurface(context, 'record');
+  return record ? offeredIntent(context, record, 'archive') : false;
+}
+
 function renderListTitle(context: SurfaceComponentContext): string {
   if (context.surface.report)
     return slotPanel(
@@ -695,11 +753,17 @@ function renderListTitle(context: SurfaceComponentContext): string {
         collectionSwitcher(context),
       'surface-title-slot',
     );
-  const form = relatedSurface(context, 'form');
-  const archiveToggle = renderArchiveToggle(context);
+  const create = listCreateLink(context);
+  const shownArchived =
+    context.data?.status === 'READY' &&
+    context.data.result?.listCoverage?.includeArchived === true;
+  const archiveToggle =
+    listArchivable(context) || shownArchived
+      ? renderArchiveToggle(context)
+      : '';
   return slotPanel(
     context,
-    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${form ? `<a class="primary-action" href="${escapeHtml(surfaceHref(form, undefined, false, context))}">New</a>` : ''}</div></header>` +
+    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
       collectionSwitcher(context),
     'surface-title-slot',
   );
@@ -768,6 +832,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           'exportMaximumResultCount' in binding.query
             ? (binding.query.exportMaximumResultCount ?? null)
             : null,
+        createLink: listCreateLink(context),
         list: context.surface.list,
         ...(context.surface.presentation
           ? { presentation: context.surface.presentation }
@@ -819,13 +884,14 @@ function renderDataGrid(context: SurfaceComponentContext): string {
   const records = data.status === 'READY' ? data.records : [];
   const html =
     data.status === 'EMPTY'
-      ? emptyDataPanel()
+      ? emptyDataPanel(listCreateLink(context))
       : renderListSurfaceContent(
           context.surface,
           records,
           data.status === 'READY' ? data.result : undefined,
           relatedSurface(context, 'record'),
           context,
+          listCreateLink(context),
         );
   return slotPanel(
     context,
@@ -1781,6 +1847,7 @@ function renderListSurfaceContent(
   result: SemanticQueryResultEnvelope | undefined,
   detail?: CompiledSurfaceDefinition,
   linkContext?: Pick<SurfaceComponentContext, 'legalEntitySelection' | 'view'>,
+  create?: { readonly href: string; readonly label: string } | null,
 ): string {
   const sourceEntityId = linkContext
     ? readCompiledSurfaceDataBinding(linkContext.view, surface).query
@@ -1796,7 +1863,7 @@ function renderListSurfaceContent(
     );
   }
   if (records.length === 0) {
-    return emptyDataPanel();
+    return emptyDataPanel(create);
   }
   const selectable = hasNamedSlot(surface, 'bulkActions');
   const formId = bulkSelectionFormId(surface);
@@ -2045,15 +2112,45 @@ function identifierLabel(value: string): string {
     .filter(Boolean)
     .map((word) => word.toLowerCase());
   if (words.length === 0) return 'Record';
-  return words
-    .map((word, index) => {
-      const acronym = BUSINESS_ACRONYMS[word];
-      if (acronym) return acronym;
-      return index === 0
-        ? word.slice(0, 1).toUpperCase() + word.slice(1)
-        : word;
-    })
-    .join(' ');
+  // A trailing currency code reads as lists present it -- "Price (CAD)" --
+  // not as a lower-case word.
+  const last = words.at(-1)!;
+  const suffix =
+    words.length > 1 && isCurrencyCodeWord(last)
+      ? ` (${last.toUpperCase()})`
+      : '';
+  if (suffix) words.pop();
+  return (
+    words
+      .map((word, index) => {
+        const acronym = BUSINESS_ACRONYMS[word];
+        if (acronym) return acronym;
+        return index === 0
+          ? word.slice(0, 1).toUpperCase() + word.slice(1)
+          : word;
+      })
+      .join(' ') + suffix
+  );
+}
+
+/** Three-letter words that are ISO currency codes but ordinary words first. */
+const CURRENCY_CODE_WORDS_THAT_ARE_WORDS: ReadonlySet<string> = new Set([
+  'all',
+  'lak',
+  'mop',
+  'pen',
+  'sos',
+  'top',
+  'try',
+]);
+let currencyCodeWords: ReadonlySet<string> | undefined;
+function isCurrencyCodeWord(word: string): boolean {
+  currencyCodeWords ??= new Set(
+    Intl.supportedValuesOf('currency').map((code) => code.toLowerCase()),
+  );
+  return (
+    currencyCodeWords.has(word) && !CURRENCY_CODE_WORDS_THAT_ARE_WORDS.has(word)
+  );
 }
 
 function slotPanel(
@@ -2078,8 +2175,17 @@ function feedbackHtml(
     : '';
 }
 
-function emptyDataPanel(): string {
-  return `<section class="panel data-empty" data-data-state="empty"><h2>No records yet</h2><p class="lede">This view has no visible records for the current tenant, environment, and principal.</p></section>`;
+function emptyCreateLink(create: {
+  readonly href: string;
+  readonly label: string;
+}): string {
+  return `<a class="primary-action" data-empty-create href="${escapeHtml(create.href)}">New ${escapeHtml(create.label.toLowerCase())}</a>`;
+}
+
+function emptyDataPanel(
+  create?: { readonly href: string; readonly label: string } | null,
+): string {
+  return `<section class="panel data-empty" data-data-state="empty"><h2>No records yet</h2><p class="lede">This view has no visible records for the current tenant, environment, and principal.</p>${create ? emptyCreateLink(create) : ''}</section>`;
 }
 
 function recordFrom(
@@ -2999,7 +3105,7 @@ function renderValue(value: unknown): string {
 function diagnostic(ref: SurfaceMessageRef): string {
   return `<section class="diagnostic" role="alert" ${messageAttributes(ref)}>
     <div class="diagnostic__mark" aria-hidden="true">!</div>
-    <div>${messageBody(ref, 'Release diagnostic', 'h2')}</div>
+    <div>${messageBody(ref, diagnosticEyebrow(), 'h2', true)}</div>
   </section>`;
 }
 
@@ -3044,6 +3150,11 @@ export interface DeclaredListRenderInput {
   readonly progressWithheld: string | null;
   /** The supply query current policy withheld; its figures read "—". */
   readonly supplyWithheld: string | null;
+  /** The record type's own "New" link, when creation is offered here. */
+  readonly createLink?: {
+    readonly href: string;
+    readonly label: string;
+  } | null;
   readonly recordLabel: string;
   readonly records: readonly SemanticRecordDto[];
   /** Where a row's action leads, or `null` when it cannot be linked. */
@@ -3378,7 +3489,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     .join('');
   const empty =
     coverage.totalCount === 0
-      ? `<div class="data-empty" data-data-state="empty" data-list-empty="${narrowed ? 'narrowed' : 'view'}"><h3>${narrowed ? `No ${escapeHtml(input.recordLabel.toLowerCase())} match` : `No ${escapeHtml(input.recordLabel.toLowerCase())} here yet`}</h3><p>${narrowed ? `Nothing in this view matches the search or filters. <a href="${escapeHtml(clearHref)}">Clear them</a> to see every record in the view.` : 'Records appear here as soon as they are saved.'}</p></div>`
+      ? `<div class="data-empty" data-data-state="empty" data-list-empty="${narrowed ? 'narrowed' : 'view'}"><h3>${narrowed ? `No ${escapeHtml(input.recordLabel.toLowerCase())} match` : `No ${escapeHtml(input.recordLabel.toLowerCase())} here yet`}</h3><p>${narrowed ? `Nothing in this view matches the search or filters. <a href="${escapeHtml(clearHref)}">Clear them</a> to see every record in the view.` : input.createLink ? 'Nothing has been saved here yet. Start the first one now.' : 'Nothing has been saved here yet.'}</p>${!narrowed && input.createLink ? emptyCreateLink(input.createLink) : ''}</div>`
       : '';
   const pageLink = (target: number, text: string, rel?: string) =>
     `<a class="list-page-link" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: target }).toString()}`)}"${rel ? ` rel="${rel}"` : ''}>${text}</a>`;

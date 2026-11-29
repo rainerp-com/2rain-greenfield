@@ -206,8 +206,8 @@ button:disabled{opacity:.55;cursor:not-allowed}
 .diagnostic h2,.diagnostic p{color:var(--blocked)}
 .diagnostic p{margin:0 0 6px;line-height:1.5}
 .diagnostic code,.standalone code{display:inline-block;padding:1px 6px;border-radius:3px;background:var(--sunk);color:var(--ink)}
-/* A diagnostic's code is the support handle its own detail asks for. */
-.diagnostic [data-message-code][hidden],.standalone [data-message-code][hidden]{display:inline-block!important}
+/* A diagnostic's code is the support handle: a small muted reference line, not a chip. */
+.diagnostic .message-reference,.standalone .message-reference{margin:8px 0 0;color:var(--muted);font-size:12px}
 .standalone{min-height:100vh;display:grid;place-items:center;padding:20px;background:var(--paper)}
 .standalone__card{width:min(640px,100%);padding:var(--sheet-y) var(--sheet-x);border:1px solid var(--rule);border-radius:4px;background:var(--sheet)}
 .standalone__card>p{color:var(--muted);line-height:1.55}
@@ -380,6 +380,9 @@ body[data-reference-enhanced] [data-reference-field][aria-busy="true"] .referenc
 .reference-selected{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:var(--ctl-h);padding:3px 8px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet)}
 .reference-selected__text{display:grid}
 .lifecycle-action{margin-top:12px}
+/* The disclosure marker sits on the heading's own line. */
+details[data-documents]>summary{min-height:var(--ctl-h);color:var(--ink-2);cursor:pointer}
+details[data-documents]>summary>h2{display:inline;margin:0}
 .record-section-group summary{display:flex;align-items:center;min-height:var(--ctl-h);padding:6px 0;border-bottom:1px solid var(--rule);color:var(--ink-2);font-weight:500;cursor:pointer}
 
 /* ---------- record (generic) ---------- */
@@ -427,8 +430,8 @@ html:has([data-save-boundary]){scroll-padding-bottom:120px}
 .task-decision-slot,.task-scan-input-slot,.task-primary-action-slot,.task-primary-action,.launcher-tiles{grid-column:1/-1}
 .task-decision output{display:block;margin:8px 0;font-size:20px;font-weight:600}
 .task-primary-action{display:flex;justify-content:flex-end}
-.launcher-tiles ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;margin:0;padding:0;list-style:none;background:var(--rule);border:1px solid var(--rule);border-radius:4px;overflow:hidden}
-.launcher-tiles li{display:flex}
+.launcher-tiles ul{display:flex;flex-wrap:wrap;gap:1px;margin:0;padding:0;list-style:none;background:var(--rule);border:1px solid var(--rule);border-radius:4px;overflow:hidden}
+.launcher-tiles li{display:flex;flex:1 1 calc(25% - 1px);min-width:0}
 .launcher-tile{position:relative;display:grid;align-content:start;gap:4px;width:100%;min-height:88px;height:100%;padding:calc(var(--row-y) + 5px) 16px calc(var(--row-y) + 6px);border:0;border-radius:0;background:var(--sheet);color:var(--ink);text-decoration:none}
 .launcher-tile:hover{background:var(--sunk);text-decoration:none}
 .launcher-tile__label{display:flex;align-items:center;gap:7px;color:var(--ink-2);font-size:12px;font-weight:500}
@@ -770,7 +773,7 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
 @container ledger (max-width:1000px){
 .draft-header.form-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
 .record-fields,.key-fact-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-.launcher-tiles ul{grid-template-columns:repeat(2,minmax(0,1fr))}
+.launcher-tiles li{flex-basis:calc(50% - 1px)}
 }
 
 /* ---------- 900px and below: the sidebar becomes a menu ---------- */
