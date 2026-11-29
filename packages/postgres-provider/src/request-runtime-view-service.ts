@@ -4,6 +4,8 @@ import {
 } from '../../canonical-model/src/document-posting.js';
 import {
   lineTotalsReaderFloors,
+  DERIVED_CHAIN_OPERATION_READER,
+  DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
   ROLLUP_QUERY_READER,
 } from '../../canonical-model/src/line-totals.js';
@@ -1090,17 +1092,20 @@ function definitionFromSnapshotRows(
   // open-item reader (OPEN-ITEM-1).
   const documentPosting = hasDocumentPosting(operation.payload);
   if (
-    documentPosting
-      ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-      : openItems
-        ? operationFloor !== OPEN_ITEM_OPERATION_READER
-        : lineTotals.operation
-          ? operationFloor !== LINE_TOTALS_OPERATION_READER
-          : templates
-            ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-            : booking
-              ? operationFloor !== expectedBookingFloor
-              : operationFloor >= BOOKING_OPERATION_READER
+    // X12: a derived chain's reader tops the ladder.
+    lineTotals.chained
+      ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+      : documentPosting
+        ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+        : openItems
+          ? operationFloor !== OPEN_ITEM_OPERATION_READER
+          : lineTotals.operation
+            ? operationFloor !== LINE_TOTALS_OPERATION_READER
+            : templates
+              ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+              : booking
+                ? operationFloor !== expectedBookingFloor
+                : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
@@ -1121,13 +1126,15 @@ function definitionFromSnapshotRows(
   const optionalDependencies = declaresOptionalReadModelDependency(
     isRecord(query.payload) ? query.payload.queries : undefined,
   );
-  const featureFloor = lineTotals.query
-    ? ROLLUP_QUERY_READER
-    : optionalDependencies
-      ? OPTIONAL_DEPENDENCY_QUERY_READER
-      : usage
-        ? BOOKING_USAGE_QUERY_READER
-        : 0;
+  const featureFloor = lineTotals.derivedTotals
+    ? DERIVED_TOTAL_QUERY_READER
+    : lineTotals.query
+      ? ROLLUP_QUERY_READER
+      : optionalDependencies
+        ? OPTIONAL_DEPENDENCY_QUERY_READER
+        : usage
+          ? BOOKING_USAGE_QUERY_READER
+          : 0;
   if (
     featureFloor
       ? queryFloor !== featureFloor

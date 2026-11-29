@@ -57,6 +57,7 @@ const suiteDefinitions = [
       'test/unit/language-coverage-credit.test.ts',
       'test/unit/line-logical-field.test.ts',
       'test/unit/line-totals.test.ts',
+      'test/unit/derived-chains.test.ts',
       'test/unit/location-definition.test.ts',
       'test/unit/logical-field.test.ts',
       'test/unit/map-imagery.test.ts',

@@ -4,8 +4,10 @@ import {
   recordTransitions,
 } from './record-creation-occurrences.js';
 import {
+  derivedOperandIds,
   evaluateDerivedField,
   sameDecimal,
+  type CompiledDerivedTotal,
 } from '../../canonical-model/src/line-totals.js';
 import type { TemplateApplicationSelection } from '../../runtime/src/record-template-library.js';
 import {
@@ -1578,9 +1580,11 @@ async function deriveStoredDecimals(
     : null;
   // A missing row is refused by name when the change is prepared.
   if (update && !prior) return { input, overflow: null };
-  const values: Readonly<Record<string, ImmutableJsonValue>> = prior
+  // X12: the pinned order is the evaluation order; each derived value reads
+  // the values before it as this write leaves them, never their prior value.
+  const values: Record<string, ImmutableJsonValue> = prior
     ? { ...prior.values, ...input.patch }
-    : input.patch;
+    : { ...input.patch };
   const patch: Record<string, ImmutableJsonValue> = { ...input.patch };
   let overflow: string | null = null;
   for (const field of derived) {
@@ -1602,6 +1606,7 @@ async function deriveStoredDecimals(
     }
     if (outcome.kind === 'overflow') overflow ??= field.fieldId;
     const value = outcome.kind === 'value' ? outcome.value : null;
+    values[field.fieldId] = value;
     if (prior) {
       if (sameDecimal(prior.values[field.fieldId] ?? null, value)) continue;
     } else if (value === null) continue;
@@ -3249,6 +3254,7 @@ async function executeQueryOnClient(
             ),
             entry,
             'rollups' in request ? request.rollups : undefined,
+            definition.derivedTotals,
           ),
         ),
         null,
@@ -7480,17 +7486,49 @@ function withRollups(
   dto: SemanticRecordDto,
   record: RawRecord,
   rollups: SemanticQueryExecutionRequest['rollups'],
+  derivedTotals: readonly CompiledDerivedTotal[] = [],
 ): SemanticRecordDto {
   if (!rollups) return dto;
-  const values = { ...dto.values };
+  const values: Record<string, ImmutableJsonValue> = { ...dto.values };
   for (const fieldId of rollups.authorized)
     values[fieldId] = record.rollupValues?.[fieldId] ?? null;
+  const withheld = [...rollups.withheld];
+  // X12: each derived total in the pinned evaluation order, from this read's
+  // totals, the stored values the get returns and the derived totals before
+  // it. One that reads a withheld total, or a value the get does not return,
+  // is withheld itself: it never discloses what its reader cannot read.
+  for (const total of derivedTotals) {
+    if (
+      [...derivedOperandIds(total.expression)].some(
+        (operand) =>
+          withheld.includes(operand) || !Object.hasOwn(values, operand),
+      )
+    ) {
+      withheld.push(total.fieldId);
+      continue;
+    }
+    let outcome: ReturnType<typeof evaluateDerivedField>;
+    try {
+      outcome = evaluateDerivedField(total, values);
+    } catch {
+      throw failure(
+        'MODULE_FIELD_VALUE_INVALID',
+        'a derived total reads an operand that is not a decimal',
+        total.fieldId,
+      );
+    }
+    if (outcome.kind === 'overflow')
+      throw failure(
+        'MODULE_DERIVED_VALUE_OVERFLOW',
+        'the derived total does not fit its declared precision',
+        total.fieldId,
+      );
+    values[total.fieldId] = outcome.kind === 'value' ? outcome.value : null;
+  }
   return Object.freeze({
     ...dto,
     values: Object.freeze(values),
-    ...(rollups.withheld.length
-      ? { withheldFieldIds: Object.freeze([...rollups.withheld]) }
-      : {}),
+    ...(withheld.length ? { withheldFieldIds: Object.freeze(withheld) } : {}),
   });
 }
 

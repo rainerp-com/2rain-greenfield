@@ -1,5 +1,7 @@
-import { ROLLUP_QUERY_READER } from '../../canonical-model/src/line-totals.js';
-import { DOCUMENT_POSTING_OPERATION_READER } from '../../canonical-model/src/document-posting.js';
+import {
+  DERIVED_CHAIN_OPERATION_READER,
+  DERIVED_TOTAL_QUERY_READER,
+} from '../../canonical-model/src/line-totals.js';
 import { CONNECTOR_FAMILY } from '@north-star/canonical-model';
 import {
   assertTrustedRequestContext,
@@ -190,8 +192,8 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // and a totalled relation's maximum and header lock (ADR-0094); 9 an
     // operation's open-item binding (OPEN-ITEM-1); 10 its void, unapply and
     // ledger bindings (OPEN-ITEM-1 s2); 11 reads the document-posting binding
-    // (DOCUMENT-POSTING).
-    maximumSupportedVersion: DOCUMENT_POSTING_OPERATION_READER,
+    // (DOCUMENT-POSTING); 12 a derived value reading another (X12).
+    maximumSupportedVersion: DERIVED_CHAIN_OPERATION_READER,
   },
   [REQUEST_RUNTIME_FORMULA_RULE_FAMILY]: {
     capabilityId: 'northstar.runtime:capability.formula-rule',
@@ -201,8 +203,8 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     capabilityId: 'northstar.runtime:capability.query-catalog',
     // 2 read models, 3 list sums, 4 calculated displays, 5 booking owner
     // usage, 6 optional read-model dependencies, 7 a get's on-read rollups
-    // (ADR-0094).
-    maximumSupportedVersion: ROLLUP_QUERY_READER,
+    // (ADR-0094); 8 a get's derived totals (X12).
+    maximumSupportedVersion: DERIVED_TOTAL_QUERY_READER,
   },
   [REQUEST_RUNTIME_PROJECTION_FAMILIES.surface]: {
     capabilityId: 'northstar.runtime:capability.surface-manifest',

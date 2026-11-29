@@ -1,5 +1,7 @@
 import {
   lineTotalsReaderFloors,
+  DERIVED_CHAIN_OPERATION_READER,
+  DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
   ROLLUP_QUERY_READER,
 } from '../../canonical-model/src/line-totals.js';
@@ -1303,13 +1305,22 @@ function verifyFormulaProjectionReference(
   // ADR-0094: the line-totals readers are the highest floors present.
   const lineTotals =
     isRecord(normalized) &&
-    ['derivedDecimals', 'rollups', 'createOnlyFields', 'formulaRules'].some(
-      (key) => Object.hasOwn(normalized, key),
-    )
+    [
+      'derivedDecimals',
+      'rollups',
+      'derivedTotals',
+      'createOnlyFields',
+      'formulaRules',
+    ].some((key) => Object.hasOwn(normalized, key))
       ? lineTotalsFloors(
           parseNormalizedApplicationPackageJson(revision.desiredState),
         )
-      : { operation: false, query: false };
+      : {
+          operation: false,
+          query: false,
+          chained: false,
+          derivedTotals: false,
+        };
   // OPEN-ITEM-1: the open-item reader is the operation floor below the
   // document-posting reader.
   const openItems =
@@ -1323,32 +1334,37 @@ function verifyFormulaProjectionReference(
   if (
     references.length !== Number(Boolean(declaring)) ||
     // DOCUMENT-POSTING: the document-posting reader tops the ladder.
-    (hasDocumentPosting(normalized)
-      ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-      : openItems
-        ? operationFloor !== OPEN_ITEM_OPERATION_READER
-        : lineTotals.operation
-          ? operationFloor !== LINE_TOTALS_OPERATION_READER
-          : hasRecordTemplateBinding(normalized)
-            ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-            : hasBookingOperations(normalized)
-              ? operationFloor !== bookingReaderFloor(normalized)
-              : rules.length
-                ? operationFloor !==
-                  requiredFormulaValidationOperationReader(rules)
-                : operationFloor >= LITERAL_VALIDATION_OPERATION_READER) ||
+    // X12: a derived chain's reader tops the ladder.
+    (lineTotals.chained
+      ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+      : hasDocumentPosting(normalized)
+        ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+        : openItems
+          ? operationFloor !== OPEN_ITEM_OPERATION_READER
+          : lineTotals.operation
+            ? operationFloor !== LINE_TOTALS_OPERATION_READER
+            : hasRecordTemplateBinding(normalized)
+              ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+              : hasBookingOperations(normalized)
+                ? operationFloor !== bookingReaderFloor(normalized)
+                : rules.length
+                  ? operationFloor !==
+                    requiredFormulaValidationOperationReader(rules)
+                  : operationFloor >= LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
-    (lineTotals.query
-      ? queryFloor !== ROLLUP_QUERY_READER
-      : declaresOptionalReadModelDependency(
-            isRecord(normalized) ? normalized.queries : undefined,
-          )
-        ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
-        : hasBookingUsage(normalized)
-          ? queryFloor !== BOOKING_USAGE_QUERY_READER
-          : displays.length
-            ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
-            : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
+    (lineTotals.derivedTotals
+      ? queryFloor !== DERIVED_TOTAL_QUERY_READER
+      : lineTotals.query
+        ? queryFloor !== ROLLUP_QUERY_READER
+        : declaresOptionalReadModelDependency(
+              isRecord(normalized) ? normalized.queries : undefined,
+            )
+          ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
+          : hasBookingUsage(normalized)
+            ? queryFloor !== BOOKING_USAGE_QUERY_READER
+            : displays.length
+              ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
+              : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
     (declaring &&
       (reference?.instanceId !==
         `${declaring.package.namespace}:projection.formula-rule` ||
@@ -1940,7 +1956,12 @@ function integrity(
 /** Which floors a revision's ADR-0094 declarations raise. */
 function lineTotalsFloors(
   definition: ReturnType<typeof parseNormalizedApplicationPackageJson>,
-): { readonly operation: boolean; readonly query: boolean } {
+): {
+  readonly operation: boolean;
+  readonly query: boolean;
+  readonly chained: boolean;
+  readonly derivedTotals: boolean;
+} {
   const floors = lineTotalsReaderFloors(definition);
   if (!floors)
     throw integrity(

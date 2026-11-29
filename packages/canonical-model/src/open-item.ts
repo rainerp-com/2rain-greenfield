@@ -304,6 +304,7 @@ export function bindOpenItems(
   const v6 = revision as PackageV6 & {
     rollups?: readonly { readonly fieldId: string }[];
     derivedDecimals?: readonly { readonly fieldId: string }[];
+    derivedTotals?: readonly { readonly fieldId: string }[];
     createOnlyFields?: readonly { readonly fieldId: string }[];
   };
   const { items, applications } = declarationsOf(revision);
@@ -328,6 +329,7 @@ export function bindOpenItems(
   const computed = new Set([
     ...(v6.rollups ?? []).map((r) => r.fieldId),
     ...(v6.derivedDecimals ?? []).map((d) => d.fieldId),
+    ...(v6.derivedTotals ?? []).map((d) => d.fieldId),
   ]);
   const createOnly = new Set((v6.createOnlyFields ?? []).map((c) => c.fieldId));
   const activeEntity = (entityId: string) => {
