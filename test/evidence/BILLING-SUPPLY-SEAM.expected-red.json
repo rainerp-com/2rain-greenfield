@@ -114,6 +114,11 @@
           "file": "test/postgres/billing-supply-tax.test.ts",
           "name": "a retyped code field fences the draft, and the refresh carries the new code",
           "expected": "(a line whose code source was retyped must never issue under the old code|the refresh must draft the code the billed record now stores)"
+        },
+        {
+          "file": "test/postgres/billing-supply-tax.test.ts",
+          "name": "a stored code outside the catalog grammar refuses the Generate, nothing drafted",
+          "expected": "a mangled code must refuse loudly, never be written trimmed or upper-cased"
         }
       ]
     }
