@@ -1,6 +1,10 @@
-import { CivilCalendar } from '../../../canonical-model/src/civil-calendar.js';
+import { CivilCalendar as SharedCivilCalendar } from '../../../canonical-model/src/civil-calendar.js';
 
-export { CivilCalendar };
+export class CivilCalendar extends SharedCivilCalendar {
+  constructor(zone: string) {
+    super(zone, 'Unresolvable billing day');
+  }
+}
 export const hourMs = 3_600_000;
 const dayMs = 24 * hourMs;
 

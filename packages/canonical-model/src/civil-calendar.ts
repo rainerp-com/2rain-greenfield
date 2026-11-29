@@ -3,7 +3,10 @@ const dayMs = 86_400_000;
 /** ADR-0083 A1 maps a derived civil boundary through IANA gaps and folds. */
 export class CivilCalendar {
   private readonly format: Intl.DateTimeFormat;
-  constructor(zone: string) {
+  constructor(
+    zone: string,
+    private readonly unresolvedDayMessage = 'Unresolvable civil day',
+  ) {
     this.format = new Intl.DateTimeFormat('en-GB', {
       timeZone: zone,
       calendar: 'iso8601',
@@ -56,7 +59,7 @@ export class CivilCalendar {
         else hi = mid;
       }
       if (!(this.wallAt(lo) < wall && wall < this.wallAt(hi)))
-        throw new Error('Unresolvable billing day');
+        throw new Error(this.unresolvedDayMessage);
       ms = hi;
     }
     return ms;
