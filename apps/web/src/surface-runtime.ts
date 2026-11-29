@@ -9,7 +9,7 @@ import type {
   RecordTemplateRevision,
   TemplateLibraryTarget,
 } from '../../../packages/runtime/src/record-template-library.js';
-import {recordInquirySection} from './record-inquiries.js';
+import { recordInquirySection } from './record-inquiries.js';
 import { readMapSlots } from './map-view.js';
 import { reportRequest } from './grouped-report.js';
 import { reportQueryId } from '../../../packages/canonical-model/src/declared-report.js';
@@ -1079,8 +1079,24 @@ async function renderSurfaceRuntimeWithDataInContext(
       statusCode = 422;
     }
   }
-  if(data.status==='READY' && selection.selected.surfaceRole==='record' && data.records.length===1 && !data.records[0]!.archived && (!workspaceContext?.selectedRecordId || workspaceContext.selectedRecordId===data.records[0]!.recordId)){
-    data={...data,inquirySection:await recordInquirySection(view,gateways.queryGateway,binding.query.queryId,data.records[0]!.recordId,url)};
+  if (
+    data.status === 'READY' &&
+    selection.selected.surfaceRole === 'record' &&
+    data.records.length === 1 &&
+    !data.records[0]!.archived &&
+    (!workspaceContext?.selectedRecordId ||
+      workspaceContext.selectedRecordId === data.records[0]!.recordId)
+  ) {
+    data = {
+      ...data,
+      inquirySection: await recordInquirySection(
+        view,
+        gateways.queryGateway,
+        binding.query.queryId,
+        data.records[0]!.recordId,
+        url,
+      ),
+    };
   }
   if (data.status === 'READY' && selection.selected.list && reportCompany) {
     const reportLinks: string[] = [];

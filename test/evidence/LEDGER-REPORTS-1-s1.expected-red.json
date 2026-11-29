@@ -9,9 +9,7 @@
       "original": "SELECT north_star_internal.ledger_may_read(company)",
       "replacement": "SELECT company IS NOT NULL",
       "test": {
-        "files": [
-          "test/postgres/ledger-report-reads.test.ts"
-        ]
+        "files": ["test/postgres/ledger-report-reads.test.ts"]
       },
       "kills": [
         {
@@ -28,15 +26,18 @@
       "original": "(x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.accounting_date",
       "replacement": "(x.tenant_id,x.environment_id)=(t,e) AND company IS NOT NULL AND x.accounting_date",
       "test": {
-        "files": [
-          "test/postgres/ledger-report-reads.test.ts"
-        ]
+        "files": ["test/postgres/ledger-report-reads.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/ledger-report-reads.test.ts",
           "name": "the posted balance uses one company and the inclusive company day",
           "expected": "mid-month company-day totals differ"
+        },
+        {
+          "file": "test/postgres/ledger-report-reads.test.ts",
+          "name": "released trial balance opens the corresponding GL lines",
+          "expected": "released report returned the wrong CAD footer"
         }
       ]
     },
@@ -47,15 +48,18 @@
       "original": "edge_end := as_of;",
       "replacement": "edge_end := as_of+1;",
       "test": {
-        "files": [
-          "test/postgres/ledger-report-reads.test.ts"
-        ]
+        "files": ["test/postgres/ledger-report-reads.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/ledger-report-reads.test.ts",
           "name": "the posted balance uses one company and the inclusive company day",
           "expected": "mid-month company-day totals differ"
+        },
+        {
+          "file": "test/postgres/ledger-report-reads.test.ts",
+          "name": "released trial balance opens the corresponding GL lines",
+          "expected": "released report returned the wrong CAD footer"
         }
       ]
     },
@@ -66,15 +70,18 @@
       "original": "greatest(debits-credits,0) AS dr,greatest(credits-debits,0) AS cr",
       "replacement": "greatest(credits-debits,0) AS dr,greatest(debits-credits,0) AS cr",
       "test": {
-        "files": [
-          "test/postgres/ledger-report-reads.test.ts"
-        ]
+        "files": ["test/postgres/ledger-report-reads.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/ledger-report-reads.test.ts",
           "name": "the posted balance uses one company and the inclusive company day",
           "expected": "debit or credit on the wrong account"
+        },
+        {
+          "file": "test/postgres/ledger-report-reads.test.ts",
+          "name": "previous fiscal earnings come only from completed pre-fiscal months",
+          "expected": "prior earnings or partial month was lost"
         }
       ]
     },
@@ -85,15 +92,18 @@
       "original": "v.business_day_boundary, v.fiscal_year_start_month",
       "replacement": "v.business_day_boundary, 1::smallint",
       "test": {
-        "files": [
-          "test/postgres/ledger-report-reads.test.ts"
-        ]
+        "files": ["test/postgres/ledger-report-reads.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/ledger-report-reads.test.ts",
           "name": "the posted balance uses one company and the inclusive company day",
           "expected": "the company fiscal calendar was ignored"
+        },
+        {
+          "file": "test/postgres/ledger-report-reads.test.ts",
+          "name": "previous fiscal earnings come only from completed pre-fiscal months",
+          "expected": "prior earnings or partial month was lost"
         }
       ]
     },
@@ -104,9 +114,7 @@
       "original": "RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER",
       "replacement": "RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER",
       "test": {
-        "files": [
-          "test/postgres/ledger-report-reads.test.ts"
-        ]
+        "files": ["test/postgres/ledger-report-reads.test.ts"]
       },
       "kills": [
         {
@@ -123,9 +131,7 @@
       "original": ".regex(/^-?\\d+$/u)",
       "replacement": ".regex(/^-?\\d+$/u).catch('0')",
       "test": {
-        "files": [
-          "test/unit/ledger-report.test.ts"
-        ]
+        "files": ["test/unit/ledger-report.test.ts"]
       },
       "kills": [
         {

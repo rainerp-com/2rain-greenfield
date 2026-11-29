@@ -134,28 +134,60 @@ interface CapabilityOperationReference {
 export function capabilityEngineGrants(
   operations: readonly CapabilityOperationReference[],
   held: readonly CurrentPolicyPermissionBinding[],
-  factories: readonly Pick<PostgresCapabilityOperationExecutorFactory,'capabilityId'|'engineGrants'>[],
-  queries: readonly {lifecycle?:string; permission:{targetId:string}; readModel?: {capability:{targetId:string}} | undefined}[] = [],
+  factories: readonly PostgresCapabilityOperationExecutorFactory[],
+  reads?: {
+    readonly queries: readonly {
+      readonly lifecycle?: string;
+      readonly permission: { readonly targetId: string };
+      readonly readModel?:
+        | {
+            readonly capability: { readonly targetId: string };
+            readonly binding: string;
+          }
+        | undefined;
+    }[];
+    readonly registrations: readonly {
+      readonly capabilityId: string;
+      readonly binding: string;
+      readonly engineGrants: readonly CurrentPolicyPermissionBinding[];
+    }[];
+  },
 ): CurrentPolicyPermissionBinding[] {
   const heldIds = new Set(held.map((binding) => binding.permissionId));
-  const byCapability = new Map(
+  const owed = new Map<string, CurrentPolicyPermissionBinding>();
+  const add = (
+    grants: readonly CurrentPolicyPermissionBinding[] | undefined,
+  ) => {
+    for (const grant of grants ?? [])
+      if (!heldIds.has(grant.permissionId)) owed.set(grant.permissionId, grant);
+  };
+  const actions = new Map(
     factories.map((factory) => [factory.capabilityId, factory.engineGrants]),
   );
-  const owed = new Map<string, CurrentPolicyPermissionBinding>();
-  const uses = [
-    ...operations.filter(op=>op.effect.kind==='registeredCapabilityEffect').map(op=>({ ...op, capability:op.effect.capability})),
-    ...queries.map(q=>({...q,capability:q.readModel?.capability})),
-  ];
-  for (const operation of uses) {
+  for (const op of operations) {
     if (
-      operation.lifecycle === 'retired' ||
-      !heldIds.has(operation.permission.targetId)
+      op.lifecycle !== 'retired' &&
+      heldIds.has(op.permission.targetId) &&
+      op.effect.kind === 'registeredCapabilityEffect'
+    ) {
+      add(actions.get(op.effect.capability?.targetId ?? ''));
+    }
+  }
+  // Read bindings may reach only the registered reader's grants. A query that
+  // merely names a command capability cannot inherit its writer permissions.
+  for (const query of reads?.queries ?? []) {
+    if (
+      query.lifecycle === 'retired' ||
+      !heldIds.has(query.permission.targetId) ||
+      !query.readModel
     )
       continue;
-    for (const grant of byCapability.get(
-      operation.capability?.targetId ?? '',
-    ) ?? [])
-      if (!heldIds.has(grant.permissionId)) owed.set(grant.permissionId, grant);
+    const grant = reads?.registrations.find(
+      (r) =>
+        r.capabilityId === query.readModel?.capability.targetId &&
+        r.binding === query.readModel.binding,
+    );
+    add(grant?.engineGrants);
   }
   return [...owed.values()];
 }

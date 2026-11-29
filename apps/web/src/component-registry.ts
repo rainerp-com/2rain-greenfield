@@ -1505,7 +1505,8 @@ function renderLayoutDetailSection(
 function renderSections(context: SurfaceComponentContext): string {
   const documents =
     context.data?.status === 'READY'
-      ? (context.data.inquirySection ?? '') + (context.data.documentsSection ?? '')
+      ? (context.data.inquirySection ?? '') +
+        (context.data.documentsSection ?? '')
       : '';
   const layout =
     context.surface.layouts?.find((l) => l.body.mode === 'detail')?.body ??

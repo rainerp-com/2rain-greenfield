@@ -59,7 +59,7 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_cata
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   cal record; fiscal date; pivot_day date; whole_until date; edge_end date; books date; closed date;
   counter bigint; answer jsonb; meta jsonb; today date; BEGIN
-  IF NOT platform.ledger_report_access(company,released,pinned_fence,epoch) THEN RETURN NULL; END IF;
+  IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE THEN RETURN NULL; END IF;
   SELECT c.books_start, c.closed_through, n.last_number INTO books, closed, counter
     FROM platform.ledger_companies c JOIN platform.ledger_entry_counters n USING (tenant_id,environment_id,company_id)
     WHERE (c.tenant_id,c.environment_id,c.company_id)=(t,e,company);
@@ -70,7 +70,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF NOT FOUND THEN RETURN NULL; END IF;
   fiscal := make_date(extract(year FROM as_of)::integer - (extract(month FROM as_of)<cal.fiscal_month)::integer,cal.fiscal_month,1);
   IF detail THEN since_day := coalesce(since_day,fiscal); END IF;
-  IF page_size IS NULL OR page_size NOT BETWEEN 1 AND 50 OR NOT isfinite(as_of) OR
+  IF detail IS NULL OR show_zero IS NULL OR basis IS NULL OR page_size IS NULL OR page_size NOT BETWEEN 1 AND 50 OR NOT isfinite(as_of) OR
      (detail AND (NOT isfinite(since_day) OR since_day>as_of)) OR
      (show_zero AND (detail OR unit IS NULL)) OR (NOT detail AND wanted_account IS NOT NULL) OR
      basis NOT IN ('ordinary','fiscal','earnings') OR (NOT detail AND basis <> 'ordinary') OR
@@ -154,17 +154,22 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       entry_kind,source_type_id,record_id,source_header_revision::text,dr::text,cr::text,running::text
     FROM movement m WHERE seek IS NULL OR (currency_code COLLATE "C",m.entry_number,line_number)>(seek->>0,(seek->>1)::bigint,(seek->>2)::integer)
     ORDER BY currency_code COLLATE "C",m.entry_number,line_number LIMIT page_size+1
+  ), source_keys AS MATERIALIZED (
+    SELECT DISTINCT source_type_id,record_id,source_header_revision FROM movement WHERE record_id IS NOT NULL
   ), source_contract AS MATERIALIZED (
     SELECT north_star_internal.ledger_release_storage() AS storage,convert_from(b.canonical_bytes,'UTF8')::jsonb AS catalog
     FROM platform.tenant_release_chunk_links l JOIN platform.tenant_release_projection_links p USING (tenant_id,environment_id,release_id,projection_instance_id)
     JOIN platform.release_artifact_blobs b ON b.content_hash=l.chunk_hash AND b.artifact_kind='projectionChunk'
     WHERE (l.tenant_id,l.environment_id,l.release_id)=(t,e,released) AND p.projection_family_id='northstar.compiler:projection-family.query-catalog'
-      AND EXISTS(SELECT FROM gl_page WHERE record_id IS NOT NULL)
+      AND convert_from(b.canonical_bytes,'UTF8')::jsonb->>'kind'='queryCatalogPayload'
+      AND EXISTS(SELECT FROM source_keys)
+  ), sources AS MATERIALIZED (
+    SELECT k.*,north_star_internal.ledger_visible_source(t,e,company,k.source_type_id,k.record_id,k.source_header_revision,
+      sc.storage,sc.catalog) AS visible FROM source_keys k LEFT JOIN source_contract sc ON true
   ), safe_lines AS (
     SELECT p.*, (to_jsonb(p)-'source_type_id'-'record_id'-'source_header_revision') || jsonb_build_object('has_source',p.record_id IS NOT NULL)
-      || coalesce(north_star_internal.ledger_visible_source(t,e,company,p.source_type_id,p.record_id,p.source_header_revision::bigint,
-        sc.storage,sc.catalog),jsonb_build_object('source_type_id',NULL,'record_id',NULL,'source_header_revision',NULL)) AS body
-    FROM gl_page p LEFT JOIN source_contract sc ON true
+      || coalesce(s.visible,jsonb_build_object('source_type_id',NULL,'record_id',NULL,'source_header_revision',NULL)) AS body
+    FROM gl_page p LEFT JOIN sources s ON (s.source_type_id,s.record_id,s.source_header_revision)=(p.source_type_id,p.record_id,p.source_header_revision::bigint)
   )
   SELECT CASE WHEN NOT budget.ok OR (SELECT count(*) FROM grouped)>500 THEN '{"kind":"narrow"}'::jsonb ELSE
     jsonb_build_object('kind','page','meta',meta,'rows',coalesce(CASE WHEN detail THEN (SELECT jsonb_agg(body ORDER BY currency_code COLLATE "C",entry_number::bigint,line_number) FROM safe_lines)
@@ -172,7 +177,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       'summary',coalesce(CASE WHEN detail THEN (SELECT jsonb_agg(jsonb_build_object('currency_code',currency_code,'minor_unit',minor_unit,'account_id',account_id,'code',code,'label',label,
       'opening',opening::text,'debits',debits::text,'credits',credits::text,'closing',(opening+debits-credits)::text) ORDER BY currency_code COLLATE "C",code COLLATE "C",account_id) FROM grouped)
       ELSE (SELECT jsonb_agg(to_jsonb(p) ORDER BY currency_code COLLATE "C") FROM totals p) END,'[]'),
-      'chartVersion',(SELECT md5(string_agg(jsonb_build_array(account_id,code,label,class,currency_code,minor_unit)::text,',' ORDER BY currency_code COLLATE "C",account_id)) FROM grouped)) END INTO answer FROM budget;
+      'chartVersion',encode(sha256(convert_to(jsonb_build_array(
+        (SELECT jsonb_agg(jsonb_build_array(account_id,code,label,class,currency_code,minor_unit)
+           ORDER BY currency_code COLLATE "C",account_id) FROM grouped),
+        (SELECT jsonb_agg(visible ORDER BY source_type_id COLLATE "C",record_id,source_header_revision) FROM sources)
+      )::text,'UTF8')),'hex')) END INTO answer FROM budget;
   IF octet_length(answer::text)>2097152 THEN RETURN '{"kind":"narrow"}'::jsonb; END IF;
   RETURN answer; END $$;
 
@@ -182,4 +191,3 @@ REVOKE ALL ON FUNCTION north_star_internal.ledger_visible_source(uuid,uuid,uuid,
   platform.ledger_report_page(uuid,uuid,bigint,text,boolean,date,date,uuid,text,boolean,text,jsonb,integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.ledger_report_access(uuid,uuid,bigint,text),
   platform.ledger_report_page(uuid,uuid,bigint,text,boolean,date,date,uuid,text,boolean,text,jsonb,integer) TO north_star_runtime;
-

@@ -1,4 +1,4 @@
-import {reportReadRegistration} from './ledger-report-read-model.js';
+import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
   releaseDiffBinding,
@@ -1116,7 +1116,10 @@ export async function provisionLocalDemoReleaseAuthorization(
     granted: readonly CurrentPolicyPermissionBinding[],
   ) => [
     ...granted,
-    ...capabilityEngineGrants(operations, granted, [...capabilityFactories, reportReadRegistration], queries),
+    ...capabilityEngineGrants(operations, granted, capabilityFactories, {
+      queries,
+      registrations: [reportReadRegistration],
+    }),
   ];
   const bindings = [
     ...releasePolicyBindings(normalizedDefinitionBytes, true),

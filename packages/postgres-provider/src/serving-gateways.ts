@@ -1,4 +1,4 @@
-import {reportReadRegistration} from './ledger-report-read-model.js';
+import { reportReadRegistration } from './ledger-report-read-model.js';
 import {
   PostgresRecordTemplateLibrary,
   templatePermissionBindings,
@@ -151,7 +151,8 @@ export function composeServingGateways(
     options.monotonicMilliseconds,
   );
   const readModels = {
-    [reportReadRegistration.capabilityId]:reportReadRegistration.create(runtimePool),
+    [reportReadRegistration.capabilityId]:
+      reportReadRegistration.create(runtimePool),
     [BOOKING_USAGE_CAPABILITY]: bookingOwnerUsageReadModel(runtimePool),
     [BOOKING_AVAILABILITY_CAPABILITY]:
       bookingAvailabilityReadModel(runtimePool),

@@ -370,9 +370,14 @@ export function composedApplicationDefinition(): Record<string, unknown> {
     APPLICATION_NAMESPACE,
     merged(definitions, 'queries') as Record<string, unknown>[],
   );
-  const inquiries = journalInquiryDeclarations(APPLICATION_NAMESPACE, moduleQueries.find(
-    query => query.queryId === `${APPLICATION_NAMESPACE}:query.legal_entity_get`
-  )!, `${APPLICATION_NAMESPACE}:query.inventory_period_lock_get`);
+  const inquiries = journalInquiryDeclarations(
+    APPLICATION_NAMESPACE,
+    moduleQueries.find(
+      (query) =>
+        query.queryId === `${APPLICATION_NAMESPACE}:query.legal_entity_get`,
+    )!,
+    `${APPLICATION_NAMESPACE}:query.inventory_period_lock_get`,
+  );
   const queries = [
     ...inquiries.queries,
     // An item's value and cost, read in one company through Inventory's

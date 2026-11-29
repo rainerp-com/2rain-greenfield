@@ -1,117 +1,523 @@
 // postgres-suite: postgres-38 (estimate 65 s)
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
-import {startComposedApplication} from '../../apps/api/src/composition-root.js';
-import {SEMANTIC_QUERY_REQUEST_VERSION} from '../../packages/runtime/src/semantic-query-gateway.js';
-import {RecordInquirySchema} from '../../packages/runtime/src/record-inquiry.js';
-import {COMPANY,worldOver} from '../agent/agent-world.js';
-import {LINEAGE_INSTALL_VOLUME,withEphemeralPostgres} from '../helpers/postgres.js';
-import {seedBusinessCalendar} from '../helpers/business-calendar-seed.js';
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { RecordInquirySchema } from '../../packages/runtime/src/record-inquiry.js';
+import { COMPANY, worldOver } from '../agent/agent-world.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
 
-test('posted company books', {timeout:1_200_000}, async t=>{
-  await withEphemeralPostgres('ledger-inquiries',async ({pool,connection:c})=>{
-    const databaseUrl=`postgresql://${c.user}@${c.host}:${c.port}/${c.database}`;
-    const slug='ledger-inquiries';
-    const app=await startComposedApplication({databaseUrl,port:0,tenantSlug:slug});
-    const admin=await pool.connect();
-    const runtime=new pg.Pool({...c,user:'north_star_runtime',max:1});
-    try{
-      const b=randomUUID(),unknown=randomUUID(),cash=randomUUID(),revenue=randomUUID(),unused=randomUUID(),reader=randomUUID();
-      const world=worldOver(app.runtime,slug,databaseUrl,slug);
-      const ns='northstar.app:';
-      assert.equal((await world.invoke('legal_entity_create',{recordId:b,relations:{},values:{
-        [ns+'field.legal_entity_code']:'LRB',[ns+'field.legal_entity_name']:'Second company',[ns+'field.legal_entity_is_default']:false,[ns+'field.legal_entity_status']:ns+'option.legal_entity_status_active'
-      }})).outcome,'succeeded');
-      const {tenant_id,environment_id,release_id,fence}=(await admin.query<{tenant_id:string;environment_id:string;release_id:string;fence:string}>(
-        'SELECT p.* FROM platform.active_release_pointers p JOIN platform.tenants t ON t.id=p.tenant_id WHERE t.slug=$1',[slug])).rows[0]!;
-      const scopeSql="SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false)";
-      await admin.query(scopeSql,[tenant_id,environment_id,reader]);
-      await seedBusinessCalendar(admin,{tenantId:tenant_id,timeZone:'UTC',boundary:'00:00'});
-      await admin.query(`INSERT INTO platform.business_calendars(calendar_id,tenant_id,environment_id,company_id) VALUES ($1,$2,$3,$4)`,[COMPANY,tenant_id,environment_id,COMPANY]);
-      await admin.query(`INSERT INTO platform.business_calendar_versions(tenant_id,calendar_id,version,effective_from,time_zone,business_day_boundary,fiscal_year_start_month)
-        VALUES ($1,$2,1,'2026-01-01T10:00Z','America/Edmonton','04:00',4)`,[tenant_id,COMPANY]);
-      const role=randomUUID();
-      await admin.query("INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,'inquiry_only')",[tenant_id,environment_id,role]);
-      await admin.query("INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,'northstar.ledger:permission.journal_read','northstar.ledger:capability.journal')",[tenant_id,environment_id,role]);
-      await admin.query("INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)",[tenant_id,environment_id,reader,role,COMPANY]);
-      const epoch=(await admin.query<{epoch:string}>("SELECT 'northstar.current-policy/'||policy_version AS epoch FROM platform.current_policy_epochs WHERE (tenant_id,environment_id)=($1,$2)",[tenant_id,environment_id])).rows[0]!.epoch;
-      for(const company of [COMPANY,b]){
-        await admin.query('SELECT north_star_internal.ledger_provision_company($1)',[company]);
-        await admin.query("SELECT north_star_internal.ledger_set_books_start($1,'2026-01-01')",[company]);
-        for(const [id,code,kind,label,active] of [[cash,'1000','cash','Cash',true],[revenue,'4000','revenue','Revenue',true],[unused,'1009','cash','Dormant',false]])
-          await admin.query('SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,$6)',[company,id,code,'northstar.ledger:role.'+String(kind),label,active]);
-      }
-      const postArgs=(company:string,day:object,n:number,currency:string)=>[company,'manual',JSON.stringify(day),currency,
-        JSON.stringify([{accountId:cash,side:'D',amount:n},{accountId:revenue,side:'C',amount:n}]),JSON.stringify({operationReceiptId:randomUUID(),entryOrdinal:1})];
-      const write='north_star_internal.ledger_write_entry($1,$2,$3,$4,$5,$6)';
-      await admin.query('SELECT '+write,postArgs(b,{civil:'2026-10-15'},99999,'CAD'));
-      await admin.query('SELECT '+write,postArgs(COMPANY,{instant:'2026-10-16T09:59:59Z'},10500,'CAD'));
-      await admin.query('SELECT '+write,postArgs(COMPANY,{instant:'2026-10-16T10:00:00Z'},700,'CAD'));
-      await admin.query('SELECT '+write,postArgs(COMPANY,{civil:'2026-10-15'},900,'USD'));
-      const select='SELECT platform.ledger_report_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) AS page';
-      const client=await runtime.connect();
-      await client.query(scopeSql,[tenant_id,environment_id,reader]);
-      const report=(company=COMPANY,detail=false,from:string|null=null,account:string|null=null,unit:string|null=null,showZero=false)=>
-        client.query<{page:{rows:{dr:string;cr:string;code:string;label:string}[];summary:{currency_code:string;dr:string;cr:string;opening:string;closing:string}[];meta:{fiscal:string};kind:string}|null}>(select,[company,release_id,fence,epoch,detail,'2026-10-15',from,account,unit,showZero,'ordinary',null,50]).then(r=>r.rows[0]!.page);
-      try{
-        await t.test('foreign and unknown companies have identical unavailable responses',async()=>{
-          assert.equal(JSON.stringify(await report(b)),JSON.stringify(await report(unknown)),'company grant disclosed a foreign book');
-          assert.equal(await report(b),null);
+test('posted company books', { timeout: 1_200_000 }, async (t) => {
+  await withEphemeralPostgres(
+    'ledger-inquiries',
+    async ({ pool, connection: c }) => {
+      const databaseUrl = `postgresql://${c.user}@${c.host}:${c.port}/${c.database}`;
+      const slug = 'ledger-inquiries';
+      const app = await startComposedApplication({
+        databaseUrl,
+        port: 0,
+        tenantSlug: slug,
+      });
+      const admin = await pool.connect();
+      const runtime = new pg.Pool({ ...c, user: 'north_star_runtime', max: 1 });
+      try {
+        const b = randomUUID(),
+          unknown = randomUUID(),
+          cash = randomUUID(),
+          revenue = randomUUID(),
+          unused = randomUUID(),
+          reader = randomUUID();
+        const world = worldOver(app.runtime, slug, databaseUrl, slug);
+        const ns = 'northstar.app:';
+        assert.equal(
+          (
+            await world.invoke('legal_entity_create', {
+              recordId: b,
+              relations: {},
+              values: {
+                [ns + 'field.legal_entity_code']: 'LRB',
+                [ns + 'field.legal_entity_name']: 'Second company',
+                [ns + 'field.legal_entity_is_default']: false,
+                [ns + 'field.legal_entity_status']:
+                  ns + 'option.legal_entity_status_active',
+              },
+            })
+          ).outcome,
+          'succeeded',
+        );
+        const { tenant_id, environment_id, release_id, fence } = (
+          await admin.query<{
+            tenant_id: string;
+            environment_id: string;
+            release_id: string;
+            fence: string;
+          }>(
+            'SELECT p.* FROM platform.active_release_pointers p JOIN platform.tenants t ON t.id=p.tenant_id WHERE t.slug=$1',
+            [slug],
+          )
+        ).rows[0]!;
+        const scopeSql =
+          "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false)";
+        await admin.query(scopeSql, [tenant_id, environment_id, reader]);
+        await seedBusinessCalendar(admin, {
+          tenantId: tenant_id,
+          timeZone: 'UTC',
+          boundary: '00:00',
         });
-        await t.test('the posted balance uses one company and the inclusive company day',async()=>{
-          const page=(await report())!;
-          assert.deepEqual(page.summary.map(r=>[r.currency_code,r.dr,r.cr]),[['CAD','10500','10500'],['USD','900','900']],'mid-month company-day totals differ');
-          assert.deepEqual(page.rows.slice(0,2).map(r=>[r.code,r.dr,r.cr]),[['1000','10500','0'],['4000','0','10500']],'debit or credit on the wrong account');
-          assert.equal(page.meta.fiscal,'2026-04-01','the company fiscal calendar was ignored');
-          assert.ok((await report(COMPANY,false,null,null,'CAD',true))!.rows.some(r=>r.label==='Dormant' && r.dr==='0' && r.cr==='0'));
-        });
-        const gateway=async(detail:boolean,params:Record<string,string|number>)=>{
-          const local=detail?'bookkeeping_gl_detail':'bookkeeping_trial_balance';
-          const q=ns+'query.'+local;
-          return app.runtime.entry.run({headers:{authorization:'local'}},async view=>{
-            const result=await app.runtime.queryGateway.invoke(view,{schemaVersion:SEMANTIC_QUERY_REQUEST_VERSION,queryId:q,arguments:{recordId:COMPANY,[ns+'parameter.'+local+'_legal_entity_scope']:COMPANY,inquiry:params}});
-            assert.equal(result.outcome,'exact',JSON.stringify(result));
-            return RecordInquirySchema.parse(result.records[0]!.values[ns+'metric.'+local]);
-          });
-        };
-        await t.test('released trial balance opens the corresponding GL lines',async()=>{
-          const tb=await gateway(false,{asOf:'2026-10-15',pageSize:1});
-          assert.deepEqual(tb.tables[1]!.rows[0]!.cells,['CAD','105.00','105.00','0.00','Balanced']);
-          const drill=tb.tables[0]!.rows[0]!.drill!;
-          assert.equal(drill.queryId,ns+'query.bookkeeping_gl_detail');
-          const gl=await gateway(true,drill.parameters);
-          assert.deepEqual(gl.tables[0]!.rows[0]!.cells.slice(3),['0.00','105.00','0.00','105.00']);
-          assert.deepEqual(gl.tables[1]!.rows[0]!.cells.slice(9,13),['—','105.00','0.00','105.00']);
-          const second=await gateway(false,{asOf:'2026-10-15',pageSize:1,cursor:tb.next!});
-          assert.equal(second.tables[0]!.rows[0]!.cells[1],'4000');
-          await admin.query('SELECT '+write,postArgs(COMPANY,{civil:'2026-10-02'},100,'CAD'));
-          const stale=await gateway(false,{asOf:'2026-10-15',pageSize:1,cursor:tb.next!});
-          assert.equal(stale.tables.length,0);
-          assert.match(stale.notes.join(' '),/changed/u);
-          const range=await gateway(true,{from:'2026-10-15',asOf:'2026-10-16',currency:'CAD',account:cash,pageSize:1});
-          assert.deepEqual(range.tables[0]!.rows[0]!.cells.slice(3),['1.00','112.00','0.00','113.00']);
-          const glNext=await gateway(true,{from:'2026-10-15',asOf:'2026-10-16',currency:'CAD',account:cash,pageSize:1,cursor:range.next!});
-          assert.equal(glNext.tables[1]!.rows[0]!.cells[12],'113.00');
-        });
-        await t.test('previous fiscal earnings come only from completed pre-fiscal months',async()=>{
-          await admin.query('SELECT '+write,postArgs(COMPANY,{civil:'2026-03-12'},3000,'CAD'));
-          const p=(await report(COMPANY,false,null,null,'CAD'))!;
-          assert.deepEqual(p.rows.map(r=>[r.code,r.dr,r.cr]),[['1000','13600','0'],['4000','0','10600'],['','0','3000']],'prior earnings or partial month was lost');
-        });
-        await t.test('the report sees the snapshot at statement entry',async()=>{
-          const prior=(await report(COMPANY,false,null,null,'CAD'))!.summary;
-          // Feed the writing CTE into the read. The writer advances its command
-          // counter, but a STABLE report still reads the original statement snapshot.
-          const r=await admin.query<{page:{summary:unknown}}>(`WITH posted AS MATERIALIZED (SELECT ${write} AS id)
+        await admin.query(
+          `INSERT INTO platform.business_calendars(calendar_id,tenant_id,environment_id,company_id) VALUES ($1,$2,$3,$4)`,
+          [COMPANY, tenant_id, environment_id, COMPANY],
+        );
+        await admin.query(
+          `INSERT INTO platform.business_calendar_versions(tenant_id,calendar_id,version,effective_from,time_zone,business_day_boundary,fiscal_year_start_month)
+        VALUES ($1,$2,1,'2026-01-01T10:00Z','America/Edmonton','04:00',4)`,
+          [tenant_id, COMPANY],
+        );
+        const role = randomUUID();
+        await admin.query(
+          "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,'inquiry_only')",
+          [tenant_id, environment_id, role],
+        );
+        await admin.query(
+          "INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,'northstar.ledger:permission.journal_read','northstar.ledger:capability.journal')",
+          [tenant_id, environment_id, role],
+        );
+        await admin.query(
+          'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
+          [tenant_id, environment_id, reader, role, COMPANY],
+        );
+        const epoch = (
+          await admin.query<{ epoch: string }>(
+            "SELECT 'northstar.current-policy/'||policy_version AS epoch FROM platform.current_policy_epochs WHERE (tenant_id,environment_id)=($1,$2)",
+            [tenant_id, environment_id],
+          )
+        ).rows[0]!.epoch;
+        for (const company of [COMPANY, b]) {
+          await admin.query(
+            'SELECT north_star_internal.ledger_provision_company($1)',
+            [company],
+          );
+          await admin.query(
+            "SELECT north_star_internal.ledger_set_books_start($1,'2026-01-01')",
+            [company],
+          );
+          for (const [id, code, kind, label, active] of [
+            [cash, '1000', 'cash', 'Cash', true],
+            [revenue, '4000', 'revenue', 'Revenue', true],
+            [unused, '1009', 'cash', 'Dormant', false],
+          ])
+            await admin.query(
+              'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,$6)',
+              [
+                company,
+                id,
+                code,
+                'northstar.ledger:role.' + String(kind),
+                label,
+                active,
+              ],
+            );
+        }
+        const postArgs = (
+          company: string,
+          day: object,
+          n: number,
+          currency: string,
+        ) => [
+          company,
+          'manual',
+          JSON.stringify(day),
+          currency,
+          JSON.stringify([
+            { accountId: cash, side: 'D', amount: n },
+            { accountId: revenue, side: 'C', amount: n },
+          ]),
+          JSON.stringify({ operationReceiptId: randomUUID(), entryOrdinal: 1 }),
+        ];
+        const write =
+          'north_star_internal.ledger_write_entry($1,$2,$3,$4,$5,$6)';
+        await admin.query(
+          'SELECT ' + write,
+          postArgs(b, { civil: '2026-10-15' }, 99999, 'CAD'),
+        );
+        await admin.query(
+          'SELECT ' + write,
+          postArgs(COMPANY, { instant: '2026-10-16T09:59:59Z' }, 10500, 'CAD'),
+        );
+        await admin.query(
+          'SELECT ' + write,
+          postArgs(COMPANY, { instant: '2026-10-16T10:00:00Z' }, 700, 'CAD'),
+        );
+        await admin.query(
+          'SELECT ' + write,
+          postArgs(COMPANY, { civil: '2026-10-15' }, 900, 'USD'),
+        );
+        const select =
+          'SELECT platform.ledger_report_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) AS page';
+        const client = await runtime.connect();
+        await client.query(scopeSql, [tenant_id, environment_id, reader]);
+        const report = (
+          company = COMPANY,
+          detail = false,
+          from: string | null = null,
+          account: string | null = null,
+          unit: string | null = null,
+          showZero = false,
+        ) =>
+          client
+            .query<{
+              page: {
+                rows: { dr: string; cr: string; code: string; label: string }[];
+                summary: {
+                  currency_code: string;
+                  dr: string;
+                  cr: string;
+                  opening: string;
+                  closing: string;
+                }[];
+                meta: { fiscal: string };
+                kind: string;
+              } | null;
+            }>(select, [
+              company,
+              release_id,
+              fence,
+              epoch,
+              detail,
+              '2026-10-15',
+              from,
+              account,
+              unit,
+              showZero,
+              'ordinary',
+              null,
+              50,
+            ])
+            .then((r) => r.rows[0]!.page);
+        try {
+          await t.test(
+            'foreign and unknown companies have identical unavailable responses',
+            async () => {
+              assert.equal(
+                JSON.stringify(await report(b)),
+                JSON.stringify(await report(unknown)),
+                'company grant disclosed a foreign book',
+              );
+              assert.equal(await report(b), null);
+            },
+          );
+          await t.test(
+            'the posted balance uses one company and the inclusive company day',
+            async () => {
+              const page = (await report())!;
+              assert.deepEqual(
+                page.summary.map((r) => [r.currency_code, r.dr, r.cr]),
+                [
+                  ['CAD', '10500', '10500'],
+                  ['USD', '900', '900'],
+                ],
+                'mid-month company-day totals differ',
+              );
+              assert.deepEqual(
+                page.rows.slice(0, 2).map((r) => [r.code, r.dr, r.cr]),
+                [
+                  ['1000', '10500', '0'],
+                  ['4000', '0', '10500'],
+                ],
+                'debit or credit on the wrong account',
+              );
+              assert.equal(
+                page.meta.fiscal,
+                '2026-04-01',
+                'the company fiscal calendar was ignored',
+              );
+              assert.ok(
+                (await report(
+                  COMPANY,
+                  false,
+                  null,
+                  null,
+                  'CAD',
+                  true,
+                ))!.rows.some(
+                  (r) => r.label === 'Dormant' && r.dr === '0' && r.cr === '0',
+                ),
+              );
+            },
+          );
+          const gateway = async (
+            detail: boolean,
+            params: Record<string, string | number>,
+          ) => {
+            const local = detail
+              ? 'bookkeeping_gl_detail'
+              : 'bookkeeping_trial_balance';
+            const q = ns + 'query.' + local;
+            return app.runtime.entry.run(
+              { headers: { authorization: 'local' } },
+              async (view) => {
+                const result = await app.runtime.queryGateway.invoke(view, {
+                  schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                  queryId: q,
+                  arguments: {
+                    recordId: COMPANY,
+                    [ns + 'parameter.' + local + '_legal_entity_scope']:
+                      COMPANY,
+                    inquiry: params,
+                  },
+                });
+                assert.equal(result.outcome, 'exact', JSON.stringify(result));
+                return RecordInquirySchema.parse(
+                  result.records[0]!.values[ns + 'metric.' + local],
+                );
+              },
+            );
+          };
+          await t.test(
+            'released trial balance opens the corresponding GL lines',
+            async () => {
+              const tb = await gateway(false, {
+                asOf: '2026-10-15',
+                pageSize: 1,
+              });
+              assert.deepEqual(
+                tb.tables[1]!.rows[0]!.cells,
+                ['CAD', '105.00', '105.00', '0.00', 'Balanced'],
+                'released report returned the wrong CAD footer',
+              );
+              const url = new URL('/', app.baseUrl);
+              url.searchParams.set(
+                'surface',
+                ns + 'surface.legal_entity_detail',
+              );
+              url.searchParams.set('record', COMPANY);
+              url.searchParams.set(
+                'inquiry',
+                ns + 'query.bookkeeping_trial_balance',
+              );
+              url.searchParams.set('inquiry.asOf', '2026-10-15');
+              const html = await (await fetch(url)).text();
+              for (const expected of [
+                'General ledger detail',
+                '105.00',
+                'Whole trial balance',
+                'Balanced',
+              ])
+                assert.ok(
+                  html.includes(expected),
+                  'company page missing ' + expected,
+                );
+              const drill = tb.tables[0]!.rows[0]!.drill!;
+              assert.equal(drill.queryId, ns + 'query.bookkeeping_gl_detail');
+              const gl = await gateway(true, drill.parameters);
+              assert.deepEqual(gl.tables[0]!.rows[0]!.cells.slice(3), [
+                '0.00',
+                '105.00',
+                '0.00',
+                '105.00',
+              ]);
+              assert.deepEqual(gl.tables[1]!.rows[0]!.cells.slice(9, 13), [
+                '—',
+                '105.00',
+                '0.00',
+                '105.00',
+              ]);
+              const second = await gateway(false, {
+                asOf: '2026-10-15',
+                pageSize: 1,
+                cursor: tb.next!,
+              });
+              assert.equal(second.tables[0]!.rows[0]!.cells[1], '4000');
+              await admin.query(
+                'SELECT ' + write,
+                postArgs(COMPANY, { civil: '2026-10-02' }, 100, 'CAD'),
+              );
+              const stale = await gateway(false, {
+                asOf: '2026-10-15',
+                pageSize: 1,
+                cursor: tb.next!,
+              });
+              assert.equal(stale.tables.length, 0);
+              assert.match(stale.notes.join(' '), /changed/u);
+              const range = await gateway(true, {
+                from: '2026-10-15',
+                asOf: '2026-10-16',
+                currency: 'CAD',
+                account: cash,
+                pageSize: 1,
+              });
+              assert.deepEqual(range.tables[0]!.rows[0]!.cells.slice(3), [
+                '1.00',
+                '112.00',
+                '0.00',
+                '113.00',
+              ]);
+              const glNext = await gateway(true, {
+                from: '2026-10-15',
+                asOf: '2026-10-16',
+                currency: 'CAD',
+                account: cash,
+                pageSize: 1,
+                cursor: range.next!,
+              });
+              assert.equal(glNext.tables[1]!.rows[0]!.cells[12], '113.00');
+            },
+          );
+          await t.test(
+            'previous fiscal earnings come only from completed pre-fiscal months',
+            async () => {
+              await admin.query(
+                'SELECT ' + write,
+                postArgs(COMPANY, { civil: '2026-03-12' }, 3000, 'EUR'),
+              );
+              await admin.query(
+                'SELECT ' + write,
+                postArgs(COMPANY, { civil: '2026-10-15' }, 500, 'EUR'),
+              );
+              const p = (await report(COMPANY, false, null, null, 'EUR'))!;
+              assert.deepEqual(
+                p.rows.map((r) => [r.code, r.dr, r.cr]),
+                [
+                  ['1000', '3500', '0'],
+                  ['4000', '0', '500'],
+                  ['', '0', '3000'],
+                ],
+                'prior earnings or partial month was lost',
+              );
+            },
+          );
+          await t.test(
+            'journal access alone withholds stored document identifiers',
+            async () => {
+              const type = ns + 'entity.purchase_order';
+              const recordId = randomUUID();
+              await admin.query('SELECT ' + write, [
+                COMPANY,
+                'posting',
+                JSON.stringify({ instant: '2026-10-13T18:00:00Z' }),
+                'USD',
+                JSON.stringify([
+                  {
+                    accountId: cash,
+                    roleId: 'northstar.ledger:role.cash',
+                    side: 'D',
+                    amount: 1,
+                  },
+                  {
+                    accountId: revenue,
+                    roleId: 'northstar.ledger:role.revenue',
+                    side: 'C',
+                    amount: 1,
+                  },
+                ]),
+                JSON.stringify({
+                  sourceTypeId: type,
+                  recordId,
+                  sourceHeaderRevision: 1,
+                  sourceLineSetVersion: 1,
+                  ruleId: 'example.app:rule.issue',
+                  ruleVersion: 1,
+                }),
+              ]);
+              const result = await report(
+                COMPANY,
+                true,
+                '2026-10-13',
+                cash,
+                'USD',
+              );
+              assert.ok(
+                result && !JSON.stringify(result).includes(recordId),
+                'source identifier disclosed',
+              );
+              const posting = result.rows.find(
+                (r) => 'entry_kind' in r && r.entry_kind === 'posting',
+              );
+              assert.ok(
+                posting &&
+                  'has_source' in posting &&
+                  posting.has_source &&
+                  'record_id' in posting &&
+                  posting.record_id === null,
+                'withheld and absent source references were indistinguishable',
+              );
+            },
+          );
+          await t.test(
+            'the group ceiling returns no partial footer',
+            async () => {
+              await admin.query('BEGIN');
+              try {
+                await admin.query(
+                  `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,label)
+              SELECT $1,$2,$3,gen_random_uuid(),'A'||i,'northstar.ledger:role.cash','Account '||i FROM generate_series(1,501) i`,
+                  [tenant_id, environment_id, COMPANY],
+                );
+                const answer = await admin.query(select, [
+                  COMPANY,
+                  release_id,
+                  fence,
+                  epoch,
+                  false,
+                  '2026-10-15',
+                  null,
+                  null,
+                  'CAD',
+                  true,
+                  'ordinary',
+                  null,
+                  50,
+                ]);
+                assert.deepEqual(answer.rows[0].page, { kind: 'narrow' });
+              } finally {
+                await admin.query('ROLLBACK');
+              }
+            },
+          );
+          await t.test(
+            'the report sees the snapshot at statement entry',
+            async () => {
+              const prior = (await report(COMPANY, false, null, null, 'CAD'))!
+                .summary;
+              // Feed the writing CTE into the read. The writer advances its command
+              // counter, but a STABLE report still reads the original statement snapshot.
+              const r = await admin.query<{ page: { summary: unknown } }>(
+                `WITH posted AS MATERIALIZED (SELECT ${write} AS id)
             SELECT platform.ledger_report_page($1,$7,$8,$9,false,'2026-10-15',NULL,NULL,'CAD',false,'ordinary',NULL,
-              CASE WHEN posted.id IS NOT NULL THEN 50 ELSE 1 END) AS page FROM posted`,[...postArgs(COMPANY,{civil:'2026-10-14'},123,'CAD'),release_id,fence,epoch]);
-          assert.deepEqual(r.rows[0]!.page.summary,prior,'report mixed snapshots within a statement');
-          assert.notDeepEqual((await report(COMPANY,false,null,null,'CAD'))!.summary,prior);
-        });
-      }finally{client.release();}
-    }finally{admin.release();await runtime.end();await app.close();}
-  },LINEAGE_INSTALL_VOLUME);
+              CASE WHEN posted.id IS NOT NULL THEN 50 ELSE 1 END) AS page FROM posted`,
+                [
+                  ...postArgs(COMPANY, { civil: '2026-10-14' }, 123, 'CAD'),
+                  release_id,
+                  fence,
+                  epoch,
+                ],
+              );
+              assert.deepEqual(
+                r.rows[0]!.page.summary,
+                prior,
+                'report mixed snapshots within a statement',
+              );
+              assert.notDeepEqual(
+                (await report(COMPANY, false, null, null, 'CAD'))!.summary,
+                prior,
+              );
+            },
+          );
+        } finally {
+          client.release();
+        }
+      } finally {
+        admin.release();
+        await runtime.end();
+        await app.close();
+      }
+    },
+    LINEAGE_INSTALL_VOLUME,
+  );
 });
-

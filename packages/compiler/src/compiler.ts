@@ -1,4 +1,7 @@
-import {hasRecordInquiries, RECORD_INQUIRY_QUERY_READER} from '../../canonical-model/src/read-model-dependencies.js';
+import {
+  hasRecordInquiries,
+  RECORD_INQUIRY_QUERY_READER,
+} from '../../canonical-model/src/read-model-dependencies.js';
 import {
   DATE_TIME_COMPONENTS,
   dateTimeComponentId,
@@ -1779,7 +1782,9 @@ function decorateV3ProjectionPlans(
                 minimumVersion: Math.max(
                   plan.requiredRuntimeCapability.minimumVersion,
                   hasListSums ? 3 : 2,
-                  hasRecordInquiries(packageRevision) ? RECORD_INQUIRY_QUERY_READER : 0,
+                  hasRecordInquiries(packageRevision)
+                    ? RECORD_INQUIRY_QUERY_READER
+                    : 0,
                   hasBookingUsage(packageRevision)
                     ? BOOKING_USAGE_QUERY_READER
                     : 0,
@@ -2520,20 +2525,22 @@ function verifyCompleteness(
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
     // X12: the derived-total reader tops the query ladder.
-    (hasRecordInquiries(packageRevision) ? queryFloor !== RECORD_INQUIRY_QUERY_READER : lineTotalsOf(packageRevision).derivedTotals.size > 0
-      ? queryFloor !== DERIVED_TOTAL_QUERY_READER
-      : hasBookingAvailability(packageRevision)
-        ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
-        : lineTotalsOf(packageRevision).rollups.size > 0
-          ? queryFloor !== ROLLUP_QUERY_READER
-          : hasBookingUsage(packageRevision) ||
-              declaresOptionalReadModelDependency(packageRevision.queries)
-            ? queryFloor !==
-              (declaresOptionalReadModelDependency(packageRevision.queries)
-                ? OPTIONAL_DEPENDENCY_QUERY_READER
-                : BOOKING_USAGE_QUERY_READER)
-            : declaredDisplays &&
-              queryFloor !== CALCULATED_DISPLAY_QUERY_READER) ||
+    (hasRecordInquiries(packageRevision)
+      ? queryFloor !== RECORD_INQUIRY_QUERY_READER
+      : lineTotalsOf(packageRevision).derivedTotals.size > 0
+        ? queryFloor !== DERIVED_TOTAL_QUERY_READER
+        : hasBookingAvailability(packageRevision)
+          ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
+          : lineTotalsOf(packageRevision).rollups.size > 0
+            ? queryFloor !== ROLLUP_QUERY_READER
+            : hasBookingUsage(packageRevision) ||
+                declaresOptionalReadModelDependency(packageRevision.queries)
+              ? queryFloor !==
+                (declaresOptionalReadModelDependency(packageRevision.queries)
+                  ? OPTIONAL_DEPENDENCY_QUERY_READER
+                  : BOOKING_USAGE_QUERY_READER)
+              : declaredDisplays &&
+                queryFloor !== CALCULATED_DISPLAY_QUERY_READER) ||
     ((declaredRules || declaredDisplays) &&
       (ruleReference?.instanceId !==
         `${packageRevision.package.namespace}:projection.formula-rule` ||

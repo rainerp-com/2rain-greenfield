@@ -87,7 +87,10 @@ import {
   OPEN_ITEM_POSTING_READER,
 } from './open-item.js';
 import { POPUP_READER } from './popup-actions.js';
-import { RECORD_INQUIRY_QUERY_READER, OPTIONAL_DEPENDENCY_QUERY_READER } from './read-model-dependencies.js';
+import {
+  RECORD_INQUIRY_QUERY_READER,
+  OPTIONAL_DEPENDENCY_QUERY_READER,
+} from './read-model-dependencies.js';
 import {
   RECORD_TEMPLATE_OPERATION_READER,
   RECORD_TEMPLATE_READER,

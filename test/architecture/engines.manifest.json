@@ -148,7 +148,11 @@
       ],
       "adr": "docs/decisions/ADR-0093-ledger-and-posting-rules.md",
       "adrNote": "ACCOUNTING-1 s0 landed the ADR only, so the ledger owns no files yet. Slice 1a-ii adds the local names of its registered capabilities (northstar.ledger:capability.<name>; the post is general_ledger): engine names, not first-party vocabulary. 'ledger' alone is ordinary English (the stock ledger, ledger styles), so it counts only in ID position (northstar.ledger).",
-      "files": ["packages/canonical-model/src/ledger-report.ts", "packages/postgres-provider/src/ledger-report-read-model.ts", "db/migrations/0087_ledger_report_reads.sql"]
+      "files": [
+        "packages/canonical-model/src/ledger-report.ts",
+        "packages/postgres-provider/src/ledger-report-read-model.ts",
+        "db/migrations/0087_ledger_report_reads.sql"
+      ]
     },
     {
       "id": "open-item",

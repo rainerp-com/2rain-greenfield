@@ -87,7 +87,11 @@ export interface ReportSnapshot {
 const key = randomBytes(32);
 export const reportHash = (v: unknown) =>
   createHash('sha256').update(canonicalize(v)).digest('hex');
-export const sealReportCursor = (value: {binding:string; last:string; expires:number}) => {
+export const sealReportCursor = (value: {
+  binding: string;
+  last: string;
+  expires: number;
+}) => {
   const data = Buffer.from(JSON.stringify(value)).toString('base64url');
   return (
     data + '.' + createHmac('sha256', key).update(data).digest('base64url')
@@ -276,7 +280,11 @@ export function reportPage(
   const groups = snapshot.groups.slice(start, start + req.pageSize);
   const next =
     start + groups.length < snapshot.groups.length
-      ? sealReportCursor({ binding, last: rowKey(groups.at(-1)!), expires: now + 900_000 })
+      ? sealReportCursor({
+          binding,
+          last: rowKey(groups.at(-1)!),
+          expires: now + 900_000,
+        })
       : null;
   return {
     kind: 'page',
