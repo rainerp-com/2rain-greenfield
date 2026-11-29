@@ -6,6 +6,7 @@ import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
   type StorageTransitionEnvelope,
+  type VerificationPlanPayloadV1,
 } from '../../packages/compiler/src/index.js';
 import {
   applyCustomizationPatches,
@@ -133,7 +134,11 @@ test('the visual field controls and generated drafter schemas carry the scope', 
 
 test('the compiler uses exact scope columns and a partial index, and replays independent edits after a label change', async () => {
   const stage1 = patch({ kind: 'changeSet', patches: [type, lines] });
-  const stage2 = patch({ kind: 'changeSet', patches: [add, arrange] });
+  const tag = {
+    ...add,
+    field: { type: 'text', label: 'Tag', unique: 'everywhere' },
+  };
+  const stage2 = patch({ kind: 'changeSet', patches: [add, tag, arrange] });
   const chain = [stage1, stage2];
   const prior = applyCustomizationPatches(base, [stage1]);
   assert.ok(prior.status === 'applied');
@@ -167,6 +172,15 @@ test('the compiler uses exact scope columns and a partial index, and replays ind
     JSON.stringify(response.status === 'compiled' ? null : response),
   );
   const { compiled } = parseSerializedRelease(response.steps.at(-1)!.release);
+  const probes = projectionPayload<VerificationPlanPayloadV1>(
+    compiled,
+    PROJECTION_FAMILY_IDS.verificationPlan,
+  )
+    .scenarios.filter((s) => s.kind === 'uniquenessFold')
+    .map((s) => s.subjectId);
+  assert.ok(probes.includes('northstar.app:field.custom_asset_lines_serial'));
+  assert.ok(probes.includes('northstar.app:field.custom_asset_plate'));
+  assert.ok(!probes.includes('northstar.app:field.custom_asset_tag'));
   const ref = compiled.bundle.releaseManifest.projections.find(
     (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
   );

@@ -1546,6 +1546,7 @@ function assertFormulaScenarioCoverage(
 
 class SemanticVerificationExecutor {
   readonly #formulaFixtures = new Map<string, FormulaFixtures>();
+  readonly #probeableUniqueFields = new Set<string>();
   readonly #arrangedLegalEntityIds = new Set<string>();
   readonly #createdRecords: VerificationRecord[] = [];
   readonly #excludedFieldsByEntity = new Map<string, Set<string>>();
@@ -1611,6 +1612,8 @@ class SemanticVerificationExecutor {
         : [],
     );
     for (const scenario of plan.scenarios) {
+      if (scenario.kind === 'uniquenessFold')
+        this.#probeableUniqueFields.add(scenario.subjectId);
       if (scenario.kind === 'formulaValidation') {
         this.#formulaFixtures.set(
           scenario.subjectId,
@@ -2208,7 +2211,11 @@ class SemanticVerificationExecutor {
     );
     const unique = this.#createOperation(
       scenario.entityId,
-    ).inputContract.fields.find((field) => field.normalization !== 'none');
+    ).inputContract.fields.find(
+      (field) =>
+        field.normalization !== 'none' &&
+        this.#probeableUniqueFields.has(field.fieldId),
+    );
     const rejection = unique
       ? await this.#captureRejection(
           this.#create(

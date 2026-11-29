@@ -32,8 +32,13 @@ test(
           const activate = async (patch: unknown) => {
             const draft = await opened.service.draft(patch, 'visualBuilder');
             assert.ok(draft.status === 'drafted', JSON.stringify(draft));
-            await opened.service.approve(draft.patchId);
-            await opened.service.activate(draft.patchId);
+            await assert.doesNotReject(
+              async () => {
+                await opened.service.approve(draft.patchId);
+                await opened.service.activate(draft.patchId);
+              },
+              'Activate ' + JSON.stringify(patch),
+            );
           };
           await activate({
             kind: 'changeSet',
@@ -71,6 +76,7 @@ test(
             await assert.rejects(request, {
               code: 'MODULE_UNIQUE_VIOLATION',
               subjectId: field(suffix),
+              details: { fieldId: field(suffix) },
               message: `"${label}" already has this value on another active record.`,
             });
           };

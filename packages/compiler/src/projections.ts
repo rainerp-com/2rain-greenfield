@@ -491,7 +491,11 @@ export function lowerBaseProjectionPayloads(
       PROJECTION_FAMILY_IDS.verificationPlan,
       namespace,
       packageScope,
-      verificationPlanPayload(verificationPackageRevision, formulaRules),
+      verificationPlanPayload(
+        verificationPackageRevision,
+        formulaRules,
+        previousStorageTarget,
+      ),
     ),
   ];
   if (isModuleV1) {
@@ -2660,6 +2664,7 @@ function agentFigureLabels(figures: SurfaceListFigures) {
 function verificationPlanPayload(
   packageRevision: VersionedNormalizedApplicationPackage,
   formulaRules: FormulaRulePayload | null,
+  previousStorageTarget: StorageTargetPayloadV1 | null,
 ): unknown {
   const scenarios: Array<Record<string, unknown>> = [];
   const addScenario = (scenario: Record<string, unknown>) => {
@@ -2784,7 +2789,19 @@ function verificationPlanPayload(
         subjectId: field.fieldId,
       });
     }
-    if (foldsUniqueText(field)) {
+    // On a populated table the approved attempt builds and verifies the new
+    // index after admission. Probe its enforcement on subsequent releases;
+    // indexes on same-plan tables are already present during admission.
+    const existingTable = uniqueScope(field.businessKey)
+      ? previousStorageTarget?.entities.find(
+          (e) => e.entityId === field.entity.targetId,
+        )
+      : undefined;
+    if (
+      foldsUniqueText(field) &&
+      (!existingTable ||
+        existingTable.columns.some((c) => c.canonicalFieldId === field.fieldId))
+    ) {
       addScenario({
         entityId: field.entity.targetId,
         kind: 'uniquenessFold',
