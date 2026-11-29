@@ -2,8 +2,7 @@
 -- determines which accounts this request may read.
 CREATE FUNCTION platform.open_item_issue_posting_review(released uuid, operation text, item_id uuid, company uuid)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE plan jsonb; rows jsonb; minor smallint;
-BEGIN
+DECLARE plan jsonb; rows jsonb; minor smallint; BEGIN
   plan := platform.open_item_post_preview(released, operation, item_id, company);
   SELECT jsonb_agg(leg || jsonb_build_object('code', a.account_code, 'label', a.label) ORDER BY n)
     INTO rows FROM jsonb_array_elements(plan->'legs') WITH ORDINALITY AS legs(leg,n)
