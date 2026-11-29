@@ -1,3 +1,4 @@
+// postgres-suite: postgres-3 (estimate 49 s)
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

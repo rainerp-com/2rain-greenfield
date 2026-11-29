@@ -125,3 +125,61 @@ test('main-evidence.yml runs the changed controls on every push to main, read-on
   ))
     assert.equal(m[1], '${{ github.sha }}');
 });
+
+test('queue reuse requires the exact successful full run and its successful reachability job', async () => {
+  const decideReuse = await load();
+  const job = {
+    name: `Executed-file reachability (full ${sha})`,
+    conclusion: 'success',
+  };
+  const run = { ...good, event: 'merge_group', jobs: [job] };
+  const reuse = (changes: object) =>
+    decideReuse({ sha, tier: 'full', runs: [{ ...run, ...changes }] }).reuse;
+  assert.equal(reuse({}), true);
+  assert.equal(
+    reuse({ conclusion: 'failure' }),
+    false,
+    'failed queue run reused',
+  );
+  assert.equal(reuse({ head_sha: other }), false, 'other queue SHA reused');
+  assert.equal(reuse({ display_title: `CI quick · ${sha}` }), false);
+  assert.equal(reuse({ jobs: [] }), false);
+  for (const changes of [
+    { name: `Executed-file reachability (full ${other})` },
+    { name: `Executed-file reachability (quick ${sha})` },
+    { conclusion: 'failure' },
+    { conclusion: 'skipped' },
+  ])
+    assert.equal(reuse({ jobs: [{ ...job, ...changes }] }), false);
+});
+
+test('reuse reads the matching queue attempt and propagates a failed jobs lookup', async () => {
+  const { lookupReuse } = await import(
+    pathToFileURL(resolve('.github/scripts/main-push-reuse.mjs')).href
+  );
+  const run = { ...good, event: 'merge_group', run_attempt: 2 };
+  const runPath = `workflows/ci.yml/runs?head_sha=${sha}&status=completed&per_page=100`;
+  const jobsPath = 'runs/7/attempts/2/jobs?per_page=100&page=';
+  const get = (path: string) => {
+    if (path === runPath) return { workflow_runs: [run] };
+    if (path === jobsPath + '1')
+      return { jobs: Array(100).fill({ name: 'other' }) };
+    assert.equal(path, jobsPath + '2');
+    return {
+      jobs: [
+        {
+          name: `Executed-file reachability (full ${sha})`,
+          conclusion: 'success',
+        },
+      ],
+    };
+  };
+  assert.equal((await lookupReuse(sha, 'full', get)).reuse, true);
+  await assert.rejects(
+    lookupReuse(sha, 'full', (path: string) => {
+      if (path === runPath) return { workflow_runs: [good, run] };
+      throw new Error('jobs lookup unavailable');
+    }),
+    /jobs lookup unavailable/u,
+  );
+});

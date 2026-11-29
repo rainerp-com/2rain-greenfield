@@ -30,7 +30,8 @@ import {
   parseNormalizedApplicationPackageJson,
 } from '@north-star/canonical-model';
 import {
-  compileInSandbox,
+  compileInSandboxWithStepCache,
+  createSandboxStepCache,
   SandboxFailure,
   finalFormulaConflict,
   UPGRADE_CODES_V1,
@@ -488,6 +489,13 @@ interface ActiveState extends ReleaseState {
 
 export class PostgresCustomizationService {
   readonly #tip: ParsedRelease;
+  /**
+   * G18: compiled steps by the digest of their inputs, so reproducing a
+   * recorded chain compiles only the links this service has not compiled.
+   * Per instance (one workspace); every returned step is still checked
+   * against its record by the caller.
+   */
+  readonly #steps = createSandboxStepCache();
 
   #runtimeContext: TrustedRequestContext | undefined;
 
@@ -2962,7 +2970,7 @@ export class PostgresCustomizationService {
         'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
         'The historical compile has no recorded permission acknowledgement.',
       );
-    const response = await compileInSandbox(
+    const response = await compileInSandboxWithStepCache(
       {
         acknowledgement: this.options.acknowledgement,
         ...(activeRoleKeys && { activeRoleKeys }),
@@ -2983,6 +2991,7 @@ export class PostgresCustomizationService {
         startAt,
         ...(upgrade ? { upgradeBaseRoot: base.compiled.releaseRoot } : {}),
       },
+      this.#steps,
       this.options.sandbox,
     );
     if (response.status === 'compiled') return response;
