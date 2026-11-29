@@ -1,3 +1,4 @@
+import { ENGINE_TRANSITION_TRIGGER_READER } from '../../packages/canonical-model/src/workflows.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -28,7 +29,6 @@ import {
 import {
   PROJECTION_FAMILY_IDS,
   compileApplication,
-  workflowTransitionTargets,
 } from '../../packages/compiler/src/index.js';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
 import { assertPinnedOperationDefinition } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -353,58 +353,40 @@ test('DOCUMENT-POSTING: each misbound block is refused with its reason', () => {
   );
 });
 
-test('DOCUMENT-POSTING amendment 10: a recordTransitioned workflow on the posting machine is refused by name', () => {
-  // The post moves the draft Ready -> Posted through the engine's definer,
-  // which is no declared transition, so "every transition is generic" alone
-  // would admit the machine and a workflow on it would silently miss the post.
-  const draft = id('entity', 'bookkeeping_draft');
-  const lifecycle = id('machine', 'bookkeeping_draft_lifecycle');
+test('both the generic and posting edges of a subscribed document need the engine writer rung', () => {
   const app = source();
+  const draft = id('entity', 'bookkeeping_draft');
+  const ready = id('state', 'bookkeeping_draft_state_ready');
+  const posted = id('state', 'bookkeeping_draft_state_posted');
+  const trigger = {
+    kind: 'recordTransitioned',
+    triggerVersion: 'v1',
+    recordTypeId: draft,
+    toStateId: ready,
+  };
   app.workflows = [
     {
-      workflowId: 'after-ready',
       schemaVersion: 'v6',
-      trigger: {
-        kind: 'recordTransitioned',
-        triggerVersion: 'v1',
-        recordTypeId: draft,
-        toStateId: id('state', 'bookkeeping_draft_state_ready'),
-      },
+      workflowId: 'after-ready',
+      trigger,
       bodyDigest: 'a'.repeat(64),
       grants: { queries: [], operations: [] },
     },
   ];
-  const result = compileApplication(compilerInput(normalizedBytes(app)));
-  assert.equal(
-    result.status,
-    'failed',
-    'the workflow on the posting machine compiled',
-  );
-  const refusal = result.diagnostics.find(
-    (d) => d.code === 'COMPILER_TYPE_INVALID' && d.path === '$.workflows',
-  );
-  assert.ok(refusal, JSON.stringify(result.diagnostics));
-  assert.match(
-    JSON.stringify(refusal),
-    new RegExp(lifecycle.replaceAll('.', '\\.'), 'u'),
-  );
-  assert.match(refusal.rule ?? '', /declared operation block/u);
-  // The block is what refuses: the same machine without it is admitted.
-  const normalized = normalizeApplicationPackage(
-    source() as never,
-  ) as unknown as Parameters<typeof workflowTransitionTargets>[0];
-  assert.equal(workflowTransitionTargets(normalized).has(draft), false);
-  const unbound = {
-    ...normalized,
-    operations: (normalized.operations ?? []).map((operation) => ({
-      ...operation,
-      documentPosting: undefined,
-    })),
-  };
-  assert.equal(
-    workflowTransitionTargets(unbound).get(draft)?.machineId,
-    lifecycle,
-  );
+  for (const to of [ready, posted]) {
+    trigger.toStateId = to;
+    const compiled = mustCompile(compilerInput(normalizedBytes(app)));
+    assert.equal(
+      compiled.bundle.releaseManifest.projections.find(
+        (ref) => ref.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+      )?.requiredRuntimeCapability.minimumVersion,
+      ENGINE_TRANSITION_TRIGGER_READER,
+    );
+  }
+  post(app).lifecycle = 'retired';
+  const retired = compileApplication(compilerInput(normalizedBytes(app)));
+  assert.equal(retired.status, 'failed');
+  assert.match(JSON.stringify(retired.diagnostics), new RegExp(posted, 'u'));
 });
 
 test('G12 binds one untaxed posting to a dated receivable and fences its catalog', () => {

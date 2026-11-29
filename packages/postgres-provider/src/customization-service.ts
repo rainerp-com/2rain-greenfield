@@ -1,3 +1,4 @@
+import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { previewReportIndexes } from './report-index-build.js';
 import { projectionBinding } from './serving-gateways.js';
@@ -1406,8 +1407,10 @@ export class PostgresCustomizationService {
               workflowTransitionTargets: [
                 ...workflowTransitionTargets(
                   definition as Parameters<typeof workflowTransitionTargets>[0],
+                  engineTransitionMoves(view.projections.operation.payload),
                 ),
-              ].map(([recordTypeId, { states }]) => ({
+              ].map(([recordTypeId, { states, engineMoved }]) => ({
+                engineMoved,
                 recordTypeId,
                 states: [...states].map(([stateId, state]) => ({
                   stateId,

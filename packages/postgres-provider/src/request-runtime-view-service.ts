@@ -1,3 +1,4 @@
+import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
   DOCUMENT_POSTING_OPERATION_READER,
   hasDocumentPosting,
@@ -1060,6 +1061,7 @@ function definitionFromSnapshotRows(
         floor <
           workflowTriggerReaderFloor(
             workflow.workflows.map(({ trigger }) => trigger),
+            engineTransitionMoves(operation.payload),
           ) ||
         workflow.workflows.some(
           ({ grants, sdkDigest }) =>

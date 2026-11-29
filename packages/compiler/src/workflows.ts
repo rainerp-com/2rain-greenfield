@@ -1,3 +1,7 @@
+import {
+  engineTransitionMoves,
+  type EngineTransitionMove,
+} from '../../canonical-model/src/engine-transition-moves.js';
 import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
 import { workflowTriggerReaderFloor } from '../../canonical-model/src/workflow-trigger-events.js';
 import {
@@ -123,70 +127,19 @@ interface MachineSource {
       readonly kind: string;
       readonly transition?: { readonly targetId: string };
     };
-    /**
-     * A declared block that writes a header's state outside the generic
-     * transition writer (DOCUMENT-POSTING: the engine's definer moves the
-     * header from `state.from` to `state.to`).
-     */
-    readonly documentPosting?:
-      | {
-          readonly header?: { readonly entity?: string | undefined };
-          readonly state?: { readonly field?: string | undefined };
-        }
-      | undefined;
   }[];
 }
 
-/**
- * Amendment 10 (DOCUMENT-POSTING, TRAIN-AA): the record types and state fields
- * an active operation's declared block moves outside the generic transition
- * writer. Such a move is not a declared transition, so "every transition is
- * generic" cannot see it; the machine is refused here instead.
- */
-function blockMovedMachines(revision: MachineSource): {
-  readonly entities: ReadonlySet<string>;
-  readonly stateFields: ReadonlySet<string>;
-} {
-  const entities = new Set<string>();
-  const stateFields = new Set<string>();
-  for (const operation of revision.operations ?? []) {
-    if (operation.lifecycle === 'retired' || !operation.documentPosting)
-      continue;
-    const { header, state } = operation.documentPosting;
-    if (header?.entity) entities.add(header.entity);
-    if (state?.field) stateFields.add(state.field);
-  }
-  return { entities, stateFields };
-}
-
-function isBlockMoved(
-  machine: NonNullable<MachineSource['stateMachines']>[number],
-  moved: ReturnType<typeof blockMovedMachines>,
-): boolean {
-  return (
-    moved.entities.has(machine.entity.targetId) ||
-    (machine.stateField !== undefined &&
-      moved.stateFields.has(machine.stateField.fieldId))
-  );
-}
-
-/**
- * ADR-0073 A1 recordTransitioned, WORKFLOW-3 s1 (orchestrator ruling Q3,
- * 2026-11-28). Only the generic transition writer names a transition, so a
- * machine is admissible only when EVERY declared transition is performed by an
- * active generic transition operation. A machine with any other edge is moved
- * by some other writer (the purchase and sales order lifecycles are moved by
- * capability executors: test/architecture/record-state-writers.test.ts), and a
- * workflow on it would silently miss those moves, so it is refused by name.
- * A machine whose header an operation's declared block moves (a document
- * posting's ready -> posted, amendment 10) is refused for the same reason.
- * Returns, per admissible machine's record type, the states an admitted
- * transition ends in and the states each is entered from.
- */
-export function workflowTransitionTargets(revision: MachineSource): ReadonlyMap<
+/** A subscription needs coverage for every machine edge, including moves
+ * the engine binding supplies outside the machine's transition table. */
+export function workflowTransitionTargets(
+  revision: MachineSource,
+  engineMoves: readonly EngineTransitionMove[] = [],
+): ReadonlyMap<
   string,
   {
     readonly machineId: string;
+    readonly engineMoved: boolean;
     readonly states: ReadonlyMap<
       string,
       { readonly label: string; readonly fromStateIds: readonly string[] }
@@ -202,40 +155,60 @@ export function workflowTransitionTargets(revision: MachineSource): ReadonlyMap<
       )
       .map((operation) => operation.effect.transition?.targetId),
   );
-  const moved = blockMovedMachines(revision);
+
   const result = new Map<
     string,
     {
       machineId: string;
+      engineMoved: boolean;
       states: Map<string, { label: string; fromStateIds: string[] }>;
     }
   >();
   for (const machine of revision.stateMachines ?? []) {
     if (machine.lifecycle === 'retired') continue;
-    if (isBlockMoved(machine, moved)) continue;
+    const engine = engineMoves.filter(
+      (move) =>
+        move.recordTypeId === machine.entity.targetId &&
+        move.fieldId === machine.stateField?.fieldId,
+    );
+    const moves = [...engine.map(({ from, to, via }) => ({ from, to, via }))];
+    for (const transition of machine.transitions) {
+      if (generic.has(transition.transitionId))
+        moves.push({
+          from: transition.fromState.targetId,
+          to: transition.toState.targetId,
+          via: 'command',
+        });
+    }
     if (
-      machine.transitions.length === 0 ||
-      !machine.transitions.every(({ transitionId }) =>
-        generic.has(transitionId),
+      !moves.length ||
+      machine.transitions.some(
+        (edge) =>
+          !generic.has(edge.transitionId) &&
+          !engine.some(
+            (move) =>
+              move.from === edge.fromState.targetId &&
+              move.to === edge.toState.targetId,
+          ),
       )
     )
       continue;
-    const labels = new Map(
-      machine.states.map(({ stateId, label }) => [stateId, label]),
+    const values = engineFactTriggerValues({
+      values: machine.states.map(({ stateId, label }) => ({
+        valueId: stateId,
+        label,
+      })),
+      moves,
+    });
+    const states = new Map(
+      [...values].map(([to, { label, fromValueIds }]) => [
+        to,
+        { label, fromStateIds: [...fromValueIds] },
+      ]),
     );
-    const states = new Map<string, { label: string; fromStateIds: string[] }>();
-    for (const transition of machine.transitions) {
-      const to = transition.toState.targetId;
-      const entry = states.get(to) ?? {
-        label: labels.get(to) ?? to,
-        fromStateIds: [],
-      };
-      if (!entry.fromStateIds.includes(transition.fromState.targetId))
-        entry.fromStateIds.push(transition.fromState.targetId);
-      states.set(to, entry);
-    }
     result.set(machine.entity.targetId, {
       machineId: machine.machineId,
+      engineMoved: engine.length > 0,
       states,
     });
   }
@@ -279,7 +252,8 @@ export function assertWorkflowTriggers(
     storagePayload,
     operationsPayload,
   );
-  const transitions = workflowTransitionTargets(revision);
+  const engineMoves = engineTransitionMoves(operationsPayload);
+  const transitions = workflowTransitionTargets(revision, engineMoves);
   for (const { trigger } of workflows) {
     if (typeof trigger === 'string') continue;
     if (!admitted.has(trigger.recordTypeId))
@@ -343,9 +317,7 @@ export function assertWorkflowTriggers(
         machine?.machineId ?? trigger.recordTypeId,
         !machine
           ? 'Workflow trigger record type declares no state machine.'
-          : isBlockMoved(machine, blockMovedMachines(revision))
-            ? 'Workflow trigger machine is moved by a declared operation block (a document posting), so another writer moves it.'
-            : 'Workflow trigger machine has a transition no generic transition operation performs, so another writer moves it.',
+          : 'Workflow trigger machine has a transition no admitted writer performs.',
       );
     }
     const state = target.states.get(trigger.toStateId);
@@ -365,7 +337,10 @@ export function assertWorkflowTriggers(
         'Workflow trigger from-state has no admitted transition into its state.',
       );
   }
-  return workflowTriggerReaderFloor(workflows.map(({ trigger }) => trigger));
+  return workflowTriggerReaderFloor(
+    workflows.map(({ trigger }) => trigger),
+    engineMoves,
+  );
 }
 
 export function workflowSdkBindingDigest(

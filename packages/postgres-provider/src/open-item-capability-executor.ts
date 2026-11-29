@@ -48,7 +48,10 @@ import {
   currentPolicyVersionOf,
   isCurrentPolicyVersion,
 } from './current-policy.js';
-import { recordCreations } from './record-creation-occurrences.js';
+import {
+  recordCreations,
+  recordTransitions,
+} from './record-creation-occurrences.js';
 import { serviceUseFence } from './service-use-fence.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
@@ -159,6 +162,15 @@ interface ItemStorage {
     readonly parent: string;
     readonly amount: string;
   };
+}
+
+interface ItemMove {
+  readonly entity: Entity;
+  readonly column: string;
+  readonly company: string;
+  readonly recordId: string;
+  readonly from: string;
+  readonly to: string;
 }
 
 class Storage {
@@ -586,13 +598,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           request.policyVersion
         )
           return refused('openItem.policyChanged');
+        const moves: ItemMove[] = [];
         const applied = isOpenItemIssue(binding)
-          ? await this.#issue(client, request, prepared, binding, grant)
+          ? await this.#issue(client, request, prepared, binding, grant, moves)
           : binding.bindingVersion === 'openItem.apply/v1'
-            ? await this.#apply(client, request, prepared, binding)
+            ? await this.#apply(client, request, prepared, binding, moves)
             : binding.bindingVersion === 'openItem.void/v1'
-              ? await this.#void(client, request, prepared, binding, grant)
-              : await this.#unapply(client, request, prepared, binding);
+              ? await this.#void(
+                  client,
+                  request,
+                  prepared,
+                  binding,
+                  grant,
+                  moves,
+                )
+              : await this.#unapply(client, request, prepared, binding, moves);
         if (
           isOpenItemIssue(binding) ||
           binding.bindingVersion === 'openItem.void/v1'
@@ -604,6 +624,16 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             prepared.recordId,
           ]);
         }
+        for (const move of moves)
+          await recordTransitions(
+            client,
+            move.entity,
+            move.column,
+            move.company,
+            move.recordId,
+            move.from,
+            move.to,
+          );
         const metadata = {
           legalEntityId: {
             classification: 'INTERNAL' as const,
@@ -738,25 +768,42 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     request: Execution,
     item: ItemStorage,
     recordId: string,
-    revision: number,
+    before: Row,
+    moves: ItemMove[],
     values: readonly (readonly [string, string | null])[],
   ): Promise<number> {
-    const updated = await client.query<{ revision: string }>(
+    const stateColumn = item.column(item.binding.stateFieldId);
+    const updated = await client.query<{
+      revision: string;
+      company: string;
+      state: string;
+    }>(
       `UPDATE ${item.table}
           SET ${values.map(([column], index) => `${column}=$${String(index + 5)}`).join(',')},
               revision=revision+1
         WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND revision=$4
-        RETURNING revision`,
+        RETURNING revision, ${item.company} AS company, ${stateColumn} AS state`,
       [
         request.context.tenantId,
         request.context.environmentId,
         recordId,
-        revision,
+        Number(before.revision),
         ...values.map(([, value]) => value),
       ],
     );
     if (updated.rows.length !== 1) return refused('openItem.recordChanged');
-    return Number(updated.rows[0]!.revision);
+    const written = updated.rows[0]!;
+    const from = String(before[unquote(stateColumn)]);
+    if (from !== written.state)
+      moves.push({
+        entity: item.entity,
+        column: unquote(stateColumn),
+        company: written.company,
+        recordId,
+        from,
+        to: written.state,
+      });
+    return Number(written.revision);
   }
 
   /** The physical names of one application type. */
@@ -856,6 +903,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     prepared: Prepared,
     binding: OpenItemIssueBinding,
     grant: string,
+    moves: ItemMove[],
   ): Promise<Applied> {
     const item = this.#storage.item(binding.item);
     const { scale, states } = binding.item;
@@ -1080,7 +1128,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         request,
         item,
         prepared.recordId,
-        prepared.expectedRevision,
+        header.row,
+        moves,
         figures.map(([fieldId, value]) => [item.column(fieldId), value]),
       ),
     );
@@ -1213,6 +1262,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     request: Execution,
     prepared: Prepared,
     binding: Bound<'openItem.apply/v1'>,
+    moves: ItemMove[],
   ): Promise<Applied> {
     const source = this.#storage.item(binding.source);
     const target = this.#storage.item(binding.target);
@@ -1346,7 +1396,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           request,
           update.item,
           update.id,
-          Number(update.row.revision),
+          update.row,
+          moves,
           [
             [update.item.column(b.appliedFieldId), decimal(applied, scale)],
             [update.item.column(b.balanceFieldId), decimal(balance, scale)],
@@ -1408,6 +1459,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     prepared: Prepared,
     binding: Bound<'openItem.void/v1'>,
     grant: string,
+    moves: ItemMove[],
   ): Promise<Applied> {
     const item = this.#storage.item(binding.item);
     const { scale, states } = binding.item;
@@ -1464,7 +1516,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         request,
         item,
         prepared.recordId,
-        prepared.expectedRevision,
+        row,
+        moves,
         [
           [balanceColumn, zero],
           [stateColumn, states.void],
@@ -1515,6 +1568,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     request: Execution,
     prepared: Prepared,
     binding: Bound<'openItem.unapply/v1'>,
+    moves: ItemMove[],
   ): Promise<Applied> {
     const source = this.#storage.item(binding.source);
     const target = this.#storage.item(binding.target);
@@ -1628,7 +1682,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           request,
           item,
           id,
-          Number(row.revision),
+          row,
+          moves,
           [
             [item.column(b.appliedFieldId), decimal(applied, scale)],
             [item.column(b.balanceFieldId), decimal(balance, scale)],

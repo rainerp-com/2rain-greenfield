@@ -343,7 +343,7 @@ const openItem = (
 });
 
 export interface OpenItemOptions {
-  readonly posting?: boolean;
+  readonly posting?: boolean | readonly (typeof ITEMS)[number][];
   /** Leave the generated issue transition generic (amendment 7's refusal). */
   readonly genericIssue?: boolean;
   /** Leave archive and restore without the draft-only precondition. */
@@ -555,7 +555,8 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
       );
     }
     const role = (name: string) => `northstar.ledger:role.${name}`;
-    authored.openItemPostings = ITEMS.map((local) => ({
+    const postingItems = options.posting === true ? ITEMS : options.posting;
+    authored.openItemPostings = postingItems.map((local) => ({
       id: `${NS}:posting.custom_${local}`,
       version: 1,
       openItemEntityId: entity(local),
@@ -596,7 +597,6 @@ export function compileOpenItems(
   bindings: readonly unknown[],
   predecessor?: Parameters<typeof expectedActiveReleaseFrom>[0],
 ): CompileResult {
-  const authoredPath = resolve('apps/web/release/app.authored.json');
   const parent =
     predecessor ??
     parseCompiledApplication(
@@ -606,10 +606,6 @@ export function compileOpenItems(
     ...authored,
     package: { ...authored.package, provenance: 'firstParty' },
   });
-  const acknowledgement = readUnboundPermissionAcknowledgementFor(
-    authoredPath,
-    normalized.package.packageId,
-  );
   return compileApplicationRelease(
     {
       kind: 'compilerInput',
@@ -625,14 +621,26 @@ export function compileOpenItems(
         normalizationProfileVersion: normalized.normalizationProfileVersion,
       },
     },
-    {
-      ...acknowledgement,
-      evaluatorBindings: [
-        ...(acknowledgement.evaluatorBindings ?? []),
-        ...(bindings as NonNullable<typeof acknowledgement.evaluatorBindings>),
-      ],
-    },
+    openItemAcknowledgement(normalized.package.packageId, bindings),
   );
+}
+
+/** Use the same evaluator bindings when Customize verifies a workflow on this fixture. */
+export function openItemAcknowledgement(
+  packageId: string,
+  bindings: readonly unknown[],
+) {
+  const acknowledgement = readUnboundPermissionAcknowledgementFor(
+    resolve('apps/web/release/app.authored.json'),
+    packageId,
+  );
+  return {
+    ...acknowledgement,
+    evaluatorBindings: [
+      ...(acknowledgement.evaluatorBindings ?? []),
+      ...(bindings as NonNullable<typeof acknowledgement.evaluatorBindings>),
+    ],
+  };
 }
 
 /** The installable compiled application for the fixture package. */
