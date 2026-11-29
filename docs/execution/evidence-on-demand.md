@@ -103,15 +103,19 @@ changed or mapped tests. Its reachability summary names every omitted producer.
 Full checks all jobs, unfiltered invocations and executed files in one attempt.
 A rerun of failed jobs alone cannot combine evidence from different attempts.
 
-GitHub assigns the run title before it reads the diff. A quick request that
+A same-repository pull request never promotes (CI-15): a diff that selects full
+runs quick with no selected files, and `CI gate` passes on quick and
+reachability. The merge group runs full before anything reaches main.
+Fork pull requests, merge groups, queue refs and `tier=full` dispatches stay full.
+
+GitHub assigns the run title before it reads the diff. A quick dispatch that
 selects full dispatches a run named **CI full** and waits for its conclusion.
-Follow the full link in the promotion job summary. A promoted pull request tests
-the original synthetic merge. The dispatcher uses the parent carrying that exact
-workflow version and the child verifies the parent SHA. Cite the run that executed the tests. New packet records carry a
+Follow the full link in the promotion job summary. The dispatcher uses the
+parent carrying that exact workflow version and the child verifies the parent SHA. Cite the run that executed the tests. New packet records carry a
 standalone line such as `CI tier: full https://github.com/AnserBeg/2rain-greenfield/actions/runs/12345`.
 
 A selectable Critical change on a `packet/` ref stays quick. Database migrations
-match the shared `db/` path and promote to full. Quick can run explicitly changed
+match the shared `db/` path and select full (a dispatch promotes; a PR runs quick). Quick can run explicitly changed
 or mapped PostgreSQL tests, but a migration alone maps to none. At readiness,
 a Critical or migration lane cites a successful full run on its packet tip or dispatches
 one with `gh workflow run ci.yml --ref packet/<id> -f tier=full`. Check the

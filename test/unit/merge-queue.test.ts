@@ -118,6 +118,36 @@ test('CI gate refuses a quick dispatch on a queue ref', async () => {
   assert.equal(passesGate('merge_group', prRef, { ...direct, select }), false);
 });
 
+test('CI-15: a same-repository pull request runs quick and the queue still requires full', async () => {
+  const { pullRequestPlan } = await script('.github/scripts/ci-selection.mjs');
+  const { passesGate } = await script('.github/scripts/ci-gate.mjs');
+  const critical = { tier: 'full', reason: 'Critical diff' };
+  const pr = pullRequestPlan('pull_request', false, critical);
+  assert.deepEqual(
+    pr,
+    { tier: 'quick', files: [], reason: 'queue runs full: Critical diff' },
+    'same-repo PR promoted to full',
+  );
+  const quick = {
+    result: 'success',
+    outputs: { tier: 'quick', promote: 'false' },
+  };
+  assert.equal(
+    passesGate('pull_request', prRef, { ...direct, select: quick }),
+    true,
+  );
+  // The queue, a fork PR (forced), and a dispatch keep the full plan.
+  assert.equal(pullRequestPlan('merge_group', true, critical), critical);
+  assert.equal(pullRequestPlan('pull_request', true, critical), critical);
+  assert.equal(pullRequestPlan('workflow_dispatch', false, critical), critical);
+  assert.equal(pullRequestPlan('push', false, critical), critical);
+  assert.equal(
+    passesGate('merge_group', queueRef, { ...direct, select: quick }),
+    false,
+    'merge group admitted quick',
+  );
+});
+
 test('the train overlap check includes packet parents', async () => {
   const { sharedQueueCommit } = await script('scripts/check-merge-window.mjs');
   assert.equal(

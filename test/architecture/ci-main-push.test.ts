@@ -230,6 +230,34 @@ test('a Critical packet change with selectable tests stays quick', (t) => {
   );
 });
 
+test('CI-15: a same-repository PR with a Critical diff runs quick; queue and fork run full', (t) => {
+  const { commit, base, select } = repository(t);
+  commit('db/migrations/0001_policy.sql', 'CREATE POLICY p ON x;');
+  const pr = (fullName = process.env.GITHUB_REPOSITORY) => ({
+    pull_request: {
+      base: { sha: base },
+      head: { ref: 'feature/critical', repo: { full_name: fullName } },
+    },
+  });
+  const same = select(pr(), 'pull/1/merge', 'pull_request');
+  assert.equal(same.tier, 'quick', 'same-repo PR promoted to full');
+  assert.equal(same.promote, false);
+  assert.deepEqual(same.files, []);
+  const queue = select({}, 'gh-readonly-queue/main/pr-1-a', 'merge_group');
+  assert.equal(queue.tier, 'full', 'merge group selected quick');
+  assert.equal(queue.promote, false);
+  const fork = select(pr('someone/fork'), 'pull/1/merge', 'pull_request');
+  assert.equal(fork.tier, 'full', 'fork PR selected quick');
+  assert.equal(fork.promote, false);
+  const dispatch = select({}, 'feature/critical', 'workflow_dispatch');
+  assert.equal(
+    dispatch.tier,
+    'full',
+    'dispatch on a Critical diff still promotes',
+  );
+  assert.equal(dispatch.promote, true);
+});
+
 function train(t: TestContext, buildMode?: string) {
   const { dir, repo, git, base, commit } = repository(t);
   // BUILD-MODE-1: a tree may carry build-mode.json; without one it is strict.

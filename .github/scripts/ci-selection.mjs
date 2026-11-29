@@ -231,6 +231,19 @@ export function isQueueRun(eventName, ref) {
   );
 }
 
+// CI-15: main merges only through the queue, which always runs full. A
+// same-repository pull request therefore runs quick and never promotes.
+// Forced runs (queue, fork, main, tier=full) never reach this downgrade.
+export function pullRequestPlan(eventName, forced, plan) {
+  if (eventName !== 'pull_request' || forced || plan.tier !== 'full')
+    return plan;
+  return {
+    tier: 'quick',
+    files: [],
+    reason: `queue runs full: ${plan.reason}`,
+  };
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
   const pr = event.pull_request;
@@ -271,15 +284,21 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       );
     }
   }
-  const plan = forced
-    ? { tier: 'full', reason: 'full requested' }
-    : mainPush
-      ? selectMainPush(event, head)
-      : selectRange(
-          pr?.base.sha ?? git('merge-base', 'origin/main', head).trim(),
-          head,
-          (pr?.head.ref ?? process.env.GITHUB_REF_NAME)?.startsWith('packet/'),
-        );
+  const plan = pullRequestPlan(
+    process.env.GITHUB_EVENT_NAME,
+    forced,
+    forced
+      ? { tier: 'full', reason: 'full requested' }
+      : mainPush
+        ? selectMainPush(event, head)
+        : selectRange(
+            pr?.base.sha ?? git('merge-base', 'origin/main', head).trim(),
+            head,
+            (pr?.head.ref ?? process.env.GITHUB_REF_NAME)?.startsWith(
+              'packet/',
+            ),
+          ),
+  );
   const promote = !mainPush && !forced && plan.tier === 'full';
   // A lane opened before CI-3 may still have CI-2 on its head. Dispatch
   // from the parent that supplies the workflow GitHub actually selected.
