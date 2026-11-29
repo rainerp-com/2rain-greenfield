@@ -1,3 +1,5 @@
+import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
+import { parseNormalizedApplicationPackageJson } from '../../canonical-model/src/index.js';
 import { quantityOutputs } from '../../canonical-model/src/quantity-entry.js';
 import { prepareQuantities, type QuantityGrant } from './quantity-mutation.js';
 import { registeredQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
@@ -7983,7 +7985,17 @@ async function loadPinnedStorageTarget(
   const validated = target as unknown as StorageTargetPayloadV1;
   assertModuleSemanticStorageContract(validated);
   let retired = new Set<string>();
-  if (validated.entities.some((entity) => dateTimeChecks(entity).length)) {
+  const measured = parsePinnedOperationCatalog(
+    request.view.projections.operation.payload,
+  ).some(
+    (op) =>
+      'inputContract' in op &&
+      Boolean(op.inputContract?.quantityEntries?.length),
+  );
+  if (
+    measured ||
+    validated.entities.some((entity) => dateTimeChecks(entity).length)
+  ) {
     const { rows } = await client.query<{ desired_state: Buffer }>(
       `SELECT revision.desired_state FROM platform.tenant_releases AS release
          JOIN platform.app_package_revisions AS revision
@@ -8004,6 +8016,17 @@ async function loadPinnedStorageTarget(
       throw failure(
         'MODULE_STORAGE_TARGET_MALFORMED',
         'dateTime storage has no matching pinned definition',
+      );
+    if (
+      measured &&
+      quantityStorageProblem(
+        parseNormalizedApplicationPackageJson(bytes),
+        validated,
+      )
+    )
+      throw failure(
+        'UNIT_ENTRY_CONTRACT_MISMATCH',
+        'Measured storage disagrees with the release',
       );
     retired = declaredDateTimeFields(bytes).retired;
   }

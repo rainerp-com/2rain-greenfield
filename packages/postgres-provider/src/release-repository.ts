@@ -1,3 +1,4 @@
+import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
 import {
   quantityCatalogProblem,
   QUANTITY_ENTRY_OPERATION_READER,
@@ -1162,6 +1163,13 @@ function verifyCompiledRelease(
       quantityCatalogProblem(
         layoutDefinition as VersionedNormalizedApplicationPackage,
         catalog,
+        documentPostingPayloads.get(PROJECTION_FAMILY_IDS.queryCatalog),
+      ) ||
+      quantityStorageProblem(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        documentPostingPayloads.get(
+          PROJECTION_FAMILY_IDS.storageTarget,
+        ) as unknown as StorageTargetPayloadV1,
       )
     )
       throw integrity(

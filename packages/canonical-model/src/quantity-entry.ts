@@ -77,11 +77,13 @@ export function invalidQuantityEntry(
   if (revision.languageVersion !== 'v6') return;
   const assigned = new Set<string>();
   const catalogues = new Map<string, string>();
+  const entries = revision.quantityEntries ?? [];
+  const targets = new Set(entries.map((b) => b.entityId));
   const activeFields = revision.fields.filter((f) => f.lifecycle === 'active');
   const activeEntities = revision.entities.filter(
     (e) => e.lifecycle === 'active',
   );
-  for (const b of revision.quantityEntries ?? []) {
+  for (const b of entries) {
     const entity = (id: string) =>
       activeEntities.find((e) => e.entityId === id);
     const field = (entityId: string, id: string) =>
@@ -124,6 +126,11 @@ export function invalidQuantityEntry(
       );
       return (
         q?.sourceEntity.targetId === role.entityId &&
+        revision.permissions.some(
+          (p) =>
+            p.permissionId === q.permission.targetId &&
+            p.lifecycle === 'active',
+        ) &&
         q.queryType === 'list' &&
         q.tier === 'q0' &&
         q.filter.kind === 'booleanPredicate' &&
@@ -143,10 +150,33 @@ export function invalidQuantityEntry(
       if (catalogues.has(id) && catalogues.get(id) !== pinned) return b.fieldId;
       catalogues.set(id, pinned);
     }
+    if (
+      [u, c, ...(o ? [o] : [])].some((role) =>
+        activeFields.some(
+          (f) =>
+            f.entity.targetId === role.entityId &&
+            (f.classification === 'restricted' ||
+              f.classification === 'confidential') &&
+            Object.values(role).includes(f.fieldId),
+        ),
+      )
+    )
+      return b.fieldId;
     const dest = numeric(b.entityId, b.fieldId);
     const codeLength = text(u.entityId, u.codeId);
     if (
       !dest ||
+      targets.has(u.entityId) ||
+      targets.has(c.entityId) ||
+      (o && targets.has(o.entityId)) ||
+      [u.codeId, u.labelId, u.placesId].some(
+        (id) => field(u.entityId, id)?.presence !== 'required',
+      ) ||
+      u.codeId === u.labelId ||
+      (b.fixed &&
+        !revision.capabilityRequirements.some(
+          (r) => r.capabilityId === b.fixed!.unitId,
+        )) ||
       !numeric(b.entityId, b.enteredFieldId) ||
       !codeLength ||
       text(b.entityId, b.enteredCodeId) < codeLength ||
@@ -190,11 +220,29 @@ export function invalidQuantityEntry(
       b.enteredCodeId,
       ...quantityOutputs(b),
     ];
+    if (
+      !revision.queries.some(
+        (q) =>
+          q.queryType === 'get' &&
+          q.lifecycle === 'active' &&
+          q.tier === 'q0' &&
+          q.sourceEntity.targetId === b.entityId &&
+          q.filter.kind === 'booleanPredicate' &&
+          q.filter.value &&
+          group.every((id) =>
+            q.selections.some((s) => s.field.targetId === id),
+          ),
+      )
+    )
+      return b.fieldId;
     for (const id of group) {
       const f = field(b.entityId, id);
       if (
         !f ||
         assigned.has(id) ||
+        !['internal', 'public'].includes(f.classification) ||
+        revision.rollups?.some((r) => r.fieldId === id) ||
+        revision.derivedTotals?.some((r) => r.fieldId === id) ||
         f.numbering ||
         f.storageEvolution ||
         (id !== b.fieldId && f.presence !== 'optional') ||
@@ -231,11 +279,40 @@ export function invalidQuantityEntry(
         revision.derivedTotals,
         revision.formulaRules,
         revision.queries.filter((q) => q.queryType === 'aggregate'),
-        revision.surfaces.filter((s) => 'report' in s || 'measure' in s),
+        revision.surfaces.filter((s) => {
+          const body = s.report?.body ?? s.measure?.body;
+          if (!body || !touches(body)) return false;
+          const operands = body.operands.filter(
+            (operand) => operand.fieldId === b.fieldId,
+          );
+          return (
+            !operands.length ||
+            operands.some(
+              (operand) =>
+                !body.dimensions.some(
+                  (d) =>
+                    d.fieldId === b.baseCodeId &&
+                    canonicalize('via' in d ? (d.via ?? []) : []) ===
+                      canonicalize('via' in operand ? (operand.via ?? []) : []),
+                ),
+            )
+          );
+        }),
       ].some(touches)
     )
       return b.fieldId;
     const protectedEntities = new Set([b.entityId, c.entityId, u.entityId]);
+    const namesGroup = (value: unknown) =>
+      group.some((id) =>
+        JSON.stringify(value ?? null).includes(JSON.stringify(id)),
+      );
+    if (
+      namesGroup(revision.openItems) ||
+      namesGroup(revision.openItemApplications) ||
+      revision.operations.some((op) => namesGroup(op.documentPosting)) ||
+      revision.entities.some((e) => namesGroup(e.reportSource?.amounts))
+    )
+      return b.fieldId;
     if (
       revision.operations.some(
         (op) =>
@@ -257,6 +334,7 @@ export function invalidQuantityEntry(
 export function quantityCatalogProblem(
   revision: VersionedNormalizedApplicationPackage,
   payload: unknown,
+  queryPayload: unknown,
 ): boolean {
   const entries = quantityEntries(revision);
   const operations =
@@ -281,6 +359,45 @@ export function quantityCatalogProblem(
         op.inputContract && Object.hasOwn(op.inputContract, 'quantityEntries'),
     );
   if (invalidQuantityEntry(revision)) return true;
+  const queries = (
+    queryPayload as {
+      queries?: {
+        queryId: string;
+        sourceEntityId: string;
+        permissionId: string;
+        lifecycle: string;
+        tier: string;
+        queryType: string;
+        readModel?: unknown;
+        filter: unknown;
+        selections: { fieldId: string }[];
+      }[];
+    } | null
+  )?.queries;
+  for (const b of entries) {
+    for (const role of [b.unit, b.conversion, ...(b.owner ? [b.owner] : [])]) {
+      const authored = revision.queries.find((q) => q.queryId === role.queryId);
+      const matches = queries?.filter((q) => q.queryId === role.queryId);
+      const actual = matches?.[0];
+      if (
+        !authored ||
+        authored.queryType !== 'list' ||
+        !actual ||
+        !Array.isArray(actual.selections) ||
+        matches?.length !== 1 ||
+        actual.sourceEntityId !== role.entityId ||
+        actual.permissionId !== authored.permission.targetId ||
+        actual.lifecycle !== 'active' ||
+        actual.tier !== 'q0' ||
+        actual.queryType !== 'list' ||
+        actual.readModel ||
+        canonicalize(actual.filter) !== canonicalize(authored.filter) ||
+        canonicalize(actual.selections.map((s) => s.fieldId)) !==
+          canonicalize(authored.selections.map((s) => s.field.targetId))
+      )
+        return true;
+    }
+  }
   for (const op of revision.operations) {
     const pins = operations.find(
       (o) => o.operationId === op.operationId,

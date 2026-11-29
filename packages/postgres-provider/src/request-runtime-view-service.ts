@@ -1097,6 +1097,7 @@ function definitionFromSnapshotRows(
     quantityCatalogProblem(
       declarations.definition as unknown as VersionedNormalizedApplicationPackage,
       operation.payload,
+      query.payload,
     )
   )
     throw malformedProjection('Measured entry pins disagree with the release');
