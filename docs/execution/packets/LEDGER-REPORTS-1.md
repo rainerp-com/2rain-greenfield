@@ -2,7 +2,13 @@
 
 An accountant opens a trial balance on the company record and drills into the dated journal lines behind an account. Each currency ties independently.
 Build in progress on `packet/LEDGER-REPORTS-1-s1`. The evidence below identifies its tested commits.
-CI-9 [initial snapshot run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46304190581) found the migration loader refusing a standalone PL/pgSQL block delimiter. The SQL now follows the migration runner’s block layout.
+CI evidence and earlier attempts are recorded below.
+
+**Evidence**
+
+- The [first snapshot](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46304190581) failed at migration loading. Migration 0087 now uses the accepted SQL block layout.
+- The [initial files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46304695514) and [second snapshot](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305016492) failed on a missing runtime dependency. The canonical-model package now owns the response schema.
+- At `8affff22d`, [files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305713810) and [controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305717875) are running. [CI-9 snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305721621) passed at this SHA. Its artifact supplied `db/schema.snapshot.json`; the fresh-tenant full-replay file was byte-identical.
 
 **Rule 17.** A released record query can offer a bounded table over another authorized source, with civil-date, unit and owner filters and a signed continuation. Fabrication job accounts, rental and repair accounts, and distributor accounts use the same read unchanged. S1 specializes the accounting arithmetic and keeps currency partitions separate.
 
@@ -15,6 +21,10 @@ CI-9 [initial snapshot run](https://github.com/rainerp-com/2rain-greenfield/acti
 - 11. The SQL checks the company grant and active master, and protects source identifiers behind their own released read. A missing or foreign scope gives the same unavailable result.
 - Posting coverage is unavailable. “Posted through” is deferred to S2. Books start, accounting close and inventory close have separate labels.
 - Provisional migration 0087 and query reader 10. Before the first tenant, exercise the preceding reader against this specimen and both report queries (rule 21c).
+
+**Silent-harm controls**
+
+The manifest covers seven mutations. `report-company-grant` removes the journal grant, `report-company-facts` mixes companies sharing account IDs, `report-civil-end` includes the next day, `report-side` swaps account debit and credit, `report-fiscal` forces January, `report-one-snapshot` admits the next statement snapshot and `report-withheld` replaces missing amounts with zero.
 
 **Test it yourself**
 
@@ -29,7 +39,8 @@ CI-9 [initial snapshot run](https://github.com/rainerp-com/2rain-greenfield/acti
 2. The released read-model binding enables the feature. The registry supplies the query reader floor.
 3. Accounting facts use stored civil days. A related saved date-time contributes its instant.
 4. A missing required monetary operand withholds the table and its totals. An authorized open lock is distinct from an unreadable lock.
-5–6. This slice adds SQL readers and indexes. All existing writer routes continue through the posting kernel.
-7. No existing refusal code, message or order changes.
+5. Migration 0087 adds SQL objects. Every existing expected-red target retains its definition.
+6. Both new entry points read the journal. The posting kernel continues to own every write.
+7. Existing refusal messages and order are unchanged. The grep for `query-budget-exceeded|Report deadline exceeded` under `test/` and `apps/web/test/` found no consumers.
 8. Each mutation retains all bound SQL parameters.
 
