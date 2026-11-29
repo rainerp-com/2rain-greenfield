@@ -11,10 +11,7 @@ import {
   type ModelAdapter,
 } from '../../../../packages/operations-agent/src/index.js';
 import { withEphemeralPostgres } from '../../../../test/helpers/postgres.js';
-import {
-  choosesKinds,
-  kindChoice,
-} from '../../../../test/helpers/drafting-kind-choice.js';
+import { choosesKinds, kindChoice } from './drafting-kind-choice.js';
 
 /** The nth record id the first `erp_query` returned in the conversation. */
 function queriedRecord(
