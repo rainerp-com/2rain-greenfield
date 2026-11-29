@@ -1,6 +1,7 @@
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
   quantityEntries,
+  quantityOutputs,
   type QuantityEntry,
 } from '../../canonical-model/src/quantity-entry.js';
 
@@ -16,6 +17,7 @@ export interface ArrangedRecord extends WitnessInput {
   shared?: string;
 }
 export interface CoupledRecordWitness {
+  observedFields: string[];
   defaults: {
     entityId: string;
     input: WitnessInput;
@@ -71,6 +73,12 @@ export function coupledRecordWitness(b: QuantityEntry): CoupledRecordWitness {
     omit: [b.fieldId],
   };
   return {
+    observedFields: [
+      b.fieldId,
+      b.enteredFieldId,
+      b.enteredCodeId,
+      ...quantityOutputs(b),
+    ],
     defaults: [
       { entityId: b.entityId, arrange: [base, ...owner], input: baseInput },
       ...(o

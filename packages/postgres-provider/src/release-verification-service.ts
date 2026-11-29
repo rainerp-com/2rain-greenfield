@@ -1623,6 +1623,16 @@ class SemanticVerificationExecutor {
   readonly #requiredLegalEntityScopeQueryIds: readonly string[];
   readonly #storageEntities: readonly StorageTargetPayloadV1['entities'][number][];
   readonly #fixtures = new Map<string, CoupledRecordWitness>();
+  readonly #observedFixtures = new Map<
+    string,
+    {
+      record: VerificationRecord;
+      result: { positiveProbe: unknown; negativeProbe: unknown };
+      clear: Record<string, unknown>;
+    }
+  >();
+  readonly #fixtureEntities = new Set<string>();
+  readonly #coupledPlans = new Map<string, VerificationScenario>();
   readonly #sharedArrangements = new Map<string, VerificationRecord>();
   readonly #systemInputValues = new Map<string, Promise<string>>();
   #ordinal = 0;
@@ -1681,11 +1691,15 @@ class SemanticVerificationExecutor {
         : [],
     );
     for (const scenario of plan.scenarios) {
-      if (scenario.kind === 'coupledRecord')
+      if (scenario.kind === 'coupledRecord') {
+        this.#coupledPlans.set(scenario.subjectId, scenario);
+        for (const d of (scenario.witness as CoupledRecordWitness).defaults)
+          this.#fixtureEntities.add(d.entityId);
         this.#fixtures.set(
           scenario.subjectId,
           scenario.witness as CoupledRecordWitness,
         );
+      }
       if (scenario.kind === 'uniquenessFold')
         this.#probeableUniqueFields.add(scenario.subjectId);
       if (scenario.kind === 'formulaValidation') {
@@ -1838,8 +1852,31 @@ class SemanticVerificationExecutor {
         );
         continue;
       }
+      let revision = Number(row.revision);
+      const fixture = [...this.#observedFixtures.values()].find(
+        (f) =>
+          f.record.recordId === record.recordId &&
+          f.record.entityId === record.entityId,
+      );
+      if (fixture) {
+        const cleared = await this.#invokeEffect(
+          record.entityId,
+          'updateRecordEffect',
+          {
+            recordId: record.recordId,
+            expectedRevision: revision,
+            patch: fixture.clear,
+          },
+        );
+        if (cleared.outcome !== 'succeeded')
+          throw failure(
+            'VERIFICATION_FIXTURE_MISMATCH',
+            'Fixture cleanup failed',
+          );
+        revision++;
+      }
       await this.#invokeEffect(record.entityId, 'archiveRecordEffect', {
-        expectedRevision: row.revision,
+        expectedRevision: revision,
         recordId: record.recordId,
       });
     }
@@ -2145,12 +2182,17 @@ class SemanticVerificationExecutor {
       );
       relationOverrides[optionalFieldRelation.relationId] = target.recordId;
     }
-    const record = await this.#create(
-      scenario.entityId,
-      token,
-      {},
-      relationOverrides,
+    const plan = [...this.#coupledPlans.values()].find(
+      (s) =>
+        s.entityId === scenario.entityId &&
+        this.#fixtures
+          .get(s.subjectId)!
+          .observedFields.includes(scenario.subjectId),
     );
+    if (plan) await this.#coupledRecord(plan, token);
+    const record =
+      (plan && this.#observedFixtures.get(plan.subjectId)?.record) ??
+      (await this.#create(scenario.entityId, token, {}, relationOverrides));
     const excludedValue = record.values[scenario.subjectId];
     if (excludedValue === undefined) {
       throw failure(
@@ -2343,6 +2385,7 @@ class SemanticVerificationExecutor {
         field,
         token,
         this.#requiredStorageEntity(scenario.entityId),
+        this.#fixtureEntities.has(scenario.entityId),
       ),
     );
     const original = fold ? value.toUpperCase() : value;
@@ -2532,6 +2575,8 @@ class SemanticVerificationExecutor {
   }
 
   async #coupledRecord(scenario: VerificationScenario, token: string) {
+    const prior = this.#observedFixtures.get(scenario.subjectId);
+    if (prior) return prior.result;
     const w = this.#fixtures.get(scenario.subjectId)!;
     const aliases = new Map<string, VerificationRecord>();
     await this.#arrange(w.prerequisites, aliases, token, []);
@@ -2644,14 +2689,7 @@ class SemanticVerificationExecutor {
         'VERIFICATION_FIXTURE_MISMATCH',
         'Retry changed the accepted result',
       );
-    // Release verification retires its own facts through ordinary operations.
-    // Clear before archival so a successful probe cannot itself bar rollback.
-    await this.#invokeEffect(scenario.entityId, 'updateRecordEffect', {
-      recordId: accepted.record.recordId,
-      expectedRevision: accepted.row.revision,
-      patch: this.#resolveInput(w.clear, aliases).values,
-    });
-    return {
+    const result = {
       positiveProbe: {
         base: base.row,
         entered: accepted.row,
@@ -2659,6 +2697,12 @@ class SemanticVerificationExecutor {
       },
       negativeProbe: [missing, invalid],
     };
+    this.#observedFixtures.set(scenario.subjectId, {
+      result,
+      record: { ...accepted.record, values: accepted.row.values },
+      clear: this.#resolveInput(w.clear, aliases).values,
+    });
+    return result;
   }
 
   async #create(
@@ -2951,7 +2995,12 @@ class SemanticVerificationExecutor {
               )
             : operands.has(field.fieldId)
               ? operands.get(field.fieldId)
-              : verificationFieldValue(field, token, storageEntity),
+              : verificationFieldValue(
+                  field,
+                  token,
+                  storageEntity,
+                  this.#fixtureEntities.has(entityId),
+                ),
         ]),
     );
     const fieldOriginRelations = this.#relations.filter(
@@ -3682,6 +3731,7 @@ function verificationFieldValue(
   field: VerificationFieldContract,
   token: string,
   entity: StorageTargetPayloadV1['entities'][number],
+  distinguishNumbers = false,
 ): unknown {
   // ADR-0087: a logical dateTime is written whole, as typed entry.
   const dateTime = dateTimeCheck(entity, field.fieldId);
@@ -3724,11 +3774,20 @@ function verificationFieldValue(
     case 'textFieldType': {
       // CUSTOMIZE-6: a field with declared allowed values is probed with one.
       if (field.allowedTexts?.length) return field.allowedTexts[0]!;
-      const value = `V-${createHash('sha256')
+      const digest = createHash('sha256')
         .update(token, 'utf8')
         .update(Uint8Array.of(0))
         .update(field.fieldId, 'utf8')
-        .digest('hex')}`;
+        .digest('hex');
+      // Search exclusions probe short numeric strings. Keep unconstrained text
+      // witnesses disjoint from those strings without changing search behavior.
+      const value =
+        'V-' +
+        (distinguishNumbers
+          ? digest.replace(/[0-9]/gu, (digit) =>
+              String.fromCharCode(103 + Number(digit)),
+            )
+          : digest);
       return field.bounds.maximumLength === null
         ? value
         : [...value].slice(0, field.bounds.maximumLength).join('');

@@ -145,21 +145,6 @@ export function measuredFixture() {
       fieldId: cut.unit.codeId,
     },
   ];
-  // These fixtures expose ordinary get/list operations. Searching a measure
-  // ledger or spec is a separate declaration.
-  const targets = new Set([
-    cut.entityId,
-    visit.entityId,
-    cut.unit.entityId,
-    cut.conversion.entityId,
-    cut.owner!.entityId,
-  ]);
-  for (const f of authored.fields)
-    if (targets.has(f.entity.targetId)) f.searchable = false;
-  authored.queries = authored.queries.filter(
-    (q: { sourceEntity: { targetId: string }; queryType: string }) =>
-      !(targets.has(q.sourceEntity.targetId) && q.queryType === 'search'),
-  );
   const ref = (targetId: string) => ({
     schemaVersion: 'v6',
     kind: 'entityReference',
