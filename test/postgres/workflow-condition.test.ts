@@ -406,6 +406,16 @@ test(
           const poll = async () => {
             await consumer.claim(scope);
           };
+          // A newly installed trigger baselines every record of its type, 64
+          // a poll: poll until the record under test has settled.
+          const pollUntil = async (settled: () => Promise<boolean>) => {
+            for (let attempt = 0; attempt < 8; attempt += 1) {
+              await poll();
+              if (await settled()) return;
+            }
+          };
+          const same = (want: readonly string[]) => (have: readonly string[]) =>
+            JSON.stringify(have) === JSON.stringify(want);
           const edges = async (
             recordId: string,
             workflow: string | null = null,
@@ -1281,9 +1291,13 @@ test(
                 local('relation.custom_service_job_machine'),
               );
               const shared = await meterAt(COMPANY, 'Lift F9', 100);
-              await poll();
+              await pollUntil(async () =>
+                same(['1 false'])(await cursorOf(shared, COMPANY, RETARGET)),
+              );
               await readMeter(shared, 600);
-              await poll();
+              await pollUntil(async () =>
+                same(['0@2'])(await edges(shared, RETARGET, machine)),
+              );
               assert.deepEqual(await edges(shared, RETARGET, machine), ['0@2']);
               await install(
                 RETARGET,
@@ -1298,9 +1312,10 @@ test(
                 { [itemName]: 'Shared id', [onHand]: '20', [minimum]: '10' },
                 shared,
               );
-              await poll();
               await update('custom_stock_item', shared, { [onHand]: '5' });
-              await poll();
+              await pollUntil(async () =>
+                same(['0@2'])(await edges(shared, RETARGET, stockItem)),
+              );
               assert.deepEqual(
                 await edges(shared, RETARGET, stockItem),
                 ['0@2'],
@@ -1320,7 +1335,12 @@ test(
                 local('relation.custom_service_job_machine'),
               );
               const lift = await meterAt(COMPANY, 'Lift F10', 100);
-              await poll();
+              await pollUntil(async () =>
+                same(['1 false'])(await cursorOf(lift, COMPANY, TOGGLE)),
+              );
+              assert.deepEqual(await cursorOf(lift, COMPANY, TOGGLE), [
+                '1 false',
+              ]);
               // The trigger is replaced, the meter crosses, the identical
               // trigger comes back, all before another poll.
               const away = ConditionOnRecordTriggerSchema.parse({
@@ -1348,7 +1368,9 @@ test(
                 local('field.custom_service_job_name'),
                 local('relation.custom_service_job_machine'),
               );
-              await poll();
+              await pollUntil(async () =>
+                same(['2 true'])(await cursorOf(lift, COMPANY, TOGGLE)),
+              );
               assert.deepEqual(
                 await edges(lift, TOGGLE),
                 [],
@@ -1359,9 +1381,13 @@ test(
               ]);
               // A crossing after it came back fires.
               await readMeter(lift, 100);
-              await poll();
+              await pollUntil(async () =>
+                same(['3 false'])(await cursorOf(lift, COMPANY, TOGGLE)),
+              );
               await readMeter(lift, 700);
-              await poll();
+              await pollUntil(async () =>
+                same(['0@4'])(await edges(lift, TOGGLE)),
+              );
               assert.deepEqual(await edges(lift, TOGGLE), ['0@4']);
             },
           );

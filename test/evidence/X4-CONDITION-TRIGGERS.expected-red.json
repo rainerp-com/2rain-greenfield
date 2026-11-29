@@ -16,19 +16,19 @@
       },
       "kills": [
         {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F1: only a writer transaction’s final committed value counts, its undocumented bumps included",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
           "file": "test/unit/workflow-condition-replay.test.ts",
           "name": "A1: a value its own transaction superseded was never committed and owes nothing",
-          "expected": "a value its own transaction superseded fired"
+          "expected": "Expected values to be strictly deep-equal"
         },
         {
           "file": "test/unit/workflow-condition-replay.test.ts",
           "name": "F1: an undocumented bump inside one writer transaction is part of it; only its final value counts",
-          "expected": "a value the transaction never committed fired"
-        },
-        {
-          "file": "test/postgres/workflow-condition.test.ts",
-          "name": "F1: only a writer transaction’s final committed value counts, its undocumented bumps included",
-          "expected": "a value its own transaction superseded fired"
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -46,14 +46,64 @@
       },
       "kills": [
         {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "a stock level that dips below its minimum and recovers between polls fires once per dip",
+          "expected": "a dip below the minimum between polls was never replayed"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "attribution is frozen per occurrence at its edge revision",
+          "expected": "a documented edge between polls was not replayed"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "the commit locks the state, then the record, and declines a record that moved after the page",
+          "expected": "the next poll replays from the cursor"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F4: a documented crossing between two undocumented writes fires, attributed to its writer",
+          "expected": "a provable rise inside a gap was dropped"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F5: every document of a busy record is replayed, page after page",
+          "expected": "a documented edge of a busy record was dropped"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F6: the archive state is replayed, and an archived record starts nothing",
+          "expected": "Expected values to be strictly deep-equal:"
+        },
+        {
           "file": "test/unit/workflow-condition-replay.test.ts",
           "name": "A2: every documented edge is owed in ascending order; once owes only the first",
           "expected": "a documented edge was not replayed"
         },
         {
-          "file": "test/postgres/workflow-condition.test.ts",
-          "name": "a stock level that dips below its minimum and recovers between polls fires once per dip",
-          "expected": "a dip below the minimum between polls was never replayed"
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "A1: a value its own transaction superseded was never committed and owes nothing",
+          "expected": "Expected values to be strictly deep-equal:"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "A4: what no document explains is a visible gap, and a gap never fires",
+          "expected": "a documented revision was treated as hidden"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "F4: a documented crossing between two undocumented writes still fires",
+          "expected": "a provable rise inside a gap was dropped"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "F6: the archive state is replayed; a restore is an edge",
+          "expected": "Expected values to be strictly deep-equal:"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "F5: every document of a busy record is replayed",
+          "expected": "Expected values to be strictly deep-equal:"
         }
       ]
     },
@@ -76,6 +126,26 @@
           "file": "test/postgres/workflow-condition.test.ts",
           "name": "an operand changed with no revision is baselined as a visible gap, never fired",
           "expected": "an unrevisioned operand change was not seen"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F3: a backfill under an unrelated write is a visible gap, never an edge at that write",
+          "expected": "Expected values to be strictly deep-equal:"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F4: a documented crossing between two undocumented writes fires, attributed to its writer",
+          "expected": "Expected values to be strictly deep-equal:"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F7: a company twin committed before the commit declines it; the next poll records a gap",
+          "expected": "Expected values to be strictly deep-equal:"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F8: a company twin is a visible gap, never a row deferred on every poll",
+          "expected": "Expected values to be strictly deep-equal:"
         }
       ]
     },
@@ -91,8 +161,33 @@
       "kills": [
         {
           "file": "test/postgres/workflow-condition.test.ts",
+          "name": "a stock level that dips below its minimum and recovers between polls fires once per dip",
+          "expected": "a dip below the minimum between polls was never replayed"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
           "name": "attribution is frozen per occurrence at its edge revision",
           "expected": "a documented edge between polls was not replayed"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "the commit locks the state, then the record, and declines a record that moved after the page",
+          "expected": "the next poll replays from the cursor"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F4: a documented crossing between two undocumented writes fires, attributed to its writer",
+          "expected": "a provable rise inside a gap was dropped"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F5: every document of a busy record is replayed, page after page",
+          "expected": "a documented edge of a busy record was dropped"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F6: the archive state is replayed, and an archived record starts nothing",
+          "expected": "Expected values to be strictly deep-equal:"
         }
       ]
     },
@@ -110,14 +205,24 @@
       },
       "kills": [
         {
-          "file": "test/unit/workflow-condition-replay.test.ts",
-          "name": "A7: the baseline replays forward from creation and owes only writes after activation",
-          "expected": "activation fired a burst for a record already true"
-        },
-        {
           "file": "test/postgres/workflow-condition.test.ts",
           "name": "activation never fires a burst for records already true",
           "expected": "a record already true at activation fired"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F10: a crossing while the trigger was gone never fires after it comes back",
+          "expected": "a crossing while the trigger was gone fired"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "F2: an executor change its document does not record is a visible gap, never a silent carry",
+          "expected": "an unrecorded executor change was carried silently"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "A7: the baseline replays forward from creation and owes only writes after activation",
+          "expected": "activation fired a burst for a record already true"
         }
       ]
     },
@@ -169,6 +274,11 @@
       },
       "kills": [
         {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F3: a backfill under an unrelated write is a visible gap, never an edge at that write",
+          "expected": "a backfilled value fired as an unrelated write"
+        },
+        {
           "file": "test/unit/workflow-condition-replay.test.ts",
           "name": "A3/F3: a value that changed with no document recording it is a gap, never an edge at an unrelated write",
           "expected": "a backfilled value fired as an unrelated write"
@@ -176,12 +286,7 @@
         {
           "file": "test/unit/workflow-condition-replay.test.ts",
           "name": "F2: an executor change its document does not record is a visible gap, never a silent carry",
-          "expected": "an unrecorded change fired|an unrecorded executor change was carried silently"
-        },
-        {
-          "file": "test/postgres/workflow-condition.test.ts",
-          "name": "F3: a backfill under an unrelated write is a visible gap, never an edge at that write",
-          "expected": "a backfilled value fired as an unrelated write"
+          "expected": "an unrecorded executor change was carried silently"
         }
       ]
     },
@@ -199,13 +304,23 @@
       },
       "kills": [
         {
-          "file": "test/unit/workflow-condition-replay.test.ts",
-          "name": "F4: a documented crossing between two undocumented writes still fires",
-          "expected": "a provable rise inside a gap was dropped"
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "the commit locks the state, then the record, and declines a record that moved after the page",
+          "expected": "the next poll replays from the cursor"
         },
         {
           "file": "test/postgres/workflow-condition.test.ts",
           "name": "F4: a documented crossing between two undocumented writes fires, attributed to its writer",
+          "expected": "a provable rise inside a gap was dropped"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "A4: what no document explains is a visible gap, and a gap never fires",
+          "expected": "a documented revision was treated as hidden"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "F4: a documented crossing between two undocumented writes still fires",
           "expected": "a provable rise inside a gap was dropped"
         }
       ]
@@ -223,7 +338,7 @@
         {
           "file": "test/postgres/workflow-condition.test.ts",
           "name": "F5: every document of a busy record is replayed, page after page",
-          "expected": "a busy record’s documents were cut off"
+          "expected": "a documented edge of a busy record was dropped"
         }
       ]
     },
@@ -288,6 +403,11 @@
         "files": ["test/postgres/workflow-condition.test.ts"]
       },
       "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F7: a company twin committed before the commit declines it; the next poll records a gap",
+          "expected": "Expected values to be strictly deep-equal:"
+        },
         {
           "file": "test/postgres/workflow-condition.test.ts",
           "name": "F8: a company twin is a visible gap, never a row deferred on every poll",
