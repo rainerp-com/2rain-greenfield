@@ -5,6 +5,7 @@ import {
 import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
 import { workflowTriggerReaderFloor } from '../../canonical-model/src/workflow-trigger-events.js';
 import {
+  type EngineFactMove,
   engineFactDeclarations,
   engineFactTriggerValues,
 } from '../../canonical-model/src/engine-facts.js';
@@ -198,28 +199,19 @@ export function workflowTransitionTargets(
       )
     )
       continue;
-    const moves = [...engine.map(({ from, to, via }) => ({ from, to, via }))];
+    const moves: EngineFactMove[] = [...engine];
+    let covered = true;
     for (const transition of machine.transitions) {
-      if (generic.has(transition.transitionId))
-        moves.push({
-          from: transition.fromState.targetId,
-          to: transition.toState.targetId,
-          via: 'command',
-        });
+      const from = transition.fromState.targetId;
+      const to = transition.toState.targetId;
+      if (generic.has(transition.transitionId)) {
+        moves.push({ from, to, via: 'command' });
+      } else if (!engine.some((move) => move.from === from && move.to === to)) {
+        covered = false;
+        break;
+      }
     }
-    if (
-      !moves.length ||
-      machine.transitions.some(
-        (edge) =>
-          !generic.has(edge.transitionId) &&
-          !engine.some(
-            (move) =>
-              move.from === edge.fromState.targetId &&
-              move.to === edge.toState.targetId,
-          ),
-      )
-    )
-      continue;
+    if (!covered || !moves.length) continue;
     const values = engineFactTriggerValues({
       values: machine.states.map(({ stateId, label }) => ({
         valueId: stateId,

@@ -1055,21 +1055,12 @@ function definitionFromSnapshotRows(
       const workflow = WorkflowProjectionSchema.parse(
         projectionFor(WORKFLOW_PROJECTION_FAMILY).payload,
       );
-      const floor = surface.requiredRuntimeCapability?.minimumVersion ?? 0;
       if (
-        floor < WORKFLOW_SURFACE_FLOOR ||
-        floor <
-          workflowTriggerReaderFloor(
-            workflow.workflows.map(({ trigger }) => trigger),
-            engineTransitionMoves(operation.payload),
-          ) ||
-        workflow.workflows.some(
-          ({ grants, sdkDigest }) =>
-            workflowSdkBindingDigest(
-              grants,
-              operation.payload,
-              query.payload,
-            ) !== sdkDigest,
+        !workflowServingBindingsMatch(
+          workflow,
+          surface.requiredRuntimeCapability?.minimumVersion ?? 0,
+          operation.payload,
+          query.payload,
         )
       )
         throw new Error(
@@ -1653,6 +1644,28 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function malformedRelease(message: string): RequestRuntimeViewLoadError {
   return loadError('MALFORMED_RELEASE', message);
+}
+
+/** A request may load these workflow bindings only when the surface reader
+ * covers all subscribed writers and the granted catalog is the one verified. */
+export function workflowServingBindingsMatch(
+  workflow: ReturnType<typeof WorkflowProjectionSchema.parse>,
+  floor: number,
+  operations: unknown,
+  queries: unknown,
+): boolean {
+  return (
+    floor >= WORKFLOW_SURFACE_FLOOR &&
+    floor >=
+      workflowTriggerReaderFloor(
+        workflow.workflows.map(({ trigger }) => trigger),
+        engineTransitionMoves(operations),
+      ) &&
+    workflow.workflows.every(
+      ({ grants, sdkDigest }) =>
+        workflowSdkBindingDigest(grants, operations, queries) === sdkDigest,
+    )
+  );
 }
 
 /**

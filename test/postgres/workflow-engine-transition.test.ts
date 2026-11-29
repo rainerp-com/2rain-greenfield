@@ -383,6 +383,14 @@ test(
                 /openItemPost\.missingDisposition/u,
                 'the issue reached the deferred refusal',
               );
+              const untouched = await world.read('custom_receipt', receipt.id);
+              assert.equal(untouched.revision, 1);
+              assert.equal(
+                untouched.values[
+                  ns + 'derived_state_field.machine.custom_receipt'
+                ],
+                state('custom_receipt_draft'),
+              );
               assert.equal(
                 (
                   await pool.query(
@@ -446,15 +454,16 @@ test(
                 credit = await draft('credit_note', '60');
               await ok(note.issue());
               await ok(credit.issue());
-              for (const expectedRevision of [2, 3]) {
+              const applicationIds = [randomUUID(), randomUUID()];
+              for (const [index, applicationId] of applicationIds.entries()) {
                 const outcome = await world
                   .invoke('custom_credit_application_create', {
                     recordId: credit.id,
-                    expectedRevision,
+                    expectedRevision: index + 2,
                     arguments: {
                       lines: [
                         {
-                          applicationId: randomUUID(),
+                          applicationId,
                           target: note.id,
                           amount: '10',
                         },
@@ -473,6 +482,39 @@ test(
                   2,
                   'only issue and the first part-payment changed state',
                 );
+              await ok(
+                world.invoke('custom_credit_application_archive', {
+                  recordId: credit.id,
+                  expectedRevision: 4,
+                  arguments: { applicationIds },
+                }),
+              );
+              for (const [id, kind] of [
+                [note.id, 'fee_note'],
+                [credit.id, 'credit_note'],
+              ] as const)
+                assert.deepEqual(
+                  (await moves(id)).filter(
+                    (move) =>
+                      move.from_state ===
+                      state('custom_' + kind + '_partially_settled'),
+                  ),
+                  [
+                    {
+                      from_state: state(
+                        'custom_' + kind + '_partially_settled',
+                      ),
+                      to_state: state('custom_' + kind + '_open'),
+                    },
+                  ],
+                  'unapply reopens each affected item',
+                );
+              await consumer.claim(scope);
+              assert.deepEqual(
+                await starts(note.id),
+                [issueRun('fee_note', COMPANY)],
+                'reopening must not match the pinned issue source',
+              );
             },
           );
           await t.test(

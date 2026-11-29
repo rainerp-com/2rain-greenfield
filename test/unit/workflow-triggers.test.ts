@@ -1,3 +1,5 @@
+import { releaseVerificationBinding } from '../../packages/postgres-provider/src/release-verification-service.js';
+import { workflowServingBindingsMatch } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
 import { engineTransitionMoves } from '../../packages/canonical-model/src/engine-transition-moves.js';
 import { projectionPayload } from '../compiler/helpers.js';
 import assert from 'node:assert/strict';
@@ -1049,6 +1051,59 @@ test('an open-item machine admits all nine bound moves, and offers every source 
   const operations = projectionPayload(
     compiled,
     PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  const workflowPayload = projectionPayload<
+    Parameters<typeof workflowServingBindingsMatch>[0]
+  >(compiled, PROJECTION_FAMILY_IDS.workflow);
+  const queries = projectionPayload(
+    compiled,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  assert.equal(
+    workflowServingBindingsMatch(
+      workflowPayload,
+      ENGINE_TRANSITION_TRIGGER_READER,
+      operations,
+      queries,
+    ),
+    true,
+  );
+  assert.equal(
+    workflowServingBindingsMatch(
+      workflowPayload,
+      RECORD_TRANSITIONED_TRIGGER_READER,
+      operations,
+      queries,
+    ),
+    false,
+    'serving accepted an engine subscription at the generic transition floor',
+  );
+  assert.doesNotThrow(() => releaseVerificationBinding(compiled));
+  const manifest = compiled.bundle.releaseManifest;
+  assert.throws(
+    () =>
+      releaseVerificationBinding({
+        ...compiled,
+        bundle: {
+          ...compiled.bundle,
+          releaseManifest: {
+            ...manifest,
+            projections: manifest.projections.map((ref) =>
+              ref.familyId === PROJECTION_FAMILY_IDS.surfaceManifest
+                ? {
+                    ...ref,
+                    requiredRuntimeCapability: {
+                      ...ref.requiredRuntimeCapability,
+                      minimumVersion: RECORD_TRANSITIONED_TRIGGER_READER,
+                    },
+                  }
+                : ref,
+            ),
+          },
+        },
+      }),
+    { code: 'WORKFLOW_PROJECTION_MISMATCH' },
+    'verification accepted an engine subscription at the generic transition floor',
   );
   const moves = engineTransitionMoves(operations);
   const offered = workflowTransitionTargets(revision, moves).get(NOTE)!;
