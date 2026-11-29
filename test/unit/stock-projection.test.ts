@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   canonicalize,
   normalizeApplicationPackage,
+  VersionedAuthoredApplicationPackageSchema,
 } from '../../packages/canonical-model/src/index.js';
 import {
   bindStockProjection,
@@ -34,7 +35,7 @@ test('stock declarations compile one ordinary query and verify its source pins',
   const anchor = def.queries.find(
     (q) => q.sourceEntity.targetId === engine.balances.entity,
   )!;
-  def.surfaces.push({
+  const surface = {
     kind: example.kind,
     schemaVersion: example.schemaVersion,
     archetype: 'list',
@@ -80,8 +81,13 @@ test('stock declarations compile one ordinary query and verify its source pins',
       views: [],
       filters: [],
     },
+  };
+  const authored = VersionedAuthoredApplicationPackageSchema.parse({
+    ...def,
+    surfaces: [...def.surfaces, surface],
   });
-  const result = compileStock(def);
+  assert.ok(authored.languageVersion === 'v6');
+  const result = compileStock(authored);
   assert.ok(
     result.status === 'compiled',
     JSON.stringify(result.status === 'compiled' ? null : result.diagnostics),
