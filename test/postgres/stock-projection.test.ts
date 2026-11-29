@@ -14,6 +14,14 @@ import {
 } from '../../packages/canonical-model/src/stock-projection.js';
 import { serializeRelease } from '../../packages/customization/src/index.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import {
+  requireSharedListResult,
+  SHARED_LIST_QUERY_VERSION,
+} from '../../packages/runtime/src/list-behavior/index.js';
+import {
+  declaredCellText,
+  type DeclaredListColumn,
+} from '../../apps/web/src/list-declaration.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   withEphemeralPostgres,
@@ -77,7 +85,7 @@ for (const supply of [true, false]) {
           });
           try {
             const world = worldOver(app.runtime, String(connection.database));
-            const query = (company: string = COMPANY) =>
+            const query = (company: string = COMPANY, sharedList = false) =>
               app.runtime.entry.run(
                 { headers: { cookie: 'northstar-demo-actor=manager' } },
                 (view) =>
@@ -87,11 +95,32 @@ for (const supply of [true, false]) {
                     arguments: {
                       [ref('parameter.stock_projection_legal_entity_scope')]:
                         company,
+                      ...(sharedList
+                        ? {
+                            includeArchived: false,
+                            list: {
+                              cursor: null,
+                              matchMode: 'substring',
+                              pageSize: 50,
+                              relationLabels: [],
+                              schemaVersion: SHARED_LIST_QUERY_VERSION,
+                              search: '',
+                              sort: [
+                                {
+                                  fieldId: registry.balances.item,
+                                  direction: 'ascending',
+                                },
+                              ],
+                            },
+                          }
+                        : {}),
                     },
                   }),
               );
             const position = async () => {
-              const result = await query();
+              const result = requireSharedListResult(
+                await query(COMPANY, true),
+              );
               const row = result.records.find(
                 (r) =>
                   r.values[registry.balances.item] === item &&
@@ -159,7 +188,17 @@ for (const supply of [true, false]) {
             const line = await part(demand.recordId, '1', '15');
             if (!supply) {
               const p = await position();
+              const column: DeclaredListColumn = {
+                columnId: ref('list_column.incoming'),
+                label: 'Incoming',
+                field: metric('incoming'),
+                role: 'value',
+                orderKey: 10,
+                priority: 1,
+                sortable: false,
+              };
               assert.equal(p.values[metric('incoming')], null);
+              assert.equal(declaredCellText(column, p), 'not included');
               assert.equal(
                 p.displayValues?.[metric('incoming')],
                 'not included',
