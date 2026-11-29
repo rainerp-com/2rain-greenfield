@@ -91,8 +91,10 @@ export function packShards(
   if (!Number.isInteger(binCount) || binCount < 1) {
     throw new Error(`A shard count must be a positive integer: ${binCount}`);
   }
-  const seconds = (file: string): number =>
-    estimates.files[file] ?? estimates.unrecordedFileSeconds;
+  const seconds = (file: string): number => {
+    const recorded = estimates.files[file];
+    return recorded === undefined ? estimates.unrecordedFileSeconds : recorded;
+  };
   const bins: string[][] = Array.from({ length: binCount }, (_, index) => [
     ...(fixed.get(index + 1) ?? []),
   ]);
