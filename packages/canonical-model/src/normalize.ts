@@ -8,8 +8,11 @@ import {
 } from './surface-composition.js';
 import { validateSurfaceLists } from './surface-list.js';
 import { validateSurfaceLaunchers } from './surface-launcher.js';
+import { validateUniqueScopes } from './unique-scope.js';
 import { validateFieldNumbering } from './field-numbering.js';
 import { validateSurfaceWorkspaces } from './surface-workspace.js';
+import { createHash } from 'node:crypto';
+
 import { ZodError } from 'zod';
 
 import { canonicalize } from './canonicalize.js';
@@ -136,7 +139,64 @@ function parseAuthoredJsonInput(input: string | Uint8Array): {
   return parsed;
 }
 
+/**
+ * The normalized-package parse runs every check below on each distinct input
+ * and is pure in its bytes, so one Customize step (which parses the same
+ * candidate in the compiler, in the diff rendering and in admission) pays for
+ * it once. Entries are keyed by a SHA-256 of the exact input and confirmed by
+ * a full byte comparison against a private copy, so a hit is only ever the
+ * same bytes. Refusals are never cached: they re-run and re-throw.
+ */
+const NORMALIZED_PARSE_CACHE_ENTRIES = 8;
+const normalizedParseCache = new Map<
+  string,
+  {
+    readonly input: string | Uint8Array;
+    readonly value: VersionedNormalizedApplicationPackage;
+  }
+>();
+
 export function parseNormalizedApplicationPackageJson(
+  input: string | Uint8Array,
+): VersionedNormalizedApplicationPackage {
+  const key = parseCacheKey(input);
+  const hit = normalizedParseCache.get(key);
+  if (hit && sameInput(hit.input, input)) {
+    normalizedParseCache.delete(key);
+    normalizedParseCache.set(key, hit);
+    return hit.value;
+  }
+  const value = parseNormalizedApplicationPackageJsonUncached(input);
+  normalizedParseCache.delete(key);
+  normalizedParseCache.set(key, {
+    input: typeof input === 'string' ? input : input.slice(),
+    value,
+  });
+  while (normalizedParseCache.size > NORMALIZED_PARSE_CACHE_ENTRIES) {
+    normalizedParseCache.delete(normalizedParseCache.keys().next().value!);
+  }
+  return value;
+}
+
+function parseCacheKey(input: string | Uint8Array): string {
+  return `${typeof input === 'string' ? 's' : 'b'}:${createHash('sha256')
+    .update(input)
+    .digest('hex')}`;
+}
+
+function sameInput(
+  cached: string | Uint8Array,
+  input: string | Uint8Array,
+): boolean {
+  if (typeof cached === 'string' || typeof input === 'string')
+    return cached === input;
+  return (
+    cached.byteLength === input.byteLength &&
+    Buffer.compare(cached, input) === 0
+  );
+}
+
+function parseNormalizedApplicationPackageJsonUncached(
   input: string | Uint8Array,
 ): VersionedNormalizedApplicationPackage {
   const parsed = parseStrictJson(input);
@@ -167,6 +227,7 @@ export function parseNormalizedApplicationPackageJson(
   validateSurfaceWorkspaces(normalized);
   validateSurfaceLists(normalized);
   validateSurfaceLaunchers(normalized);
+  validateUniqueScopes(normalized);
   validateFieldNumbering(normalized);
   enforceValueBounds(normalized);
   validateNormalizedDerivation(normalized);
@@ -356,6 +417,12 @@ export function normalizeApplicationPackage(
     ...(authored.languageVersion === 'v6' &&
       authored.rollups && {
         rollups: [...authored.rollups].sort((left, right) =>
+          compareCodeUnits(left.fieldId, right.fieldId),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.derivedTotals && {
+        derivedTotals: [...authored.derivedTotals].sort((left, right) =>
           compareCodeUnits(left.fieldId, right.fieldId),
         ),
       }),
@@ -735,6 +802,7 @@ export function normalizeApplicationPackage(
   validateSurfaceWorkspaces(normalized);
   validateSurfaceLists(normalized);
   validateSurfaceLaunchers(normalized);
+  validateUniqueScopes(normalized);
   validateFieldNumbering(normalized);
   enforceValueBounds(normalized);
   const normalizedBytes = new TextEncoder().encode(canonicalize(normalized));

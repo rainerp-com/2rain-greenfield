@@ -1,3 +1,5 @@
+import { postgresSuiteFiles } from './postgres-suites.js';
+
 export type ReachabilityRunner = 'node:test' | 'playwright';
 
 export interface ReachabilityProducer {
@@ -27,6 +29,7 @@ export const observabilityTestFiles = [
 
 export const reachabilityProducers = [
   nodeProducer('unit', 'quality', 'test:unit', [
+    'test/unit/apply-split-digests.test.ts',
     'test/unit/calculated-display.test.ts',
     'test/unit/close-fixture-app.test.ts',
     'test/unit/canonical-model/diagnostic-ordering.test.ts',
@@ -45,6 +48,7 @@ export const reachabilityProducers = [
     'test/unit/customization-ai-draft-slice2.test.ts',
     'test/unit/customization-ai-draft.test.ts',
     'test/unit/customization-board.test.ts',
+    'test/unit/customization-display-limits.test.ts',
     'test/unit/customization-upgrade.test.ts',
     'test/unit/customization.test.ts',
     'test/unit/customize-screen.test.ts',
@@ -61,15 +65,20 @@ export const reachabilityProducers = [
     'test/unit/line-logical-field.test.ts',
     'test/unit/line-rows.test.ts',
     'test/unit/line-totals.test.ts',
+    'test/unit/derived-chains.test.ts',
+    'test/unit/derived-value-member.test.ts',
     'test/unit/location-definition.test.ts',
     'test/unit/logical-field.test.ts',
+    'test/unit/merge-queue.test.ts',
     'test/unit/module-provider-error-mappings.test.ts',
     'test/unit/observability.test.ts',
+    'test/unit/open-item-customize.test.ts',
     'test/unit/openai-model.test.ts',
     'test/unit/party-definition.test.ts',
     'test/unit/production-start.test.ts',
     'test/unit/purchasing-definition.test.ts',
     'test/unit/query-catalog-memo.test.ts',
+    'test/unit/reader-rung-registry.test.ts',
     'test/unit/request-work-meter.test.ts',
     'test/unit/sales-definition.test.ts',
     'test/unit/surface-assets.test.ts',
@@ -77,14 +86,18 @@ export const reachabilityProducers = [
     'test/unit/workspace-contract.test.ts',
     'test/unit/address-connector.test.ts',
     'test/unit/customization-map.test.ts',
+    'test/unit/customization-sandbox-step-cache.test.ts',
     'test/unit/map-imagery.test.ts',
     'test/unit/reminder-deadline.test.ts',
     'test/unit/surface-presentation.test.ts',
     'test/unit/workflow-triggers.test.ts',
     'test/unit/tax-catalog-bindings.test.ts',
+    'test/unit/customization-two-stage-draft.test.ts',
+    'test/unit/unique-scope.test.ts',
   ]),
   nodeProducer('compiler', 'quality', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
+    'test/compiler/billing-supply-seam.test.ts',
     'test/compiler/booking-commitments.test.ts',
     'test/compiler/compiler-semantic-profile.test.ts',
     'test/compiler/determinism.test.ts',
@@ -128,202 +141,54 @@ export const reachabilityProducers = [
     ['test/surface-runtime-contract.test.ts'],
     'apps/web/package.json',
   ),
-  nodeProducer('postgres-1', 'postgres', 'test:postgres:1', [
-    'test/postgres/customization.test.ts',
-  ]),
-  nodeProducer('postgres-2', 'postgres', 'test:postgres:2', [
-    'test/postgres/billing-terms.test.ts',
-  ]),
-  nodeProducer('postgres-3', 'postgres', 'test:postgres:3', [
-    'test/postgres/{!(address-authority|address-connector|agent-dev-tasks|agent-tasks|billing-drafts|billing-terms|board-policy|booking-serving|boot-capabilities|build-eval|build-eval-rate-plans|catalog-extras|commercial-totals|composed-application|counter-sale|customer-credit|customization|customization-display|customization-formulas|customization-governed-reads|customization-inspection|customization-live|customization-validation|customization-world|date-time-field|declared-list|document-attachments|document-numbering|document-tax-issue|document-templates|engine-role-binding|expected-receipts|fulfillment|inventory-backdate-policy|inventory-backup-restore|inventory-dimension-set-replay|inventory-documents|inventory-onhand|inventory-posting|inventory-reconciliation|inventory-stock-count|inventory-stock-counts|inventory-storage|inventory-terminal-state|inventory-valuation|item-stock|ledger-document-post|line-logical-fields|line-rows|line-totals|logical-fields|module-runtime|module-storage-transition|open-item-posting|open-items|order-lists|order-lists-supply|order-pages|packing-retrieval|payables|period-lock-commands|planner-map|presentation-list|price-lists|purchase-approvals|purchase-order-ending|receivables|receiving-authorization|record-template-library|replenishment|report-analysis|report-analysis-reader|report-company-reader|request-runtime-view|speed-fixes|stock-serializer|workflow-consumer|workflow-engine-fact|workflow-record-created|workflow-record-transitioned|workflow-scheduled-field),*/**/*}.test.ts',
-  ]),
-  nodeProducer('postgres-4', 'postgres', 'test:postgres:4', [
-    'test/postgres/date-time-field.test.ts',
-  ]),
-  nodeProducer('postgres-5', 'postgres', 'test:postgres:5', [
-    'test/postgres/build-eval.test.ts',
-  ]),
-  nodeProducer('postgres-6', 'postgres', 'test:postgres:6', [
-    'test/postgres/customization-validation.test.ts',
-  ]),
-  nodeProducer('postgres-7', 'postgres', 'test:postgres:7', [
-    'test/postgres/report-company-reader.test.ts',
-  ]),
-  nodeProducer('postgres-8', 'postgres', 'test:postgres:8', [
-    'test/postgres/customization-live.test.ts',
-  ]),
-  nodeProducer('postgres-9', 'postgres', 'test:postgres:9', [
-    'test/postgres/report-analysis.test.ts',
-  ]),
-  nodeProducer('postgres-10', 'postgres', 'test:postgres:10', [
-    'test/postgres/customization-world.test.ts',
-  ]),
-  nodeProducer('postgres-11', 'postgres', 'test:postgres:11', [
-    'test/postgres/workflow-consumer.test.ts',
-  ]),
-  nodeProducer('postgres-12', 'postgres', 'test:postgres:12', [
-    'test/postgres/workflow-record-created.test.ts',
-  ]),
-  nodeProducer('postgres-13', 'postgres', 'test:postgres:13', [
-    'test/postgres/record-template-library.test.ts',
-  ]),
-  nodeProducer('postgres-14', 'postgres', 'test:postgres:14', [
-    'test/postgres/line-totals.test.ts',
-  ]),
-  nodeProducer('postgres-15', 'postgres', 'test:postgres:15', [
-    'test/postgres/customization-governed-reads.test.ts',
-  ]),
-  nodeProducer('postgres-16', 'postgres', 'test:postgres:16', [
-    'test/postgres/document-templates.test.ts',
-  ]),
-  nodeProducer('postgres-17', 'postgres', 'test:postgres:17', [
-    'test/postgres/document-attachments.test.ts',
-  ]),
-  nodeProducer('postgres-18', 'postgres', 'test:postgres:18', [
-    'test/postgres/planner-map.test.ts',
-  ]),
-  nodeProducer('postgres-19', 'postgres', 'test:postgres:19', [
-    'test/postgres/logical-fields.test.ts',
-  ]),
-  nodeProducer('postgres-20', 'postgres', 'test:postgres:20', [
-    'test/postgres/build-eval-rate-plans.test.ts',
-  ]),
-  nodeProducer('postgres-21', 'postgres', 'test:postgres:21', [
-    'test/postgres/presentation-list.test.ts',
-  ]),
-  nodeProducer('postgres-22', 'postgres', 'test:postgres:22', [
-    'test/postgres/line-logical-fields.test.ts',
-  ]),
-  nodeProducer('postgres-23', 'postgres', 'test:postgres:23', [
-    'test/postgres/board-policy.test.ts',
-  ]),
-  nodeProducer('postgres-24', 'postgres', 'test:postgres:24', [
-    'test/postgres/agent-tasks.test.ts',
-  ]),
-  nodeProducer('postgres-25', 'postgres', 'test:postgres:25', [
-    'test/postgres/agent-dev-tasks.test.ts',
-  ]),
-  nodeProducer('postgres-26', 'postgres', 'test:postgres:26', [
-    'test/postgres/booking-serving.test.ts',
-  ]),
-  nodeProducer('postgres-27', 'postgres', 'test:postgres:27', [
-    'test/postgres/report-analysis-reader.test.ts',
-  ]),
-  nodeProducer('postgres-28', 'postgres', 'test:postgres:28', [
-    'test/postgres/request-runtime-view.test.ts',
-  ]),
-  nodeProducer('postgres-29', 'postgres', 'test:postgres:29', [
-    'test/postgres/workflow-record-transitioned.test.ts',
-  ]),
-  nodeProducer('postgres-30', 'postgres', 'test:postgres:30', [
-    'test/postgres/address-connector.test.ts',
-  ]),
-  nodeProducer('postgres-31', 'postgres', 'test:postgres:31', [
-    'test/postgres/address-authority.test.ts',
-  ]),
-  nodeProducer('postgres-32', 'postgres', 'test:postgres:32', [
-    'test/postgres/boot-capabilities.test.ts',
-  ]),
-  nodeProducer('postgres-33', 'postgres', 'test:postgres:33', [
-    'test/postgres/customization-inspection.test.ts',
-  ]),
-  nodeProducer('postgres-34', 'postgres', 'test:postgres:34', [
-    'test/postgres/declared-list.test.ts',
-  ]),
-  nodeProducer('postgres-35', 'postgres', 'test:postgres:35', [
-    'test/postgres/customization-display.test.ts',
-  ]),
-  nodeProducer('postgres-36', 'postgres', 'test:postgres:36', [
-    'test/postgres/document-numbering.test.ts',
-  ]),
-  nodeProducer('postgres-37', 'postgres', 'test:postgres:37', [
-    'test/postgres/customization-formulas.test.ts',
-  ]),
-  nodeProducer('postgres-38', 'postgres', 'test:postgres:38', [
-    'test/postgres/ledger-document-post.test.ts',
-  ]),
-  nodeProducer('postgres-39', 'postgres', 'test:postgres:39', [
-    'test/postgres/catalog-extras.test.ts',
-    'test/postgres/speed-fixes.test.ts',
-  ]),
-  nodeProducer('postgres-40', 'postgres', 'test:postgres:40', [
-    'test/postgres/module-runtime.test.ts',
-    'test/postgres/module-storage-transition.test.ts',
-  ]),
-  nodeProducer(
+  // HOT-FILES-1: each PostgreSQL suite's files come from the
+  // `// postgres-suite: <id>` tag in the file itself (postgres-suites.ts).
+  ...Array.from({ length: 50 }, (_, index) =>
+    postgresSuiteProducer(
+      `postgres-${String(index + 1)}`,
+      'postgres',
+      `test:postgres:${String(index + 1)}`,
+    ),
+  ),
+  postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
     'test:postgres:composed',
-    [
-      'test/postgres/composed-application.test.ts',
-      'test/postgres/line-rows.test.ts',
-    ],
   ),
-  nodeProducer(
+  postgresSuiteProducer(
+    'postgres-composed-relation-install',
+    'postgres-composed-relation-install',
+    'test:postgres:composed-relation-install',
+  ),
+  postgresSuiteProducer(
+    'postgres-composed-advancement',
+    'postgres-composed-advancement',
+    'test:postgres:composed-advancement',
+  ),
+  postgresSuiteProducer(
     'postgres-commercial',
     'postgres-commercial',
     'test:postgres:commercial',
-    [
-      'test/postgres/commercial-totals.test.ts',
-      'test/postgres/expected-receipts.test.ts',
-      'test/postgres/payables.test.ts',
-      'test/postgres/purchase-approvals.test.ts',
-      'test/postgres/purchase-order-ending.test.ts',
-      'test/postgres/receiving-authorization.test.ts',
-      'test/postgres/open-item-posting.test.ts',
-      'test/postgres/open-items.test.ts',
-      'test/postgres/document-tax-issue.test.ts',
-      'test/postgres/workflow-engine-fact.test.ts',
-      'test/postgres/workflow-scheduled-field.test.ts',
-      'test/postgres/engine-role-binding.test.ts',
-      'test/postgres/billing-drafts.test.ts',
-      // SPEED-1: the page budget serves the composed application too.
-      'test/performance/page-budget.test.ts',
-    ],
   ),
-  nodeProducer('postgres-sales', 'postgres-sales', 'test:postgres:sales', [
-    'test/postgres/counter-sale.test.ts',
-    'test/postgres/customer-credit.test.ts',
-    'test/postgres/fulfillment.test.ts',
-    'test/postgres/order-lists-supply.test.ts',
-    'test/postgres/order-lists.test.ts',
-    'test/postgres/order-pages.test.ts',
-    'test/postgres/packing-retrieval.test.ts',
-    'test/postgres/price-lists.test.ts',
-    'test/postgres/receivables.test.ts',
-  ]),
-  nodeProducer(
+  postgresSuiteProducer(
+    'postgres-sales',
+    'postgres-sales',
+    'test:postgres:sales',
+  ),
+  postgresSuiteProducer(
     'postgres-inventory',
     'postgres-inventory',
     'test:postgres:inventory:balances',
-    [
-      'test/postgres/inventory-backdate-policy.test.ts',
-      'test/postgres/inventory-backup-restore.test.ts',
-      'test/postgres/inventory-dimension-set-replay.test.ts',
-      'test/postgres/inventory-documents.test.ts',
-      'test/postgres/inventory-onhand.test.ts',
-      'test/postgres/inventory-reconciliation.test.ts',
-      'test/postgres/inventory-stock-count.test.ts',
-      'test/postgres/inventory-storage.test.ts',
-      'test/postgres/inventory-terminal-state.test.ts',
-      'test/postgres/inventory-valuation.test.ts',
-      'test/postgres/item-stock.test.ts',
-      'test/postgres/period-lock-commands.test.ts',
-      'test/postgres/replenishment.test.ts',
-      'test/postgres/stock-serializer.test.ts',
-    ],
   ),
-  nodeProducer(
+  postgresSuiteProducer(
     'postgres-inventory-counts',
     'postgres-inventory-counts',
     'test:postgres:inventory:counts',
-    ['test/postgres/inventory-stock-counts.test.ts'],
   ),
-  nodeProducer(
+  postgresSuiteProducer(
     'postgres-inventory-posting',
     'postgres-inventory-posting',
     'test:postgres:inventory:posting',
-    ['test/postgres/inventory-posting.test.ts'],
   ),
   playwrightProducer(
     'browser',
@@ -349,6 +214,16 @@ export const reachabilityProducers = [
     'browser-customization',
     'test:browser:customization',
     'apps/web/playwright.customization.config.ts',
+  ),
+  playwrightProducer(
+    'browser-customization-fields',
+    'test:browser:customization-fields',
+    'apps/web/playwright.customization-fields.config.ts',
+  ),
+  playwrightProducer(
+    'browser-customization-orders',
+    'test:browser:customization-orders',
+    'apps/web/playwright.customization-orders.config.ts',
   ),
   playwrightProducer(
     'browser-rules',
@@ -474,4 +349,15 @@ function playwrightProducer(
     invocationEvidencePath: `test-results/reachability/${id}.argv.json`,
     implementation: { kind: 'script', manifestPath: 'package.json', script },
   };
+}
+
+/** HOT-FILES-1: the script runs test/helpers/run-postgres-suite.ts <id>. */
+export const POSTGRES_SUITE_RUNNER = 'test/helpers/run-postgres-suite.ts';
+
+function postgresSuiteProducer(
+  id: string,
+  ciJob: string,
+  script: string,
+): ReachabilityProducer {
+  return nodeProducer(id, ciJob, script, postgresSuiteFiles(id));
 }

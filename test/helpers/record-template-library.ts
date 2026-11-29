@@ -7,6 +7,7 @@ import {
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { draftPatchFromRequest } from '../../packages/customization/src/ai-draft.js';
+import { choosesKinds, kindChoice } from './drafting-kind-choice.js';
 import { draftRecordTemplateContent } from '../../packages/customization/src/record-template-content-draft.js';
 import { draftTemplateBinding } from '../../packages/customization/src/record-template-binding.js';
 import { literalValidationDraft } from '../../packages/customization/src/validation-draft.js';
@@ -212,6 +213,8 @@ export async function exerciseTemplateLibrary(
           {
             modelId: 'template-binding-proof',
             next: async ({ tools }) => {
+              if (choosesKinds({ tools }))
+                return kindChoice([{ kind: patch.kind }]);
               const schema = tools[0]!.inputSchema as {
                 properties: {
                   kind: { enum: string[] };

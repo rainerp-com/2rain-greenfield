@@ -39,8 +39,15 @@ import {
   type ShardEstimates,
 } from '../helpers/postgres-shard-budget.js';
 import {
+  parsePostgresSuiteTag,
+  postgresSuiteEstimates,
+  postgresSuiteFiles,
+  readPostgresSuiteMembers,
+} from '../helpers/postgres-suites.js';
+import {
   getPlaywrightReachabilityProducer,
   getReachabilityProducer,
+  POSTGRES_SUITE_RUNNER,
   reachabilityProducers,
   type ReachabilityProducer,
 } from '../helpers/reachability-producers.js';
@@ -502,9 +509,12 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
       `${producer.id} evidence path is absent from CI job ${producer.ciJob}`,
     );
     const body = loadProducerImplementation(producer, rootScripts, webScripts);
-    if (producer.id === 'postgres-composed') {
+    if (producer.id.startsWith('postgres-composed')) {
       // The leased suite prepares a fresh run from CI's token itself.
-      assert.match(body, /bash scripts\/run-suite\.sh postgres-composed -- /u);
+      assert.match(
+        body,
+        new RegExp(`bash scripts/run-suite\\.sh ${producer.id} -- `, 'u'),
+      );
       assert.match(
         readFileSync('scripts/run-suite.sh', 'utf8'),
         /node --import tsx "\$REPOSITORY_ROOT\/test\/helpers\/prepare-reachability-evidence\.ts" "\$SUITE"/u,
@@ -518,6 +528,26 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
       assert.match(job, /test\/helpers\/begin-reachability-run\.ts/u);
     }
     if (producer.runner === 'node:test') {
+      const suiteRunner = `-- node --import tsx ${POSTGRES_SUITE_RUNNER} ${producer.id}`;
+      if (body.endsWith(suiteRunner)) {
+        // HOT-FILES-1: a PostgreSQL suite script names no file; the runner
+        // passes exactly the producer's argv (from the postgres-suite tags)
+        // under the producer's own id and evidence path.
+        assert.ok(producer.id.startsWith('postgres-'));
+        const runner = readFileSync(POSTGRES_SUITE_RUNNER, 'utf8');
+        assert.match(runner, /getReachabilityProducer\(id\)/u);
+        assert.match(runner, /REACHABILITY_SUITE_ID: producer\.id/u);
+        assert.match(runner, /node-test-evidence-reporter\.mjs/u);
+        assert.match(
+          runner,
+          /--test-reporter-destination=\$\{producer\.evidencePath\}/u,
+        );
+        assert.match(runner, /\.\.\.producer\.argv,\n\s*\],/u);
+        assert.doesNotMatch(runner, nodeSelectionArguments);
+        assert.doesNotMatch(body, nodeSelectionArguments);
+        assert.deepEqual(producer.argv, postgresSuiteFiles(producer.id));
+        continue;
+      }
       if (producer.implementation.kind === 'script') {
         assert.match(
           body,
@@ -551,9 +581,14 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
   }
 });
 
-const postgresShardEstimates = JSON.parse(
-  readFileSync('test/helpers/postgres-shard-estimates.json', 'utf8'),
-) as ShardEstimates;
+// HOT-FILES-1: the bounds live in the estimates file; the per-file seconds in
+// each file's `// postgres-suite:` tag.
+const postgresShardEstimates: ShardEstimates = {
+  ...(JSON.parse(
+    readFileSync('test/helpers/postgres-shard-estimates.json', 'utf8'),
+  ) as Omit<ShardEstimates, 'files'>),
+  files: postgresSuiteEstimates(),
+};
 
 function postgresShardLayout(): Map<string, string[]> {
   const shards = postgresShardIds.map(getReachabilityProducer);
@@ -597,7 +632,7 @@ test('no general PostgreSQL shard is estimated over its time budget', () => {
   assert.deepEqual(
     unrecorded,
     [],
-    'a file in a general shard has no recorded estimate in test/helpers/postgres-shard-estimates.json',
+    'a file in a general shard has no estimate in its // postgres-suite: tag',
   );
   const stale = Object.keys(postgresShardEstimates.files).filter(
     (file) => !placed.has(file),
@@ -605,7 +640,7 @@ test('no general PostgreSQL shard is estimated over its time budget', () => {
   assert.deepEqual(
     stale,
     [],
-    'an estimate in test/helpers/postgres-shard-estimates.json names a file no shard runs',
+    'an estimated file (a // postgres-suite: tag) names a suite no shard producer runs',
   );
   assert.deepEqual(shardsOverBudget(layout, postgresShardEstimates), []);
 });
@@ -673,20 +708,23 @@ test('a one-file shard is held to the single-file ceiling, not the budget', () =
   );
 });
 
-test('every file selected by the former general PostgreSQL glob belongs to exactly one shard', () => {
-  const oldGeneralGlob =
-    'test/postgres/**/!(billing-drafts|commercial-totals|composed-application|counter-sale|customer-credit|engine-role-binding|expected-receipts|fulfillment|inventory-backdate-policy|inventory-backup-restore|inventory-dimension-set-replay|inventory-documents|inventory-onhand|inventory-posting|inventory-reconciliation|inventory-stock-count|inventory-stock-counts|inventory-storage|inventory-terminal-state|inventory-valuation|item-stock|line-rows|open-item-posting|open-items|document-tax-issue|order-lists|order-lists-supply|order-pages|packing-retrieval|payables|period-lock-commands|price-lists|purchase-approvals|purchase-order-ending|receivables|receiving-authorization|replenishment|stock-serializer|workflow-engine-fact|workflow-scheduled-field).test.ts';
-  const shards = postgresShardIds.map(getReachabilityProducer);
-  const files = globSync(oldGeneralGlob);
-  assert.ok(files.length > 0);
-  // These paths share basenames with root files assigned to named shards.
-  files.push(
-    'test/postgres/region/locations.test.ts',
-    'test/postgres/region/subregion/releases.test.ts',
+test('every PostgreSQL test file runs in exactly one suite, named by its own tag', () => {
+  // HOT-FILES-1 replaces the catch-all glob: membership is the tag, so a file
+  // is in exactly one producer by construction, and an untagged, doubly
+  // tagged or malformed file is refused by name.
+  const postgresProducers = reachabilityProducers.filter(({ id }) =>
+    id.startsWith('postgres-'),
   );
-  for (const file of files) {
-    const owners = shards.filter(({ argv }) =>
-      argv.some((pattern) => matchesGlob(file, pattern)),
+  const discovered = globSync('test/postgres/**/*.test.ts').sort();
+  assert.ok(discovered.length > 100);
+  const members = readPostgresSuiteMembers();
+  const producerIds = new Set(postgresProducers.map(({ id }) => id));
+  for (const { file, suite } of members) {
+    assert.ok(producerIds.has(suite), `${file} names unknown suite ${suite}`);
+  }
+  for (const file of discovered) {
+    const owners = postgresProducers.filter(({ argv }) =>
+      (argv as readonly string[]).includes(file),
     );
     assert.equal(
       owners.length,
@@ -694,6 +732,80 @@ test('every file selected by the former general PostgreSQL glob belongs to exact
       `${file} selected by: ${owners.map(({ id }) => id).join(', ')}`,
     );
   }
+  assert.deepEqual(
+    postgresProducers.flatMap(({ argv }) => [...argv]).sort(),
+    members.map(({ file }) => file).sort(),
+  );
+  for (const producer of postgresProducers) {
+    assert.ok(producer.argv.length > 0, `${producer.id} runs no file`);
+  }
+  assert.throws(
+    () =>
+      parsePostgresSuiteTag(
+        'test/postgres/region/a.test.ts',
+        'import x;\n',
+        true,
+      ),
+    /POSTGRES_SUITE_TAG_MISSING: test\/postgres\/region\/a\.test\.ts/u,
+  );
+  assert.equal(
+    parsePostgresSuiteTag('test/performance/x.test.ts', 'x\n', false),
+    undefined,
+  );
+  assert.throws(
+    () =>
+      parsePostgresSuiteTag(
+        'test/postgres/f.test.ts',
+        'import x;\n// postgres-suite: postgres-sales\n',
+        true,
+      ),
+    /POSTGRES_SUITE_TAG_NOT_FIRST/u,
+  );
+  // A performance file need not carry a tag, so check it runs somewhere:
+  // dropping page-budget's tag must red here, not only in check:reachability.
+  for (const file of globSync('test/performance/**/*.test.ts')) {
+    assert.ok(
+      reachabilityProducers.some(({ argv }) =>
+        (argv as readonly string[]).includes(file),
+      ),
+      `${file} runs in no producer`,
+    );
+  }
+  assert.throws(
+    () =>
+      parsePostgresSuiteTag(
+        'test/postgres/b.test.ts',
+        '// postgres-suite: postgres-1 (estimate 1 s)\n// postgres-suite: postgres-2 (estimate 1 s)\n',
+        true,
+      ),
+    /POSTGRES_SUITE_TAG_DUPLICATE/u,
+  );
+  assert.throws(
+    () =>
+      parsePostgresSuiteTag(
+        'test/postgres/c.test.ts',
+        '// postgres-suite: postgres-1\n',
+        true,
+      ),
+    /POSTGRES_SUITE_TAG_NO_ESTIMATE/u,
+  );
+  assert.throws(
+    () =>
+      parsePostgresSuiteTag(
+        'test/postgres/d.test.ts',
+        '//postgres-suite postgres-1\n',
+        true,
+      ),
+    /POSTGRES_SUITE_TAG_MALFORMED/u,
+  );
+  assert.deepEqual(
+    parsePostgresSuiteTag(
+      'test/postgres/e.test.ts',
+      '// postgres-suite: postgres-sales\n',
+      true,
+    ),
+    { file: 'test/postgres/e.test.ts', suite: 'postgres-sales' },
+  );
 });
 
 test('the Playwright producers run every browser spec in exactly one job and report their own evidence', async () => {
@@ -795,7 +907,18 @@ test('the Playwright producers run every browser spec in exactly one job and rep
   );
   assert.ok(composed.length > 0, 'no composed-application journey was found');
   const customizationJobs = new Map([
-    ['customize.composed-application.spec.ts', 'browser-customization'],
+    [
+      'customize-journey-screens.composed-application.spec.ts',
+      'browser-customization',
+    ],
+    [
+      'customize-journey-fields.composed-application.spec.ts',
+      'browser-customization-fields',
+    ],
+    [
+      'customize-journey-orders.composed-application.spec.ts',
+      'browser-customization-orders',
+    ],
     ['customize-formulas.composed-application.spec.ts', 'browser-rules'],
     ['customize-inspection.composed-application.spec.ts', 'browser-rules'],
     ['customize-rules.composed-application.spec.ts', 'browser-rules'],
@@ -872,6 +995,14 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
       security: { result: 'success' },
       postgres: { result: 'success' },
       'postgres-composed': { result: 'success', outputs: { replay } },
+      'postgres-composed-relation-install': {
+        result: 'success',
+        outputs: { replay: 'success' },
+      },
+      'postgres-composed-advancement': {
+        result: 'success',
+        outputs: { replay: 'success' },
+      },
     };
     jobs[jobName].result = result;
     const run = spawnSync(

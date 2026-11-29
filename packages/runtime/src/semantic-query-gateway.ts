@@ -1,5 +1,7 @@
 import {
+  parseCompiledDerivedTotals,
   parseCompiledRollups,
+  type CompiledDerivedTotal,
   type CompiledRollup,
 } from '../../canonical-model/src/line-totals.js';
 import {
@@ -242,6 +244,8 @@ export interface RegisteredQueryDefinition extends RegisteredQueryDefinitionBase
   readonly listSumFields?: readonly string[];
   /** ADR-0094: the get's on-read totals (query catalog reader 7). */
   readonly rollups?: readonly CompiledRollup[];
+  /** X12: the get's derived totals, in evaluation order (reader 9). */
+  readonly derivedTotals?: readonly CompiledDerivedTotal[];
   readonly readModel?: QueryReadModel;
   readonly parameters?: readonly RegisteredQueryParameterDefinition[];
   readonly infrastructure?: {
@@ -2118,11 +2122,13 @@ function parseQueryDefinition(
     !aggregate && Object.hasOwn(value, 'exportMaximumResultCount');
   const hasSumFields = !aggregate && Object.hasOwn(value, 'listSumFields');
   const hasRollups = !aggregate && Object.hasOwn(value, 'rollups');
+  const hasDerivedTotals = !aggregate && Object.hasOwn(value, 'derivedTotals');
   assertExactKeys(
     value,
     [
       ...expectedKeys,
       ...(hasRollups ? ['rollups'] : []),
+      ...(hasDerivedTotals ? ['derivedTotals'] : []),
       ...(hasExportMaximum ? ['exportMaximumResultCount'] : []),
       ...(hasSumFields ? ['listSumFields'] : []),
       ...(Object.hasOwn(value, 'readModel') ? ['readModel'] : []),
@@ -2199,6 +2205,20 @@ function parseQueryDefinition(
       parseCompiledRollups(value.rollups) === null)
   )
     throw invalid('pinned rollups require a direct get query');
+  // X12: derived totals ride beside the get's totals, in evaluation order.
+  if (
+    hasDerivedTotals &&
+    (!hasRollups ||
+      parseCompiledDerivedTotals(
+        value.derivedTotals,
+        new Set(
+          (value.rollups as readonly { readonly fieldId: string }[]).map(
+            (rollup) => rollup.fieldId,
+          ),
+        ),
+      ) === null)
+  )
+    throw invalid('pinned derived totals require totals, in evaluation order');
   if (hasLegalEntityScope) {
     assertLegalEntityScopeContract(value.legalEntityScope, value, invalid);
   }

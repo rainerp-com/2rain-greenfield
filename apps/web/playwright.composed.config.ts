@@ -4,6 +4,8 @@ import {
   browserSuiteConfig,
   composedApplicationSpecs,
   customizationBrowserSpecs,
+  customizationFieldsSpecs,
+  customizationOrdersSpecs,
   customizationRulesSpecs,
 } from './playwright.shared.js';
 
@@ -17,7 +19,12 @@ export default defineConfig({
     {
       name: 'composed-application',
       testMatch: composedApplicationSpecs,
-      testIgnore: [customizationBrowserSpecs, customizationRulesSpecs],
+      testIgnore: [
+        customizationBrowserSpecs,
+        customizationFieldsSpecs,
+        customizationOrdersSpecs,
+        customizationRulesSpecs,
+      ],
     },
   ],
 });

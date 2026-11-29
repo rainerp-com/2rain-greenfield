@@ -416,3 +416,40 @@ test('three merges use one exact full on the tip and one row per packet tip', (t
       'missing packet row admitted',
     );
 });
+
+test('queue selection runs full in place even for a docs-only diff', (t) => {
+  const { commit, select } = repository(t);
+  commit('docs/record.md', 'record');
+  for (const [event, ref] of [
+    ['merge_group', 'ordinary'],
+    ['workflow_dispatch', 'gh-readonly-queue/main/pr-42-a'],
+  ] as const) {
+    const plan = select({ inputs: { tier: 'quick' } }, ref, event);
+    assert.equal(plan.tier, 'full', `${event} selected quick`);
+    assert.equal(plan.promote, false);
+  }
+});
+
+test('the train refuses a shared packet ancestor only while it is queued for main', (t) => {
+  const { start, git, packet, merge, check } = train(t);
+  const shared = packet('shared.ts');
+  const candidate = merge(start, shared);
+  const queued = merge(merge(start, packet('ahead.ts')), shared);
+  const ref = 'refs/heads/gh-readonly-queue/main/pr-42-a';
+  git('push', '-q', 'origin', `${queued}:${ref}`);
+  const refused = check(candidate);
+  assert.equal(refused.status, 1);
+  assert.match(
+    refused.stderr,
+    new RegExp(`Train commit ${shared} is in the live main merge queue`, 'u'),
+  );
+  git(
+    'push',
+    '-q',
+    'origin',
+    `:${ref}`,
+    `${queued}:refs/heads/gh-readonly-queue/other/pr-42-a`,
+  );
+  const admitted = check(candidate);
+  assert.equal(admitted.status, 0, admitted.stderr);
+});

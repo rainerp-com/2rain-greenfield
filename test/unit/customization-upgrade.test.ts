@@ -1,4 +1,5 @@
 import { DRAFTER_EXCEPTIONS } from '../../packages/customization/src/ai-draft-kinds.js';
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
   RECORD_TEMPLATE_CASES,
   templateBindingMisses,
@@ -17,6 +18,7 @@ import {
 } from '../../packages/postgres-provider/src/customization-service.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import * as customization from '../../packages/customization/src/index.js';
+import * as openItemFixture from '../helpers/open-item-fixture.js';
 import {
   normalizeApplicationPackage,
   ReportChoicesSchema,
@@ -369,6 +371,61 @@ const equipmentPresentation = customization.presentationMember(
     ],
   },
 );
+/** X12: a computed value over an operand the destination retired. */
+function derivedValueCase(): ReplayCase {
+  const meter = {
+    ...record,
+    label: 'Meter',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Hours', type: 'decimal', scale: 2 },
+      { label: 'Billed', type: 'decimal', scale: 2 },
+    ],
+  };
+  const source = applied(base, [meter]);
+  const hours = id('field.custom_meter_hours');
+  // The destination does not carry the Meter type the source built.
+  return {
+    source,
+    conflict: extended,
+    change: {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: id('entity.custom_meter'),
+      value: {
+        kind: 'derived',
+        fieldId: id('field.custom_meter_billed'),
+        expression: {
+          kind: 'arithmetic',
+          operator: 'multiply',
+          left: { kind: 'field', fieldId: hours },
+          right: { kind: 'decimalLiteral', value: '2' },
+        },
+      },
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_meter'),
+  };
+}
+
+/** A fee note and a receipt, then the receipt's application, declared. */
+function openItemCase(table: string, subject: string): ReplayCase {
+  const built = openItemFixture.patches;
+  const conflict = structuredClone(base);
+  conflict[table] = [{ schemaVersion: 'v6', entityId: subject }];
+  return {
+    prefix: [changeSet(...built.slice(0, 5))],
+    conflict,
+    change: changeSet(
+      ...built.slice(5, 11),
+      openItemFixture.rolePatches[0],
+      openItemFixture.rolePatches[1],
+      openItemFixture.rolePatches[3],
+    ),
+    code: 'ID_COLLISION',
+    subject,
+  };
+}
 const taxableFeeNotes = openItemAuthored().authored as Base;
 (taxableFeeNotes.openItems as Base[]).find(
   (entry) => entry.entityId === FEE_NOTE,
@@ -577,6 +634,8 @@ const cases = {
   }),
   addValidation: retirement('fields', 'fieldId', price, rule),
   addCalculatedDisplayField: retirement('fields', 'fieldId', price, calculated),
+  // X12: a computed value over a retired operand replays as RETIRED_TARGET.
+  addDerivedValue: derivedValueCase(),
   addMetricCard: listRetired({
     kind: 'addMetricCard',
     surface: itemList,
@@ -640,6 +699,14 @@ const cases = {
       grants: { queries: [id('query.item_list')], operations: [] },
     },
   }),
+  // OPEN-ITEM-1 s3: a destination that already declares the role of the
+  // type collides; the compatible replay compiles the tenant-declared role
+  // in the sandbox (the in-app path).
+  declareOpenItem: openItemCase('openItems', openItemFixture.NOTE),
+  declareOpenItemApplication: openItemCase(
+    'openItemApplications',
+    openItemFixture.APPLICATION,
+  ),
   changeSet: itemRetired(changeSet({ ...field, entity: item }, itemFiles)),
   // TAX-2: tax on the open-item fixture's fee note replays by its stable
   // entity; a destination that retired the type identifies it.
@@ -774,30 +841,33 @@ test('record template bindings reproduce their authoring root and survive indepe
       const proposal = await customization.draftPatchFromRequest(
         {
           modelId: 'template-builder-parity',
-          next: async ({ tools }) => ({
-            text: '',
-            toolCalls: [
-              {
-                id: 'binding',
-                name: tools[0]!.name,
-                input: {
-                  kind: active.kind,
-                  templateBinding: {
-                    formId: active.body.formId,
-                    contextId: null,
-                    required: true,
-                    lifecycle: 'active',
-                    fields: active.body.columns.map(
-                      ({ fieldId, copyEligible }) => ({
-                        fieldId,
-                        copyEligible,
-                      }),
-                    ),
-                  },
+          next: async ({ tools }) =>
+            choosesKinds({ tools })
+              ? kindChoice([{ kind: active.kind }])
+              : {
+                  text: '',
+                  toolCalls: [
+                    {
+                      id: 'binding',
+                      name: tools[0]!.name,
+                      input: {
+                        kind: active.kind,
+                        templateBinding: {
+                          formId: active.body.formId,
+                          contextId: null,
+                          required: true,
+                          lifecycle: 'active',
+                          fields: active.body.columns.map(
+                            ({ fieldId, copyEligible }) => ({
+                              fieldId,
+                              copyEligible,
+                            }),
+                          ),
+                        },
+                      },
+                    },
+                  ],
                 },
-              },
-            ],
-          }),
         },
         'Use reviewed templates for the steps in this collection.',
         customization.customizationTargets(
@@ -1741,19 +1811,22 @@ test('the record template eval cases score a drafted binding in three businesses
       const drafted = await customization.draftPatchFromRequest(
         {
           modelId: 'template-eval-scripted',
-          next: async ({ tools }) => ({
-            text: '',
-            toolCalls: [
-              {
-                id: 'binding',
-                name: tools[0]!.name,
-                input: {
-                  kind: 'addRecordTemplateBindingRevision',
-                  templateBinding: input,
+          next: async ({ tools }) =>
+            choosesKinds({ tools })
+              ? kindChoice([{ kind: 'addRecordTemplateBindingRevision' }])
+              : {
+                  text: '',
+                  toolCalls: [
+                    {
+                      id: 'binding',
+                      name: tools[0]!.name,
+                      input: {
+                        kind: 'addRecordTemplateBindingRevision',
+                        templateBinding: input,
+                      },
+                    },
+                  ],
                 },
-              },
-            ],
-          }),
         },
         c.request,
         before,

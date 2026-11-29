@@ -97,6 +97,32 @@ export function checkTrain(base, candidate, trainCapLifted = false) {
     throw new Error('Train first-parent chain must end at current origin/main');
 }
 
+export function sharedQueueCommit(candidateCommits, queueCommits) {
+  const queued = new Set(queueCommits);
+  return candidateCommits.find((commit) => queued.has(commit));
+}
+
+function checkLiveQueue(base, candidate) {
+  const refs = git('ls-remote', 'origin', 'refs/heads/gh-readonly-queue/*');
+  const tips = [];
+  for (const line of refs.trim().split('\n')) {
+    const [sha, ref] = line.split('\t');
+    if (!ref?.startsWith('refs/heads/gh-readonly-queue/main/')) continue;
+    // Fetch the advertised object, even when a local tracking ref is stale.
+    tips.push(sha);
+  }
+  if (!tips.length) return;
+  git('fetch', '--no-tags', 'origin', ...tips);
+  const sinceBase = (...heads) =>
+    git('rev-list', ...heads, '--not', base)
+      .trim()
+      .split(/\s+/u)
+      .filter(Boolean);
+  const shared = sharedQueueCommit(sinceBase(candidate), sinceBase(...tips));
+  if (shared)
+    throw new Error(`Train commit ${shared} is in the live main merge queue`);
+}
+
 function checkWindow(packet, candidate) {
   if (!packet || !/^[a-f0-9]{40}$/u.test(candidate ?? ''))
     throw new Error(
@@ -146,6 +172,7 @@ function checkWindow(packet, candidate) {
   ).trim();
   if (owner && owner !== packet && owner !== `packet/${packet}` && fullRange)
     throw new Error(`Merge window belongs to ${owner}`);
+  checkLiveQueue(base, candidate);
   if (
     git('ls-remote', '--exit-code', 'origin', 'refs/heads/main').split(
       /\s/u,

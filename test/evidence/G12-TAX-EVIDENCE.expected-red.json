@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "G12-TAX-EVIDENCE",
+  "entries": [
+    {
+      "name": "g12-tax-live-recovery",
+      "claim": "Closing a registration after a concurrent input assessment commits preserves its live recovery.",
+      "file": "db/migrations/0085_document_tax_evidence.sql",
+      "original": "THEN RAISE EXCEPTION 'tax.registrationEndBeforeAssessed'; END IF;",
+      "replacement": "THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/document-tax-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tax-issue.test.ts",
+          "name": "a close waiting on issue sees the committed recovery at the exclusive end",
+          "expected": "ending a cited registration must refuse after the issue commits"
+        }
+      ]
+    },
+    {
+      "name": "g12-tax-line-tie",
+      "claim": "A tie for remaining units of input tax goes to the lower line UUID.",
+      "file": "db/migrations/0085_document_tax_evidence.sql",
+      "original": "ORDER BY remainder DESC, line_id ASC",
+      "replacement": "ORDER BY remainder DESC, line_id DESC",
+      "test": {
+        "files": ["test/postgres/document-tax-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tax-issue.test.ts",
+          "name": "the two PST cents go to the first two line IDs",
+          "expected": "the two PST cents must follow ascending line ID"
+        }
+      ]
+    },
+    {
+      "name": "g12-tax-largest-remainder",
+      "claim": "At scale four the outstanding component unit goes to the largest fractional share.",
+      "file": "db/migrations/0085_document_tax_evidence.sql",
+      "original": "ORDER BY remainder DESC, line_id ASC",
+      "replacement": "ORDER BY remainder ASC, line_id ASC",
+      "test": {
+        "files": ["test/postgres/document-tax-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tax-issue.test.ts",
+          "name": "scale four preview and stored costs sum to the rounded component",
+          "expected": "the largest fractional remainder must receive the scale-four unit"
+        }
+      ]
+    },
+    {
+      "name": "g12-tax-registration-scope",
+      "claim": "A live assessment citing a different registration in the same jurisdiction leaves this company free to close its registration.",
+      "file": "db/migrations/0085_document_tax_evidence.sql",
+      "original": "(a.company_id, c.registration_id) = (closing.company_id, closing.registration_id)",
+      "replacement": "c.jurisdiction_id = closing.jurisdiction_id",
+      "test": {
+        "files": ["test/postgres/document-tax-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tax-issue.test.ts",
+          "name": "a withdrawn claim and another company leave the registration free to close",
+          "expected": "company B must not block ending company A registration"
+        }
+      ]
+    }
+  ]
+}

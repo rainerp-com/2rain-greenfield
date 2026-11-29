@@ -35,6 +35,13 @@ import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 export const LINE_TOTALS_OPERATION_READER = 8;
 // Query catalog reader 7: a get's on-read rollup (assigned at merge).
 export const ROLLUP_QUERY_READER = 7;
+// Operation catalog reader 16 (X12): a derived value reads another derived
+// value of its row, so the pinned order is the evaluation order. An older
+// reader would evaluate a dependent against its operand's PRIOR value.
+export const DERIVED_CHAIN_OPERATION_READER = 16;
+// Query catalog reader 9 (X12): a get's derived totals, computed on read from
+// its totals, stored decimals and other derived totals.
+export const DERIVED_TOTAL_QUERY_READER = 9;
 /** The maximum a drafter offers when the author names none (owner Q3). */
 export const DEFAULT_MAXIMUM_LINES = 1_000;
 export const MAXIMUM_DERIVED_DEPTH = 4;
@@ -46,12 +53,14 @@ export {
   type CreateOnlyFieldDeclaration,
   type DerivedDecimalDeclaration,
   type DerivedTerm,
+  type DerivedTotalDeclaration,
   type RollupDeclaration,
 } from './line-totals-schema.js';
 import type {
   CreateOnlyFieldDeclaration,
   DerivedDecimalDeclaration,
   DerivedTerm,
+  DerivedTotalDeclaration,
   RollupDeclaration,
 } from './line-totals-schema.js';
 
@@ -86,6 +95,20 @@ export interface CompiledRollup {
   readonly scale: number;
   /** The line list query whose policy decides whether the total is read. */
   readonly lineQueryId: string;
+}
+
+/**
+ * One derived total a header get carries (X12), in evaluation order: each
+ * reads the get's totals, its selected stored decimals and EARLIER derived
+ * totals, and is rounded once to its own declared scale.
+ */
+export interface CompiledDerivedTotal {
+  readonly fieldId: string;
+  readonly precision: number;
+  readonly scale: number;
+  readonly rounding: 'halfAwayFromZero';
+  readonly expression: DerivedTerm;
+  readonly absentAs?: Readonly<Record<string, string>>;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -174,17 +197,8 @@ export function parseCompiledDerivedFields(
       return null;
     const expression = parseTerm(entry.expression, 1);
     if (!expression) return null;
-    let absentAs: Record<string, string> | undefined;
-    if (entry.absentAs !== undefined) {
-      if (!isRecord(entry.absentAs) || !Object.keys(entry.absentAs).length)
-        return null;
-      absentAs = {};
-      for (const [fieldId, literal] of Object.entries(entry.absentAs)) {
-        if (!isId(fieldId) || typeof literal !== 'string') return null;
-        if (!DECIMAL.test(literal)) return null;
-        absentAs[fieldId] = literal;
-      }
-    }
+    const absentAs = parseAbsentAs(entry.absentAs);
+    if (absentAs === null) return null;
     seen.add(entry.fieldId);
     out.push(
       Object.freeze({
@@ -198,6 +212,106 @@ export function parseCompiledDerivedFields(
       }),
     );
   }
+  // X12: the pinned order is the evaluation order, so a derived operand is
+  // evaluated before every value that reads it (and nothing reads itself).
+  if (!inEvaluationOrder(out)) return null;
+  return Object.freeze(out);
+}
+
+function parseAbsentAs(
+  value: unknown,
+): Readonly<Record<string, string>> | undefined | null {
+  if (value === undefined) return undefined;
+  if (!isRecord(value) || !Object.keys(value).length) return null;
+  const absentAs: Record<string, string> = {};
+  for (const [fieldId, literal] of Object.entries(value)) {
+    if (!isId(fieldId) || typeof literal !== 'string') return null;
+    if (!DECIMAL.test(literal)) return null;
+    absentAs[fieldId] = literal;
+  }
+  return Object.freeze(absentAs);
+}
+
+/**
+ * True when every operand that is itself a value of `entries` comes from an
+ * EARLIER entry: evaluating in order then reads each operand's new value.
+ */
+function inEvaluationOrder(
+  entries: readonly {
+    readonly fieldId: string;
+    readonly expression: DerivedTerm;
+  }[],
+): boolean {
+  const ids = new Set(entries.map(({ fieldId }) => fieldId));
+  const evaluated = new Set<string>();
+  for (const entry of entries) {
+    for (const operand of termFields(entry.expression))
+      if (ids.has(operand) && !evaluated.has(operand)) return false;
+    evaluated.add(entry.fieldId);
+  }
+  return true;
+}
+
+/** True when a derived value reads another derived value of its row. */
+export function chainsDerivedFields(
+  entries: readonly {
+    readonly fieldId: string;
+    readonly expression: DerivedTerm;
+  }[],
+): boolean {
+  const ids = new Set(entries.map(({ fieldId }) => fieldId));
+  return entries.some((entry) =>
+    [...termFields(entry.expression)].some((operand) => ids.has(operand)),
+  );
+}
+
+/**
+ * A get's pinned `derivedTotals` key, read exactly; `null` when malformed or
+ * out of evaluation order. Every operand is one of the get's `rollupIds`, an
+ * earlier derived total, or a stored field the get reads.
+ */
+export function parseCompiledDerivedTotals(
+  value: unknown,
+  rollupIds: ReadonlySet<string>,
+): readonly CompiledDerivedTotal[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const seen = new Set<string>();
+  const out: CompiledDerivedTotal[] = [];
+  for (const entry of value) {
+    if (
+      !isRecord(entry) ||
+      !exactKeys(
+        entry,
+        ['expression', 'fieldId', 'precision', 'rounding', 'scale'],
+        ['absentAs'],
+      ) ||
+      !isId(entry.fieldId) ||
+      seen.has(entry.fieldId) ||
+      rollupIds.has(entry.fieldId) ||
+      !Number.isSafeInteger(entry.precision) ||
+      Number(entry.precision) < 1 ||
+      Number(entry.precision) > MAXIMUM_ROLLUP_PRECISION ||
+      !isScale(entry.scale, Number(entry.precision)) ||
+      entry.rounding !== 'halfAwayFromZero'
+    )
+      return null;
+    const expression = parseTerm(entry.expression, 1);
+    if (!expression) return null;
+    const absentAs = parseAbsentAs(entry.absentAs);
+    if (absentAs === null) return null;
+    seen.add(entry.fieldId);
+    out.push(
+      Object.freeze({
+        fieldId: entry.fieldId,
+        precision: Number(entry.precision),
+        scale: Number(entry.scale),
+        rounding: 'halfAwayFromZero',
+        expression,
+        ...(absentAs ? { absentAs } : {}),
+      }),
+    );
+  }
+  if (!inEvaluationOrder(out)) return null;
   return Object.freeze(out);
 }
 
@@ -419,6 +533,36 @@ export function evaluateDerivedField(
   };
 }
 
+/**
+ * X12: evaluate derived values IN ORDER (the pinned evaluation order), each
+ * reading the values before it as they are now, not as they were. Every
+ * value is evaluated exactly once per call and rounded once, to its own
+ * scale; a dependent reads its operand's rounded, stored value. An overflow
+ * makes the value absent for its dependents, and is reported by name.
+ */
+export function evaluateDerivedChain(
+  fields: readonly (Pick<
+    CompiledDerivedField,
+    'expression' | 'precision' | 'scale' | 'absentAs'
+  > & { readonly fieldId: string })[],
+  values: Readonly<Record<string, unknown>>,
+): {
+  readonly values: Readonly<Record<string, string | null>>;
+  readonly outcomes: ReadonlyMap<string, DerivedOutcome>;
+} {
+  const current: Record<string, unknown> = { ...values };
+  const derived: Record<string, string | null> = {};
+  const outcomes = new Map<string, DerivedOutcome>();
+  for (const field of fields) {
+    const outcome = evaluateDerivedField(field, current);
+    outcomes.set(field.fieldId, outcome);
+    const value = outcome.kind === 'value' ? outcome.value : null;
+    current[field.fieldId] = value;
+    derived[field.fieldId] = value;
+  }
+  return { values: Object.freeze(derived), outcomes };
+}
+
 /** Two stored decimals equal as numbers ("0.50" equals "0.5"). */
 export function sameDecimal(left: unknown, right: unknown): boolean {
   if (
@@ -454,6 +598,10 @@ export interface BoundLineTotals {
   readonly rollups: ReadonlyMap<string, readonly CompiledRollup[]>;
   /** Create-only field IDs by entity. */
   readonly createOnly: ReadonlyMap<string, readonly string[]>;
+  /** X12: derived totals by header entity, in evaluation order. */
+  readonly derivedTotals: ReadonlyMap<string, readonly CompiledDerivedTotal[]>;
+  /** X12: some derived value reads another derived value of its row. */
+  readonly chained: boolean;
   readonly declared: boolean;
 }
 
@@ -470,25 +618,84 @@ type Typed = DisplayDecimalType & { readonly binding: string | null };
 
 function declarationsOf(revision: VersionedNormalizedApplicationPackage) {
   if (revision.languageVersion !== 'v6')
-    return { derived: [], rollups: [], createOnly: [] };
+    return { derived: [], rollups: [], createOnly: [], derivedTotals: [] };
   const v6 = revision as PackageV6 & {
     derivedDecimals?: readonly DerivedDecimalDeclaration[];
     rollups?: readonly RollupDeclaration[];
     createOnlyFields?: readonly CreateOnlyFieldDeclaration[];
+    derivedTotals?: readonly DerivedTotalDeclaration[];
   };
   return {
     derived: v6.derivedDecimals ?? [],
     rollups: v6.rollups ?? [],
     createOnly: v6.createOnlyFields ?? [],
+    derivedTotals: v6.derivedTotals ?? [],
   };
+}
+
+/**
+ * X12: the evaluation order of one record type's derived values: a value
+ * after every value it reads, ties broken by field ID (so values that read
+ * none keep the field-ID order slice 1 pinned). A cycle is returned by name,
+ * as the path that closes it (`a -> b -> a`).
+ */
+export function evaluationOrder<T extends { readonly fieldId: string }>(
+  entries: readonly T[],
+  readsOf: (entry: T) => ReadonlySet<string>,
+):
+  | { readonly status: 'ordered'; readonly order: readonly T[] }
+  | { readonly status: 'cycle'; readonly cycle: readonly string[] } {
+  const byId = new Map(entries.map((entry) => [entry.fieldId, entry]));
+  const reads = new Map(
+    entries.map((entry) => [
+      entry.fieldId,
+      [...readsOf(entry)].filter((id) => byId.has(id)).sort(),
+    ]),
+  );
+  const state = new Map<string, 'visiting' | 'done'>();
+  const stack: string[] = [];
+  let cycle: string[] | null = null;
+  const visit = (id: string): void => {
+    if (cycle || state.get(id) === 'done') return;
+    if (state.get(id) === 'visiting') {
+      cycle = [...stack.slice(stack.indexOf(id)), id];
+      return;
+    }
+    state.set(id, 'visiting');
+    stack.push(id);
+    for (const operand of reads.get(id) ?? []) visit(operand);
+    stack.pop();
+    state.set(id, 'done');
+  };
+  for (const id of [...byId.keys()].sort()) visit(id);
+  if (cycle) return { status: 'cycle', cycle };
+  // Kahn's order with the smallest ready field ID first. The cycle check
+  // above is the one guard; this loop always terminates (with none ready it
+  // takes the smallest remaining ID).
+  const remaining = new Map(
+    [...reads].map(([id, operands]) => [id, new Set(operands)]),
+  );
+  const order: T[] = [];
+  while (remaining.size) {
+    const ids = [...remaining.keys()].sort();
+    const ready = ids.find((id) => remaining.get(id)!.size === 0) ?? ids[0]!;
+    remaining.delete(ready);
+    for (const operands of remaining.values()) operands.delete(ready);
+    order.push(byId.get(ready)!);
+  }
+  return { status: 'ordered', order };
 }
 
 /** True when the revision declares any ADR-0094 key. */
 export function declaresLineTotals(
   revision: VersionedNormalizedApplicationPackage,
 ): boolean {
-  const { derived, rollups, createOnly } = declarationsOf(revision);
-  return derived.length + rollups.length + createOnly.length > 0;
+  const { derived, rollups, createOnly, derivedTotals } =
+    declarationsOf(revision);
+  return (
+    derived.length + rollups.length + createOnly.length + derivedTotals.length >
+    0
+  );
 }
 
 /**
@@ -580,7 +787,13 @@ function termFields(term: DerivedTerm, out = new Set<string>()): Set<string> {
   return out;
 }
 
-function predicateFieldIds(
+/** The field IDs a derivation reads. */
+export function derivedOperandIds(term: DerivedTerm): ReadonlySet<string> {
+  return termFields(term);
+}
+
+/** Every field a predicate reads (validation-rule and floor checks). */
+export function predicateFieldIds(
   value: unknown,
   out = new Set<string>(),
 ): Set<string> {
@@ -630,6 +843,8 @@ export function bindLineTotals(
     totalled: new Map(),
     rollups: new Map(),
     createOnly: new Map(),
+    derivedTotals: new Map(),
+    chained: false,
     declared: false,
   };
   if (revision.languageVersion !== 'v6' || !declaresLineTotals(revision))
@@ -661,6 +876,33 @@ export function bindLineTotals(
     'numbering' in field && field.numbering !== undefined;
   const derivedTargets = new Set(declarations.derived.map((d) => d.fieldId));
   const rollupFields = new Set(declarations.rollups.map((r) => r.fieldId));
+  const derivedTotalIds = new Set(
+    declarations.derivedTotals.map((d) => d.fieldId),
+  );
+  // Figures the core writes by direct update on an open item (OPEN-ITEM-1)
+  // and a taxed document (TAX-2), by field, with the role's name.
+  const coreWritten = new Map<string, string>();
+  {
+    const roles = v6 as PackageV6 & {
+      openItems?: readonly {
+        readonly numberFieldId: string;
+        readonly subtotalFieldId: string;
+        readonly totalFieldId: string;
+        readonly appliedFieldId: string;
+        readonly balanceFieldId: string;
+      }[];
+      documentTaxes?: readonly { readonly taxTotalFieldId: string }[];
+    };
+    for (const item of roles.openItems ?? []) {
+      coreWritten.set(item.numberFieldId, 'number');
+      coreWritten.set(item.subtotalFieldId, 'subtotal');
+      coreWritten.set(item.totalFieldId, 'total');
+      coreWritten.set(item.appliedFieldId, 'applied amount');
+      coreWritten.set(item.balanceFieldId, 'balance');
+    }
+    for (const tax of roles.documentTaxes ?? [])
+      coreWritten.set(tax.taxTotalFieldId, 'tax total');
+  }
 
   // Create-only fields.
   const createOnly = new Map<string, string[]>();
@@ -728,7 +970,7 @@ export function bindLineTotals(
   };
 
   // Derived decimals.
-  const derived = new Map<string, CompiledDerivedField[]>();
+  let derived = new Map<string, CompiledDerivedField[]>();
   const derivedTypes = new Map<string, Typed>();
   for (const declaration of declarations.derived) {
     const path = '$.derivedDecimals';
@@ -760,12 +1002,32 @@ export function bindLineTotals(
     if (termDepth(declaration.expression) > MAXIMUM_DERIVED_DEPTH)
       return refuse(path, id, 'Nest a derivation at most four levels deep.');
     const operands = termFields(declaration.expression);
+    // X12: a stored derived value reads stored inputs and other derived
+    // values of its row (in evaluation order), never a total: a total changes
+    // when its lines change, which never rewrites this row. Read a total in a
+    // derived total, which is computed on read.
     for (const operand of operands) {
-      if (derivedTargets.has(operand) || rollupFields.has(operand))
+      if (rollupFields.has(operand) || derivedTotalIds.has(operand))
         return refuse(
           path,
           id,
-          'A derivation reads stored inputs only: another derived value or a total is not an operand.',
+          'A stored derived value cannot read a total; compute it as a derived total of the record instead.',
+        );
+      // X12 fix round: nor a figure the core writes on an open item or a
+      // taxed document (it writes them directly and never re-derives this
+      // row, so the stored value would go stale).
+      const written = coreWritten.get(operand);
+      if (written)
+        return refuse(
+          path,
+          id,
+          `A stored derived value cannot read the document's ${written}, which the server writes; compute it as a derived total of the record instead.`,
+        );
+      if (operand === id)
+        return refuse(
+          path,
+          id,
+          `A derivation cannot read itself: ${id} -> ${id}.`,
         );
     }
     let refusal: string | null = null;
@@ -846,11 +1108,32 @@ export function bindLineTotals(
     derivedTypes.set(id, targetType);
   }
 
+  // X12: each record type's derived values in evaluation order; a cycle is
+  // refused by name.
+  let chained = false;
+  {
+    const ordered = new Map<string, CompiledDerivedField[]>();
+    for (const [entityId, list] of derived) {
+      const order = evaluationOrder(list, (entry) =>
+        termFields(entry.expression),
+      );
+      if (order.status === 'cycle')
+        return refuse(
+          '$.derivedDecimals',
+          order.cycle[0]!,
+          `Derived values cannot read each other in a circle: ${order.cycle.join(' -> ')}.`,
+        );
+      ordered.set(entityId, [...order.order]);
+      if (chainsDerivedFields(list)) chained = true;
+    }
+    derived = ordered;
+  }
+
   // No validation watches a derived target: its witnesses would have to be
   // sent as input, and a derived value is nobody's input.
   for (const rule of v6.formulaRules ?? [])
     for (const fieldId of predicateFieldIds(rule.predicate))
-      if (derivedTargets.has(fieldId))
+      if (derivedTargets.has(fieldId) || derivedTotalIds.has(fieldId))
         return refuse(
           '$.formulaRules',
           rule.ruleId,
@@ -882,6 +1165,7 @@ export function bindLineTotals(
 
   // Rollups.
   const rollups = new Map<string, CompiledRollup[]>();
+  const rollupTypes = new Map<string, Typed & { readonly entityId: string }>();
   const totalled = new Map<string, CompiledTotalledRelation[]>();
   const declaredIds = new Set<string>([
     ...v6.fields.map((field) => field.fieldId),
@@ -1053,6 +1337,18 @@ export function bindLineTotals(
         id,
         'A record template can create up to 200 lines, more than this line maximum.',
       );
+    // At the header, a total's currency is the header field its lines read.
+    const headerCurrency = stored
+      ? `stored:${stored.fieldId}`
+      : aggregandType.currency;
+    rollupTypes.set(id, {
+      entityId: declaration.entityId,
+      precision,
+      scale: aggregandType.scale,
+      currency: headerCurrency,
+      unit: aggregandType.unit,
+      binding: headerCurrency,
+    });
     const list = rollups.get(declaration.entityId) ?? [];
     list.push(
       Object.freeze({
@@ -1067,6 +1363,188 @@ export function bindLineTotals(
     );
     rollups.set(declaration.entityId, list);
   }
+  // X12: derived totals, computed on read from a header's totals, its
+  // stored decimals and its other derived totals.
+  const derivedTotalDeclarations = new Map(
+    declarations.derivedTotals.map((d) => [d.fieldId, d]),
+  );
+  const derivedTotalsByEntity = new Map<string, CompiledDerivedTotal[]>();
+  for (const declaration of declarations.derivedTotals) {
+    const path = '$.derivedTotals';
+    const id = declaration.fieldId;
+    if (declaredIds.has(declaration.fieldId))
+      return refuse(
+        path,
+        id,
+        'A derived total has its own field ID, used by nothing else.',
+      );
+    declaredIds.add(id);
+    if (!activeEntity(declaration.entityId))
+      return refuse(
+        path,
+        id,
+        'A derived total belongs to an active record type.',
+      );
+    if (declaration.scale > declaration.precision)
+      return refuse(
+        path,
+        id,
+        'A derived total keeps at most as many decimal places as digits.',
+      );
+    if (MAXIMUM_DERIVED_DEPTH < termDepth(declaration.expression))
+      return refuse(path, id, 'Nest a derivation at most four levels deep.');
+    const operands = termFields(declaration.expression);
+    if (operands.has(id))
+      return refuse(
+        path,
+        id,
+        `A derived total cannot read itself: ${id} -> ${id}.`,
+      );
+    if (
+      ![...operands].some(
+        (operand) =>
+          rollupTypes.get(operand)?.entityId === declaration.entityId ||
+          derivedTotalDeclarations.get(operand)?.entityId ===
+            declaration.entityId,
+      )
+    )
+      return refuse(
+        path,
+        id,
+        'A derived total reads a total or another derived total; a value of stored fields alone is a derived value.',
+      );
+    const gets = v6.queries.filter(
+      (query) =>
+        query.sourceEntity.targetId === declaration.entityId &&
+        readsRollups(query),
+    );
+    // Each operand's type; null with a refusal message when it is none.
+    const derivedTotalTypes = new Map<string, DisplayDecimalType | null>();
+    const operandType = (
+      fieldId: string,
+      seen: ReadonlySet<string>,
+    ): DisplayDecimalType | string => {
+      const rollup = rollupTypes.get(fieldId);
+      if (rollup && rollup.entityId === declaration.entityId) return rollup;
+      const other = derivedTotalDeclarations.get(fieldId);
+      if (other && other.entityId === declaration.entityId) {
+        // A cycle is refused by name below; here it has no type.
+        if (seen.has(fieldId)) return 'cycle';
+        const result = expressionType(other, new Set([...seen, fieldId]));
+        return typeof result === 'string'
+          ? result
+          : {
+              precision: other.precision,
+              scale: other.scale,
+              currency: result.currency,
+              unit: result.unit,
+            };
+      }
+      const field = fieldOf(declaration.entityId, fieldId);
+      const type = field && decimalTypeOf(v6, field);
+      if (!type)
+        return 'An operand of a derived total is a total, a derived total or a decimal, money or quantity field of the same record with a declared currency.';
+      if (
+        !gets.every(
+          (query) =>
+            'selections' in query &&
+            query.selections.some(
+              (selection) => selection.field.targetId === fieldId,
+            ),
+        )
+      )
+        return 'Every get that reads a derived total selects the stored fields it reads.';
+      return type;
+    };
+    const expressionType = (
+      owner: DerivedTotalDeclaration,
+      seen: ReadonlySet<string>,
+    ): DisplayDecimalType | string => {
+      const cached = derivedTotalTypes.get(owner.fieldId);
+      if (cached) return cached;
+      const walk = (term: DerivedTerm): DisplayDecimalType | string => {
+        if (term.kind === 'decimalLiteral') return literalType(term.value);
+        if (term.kind === 'field') return operandType(term.fieldId, seen);
+        const left = walk(term.left);
+        if (typeof left === 'string') return left;
+        const right = walk(term.right);
+        if (typeof right === 'string') return right;
+        return (
+          displayArithmeticType(term.operator, left, right) ??
+          (term.operator === 'multiply'
+            ? left.currency && right.currency
+              ? 'Money cannot be multiplied by money.'
+              : left.unit && right.unit
+                ? 'A quantity cannot be multiplied by a quantity.'
+                : 'The exact intermediate result is larger than 76 digits or scale 36.'
+            : left.currency !== right.currency
+              ? 'Add or subtract amounts of the same currency, read through the same field.'
+              : left.unit !== right.unit
+                ? 'Add or subtract quantities of the same unit.'
+                : 'The exact intermediate result is larger than 76 digits or scale 36.')
+        );
+      };
+      const result = walk(owner.expression);
+      if (typeof result !== 'string')
+        derivedTotalTypes.set(owner.fieldId, result);
+      return result;
+    };
+    const resultType = expressionType(declaration, new Set([id]));
+    if (typeof resultType === 'string' && resultType !== 'cycle')
+      return refuse(path, id, resultType);
+    let absentAs: Record<string, string> | undefined;
+    for (const entry of declaration.absentAs ?? []) {
+      if (
+        operands.has(entry.fieldId) === false ||
+        absentAs?.[entry.fieldId] !== undefined
+      )
+        return refuse(
+          path,
+          id,
+          'An absence default names one operand of this derivation once.',
+        );
+      // X12 fix round: a total is absent only when a live line has no amount
+      // (or it is withheld), never a number; a default would turn that into
+      // a partial sum.
+      if (
+        rollupTypes.get(entry.fieldId)?.entityId === declaration.entityId ||
+        derivedTotalDeclarations.get(entry.fieldId)?.entityId ===
+          declaration.entityId
+      )
+        return refuse(
+          path,
+          id,
+          'An absence default cannot name a total or a derived total: an absent total stays absent, it never counts as a number.',
+        );
+      (absentAs ??= {})[entry.fieldId] = entry.value;
+    }
+    const list = derivedTotalsByEntity.get(declaration.entityId) ?? [];
+    list.push(
+      Object.freeze({
+        fieldId: id,
+        precision: declaration.precision,
+        scale: declaration.scale,
+        rounding: 'halfAwayFromZero',
+        expression: declaration.expression,
+        ...(absentAs ? { absentAs: Object.freeze(absentAs) } : {}),
+      }),
+    );
+    derivedTotalsByEntity.set(declaration.entityId, list);
+  }
+  const derivedTotals = new Map<string, readonly CompiledDerivedTotal[]>();
+  for (const [entityId, list] of derivedTotalsByEntity) {
+    const order = evaluationOrder(list, (entry) =>
+      termFields(entry.expression),
+    );
+    if (order.status === 'cycle')
+      return refuse(
+        '$.derivedTotals',
+        order.cycle[0]!,
+        `Derived totals cannot read each other in a circle: ${order.cycle.join(' -> ')}.`,
+      );
+    derivedTotals.set(entityId, Object.freeze([...order.order]));
+  }
+
   const sortById = <T extends { fieldId: string }>(map: Map<string, T[]>) =>
     new Map(
       [...map].map(([key, list]) => [
@@ -1081,7 +1559,10 @@ export function bindLineTotals(
   return {
     status: 'bound',
     binding: {
-      derived: sortById(derived),
+      // X12: in evaluation order (field-ID order when nothing chains).
+      derived: new Map(
+        [...derived].map(([key, list]) => [key, Object.freeze([...list])]),
+      ),
       totalled: new Map(
         [...totalled].map(([key, list]) => [
           key,
@@ -1103,6 +1584,8 @@ export function bindLineTotals(
           Object.freeze([...list].sort()),
         ]),
       ),
+      derivedTotals,
+      chained,
       declared: true,
     },
   };
@@ -1118,11 +1601,18 @@ export function bindLineTotals(
  */
 export function lineTotalsReaderFloors(
   definition: VersionedNormalizedApplicationPackage,
-): { readonly operation: boolean; readonly query: boolean } | null {
+): {
+  readonly operation: boolean;
+  readonly query: boolean;
+  readonly chained: boolean;
+  readonly derivedTotals: boolean;
+} | null {
   const bound = bindLineTotals(definition);
   if (bound.status !== 'bound') return null;
   const { binding } = bound;
   return {
+    chained: binding.chained,
+    derivedTotals: binding.derivedTotals.size > 0,
     operation:
       binding.derived.size > 0 ||
       binding.createOnly.size > 0 ||

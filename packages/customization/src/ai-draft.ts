@@ -11,9 +11,18 @@ import {
 } from '../../canonical-model/src/workflow-trigger-events.js';
 import type { WorkflowScheduleFieldTarget } from '../../canonical-model/src/workflow-schedule.js';
 import {
+  DRAFTER_CATALOG_KINDS,
+  DRAFTER_KIND_NAMES,
   DRAFTER_SELECTION_SCHEMAS,
+  MAX_CHOSEN_DRAFTER_KINDS,
+  NEED_KINDS,
+  drafterCatalogLines,
   drafterKindLines,
+  drafterKindsOf,
   drafterToolSchema,
+  isDrafterKind,
+  offeredDrafterKinds,
+  type DrafterKindName,
 } from './ai-draft-kinds.js';
 import {
   ADD_LINK_LATER_CAPABILITY,
@@ -120,24 +129,37 @@ const WORKFLOW_ID_PATTERN = String(
   ).properties.workflowId.pattern,
 );
 
-const TOOL = Object.freeze({
-  description: [
-    'Draft one change as a single patch or as an ordered changeSet. Include only the keys of the chosen kind. Use kind "unsupported" with missingCapability if any part of the request cannot be drafted.',
-    'Kinds, with their exact keys (key? is optional):',
-    ...drafterKindLines(),
-    'Platform rules. A draft that breaks one is refused:',
-    ...authoringRuleLines().map((rule) => `- ${rule}`),
-    '- A calculated display needs its own draft. If a request combines it with another patch, report missingCapability "calculated displays in a grouped draft".',
-    '- Validation needs its own draft. If a request combines validation with another patch, report missingCapability "validation in a grouped draft".',
-    '- Action permission patches need their own draft. If a request combines one with any other patch, report missingCapability "action permission changes in a grouped draft".',
-    `- For links on an existing record type, report missingCapability "${ADD_LINK_LATER_CAPABILITY}".`,
-    '- If any requested part needs an unsupported capability, call the tool with {kind: "unsupported", missingCapability: "<name the exact missing capability>"}. Never omit or approximate part of a request.',
-    '- Draft exactly what the person asked for: add no board, view, card, field, link or lifecycle they did not ask for.',
-    '- Write labels the way the person would read them, with an initial capital.',
-  ].join('\n'),
-  inputSchema: drafterToolSchema(),
-  name: DRAFT_CUSTOMIZATION_TOOL,
-});
+function draftingTool(
+  kinds: readonly DrafterKindName[] = DRAFTER_KIND_NAMES,
+  askable: readonly DrafterKindName[] = [],
+) {
+  return Object.freeze({
+    description: [
+      'Draft one change as a single patch or as an ordered changeSet. Include only the keys of the chosen kind. Use kind "unsupported" with missingCapability if any part of the request cannot be drafted.',
+      ...(askable.length
+        ? [
+            `Only the kinds chosen for this request are offered. If the request needs another drafting kind (${askable.join(', ')}), call the tool with {kind: "${NEED_KINDS}", ${NEED_KINDS}: [the kinds]} instead of drafting.`,
+          ]
+        : []),
+      'Kinds, with their exact keys (key? is optional):',
+      ...drafterKindLines(kinds),
+      'Platform rules. A draft that breaks one is refused:',
+      ...authoringRuleLines().map((rule) => `- ${rule}`),
+      '- A calculated display needs its own draft. If a request combines it with another patch, report missingCapability "calculated displays in a grouped draft".',
+      '- Validation needs its own draft. If a request combines validation with another patch, report missingCapability "validation in a grouped draft".',
+      '- Action permission patches need their own draft. If a request combines one with any other patch, report missingCapability "action permission changes in a grouped draft".',
+      `- For links on an existing record type, report missingCapability "${ADD_LINK_LATER_CAPABILITY}".`,
+      '- If any requested part needs an unsupported capability, call the tool with {kind: "unsupported", missingCapability: "<name the exact missing capability>"}. Never omit or approximate part of a request.',
+      '- Draft exactly what the person asked for: add no board, view, card, field, link or lifecycle they did not ask for.',
+      '- Write labels the way the person would read them, with an initial capital.',
+    ].join('\n'),
+    inputSchema: drafterToolSchema(kinds, askable),
+    name: DRAFT_CUSTOMIZATION_TOOL,
+  });
+}
+
+/** Every kind in one tool: the single-call form (tests, the eval's replay). */
+const TOOL = draftingTool();
 
 // ADR-0087: addDateTimeField's drafter keys, generated from the member's own
 // schema (kept for the date-time suite; the tool includes them via
@@ -544,6 +566,16 @@ export function workflowPromptSection(
   ].join('\n');
 }
 
+/**
+ * Two-stage drafting (DRAFT-BUDGET-1). The full tool describes every
+ * Customize member and grows with each one, so a request first reads only the
+ * compact catalog (a name and a one-line purpose per kind, generated from the
+ * same table) and chooses the kinds it needs; the draft then reads the full
+ * descriptions and schemas of those kinds alone. A kind the first stage did
+ * not choose is never accepted from the second; the second may ask once for
+ * further kinds by name, and is then offered exactly those as well. Every
+ * refusal, repair and check below is the single-call path's, unchanged.
+ */
 export async function draftPatchFromRequest<T = never>(
   model: DraftingModel,
   request: string,
@@ -554,9 +586,204 @@ export async function draftPatchFromRequest<T = never>(
   if (text === '') {
     return { issues: ['the request is empty'], status: 'invalid' };
   }
+  const chosen = await chooseDrafterKinds(model, text, targets, options);
+  if (chosen.status !== 'chosen') return chosen;
+  let kinds = chosen.kinds;
+  for (let round = 0; ; round += 1) {
+    const askable =
+      round === 0
+        ? DRAFTER_CATALOG_KINDS.filter((kind) => !kinds.includes(kind))
+        : [];
+    const drafted = await draftWithKinds(
+      model,
+      text,
+      targets,
+      options,
+      kinds,
+      askable,
+    );
+    if (drafted.status !== NEED_KINDS) return drafted;
+    kinds = DRAFTER_CATALOG_KINDS.filter(
+      (kind) => kinds.includes(kind) || drafted.kinds.includes(kind),
+    );
+  }
+}
+
+export const CHOOSE_CUSTOMIZATION_KINDS_TOOL =
+  'choose_customization_kinds' as const;
+
+/** The first stage's tool: a list of catalog kind names, nothing else. */
+export function kindChoiceTool(
+  names: readonly string[] = DRAFTER_CATALOG_KINDS,
+): {
+  readonly description: string;
+  readonly inputSchema: Readonly<Record<string, unknown>>;
+  readonly name: string;
+} {
+  return Object.freeze({
+    description:
+      'Name every kind of change the request needs before it is drafted. A request with several parts lists a kind for each part (they are drafted together); when unsure between kinds, list each.',
+    inputSchema: Object.freeze({
+      type: 'object',
+      properties: {
+        kinds: {
+          type: 'array',
+          items: { type: 'string', enum: [...names] },
+          minItems: 1,
+          maxItems: MAX_CHOSEN_DRAFTER_KINDS,
+        },
+      },
+      required: ['kinds'],
+    }),
+    name: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+  });
+}
+
+export const KIND_CHOICE_TOOL = kindChoiceTool();
+
+/** The first stage's system prompt: the catalog and the record type names. */
+export function kindChoiceSystemPrompt(
+  targets: CustomizationTargets,
+  catalog: readonly string[] = drafterCatalogLines(),
+): string {
+  return [
+    "You read a business person's request for a change to their ERP and choose which kinds of change will draft it. You do not draft it.",
+    `Answer ONLY by calling the ${CHOOSE_CUSTOMIZATION_KINDS_TOOL} tool, exactly once. Never answer in text.`,
+    'List every kind any part of the request needs; listing an extra kind is harmless, missing one is not. If no kind fits, list the closest: the drafting step refuses what cannot be drafted.',
+    'Kinds:',
+    ...catalog,
+    `Record types today: ${targets.recordTypes.map((entity) => entity.label).join(', ') || '(none)'}.`,
+  ].join('\n');
+}
+
+type KindChoice =
+  | { readonly status: 'chosen'; readonly kinds: readonly DrafterKindName[] }
+  | Extract<DraftedRequest, { status: 'invalid' }>;
+
+/** Reads a first-stage answer: known catalog kinds only, at most the cap. */
+export function readKindChoice(input: unknown): KindChoice {
+  const listed = (input as { kinds?: unknown } | null)?.kinds;
+  if (!Array.isArray(listed) || listed.length === 0)
+    return { status: 'invalid', issues: ['list at least one kind'] };
+  const names = [...new Set(listed)].filter((kind) => kind !== 'changeSet');
+  const unknown = names.filter(
+    (kind) =>
+      !isDrafterKind(kind) ||
+      !(DRAFTER_CATALOG_KINDS as readonly string[]).includes(kind),
+  );
+  if (unknown.length)
+    return {
+      status: 'invalid',
+      issues: [
+        `unknown kind ${unknown.map((kind) => JSON.stringify(kind)).join(', ')}; choose only kinds from the list`,
+      ],
+    };
+  if (names.length === 0)
+    return { status: 'invalid', issues: ['list at least one kind'] };
+  if (names.length > MAX_CHOSEN_DRAFTER_KINDS)
+    return {
+      status: 'invalid',
+      issues: [`choose at most ${String(MAX_CHOSEN_DRAFTER_KINDS)} kinds`],
+    };
+  return {
+    status: 'chosen',
+    kinds: DRAFTER_CATALOG_KINDS.filter((kind) => names.includes(kind)),
+  };
+}
+
+async function chooseDrafterKinds<T>(
+  model: DraftingModel,
+  text: string,
+  targets: CustomizationTargets,
+  options: DraftingOptions<T>,
+): Promise<KindChoice> {
+  const system = kindChoiceSystemPrompt(targets);
+  const calls =
+    1 + Math.min(1, options.maximumRepairs ?? MAXIMUM_DRAFT_REPAIRS);
+  const conversation: DraftingConversationEntry[] = [{ role: 'user', text }];
+  let last: KindChoice = {
+    issues: ['the model chose no kind of change'],
+    status: 'invalid',
+  };
+  for (let turn = 0; turn < calls; turn += 1) {
+    options.signal?.throwIfAborted();
+    const answer = await model.next({
+      conversation,
+      system,
+      tools: [KIND_CHOICE_TOOL],
+    });
+    conversation.push({
+      ...(answer.providerContent !== undefined
+        ? { providerContent: answer.providerContent }
+        : {}),
+      role: 'assistant',
+      text: answer.text,
+      toolCalls: answer.toolCalls,
+    });
+    const call = answer.toolCalls.find(
+      (candidate) => candidate.name === CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+    );
+    if (!call) {
+      last = {
+        issues: ['the model answered in text instead of choosing kinds'],
+        status: 'invalid',
+      };
+      conversation.push({
+        role: 'user',
+        text: `Call the ${CHOOSE_CUSTOMIZATION_KINDS_TOOL} tool; do not answer in text.`,
+      });
+      continue;
+    }
+    const choice =
+      answer.toolCalls.length === 1
+        ? readKindChoice(call.input)
+        : {
+            status: 'invalid' as const,
+            issues: ['choose the kinds in one tool call'],
+          };
+    if (choice.status === 'chosen') return choice;
+    last = choice;
+    conversation.push({
+      results: answer.toolCalls.map((candidate) => ({
+        content:
+          candidate.id === call.id
+            ? [
+                'The choice was not accepted:',
+                ...boundedDiagnostics(choice.issues).map(
+                  (issue) => `- ${issue}`,
+                ),
+                `Call the ${CHOOSE_CUSTOMIZATION_KINDS_TOOL} tool again.`,
+              ].join('\n')
+            : `Ignored: call only the ${CHOOSE_CUSTOMIZATION_KINDS_TOOL} tool.`,
+        id: candidate.id,
+        isError: true,
+      })),
+      role: 'tool',
+    });
+  }
+  return last;
+}
+
+async function draftWithKinds<T>(
+  model: DraftingModel,
+  text: string,
+  targets: CustomizationTargets,
+  options: DraftingOptions<T>,
+  kinds: readonly DrafterKindName[],
+  askable: readonly DrafterKindName[],
+): Promise<
+  | DraftedRequest
+  | CheckedDraft<T>
+  | {
+      readonly status: typeof NEED_KINDS;
+      readonly kinds: readonly DrafterKindName[];
+    }
+> {
+  const offered = offeredDrafterKinds(kinds);
+  const tool = draftingTool(offered, askable);
   const system =
     draftingSystemPrompt(targets) +
-    (targets.workflowSdk
+    (targets.workflowSdk && kinds.includes('saveWorkflow')
       ? `\n${workflowPromptSection(
           targets.workflowSdk,
           options.workflowRules,
@@ -617,7 +844,7 @@ export async function draftPatchFromRequest<T = never>(
   };
   for (let turn = 0; turn < calls; turn += 1) {
     options.signal?.throwIfAborted();
-    const answer = await model.next({ conversation, system, tools: [TOOL] });
+    const answer = await model.next({ conversation, system, tools: [tool] });
     conversation.push({
       ...(answer.providerContent !== undefined
         ? { providerContent: answer.providerContent }
@@ -640,13 +867,37 @@ export async function draftPatchFromRequest<T = never>(
       });
       continue;
     }
-    const outcome =
-      answer.toolCalls.length === 1
-        ? readToolInput(call.input, targets, context)
-        : {
+    if (answer.toolCalls.length === 1 && kindOf(call.input) === NEED_KINDS) {
+      const wanted = (call.input as { needKinds?: unknown }).needKinds;
+      const asked = Array.isArray(wanted)
+        ? [...new Set(wanted)].filter((kind): kind is DrafterKindName =>
+            askable.includes(kind as DrafterKindName),
+          )
+        : [];
+      if (
+        asked.length &&
+        Array.isArray(wanted) &&
+        asked.length === new Set(wanted).size
+      )
+        return { status: NEED_KINDS, kinds: asked };
+    }
+    const notOffered = drafterKindsOf(call.input).filter(
+      (kind) => !(offered as readonly string[]).includes(kind),
+    );
+    const outcome: DraftedRequest =
+      answer.toolCalls.length !== 1
+        ? {
             status: 'invalid' as const,
             issues: ['propose the complete change in one tool call'],
-          };
+          }
+        : notOffered.length
+          ? {
+              status: 'invalid' as const,
+              issues: [
+                `${notOffered.map((kind) => JSON.stringify(kind)).join(', ')} ${notOffered.length === 1 ? 'is' : 'are'} not offered for this request; use only ${offered.join(', ')}${askable.length ? `, or ask for another kind with kind "${NEED_KINDS}"` : ''}.`,
+              ],
+            }
+          : readToolInput(call.input, targets, context);
     // A refusal is the model's (or the platform's) judgement: never repaired.
     if (outcome.status === 'unsupported') return outcome;
     let diagnostics: readonly string[];
