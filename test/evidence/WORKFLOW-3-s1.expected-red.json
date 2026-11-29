@@ -111,11 +111,11 @@
       "original": "           || CASE WHEN d.to_state IS NULL THEN '{}'::jsonb",
       "replacement": "           || CASE WHEN false THEN '{}'::jsonb",
       "test": {
-        "files": ["test/postgres/workflow-record-created.test.ts"]
+        "files": ["test/postgres/workflow-record-created-occurrences.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/workflow-record-created.test.ts",
+          "file": "test/postgres/workflow-record-created-occurrences.test.ts",
           "name": "a tenant record type starts one pinned run per created record, in its own company",
           "expected": "a recordCreated approval binding keeps exactly its keys"
         }
