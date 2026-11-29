@@ -159,6 +159,7 @@ export interface CustomizationTargets {
     };
   }[];
   readonly recordTypes: readonly {
+    readonly lineAddressEligible?: true;
     readonly parent?: {
       readonly entityId: string;
       readonly relationId: string;
@@ -242,6 +243,16 @@ export function customizationTargets(definition: {
       entityId: String(entity.entityId),
       label: String(entity.label),
       tenantAuthored: isTenantId(String(entity.entityId)),
+      ...(parents.has(entity.entityId) &&
+      entity.companyOwnership === 'entityOwned' &&
+      isTenantId(String(entity.entityId)) &&
+      definition.entities.some(
+        (header) =>
+          header.entityId === parents.get(entity.entityId)?.entityId &&
+          header.companyOwnership === 'entityOwned',
+      )
+        ? { lineAddressEligible: true as const }
+        : {}),
       ...(parents.has(entity.entityId)
         ? { parent: parents.get(entity.entityId)! }
         : {}),
@@ -696,6 +707,7 @@ export function customizationTargets(definition: {
   const linkTargets = definition.entities
     .flatMap((entity) => {
       const entityId = String(entity.entityId);
+      if (parents.has(entityId)) return [];
       const target = linkTarget(definition, entityId);
       return target
         ? [

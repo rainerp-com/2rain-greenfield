@@ -267,7 +267,7 @@ export const DRAFTER_KINDS = {
   addAddressField: {
     input: DRAFTER_SELECTION_SCHEMAS.addAddressField,
     guidance:
-      'A postal address field (with a map pin when placed) on a listed record type, or on one created earlier in the change set. Not on line tables.',
+      'A postal address field (with a map pin when placed) on a listed record type, or on one created earlier in the change set. For a company-owned tenant line table, use its entity ID. Map placements require an eligible record page.',
   },
   addMapPlacement: {
     input: DRAFTER_SELECTION_SCHEMAS.addMapPlacement,

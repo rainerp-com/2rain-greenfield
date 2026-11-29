@@ -295,7 +295,7 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // UNIQUE_SCOPE_SURFACE_READER reads scoped unique fields.
     // A literal, because the name law keeps engine names out of this generic
     // file; request-runtime-view.test.ts pins it to the constant.
-    maximumSupportedVersion: 69,
+    maximumSupportedVersion: 70,
   },
 });
 

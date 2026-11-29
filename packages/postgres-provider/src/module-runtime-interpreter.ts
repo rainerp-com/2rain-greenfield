@@ -42,6 +42,7 @@ import {
   addressColumns,
   addressScalars,
   hasAddress,
+  hasAddressFields,
   isAddressComponent,
   readAddress,
 } from './address-storage.js';
@@ -1249,7 +1250,7 @@ export class PostgresModuleRuntimeInterpreter
                 await enqueueAddress(
                   client,
                   request.view,
-                  selection.companyId,
+                  accepted.owner ?? selection.companyId,
                   currentEntity.entityId,
                   parsedInput.recordId,
                   address.fieldId,
@@ -1732,9 +1733,9 @@ async function readRecordCompany(
       FOR NO KEY UPDATE`,
     [recordId],
   );
-  if (!result.rows[0])
+  if (!result.rows[0] || (hasAddressFields(entity) && result.rows.length !== 1))
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
-  return requiredUuid(result.rows[0].owner, 'stored company');
+  return requiredUuid(result.rows[0]!.owner, 'stored company');
 }
 
 async function prepareMutation(
@@ -2655,6 +2656,11 @@ async function insertRecord(
       relation,
       recordId,
       parentGuards,
+      relation.ownership === 'parentScopedChild' &&
+        hasAddressFields(entity) &&
+        relation.foreignKey.sourceColumns.includes('legal_entity_id')
+        ? requiredUuid(input.systemInput?.value, 'line company')
+        : undefined,
     );
     columns.push(relation.relationColumn.physicalName);
     parameters.push(parameter(values, recordId));
@@ -2712,13 +2718,16 @@ async function requireExistingParentGuards(
       relation.ownership === 'parentScopedChild',
   );
   for (const relation of relations) {
+    const scopedAddress =
+      hasAddressFields(entity) &&
+      relation.foreignKey.sourceColumns.includes('legal_entity_id');
     const result = await client.query<QueryResultRow>(
       `SELECT ${quoted(relation.relationColumn.physicalName)} AS parent_record_id
+         ${scopedAddress && entity.legalEntity ? ', ' + quoted(entity.legalEntity.column) + ' AS owner' : ''}
          FROM north_star_module.${quoted(entity.physicalTableName)}
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()
-          AND ${quoted(entity.recordIdentity.column)} = $1
-        LIMIT 1`,
+          AND ${quoted(entity.recordIdentity.column)} = $1 ${scopedAddress ? '' : 'LIMIT 1'}`,
       [recordId],
     );
     if (result.rowCount !== 1) {
@@ -2735,6 +2744,9 @@ async function requireExistingParentGuards(
       relation,
       requiredUuid(parentRecordId, 'parentRecordId'),
       parentGuards,
+      scopedAddress
+        ? requiredUuid(result.rows[0]?.owner, 'stored line company')
+        : undefined,
     );
   }
 }
@@ -2812,12 +2824,13 @@ async function requireParentStates(
     );
 }
 
-async function requireRelationTarget(
+export async function requireRelationTarget(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   relation: StorageTargetPayloadV1['relations'][number],
   recordId: string,
   parentGuards: readonly SemanticOperationParentGuard[],
+  parentCompany?: string,
 ): Promise<void> {
   const target = requiredEntity(storage, relation.targetEntityId);
   const values: unknown[] = [];
@@ -2826,6 +2839,11 @@ async function requireRelationTarget(
       target,
       [
         `${quoted(target.recordIdentity.column)} = ${parameter(values, recordId)}`,
+        ...(parentCompany && target.legalEntity
+          ? [
+              `${quoted(target.legalEntity.column)} = ${parameter(values, parentCompany)}`,
+            ]
+          : []),
       ],
       'LIMIT 1 FOR SHARE',
     ),

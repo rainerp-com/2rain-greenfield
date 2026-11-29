@@ -14,6 +14,7 @@ import test from 'node:test';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   canonicalize,
+  LINE_ADDRESS_READER,
   LINE_DATE_TIME_FIELD_READER,
   LINE_RELATION_READER,
   LINE_TRANSITION_OPERATION_READER,
@@ -1002,4 +1003,73 @@ test('line tables refuse duplicate labels, existing entity IDs and the thirteent
       over.missingCapability === 'line table limit',
   );
   assert.match(over.message, /12/u);
+});
+
+test('company-owned line addresses compile on either published table, survive relabelling and require their own reader', () => {
+  const first = change(job(), tasks, { ...tasks, label: 'Parts' });
+  const before = apply(first);
+  const renamed = structuredClone(before);
+  renamed.entities.find((e: Json) => e.entityId === JOB).label =
+    'Renamed dispatch';
+  const addresses = [TASKS, JOB + '_parts'].map((entity, index) =>
+    patch({
+      kind: 'addAddressField',
+      schemaVersion: 'v6',
+      entity,
+      label: 'Arrival',
+      fieldId: NS + ':field.custom_arrival_' + index,
+      required: false,
+    }),
+  );
+  for (const chain of [[addresses[0]!], [addresses[1]!], addresses]) {
+    const replay = replayCustomizationPatches(renamed, chain, [
+      { parent: before, patchId: 'rename', differentBase: true },
+    ]);
+    assert.equal(
+      replay.status,
+      'applied',
+      JSON.stringify(replay.status === 'applied' ? null : replay),
+    );
+    if (replay.status !== 'applied') continue;
+    const result = compileApplied(replay.authored) as Json;
+    assert.equal(result.status, 'compiled', JSON.stringify(result.diagnostics));
+    assert.equal(
+      result.bundle.releaseManifest.projections.find(
+        (p: Json) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+      ).requiredRuntimeCapability.minimumVersion,
+      LINE_ADDRESS_READER,
+    );
+    const connector = result.bundle.artifacts
+      .map((a: Json) => JSON.parse(new TextDecoder().decode(a.canonicalBytes)))
+      .find((p: Json) => p.kind === 'connectorPayload');
+    assert.equal(connector.bindings.length, chain.length);
+    for (const b of connector.bindings) {
+      const local = b.entityId.split(':entity.')[1];
+      assert.equal(b.recordQueryId, NS + ':query.' + local + '_get');
+      assert.deepEqual(
+        b.editOperationIds,
+        ['create', 'update'].map(
+          (action) => NS + ':operation.' + local + '_' + action,
+        ),
+      );
+    }
+    assert.deepEqual(connector.layouts, []);
+  }
+  for (const source of [JOB, TASKS]) {
+    const lineTarget = applyCustomizationPatches(authored, [
+      change(job(), tasks, { ...assetLink, entity: source, target: TASKS }),
+    ]);
+    assert.equal(
+      lineTarget.status === 'unsupported' && lineTarget.missingCapability,
+      'links to a line row',
+    );
+  }
+  const shared = applyCustomizationPatches(authored, [
+    change(job('tenantShared'), tasks),
+    addresses[0]!,
+  ]);
+  assert.equal(
+    shared.status === 'refused' && shared.code,
+    'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET',
+  );
 });

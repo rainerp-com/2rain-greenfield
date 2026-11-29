@@ -222,6 +222,7 @@ export const reachabilityProducers = [
   ]),
   nodeProducer('postgres-30', 'postgres', 'test:postgres:30', [
     'test/postgres/address-connector.test.ts',
+    'test/postgres/line-residuals.test.ts',
   ]),
   nodeProducer('postgres-31', 'postgres', 'test:postgres:31', [
     'test/postgres/address-authority.test.ts',

@@ -169,6 +169,8 @@ interface CustomizationTargets {
     };
   }[];
   readonly recordTypes: readonly {
+    readonly parent?: { readonly entityId: string };
+    readonly lineAddressEligible?: true;
     readonly entityId: string;
     readonly label: string;
     readonly tenantAuthored: boolean;
@@ -742,6 +744,7 @@ function fieldForm(targets: CustomizationTargets): string {
 
 function addressForms(targets: CustomizationTargets) {
   const entities = targets.recordTypes
+    .filter((e) => !e.parent || e.lineAddressEligible)
     .map(
       (e) =>
         `<option value="${escapeHtml(e.entityId)}">${escapeHtml(e.label)}</option>`,

@@ -1670,6 +1670,68 @@ export const BUILD_CASES: readonly BuildCase[] = [
     },
   },
   {
+    id: 'LA01',
+    split: 'dev',
+    category: 'module',
+    request:
+      'Create a company-owned Visit record with a Name. Give it Stop lines with a Description and a postal Address field called Arrival address.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: [
+        'changeSet',
+        'addRecordType',
+        'addLineTable',
+        'addAddressField',
+      ],
+      requiredKinds: ['addAddressField'],
+      types: [
+        {
+          names: ['visit'],
+          fields: [text('name')],
+          lines: {
+            fields: [
+              text('description'),
+              { names: ['arrival address'], type: 'address' },
+            ],
+          },
+        },
+      ],
+    },
+  },
+  {
+    id: 'LA02',
+    split: 'test',
+    category: 'multi-step',
+    request:
+      'Create a company-owned Shipment record with a Name. It has two separate line tables: Packages with a Package name, and Stops with a Stop name and a postal Address field called Stop address.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: [
+        'changeSet',
+        'addRecordType',
+        'addLineTable',
+        'addAddressField',
+      ],
+      requiredKinds: ['addAddressField'],
+      types: [
+        {
+          names: ['shipment'],
+          fields: [text('name')],
+          lineTables: [
+            { names: ['packages'], fields: [text('package name')] },
+            {
+              names: ['stops'],
+              fields: [
+                text('stop name'),
+                { names: ['stop address'], type: 'address' },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     id: 'ML01',
     split: 'dev',
     category: 'multi-step',

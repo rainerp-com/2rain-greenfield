@@ -97,6 +97,7 @@ export function selectedPlace(
   session: string,
   fieldId: string,
   installationId: string,
+  choiceScope?: string,
 ) {
   const ctx = addressEditor.getStore(),
     entry = choices.get(key);
@@ -105,7 +106,8 @@ export function selectedPlace(
     !entry ||
     entry.expires <= performance.now() ||
     entry.session !== session ||
-    entry.scope !== scope(ctx.view, ctx.recordId, fieldId, installationId)
+    entry.scope !==
+      scope(ctx.view, choiceScope ?? ctx.recordId, fieldId, installationId)
   )
     return undefined;
   return entry.place;

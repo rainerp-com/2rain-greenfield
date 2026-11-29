@@ -1,3 +1,4 @@
+import { addressEditor } from './address-context.js';
 import { addressFromForm } from './address-field.js';
 import { renderLayoutSection } from './component-registry.js';
 import { randomUUID } from 'node:crypto';
@@ -2132,6 +2133,7 @@ async function editorResponse(
         draft.id === buffer.header.id && lineSourceIds.has(field.fieldId),
       // A line amount reads the currency its header stores.
       header: draft.id === buffer.header.id ? undefined : buffer.header,
+      companyId: buffer.scope,
       logicalDateTime: logicalDateTimes.has(field.fieldId),
     };
   };
@@ -2613,6 +2615,7 @@ async function editorResponse(
                   lineFieldsOf(line),
                   lineInputs,
                   submission,
+                  buffer.header.record?.recordId ?? '',
                 ),
               );
           if (refusedLabels.length) {
@@ -3076,10 +3079,42 @@ async function editorResponse(
         );
       }
       if (field.reference) return legacyReference(draft, field, locked);
-      return renderValueControl({
+      const html = renderValueControl({
         ...base,
         display: await tableDisplay(field, draft),
       });
+      if (
+        base.header &&
+        base.input.kind === 'addressFieldType' &&
+        draft.record?.values[field.fieldId] &&
+        scope &&
+        gateways.addresses
+      ) {
+        const binding = addressEditor
+          .getStore()
+          ?.projection.bindings.find((b) => b.fieldId === field.fieldId);
+        if (binding) {
+          const pin = await gateways.addresses
+            .pin(
+              view,
+              {
+                fieldId: field.fieldId,
+                recordId: draft.record.recordId,
+                companyId: scope,
+              },
+              binding.mapQueryId,
+            )
+            .catch(() => ({ status: 'unavailable' as const }));
+          const status =
+            pin.status === 'ready'
+              ? `${pin.pin.latitude}, ${pin.pin.longitude} · ${pin.attribution}`
+              : pin.status === 'locating'
+                ? 'Address saved - locating'
+                : 'Address saved - map unavailable';
+          return html + `<small role="status">${h(status)}</small>`;
+        }
+      }
+      return html;
     };
     /**
      * An older release in the lineage may declare a reference without an exact
@@ -3342,6 +3377,7 @@ export function captureDraftFields(
   fields: SurfaceDocumentEditor['headerFields'],
   inputs: ReadonlyMap<string, CompiledSurfaceInputField>,
   submission: SurfaceRuntimeSubmission,
+  parentRecordId?: string,
 ): string[] {
   const refused: string[] = [];
   for (const field of fields) {
@@ -3360,6 +3396,14 @@ export function captureDraftFields(
         row.values[field.fieldId] = addressFromForm(
           inputName(row, field.fieldId),
           submission,
+          parentRecordId !== undefined
+            ? JSON.stringify([
+                parentRecordId,
+                row.record?.recordId ?? '',
+                row.id,
+              ])
+            : undefined,
+          row.values[field.fieldId],
         );
       } catch {
         refused.push(field.label);

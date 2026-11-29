@@ -14,6 +14,7 @@ import type {
 import { unsupported } from '../patch.js';
 import {
   appendEditorLink,
+  isLineEntity,
   lineTableHeader,
   linkTarget,
   recordComposition,
@@ -96,6 +97,11 @@ export function addLink(
     return refusal(
       'CUSTOMIZE_TARGET_NOT_FOUND',
       'Both record types must exist before adding a link.',
+    );
+  if (isLineEntity(authored, patch.target))
+    return unsupported(
+      'links to a line row',
+      'Choose the header or another independent record type as the link target.',
     );
   const namespace = namespaceOf(authored);
   const local = localOf(patch.entity);

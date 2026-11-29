@@ -31,7 +31,7 @@ export const AUTHORING_RULES: Readonly<
     'Both ends of a link must exist. Create a tenant source in the same change set. A listed built-in link source accepts an optional link to a tenant record type.',
   ],
   CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET: [
-    'Every listed field target takes the scalar addField kinds. Fields added to built-in types are optional. For money, choose a fixed currency or a currency field added by customization on that record. Line tables cannot have Address fields.',
+    'Every listed field target takes the scalar addField kinds. Fields added to built-in types are optional. For money, choose a fixed currency or a currency field added by customization on that record. A company-owned tenant line table takes an Address via addAddressField.',
   ],
   CUSTOMIZE_TARGET_NOT_CHOICE: ['addChoice targets a choice field only.'],
   CUSTOMIZE_CHOICE_PLATFORM_OWNED: [
@@ -79,7 +79,7 @@ export const COMPILER_AUTHORING_RULES: readonly string[] = Object.freeze([
   'A link from a line table is added in the change set that creates the line table; a line carries at most four links, and its date-time fields are added with addDateTimeField on the line record type.',
   'A line table includes a text field that names a row.',
   'A link to the same record type must be optional. A record type holds any number of links; a list shows its first 16 columns, a record page its first 48 entries and four related records by default; the rest stay stored and are reached through Arrange and the form.',
-  'An Address field goes on a record type with a record page; a map placement names an Address field and an existing section of that record page.',
+  'An Address field goes on an eligible record page or a company-owned tenant line table; a map placement names an Address field and an existing section of that record page.',
   'arrangeLayout with upFront names added fields of one listed form; order, hide and relabel arrange list columns only. Today has at most eight metric cards.',
   'declareDocumentTax names a listed taxable document type; a credit-side one sets taxPoint true, since a credit reverses at the rate of the original document.',
 ]);

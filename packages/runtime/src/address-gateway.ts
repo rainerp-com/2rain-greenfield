@@ -5,6 +5,7 @@ import type { RequestRuntimeView } from './request-runtime-view.js';
 export interface AddressTarget {
   fieldId: string;
   recordId: string;
+  parentRecordId?: string;
   companyId: string;
 }
 export type AddressMap =

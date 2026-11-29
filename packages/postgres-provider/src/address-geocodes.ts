@@ -9,10 +9,14 @@ import {
   addressScalars,
 } from './address-storage.js';
 import { randomUUID } from 'node:crypto';
-import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  requireRelationTarget,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
 import type {
   AddressGateway,
   AddressInstallation,
+  AddressTarget,
 } from '../../runtime/src/address-gateway.js';
 import type { Pool, PoolClient } from 'pg';
 import {
@@ -30,6 +34,7 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
+  parentGuardsFromCatalog,
   OPERATION_BOUNDARY_PERMISSION_ID,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
@@ -62,11 +67,12 @@ interface Install extends InstallationIdentity {
   period_calls: number;
   period_budget_micros: string;
 }
-export interface AddressTarget {
-  fieldId: string;
-  recordId: string;
-  companyId: string;
-}
+export type { AddressTarget } from '../../runtime/src/address-gateway.js';
+type LineParent = {
+  header: Entity;
+  relation: StorageTargetPayloadV1['relations'][number];
+};
+
 interface Job extends AddressTarget {
   installationId: string;
   revision: string;
@@ -447,17 +453,60 @@ export class PostgresAddresses implements AddressGateway {
     const entity = storage?.entities.find(
       (e) => e.entityId === binding.entityId,
     );
-    if (!entity) throw denied();
+    if (!entity || !storage) throw denied();
+    const relation = storage.relations.find(
+      (r) =>
+        r.sourceEntityId === entity.entityId &&
+        r.ownership === 'parentScopedChild',
+    );
+    const header =
+      relation &&
+      storage.entities.find((e) => e.entityId === relation.targetEntityId);
+    const parent = header && relation ? { header, relation } : undefined;
+    if (relation && (!parent || !entity.legalEntity || !header?.legalEntity))
+      throw denied();
     await issueLegalEntityReadScope(policy, view, [t.companyId]);
     const q = registeredQueryFromPinnedView(view, binding.recordQueryId);
     if (!q || q.sourceEntityId !== entity.entityId) throw denied();
-    const scope = q.legalEntityScope;
-    if (t.recordId) {
+    let read = q;
+    let recordId = t.recordId;
+    if (parent && !recordId) {
+      if (!t.parentRecordId || !isUuid(t.parentRecordId)) throw denied();
+      const headerUpdate = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).find(
+        (op) =>
+          op.lifecycle === 'active' &&
+          op.effect.kind === 'updateRecordEffect' &&
+          op.effect.entity.targetId === parent.header.entityId,
+      );
+      const headerGet =
+        headerUpdate &&
+        registeredQueryFromPinnedView(view, headerUpdate.readBackQueryId);
+      if (
+        !headerGet ||
+        headerGet.sourceEntityId !== parent.header.entityId ||
+        headerGet.legalEntityScope?.cardinality !== 'exactlyOne'
+      )
+        throw denied();
+      if (
+        (await this.queries.previewEligibility(
+          view,
+          q.queryId,
+          t.companyId,
+        )) !== 'eligible'
+      )
+        throw denied();
+      read = headerGet;
+      recordId = t.parentRecordId;
+    }
+    if (recordId) {
+      const scope = read.legalEntityScope;
       const result = await this.queries.invoke(view, {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: q.queryId,
+        queryId: read.queryId,
         arguments: {
-          recordId: t.recordId,
+          recordId,
           ...(scope && {
             [scope.operand.parameterId]:
               scope.cardinality === 'exactlyOne' ? t.companyId : [t.companyId],
@@ -469,7 +518,7 @@ export class PostgresAddresses implements AddressGateway {
         result.outcome !== 'exact' ||
         !record ||
         record.archived ||
-        record.recordId !== t.recordId
+        record.recordId !== recordId
       )
         throw denied();
     }
@@ -506,7 +555,63 @@ export class PostgresAddresses implements AddressGateway {
           throw denied();
       }
     }
-    return { binding, entity };
+    return { binding, entity, parent, storage };
+  }
+  // The scope supplied by the browser only narrows this lookup. The value
+  // returned to the installation lookup belongs to the stored header.
+  private async company(
+    c: PoolClient,
+    view: RequestRuntimeView,
+    t: AddressTarget,
+    entity: Entity,
+    parent?: LineParent,
+    editingStorage?: StorageTargetPayloadV1,
+  ) {
+    if (!parent) return t.companyId;
+    const { header, relation } = parent;
+    const owner = ident(header.legalEntity!.column);
+    const headerId = ident(header.recordIdentity.column);
+    const result = await withModuleRuntimeRole(c, () =>
+      c.query<{ owner: string; header_id: string }>(
+        `SELECT h.${owner} AS owner, h.${headerId} AS header_id FROM north_star_module.${ident(header.physicalTableName)} h
+       ${
+         t.recordId
+           ? `JOIN north_star_module.${ident(entity.physicalTableName)} l
+         ON (l.tenant_id,l.environment_id,l.${ident(entity.legalEntity!.column)},l.${ident(relation.relationColumn.physicalName)})
+          = (h.tenant_id,h.environment_id,h.${owner},h.${headerId})`
+           : ''
+       }
+       WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.${owner}=$3
+         AND h.${ident(header.archive.archivedAtColumn)} IS NULL
+         AND ${t.recordId ? 'l.' + ident(entity.recordIdentity.column) : 'h.' + headerId}=$4 FOR SHARE`,
+        [
+          view.tenantId,
+          view.environmentId,
+          t.companyId,
+          t.recordId || t.parentRecordId,
+        ],
+      ),
+    );
+    if (result.rows.length !== 1) throw denied();
+    const stored = result.rows[0]!;
+    if (t.parentRecordId && stored.header_id !== t.parentRecordId)
+      throw denied();
+    if (editingStorage) {
+      const guards = parentGuardsFromCatalog(
+        parsePinnedOperationCatalog(view.projections.operation.payload),
+      );
+      await withModuleRuntimeRole(c, () =>
+        requireRelationTarget(
+          c,
+          editingStorage,
+          relation,
+          stored.header_id,
+          guards,
+          stored.owner,
+        ),
+      );
+    }
+    return stored.owner;
   }
   // Lock the physical row from the pinned storage descriptor. An old response
   // cannot race a committed edit or carry a shared record's pin across companies.
@@ -541,7 +646,11 @@ export class PostgresAddresses implements AddressGateway {
     text: string,
     session: string,
   ) {
-    const { entity, binding } = await this.authorize(view, t, true);
+    const { entity, binding, parent, storage } = await this.authorize(
+      view,
+      t,
+      true,
+    );
     if (
       queryId !== binding.suggestQueryId ||
       text.trim().length < 3 ||
@@ -552,7 +661,8 @@ export class PostgresAddresses implements AddressGateway {
     const i = await this.tx(view, async (c) => {
       await active(c, view);
       if (t.recordId) await this.address(c, view, t, entity);
-      const i = await installation(c, view, t.companyId);
+      const company = await this.company(c, view, t, entity, parent, storage);
+      const i = await installation(c, view, company);
       if (!i) throw denied();
       await reserve(c, i);
       return i;
@@ -564,7 +674,7 @@ export class PostgresAddresses implements AddressGateway {
     };
   }
   async pin(view: RequestRuntimeView, t: AddressTarget, queryId: string) {
-    const { entity, binding } = await this.authorize(view, t, false);
+    const { entity, binding, parent } = await this.authorize(view, t, false);
     if (queryId !== binding.mapQueryId) throw denied();
     return this.tx(view, async (c) => {
       await active(c, view);
@@ -576,7 +686,8 @@ export class PostgresAddresses implements AddressGateway {
           pin: address.pin,
           attribution: 'User pin',
         } as const;
-      const i = await installation(c, view, t.companyId);
+      const company = await this.company(c, view, t, entity, parent);
+      const i = await installation(c, view, company);
       if (!i) return { status: 'unavailable' } as const;
       const r = await c.query<{
         state: string;
@@ -584,7 +695,7 @@ export class PostgresAddresses implements AddressGateway {
         longitude: string | null;
         usable: boolean;
       }>('SELECT * FROM platform.address_pin($1,$2,$3,$4,$5,$6)', [
-        t.companyId,
+        company,
         i.installationId,
         entity.entityId,
         t.recordId,
@@ -632,6 +743,7 @@ export class PostgresAddresses implements AddressGateway {
       job.fieldId,
       job.claim,
     ];
+    let lineJob = false;
     try {
       if (
         view.release.contentHash !== job.releaseRoot ||
@@ -640,11 +752,13 @@ export class PostgresAddresses implements AddressGateway {
         job.attempts >= 4
       )
         throw denied();
-      const { entity } = await this.authorize(view, job, true);
+      const { entity, parent } = await this.authorize(view, job, true);
+      lineJob = parent !== undefined;
       if (entity.entityId !== job.entityId) throw denied();
       const checked = async (c: PoolClient) => {
         await active(c, view);
-        const i = await installation(c, view, job.companyId);
+        const company = await this.company(c, view, job, entity, parent);
+        const i = await installation(c, view, company);
         const address = await this.address(c, view, job, entity);
         if (
           i?.installationId !== job.installationId ||
@@ -657,8 +771,15 @@ export class PostgresAddresses implements AddressGateway {
           throw denied();
         return { i, address };
       };
-      const { i, address } = await this.tx(view, async (c) => {
+      const source = await this.tx(view, async (c) => {
         const checkedResult = await checked(c);
+        if (parent) {
+          const reuse = await c.query<{ disposition: string }>(
+            'SELECT platform.address_reuse_line_pin($1,$2,$3,$4,$5) AS disposition',
+            jobKey,
+          );
+          if (reuse.rows[0]?.disposition !== 'call') return null;
+        }
         const attempt = await c.query<{ ok: boolean }>(
           'SELECT platform.address_attempt($1,$2,$3,$4,$5) AS ok',
           jobKey,
@@ -667,6 +788,8 @@ export class PostgresAddresses implements AddressGateway {
         await reserve(c, checkedResult.i);
         return checkedResult;
       });
+      if (!source) return true;
+      const { i, address } = source;
       const p = this.providerFor(i);
       const pin = await p.geocode(
         address.text,
@@ -687,7 +810,8 @@ export class PostgresAddresses implements AddressGateway {
       const reason =
         error instanceof AddressProviderError ? error.reason : 'unavailable';
       const retry =
-        ['unavailable', 'quota'].includes(reason) && job.attempts < 3;
+        (reason === 'unavailable' || (reason === 'quota' && !lineJob)) &&
+        job.attempts < 3;
       await this.tx(view, (c) =>
         c.query(
           'SELECT platform.address_settle($1,$2,$3,$4,$5,$6,$7,$8::smallint,$9::integer)',

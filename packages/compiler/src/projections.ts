@@ -51,6 +51,8 @@ import {
   logicalFieldReaderFloor,
   type LogicalFieldBinding,
   type DateTimeBinding,
+  LINE_ADDRESS_READER,
+  hasLineAddress,
   ADDRESS_FIELD_READER,
   ADDRESS_MAP_READER,
   CONNECTOR_PAYLOAD,
@@ -1513,6 +1515,7 @@ function surfaceManifestPayload(
   });
   const surfaceFloor = Math.max(
     uniqueFields.length ? UNIQUE_SCOPE_SURFACE_READER : 0,
+    hasLineAddress(original) ? LINE_ADDRESS_READER : 0,
     lineRelations ? LINE_RELATION_READER : 0,
     // LINE-ROWS-1 (G6): a progression of more than eight lifecycle steps.
     [...compositions.values()].some(

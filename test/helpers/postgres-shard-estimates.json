@@ -52,6 +52,7 @@
     "test/postgres/ledger-books-by-hand.test.ts": 45,
     "test/postgres/ledger-document-post.test.ts": 75,
     "test/postgres/ledger-journal-core.test.ts": 7,
+    "test/postgres/line-residuals.test.ts": 150,
     "test/postgres/line-logical-fields.test.ts": 230,
     "test/postgres/line-totals-derive-and-total.test.ts": 181,
     "test/postgres/line-totals-maximum-and-template.test.ts": 239,
