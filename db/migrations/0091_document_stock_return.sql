@@ -45,7 +45,7 @@ DECLARE a platform.inventory_document_grants; facts jsonb; receipt jsonb; BEGIN
 
 -- Called during discovery and again under the stock and source locks. Resolve
 -- the issue operation and all required read grants from the current program.
-CREATE FUNCTION platform.inventory_return_basis(op text,c uuid,record uuid) RETURNS jsonb
+CREATE FUNCTION north_star_internal.inventory_return_basis(op text,c uuid,record uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
   plan jsonb; route jsonb; issue jsonb; BEGIN
@@ -178,5 +178,5 @@ $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.inventory_stock_plan(uuid,uuid,uuid),
   north_star_internal.inventory_issue_basis(uuid,uuid,uuid,text,text,uuid),
-  platform.inventory_return_basis(text,uuid,uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.inventory_return_basis(text,uuid,uuid) TO north_star_module_runtime;
+  north_star_internal.inventory_return_basis(text,uuid,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.inventory_return_basis(text,uuid,uuid) TO north_star_module_runtime;

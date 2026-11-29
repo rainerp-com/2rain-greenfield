@@ -801,7 +801,7 @@ test(
                 const basis = async (company: string) =>
                   (
                     await client.query(
-                      'SELECT platform.inventory_return_basis($1,$2,$3) AS basis',
+                      'SELECT north_star_internal.inventory_return_basis($1,$2,$3) AS basis',
                       [returnOp, company, source.id],
                     )
                   ).rows[0].basis;

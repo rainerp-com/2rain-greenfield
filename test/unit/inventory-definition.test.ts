@@ -306,6 +306,13 @@ test('X9 compiles a quantity-only issue with its required cost link on either sc
       result,
       PROJECTION_FAMILY_IDS.operationCatalog,
     );
+    if (name === 'custom_material_slip') {
+      // The entire v1 fixture, including its catalog and storage, as compiled at a7824567d.
+      assert.equal(
+        result.releaseRoot,
+        '52f514613b68b3a86277a171ee5cb173b49efaef145ef8f8e3baceb70d30c923',
+      );
+    }
     const issued = operations.operations.find(
       (o) => o.operationId === operation.operationId,
     )!;

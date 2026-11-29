@@ -237,7 +237,7 @@ export async function readDocumentStock(
           originalRevision: string;
         }
       >(
-        `WITH basis AS (SELECT * FROM jsonb_to_recordset(platform.inventory_return_basis($5,$3,$4)) f(
+        `WITH basis AS (SELECT * FROM jsonb_to_recordset(north_star_internal.inventory_return_basis($5,$3,$4)) f(
       movement_id uuid, transaction_id uuid, source_line_id uuid, source_line_entity_id text, source_revision bigint, cost_object_entity_id text,
       cost_object_record_id uuid,item_id uuid,location_id uuid,base_unit_id text,quantity_delta numeric))
     SELECT f.source_line_id AS id, f.source_revision::text AS revision, f.movement_id AS "originalMovementId", f.transaction_id AS transaction,

@@ -180,10 +180,9 @@ export class DocumentStockExecutor {
         expectedRevision: image.revision,
         arguments: { company: request.company, lineSetDigest: image.digest },
       },
-      summary:
-        (binding.original
-          ? 'Return all issued stock effective '
-          : 'Issue stock effective ') + image.effectiveAt,
+      summary: image.original
+        ? `Return all stock from issue ${image.original.record} effective ${image.effectiveAt}`
+        : 'Issue stock effective ' + image.effectiveAt,
       columns: ['Item', 'Location', 'Quantity', 'Base unit', 'Cost object'],
       rows: image.lines.map((l) => [
         l.itemId,
