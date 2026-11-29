@@ -6,7 +6,8 @@ import {
   type BoardSource,
 } from './board.js';
 import { canonicalizeAndHash } from './canonicalize.js';
-import type { SurfaceList } from './schemas.js';
+import { inspectPredicateForExecution } from './predicate-kernel.js';
+import type { QueryLegalEntityScope, SurfaceList } from './schemas.js';
 
 // One rung for the Map member and its viewport binding: a viewport exists
 // only with an active Map, so an older reader refuses both by one name.
@@ -96,11 +97,16 @@ function titleSelected(
   query: Record<string, unknown>,
   titleFieldId: string,
 ) {
+  const scope = query.legalEntityScope as QueryLegalEntityScope | undefined;
+  const parameters = query.parameters as { parameterId: string }[] | undefined;
   return (
     query.lifecycle !== 'retired' &&
     query.tier === 'q0' &&
     query.queryType === 'list' &&
     !query.readModel &&
+    (!query.filter ||
+      inspectPredicateForExecution(query.filter).outcome === 'accepted') &&
+    !parameters?.some((p) => p.parameterId !== scope?.operand.parameterId) &&
     selectedFieldIds(query).includes(titleFieldId) &&
     fieldTypeKindOf(def, titleFieldId) === 'textFieldType'
   );

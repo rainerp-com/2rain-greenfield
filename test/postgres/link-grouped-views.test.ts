@@ -78,7 +78,7 @@ test(
               },
             ],
           });
-          const world = worldOver(app.runtime, connection.database);
+          const world = worldOver(app.runtime, String(connection.database));
           const companyB = randomUUID();
           const other = await world.invoke('legal_entity_create', {
             recordId: companyB,
@@ -263,6 +263,9 @@ test(
           assert.ok((await scopeManager(COMPANY)).rowCount);
           const { mapCoverage: coverage } = await mapRead();
           assert.ok(coverage);
+          const stopsById = new Map(
+            coverage.stops.map((stop) => [stop.recordId, stop]),
+          );
           for (const [recordId, group, ordinal] of [
             [first.recordId, a.recordId, 1],
             [second.recordId, a.recordId, 2],
@@ -270,7 +273,7 @@ test(
             [none.recordId, null, 1],
             [restricted.recordId, RESTRICTED_LINK_GROUP, null],
           ] as const) {
-            const found = coverage.stops.find((s) => s.recordId === recordId);
+            const found = stopsById.get(recordId);
             assert.equal(found?.group, group);
             assert.equal(found?.ordinal, ordinal);
           }
