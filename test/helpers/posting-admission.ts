@@ -13,7 +13,11 @@ import type {
 
 export async function liveAdmission(
   service: PostgresInventoryPostingService,
-  context: { readonly tenantId: string; readonly environmentId: string },
+  context: {
+    readonly tenantId: string;
+    readonly environmentId: string;
+    readonly principalId: string;
+  },
 ): Promise<PostingAdmission> {
   const pool = Reflect.get(service, 'pool') as Pool;
   const client = await pool.connect();
@@ -21,8 +25,9 @@ export async function liveAdmission(
     await client.query('BEGIN');
     await client.query(
       `SELECT set_config('north_star.tenant_id', $1, true),
-              set_config('north_star.environment_id', $2, true)`,
-      [context.tenantId, context.environmentId],
+              set_config('north_star.environment_id', $2, true),
+              set_config('north_star.principal_id', $3, true)`,
+      [context.tenantId, context.environmentId, context.principalId],
     );
     const result = await client.query<{ pointer_id: string; fence: string }>(
       `SELECT pointer_id, fence FROM platform.active_release_pointers

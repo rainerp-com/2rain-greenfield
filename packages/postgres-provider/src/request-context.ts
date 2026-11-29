@@ -173,8 +173,12 @@ export function atIsolation<T, F extends (client: PoolClient) => Promise<T>>(
 
 function beginStatement(run: unknown): string {
   const level = (run as { [ISOLATION]?: TransactionIsolationLevel })[ISOLATION];
+  // The level is sent in lower case (SQL keywords are case-insensitive) so
+  // the statement never carries the bytes of COMMIT: wire-level tooling that
+  // recognises a commit by that text (release-activation's commit-dropping
+  // proxy) must not mistake this BEGIN for one.
   return level === 'READ COMMITTED' || level === 'REPEATABLE READ'
-    ? `BEGIN ISOLATION LEVEL ${level}`
+    ? `BEGIN ISOLATION LEVEL ${level.toLowerCase()}`
     : 'BEGIN';
 }
 
