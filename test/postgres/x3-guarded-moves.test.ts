@@ -253,66 +253,69 @@ test(
                 'drafted',
                 'X3 alias: Rush entered Shipped with zero guards',
               );
+              assert.match(
+                JSON.stringify(partial),
+                /every action that moves the record into the guarded state/u,
+              );
             },
           );
 
-          await apply({
-            kind: 'changeSet',
-            patches: [
-              shipGuard([
-                op('custom_job_action_ship'),
-                op('custom_job_action_rush'),
-              ]),
-              // A5: any(own, linked). TRUE when the own term holds and the
-              // link is readable, even if it is empty.
-              guardPatch(
-                'custom_job_hold_guard',
-                job,
-                [op('custom_job_action_hold')],
-                [jobProof],
-                holdMessage,
-                {
+          // A validation is its own draft: one guard per activation.
+          for (const guard of [
+            shipGuard([
+              op('custom_job_action_ship'),
+              op('custom_job_action_rush'),
+            ]),
+            // A5: any(own, linked). TRUE when the own term holds and the
+            // link is readable, even if it is empty.
+            guardPatch(
+              'custom_job_hold_guard',
+              job,
+              [op('custom_job_action_hold')],
+              [jobProof],
+              holdMessage,
+              {
+                schemaVersion,
+                kind: 'any',
+                terms: [required(jobProof), withinMax],
+              },
+            ),
+            // A9: evidence present = a published photo in this job's slot.
+            guardPatch(
+              'custom_job_deliver_guard',
+              job,
+              [op('custom_job_action_deliver')],
+              [jobPhoto],
+              photoMessage,
+              required(jobPhoto),
+            ),
+            // A7, A8: a line's move reads its header's STATE through the
+            // parent link, anchored on the link (no dummy field).
+            guardPatch(
+              'custom_job_lines_finish_guard',
+              lines,
+              [op('custom_job_lines_action_finish')],
+              [PARENT],
+              lineMessage,
+              {
+                schemaVersion,
+                kind: 'comparison',
+                operator: 'equal',
+                left: {
                   schemaVersion,
-                  kind: 'any',
-                  terms: [required(jobProof), withinMax],
+                  kind: 'path',
+                  relationIds: [PARENT],
+                  fieldId: jobState,
                 },
-              ),
-              // A9: evidence present = a published photo in this job's slot.
-              guardPatch(
-                'custom_job_deliver_guard',
-                job,
-                [op('custom_job_action_deliver')],
-                [jobPhoto],
-                photoMessage,
-                required(jobPhoto),
-              ),
-              // A7, A8: a line's move reads its header's STATE through the
-              // parent link, anchored on the link (no dummy field).
-              guardPatch(
-                'custom_job_lines_finish_guard',
-                lines,
-                [op('custom_job_lines_action_finish')],
-                [PARENT],
-                lineMessage,
-                {
+                right: {
                   schemaVersion,
-                  kind: 'comparison',
-                  operator: 'equal',
-                  left: {
-                    schemaVersion,
-                    kind: 'path',
-                    relationIds: [PARENT],
-                    fieldId: jobState,
-                  },
-                  right: {
-                    schemaVersion,
-                    kind: 'literal',
-                    scalar: { kind: 'text', value: shipped },
-                  },
+                  kind: 'literal',
+                  scalar: { kind: 'text', value: shipped },
                 },
-              ),
-            ],
-          });
+              },
+            ),
+          ])
+            await apply(guard);
 
           const otherCompany = randomUUID();
           const company = await world.invoke('legal_entity_create', {
