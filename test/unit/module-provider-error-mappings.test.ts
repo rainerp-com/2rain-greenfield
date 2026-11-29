@@ -126,6 +126,27 @@ test('runThenCleanup keeps the first error and attaches the cleanup error', asyn
   );
 });
 
+test('runThenCleanup makes the cleanup failure visible in the rendered error', async () => {
+  const first = pgError('53100', 'could not extend file');
+  const second = new Error('archive failed: probe records p1,p2 not archived');
+  await assert.rejects(
+    runThenCleanup(
+      () => Promise.reject(first),
+      () => Promise.reject(second),
+    ),
+    (error) => {
+      assert.equal((error as { code?: string }).code, '53100');
+      assert.ok(Object.keys(error as object).includes('cleanupError'));
+      for (const text of [String(error), (error as Error).message]) {
+        assert.match(text, /could not extend file/);
+        assert.match(text, /cleanup also failed: archive failed/);
+        assert.match(text, /probe records p1,p2 not archived/);
+      }
+      return true;
+    },
+  );
+});
+
 test('runThenCleanup wraps a non-object first error with the cleanup error', async () => {
   const second = new Error('archive failed');
   await assert.rejects(

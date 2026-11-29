@@ -30,3 +30,4 @@ Code tip SHA: bcaa6006bec4796d5ce44454f71b75b23e7a16e3 (this record is the commi
 - Only the semantic gateway mapping is changed; other `SemanticOperationExecutionFailedError` call sites get the generic message.
 - The failure-record outcome code for resource faults stays `SEMANTIC_OPERATION_EXECUTION_FAILED`; SQLSTATE lives on the thrown error, not in the recorded row (no migration).
 - No logger exists in the gateway; callers/logs see the SQLSTATE through the error message and fields.
+- Review finding 1 fixed: runThenCleanup now makes cleanupError enumerable and appends the cleanup message to the thrown error message.
