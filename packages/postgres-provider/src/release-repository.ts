@@ -1,6 +1,10 @@
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
+  bindLineTotals,
   lineTotalsReaderFloors,
+  readsRollups,
+  DERIVED_CHAIN_OPERATION_READER,
+  DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
   ROLLUP_QUERY_READER,
 } from '../../canonical-model/src/line-totals.js';
@@ -929,6 +933,7 @@ function verifyCompiledRelease(
     if (
       revision.languageVersion === 'v6' &&
       (reference.familyId === PROJECTION_FAMILY_IDS.operationCatalog ||
+        reference.familyId === PROJECTION_FAMILY_IDS.queryCatalog ||
         reference.familyId === PROJECTION_FAMILY_IDS.storageTarget)
     )
       documentPostingPayloads.set(
@@ -1192,6 +1197,21 @@ function verifyCompiledRelease(
         'LINE_TRANSITION_PROJECTION_CONTRACT_MISMATCH',
         'line transition header guards disagree with the released declarations',
       );
+    // X12 fix round 2: every create/update's pinned `derivedFields` and every
+    // get's pinned `derivedTotals` (evaluation order and absence defaults
+    // included) are exactly what the binder derives from the stored
+    // definition, both ways: hash-consistent catalog bytes can neither
+    // substitute an operand, default an absent total, nor reorder a chain.
+    const derivedMismatch = derivedPinsMismatch(
+      parseNormalizedApplicationPackageJson(revision.desiredState),
+      catalog,
+      documentPostingPayloads.get(PROJECTION_FAMILY_IDS.queryCatalog),
+    );
+    if (derivedMismatch)
+      throw integrity(
+        'DERIVED_VALUE_PROJECTION_CONTRACT_MISMATCH',
+        `derived values or derived totals disagree with the released declarations (${derivedMismatch})`,
+      );
   }
   if (hasReports) {
     const def = parseNormalizedApplicationPackageJson(revision.desiredState);
@@ -1353,13 +1373,22 @@ function verifyFormulaProjectionReference(
   // ADR-0094: the line-totals readers are the highest floors present.
   const lineTotals =
     isRecord(normalized) &&
-    ['derivedDecimals', 'rollups', 'createOnlyFields', 'formulaRules'].some(
-      (key) => Object.hasOwn(normalized, key),
-    )
+    [
+      'derivedDecimals',
+      'rollups',
+      'derivedTotals',
+      'createOnlyFields',
+      'formulaRules',
+    ].some((key) => Object.hasOwn(normalized, key))
       ? lineTotalsFloors(
           parseNormalizedApplicationPackageJson(revision.desiredState),
         )
-      : { operation: false, query: false };
+      : {
+          operation: false,
+          query: false,
+          chained: false,
+          derivedTotals: false,
+        };
   // OPEN-ITEM-1: the open-item reader is the operation floor below the
   // document-posting reader.
   const openItems =
@@ -1372,46 +1401,52 @@ function verifyFormulaProjectionReference(
     );
   if (
     references.length !== Number(Boolean(declaring)) ||
-    // G12: the open-item posting reader tops the ladder, then the document-tax
+    // X12: a derived chain's reader tops the ladder, then (G12) the open-item
+    // posting reader, then the document-tax
     // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
     // document-posting reader (DOCUMENT-POSTING).
-    (hasOpenItemPostings(normalized)
-      ? operationFloor !== OPEN_ITEM_POSTING_READER
-      : hasDocumentTaxes(normalized)
-        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-        : lineTransitionGuards(
-              parseNormalizedApplicationPackageJson(revision.desiredState),
-            ).size > 0
-          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-          : hasDocumentPosting(normalized)
-            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-            : openItems
-              ? operationFloor !== OPEN_ITEM_OPERATION_READER
-              : lineTotals.operation
-                ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                : hasRecordTemplateBinding(normalized)
-                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                  : hasBookingOperations(normalized)
-                    ? operationFloor !== bookingReaderFloor(normalized)
-                    : rules.length
-                      ? operationFloor !==
-                        requiredFormulaValidationOperationReader(rules)
-                      : operationFloor >=
-                        LITERAL_VALIDATION_OPERATION_READER) ||
+    (lineTotals.chained
+      ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+      : hasOpenItemPostings(normalized)
+        ? operationFloor !== OPEN_ITEM_POSTING_READER
+        : hasDocumentTaxes(normalized)
+          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+          : lineTransitionGuards(
+                parseNormalizedApplicationPackageJson(revision.desiredState),
+              ).size > 0
+            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+            : hasDocumentPosting(normalized)
+              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+              : openItems
+                ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                : lineTotals.operation
+                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                  : hasRecordTemplateBinding(normalized)
+                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                    : hasBookingOperations(normalized)
+                      ? operationFloor !== bookingReaderFloor(normalized)
+                      : rules.length
+                        ? operationFloor !==
+                          requiredFormulaValidationOperationReader(rules)
+                        : operationFloor >=
+                          LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
-    (hasBookingAvailability(normalized)
-      ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
-      : lineTotals.query
-        ? queryFloor !== ROLLUP_QUERY_READER
-        : declaresOptionalReadModelDependency(
-              isRecord(normalized) ? normalized.queries : undefined,
-            )
-          ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
-          : hasBookingUsage(normalized)
-            ? queryFloor !== BOOKING_USAGE_QUERY_READER
-            : displays.length
-              ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
-              : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
+    // X12: the derived-total reader tops it.
+    (lineTotals.derivedTotals
+      ? queryFloor !== DERIVED_TOTAL_QUERY_READER
+      : hasBookingAvailability(normalized)
+        ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
+        : lineTotals.query
+          ? queryFloor !== ROLLUP_QUERY_READER
+          : declaresOptionalReadModelDependency(
+                isRecord(normalized) ? normalized.queries : undefined,
+              )
+            ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
+            : hasBookingUsage(normalized)
+              ? queryFloor !== BOOKING_USAGE_QUERY_READER
+              : displays.length
+                ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
+                : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
     (declaring &&
       (reference?.instanceId !==
         `${declaring.package.namespace}:projection.formula-rule` ||
@@ -2003,7 +2038,12 @@ function integrity(
 /** Which floors a revision's ADR-0094 declarations raise. */
 function lineTotalsFloors(
   definition: ReturnType<typeof parseNormalizedApplicationPackageJson>,
-): { readonly operation: boolean; readonly query: boolean } {
+): {
+  readonly operation: boolean;
+  readonly query: boolean;
+  readonly chained: boolean;
+  readonly derivedTotals: boolean;
+} {
   const floors = lineTotalsReaderFloors(definition);
   if (!floors)
     throw integrity(
@@ -2046,4 +2086,70 @@ function storageRelationCarriesCompany(
     owned(relation.sourceEntityId) &&
     owned(relation.targetEntityId)
   );
+}
+
+/**
+ * X12 fix round 2: the first operation or query whose pinned derived values
+ * or derived totals differ from the binder's output for its entity, by ID;
+ * `null` when every pin matches (absent on both sides included).
+ */
+export function derivedPinsMismatch(
+  definition: VersionedNormalizedApplicationPackage,
+  operationCatalog: Record<string, unknown> | undefined,
+  queryCatalog: Record<string, unknown> | undefined,
+): string | null {
+  const bound = bindLineTotals(definition);
+  const binding = bound.status === 'bound' ? bound.binding : null;
+  const pinned = (catalog: Record<string, unknown> | undefined, key: string) =>
+    new Map(
+      (Array.isArray(catalog?.[key]) ? (catalog[key] as unknown[]) : [])
+        .filter(isRecord)
+        .map((entry) => [String(entry.operationId ?? entry.queryId), entry]),
+    );
+  const operations = pinned(operationCatalog, 'operations');
+  const queries = pinned(queryCatalog, 'queries');
+  const differs = (expected: unknown, actual: unknown) =>
+    canonicalize(
+      (expected as unknown[] | undefined)?.length ? expected : null,
+    ) !== canonicalize(actual === undefined ? null : actual);
+  const declaredOperations = new Set<string>();
+  for (const operation of definition.operations) {
+    declaredOperations.add(operation.operationId);
+    const effect = operation.effect as {
+      readonly kind: string;
+      readonly entity?: { readonly targetId: string };
+    };
+    const writes =
+      effect.entity !== undefined &&
+      (effect.kind === 'createRecordEffect' ||
+        effect.kind === 'updateRecordEffect');
+    const expected = writes
+      ? binding?.derived.get(effect.entity!.targetId)
+      : undefined;
+    const contract = operations.get(operation.operationId)?.inputContract;
+    const actual = isRecord(contract) ? contract.derivedFields : undefined;
+    if (differs(expected, actual)) return operation.operationId;
+  }
+  for (const [operationId, operation] of operations)
+    if (
+      !declaredOperations.has(operationId) &&
+      isRecord(operation.inputContract) &&
+      Object.hasOwn(operation.inputContract, 'derivedFields')
+    )
+      return operationId;
+  const declaredQueries = new Set<string>();
+  for (const query of definition.queries) {
+    declaredQueries.add(query.queryId);
+    const entityId = query.sourceEntity.targetId;
+    const expected =
+      readsRollups(query) && binding?.rollups.get(entityId)?.length
+        ? binding.derivedTotals.get(entityId)
+        : undefined;
+    if (differs(expected, queries.get(query.queryId)?.derivedTotals))
+      return query.queryId;
+  }
+  for (const [queryId, query] of queries)
+    if (!declaredQueries.has(queryId) && Object.hasOwn(query, 'derivedTotals'))
+      return queryId;
+  return null;
 }

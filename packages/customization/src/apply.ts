@@ -19,6 +19,7 @@ import {
   addDocumentDeclaration,
   applyDocumentTemplate,
 } from './apply/document.js';
+import { addDerivedValue } from './apply/derived-value.js';
 import { declareDocumentTax } from './apply/document-tax.js';
 import { addDateTimeField, addField } from './apply/field.js';
 import { addLayoutRevision } from './apply/layout.js';
@@ -266,6 +267,8 @@ export function applyOne(
     case 'addDocumentField':
     case 'addUploadCategory':
       return addDocumentDeclaration(authored, patch);
+    case 'addDerivedValue':
+      return addDerivedValue(authored, patch);
     case 'addCalculatedDisplayField':
       return addCalculatedDisplayField(authored, patch);
     case 'addValidation':

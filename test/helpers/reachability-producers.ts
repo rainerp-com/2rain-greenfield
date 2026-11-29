@@ -65,6 +65,8 @@ export const reachabilityProducers = [
     'test/unit/line-logical-field.test.ts',
     'test/unit/line-rows.test.ts',
     'test/unit/line-totals.test.ts',
+    'test/unit/derived-chains.test.ts',
+    'test/unit/derived-value-member.test.ts',
     'test/unit/location-definition.test.ts',
     'test/unit/logical-field.test.ts',
     'test/unit/merge-queue.test.ts',
@@ -89,6 +91,7 @@ export const reachabilityProducers = [
     'test/unit/surface-presentation.test.ts',
     'test/unit/workflow-triggers.test.ts',
     'test/unit/tax-catalog-bindings.test.ts',
+    'test/unit/customization-two-stage-draft.test.ts',
   ]),
   nodeProducer('compiler', 'quality', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',

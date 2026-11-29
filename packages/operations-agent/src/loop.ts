@@ -93,32 +93,47 @@ export class SpendCapReached extends Error {
   override readonly name = 'SpendCapReached';
 }
 
-/** Reserve one token per serialized UTF-8 byte, including tool-data escaping,
- * plus room for provider message framing. */
+/**
+ * Serialized ASCII bytes counted as one input token (DRAFT-BUDGET-1). The
+ * provider's tokenizer reads this content -- English, JSON schema, canonical
+ * IDs -- at about 2.2 bytes a token (the drafting eval of 2026-11-21, drafter
+ * ea92d158: a 25.6 kB tool billed as a ~11.5k-token cached prefix, tool plus
+ * system prompt 84.9 kB as ~39.3k tokens); 1.5 keeps the estimate an upper
+ * bound with a ~1.45x margin. Every non-ASCII byte still counts as a whole
+ * token, so text the tokenizer reads byte by byte is never undercounted.
+ */
+export const ASCII_BYTES_PER_TOKEN = 1.5;
+
+/**
+ * An upper bound on a request's input tokens: its serialized UTF-8 bytes,
+ * including tool-data escaping, at ASCII_BYTES_PER_TOKEN for ASCII and one
+ * token per other byte, plus room for provider message framing. No prompt
+ * caching is credited: the first call with a prefix writes it, and the cap is
+ * priced at the highest input rate.
+ */
 export function estimateInputTokens(
   request: Pick<
     Parameters<ModelAdapter['next']>[0],
     'system' | 'tools' | 'conversation'
   >,
 ): number {
-  return (
-    Buffer.byteLength(
-      JSON.stringify({
-        system: [
-          {
-            type: 'text',
-            text: request.system,
-            cache_control: { type: 'ephemeral' },
-          },
-        ],
-        tools: request.tools,
-        messages: toMessages(
-          request.conversation as readonly ConversationEntry[],
-        ),
-      }),
-      'utf8',
-    ) + 256
-  );
+  const serialized = JSON.stringify({
+    system: [
+      {
+        type: 'text',
+        text: request.system,
+        cache_control: { type: 'ephemeral' },
+      },
+    ],
+    tools: request.tools,
+    messages: toMessages(request.conversation as readonly ConversationEntry[]),
+  });
+  const bytes = Buffer.byteLength(serialized, 'utf8');
+  // UTF-16 units below 0x80 are exactly the one-byte (ASCII) code points.
+  let ascii = 0;
+  for (let index = 0; index < serialized.length; index += 1)
+    if (serialized.charCodeAt(index) < 0x80) ascii += 1;
+  return Math.ceil(ascii / ASCII_BYTES_PER_TOKEN) + (bytes - ascii) + 256;
 }
 
 /**

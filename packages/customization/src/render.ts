@@ -82,6 +82,11 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly fields: readonly Json[];
   readonly operations?: readonly Json[];
   readonly calculatedDisplayFields?: readonly CalculatedDisplayField[];
+  /** X12: computed values (ADR-0094 declarations). */
+  readonly derivedDecimals?: readonly Json[];
+  readonly rollups?: readonly Json[];
+  readonly derivedTotals?: readonly Json[];
+  readonly createOnlyFields?: readonly Json[];
   readonly formulaRules?: readonly {
     readonly ruleId: string;
     readonly targetId: string;
@@ -466,6 +471,70 @@ export function renderReleaseDiff(input: {
       lines.push(
         `Removes the calculated display field “${field.label}” from ${entityLabel(from, field.entityId)}.`,
       );
+  }
+  // X12: computed values, each named with the formula it is computed by.
+  const valueLabel = (fieldId: string) =>
+    String(
+      to.fields.find((field) => field.fieldId === fieldId)?.label ??
+        [...(to.rollups ?? []), ...(to.derivedTotals ?? [])].find(
+          (entry) => entry.fieldId === fieldId,
+        )?.label ??
+        fieldId,
+    );
+  const formula = (term: Json): string =>
+    term.kind === 'field'
+      ? `“${valueLabel(String(term.fieldId))}”`
+      : term.kind === 'decimalLiteral'
+        ? String(term.value)
+        : `(${formula(term.left as Json)} ${
+            { add: '+', subtract: '−', multiply: '×' }[
+              String(term.operator) as 'add'
+            ]
+          } ${formula(term.right as Json)})`;
+  // X12 fix round: every absence default is shown, so the approver reads
+  // the formula the server actually runs.
+  const defaults = (entry: Json): string =>
+    ((entry.absentAs ?? []) as readonly Json[])
+      .map(
+        (fallback) =>
+          ` A missing “${valueLabel(String(fallback.fieldId))}” counts as ${String(fallback.value)}.`,
+      )
+      .join('');
+  const computedLines: [keyof DiffDefinition, (entry: Json) => string][] = [
+    [
+      'derivedDecimals',
+      (entry) =>
+        `Computes “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)} on every save, rounded half away from zero to its decimal places; nobody types it in.${defaults(entry)}`,
+    ],
+    [
+      'rollups',
+      (entry) =>
+        `Shows “${String(entry.label)}” on ${entityLabel(to, String(entry.entityId))} as the sum of “${valueLabel(String(entry.aggregandFieldId))}” over its live lines, computed when it is read.`,
+    ],
+    [
+      'derivedTotals',
+      (entry) =>
+        `Shows “${String(entry.label)}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)}, computed when it is read and rounded to ${String(entry.scale)} decimal places.${defaults(entry)}`,
+    ],
+    [
+      'createOnlyFields',
+      (entry) =>
+        `Fixes “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} when a record is created; it cannot be changed later.`,
+    ],
+  ];
+  for (const [key, describe] of computedLines) {
+    const before = (from[key] ?? []) as readonly Json[];
+    const after = (to[key] ?? []) as readonly Json[];
+    for (const entry of after) {
+      const prior = before.find((old) => old.fieldId === entry.fieldId);
+      if (!prior || JSON.stringify(prior) !== JSON.stringify(entry))
+        lines.push(describe(entry));
+    }
+    for (const entry of before)
+      if (!after.some((next) => next.fieldId === entry.fieldId))
+        lines.push(
+          `Stops computing “${String(entry.label ?? valueLabel(String(entry.fieldId)))}” on ${entityLabel(from, String(entry.entityId))}.`,
+        );
   }
   for (const rule of to.formulaRules ?? []) {
     if (!from.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))

@@ -100,6 +100,10 @@ import {
   type ScopeIdentities,
 } from './composed-application-runtime.js';
 import {
+  assertStoredComputationsOnEmptyTables,
+  StoredComputationOnRowsRefusal,
+} from './derived-value-admission.js';
+import {
   CustomizationLineageError,
   readCustomizationLineage,
 } from './customization-lineage.js';
@@ -156,6 +160,7 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE'
   | 'CUSTOMIZE_CHANGE_NOT_FOUND'
   | 'CUSTOMIZE_DRAFT_STALE'
+  | 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS'
   | 'CUSTOMIZE_NOT_APPROVED'
   | 'REPORT_INDEX_UNAVAILABLE'
   | 'CUSTOMIZE_ALREADY_ACTIVE'
@@ -2123,6 +2128,14 @@ export class PostgresCustomizationService {
             await this.#patch(context, patchId),
           );
       await this.#assertUpgradeBase(context, upgrade);
+      // ADR-0094 gaps b and c (X12): a stored computation never lands on a
+      // record type that already holds rows.
+      await assertStoredComputationsOnEmptyTables(
+        this.connection.adminPool,
+        context,
+        parent,
+        candidate,
+      ).catch(refuseStoredComputationOnRows);
       const identity = await this.#identity(context, record.resultingReleaseId);
       const admit = () =>
         ensureReleaseAdmitted(
@@ -2577,13 +2590,16 @@ export class PostgresCustomizationService {
     expectedReleaseId: MintedUuid,
     status: ActivationOutcome['status'],
   ): Promise<ActivationOutcome> {
+    // ADR-0094 gaps b and c: the kernel checks committed rows inside its swap
+    // transaction for every caller (X12 fix round 2); an approval or a
+    // rollback past a changed stored computation over live rows refuses here.
     const activated = await activateWithExactSwapTrigger(
       admin,
       this.options.activationKernel?.(this.connection.runtimePool) ??
         new PostgresReleaseActivationService(this.connection.runtimePool),
       await trustedContext(this.connection.identities.system),
       activationAttemptId,
-    );
+    ).catch(refuseStoredComputationOnRows);
     if (activated.status !== 'SWAPPED_VERIFIED') {
       throw new CustomizationServiceRefusal(
         'CUSTOMIZE_ACTIVATION_FAILED',
@@ -3578,4 +3594,14 @@ function withWorkflowReview(
     ? [diff, 'Workflow review ' + review.digest, review.text].join('\n\n')
     : diff;
   return { renderedText, renderedDigest: renderedDiffDigest(renderedText) };
+}
+
+/** ADR-0094 gaps b and c: the named refusal, from any of its three sites. */
+function refuseStoredComputationOnRows(error: unknown): never {
+  if (error instanceof StoredComputationOnRowsRefusal)
+    throw new CustomizationServiceRefusal(
+      'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS',
+      error.message,
+    );
+  throw error;
 }

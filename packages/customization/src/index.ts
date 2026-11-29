@@ -13,6 +13,7 @@ export * from './sandbox.js';
 export * from './sandbox-step-cache.js';
 export * from './targets.js';
 export * from './calculated-display-draft.js';
+export * from './derived-value.js';
 export * from './ai-draft.js';
 
 export {
