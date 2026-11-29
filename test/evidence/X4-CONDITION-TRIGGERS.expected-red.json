@@ -41,6 +41,11 @@
           "file": "test/postgres/workflow-condition.test.ts",
           "name": "a stock level that dips below its minimum and recovers between polls fires once per dip",
           "expected": "a dip below the minimum between polls was never replayed"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "activation never fires a burst for records already true",
+          "expected": "a record documented before activation was left with an unproven baseline"
         }
       ]
     },

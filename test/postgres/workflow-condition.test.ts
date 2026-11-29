@@ -502,6 +502,7 @@ test(
               assert.deepEqual(
                 [await gaps(early), await gaps(earlyStock)],
                 [[], []],
+                'a record documented before activation was left with an unproven baseline',
               );
               const state = (
                 await pool.query<{ status: string; cursor_truth: boolean }>(
