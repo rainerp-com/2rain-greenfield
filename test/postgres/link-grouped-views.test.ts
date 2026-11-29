@@ -10,6 +10,7 @@ import {
 } from '../../apps/api/src/composition-root.js';
 import {
   LINK_GROUP_SURFACE_READER,
+  REPORT_LINK_GROUP_SURFACE_READER,
   RESTRICTED_KEY,
   RESTRICTED_LINK_GROUP,
   ReportChoicesSchema,
@@ -30,6 +31,7 @@ import {
   fixtureMapRevision,
   stopAddress,
   stopEntity,
+  stopName,
   stopScope,
   stopSetup,
 } from '../helpers/planner-map-fixture.js';
@@ -46,9 +48,9 @@ const link = ns + 'relation.custom_stop_truck';
 const truckTitle = ns + 'field.custom_truck_name';
 
 test(
-  'link grouping uses scoped target reads and the preceding binary refuses the new Map floor',
+  'link grouping uses scoped target reads and requires the new Map and report readers',
   { timeout: 900_000 },
-  async () => {
+  async (t) => {
     await withEphemeralPostgres(
       'link-grouped-views',
       async ({ connection, pool }) => {
@@ -208,22 +210,23 @@ test(
             assert.ok(
               before.records?.some((r) => r.recordId === first.recordId),
             );
-            await activate(map);
-            const after = await read();
-            assert.equal(
-              after.code,
-              'UNSUPPORTED_RUNTIME_CAPABILITY',
-              JSON.stringify(after),
-            );
-            assert.match(
-              after.message!,
-              new RegExp(
-                `surface-manifest requires version ${LINK_GROUP_SURFACE_READER} `,
-                'u',
-              ),
-            );
+            for (const [revision, floor] of [
+              [map, LINK_GROUP_SURFACE_READER],
+              [report, REPORT_LINK_GROUP_SURFACE_READER],
+            ] as const) {
+              await activate(revision);
+              const after = await read();
+              assert.equal(
+                after.code,
+                'UNSUPPORTED_RUNTIME_CAPABILITY',
+                JSON.stringify(after),
+              );
+              assert.match(
+                after.message!,
+                new RegExp(`surface-manifest requires version ${floor} `, 'u'),
+              );
+            }
           });
-          await activate(report);
 
           const mapRead = (route?: string) =>
             app.runtime.entry.run(manager, (view) =>
@@ -344,49 +347,72 @@ test(
           // Evidence files mode runs node:test on a GitHub runner with Chrome.
           // A local PostgreSQL run can use Playwright's installed Chromium.
           const systemChrome = existsSync('/usr/bin/google-chrome');
-          if (systemChrome || existsSync(chromium.executablePath())) {
-            const browser = await chromium.launch(
-              systemChrome ? { channel: 'chrome' } : {},
-            );
-            try {
-              const context = await browser.newContext({
-                javaScriptEnabled: false,
-                viewport: { width: 390, height: 844 },
-              });
-              await context.addCookies([
-                {
-                  name: 'northstar-demo-actor',
-                  value: 'manager',
-                  url: app.baseUrl,
-                },
-              ]);
-              const browserPage = await context.newPage();
-              await browserPage.goto(url.href);
-              await browserPage
-                .getByRole('combobox', { name: 'Truck' })
-                .selectOption(a.recordId);
-              await Promise.all([
-                browserPage.waitForURL(
-                  (value) => value.searchParams.get('route') === a.recordId,
-                ),
-                browserPage
-                  .getByRole('button', { name: 'Apply filters' })
-                  .click(),
-              ]);
-              const stops = browserPage.locator('.map-stops');
-              assert.equal(await stops.getByRole('link').count(), 2);
-              assert.match(
-                await stops.innerText(),
-                /First stop.*Shared title/u,
+          const hasBrowser =
+            systemChrome || existsSync(chromium.executablePath());
+          await t.test(
+            'filter duplicate titles by record ID in the compact script-off Map',
+            { skip: !process.env.GITHUB_ACTIONS && !hasBrowser },
+            async () => {
+              const browser = await chromium.launch(
+                systemChrome ? { channel: 'chrome' } : {},
               );
-              assert.doesNotMatch(
-                await stops.innerText(),
-                /Same title stop|Private title/u,
-              );
-            } finally {
-              await browser.close();
-            }
-          }
+              try {
+                const context = await browser.newContext({
+                  javaScriptEnabled: false,
+                  viewport: { width: 390, height: 844 },
+                });
+                await context.addCookies([
+                  {
+                    name: 'northstar-demo-actor',
+                    value: 'manager',
+                    url: app.baseUrl,
+                  },
+                ]);
+                const browserPage = await context.newPage();
+                await browserPage.goto(url.href);
+                await browserPage
+                  .getByRole('combobox', { name: 'Truck' })
+                  .selectOption(a.recordId);
+                await Promise.all([
+                  browserPage.waitForURL(
+                    (value) => value.searchParams.get('route') === a.recordId,
+                  ),
+                  browserPage
+                    .getByRole('button', { name: 'Apply filters' })
+                    .click(),
+                ]);
+                const stops = browserPage.locator('.map-stops');
+                assert.equal(await stops.getByRole('link').count(), 2);
+                assert.match(
+                  await stops.innerText(),
+                  /First stop.*Shared title/u,
+                );
+                assert.doesNotMatch(
+                  await stops.innerText(),
+                  /Same title stop|Private title/u,
+                );
+              } finally {
+                await browser.close();
+              }
+            },
+          );
+
+          const table = physicalNameFor('table', stopEntity);
+          const name = physicalNameFor('column', stopName);
+          await pool.query(
+            `INSERT INTO north_star_module."${table}"
+              (tenant_id,environment_id,legal_entity_id,record_id,"${name}")
+              SELECT $1,$2,$3,gen_random_uuid(),'Over budget ' || n FROM generate_series(1, 513) n`,
+            [identity.tenantId, identity.environmentId, COMPANY],
+          );
+          const broad = await mapRead();
+          assert.equal(broad.mapCoverage?.partial, true);
+          const filtered = await mapRead(a.recordId);
+          assert.deepEqual(
+            filtered.records.map((r) => r.recordId),
+            [first.recordId, second.recordId],
+          );
+          assert.equal((await mapRead(b)).records.length, 0);
 
           const query = ns + 'query.custom_truck_list';
           const permission = query
@@ -397,7 +423,7 @@ test(
             [identity.tenantId, identity.environmentId, permission],
           );
           assert.ok(revoked.rowCount);
-          const denied = await mapRead();
+          const denied = await mapRead(RESTRICTED_LINK_GROUP);
           assert.deepEqual(denied.mapCoverage?.linkGroups, [
             { id: RESTRICTED_LINK_GROUP, title: null },
           ]);
@@ -416,7 +442,7 @@ test(
             deniedReport.groups.map((r) => [r.keys[0], r.cells[0]?.value]),
             [
               [RESTRICTED_KEY, '4'],
-              [null, '1'],
+              [null, '514'],
             ],
           );
         } finally {

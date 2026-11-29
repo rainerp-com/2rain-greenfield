@@ -133,16 +133,12 @@ export async function finishMapPage(
       })),
     },
   });
-  if (candidates.length > 512) return page([], { partial: true });
   if (linkGrouped) {
     for (const { group, groupTitle } of candidates)
       if (group !== null) groups.set(group, groupTitle ?? null);
   }
-  const routeCandidates =
-    linkGrouped && input.route !== undefined
-      ? candidates.filter((r) => r.group === (input.route || null))
-      : candidates;
-  const addresses = routeCandidates.map((r) => {
+  if (candidates.length > 512) return page([], { partial: true });
+  const addresses = candidates.map((r) => {
     const address = r.record.values[b.addressFieldId];
     return address as {
       revision?: string;
@@ -168,7 +164,7 @@ export async function finishMapPage(
     ) SELECT i.installation_id,i.provider,p.* FROM installed i LEFT JOIN located p ON true`,
     [
       company,
-      routeCandidates.map((r) => r.record.recordId),
+      candidates.map((r) => r.record.recordId),
       addresses.map((a) => a?.revision ?? null),
       b.entityId,
       b.addressFieldId,
@@ -185,7 +181,7 @@ export async function finishMapPage(
         { latitude: Number(r.latitude), longitude: Number(r.longitude) },
       ]),
   );
-  const located: Located[] = routeCandidates.map((c, i) => {
+  const located: Located[] = candidates.map((c, i) => {
     const user = addresses[i]?.pin;
     const point = user
       ? { latitude: Number(user.latitude), longitude: Number(user.longitude) }

@@ -1,4 +1,3 @@
-import { linkGroupKeySql } from './link-group.js';
 import { z } from 'zod';
 import {
   recordCreations,
@@ -36,6 +35,7 @@ import {
 } from './grouped-report.js';
 import { readGroupedSnapshotV2 } from './grouped-report-v2.js';
 import { withReadSnapshot } from './request-context.js';
+import { linkGroupKeySql, linkGroupRoutePredicate } from './link-group.js';
 import {
   mapPageBinding,
   finishMapPage,
@@ -4348,13 +4348,13 @@ async function readMapCandidates(
     const linkColumn = qualified(source, relation.relationColumn.physicalName);
     const alias = 'map_target';
     let readableId = 'NULL::uuid';
+    let targetRead: ((id: string) => string) | undefined;
     if (target && title && groupRead) {
       readableId = qualified(alias, target.recordIdentity.column);
       groupTitle = qualified(alias, title.physicalName);
       const on = [
         `${qualified(alias, 'tenant_id')} = ${parameter(values, request.context.tenantId)}`,
         `${qualified(alias, 'environment_id')} = ${parameter(values, request.context.environmentId)}`,
-        `${readableId} = ${linkColumn}`,
         ...listArchivePredicates(target, alias, false),
       ];
       appendLegalEntityReadScopePredicate(target, scope, values, on, alias);
@@ -4370,8 +4370,25 @@ async function readMapCandidates(
         alias,
         groupRead.parameterValues,
       );
-      join = ` LEFT JOIN north_star_module.${quoted(target.physicalTableName)} AS ${quoted(alias)} ON ${on.join(' AND ')}`;
+      const from = `north_star_module.${quoted(target.physicalTableName)} AS ${quoted(alias)}`;
+      const onTarget = (id: string) =>
+        `${readableId} = ${id} AND ${on.join(' AND ')}`;
+      targetRead = (id) =>
+        `EXISTS (SELECT 1 FROM ${from} WHERE ${onTarget(id)})`;
+      join = ` LEFT JOIN ${from} ON ${onTarget(linkColumn)}`;
     }
+    if (input.route !== undefined)
+      predicates.push(
+        linkGroupRoutePredicate(
+          input.route,
+          qualified(
+            entity.physicalTableName,
+            relation.relationColumn.physicalName,
+          ),
+          targetRead,
+          (id) => parameter(values, id),
+        ),
+      );
     group = linkGroupKeySql(linkColumn, readableId);
   } else if (body.group) {
     const choice = column(body.group.fieldId);
