@@ -380,8 +380,8 @@ export function requiresIssueReview(
   return (
     !!definition &&
     isRegisteredCapabilityOperation(definition) &&
-    !!definition.openItem &&
-    isOpenItemIssue(definition.openItem)
+    (definition.documentPosting?.bindingVersion === 'documentStock/v1' ||
+      (!!definition.openItem && isOpenItemIssue(definition.openItem)))
   );
 }
 
@@ -544,6 +544,12 @@ export class SemanticOperationMediationAuthority {
         'confirmation grant requires an active human-confirmed operation',
       );
     }
+    if (
+      isRegisteredCapabilityOperation(definition) &&
+      definition.documentPosting?.bindingVersion === 'documentStock/v1' &&
+      reviewed !== reviewedGrant
+    )
+      throw new SemanticOperationConfirmationRequiredError(operationId);
     const binding = operationTargetBinding(input);
     const claims: ConfirmationGrantClaims = Object.freeze({
       ...(reviewed === reviewedGrant && isRecord(input)
@@ -551,7 +557,8 @@ export class SemanticOperationMediationAuthority {
         : {}),
       grantId:
         isRegisteredCapabilityOperation(definition) &&
-        this.singleUseCapabilities.has(definition.effect.capability.targetId)
+        (definition.documentPosting?.bindingVersion === 'documentStock/v1' ||
+          this.singleUseCapabilities.has(definition.effect.capability.targetId))
           ? randomUUID()
           : null,
       releaseFence: view.pointer.fence,

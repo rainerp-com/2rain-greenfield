@@ -1,3 +1,4 @@
+import { declaresStockIssue } from '../../canonical-model/src/inventory-document-posting.js';
 import type { ReportRevision } from '../../canonical-model/src/schemas.js';
 import { createHash } from 'node:crypto';
 
@@ -639,8 +640,48 @@ export function lowerStorageTargetV1(
       entity,
     ]),
   );
+  // Only a release declaring the engine route needs its provider-written
+  // companion type and movement role. Existing releases retain their storage.
+  const stockIssue = packageRevision.operations.some(
+    (operation) =>
+      declaresStockIssue(operation),
+  );
+  const storageFields = stockIssue
+    ? packageRevision.fields.map((field) => {
+        if (field.fieldType.kind !== 'enumFieldType') return field;
+        const role = resolvePinnedInventoryMovementFieldRole(
+          packageRevision.package.packageId,
+          field.entity.targetId,
+          field.fieldId,
+        );
+        const namespace = packageRevision.package.namespace;
+        if (
+          role !== 'postingRole' &&
+          field.fieldId !== namespace + ':field.inventory_transaction_type'
+        )
+          return field;
+        const option = {
+          ...field.fieldType.options[0]!,
+          label: 'issue',
+          orderKey: 1000,
+          optionId: CanonicalIdSchema.parse(
+            namespace +
+              (role === 'postingRole'
+                ? ':option.inventory_posting_role_issue'
+                : ':option.inventory_transaction_type_issue'),
+          ),
+        };
+        return {
+          ...field,
+          fieldType: {
+            ...field.fieldType,
+            options: [...field.fieldType.options, option],
+          },
+        };
+      })
+    : packageRevision.fields;
   const fieldsByEntity = groupBy(
-    packageRevision.fields,
+    storageFields,
     (field) => field.entity.targetId,
   );
   const queriesByEntity = groupBy(

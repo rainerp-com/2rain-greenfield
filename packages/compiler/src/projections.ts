@@ -1,3 +1,4 @@
+import { declaresStockIssue } from '../../canonical-model/src/inventory-document-posting.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { lowerDeclaredReports } from './declared-reports.js';
 import {
@@ -1243,7 +1244,8 @@ function operationCatalogPayload(
                 ? storageByEntity.get(operation.effect.entity.targetId)
                 : undefined,
               compilerSemanticProfileVersion,
-              'booking' in operation ||
+              (declaresStockIssue(operation)) ||
+                'booking' in operation ||
                 openItems.operations.has(operation.operationId) ||
                 (operation.effect.kind === 'registeredCapabilityEffect' &&
                   operation.effect.capability.targetId ===

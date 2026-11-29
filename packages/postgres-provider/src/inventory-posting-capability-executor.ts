@@ -1,3 +1,4 @@
+import { DocumentStockExecutor } from './document-stock-executor.js';
 import { legacyInventoryRoute } from '../../canonical-model/src/inventory-document-posting.js';
 import {
   PROJECTION_FAMILY_IDS,
@@ -452,27 +453,46 @@ export const INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY = Object.freeze({
   capabilityId: INVENTORY_POSTING_CAPABILITY_ID,
   verificationRefusal: INVENTORY_POSTING_VERIFICATION_REFUSAL,
   create(context) {
-    let legacy: InventoryPostingCapabilityExecutor | undefined;
-    function executorFor(definition: RegisteredCapabilityOperationDefinition) {
-      if (Object.hasOwn(definition, 'documentPosting'))
-        throw new InventoryPostingError(
-          'INVENTORY_DOCUMENT_STOCK_NOT_EXECUTABLE',
-          'Declared stock issues cannot execute on this reader.',
-        );
-      if (!legacy) {
-        const projection = context.projection(
-          PROJECTION_FAMILY_IDS.storageTarget,
-        );
-        legacy = new InventoryPostingCapabilityExecutor(
+    const projection = context.projection(PROJECTION_FAMILY_IDS.storageTarget);
+    const storage = storageTarget(projection.payload);
+    const document = new DocumentStockExecutor(
+      context,
+      storage,
+      projection.contentHash,
+    );
+    const catalog = context.projection(
+      PROJECTION_FAMILY_IDS.operationCatalog,
+    ).payload;
+    const hasLegacy =
+      isRecord(catalog) &&
+      Array.isArray(catalog.operations) &&
+      catalog.operations.some(
+        (op) =>
+          isRecord(op) &&
+          isRecord(op.effect) &&
+          isRecord(op.effect.capability) &&
+          op.effect.capability.targetId === INVENTORY_POSTING_CAPABILITY_ID &&
+          !Object.hasOwn(op, 'documentPosting') &&
+          op.lifecycle === 'active',
+      );
+    let legacy = hasLegacy
+      ? new InventoryPostingCapabilityExecutor(
           context,
-          storageTarget(projection.payload),
+          storage,
           projection.contentHash,
-        );
-      }
-      return legacy;
+        )
+      : undefined;
+    function executorFor(definition: RegisteredCapabilityOperationDefinition) {
+      if (Object.hasOwn(definition, 'documentPosting')) return document;
+      return (legacy ??= new InventoryPostingCapabilityExecutor(
+        context,
+        storage,
+        projection.contentHash,
+      ));
     }
     return {
       capabilityId: INVENTORY_POSTING_CAPABILITY_ID,
+      prepareIssueReview: document.prepareIssueReview.bind(document),
       async prepareAuthorization(request) {
         return executorFor(request.definition).prepareAuthorization(request);
       },

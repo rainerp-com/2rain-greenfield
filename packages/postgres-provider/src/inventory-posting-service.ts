@@ -1,3 +1,13 @@
+import {
+  approvalRequired,
+  readDocumentStock,
+  stale,
+  transitionDocumentStock,
+  unavailable,
+  type DocumentStockBinding,
+  type DocumentStockImage,
+} from './document-stock.js';
+import { currentPolicyVersionOf } from './current-policy.js';
 import { setTrustedIdentity } from './request-context.js';
 import { recordCreations } from './record-creation-occurrences.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -328,6 +338,7 @@ export interface InventoryRecordedAtAuthority {
 }
 
 export interface InventoryPostingRegistrationV1 {
+  readonly documentStock?: DocumentStockBinding;
   readonly capabilityId:
     | typeof INVENTORY_POSTING_CAPABILITY_ID
     | typeof RECEIVING_CAPABILITY_ID
@@ -486,7 +497,13 @@ type DerivedPostingCommand =
   | InventoryTransferPostingCommandV1;
 
 export type InventoryPostingRoleV1 =
-  'adjustment' | 'correction' | 'count' | 'transfer' | 'receipt' | 'shipment';
+  | 'issue'
+  | 'adjustment'
+  | 'correction'
+  | 'count'
+  | 'transfer'
+  | 'receipt'
+  | 'shipment';
 
 export interface InventoryMovementOrderEntryV1 {
   readonly effectiveAt: string;
@@ -885,7 +902,8 @@ interface VersionedInputDigest {
     | typeof standardInventoryPostingInputDigestVersion
     | typeof companionDerivedInventoryPostingInputDigestVersion
     | 5
-    | 6;
+    | 6
+    | 7;
 }
 
 interface EvidenceIds {
@@ -901,7 +919,30 @@ interface EvidenceIds {
 // point. An earlier version resolved a family by pair for validation and then
 // reselected one by posting role inside `#post`, so the pair-keyed binding was
 // not what executed and the reviewer was right that the key was decorative.
+export interface DocumentStockRequest {
+  readonly image: DocumentStockImage;
+  readonly operationId: string;
+  readonly recordId: string;
+  readonly expectedRevision: number;
+  readonly company: string;
+  readonly grantId: string;
+  readonly humanId: string;
+  readonly releaseId: string;
+  readonly fence: number;
+  readonly policyVersion: string;
+  readonly channel: InvocationChannel;
+  readonly idempotencyKey: string;
+  readonly authorization: InventoryPostingAuthorizationV1;
+}
+type DocumentIssue = {
+  readonly postingRole: 'issue';
+  readonly family: ResolvedPostingFamily;
+  readonly command: InventoryAdjustmentPostingCommandV1;
+  readonly request: DocumentStockRequest;
+  readonly binding: DocumentStockBinding;
+};
 type ParsedPosting =
+  | DocumentIssue
   | {
       readonly command: DerivedShipmentCommand;
       readonly family: ResolvedPostingFamily;
@@ -943,8 +984,70 @@ export class PostgresInventoryPostingService {
     private readonly recordedAtAuthority: InventoryRecordedAtAuthority,
     private readonly mintUuid: () => string = randomUUID,
   ) {
-    this.#binding = resolvePostingStorage(registration.storageTarget);
+    this.#binding = resolvePostingStorage(
+      registration.storageTarget,
+      registration.documentStock,
+    );
     validateRegistration(registration);
+  }
+
+  async postDocumentIssue(
+    context: TrustedRequestContext,
+    actor: TrustedActorEnvelope,
+    request: DocumentStockRequest,
+  ) {
+    const binding = this.registration.documentStock;
+    if (
+      !binding ||
+      this.registration.capabilityId !== INVENTORY_POSTING_CAPABILITY_ID ||
+      this.registration.releaseId !== request.releaseId
+    )
+      return unavailable();
+    const family = this.#familyFor('document_stock');
+    const derive = (entity: string, source: string) =>
+      deriveInventoryPostingCompanionId({
+        capabilityId: family.capabilityId,
+        familyId: family.familyId + '|' + binding.header.entityId,
+        companionFamilyId: entity,
+        sourceRecordId: source,
+      });
+    const transactionId = derive(
+      this.#binding.transaction.entityId,
+      request.recordId,
+    );
+    const lines = request.image.lines.map((l, index) => {
+      if (decimalToScaled(l.quantity, 'quantity') <= 0n)
+        throw inputError('An issue requires a positive base quantity.');
+      return {
+        itemId: l.itemId,
+        locationId: l.locationId,
+        unitId: l.unitId,
+        quantityDelta: '-' + l.quantity,
+        sourceLine: String(index + 1),
+        transactionLineId: derive(this.#binding.transactionLine.entityId, l.id),
+      };
+    });
+    if (!lines.length) throw inputError('An issue requires at least one line.');
+    return this.#post(context, actor, {
+      postingRole: 'issue',
+      family,
+      request,
+      binding,
+      command: {
+        authorization: request.authorization,
+        channel: request.channel,
+        idempotencyKey: request.idempotencyKey,
+        legalEntityId: request.company,
+        transactionId,
+        sourceId: transactionId,
+        sourceType: 'documentStock',
+        sourceRevision: request.expectedRevision,
+        effectiveAt: request.image.effectiveAt,
+        stockDimensionSetVersion: 'v1',
+        reason: { code: 'ISSUE', narrative: null },
+        lines,
+      },
+    });
   }
 
   async postAdjustment(
@@ -1221,6 +1324,10 @@ export class PostgresInventoryPostingService {
     assertTrustedActorEnvelope(actorEnvelope);
     assertActorContext(context, actorEnvelope);
     const parsed = posting.command;
+    const action =
+      posting.postingRole === 'issue'
+        ? posting.request.operationId
+        : this.registration.capabilityId;
     const inputDigest = currentCommandDigest(posting);
     const movements = plannedMovements(posting, this.mintUuid);
     const identities = movements.map((movement) =>
@@ -1253,7 +1360,7 @@ export class PostgresInventoryPostingService {
       await acquirePostingRequestKeyLock(
         client,
         context,
-        this.registration.capabilityId,
+        action,
         parsed.idempotencyKey,
       );
       // posting-kernel-admission, corrected on round-1 review. This precedes
@@ -1272,9 +1379,57 @@ export class PostgresInventoryPostingService {
       const receipt = await findReceipt(
         client,
         context,
-        this.registration.capabilityId,
+        action,
         parsed.idempotencyKey,
       );
+      let documentImage: DocumentStockImage | undefined;
+      if (posting.postingRole === 'issue') {
+        const r = posting.request;
+        if (!receipt)
+          await client.query(
+            'SELECT platform.inventory_lock_document_grant($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+            [
+              r.grantId,
+              r.releaseId,
+              r.fence,
+              action,
+              r.company,
+              posting.binding.header.entityId,
+              r.recordId,
+              r.expectedRevision,
+              r.image.digest,
+              r.channel,
+              r.humanId,
+            ],
+          );
+        const pointer = await client.query(
+          'SELECT 1 FROM platform.active_release_pointers WHERE (tenant_id,environment_id,release_id,fence)=($1,$2,$3,$4) FOR SHARE',
+          [context.tenantId, context.environmentId, r.releaseId, r.fence],
+        );
+        if (pointer.rowCount !== 1) return unavailable();
+        const epoch = await client.query<{ epoch: string }>(
+          'SELECT platform.lock_current_policy_epoch($1,$2) AS epoch',
+          [context.tenantId, context.environmentId],
+        );
+        if (
+          currentPolicyVersionOf(epoch.rows[0]?.epoch) !== r.policyVersion ||
+          r.policyVersion !== r.authorization.policyVersion
+        )
+          return unavailable();
+        await assumeModuleRole(client);
+        documentImage = await readDocumentStock(
+          client,
+          context,
+          posting.binding,
+          r.company,
+          r.recordId,
+          !receipt,
+        );
+        if (documentImage.references !== r.image.references)
+          return unavailable();
+        if (documentImage.digest !== r.image.digest || canonicalize(documentImage.lines)!==canonicalize(r.image.lines) || documentImage.effectiveAt!==r.image.effectiveAt) return stale();
+        await resetModuleRole(client);
+      }
       if (receipt) {
         const replay = await validateReceiptReplay(
           receipt,
@@ -1283,6 +1438,8 @@ export class PostgresInventoryPostingService {
           parsed.idempotencyKey,
           client,
         );
+        if (posting.postingRole === 'issue')
+          await verifyDocumentFacts(client, posting, replay);
         await client.query('COMMIT');
         transactionOpen = false;
         return replay;
@@ -1401,6 +1558,12 @@ export class PostgresInventoryPostingService {
         return replay;
       }
 
+      if (
+        posting.postingRole === 'issue' &&
+        (documentImage?.revision !== parsed.sourceRevision ||
+          documentImage.state !== posting.binding.block.state.from)
+      )
+        return stale();
       if (!companionOrigin) {
         await assertInventoryDraftHeader(
           client,
@@ -1509,9 +1672,10 @@ export class PostgresInventoryPostingService {
         : null;
       await client.query(
         "SELECT set_config('north_star.creation_action', $1, true)",
-        [this.registration.capabilityId],
+        [action],
       );
-      await client.query('SAVEPOINT inventory_posting_write');
+      if (posting.postingRole !== 'issue')
+        await client.query('SAVEPOINT inventory_posting_write');
       let transactionRevision = -1;
       let stockCountRevision: number | null = null;
       try {
@@ -1519,6 +1683,7 @@ export class PostgresInventoryPostingService {
         if (
           companionOrigin &&
           (isStockCountPosting(posting) ||
+            posting.postingRole === 'issue' ||
             posting.postingRole === 'receipt' ||
             posting.postingRole === 'shipment')
         ) {
@@ -1638,9 +1803,11 @@ export class PostgresInventoryPostingService {
             );
           }
         }
-        await client.query('RELEASE SAVEPOINT inventory_posting_write');
+        if (posting.postingRole !== 'issue')
+          await client.query('RELEASE SAVEPOINT inventory_posting_write');
       } catch (error) {
-        if (postgresCode(error) !== '23505') throw error;
+        if (posting.postingRole === 'issue' || postgresCode(error) !== '23505')
+          throw error;
         await client.query('ROLLBACK TO SAVEPOINT inventory_posting_write');
         const racedReplay = await findNaturalReplay(
           client,
@@ -1670,6 +1837,28 @@ export class PostgresInventoryPostingService {
         return replay;
       }
 
+      if (posting.postingRole === 'issue') {
+        const r = posting.request;
+        const relation = await transitionDocumentStock(
+          client,
+          context,
+          posting.binding,
+          r.company,
+          r.recordId,
+          r.expectedRevision,
+          documentImage!.prior,
+        );
+        coverage.observed(transitionDocumentStock, relation);
+        stockCountRevision = r.expectedRevision + 1;
+        await verifyIssueCompanions(
+          client,
+          this.#binding,
+          context,
+          posting,
+          recordedAt,
+          coverage,
+        );
+      }
       const persistedMovements = await readBackMovements(
         client,
         this.#binding,
@@ -1751,6 +1940,22 @@ export class PostgresInventoryPostingService {
         stockCountEvidence,
         transactionId: parsed.transactionId,
       } as const;
+      if (posting.postingRole === 'issue') {
+        await client.query(
+          'SELECT platform.inventory_finish_document($1,$2,$3,$4::jsonb)',
+          [
+            posting.request.grantId,
+            ids.invocationId,
+            parsed.transactionId,
+            JSON.stringify(documentFacts(posting, persistedMovements)),
+          ],
+        );
+        await verifyDocumentFacts(client, posting, {
+          movements: persistedMovements,
+          transactionId: parsed.transactionId,
+          trust: ids,
+        });
+      }
       const trust = await persistAcceptedEvidence(
         client,
         context,
@@ -1761,6 +1966,7 @@ export class PostgresInventoryPostingService {
         resultWithoutTrust,
         ids,
         stockCountRevision ?? transactionRevision,
+        action,
       );
       const result = Object.freeze({ ...resultWithoutTrust, trust });
       await insertReceipt(
@@ -1770,6 +1976,7 @@ export class PostgresInventoryPostingService {
         parsed.idempotencyKey,
         inputDigest,
         result,
+        action,
       );
       await client.query('COMMIT');
       transactionOpen = false;
@@ -1784,6 +1991,22 @@ export class PostgresInventoryPostingService {
             'inventory posting and rollback both failed',
           );
         }
+      }
+      if (posting.postingRole === 'issue') {
+        if (
+          error instanceof Error &&
+          error.message === 'inventory.documentApprovalRequired'
+        )
+          return approvalRequired();
+        if (
+          error instanceof InventoryPostingError &&
+          [
+            'INVENTORY_ITEM_INACTIVE',
+            'INVENTORY_LOCATION_INACTIVE',
+            'INVENTORY_LEGAL_ENTITY_INACTIVE',
+          ].includes(error.code)
+        )
+          return unavailable();
       }
       throw translateInventoryPostingError(error);
     } finally {
@@ -1895,6 +2118,7 @@ function validateRegistration(
 
 function resolvePostingStorage(
   target: StorageTargetPayloadV1,
+  document?: DocumentStockBinding,
 ): PostingStorageBinding {
   const entity = (suffix: string): StorageEntityTarget => {
     const matches = target.entities.filter((candidate) =>
@@ -2026,6 +2250,7 @@ function resolvePostingStorage(
   // them -- and a write that appeared on one of them would be caught by the
   // relation's own read-back, not here.
   const postingWriteRoots = [
+    ...(document ? [document.header.entityId] : []),
     ...target.entities
       .filter(
         (entity) =>
@@ -2075,6 +2300,14 @@ function resolvePostingStorage(
           relation: entity.physicalTableName,
           verifiedBy: [verifyShipmentPosting],
         })),
+      ...(document
+        ? [
+            {
+              relation: document.header.physicalTableName,
+              verifiedBy: [transitionDocumentStock],
+            },
+          ]
+        : []),
       { relation: movement.tableName, verifiedBy: [readBackMovements] },
       // A routed row is observed by reading the PARTITIONED PARENT, which is the
       // only correct way to read one: reading a partition directly would mean
@@ -2101,6 +2334,7 @@ function resolvePostingStorage(
       {
         relation: transaction.tableName,
         verifiedBy: [
+          verifyIssueCompanions,
           assertCompanionIdentitiesPersisted,
           assertAuthoredTransactionPersisted,
           verifyGoodsReceiptPosting,
@@ -2110,6 +2344,7 @@ function resolvePostingStorage(
       {
         relation: transactionLine.tableName,
         verifiedBy: [
+          verifyIssueCompanions,
           assertCompanionIdentitiesPersisted,
           verifyGoodsReceiptPosting,
           verifyShipmentPosting,
@@ -2681,6 +2916,34 @@ function resolvePostingFamilies(
       }),
     );
   }
+  if (
+    movementPostingRoleField.enumOptionIds.some((id) => id.endsWith('_issue'))
+  ) {
+    const role: ResolvedPostingRole = {
+      postingRole: 'issue',
+      movementPostingRoleOption: requiredEnumOption(
+        movementPostingRoleField,
+        'issue',
+      ),
+      transactionTypeOption: requiredEnumOption(transactionTypeField, 'issue'),
+    };
+    families.set(
+      postingFamilyKey(INVENTORY_POSTING_CAPABILITY_ID, 'document_stock'),
+      {
+        capabilityId: INVENTORY_POSTING_CAPABILITY_ID,
+        familyId: 'document_stock',
+        origin: 'companion',
+        sourceType: 'documentStock',
+        roles: new Map([['issue', role]]),
+        companion: {
+          companionEntityId: uniqueEntity('inventory_transaction').entityId,
+          companionLineEntityId: uniqueEntity('inventory_transaction_line')
+            .entityId,
+          numberPrefix: 'DS',
+        },
+      },
+    );
+  }
   return families;
 }
 
@@ -3217,6 +3480,8 @@ function validateCommandEnvelope(
   }
   requiredText(command.sourceId, 'sourceId', 80);
   requiredText(command.sourceType, 'sourceType', 80);
+  if (command.sourceType === 'documentStock')
+    throw inputError('This source is reserved for declared stock documents.');
   if (
     !Number.isSafeInteger(command.sourceRevision) ||
     command.sourceRevision <= 0
@@ -3304,14 +3569,16 @@ function plannedMovements(
         line.reversalOfMovementId,
       ),
     );
-  if (posting.postingRole === 'adjustment') {
-    return posting.command.lines.map((line) =>
+  if (posting.postingRole === 'adjustment' || posting.postingRole === 'issue') {
+    return posting.command.lines.map((line, index) =>
       plannedMovement(
         posting.command,
         line,
         line.locationId,
         line.quantityDelta,
-        line.sourceLine,
+        posting.postingRole === 'issue'
+          ? posting.request.image.lines[index]!.id
+          : line.sourceLine,
         posting.postingRole,
         mintUuid,
       ),
@@ -3744,7 +4011,11 @@ function enforceReasonAndApproval(
         ? 'adjustment'
         : 'correction'
       : posting.postingRole;
-  const reason = configuration.reasonRequirements[postingRole];
+  if (posting.postingRole === 'issue') return; // The declared effect requires its own human approval on every issue.
+  const reason =
+    configuration.reasonRequirements[
+      postingRole as keyof typeof configuration.reasonRequirements
+    ];
   if (
     command.reason.code.trim().length === 0 ||
     (reason === 'codeAndNarrative' &&
@@ -3759,7 +4030,10 @@ function enforceReasonAndApproval(
           : 'INVENTORY_COUNT_REASON_REQUIRED';
     throw postingError(code, `${postingRole} requires ${reason}`);
   }
-  const threshold = configuration.approvalThresholds[postingRole];
+  const threshold =
+    configuration.approvalThresholds[
+      postingRole as keyof typeof configuration.approvalThresholds
+    ];
   if (threshold === null) return;
   const scaledThreshold = decimalToScaled(threshold, 'approval threshold');
   const exceeds =
@@ -5829,54 +6103,15 @@ async function verifyGoodsReceiptPosting(
       'posted',
     ),
   });
-  const header: Record<string, unknown> = base(command.transactionId);
-  for (const [name, value] of [
-    [
-      'number',
-      companionTransactionNumber(posting.family, command.transactionId),
-    ],
-    ['type', transactionType(posting.family, 'receipt')],
-    ['state', binding.transactionPostedState],
-    ['reason_code', command.reason.code],
-    ['reason_narrative', command.reason.narrative],
-    ['source_type', 'goodsReceipt'],
-    ['source_id', command.sourceId],
-    ['effective_at', command.effectiveAt],
-    ['recorded_at', recordedAt],
-    ['actor_id', actorId],
-  ] as const)
-    header[
-      requiredField(binding.transaction, `inventory_transaction_${name}`).name
-    ] = value;
-  await verify(binding.transaction, command.transactionId, header);
-  for (const line of command.lines) {
-    const expected: Record<string, unknown> = {
-      ...base(line.transactionLineId),
-      [binding.transactionLineRelationToTransactionColumn]:
-        command.transactionId,
-    };
-    for (const [name, value] of [
-      ['line_number', line.sourceLine],
-      ['item_id', line.itemId],
-      [
-        'from_location_id',
-        line.quantityDelta.startsWith('-') ? command.locationId : null,
-      ],
-      [
-        'to_location_id',
-        line.quantityDelta.startsWith('-') ? null : command.locationId,
-      ],
-      ['quantity', numeric(line.quantityDelta)],
-      ['unit_id', line.unitId],
-    ] as const)
-      expected[
-        requiredField(
-          binding.transactionLine,
-          `inventory_transaction_line_${name}`,
-        ).name
-      ] = value;
-    await verify(binding.transactionLine, line.transactionLineId, expected);
-  }
+  await verifyQuantityCompanions(
+    binding,
+    posting,
+    recordedAt,
+    actorId,
+    verify,
+    base,
+    numeric,
+  );
   for (const [id] of locked.orderLines) {
     // Independently recompute from persisted movements after the writer ran.
     const ledger = await receivedLedger(
@@ -5905,6 +6140,206 @@ async function verifyGoodsReceiptPosting(
   }
 }
 
+async function verifyQuantityCompanions(
+  binding: PostingStorageBinding,
+  posting: Extract<ParsedPosting, { postingRole: 'receipt' | 'issue' }>,
+  recordedAt: string,
+  actorId: string,
+  verify: (
+    entity: EntityBinding,
+    id: string,
+    expected: Record<string, unknown>,
+  ) => Promise<void>,
+  base: (id: string) => Record<string, unknown>,
+  numeric: (value: string) => string,
+) {
+  const command = posting.command;
+  const header: Record<string, unknown> = base(command.transactionId);
+  for (const [name, value] of [
+    [
+      'number',
+      companionTransactionNumber(posting.family, command.transactionId),
+    ],
+    ['type', transactionType(posting.family, posting.postingRole)],
+    ['state', binding.transactionPostedState],
+    ['reason_code', command.reason.code],
+    ['reason_narrative', command.reason.narrative],
+    ['source_type', command.sourceType],
+    ['source_id', command.sourceId],
+    ['effective_at', command.effectiveAt],
+    ['recorded_at', recordedAt],
+    ['actor_id', actorId],
+  ] as const)
+    header[
+      requiredField(binding.transaction, `inventory_transaction_${name}`).name
+    ] = value;
+  await verify(binding.transaction, command.transactionId, header);
+  for (const line of command.lines) {
+    const location =
+      'locationId' in line
+        ? line.locationId
+        : 'locationId' in command
+          ? command.locationId
+          : null;
+    const expected: Record<string, unknown> = {
+      ...base(line.transactionLineId),
+      [binding.transactionLineRelationToTransactionColumn]:
+        command.transactionId,
+    };
+    for (const [name, value] of [
+      ['line_number', line.sourceLine],
+      ['item_id', line.itemId],
+      [
+        'from_location_id',
+        line.quantityDelta.startsWith('-') ? location : null,
+      ],
+      ['to_location_id', line.quantityDelta.startsWith('-') ? null : location],
+      ['quantity', numeric(line.quantityDelta)],
+      ['unit_id', line.unitId],
+    ] as const)
+      expected[
+        requiredField(
+          binding.transactionLine,
+          `inventory_transaction_line_${name}`,
+        ).name
+      ] = value;
+    await verify(binding.transactionLine, line.transactionLineId, expected);
+  }
+}
+
+async function verifyIssueCompanions(
+  client: PoolClient,
+  binding: PostingStorageBinding,
+  context: TrustedRequestContext,
+  posting: DocumentIssue,
+  recordedAt: string,
+  coverage: ExecutedVerifierCoverage,
+) {
+  const verify = async (
+    entity: EntityBinding,
+    id: string,
+    expected: Record<string, unknown>,
+  ) => {
+    const {
+      rows: [row],
+    } = await client.query(
+      `SELECT t.*,(SELECT relname FROM pg_class WHERE oid=t.tableoid) AS "__relation"
+      FROM ${table(binding, entity)} t WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4)`,
+      [context.tenantId, context.environmentId, posting.request.company, id],
+    );
+    if (!row) return stale();
+    const { __relation, ...actual } = row;
+    assertPersistedRowVerified(
+      'document stock companion',
+      'INVENTORY_POSTING_STORAGE_REJECTED',
+      entity,
+      actual,
+      { recordId: id },
+      Object.entries(expected).map(([key, value]) =>
+        verified(
+          key,
+          (actual[key] instanceof Date
+            ? actual[key].toISOString()
+            : actual[key]) === value,
+          'differs from issued document',
+        ),
+      ),
+    );
+    coverage.observed(verifyIssueCompanions, __relation);
+  };
+  await verifyQuantityCompanions(
+    binding,
+    posting,
+    recordedAt,
+    context.principalId,
+    verify,
+    (id) => ({
+      tenant_id: context.tenantId,
+      environment_id: context.environmentId,
+      legal_entity_id: posting.request.company,
+      record_id: id,
+      revision: '1',
+      archived_at: null,
+    }),
+    (value) => {
+      const [whole, frac = ''] = value.split('.');
+      return whole + '.' + frac.padEnd(18, '0');
+    },
+  );
+}
+
+function documentFacts(
+  posting: DocumentIssue,
+  movements: readonly PostedInventoryMovementV1[],
+) {
+  const lines = new Map(posting.request.image.lines.map((l) => [l.id, l]));
+  if (movements.length !== lines.size) return stale();
+  return movements.map((m) => {
+    const line = lines.get(m.sourceLine);
+    if (
+      !line ||
+      m.itemId !== line.itemId ||
+      m.locationId !== line.locationId ||
+      m.unitId !== line.unitId ||
+      m.quantityDelta !== '-' + line.quantity ||
+      m.sourceType !== 'documentStock' ||
+      m.sourceId !== posting.command.transactionId ||
+      m.sourceRevision !== posting.request.expectedRevision ||
+      m.effectiveAt !== posting.command.effectiveAt ||
+      m.postingRole !== 'issue'
+    )
+      return stale();
+    lines.delete(m.sourceLine);
+    return {
+      movement_id: m.movementId,
+      source_line_entity_id: posting.binding.line.entityId,
+      source_line_id: line.id,
+      cost_object_entity_id: posting.binding.cost.target.entityId,
+      cost_object_record_id: line.costId,
+      item_id: m.itemId,
+      location_id: m.locationId,
+      base_unit_id: m.unitId,
+      quantity_delta: m.quantityDelta,
+      effective_at: m.effectiveAt,
+      recorded_at: m.recordedAt,
+      business_day: m.businessPeriod,
+    };
+  });
+}
+async function verifyDocumentFacts(
+  client: PoolClient,
+  posting: DocumentIssue,
+  result: Pick<
+    InventoryPostingResultV1,
+    'movements' | 'transactionId' | 'trust'
+  >,
+) {
+  const r = posting.request;
+  const {
+    rows: [row],
+  } = await client.query<{ ok: boolean }>(
+    'SELECT platform.inventory_document_matches($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) AS ok',
+    [
+      result.trust.invocationId,
+      result.transactionId,
+      r.releaseId,
+      r.fence,
+      r.operationId,
+      r.company,
+      posting.binding.header.entityId,
+      r.recordId,
+      r.expectedRevision,
+      r.image.digest,
+      JSON.stringify(documentFacts(posting, result.movements)),
+    ],
+  );
+  if (!row?.ok)
+    throw postingError(
+      'INVENTORY_DOCUMENT_FACT_INCOMPLETE',
+      'The posted movement facts are incomplete.',
+    );
+}
+
 async function writeCompanionTransaction(
   client: PoolClient,
   binding: PostingStorageBinding,
@@ -5913,7 +6348,7 @@ async function writeCompanionTransaction(
   family: ResolvedPostingFamily,
   posting: Extract<
     ParsedPosting,
-    { postingRole: 'correction' | 'count' | 'receipt' | 'shipment' }
+    { postingRole: 'correction' | 'count' | 'receipt' | 'shipment' | 'issue' }
   >,
   recordedAt: string,
 ): Promise<number> {
@@ -5995,17 +6430,20 @@ async function writeCompanionTransaction(
     const quantity =
       'quantityDelta' in line ? line.quantityDelta : line.varianceQuantity;
     const negative = quantity.startsWith('-');
+    const location =
+      'locationId' in line
+        ? line.locationId
+        : 'locationId' in command
+          ? command.locationId
+          : null;
     const lineFields = [
       ['inventory_transaction_line_line_number', line.sourceLine],
       ['inventory_transaction_line_item_id', line.itemId],
       [
         'inventory_transaction_line_from_location_id',
-        negative ? command.locationId : null,
+        negative ? location : null,
       ],
-      [
-        'inventory_transaction_line_to_location_id',
-        negative ? null : command.locationId,
-      ],
+      ['inventory_transaction_line_to_location_id', negative ? null : location],
       ['inventory_transaction_line_quantity', quantity],
       ['inventory_transaction_line_unit_id', line.unitId],
     ] as const;
@@ -6832,10 +7270,7 @@ async function assertInventoryLineSet(
         line.transactionLineId,
       );
     }
-  } else if (
-    posting.postingRole !== 'receipt' &&
-    posting.postingRole !== 'shipment'
-  ) {
+  } else if (isStockCountPosting(posting)) {
     for (const line of posting.command.lines) {
       assertInventoryLineMatches(
         stockCountTransactionLineMatches(
@@ -8871,6 +9306,23 @@ async function findNaturalReplay(
       'existing natural effects belong to another principal',
     );
   }
+  if (posting.postingRole === 'issue') {
+    const replay = await validateReceiptReplay(
+      row,
+      context,
+      posting,
+      command.idempotencyKey,
+      client,
+    );
+    if (
+      !found.every(({ movementId }) =>
+        replay.movements.some((m) => m.movementId === movementId),
+      )
+    )
+      return stale();
+    await verifyDocumentFacts(client, posting, replay);
+    return replay;
+  }
   return recordedResultForReplay(row);
 }
 
@@ -8941,12 +9393,11 @@ async function persistAdditionalReceipt(
   inputDigest: VersionedInputDigest,
   replay: InventoryPostingResultV1,
 ): Promise<InventoryPostingResultV1> {
-  const existing = await findReceipt(
-    client,
-    context,
-    registration.capabilityId,
-    idempotencyKey,
-  );
+  const action =
+    posting.postingRole === 'issue'
+      ? posting.request.operationId
+      : registration.capabilityId;
+  const existing = await findReceipt(client, context, action, idempotencyKey);
   if (existing)
     return validateReceiptReplay(
       existing,
@@ -8983,6 +9434,7 @@ async function persistAdditionalReceipt(
     idempotencyKey,
     storedDigest,
     result,
+    action,
   );
   return result;
 }
@@ -9057,6 +9509,7 @@ async function insertReceipt(
   idempotencyKey: string,
   inputDigest: VersionedInputDigest,
   result: InventoryPostingResultV1,
+  action: string,
 ): Promise<void> {
   await client.query(
     `INSERT INTO platform.semantic_operation_receipts (
@@ -9071,7 +9524,7 @@ async function insertReceipt(
       context.principalId,
       registration.releaseId,
       registration.releaseContentHash,
-      registration.capabilityId,
+      action,
       idempotencyKey,
       inputDigest.value,
       inputDigest.version,
@@ -9096,12 +9549,16 @@ async function persistAcceptedEvidence(
   result: Omit<InventoryPostingResultV1, 'trust'>,
   ids: EvidenceIds,
   transactionRevision: number,
+  action: string,
 ): Promise<InventoryPostingTrustLinksV1> {
   const { command, postingRole } = posting;
   const namespace = capabilityNamespace(registration.capabilityId);
   const eventType = `${namespace}:event.${postingRole}_posted`;
   const eventVersion = `${namespace}-${postingRole}-posted/v1`;
-  const recordType = `${namespace}:record.${postingRole === 'receipt' ? 'goods_receipt' : isStockCountPosting(posting) ? 'stock_count' : postingRole}`;
+  const recordType =
+    posting.postingRole === 'issue'
+      ? posting.binding.header.entityId
+      : `${namespace}:record.${postingRole === 'receipt' ? 'goods_receipt' : isStockCountPosting(posting) ? 'stock_count' : postingRole}`;
   const metadata = redactEvidenceMetadata({
     capabilityVersion: classified('INTERNAL', registration.capabilityVersion),
     configurationReleaseRoot: classified(
@@ -9136,9 +9593,15 @@ async function persistAcceptedEvidence(
   });
   const changesInput: BusinessFieldChangeInput[] = [
     businessChange(
-      'state',
-      isStockCountPosting(posting) ? 'reviewed' : 'draft',
-      'posted',
+      posting.postingRole === 'issue'
+        ? posting.binding.block.state.field
+        : 'state',
+      posting.postingRole === 'issue'
+        ? posting.binding.block.state.from
+        : isStockCountPosting(posting)
+          ? 'reviewed'
+          : 'draft',
+      posting.postingRole === 'issue' ? posting.binding.block.state.to : 'posted',
     ),
     businessChange('recordedAt', null, result.recordedAt),
     businessChange(
@@ -9243,7 +9706,7 @@ async function persistAcceptedEvidence(
       ids.invocationId,
       ACTION_INVOCATION_VERSION,
       context.requestId,
-      registration.capabilityId,
+      action,
       command.channel,
       ids.correlationId,
       registration.releaseId,
@@ -9292,16 +9755,18 @@ async function persistAcceptedEvidence(
       BUSINESS_CHANGE_DOCUMENT_VERSION,
       ids.invocationId,
       context.requestId,
-      registration.capabilityId,
+      action,
       ids.correlationId,
       registration.releaseId,
       registration.releaseContentHash,
       recordType,
-      isStockCountPosting(posting)
-        ? posting.command.stockCountId
-        : postingRole === 'receipt' || postingRole === 'shipment'
-          ? command.sourceId
-          : command.transactionId,
+      posting.postingRole === 'issue'
+        ? posting.request.recordId
+        : isStockCountPosting(posting)
+          ? posting.command.stockCountId
+          : postingRole === 'receipt' || postingRole === 'shipment'
+            ? command.sourceId
+            : command.transactionId,
       transactionRevision,
       JSON.stringify(changes),
       actorColumns.executionPrincipalKind,
@@ -9335,7 +9800,7 @@ async function persistAcceptedEvidence(
       ids.invocationId,
       ids.changeDocumentId,
       context.requestId,
-      registration.capabilityId,
+      action,
       ids.correlationId,
       registration.releaseId,
       registration.releaseContentHash,
@@ -9362,7 +9827,7 @@ async function persistAcceptedEvidence(
       ids.changeDocumentId,
       ids.domainEventId,
       context.requestId,
-      registration.capabilityId,
+      action,
       ids.correlationId,
       registration.releaseId,
       registration.releaseContentHash,
@@ -9461,6 +9926,8 @@ function effectDeduplicationKey(posting: ParsedPosting): string {
 function naturalEffects(
   posting: ParsedPosting,
 ): readonly { readonly sourceLine: string }[] {
+  if (posting.postingRole === 'issue')
+    return posting.request.image.lines.map((l) => ({ sourceLine: l.id }));
   if (posting.postingRole === 'shipment')
     return posting.command.lines.map((line) => ({
       sourceLine: line.shipmentLineId,
@@ -9487,13 +9954,15 @@ function naturalEffects(
 
 function currentCommandDigest(posting: ParsedPosting): VersionedInputDigest {
   const version =
-    posting.postingRole === 'receipt' || posting.postingRole === 'shipment'
-      ? posting.postingRole === 'receipt'
-        ? 5
-        : 6
-      : isStockCountPosting(posting)
-        ? companionDerivedInventoryPostingInputDigestVersion
-        : standardInventoryPostingInputDigestVersion;
+    posting.postingRole === 'issue'
+      ? 7
+      : posting.postingRole === 'receipt' || posting.postingRole === 'shipment'
+        ? posting.postingRole === 'receipt'
+          ? 5
+          : 6
+        : isStockCountPosting(posting)
+          ? companionDerivedInventoryPostingInputDigestVersion
+          : standardInventoryPostingInputDigestVersion;
   return Object.freeze({
     value: digestCommand(posting, version),
     version,
@@ -9501,6 +9970,24 @@ function currentCommandDigest(posting: ParsedPosting): VersionedInputDigest {
 }
 
 function digestCommand(posting: ParsedPosting, version: number): string {
+  if (posting.postingRole === 'issue') {
+    if (version !== 7) return unsupportedReceiptVersion(version);
+    const r = posting.request;
+    return createHash('sha256')
+      .update(
+        canonicalize({
+          operationId: r.operationId,
+          releaseId: r.releaseId,
+          fence: r.fence,
+          record: r.recordId,
+          company: r.company,
+          revision: r.expectedRevision,
+          lineDigest: r.image.digest,
+          channel: r.channel,
+        }),
+      )
+      .digest('hex');
+  }
   if (version === 6 && posting.postingRole === 'shipment') {
     const { idempotencyKey, transactionId, lines, ...input } = posting.command;
     void idempotencyKey;
@@ -9568,7 +10055,8 @@ function recordedResultForReplay(
     version !== stockCountInventoryPostingInputDigestVersion &&
     version !== companionDerivedInventoryPostingInputDigestVersion &&
     version !== 5 &&
-    version !== 6
+    version !== 6 &&
+    version !== 7
   ) {
     return unsupportedReceiptVersion(version);
   }
@@ -9603,6 +10091,7 @@ function requiredRecordedPostingRole(
   postingRole: InventoryPostingRoleV1 | undefined,
   version: number,
 ): InventoryPostingRoleV1 {
+  if (version === 7 && postingRole === 'issue') return postingRole;
   if (version === 5 && postingRole === 'receipt') return postingRole;
   if (version === 6 && postingRole === 'shipment') return postingRole;
   if (

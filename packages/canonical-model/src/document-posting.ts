@@ -44,6 +44,10 @@ export interface DocumentPostingRole {
   readonly scope: 'header' | 'line' | 'headerOrLine';
   readonly targetFamily?: string;
   readonly companyOwnedTarget?: true;
+  readonly maximumDecimal?: {
+    readonly integerDigits: number;
+    readonly scale: number;
+  };
   readonly decimal?: { readonly precision: number; readonly scale: number };
   readonly valueClass: DocumentPostingValueClass;
   readonly required: boolean;
@@ -90,6 +94,7 @@ export interface DocumentPostingProblem {
 }
 
 export interface DocumentPostingContext {
+  readonly targetFamily: (entityId: string) => string | null;
   readonly storedLink: (relation: Pkg['relations'][number]) => boolean;
   readonly companyOwnedEntity: (entityId: string) => boolean;
   readonly engines: readonly DocumentPostingEngine[];
@@ -117,6 +122,12 @@ function fieldMatches(field: Field, role: DocumentPostingRole) {
     case 'exactNumber':
       return (
         type.kind === 'exactDecimalFieldType' &&
+        (!role.maximumDecimal ||
+          (typeof type.scale === 'number' &&
+            typeof type.precision === 'number' &&
+            type.scale <= role.maximumDecimal.scale &&
+            type.precision - type.scale <=
+              role.maximumDecimal.integerDigits)) &&
         (!role.decimal ||
           (type.precision === role.decimal.precision &&
             type.scale === role.decimal.scale))
@@ -332,10 +343,10 @@ export function documentPostingDeclarationProblem(
               link.sourceEntity.targetId === header.entityId
             )) ||
           (role.targetFamily &&
-            target.entityId !==
-              `${pkg.package.namespace}:entity.${role.targetFamily}`) ||
+            context.targetFamily(target.entityId) !== role.targetFamily) ||
           (role.companyOwnedTarget &&
-            !context.companyOwnedEntity(target.entityId)) ||
+            (!context.companyOwnedEntity(target.entityId) ||
+              !context.companyScopedRelation(link.relationId))) ||
           boundSources.has(link.relationId)
         )
           return refuse(`role.${key}`);

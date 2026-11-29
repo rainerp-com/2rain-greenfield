@@ -113,6 +113,11 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'Receipt, shipment, reservation, stock count and transaction state are choice fields, not machine state; the sales order machine is only read (assertReleasedSalesOrder); the upserts write shipped-progress and balance projections.',
     },
+    'packages/postgres-provider/src/document-stock.ts': {
+      updates: 1,
+      names: true,
+      reason: 'The guarded declared header update names its stored transition.',
+    },
     'packages/postgres-provider/src/stock-count-route.ts': {
       updates: 2,
       reason: 'Stock count state is a choice field; lines take counts.',

@@ -103,6 +103,12 @@ export function documentPostingReleaseProblem(
   return documentPostingDeclarationProblem(revision, {
     engines: DOCUMENT_POSTING_ENGINES,
     companyOwnedEntity: owned,
+    targetFamily: (id) => {
+      const target = entity(id);
+      const family =
+        target && resolveLegalEntityFamily(revision.package.packageId, target);
+      return family?.status === 'classified' ? family.familyId : null;
+    },
     storedLink: (link) => {
       if (storage === undefined) return true;
       const stored = storedRelation(link.relationId);

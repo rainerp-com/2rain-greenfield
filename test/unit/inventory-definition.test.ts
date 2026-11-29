@@ -317,7 +317,16 @@ test('X9 compiles a quantity-only issue with its required cost link on either sc
       engineTransitionMoves(operations).filter(
         (move) => move.operationId === operation.operationId,
       ),
-      [],
+      [
+        {
+          operationId: operation.operationId,
+          recordTypeId: block.header.entity,
+          fieldId: block.state.field,
+          from: block.state.from,
+          to: block.state.to,
+          via: 'command',
+        },
+      ],
     );
   }
 });
@@ -582,8 +591,10 @@ test('X9 takes precedence over every legacy command before preparation or execut
   const executor = INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY.create({
     releaseContentHash: current.releaseRoot,
     releaseId: '00000000-0000-4000-8000-000000000001',
-    projection: () => {
+    projection: (family: string) => {
       reads++;
+      if (family === PROJECTION_FAMILY_IDS.operationCatalog)
+        return { payload: catalogs, contentHash: 'b'.repeat(64) };
       return {
         payload: projectionPayload(
           current,
@@ -616,7 +627,7 @@ test('X9 takes precedence over every legacy command before preparation or execut
       executor.execute.bind(executor),
     ])
       await assert.rejects(invoke(request as never), {
-        code: 'INVENTORY_DOCUMENT_STOCK_NOT_EXECUTABLE',
+        code: 'INVENTORY_DOCUMENT_UNAVAILABLE',
       });
   }
   assert.deepEqual(routes.sort(), [
@@ -627,7 +638,7 @@ test('X9 takes precedence over every legacy command before preparation or execut
     'review',
     'start',
   ]);
-  assert.equal(reads, 0);
+  assert.equal(reads, 2);
   const legacy = catalogs.operations.find((o) =>
     o.operationId.endsWith(':operation.inventory_transaction_post'),
   )!;
