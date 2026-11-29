@@ -261,13 +261,15 @@ test('plain English drafts a limit read through a company-owned link (G16)', asy
             'northstar.app:operation.custom_job_create',
             'northstar.app:operation.custom_job_update',
           ],
-          fields: [{ fieldId, label: 'Amount', valueType: { kind: 'number' } }],
+          fields: [
+            { fieldId, label: 'Amount', valueType: { kind: 'integer' } },
+          ],
           relatedFields: [
             {
               relationId,
               fieldId: limitId,
               label: 'Account credit limit',
-              valueType: { kind: 'number' },
+              valueType: { kind: 'integer' },
             },
           ],
         },
