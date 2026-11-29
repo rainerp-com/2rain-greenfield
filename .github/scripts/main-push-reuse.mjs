@@ -4,16 +4,19 @@ import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import console from 'node:console';
 
-// MAIN-PUSH-1. A train dispatches a full CI run on candidate/<TRAIN> at an exact
-// merged SHA; main is then fast-forwarded to that SHA and the push would run
-// the same tree again. The push may skip the expensive jobs only when a prior
-// run proves that exact tree green at the full tier. Anything else runs.
-//
-// A run counts only when ALL hold: workflow_dispatch event, completed with
-// conclusion success, head_sha equal to the pushed SHA, and a run-name of
-// exactly `CI full · <sha>`. The run-name binds the tier (a quick dispatch is
-// named `CI quick`) and the tested commit (a promoted PR merge run names its
-// merge commit, never a bare main SHA).
+// A dispatch binds the full tier and the tested commit in its title. A queue
+// run must also have completed full reachability in that same run attempt.
+function matchesFullRun(run, sha) {
+  return (
+    ['workflow_dispatch', 'merge_group'].includes(run?.event) &&
+    run.status === 'completed' &&
+    run.conclusion === 'success' &&
+    run.head_sha === sha &&
+    (run.display_title ?? run.name) === `CI full · ${sha}` &&
+    Number.isInteger(run.id)
+  );
+}
+
 export function decideReuse({ sha, tier, runs }) {
   if (tier !== 'full')
     return { reuse: false, reason: `plan tier is ${tier}, not full` };
@@ -21,16 +24,43 @@ export function decideReuse({ sha, tier, runs }) {
     return { reuse: false, reason: 'no exact commit SHA' };
   for (const run of runs ?? []) {
     if (
-      run?.event === 'workflow_dispatch' &&
-      run.status === 'completed' &&
-      run.conclusion === 'success' &&
-      run.head_sha === sha &&
-      (run.display_title ?? run.name) === `CI full · ${sha}` &&
-      Number.isInteger(run.id)
+      matchesFullRun(run, sha) &&
+      (run.event === 'workflow_dispatch' ||
+        run.jobs?.some(
+          (job) =>
+            job.name === `Executed-file reachability (full ${sha})` &&
+            job.conclusion === 'success',
+        ))
     )
       return { reuse: true, runId: run.id, url: run.html_url ?? null };
   }
   return { reuse: false, reason: 'no successful full run at this exact SHA' };
+}
+
+export async function lookupReuse(sha, tier, get) {
+  const runs = [];
+  if (tier === 'full') {
+    const { workflow_runs } = await get(
+      `workflows/ci.yml/runs?head_sha=${sha}&status=completed&per_page=100`,
+    );
+    for (const run of workflow_runs) {
+      if (!matchesFullRun(run, sha)) continue;
+      if (run.event === 'workflow_dispatch') {
+        runs.push(run);
+        continue;
+      }
+      const jobs = [];
+      for (let page = 1; ; page++) {
+        const result = await get(
+          `runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100&page=${page}`,
+        );
+        jobs.push(...result.jobs);
+        if (result.jobs.length < 100) break;
+      }
+      runs.push({ ...run, jobs });
+    }
+  }
+  return decideReuse({ sha, tier, runs });
 }
 
 async function main() {
@@ -38,11 +68,10 @@ async function main() {
     process.env;
   const out = (text) => appendFileSync(process.env.GITHUB_OUTPUT, text);
   if (GITHUB_EVENT_NAME !== 'push' || GITHUB_REF !== 'refs/heads/main') return;
-  let runs = [];
-  try {
-    const api = process.env.GITHUB_API_URL ?? 'https://api.github.com';
+  const api = process.env.GITHUB_API_URL ?? 'https://api.github.com';
+  const get = async (path) => {
     const response = await fetch(
-      `${api}/repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${GITHUB_SHA}&status=completed&per_page=100`,
+      `${api}/repos/${GITHUB_REPOSITORY}/actions/${path}`,
       {
         headers: {
           Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
@@ -52,16 +81,15 @@ async function main() {
       },
     );
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    runs = (await response.json()).workflow_runs ?? [];
+    return response.json();
+  };
+  let decision;
+  try {
+    decision = await lookupReuse(GITHUB_SHA, process.env.PLAN_TIER, get);
   } catch (error) {
-    // Fail open: a lookup problem means the full run executes as before.
     console.log(`reuse lookup failed (${error.message}); running normally`);
+    return;
   }
-  const decision = decideReuse({
-    sha: GITHUB_SHA,
-    tier: process.env.PLAN_TIER,
-    runs,
-  });
   console.log(JSON.stringify(decision));
   if (!decision.reuse) return;
   // Quick with no selected files keeps quality, architecture and the security
