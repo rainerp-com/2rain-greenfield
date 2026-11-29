@@ -11,6 +11,7 @@ CREATE TABLE platform.inventory_document_grants (
   operation_id text NOT NULL, source_entity_id text NOT NULL, source_record_id uuid NOT NULL,
   source_revision bigint NOT NULL CHECK (source_revision > 0),
   line_digest text NOT NULL CHECK (line_digest ~ '^[0-9a-f]{64}$'),
+  reviewed jsonb NOT NULL CHECK (jsonb_typeof(reviewed->'lines')='array'),
   channel text NOT NULL, attested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   invocation_id uuid UNIQUE, transaction_id uuid, consumed_at timestamptz,
   CHECK ((invocation_id IS NULL) = (consumed_at IS NULL) AND (transaction_id IS NULL) = (consumed_at IS NULL)),
@@ -56,11 +57,11 @@ CREATE TRIGGER inventory_fact_no_truncate BEFORE TRUNCATE ON platform.inventory_
   FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.inventory_document_immutable();
 
 CREATE FUNCTION platform.inventory_attest_document(g uuid,t uuid,e uuid,p uuid,h uuid,r uuid,f bigint,op text,
-  c uuid,entity text,record uuid,revision bigint,digest text,ch text) RETURNS void
+  c uuid,entity text,record uuid,revision bigint,digest text,ch text,image jsonb) RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   INSERT INTO platform.inventory_document_grants(grant_id,tenant_id,environment_id,principal_id,human_id,release_id,fence,
-    operation_id,company_id,source_entity_id,source_record_id,source_revision,line_digest,channel)
-    VALUES(g,t,e,p,h,r,f,op,c,entity,record,revision,digest,ch) ON CONFLICT(grant_id) DO NOTHING
+    operation_id,company_id,source_entity_id,source_record_id,source_revision,line_digest,channel,reviewed)
+    VALUES(g,t,e,p,h,r,f,op,c,entity,record,revision,digest,ch,image) ON CONFLICT(grant_id) DO NOTHING
 $$;
 
 -- A natural replay can encounter its already spent grant. Lock now, consume
@@ -78,7 +79,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
 
 CREATE FUNCTION platform.inventory_finish_document(g uuid,inv uuid,tx uuid,facts jsonb) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE a platform.inventory_document_grants; BEGIN
+DECLARE a platform.inventory_document_grants; movement jsonb; cols jsonb; matched bigint; role_option text; BEGIN
   UPDATE platform.inventory_document_grants SET consumed_at=clock_timestamp(),invocation_id=inv,transaction_id=tx
     WHERE grant_id=g AND consumed_at IS NULL AND attested_at>=clock_timestamp()-interval '15 minutes'
       AND tenant_id=north_star_internal.trusted_tenant_id() AND environment_id=north_star_internal.trusted_environment_id()
@@ -87,6 +88,39 @@ DECLARE a platform.inventory_document_grants; BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'inventory.documentApprovalRequired'; END IF;
   IF coalesce(jsonb_array_length(facts),0)=0
     THEN RAISE EXCEPTION 'inventory.documentIncomplete'; END IF;
+  -- Match each caller-supplied fact to BOTH the issuer's reviewed source line
+  -- and its actual append-only stock row, resolved from this release's plan.
+  SELECT entity INTO STRICT movement FROM platform.tenant_release_projection_links projection
+    JOIN platform.tenant_release_chunk_links chunk USING (tenant_id,environment_id,release_id,projection_instance_id)
+    JOIN platform.release_artifact_blobs blob ON blob.content_hash=chunk.chunk_hash AND blob.artifact_kind='projectionChunk'
+    CROSS JOIN LATERAL jsonb_array_elements(convert_from(blob.canonical_bytes,'UTF8')::jsonb->'entities') entity
+    JOIN platform.active_release_pointers p ON (p.tenant_id,p.environment_id,p.release_id,p.fence)=(a.tenant_id,a.environment_id,a.release_id,a.fence)
+    WHERE (projection.tenant_id,projection.environment_id,projection.release_id)=(a.tenant_id,a.environment_id,a.release_id)
+    AND projection.projection_family_id='northstar.compiler:projection-family.storage-target' AND entity ? 'factStorage';
+  cols := movement#>'{factStorage,fieldColumns}';
+  SELECT o INTO STRICT role_option FROM jsonb_array_elements(movement->'columns') col
+    CROSS JOIN LATERAL jsonb_array_elements_text(col#>'{fieldContract,enumOptionIds}') o
+    WHERE col->>'physicalName'=cols->>'postingRole' AND right(o,6)='_issue';
+  EXECUTE format('SELECT count(*) FROM north_star_module.%I m
+    JOIN jsonb_to_recordset($1) x(movement_id uuid,source_line_id uuid,source_line_entity_id text,cost_object_entity_id text,
+      cost_object_record_id uuid,item_id uuid,location_id uuid,base_unit_id text,quantity_delta numeric,effective_at timestamptz,
+      recorded_at timestamptz,business_day date) ON m.record_id=x.movement_id AND m.business_period=x.business_day
+    JOIN jsonb_array_elements($2->''lines'') l ON l->>''id''=x.source_line_id::text
+    WHERE (m.tenant_id,m.environment_id,m.legal_entity_id) = ($3,$4,$5) AND m.archived_at IS NULL
+      AND m.%I=''documentStock'' AND m.%I::text=$6 AND m.%I::text=l->>''id'' AND m.%I=$7
+      AND m.%I::text=x.item_id::text AND m.%I::text=x.location_id::text AND m.%I=x.base_unit_id AND m.%I=x.quantity_delta
+      AND m.%I=x.recorded_at AND m.%I=x.effective_at AND m.%I=$8
+      AND (x.item_id::text,x.location_id::text,x.base_unit_id,x.cost_object_record_id::text) =
+          (l->>''itemId'',l->>''locationId'',l->>''unitId'',l->>''costId'')
+      AND x.quantity_delta=-(l->>''quantity'')::numeric AND x.quantity_delta<0
+      AND x.source_line_entity_id=$2->>''lineEntity'' AND x.cost_object_entity_id=$2->>''costEntity''
+      AND x.effective_at=($2->>''effectiveAt'')::timestamptz',
+    movement->>'physicalTableName',cols->>'sourceType',cols->>'sourceId',cols->>'sourceLine',cols->>'sourceRevision',
+    cols->>'itemId',cols->>'locationId',cols->>'unitId',cols->>'quantityDelta',cols->>'recordedAt',
+    movement#>>'{factStorage,businessPeriod,effectiveAtColumn}',cols->>'postingRole')
+    INTO matched USING facts,a.reviewed,a.tenant_id,a.environment_id,a.company_id,tx::text,a.source_revision,role_option;
+  IF matched<>jsonb_array_length(facts) OR matched<>jsonb_array_length(a.reviewed->'lines') THEN
+    RAISE EXCEPTION 'inventory.documentIncomplete'; END IF;
   INSERT INTO platform.inventory_movement_facts(tenant_id,environment_id,company_id,movement_id,transaction_id,
     operation_id,source_entity_id,source_record_id,source_line_entity_id,source_line_id,source_revision,effect,disposition,
     cost_object_entity_id,cost_object_record_id,item_id,location_id,base_unit_id,quantity_delta,effective_at,recorded_at,business_day)
@@ -149,11 +183,11 @@ CREATE CONSTRAINT TRIGGER inventory_document_receipt AFTER UPDATE ON platform.in
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.inventory_document_receipt();
 
 REVOKE ALL ON FUNCTION north_star_internal.inventory_document_immutable(),north_star_internal.inventory_document_receipt(),
-  platform.inventory_attest_document(uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,text,uuid,bigint,text,text),
+  platform.inventory_attest_document(uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,text,uuid,bigint,text,text,jsonb),
   platform.inventory_lock_document_grant(uuid,uuid,bigint,text,uuid,text,uuid,bigint,text,text,uuid),
   platform.inventory_finish_document(uuid,uuid,uuid,jsonb),
   platform.inventory_document_matches(uuid,uuid,uuid,bigint,text,uuid,text,uuid,bigint,text,jsonb) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.inventory_attest_document(uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,text,uuid,bigint,text,text)
+GRANT EXECUTE ON FUNCTION platform.inventory_attest_document(uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,text,uuid,bigint,text,text,jsonb)
   TO north_star_approval_issuer;
 GRANT EXECUTE ON FUNCTION platform.inventory_lock_document_grant(uuid,uuid,bigint,text,uuid,text,uuid,bigint,text,text,uuid),
   platform.inventory_finish_document(uuid,uuid,uuid,jsonb),

@@ -42,6 +42,17 @@ export function documentStockBinding(
   )
     return unavailable();
   const block = parsed.data;
+  const dependencies = storage.documentStock?.operations.find(
+    (d) => d.operationId === op.operationId,
+  );
+  if (
+    !dependencies ||
+    canonicalize(dependencies.block) !== canonicalize(block) ||
+    dependencies.reads.some(
+      (r) => !r.queryId || !r.permissionId || !r.resourceId,
+    )
+  )
+    return unavailable();
   const relation = (id: string | undefined) =>
     storage.relations.find((r) => r.relationId === id) ?? unavailable();
   const entity = (id: string) =>
@@ -66,6 +77,7 @@ export function documentStockBinding(
     return unavailable();
   return {
     block,
+    dependencies,
     header,
     line,
     parent,
@@ -83,6 +95,9 @@ interface BoundLink {
   target: Entity;
 }
 export interface DocumentStockBinding {
+  dependencies: NonNullable<
+    StorageTargetPayloadV1['documentStock']
+  >['operations'][number];
   block: Extract<
     DocumentPostingBinding,
     { bindingVersion: 'documentStock/v1' }

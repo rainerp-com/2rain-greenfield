@@ -1,3 +1,4 @@
+import { DOCUMENT_STOCK_DEPENDENCY_ROOT } from '../../compiler/src/document-stock-dependencies.js';
 import {
   approvalRequired,
   readDocumentStock,
@@ -347,7 +348,7 @@ export interface InventoryPostingRegistrationV1 {
     | typeof INVENTORY_POSTING_CAPABILITY_VERSION
     | typeof RECEIVING_CAPABILITY_VERSION
     | typeof FULFILLMENT_CAPABILITY_VERSION;
-  readonly dependencySetRoot: typeof INVENTORY_POSTING_DEPENDENCY_SET_ROOT;
+  readonly dependencySetRoot: string;
   readonly releaseContentHash: string;
   readonly releaseId: string;
   readonly storageTarget: StorageTargetPayloadV1;
@@ -1000,7 +1001,8 @@ export class PostgresInventoryPostingService {
     if (
       !binding ||
       this.registration.capabilityId !== INVENTORY_POSTING_CAPABILITY_ID ||
-      this.registration.releaseId !== request.releaseId
+      this.registration.releaseId !== request.releaseId ||
+      binding.dependencies.operationId !== request.operationId
     )
       return unavailable();
     const family = this.#familyFor('document_stock');
@@ -1416,6 +1418,27 @@ export class PostgresInventoryPostingService {
           r.policyVersion !== r.authorization.policyVersion
         )
           return unavailable();
+        // Bind the reading authority and the storage resolution to the same live
+        // pointer, locked epoch and stored company on fresh posts and replays.
+        await assertActiveRelease(client, context, this.registration);
+        const missing = await client.query(
+          `SELECT 1 FROM jsonb_to_recordset($5::jsonb) AS need("permissionId" text,"resourceId" text)
+           WHERE NOT EXISTS (SELECT FROM platform.current_policy_memberships member
+             JOIN platform.current_policy_roles role USING (tenant_id,environment_id,role_id)
+             JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+             WHERE (member.tenant_id,member.environment_id,member.principal_id)=($1,$2,$3)
+               AND (member.legal_entity_id IS NULL OR member.legal_entity_id=$4)
+               AND member.revoked_at IS NULL AND role.revoked_at IS NULL AND g.revoked_at IS NULL
+               AND (g.permission_id,g.resource_id)=(need."permissionId",need."resourceId")) LIMIT 1`,
+          [
+            context.tenantId,
+            context.environmentId,
+            context.principalId,
+            r.company,
+            JSON.stringify(posting.binding.dependencies.reads),
+          ],
+        );
+        if (missing.rowCount) return unavailable();
         await assumeModuleRole(client);
         documentImage = await readDocumentStock(
           client,
@@ -1450,7 +1473,8 @@ export class PostgresInventoryPostingService {
         return replay;
       }
 
-      await assertActiveRelease(client, context, this.registration);
+      if (posting.postingRole !== 'issue')
+        await assertActiveRelease(client, context, this.registration);
       const recordedAt = canonicalInstant(
         this.recordedAtAuthority.currentInstant(),
         'recordedAt authority',
@@ -2086,7 +2110,13 @@ function validateRegistration(
       (registration.capabilityId === FULFILLMENT_CAPABILITY_ID &&
         registration.capabilityVersion === FULFILLMENT_CAPABILITY_VERSION)
     ) ||
-    registration.dependencySetRoot !== INVENTORY_POSTING_DEPENDENCY_SET_ROOT
+    registration.dependencySetRoot !==
+      (registration.documentStock
+        ? DOCUMENT_STOCK_DEPENDENCY_ROOT
+        : INVENTORY_POSTING_DEPENDENCY_SET_ROOT) ||
+    (registration.documentStock &&
+      registration.storageTarget.documentStock?.dependencySetRoot !==
+        DOCUMENT_STOCK_DEPENDENCY_ROOT)
   ) {
     throw postingError(
       'INVENTORY_POSTING_CAPABILITY_MISMATCH',
@@ -9568,6 +9598,14 @@ async function persistAcceptedEvidence(
     lineCount: classified('INTERNAL', command.lines.length),
     negativeStockFlag: classified('INTERNAL', result.negativeStockFlag),
     requestKind: classified('INTERNAL', `inventory-${postingRole}-posting`),
+    ...(posting.postingRole === 'issue'
+      ? {
+          stateFieldId: classified(
+            'INTERNAL',
+            posting.binding.block.state.field,
+          ),
+        }
+      : {}),
     ...(postingRole === 'shipment'
       ? {
           reservationConsequences: classified(
@@ -9592,9 +9630,7 @@ async function persistAcceptedEvidence(
   });
   const changesInput: BusinessFieldChangeInput[] = [
     businessChange(
-      posting.postingRole === 'issue'
-        ? posting.binding.block.state.field
-        : 'state',
+      'state',
       posting.postingRole === 'issue'
         ? posting.binding.block.state.from
         : isStockCountPosting(posting)

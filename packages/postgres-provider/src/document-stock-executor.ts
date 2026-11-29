@@ -1,7 +1,5 @@
-import {
-  PROJECTION_FAMILY_IDS,
-  type StorageTargetPayloadV1,
-} from '@north-star/compiler';
+import { DOCUMENT_STOCK_DEPENDENCY_ROOT } from '../../compiler/src/document-stock-dependencies.js';
+import { type StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   type IssueReviewRequest,
   type RegisteredCapabilityOperationAuthorizationRequest as Preparation,
@@ -30,7 +28,6 @@ import {
   PostgresInventoryPostingService,
   INVENTORY_POSTING_CAPABILITY_ID,
   INVENTORY_POSTING_CAPABILITY_VERSION,
-  INVENTORY_POSTING_DEPENDENCY_SET_ROOT,
 } from './inventory-posting-service.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
@@ -117,12 +114,6 @@ export class DocumentStockExecutor {
       (await get(header, record)).revision !== image.revision
     )
       return stale();
-    const catalog = this.service.projection(
-      PROJECTION_FAMILY_IDS.queryCatalog,
-    ).payload;
-    if (!object(catalog) || !Array.isArray(catalog.queries))
-      return unavailable();
-    const rowQueries = catalog.queries.filter(object);
     const references = new Map<string, number>();
     const witnesses = JSON.parse(image.references) as string[];
     for (const [index, l] of image.lines.entries()) {
@@ -135,17 +126,11 @@ export class DocumentStockExecutor {
       ] as const) {
         const key = type.entityId + '|' + id;
         if (references.get(key) === revision) continue;
-        const entry = rowQueries.find(
-          (q) =>
-            q.lifecycle === 'active' &&
-            q.sourceEntityId === type.entityId &&
-            q.tier === 'q0' &&
-            q.queryType === 'get' &&
-            !q.readModel &&
-            (!type.legalEntity || !!q.legalEntityScope),
-        );
+        const idOfQuery = b.dependencies.reads.find(
+          (r) => r.entityId === type.entityId,
+        )?.queryId;
         const query =
-          entry && registeredQueryFromPinnedView(view, String(entry.queryId));
+          idOfQuery && registeredQueryFromPinnedView(view, idOfQuery);
         if (!query || !revision) return unavailable();
         const row = await get(query, id);
         if (row.revision !== Number(revision)) return unavailable();
@@ -249,7 +234,7 @@ export class DocumentStockExecutor {
       return approvalRequired();
     const { context, view, definition, channel, idempotencyKey } = request;
     await this.service.approvalPool.query(
-      'SELECT platform.inventory_attest_document($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',
+      'SELECT platform.inventory_attest_document($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb)',
       [
         grantId,
         context.tenantId,
@@ -265,6 +250,12 @@ export class DocumentStockExecutor {
         p.revision,
         p.image.digest,
         channel,
+        JSON.stringify({
+          lines: p.image.lines,
+          lineEntity: p.binding.line.entityId,
+          costEntity: p.binding.cost.target.entityId,
+          effectiveAt: p.image.effectiveAt,
+        }),
       ],
     );
     const kernel = new PostgresInventoryPostingService(
@@ -273,7 +264,7 @@ export class DocumentStockExecutor {
         documentStock: p.binding,
         capabilityId: INVENTORY_POSTING_CAPABILITY_ID,
         capabilityVersion: INVENTORY_POSTING_CAPABILITY_VERSION,
-        dependencySetRoot: INVENTORY_POSTING_DEPENDENCY_SET_ROOT,
+        dependencySetRoot: DOCUMENT_STOCK_DEPENDENCY_ROOT,
         releaseContentHash: this.service.releaseContentHash,
         releaseId: this.service.releaseId,
         storageTarget: this.storage,

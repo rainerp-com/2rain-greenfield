@@ -1,4 +1,5 @@
-import { declaresStockIssue } from '../../canonical-model/src/inventory-document-posting.js';
+import { STOCK_COMPANION_FAMILY } from '../../canonical-model/src/inventory-document-posting.js';
+import { documentStockDependencies } from './document-stock-dependencies.js';
 import type { ReportRevision } from '../../canonical-model/src/schemas.js';
 import { createHash } from 'node:crypto';
 
@@ -257,6 +258,7 @@ export const STORAGE_COMPATIBILITY_MATRIX: Readonly<
 });
 
 export interface StorageTargetPayloadV1 {
+  documentStock?: NonNullable<ReturnType<typeof documentStockDependencies>>;
   backfillInvariant: {
     completenessLoadBearing: false;
     residualRowsRequire: 'declaredDefaultOrCoalesceAtRead';
@@ -642,9 +644,7 @@ export function lowerStorageTargetV1(
   );
   // Only a release declaring the engine route needs its provider-written
   // companion type and movement role. Existing releases retain their storage.
-  const stockIssue = packageRevision.operations.some((operation) =>
-    declaresStockIssue(operation),
-  );
+  const stockIssue = documentStockDependencies(packageRevision);
   const storageFields = stockIssue
     ? packageRevision.fields.map((field) => {
         if (field.fieldType.kind !== 'enumFieldType') return field;
@@ -653,21 +653,28 @@ export function lowerStorageTargetV1(
           field.entity.targetId,
           field.fieldId,
         );
-        const namespace = packageRevision.package.namespace;
+        const family = resolvePinnedLegalEntityFamily(
+          packageRevision.package.packageId,
+          field.entity.targetId,
+        );
         if (
           role !== 'postingRole' &&
-          field.fieldId !== namespace + ':field.inventory_transaction_type'
+          (family.status !== 'classified' ||
+            family.familyId !== STOCK_COMPANION_FAMILY)
         )
           return field;
+        // The companion kind and movement role share the engine's transfer
+        // option. Derive the sibling ID from that enum's registered member.
+        const peer = field.fieldType.options.find((o) =>
+          o.optionId.endsWith('_transfer'),
+        );
+        if (!peer) return field;
         const option = {
-          ...field.fieldType.options[0]!,
+          ...peer,
           label: 'issue',
-          orderKey: 1000,
+          orderKey: peer.orderKey + 1000,
           optionId: CanonicalIdSchema.parse(
-            namespace +
-              (role === 'postingRole'
-                ? ':option.inventory_posting_role_issue'
-                : ':option.inventory_transaction_type_issue'),
+            peer.optionId.replace(/_transfer$/, '_issue'),
           ),
         };
         return {
@@ -1078,6 +1085,7 @@ export function lowerStorageTargetV1(
             columns,
             physicalTableName,
             mappings,
+            !!stockIssue,
           )
         : undefined;
       const legalEntityMaster = isPinnedLegalEntityMaster(
@@ -1454,6 +1462,7 @@ export function lowerStorageTargetV1(
       residualRowsRequire: 'declaredDefaultOrCoalesceAtRead',
       version: BACKFILL_ADMISSIBILITY_VERSION,
     },
+    ...(stockIssue ? { documentStock: stockIssue } : {}),
     entities,
     fieldTypeTable: POSTGRESQL_FIELD_TYPE_TABLE,
     kind: 'storageTargetPayload',
@@ -1612,6 +1621,7 @@ function buildFactStorageTarget(
   columns: readonly StorageColumnTarget[],
   physicalTableName: string,
   mappings: PhysicalMappingRecord[],
+  recordsDocumentFacts: boolean,
 ): StorageFactTarget {
   const byRole = new Map<string, StorageColumnTarget>();
   for (const column of columns) {
@@ -1633,6 +1643,9 @@ function buildFactStorageTarget(
   };
   const effectiveAt = required('effectiveAt');
   const fieldColumns = {
+    ...(recordsDocumentFacts
+      ? { quantityDelta: required('quantityDelta').physicalName }
+      : {}),
     itemId: required('itemId').physicalName,
     locationId: required('locationId').physicalName,
     postingRole: required('postingRole').physicalName,

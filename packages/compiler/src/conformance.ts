@@ -182,6 +182,7 @@ const INVENTORY_MOVEMENT_FIELD_ROLES = Object.freeze({
   itemId: 'inventory_movement_item_id',
   locationId: 'inventory_movement_location_id',
   postingRole: 'inventory_movement_posting_role',
+  quantityDelta: 'inventory_movement_quantity_delta',
   recordedAt: 'inventory_movement_recorded_at',
   sourceId: 'inventory_movement_source_id',
   sourceLine: 'inventory_movement_source_line',

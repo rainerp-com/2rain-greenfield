@@ -1,3 +1,4 @@
+import { documentStockDependencies } from './document-stock-dependencies.js';
 import {
   canonicalize,
   type VersionedNormalizedApplicationPackage,
@@ -100,7 +101,7 @@ export function documentPostingReleaseProblem(
   };
   const storedRelation = (id: string) =>
     rows(storage, 'relations').find((r) => r.relationId === id);
-  return documentPostingDeclarationProblem(revision, {
+  const problem = documentPostingDeclarationProblem(revision, {
     engines: DOCUMENT_POSTING_ENGINES,
     companyOwnedEntity: owned,
     targetFamily: (id) => {
@@ -150,4 +151,12 @@ export function documentPostingReleaseProblem(
       );
     },
   });
+  if (problem || storage === undefined) return problem;
+  const expected = documentStockDependencies(revision);
+  if (
+    canonicalize(expected ?? null) !==
+    canonicalize((record(storage) && storage.documentStock) || null)
+  )
+    return { operationId: revision.package.packageId, reason: 'dependencies' };
+  return undefined;
 }

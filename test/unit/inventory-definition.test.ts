@@ -420,6 +420,15 @@ test('X9 compile, activation and request admission refuse the same invalid decla
       'role.effectiveAt',
     ],
     [
+      'quantity with more than twenty integer digits',
+      (s, _p, roles) => {
+        s.fields.find(
+          (f: Authored) => f.fieldId === roles.quantity,
+        ).fieldType.precision = 38;
+      },
+      'role.quantity',
+    ],
+    [
       'text quantity',
       (_s, _p, roles) => {
         roles.quantity = roles.unit;

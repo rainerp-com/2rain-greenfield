@@ -5,6 +5,7 @@ import type {
 } from './document-posting.js';
 import roster from './inventory-legacy-routes.json' with { type: 'json' };
 
+export const STOCK_COMPANION_FAMILY = roster.routes.document.entity;
 export const STOCK_ISSUE_OPERATION_READER = 18;
 
 export function declaresStockIssue(operation: object): boolean {
