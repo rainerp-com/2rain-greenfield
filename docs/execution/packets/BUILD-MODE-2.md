@@ -1,6 +1,6 @@
 # BUILD-MODE-2 — a packet never has to know which migration number or reader rung it gets
 
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46222396084
 
 Status: **BUILT**. Gate packet (Critical for review: it changes how numbers are assigned, never what a release, reader or database may do). Branch `packet/BUILD-MODE-2` from `origin/main` d53d55e38. Tip (executable): 6e1d53dae5537cf5d606dcc43d996a54577e1048. No migration, no production package code touched (only `packages/dev-tooling` gains a switch name). No stop taken. Design: `docs/design-notes/BUILD-MODE-2.md`.
 

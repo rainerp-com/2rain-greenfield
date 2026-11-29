@@ -1,7 +1,7 @@
 # EVIDENCE-FILES-1
 
 Status: DONE (GATE packet; .github/workflows is Critical, awaiting its one review)
-CI tier: pending quick
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46222396084
 Tip (workflow commit): 55109426018460b6da8375153062d9dbef506ede on packet/EVIDENCE-FILES-1
 Green proof: mode=files, files=test/postgres/open-items.test.ts: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46216374964 — success, 2m 18s wall (02:33:44 to 02:36:02 UTC)
 Fail-fast proof: files=test/postgres/does-not-exist.test.ts: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46216377622 — failure in 12s at the validate job, before any install

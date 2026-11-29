@@ -1,5 +1,7 @@
 # COUNT-PINS-1 — count pins become derivations and named lists
 
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46222396084
+
 Date: 2026-11-29
 Base: `d53d55e38e1abda7382da315e54d12d74f4cc566`
 Branch: `packet/COUNT-PINS-1`

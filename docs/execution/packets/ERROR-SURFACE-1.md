@@ -1,5 +1,7 @@
 # ERROR-SURFACE-1
 
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46222396084
+
 Status: DONE (cloud lane; pushed on branch `packet/ERROR-SURFACE-1`, no PR; merge train runs full CI)
 Code tip SHA: bcaa6006bec4796d5ce44454f71b75b23e7a16e3 (this record is the commit after it)
 
