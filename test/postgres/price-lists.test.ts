@@ -1,9 +1,25 @@
 // postgres-suite: postgres-sales
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { documentEditor } from '../../apps/web/src/document-editor.js';
+import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { compileWorkflowUnattendedOperations } from '../../packages/postgres-provider/src/workflow-verification.js';
+import { ModuleRuntimeInterpreterError } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
+import {
+  fulfillmentColumn,
+  fulfillmentTable,
+  quoteFulfillmentIdentifier as quote,
+} from '../../packages/postgres-provider/src/fulfillment.js';
+import { governedStorageTarget } from '../helpers/governed-storage-target.js';
+import { copyRelationFixtureRow } from '../helpers/composed-application-suite.js';
 
 import { workspaceRestricted } from '../../apps/web/src/workspace-entry.js';
 import {
+  type SemanticRecordDto,
+  SemanticQueryPolicyDeniedError,
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
@@ -13,8 +29,73 @@ import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 
 const ns = 'northstar.app';
 
+type Fixture = Parameters<Parameters<typeof withOrderEntryFixture>[0]>[0];
+const field = (name: string) => `${ns}:field.sales_order_line_${name}`;
+const textDecimal = (value: unknown) =>
+  String(value)
+    .replace(/(\.\d*?)0+$/u, '$1')
+    .replace(/\.$/u, '');
+const refused = (code: string) => (error: unknown) =>
+  error instanceof ModuleRuntimeInterpreterError && error.code === code;
+
+async function renderEditor(
+  fixture: Fixture,
+  recordId?: string,
+  selection?: { currency: string; quantity: string },
+) {
+  const { entry, operationGateway, queryGateway, operationMediation } =
+    fixture.app.runtime;
+  return entry.run({ headers: {} }, async (view) => {
+    const surfaces = readCompiledSurfaceManifest(view).surfaces;
+    const form = surfaces.find(
+      (s) => s.surfaceId === ns + ':surface.sales_order_form',
+    )!;
+    const url = new URL('http://fixture.local/');
+    if (recordId) url.searchParams.set('record', recordId);
+    const render = async (submission: Record<string, string> | null) => {
+      const response = await documentEditor(
+        view,
+        form,
+        surfaces,
+        url,
+        fixture.scope,
+        { queryGateway, operationGateway, operationMediation },
+        submission,
+      );
+      assert.ok(response?.slots, 'the draft editor opened');
+      return Object.values(response.slots).join('');
+    };
+    const html = await render(null);
+    if (!selection) return html;
+    const inputName = (local: string) => {
+      const match = new RegExp('name="(draft:[^"]+:field.' + local + ')"').exec(
+        html,
+      );
+      assert.ok(match, local);
+      return match[1]!;
+    };
+    const hidden = (name: string) =>
+      new RegExp('name="' + name + '" value="([^"]+)"').exec(html)![1]!;
+    const preview = await render({
+      draftSession: hidden('draftSession'),
+      draftVersion: hidden('draftVersion'),
+      draftAction: 'refresh',
+      [inputName('sales_order_customer_party_id')]: fixture.customer,
+      [inputName('sales_order_currency')]: selection.currency,
+      [inputName('sales_order_line_item_id')]: fixture.item,
+      [inputName('sales_order_line_ordered_quantity')]: selection.quantity,
+    });
+    const priceName = inputName('sales_order_line_unit_price');
+    const input = [...preview.matchAll(/<input\b[^>]*>/gu)].find(([tag]) =>
+      tag.includes('name="' + priceName + '"'),
+    );
+    assert.ok(input, 'previewed unit price');
+    return textDecimal(/value="([^"]+)"/u.exec(input[0])![1]);
+  });
+}
+
 test(
-  'SALES-EXTRAS price lists: a customer reads only its assigned active lists in a currency, each list its breaks for an item; a line names the list that priced it',
+  'G15 prices and evidence follow the declared sources through the generic record effect',
   { timeout: 300_000 },
   async () => {
     await withOrderEntryFixture(async (fixture) => {
@@ -23,6 +104,7 @@ test(
         values: Record<string, ImmutableJsonValue>,
         relations: Record<string, string> = {},
       ) => fixture.create(local, values, relations, false);
+      const entries = new Map<string, string>();
       const list = async (
         code: string,
         currency: 'cad' | 'usd',
@@ -38,8 +120,8 @@ test(
           priority,
           status: `${ns}:option.price_list_status_${status}`,
         });
-        for (const [minimum, price] of breaks)
-          await tenant(
+        for (const [minimum, price] of breaks) {
+          const entry = await tenant(
             'price_list_entry',
             {
               item_id: fixture.item,
@@ -48,6 +130,8 @@ test(
             },
             { price_list: created.recordId },
           );
+          entries.set(code + minimum, entry.recordId);
+        }
         for (const party of customers)
           await tenant(
             'price_list_assignment',
@@ -79,7 +163,7 @@ test(
         [['1', '12']],
         [fixture.customer, other.recordId],
       );
-      await list(
+      const exportList = await list(
         'EXPORT',
         'usd',
         'active',
@@ -177,35 +261,263 @@ test(
       assert.deepEqual(await breaks(wholesale), ['10@9.5', '1@11']);
       assert.deepEqual(await breaks(retail), ['1@12']);
 
-      // A line a price list priced reads as that; a typed one as manual; a
-      // line at the item's own list price as before.
-      const order = await fixture.create('sales_order', {
-        customer_party_id: fixture.customer,
-        order_date: new Date().toISOString(),
-        requested_date: null,
-        currency: 'CAD',
-        notes: null,
-      });
-      for (const [index, [unit, listed, priceList]] of (
-        [
-          ['9.5', '9.5', wholesale],
-          ['9', '9.5', wholesale],
-          ['12.5', '12.5', null],
-        ] as const
-      ).entries())
-        await fixture.create(
+      const header = (currency: string) =>
+        fixture.create('sales_order', {
+          customer_party_id: fixture.customer,
+          order_date: new Date().toISOString(),
+          requested_date: null,
+          currency,
+          notes: null,
+          ship_to_name: 'Dock',
+          ship_to_street: '1 Main St',
+          ship_to_city: 'Calgary',
+          ship_to_region: 'AB',
+          ship_to_postal_code: 'T2P 0A1',
+          ship_to_country: 'Canada',
+        });
+      const order = await header('CAD');
+      let number = 0;
+      const create = (
+        parent: string,
+        quantity: string,
+        values: Record<string, ImmutableJsonValue> = {},
+      ) =>
+        fixture.create(
           'sales_order_line',
           {
             item_id: fixture.item,
             unit_id: 'EA',
-            line_number: String(index + 1),
-            ordered_quantity: '12',
-            unit_price: unit,
-            list_price: listed,
-            price_list_id: priceList,
+            line_number: String(++number),
+            ordered_quantity: quantity,
+            ...values,
           },
-          { order: order.recordId },
+          { order: parent },
         );
+      const update = async (
+        record: SemanticRecordDto,
+        patch: Record<string, ImmutableJsonValue>,
+      ) => {
+        const result = await fixture.invoke('sales_order_line_update', {
+          recordId: record.recordId,
+          expectedRevision: record.revision,
+          patch: Object.fromEntries(
+            Object.entries(patch).map(([key, value]) => [field(key), value]),
+          ),
+        });
+        assert.ok(result.readBack);
+        return result.readBack;
+      };
+      const evidence = (record: SemanticRecordDto) => {
+        const val = (name: string) => record.values[field(name)];
+        return [
+          textDecimal(val('unit_price')),
+          val('price_basis'),
+          textDecimal(val('list_price')),
+          val('price_list_id'),
+          val('price_source_row_id'),
+          val('price_override_actor'),
+        ];
+      };
+      const base = [
+        '11',
+        'list',
+        '11',
+        wholesale,
+        entries.get('WHOLESALE1'),
+        null,
+      ];
+      const bulk = [
+        '9.5',
+        'list',
+        '9.5',
+        wholesale,
+        entries.get('WHOLESALE10'),
+        null,
+      ];
+      const first = await create(order.recordId, '4', {
+        unit_price: '11.0000',
+      });
+      assert.deepEqual(
+        evidence(first),
+        base,
+        'create did not resolve the echoed preview',
+      );
+      const auto = await create(order.recordId, '4');
+      assert.deepEqual(evidence(auto), base);
+      const bulkLine = await create(order.recordId, '12');
+      assert.deepEqual(evidence(bulkLine), bulk);
+      const otherCurrency = await header('USD');
+      const exportLine = await create(otherCurrency.recordId, '4');
+      assert.deepEqual(evidence(exportLine), [
+        '7',
+        'list',
+        '7',
+        exportList,
+        entries.get('EXPORT1'),
+        null,
+      ]);
+      const euro = await header('EUR');
+      const fallback = await create(euro.recordId, '4');
+      assert.deepEqual(evidence(fallback), [
+        '8.5',
+        'item',
+        '8.5',
+        null,
+        fixture.item,
+        null,
+      ]);
+      for (const [record, currency, quantity] of [
+        [auto, 'CAD', '4'],
+        [bulkLine, 'CAD', '12'],
+        [exportLine, 'USD', '4'],
+        [fallback, 'EUR', '4'],
+      ] as const) {
+        assert.equal(
+          evidence(record)[0],
+          await renderEditor(fixture, undefined, { currency, quantity }),
+          'operation price must match the real editor preview',
+        );
+      }
+      const identity = fixture.app.runtime.identity.principalId;
+      const override = await create(order.recordId, '4', { unit_price: '8' });
+      const manual = [
+        '8',
+        'override',
+        '11',
+        wholesale,
+        entries.get('WHOLESALE1'),
+        identity,
+      ];
+      assert.deepEqual(
+        evidence(override),
+        manual,
+        'override lost its actor, basis or reference price',
+      );
+      const forged = {
+        price_basis: 'override',
+        price_source_row_id: randomUUID(),
+        price_override_actor: 'forged',
+        list_price: '0.01',
+        price_list_id: randomUUID(),
+      };
+      const fromForged = await create(order.recordId, '4', forged);
+      assert.deepEqual(
+        evidence(fromForged),
+        base,
+        'create trusted supplied evidence',
+      );
+      assert.deepEqual(
+        evidence(await update(fromForged, forged)),
+        base,
+        'update trusted supplied evidence',
+      );
+      assert.deepEqual(
+        evidence(await update(auto, { ordered_quantity: '12' })),
+        bulk,
+      );
+      assert.deepEqual(
+        evidence(
+          await update(first, { ordered_quantity: '12', unit_price: '11.00' }),
+        ),
+        bulk,
+      );
+      const frozen = await update(override, { ordered_quantity: '12' });
+      assert.deepEqual(
+        evidence(frozen),
+        manual,
+        'quantity change repriced an override',
+      );
+      assert.match(
+        await renderEditor(fixture, order.recordId),
+        /data-saved-basis>Saved basis: override</u,
+      );
+
+      await fixture.measure('deny', undefined, undefined, 'price_list_read');
+      await assert.rejects(
+        tables(fixture.customer, 'cad'),
+        SemanticQueryPolicyDeniedError,
+      );
+      await assert.doesNotReject(async () => {
+        assert.deepEqual(evidence(await create(order.recordId, '4')), base);
+      }, 'write resolution was filtered by caller read policy');
+      await fixture.measure('allow', undefined, undefined, 'price_list_read');
+      const missing = await header('GBP');
+      await assert.rejects(
+        create(missing.recordId, '1', { unit_price: '42' }),
+        refused('MODULE_RESOLVED_VALUE_UNAVAILABLE'),
+      );
+
+      const storage = await governedStorageTarget();
+      const entity = (local: string) =>
+        storage.entities.find((e) => e.entityId === ns + ':entity.' + local)!;
+      const company = storage.entities.find((e) => e.legalEntityMaster)!;
+      const foreignCompany = randomUUID();
+      const foreignOrder = randomUUID();
+      await copyRelationFixtureRow(
+        fixture.pool,
+        company.physicalTableName,
+        fixture.scope,
+        {
+          record_id: foreignCompany,
+          [company.legalEntityMaster!.fieldColumns.code]: 'G15-FOREIGN',
+          [company.legalEntityMaster!.fieldColumns.isDefault]: false,
+        },
+      );
+      await copyRelationFixtureRow(
+        fixture.pool,
+        entity('sales_order').physicalTableName,
+        order.recordId,
+        {
+          record_id: foreignOrder,
+          legal_entity_id: foreignCompany,
+          [fulfillmentColumn(entity('sales_order'), 'sales_order_number')]:
+            'G15-FOREIGN',
+        },
+      );
+      const errors = [];
+      for (const parent of [foreignOrder, randomUUID()]) {
+        await assert.rejects(create(parent, '1'), (err: unknown) => {
+          assert.ok(err instanceof ModuleRuntimeInterpreterError);
+          errors.push(
+            JSON.stringify([err.code, err.message, err.subjectId, err.details]),
+          );
+          return true;
+        });
+      }
+      assert.equal(
+        errors[0],
+        errors[1],
+        'foreign and unknown parents must be indistinguishable',
+      );
+      const release = await fixture.invoke('sales_order_release', {
+        recordId: order.recordId,
+        expectedRevision: order.revision,
+      });
+      assert.equal(release.outcome, 'succeeded');
+      await assert.rejects(
+        update(frozen, { ordered_quantity: '2' }),
+        refused('MODULE_OPERATION_PRECONDITION_REFUSED'),
+      );
+      await assert.rejects(
+        create(order.recordId, '1'),
+        refused('MODULE_OPERATION_PRECONDITION_REFUSED'),
+      );
+
+      // An unreadable winning row refuses even though the item has a valid fallback.
+      const entry = entity('price_list_entry');
+      const price = quote(
+        fulfillmentColumn(entry, 'price_list_entry_unit_price'),
+      );
+      await fixture.pool.query(
+        `UPDATE ${fulfillmentTable(entry)} SET ${price}='NaN'::numeric WHERE record_id=$1`,
+        [entries.get('WHOLESALE1')],
+      );
+      const draft = await header('CAD');
+      await assert.rejects(
+        create(draft.recordId, '1'),
+        refused('MODULE_RESOLVED_VALUE_READ_FAILED'),
+        'unreadable ranked price fell through to the item',
+      );
       const lines = await fixture.app.runtime.entry.run(
         { headers: {} },
         (view) => {
@@ -245,8 +557,46 @@ test(
         lines.records.map(
           (record) => record.values[`${ns}:metric.price_basis`],
         ),
-        ['Price list', 'Manual price', 'List price'],
+        [
+          'Price list',
+          'Price list',
+          'Price list',
+          'Manual price',
+          'Price list',
+          'Price list',
+        ],
       );
     });
   },
 );
+
+test('G15 a Sales line grant is ineligible for unattended creation and the worker dispatches admitted writes through the generic interpreter', () => {
+  const {
+    application: { compiled },
+  } = parseCompiledApplication(
+    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  );
+  const operation = ns + ':operation.sales_order_line_create';
+  assert.deepEqual(
+    compileWorkflowUnattendedOperations(
+      {
+        artifacts: compiled.bundle.artifacts,
+        release: { contentHash: compiled.releaseRoot },
+      },
+      { operations: [operation], queries: [] },
+    ),
+    {},
+  );
+  const worker = readFileSync(
+    'packages/postgres-provider/src/workflow-gateway.ts',
+    'utf8',
+  );
+  assert.match(
+    worker,
+    /const interpreter = new PostgresModuleRuntimeInterpreter\(/u,
+  );
+  assert.match(
+    worker,
+    /new SemanticOperationGateway\(\s*intersection,\s*interpreter,\s*mediation,?\s*\);\s*const result = await gateway.invoke\(/u,
+  );
+});

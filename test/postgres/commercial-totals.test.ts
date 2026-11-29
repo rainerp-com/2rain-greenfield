@@ -144,7 +144,7 @@ test(
       assert.deepEqual((await pricedLines(order.recordId))[2], [
         null,
         null,
-        null,
+        'Manual price',
       ]);
       assert.deepEqual(await totals(order.recordId), {
         order_subtotal: null,
