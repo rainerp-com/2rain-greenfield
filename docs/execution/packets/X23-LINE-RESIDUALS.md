@@ -1,10 +1,11 @@
 # X23 · Address fields on tenant line tables
 
-X23a is ready for the train. The verified executable tip is `aff028932566a8a4404b788a780d47f5c32ea912`.
+X23a is ready for the train. The verified executable tip is `06667e18d93180c0b46cda3a40dc679085bed3d3`.
 Rule 17 aims for a line row to take every field kind a record takes and for a link’s value to be editable after creation under the same company and lifecycle rules as at create.
 A company-owned tenant line can hold an Address on either named table, for example a logistics stop or a service visit. The header’s stored company scopes provider calls. The header’s lifecycle guards typed text and user pins.
-A changed address revision can reuse its company installation’s matching pin until its original expiry. At the quota limit the typed address still saves. Lists, print and exports expose user address data only.
-Local tests cover both tables, label-only replay and no-script address entry. CI verified company isolation, quota and posted-header refusal. The foreign-digest control detected cross-company pin reuse and passed after restoration. [Five requested CI files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46292377425) · [Isolation control](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46292377408)
+A changed address revision can reuse its company installation’s matching pin until its original expiry. At the quota limit the typed address still saves. The line editor shows “Pinned” or “Map unavailable”. Provider coordinates stay in enrichment. Lists, print and exports expose user address data only.
+Local checks passed, including 30 unit tests. CI passed repository hygiene and the line suite covering the forged floor, geocoding after posting, quota, isolation and editor status. [Files run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46296719501) · [Earlier five-file run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46292377425)
+Expected-red controls target the forged line reader floor and cross-company pin reuse. [Controls run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46296719528)
 Migration 0084 adds the digest index and scoped enrichment routine. A line Address requires provisional surface reader rung 70. Compiles without one retain their original bytes. The train owes the migration’s isolation read. [CI-generated schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46291847205)
 First-party lines, line layout customization, map placement and route display stay outside the line-address eligibility rule. New links on published tenant types and intervals on lines remain excluded.
 Rule-17 narrowing: links to a line row are now refused (base compiled them; no tenant or fixture used one)
