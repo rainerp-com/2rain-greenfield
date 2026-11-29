@@ -5,6 +5,7 @@ import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -21,7 +22,7 @@ test(
   async () => {
     await withEphemeralPostgres(
       'unique-scope',
-      async ({ connection }) => {
+      async ({ connection, pool }) => {
         const options = {
           databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
           tenantSlug: 'unique-scope',
@@ -50,6 +51,13 @@ test(
                 fields: [
                   { label: 'Name', type: 'text' },
                   { label: 'Unit code', type: 'number', unique: 'company' },
+                  { label: 'Company tag', type: 'text', unique: 'company' },
+                  {
+                    label: 'Required code',
+                    type: 'text',
+                    required: true,
+                    unique: 'company',
+                  },
                 ],
               },
               {
@@ -67,6 +75,7 @@ test(
           ) => {
             const answer = await request;
             assert.equal(answer.outcome, 'succeeded', JSON.stringify(answer));
+            return answer.readBack;
           };
           const duplicate = async (
             request: ReturnType<typeof world.invoke>,
@@ -100,7 +109,11 @@ test(
             world.invoke('custom_dispatch_create', {
               legalEntityId,
               recordId,
-              values: { [field('name')]: 'Dispatch', ...values },
+              values: {
+                [field('name')]: 'Dispatch',
+                [field('required_code')]: recordId,
+                ...values,
+              },
             });
           const northHeader = randomUUID();
           const southHeader = randomUUID();
@@ -112,16 +125,28 @@ test(
             'unit_code',
             'Unit code',
           );
+          await assert.rejects(
+            create(COMPANY, randomUUID(), { [field('required_code')]: '' }),
+            {
+              code: 'MODULE_REQUIRED_FIELD_MISSING',
+              subjectId: field('required_code'),
+              message: 'Required field "Required code" is missing.',
+            },
+          );
           // The populated table gains an empty, optional column through the approved transition.
           await activate({
             kind: 'addField',
             entity,
             field: { label: 'Global tag', type: 'text', unique: 'everywhere' },
           });
-          const update = (recordId: string, value: string) =>
+          const update = (
+            recordId: string,
+            value: string,
+            expectedRevision = 1,
+          ) =>
             world.invoke('custom_dispatch_update', {
               recordId,
-              expectedRevision: 1,
+              expectedRevision,
               patch: { [field('global_tag')]: value },
             });
           await succeeded(update(northHeader, 'Tag-ABC'));
@@ -134,6 +159,21 @@ test(
             create(south, randomUUID(), { [field('global_tag')]: 'tag-abc' }),
             'global_tag',
             'Global tag',
+          );
+          for (let i = 0; i < 2; i++) {
+            const saved = await succeeded(
+              create(COMPANY, randomUUID(), {
+                [field('global_tag')]: '',
+                [field('company_tag')]: '',
+              }),
+            );
+            assert.equal(saved?.values[field('global_tag')], null);
+            assert.equal(saved?.values[field('company_tag')], null);
+          }
+          const cleared = await succeeded(update(northHeader, '', 2));
+          assert.equal(cleared?.values[field('global_tag')], null);
+          await succeeded(
+            create(south, randomUUID(), { [field('global_tag')]: 'tag-abc' }),
           );
           const otherHeader = randomUUID();
           await succeeded(create(COMPANY, otherHeader));
@@ -157,6 +197,8 @@ test(
             'Serial',
           );
           await succeeded(line(otherHeader, 'serial-a', '1'));
+          await succeeded(line(northHeader, '', '2'));
+          await succeeded(line(northHeader, '', '3'));
           // Archive a header without children to prove both partial-index reuse and restore refusal.
           const archived = randomUUID();
           await succeeded(
@@ -181,6 +223,30 @@ test(
             'global_tag',
             'Global tag',
           );
+
+          // Model an empty string stored before normalization was introduced.
+          const legacy = randomUUID();
+          await succeeded(create(COMPANY, legacy));
+          await succeeded(
+            world.invoke('custom_dispatch_archive', {
+              recordId: legacy,
+              expectedRevision: 1,
+            }),
+          );
+          const table = physicalNameFor('table', entity);
+          const column = physicalNameFor('column', field('global_tag'));
+          const seeded = await pool.query(
+            `UPDATE north_star_module."${table}" SET "${column}" = '' WHERE record_id = $1`,
+            [legacy],
+          );
+          assert.equal(seeded.rowCount, 1);
+          const restored = await succeeded(
+            world.invoke('custom_dispatch_restore', {
+              recordId: legacy,
+              expectedRevision: 2,
+            }),
+          );
+          assert.equal(restored?.values[field('global_tag')], null);
         } finally {
           await opened.close();
           await app.close();

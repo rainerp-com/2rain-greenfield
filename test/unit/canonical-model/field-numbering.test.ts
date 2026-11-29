@@ -269,6 +269,28 @@ test('a numbering the runtime could not honour is refused by name', () => {
     assert.match(refused(mutate), new RegExp(reason), reason);
 });
 
+test('a company-owned document number refuses scoped keys by field name', () => {
+  for (const scope of ['everywhere', 'company']) {
+    const app = application();
+    field(app, 'sales_order_number').businessKey = { scope };
+    assert.throws(
+      () => normalizeApplicationPackage(app as never),
+      (error: unknown) => {
+        assert.ok(error instanceof CanonicalModelError);
+        assert.ok(
+          error.diagnostics.some(
+            (diagnostic) =>
+              diagnostic.objectId === `${ns}:field.sales_order_number` &&
+              diagnostic.rule ===
+                'a document number cannot declare a scoped unique key',
+          ),
+        );
+        return true;
+      },
+    );
+  }
+});
+
 test('a field wide enough for its first number and for verification sentinels is admitted', () => {
   const app = application();
   // `SO-1000` needs 7 characters; verification's sentinels need 18.

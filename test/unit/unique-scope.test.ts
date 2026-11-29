@@ -133,7 +133,19 @@ test('the visual field controls and generated drafter schemas carry the scope', 
 });
 
 test('the compiler uses exact scope columns and a partial index, and replays independent edits after a label change', async () => {
-  const stage1 = patch({ kind: 'changeSet', patches: [type, lines] });
+  const stage1 = patch({
+    kind: 'changeSet',
+    patches: [
+      {
+        ...type,
+        fields: [
+          ...type.fields,
+          { type: 'number', label: 'Sequence', unique: 'company' },
+        ],
+      },
+      lines,
+    ],
+  });
   const tag = {
     ...add,
     field: { type: 'text', label: 'Tag', unique: 'everywhere' },
@@ -172,15 +184,22 @@ test('the compiler uses exact scope columns and a partial index, and replays ind
     JSON.stringify(response.status === 'compiled' ? null : response),
   );
   const { compiled } = parseSerializedRelease(response.steps.at(-1)!.release);
-  const probes = projectionPayload<VerificationPlanPayloadV1>(
+  const scenarios = projectionPayload<VerificationPlanPayloadV1>(
     compiled,
     PROJECTION_FAMILY_IDS.verificationPlan,
-  )
-    .scenarios.filter((s) => s.kind === 'uniquenessFold')
+  ).scenarios;
+  const probes = scenarios
+    .filter((s) => s.kind === 'uniquenessFold')
     .map((s) => s.subjectId);
   assert.ok(probes.includes('northstar.app:field.custom_asset_lines_serial'));
   assert.ok(probes.includes('northstar.app:field.custom_asset_plate'));
   assert.ok(!probes.includes('northstar.app:field.custom_asset_tag'));
+  assert.deepEqual(
+    scenarios
+      .filter((s) => s.kind === 'uniquenessExact')
+      .map((s) => s.subjectId),
+    ['northstar.app:field.custom_asset_sequence'],
+  );
   const ref = compiled.bundle.releaseManifest.projections.find(
     (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
   );

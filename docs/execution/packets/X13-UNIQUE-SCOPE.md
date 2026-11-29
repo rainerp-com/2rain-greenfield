@@ -1,12 +1,14 @@
 # X13 · Scoped unique fields
 
-Ready for integration on `packet/X13-UNIQUE-SCOPE` over APPLY-SPLIT. Tested executable tip `bfc70636e81792e0cc401e9d9b3df2a02905e83d`.
-A field's value is unique within a scope. Tenant records and their lines use the same declaration for rental asset tags, field service serials and distribution part numbers.
-Customize and its AI drafter offer uniqueness across the tenant environment, within each company on a company-owned type, or within each line's parent. PostgreSQL enforces it on live rows.
-Single-line text (including codes) uses Unicode case folding. Whole numbers compare exactly. These types have one unambiguous stored value for comparison. Adding a field to an existing type requires an optional, new column so old rows can stay empty.
-Try it in Customize by adding a text field unique within each company. Save a value twice in one company to see the field's refusal. The same value saves in a second company.
-The PostgreSQL test passed for duplicate creates, updates and restores, cross-scope reuse, multiple empty values and reuse after archive. Repository hygiene and module press law also passed. [Hosted evidence](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46247613752)
-The first run found admission probing an index before the approved attempt built it. Activation verifies the physical index before serving, and later releases probe the duplicate write. [Initial failure](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46246941276)
-TypeScript, ESLint, Prettier, the scope unit tests and APPLY-SPLIT digests passed. Removing the company column made the compiler test fail.
-CI tier: pending full
-Surface reader rung 69. Before the first tenant, run the actual preceding serving binary, answer a query on the predecessor, reproduce its existing customization bytes and verify named refusal of a release carrying the scoped key.
+Customize and its AI drafter declare live uniqueness across the tenant environment, within each company, or within each line’s parent. The same rule covers rental asset tags, service serials and distribution part numbers.
+On create, update and restore, optional scoped text stores an empty string as NULL. Required scoped text, such as the test’s Required code, refuses an empty string by field name.
+On a company-owned type, the “Across all companies” scope discloses only that the value exists elsewhere. The refusal names the field and omits the record and company.
+Document numbering retains its existing key. A scoped declaration on a numbered field is refused by field name.
+## Stays narrow
+Single-line text uses case folding alone, matching document numbers, and preserves whitespace and Unicode normalization distinctions. Whole numbers compare exactly.
+Single-field keys give each refusal one field to name. Composite keys need a declaration and a shared refusal across fields.
+The closed set of scopes uses established tenant, company and mandatory parent identities. Arbitrary relations need their own scope eligibility rules.
+Adding uniqueness to an existing field needs validation of existing rows and is deferred to a later packet. An existing type may gain a new optional unique field.
+Verification probes folded text and exact whole-number duplicates once their indexes are available. Activation checks the physical index for an added field before serving.
+Try it in Customize with a text field unique within each company. Save two empty values in one company, then save a text value twice to see the named refusal. Clear the first value to reuse it.
+Surface reader rung 69. The preceding serving binary query, replay and named refusal proof is owed before the first tenant.

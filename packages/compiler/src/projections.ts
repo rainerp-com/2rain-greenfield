@@ -2792,20 +2792,27 @@ function verificationPlanPayload(
     // On a populated table the approved attempt builds and verifies the new
     // index after admission. Probe its enforcement on subsequent releases;
     // indexes on same-plan tables are already present during admission.
-    const existingTable = uniqueScope(field.businessKey)
+    const scope = uniqueScope(field.businessKey);
+    const existingTable = scope
       ? previousStorageTarget?.entities.find(
           (e) => e.entityId === field.entity.targetId,
         )
       : undefined;
     if (
-      foldsUniqueText(field) &&
-      (!existingTable ||
-        existingTable.columns.some((c) => c.canonicalFieldId === field.fieldId))
-    ) {
+      existingTable &&
+      !existingTable.columns.some((c) => c.canonicalFieldId === field.fieldId)
+    )
+      continue;
+    const fold = foldsUniqueText(field);
+    if (fold || (scope && field.fieldType.kind === 'integerFieldType')) {
       addScenario({
         entityId: field.entity.targetId,
-        kind: 'uniquenessFold',
-        nfkcPolicy: 'preserveCompatibilityDistinctions',
+        ...(fold
+          ? {
+              kind: 'uniquenessFold',
+              nfkcPolicy: 'preserveCompatibilityDistinctions',
+            }
+          : { kind: 'uniquenessExact' }),
         probePolarity: 'positiveAndNegative',
         provider: 'realPostgresql',
         subjectId: field.fieldId,

@@ -1650,8 +1650,9 @@ class SemanticVerificationExecutor {
         return this.#searchableExclusion(scenario, token);
       case 'typedErrorSurface':
         return this.#typedErrorSurface(scenario, token);
+      case 'uniquenessExact':
       case 'uniquenessFold':
-        return this.#uniquenessFold(scenario, token);
+        return this.#uniqueField(scenario, token);
       case 'archiveRestrict':
         return this.#archiveRestrict(scenario, token);
     }
@@ -2238,9 +2239,11 @@ class SemanticVerificationExecutor {
     return { negativeProbe: rejection, positiveProbe: get };
   }
 
-  async #uniquenessFold(scenario: VerificationScenario, token: string) {
+  async #uniqueField(scenario: VerificationScenario, token: string) {
     const operation = this.#createOperation(scenario.entityId);
+    const fold = scenario.kind === 'uniquenessFold';
     if (
+      fold &&
       operation.inputContract.assignedFields?.some(
         (assigned) => assigned.fieldId === scenario.subjectId,
       )
@@ -2250,33 +2253,42 @@ class SemanticVerificationExecutor {
     const field = operation.inputContract.fields.find(
       (candidate) => candidate.fieldId === scenario.subjectId,
     );
-    if (!field || field.fieldKind !== 'textFieldType') {
+    if (
+      !field ||
+      field.fieldKind !== (fold ? 'textFieldType' : 'integerFieldType')
+    ) {
       throw failure(
         'VERIFICATION_UNIQUENESS_FIELD_INVALID',
-        'uniqueness-fold scenario does not name a text input field',
+        `uniqueness scenario does not match input field ${scenario.subjectId}`,
       );
     }
-    const upper = String(
+    const value = String(
       verificationFieldValue(
         field,
         token,
         this.#requiredStorageEntity(scenario.entityId),
       ),
-    ).toUpperCase();
-    const accepted = await this.#create(scenario.entityId, `${token}-upper`, {
-      [scenario.subjectId]: upper,
-    });
+    );
+    const original = fold ? value.toUpperCase() : value;
+    const accepted = await this.#create(
+      scenario.entityId,
+      fold ? `${token}-upper` : `${token}-original`,
+      { [scenario.subjectId]: original },
+    );
     const rejected = await this.#captureRejection(
       this.#create(
         scenario.entityId,
-        `${token}-lower`,
-        {
-          [scenario.subjectId]: upper.toLowerCase(),
-        },
+        fold ? `${token}-lower` : `${token}-duplicate`,
+        { [scenario.subjectId]: fold ? original.toLowerCase() : original },
         accepted.relations,
       ),
       ['MODULE_UNIQUE_VIOLATION'],
     );
+    if (!fold && rejected.subjectId !== scenario.subjectId)
+      throw failure(
+        'VERIFICATION_UNIQUENESS_REFUSAL_INVALID',
+        `duplicate ${scenario.subjectId} was refused for ${String(rejected.subjectId)}`,
+      );
     return { negativeProbe: rejected, positiveProbe: accepted };
   }
 
