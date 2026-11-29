@@ -74,6 +74,7 @@
     "test/postgres/storage-payload-family.test.ts": 0,
     "test/postgres/table-behavior.test.ts": 7,
     "test/postgres/tax-catalog.test.ts": 5,
+    "test/postgres/document-tax-issue.test.ts": 180,
     "test/postgres/document-tax.test.ts": 5,
     "test/postgres/tenant-isolation.test.ts": 3,
     "test/postgres/trust-substrate.test.ts": 9,

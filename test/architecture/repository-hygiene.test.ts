@@ -256,6 +256,7 @@ const suiteDefinitions = [
       'test/postgres/declared-list.test.ts',
       'test/postgres/document-attachments.test.ts',
       'test/postgres/document-numbering.test.ts',
+      'test/postgres/document-tax-issue.test.ts',
       'test/postgres/document-tax.test.ts',
       'test/postgres/document-templates.test.ts',
       'test/postgres/ledger-books-by-hand.test.ts',

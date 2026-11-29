@@ -231,6 +231,40 @@
           "expected": "a version started before a live assessment it would contradict"
         }
       ]
+    },
+    {
+      "name": "tax2-issue-grand-total",
+      "claim": "An issue of a taxed document freezes the previewed GRAND total; a figure leaving the tax out refuses.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "      if (units(prepared.arguments.total, scale) !== grand)\n        return refused('openItem.totalChanged');",
+      "replacement": "      if (false as boolean)\n        return refused('openItem.totalChanged');",
+      "test": {
+        "files": ["test/postgres/document-tax-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tax-issue.test.ts",
+          "name": "an invoice freezes subtotal, tax and grand total from its stored lines",
+          "expected": "an issue froze a total that leaves the tax out"
+        }
+      ]
+    },
+    {
+      "name": "tax2-void-withdraws",
+      "claim": "A voided document's tax assessment is marked withdrawn.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "    await client.query('SELECT platform.open_item_withdraw_tax($1,$2,$3)', [",
+      "replacement": "    await client.query('SELECT $1::uuid, $2::text, $3::uuid', [",
+      "test": {
+        "files": ["test/postgres/document-tax-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tax-issue.test.ts",
+          "name": "a void marks the assessment withdrawn; an untaxed company refuses output tax",
+          "expected": "a voided invoice left its output tax live"
+        }
+      ]
     }
   ]
 }
