@@ -19,6 +19,11 @@
           "file": "test/unit/open-item-customize.test.ts",
           "name": "a payable document declared in the app compiles payable on every binding",
           "expected": "a payable document was declared receivable"
+        },
+        {
+          "file": "test/unit/open-item-customize.test.ts",
+          "name": "unsafe declarations are refused, typed",
+          "expected": "an application across directions was accepted"
         }
       ]
     },

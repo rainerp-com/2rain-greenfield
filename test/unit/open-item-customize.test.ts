@@ -59,9 +59,13 @@ const artifacts = (release: { stagedArtifacts: unknown }) =>
   (release.stagedArtifacts as { canonicalBytes: Uint8Array }[])
     .map(({ canonicalBytes }) => new TextDecoder().decode(canonicalBytes))
     .join('\n');
-const refusal = (chain: readonly unknown[], from = base) => {
+const refusal = (
+  chain: readonly unknown[],
+  from = base,
+  message = 'the declaration was accepted',
+) => {
   const result = apply(chain, from);
-  assert.equal(result.status, 'refused', JSON.stringify(result));
+  assert.equal(result.status, 'refused', message);
   return result as { code: string; message: string };
 };
 
@@ -192,17 +196,21 @@ test('unsafe declarations are refused, typed', () => {
   const role = (patch: Record<string, unknown>) =>
     refusal([...patches, ...rolePatches.slice(0, 1), patch]);
   // An application across directions: a payable never settles a receivable.
-  const crossed = refusal([
-    ...patches,
-    rolePatches[0],
-    declareItem(
-      'receipt',
-      'credit',
-      { amountField: receipt('amount') },
-      'payable',
-    ),
-    declareApplication('receipt_application', 'receipt'),
-  ]);
+  const crossed = refusal(
+    [
+      ...patches,
+      rolePatches[0],
+      declareItem(
+        'receipt',
+        'credit',
+        { amountField: receipt('amount') },
+        'payable',
+      ),
+      declareApplication('receipt_application', 'receipt'),
+    ],
+    base,
+    'an application across directions was accepted: a payable would settle a receivable',
+  );
   assert.equal(crossed.code, 'CUSTOMIZE_OPEN_ITEM_CONFLICT');
   assert.match(crossed.message, /payable never settles a receivable/u);
   // Its source must be a declared credit-side item.
