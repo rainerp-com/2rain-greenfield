@@ -1,5 +1,7 @@
 # MERGE-QUEUE-1 — Full CI on the cumulative merge-group commit
 
+- **CI tier:** full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46249239253 (TRAIN-AK train full)
+
 - Built on `packet/MERGE-QUEUE-1`. The orchestrator owns the Critical read, PR run citation and queue pilot.
 - Every merge group and queue ref requires full reachability. A successful full promotion can satisfy the gate on pull requests and workflow dispatches outside the queue. Main may reuse a successful exact-SHA queue attempt with its named full reachability job.
 - Train rules retain the red-main check and refuse commits reachable from live main queue refs. Migration and rung PRs use trains until control 4 is green and HOT-FILES-1 lands on main.

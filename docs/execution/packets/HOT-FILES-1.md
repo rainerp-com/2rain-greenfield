@@ -1,6 +1,7 @@
 # HOT-FILES-1 · The three train hot files become per-packet edits
 
 Status: READY FOR A TRAIN (gate packet, Critical; Fable gate review MERGE, HOT-FILES-1-review.result.txt; fix round 97a3b4181 + 308107bd4, test/gate code only). Built from d53d55e38 (63a9a4503); re-derived on main's CI-11/CI-12/TRAIN-AH layout as a two-parent merge of main into `packet/HOT-FILES-1`. No packet full run (rule 24.5): the train full is the first CI run of the 50-shard `run-postgres-suite` wiring.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46249239253 (TRAIN-AK train full)
 
 - **Coverage decisions** (general form: any reviewed record split into a reviewed base plus one file per change, generated parts derived): `coverage-decisions.json` is the digest-free base, `decisions/<id>.json` per packet, digests derived in build mode, `coverage-digests.json` required in strict mode. Port: main's 11 new obligation kinds moved into the base; the derived document deep-equals main's committed `coverage-decisions.json`.
 - **Shards** (general form: a file declares its own suite membership): each PostgreSQL file's first line is `// postgres-suite: <id> (estimate <s> s)`; package scripts run `run-postgres-suite.ts <id>`; no catch-all, an untagged or unknown-suite file is refused. Port: tags written from main's expanded producer argv (50 shards, 3 composed, commercial, sales, 3 inventory), not re-packed: all 74 producers have the same file sets as main and the estimate map is identical (91 files). Only run order inside a suite changes (sorted by path).
