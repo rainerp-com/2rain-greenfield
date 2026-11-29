@@ -43,10 +43,12 @@ Local gates at `d5079e94`, all green:
 - `test:unit` (661/661)
 - `test:compiler` (217/217)
 - `test:agent` (98/98)
+- `test:integration` (400/400, 2 skipped)
+- `check:language-coverage` (PASS, 3747 obligations)
 
-`check:language-coverage` and `test:integration` were not finished locally. `test:integration`
-waited 300 s on the shared test lock (another lane's PostgreSQL suite held it) and exited 75, so
-coverage had no fresh integration evidence. The train's full run covers both.
+`test/postgres/booking-serving.test.ts` has not run on the merged tree. The controls run only
+`booking-availability.test.ts`, so the serving test's first PostgreSQL run after the
+DOCUMENT-POSTING merge is the train's full run.
 
 The six controls are in `test/evidence/BOOKING-2.expected-red.json`. They cover: hold counted as
 taken, hold expiry at deadline equality, cancelled frees, the company-scoped availability permission,
