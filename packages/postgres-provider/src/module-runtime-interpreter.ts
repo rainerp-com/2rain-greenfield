@@ -1873,6 +1873,22 @@ async function prepareMutation(
   // Prior image, for every effect that consumes an existing record. This is
   // what stops a mutation of already-terminal evidence.
   requirePrecondition(request.definition.precondition, prior.values, 'prior');
+  // X3: a transition guard reads the STORED row, locked FOR UPDATE above
+  // (bindings present), and its links in the row's own company, inside this
+  // move's transaction and before the UPDATE; a refusal writes nothing.
+  if (kind === 'transitionStateEffect' && bindings.length)
+    await requireFormulaValidation(
+      client,
+      request,
+      storage,
+      entity,
+      input,
+      bindings,
+      pinnedBusinessDate,
+      authorizedValidationReads,
+      prior,
+      true,
+    );
   if (kind === 'updateRecordEffect') {
     // Projected image, a SEPARATE obligation. Without it an update could move
     // a record INTO the guarded state -- the prior image passes, and the row
@@ -1969,6 +1985,7 @@ async function requireFormulaValidation(
   pinnedBusinessDate: string | null,
   authorizedValidationReads: ReadonlySet<string>,
   prior?: RawRecord,
+  transitionGuard = false,
 ): Promise<void> {
   const watched = new Map(
     bindings.flatMap(({ watchedFields }) => Object.entries(watchedFields)),
@@ -2049,14 +2066,22 @@ async function requireFormulaValidation(
       authorizedValidationReads,
       prior,
     )),
-    ...(previousValues
+    // X3: a guard is decided on the stored row every time, never skipped as
+    // "nothing watched changed".
+    ...(previousValues && !transitionGuard
       ? { previousValues, updatedFieldIds: Object.keys(input.patch) }
       : {}),
   })[0];
   if (first)
-    throw failure(first.code, first.message, first.ruleId, {
-      fieldAnchors: JSON.stringify(first.fieldAnchors),
-    });
+    throw failure(
+      // X3: false, unknown, unreadable and malformed all refuse the move
+      // with one code, so an unreadable linked operand never passes and the
+      // refusal tells nothing about another company's row.
+      transitionGuard ? 'MODULE_TRANSITION_GUARD_REFUSED' : first.code,
+      first.message,
+      first.ruleId,
+      { fieldAnchors: JSON.stringify(first.fieldAnchors) },
+    );
 }
 
 async function loadFormulaPaths(

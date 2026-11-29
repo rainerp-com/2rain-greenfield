@@ -1490,8 +1490,16 @@ function assertFormulaScenarioCoverage(
       'VERIFICATION_FORMULA_RULE_MISMATCH',
       `Verification requires the compiled satisfying example and every bound rule's refusal for ${subject}.`,
     );
+  // X3: a transition guard's moves are no verification operations and carry
+  // no write witness (guard witnesses are owed by the finish lane). A create
+  // or update missing from the catalog still fails closed: its scenario then
+  // outnumbers this set.
   const expected = new Set(
-    bindings.flatMap(({ rule }) => rule.boundOperationIds),
+    bindings
+      .flatMap(({ rule }) => rule.boundOperationIds)
+      .filter((operationId) =>
+        operations.some((entry) => entry.operationId === operationId),
+      ),
   );
   if (expected.size !== scenarios.length || expected.size !== proofs.length)
     throw invalid('the bound operations');

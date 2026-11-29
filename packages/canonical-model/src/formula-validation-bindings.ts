@@ -359,12 +359,29 @@ function sameType(
   );
 }
 
+/**
+ * X3: whether a rule guards lifecycle moves. It does when any operation it
+ * binds is a transition; the binder then requires that every one is.
+ */
+export function isTransitionGuard(
+  rule: Pick<FormulaValidationRule, 'boundOperationIds'>,
+  revision: Pick<Revision, 'operations'>,
+): boolean {
+  const ids = new Set(rule.boundOperationIds);
+  return revision.operations.some(
+    (operation) =>
+      ids.has(operation.operationId) &&
+      operation.effect.kind === 'transitionStateEffect',
+  );
+}
+
 export function bindLiteralValidation(
   rule: FormulaValidationRule,
   revision: Pick<
     Revision,
     'entities' | 'fields' | 'operations' | 'relations' | 'queries'
-  >,
+  > &
+    Partial<Pick<Revision, 'stateMachines'>>,
 ): FormulaValidationBinding {
   if (
     !revision.entities.some(
@@ -381,20 +398,38 @@ export function bindLiteralValidation(
       message: 'Bind each create or update operation once.',
     };
   }
+  // X3: a rule bound to lifecycle moves is a transition guard (`requires`).
+  // It binds moves only, never a write as well, so each rule keeps one
+  // meaning: a write rule checks a changed candidate, a guard the stored row.
+  const guard = isTransitionGuard(rule, revision);
+  // A move belongs to the record type whose active machine declares it.
+  const guardedEntity = (transitionId: string) =>
+    (revision.stateMachines ?? []).some(
+      (machine) =>
+        machine.lifecycle !== 'retired' &&
+        machine.entity.targetId === rule.targetId &&
+        machine.transitions.some(
+          (transition) => transition.transitionId === transitionId,
+        ),
+    );
   const operations = revision.operations.filter(
     (operation) =>
       operationIds.has(operation.operationId) &&
       operation.lifecycle === 'active' &&
       operation.tier === 'o0' &&
-      (operation.effect.kind === 'createRecordEffect' ||
-        operation.effect.kind === 'updateRecordEffect') &&
-      operation.effect.entity.targetId === rule.targetId,
+      (operation.effect.kind === 'transitionStateEffect'
+        ? guard && guardedEntity(operation.effect.transition.targetId)
+        : !guard &&
+          (operation.effect.kind === 'createRecordEffect' ||
+            operation.effect.kind === 'updateRecordEffect') &&
+          operation.effect.entity.targetId === rule.targetId),
   );
   if (operations.length !== operationIds.size) {
     return {
       status: 'refused',
-      message:
-        'Bind the rule to active create and update operations for this record type.',
+      message: guard
+        ? 'Bind a transition guard to active moves of this record type only.'
+        : 'Bind the rule to active create and update operations for this record type.',
     };
   }
 
