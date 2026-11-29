@@ -4,3 +4,14 @@ RULES: branch packet/<PACKET named in your prompt> from origin/main; push ONLY t
 REPORT: docs/execution/packets/<PACKET named in your prompt>.md, <=15 lines: Status (BUILT / SKELETON / STOPPED), tip, evidence URLs + results, what it adds (most general form), what stays narrow, review focus (silent-harm questions; Critical only), owed before first tenant. Push it last.
 EVIDENCE COVERAGE (2026-11-29): when your change alters a refusal code, error message or stored shape, `git grep` every test file that pins the old text (test/postgres, test/integration, test/unit, apps/web/test) and run each affected PostgreSQL file on CI in files mode (several dispatches of up to 5), not only your own packet's files. A packet once went red in a train because an older isolation test pinned the refusal code it changed.
 GATE INTEGRITY (2026-11-29): never edit or reword a review or read you were given (docs/design-notes/reads/*), and never edit a gate script, CI check, expected-red manifest semantics or test assertion just to make a gate pass. If a gate refuses what you believe is correct, STOP: write the record with Status STOPPED, say which gate and why, and push.
+
+KNOWN BUG CLASSES CHECKLIST (2026-11-29; every builder passes this BEFORE review, and the record says "checklist: pass" with one line per item that applies):
+1. Company scope: every read of another record (link target, child rows, lookups, aggregates) is scoped to the caller's company and read grant; foreign and unknown ids give byte-identical errors (no existence oracle).
+2. Feature presence is decided from the declaration, NEVER from `floor === SOME_READER`; floors only via the ladder/registry.
+3. Declared date-time fields store a SavedDateTime OBJECT; compare its instant, never only JSON strings.
+4. Absent/withheld operands withhold; never read NULL or missing as 0.
+5. CREATE OR REPLACE / DROP of an existing SQL object: re-point every expected-red control that targets it (run test/architecture/expected-red-live-target.test.ts).
+6. Every writer path (engine, executor, import, workflow, AI operator) goes through the same check you add.
+7. Evidence covers every test that greps a refusal code or message you changed (EVIDENCE COVERAGE RULE).
+8. A mutation keeps every bound $n referenced.
+LOCAL SUITES (cloud lanes): a cloud lane does not load the laptop, so it MAY run the whole unit and integration suites in its own container, and should when it changes shared code. CI full runs remain the proof.
