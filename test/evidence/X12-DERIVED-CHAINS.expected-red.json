@@ -1,0 +1,245 @@
+{
+  "version": 1,
+  "packet": "X12-DERIVED-CHAINS",
+  "entries": [
+    {
+      "name": "x12-derived-evaluation-order",
+      "claim": "A record type's derived values are pinned in dependency order, not declaration or field-ID order (wrong evaluation order).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "    derived = ordered;",
+      "replacement": "    void ordered;",
+      "test": {
+        "files": ["test/unit/derived-chains.test.ts"],
+        "namePattern": "^X12 binder: line derivations are ordered by dependency, not by field ID or declaration order$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/derived-chains.test.ts",
+          "name": "X12 binder: line derivations are ordered by dependency, not by field ID or declaration order",
+          "expected": "the derived values are not in evaluation order"
+        }
+      ]
+    },
+    {
+      "name": "x12-dependent-reads-new-value",
+      "claim": "Each derived value reads the values before it as this write leaves them (a missed recompute).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    values[field.fieldId] = value;",
+      "replacement": "    void value;",
+      "test": {
+        "files": ["test/postgres/derived-chains.test.ts"],
+        "namePattern": "^X12 chain: line amount -> allowance -> net -> subtotal -> total, each recomputed once from the new input, and the total withheld with its subtotal$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/derived-chains.test.ts",
+          "name": "X12 chain: line amount -> allowance -> net -> subtotal -> total, each recomputed once from the new input, and the total withheld with its subtotal",
+          "expected": "a line create did not derive its chain in dependency order"
+        }
+      ]
+    },
+    {
+      "name": "x12-cycle-refused",
+      "claim": "A cycle of derived values is refused at compile, by name (a cycle admitted).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "  if (cycle) return { status: 'cycle', cycle };",
+      "replacement": "  if (cycle && false) return { status: 'cycle', cycle };",
+      "test": {
+        "files": ["test/unit/derived-chains.test.ts"],
+        "namePattern": "^X12 binder: a cycle is refused at compile, by name$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/derived-chains.test.ts",
+          "name": "X12 binder: a cycle is refused at compile, by name",
+          "expected": "a cycle of derived values was admitted"
+        }
+      ]
+    },
+    {
+      "name": "x12-reader-refuses-out-of-order",
+      "claim": "A reader refuses a pinned derived list whose order is not the evaluation order.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "  // evaluated before every value that reads it (and nothing reads itself).\n  if (!inEvaluationOrder(out)) return null;",
+      "replacement": "  // evaluated before every value that reads it (and nothing reads itself).\n  if (false) return null;",
+      "test": {
+        "files": ["test/unit/derived-chains.test.ts"],
+        "namePattern": "^X12 reader: a pinned derived list out of evaluation order is refused, so no reader evaluates a dependent first$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/derived-chains.test.ts",
+          "name": "X12 reader: a pinned derived list out of evaluation order is refused, so no reader evaluates a dependent first",
+          "expected": "an out-of-order pinned derived list was read"
+        }
+      ]
+    },
+    {
+      "name": "x12-derived-total-order",
+      "claim": "Derived totals are pinned after the derived totals they read.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "    derivedTotals.set(entityId, Object.freeze([...order.order]));",
+      "replacement": "    derivedTotals.set(entityId, Object.freeze([...list]));",
+      "test": {
+        "files": ["test/unit/derived-chains.test.ts"],
+        "namePattern": "^X12 binder: a derived total chained through another is ordered after it$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/derived-chains.test.ts",
+          "name": "X12 binder: a derived total chained through another is ordered after it",
+          "expected": "a derived total is not after the derived total it reads"
+        }
+      ]
+    },
+    {
+      "name": "x12-derived-total-withheld",
+      "claim": "A derived total that reads a withheld total is withheld, never shown as absent or computed.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          withheld.includes(operand) || !Object.hasOwn(values, operand),",
+      "replacement": "          false,",
+      "test": {
+        "files": ["test/postgres/derived-chains.test.ts"],
+        "namePattern": "^X12 chain: line amount -> allowance -> net -> subtotal -> total, each recomputed once from the new input, and the total withheld with its subtotal$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/derived-chains.test.ts",
+          "name": "X12 chain: line amount -> allowance -> net -> subtotal -> total, each recomputed once from the new input, and the total withheld with its subtotal",
+          "expected": "a total over a withheld subtotal was not withheld"
+        }
+      ]
+    },
+    {
+      "name": "x12-admission-rows",
+      "claim": "A stored computation is refused at Customize admission while its record type holds rows (ADR-0094 gaps b and c).",
+      "file": "packages/postgres-provider/src/derived-value-admission.ts",
+      "original": "    if (held.rowCount) throw new StoredComputationOnRowsRefusal(entityId);",
+      "replacement": "    if (held.rowCount && false) throw new StoredComputationOnRowsRefusal(entityId);",
+      "test": {
+        "files": ["test/postgres/derived-chains.test.ts"],
+        "namePattern": "^X12 member: a tenant drafts and approves the chain through Customize on empty tables; once records exist a stored computation is refused by name at approval, at activation and at rollback, and a derived total is not$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/derived-chains.test.ts",
+          "name": "X12 member: a tenant drafts and approves the chain through Customize on empty tables; once records exist a stored computation is refused by name at approval, at activation and at rollback, and a derived total is not",
+          "expected": "a stored computation was admitted over existing records"
+        }
+      ]
+    },
+    {
+      "name": "x12-activate-rows-under-swap",
+      "claim": "Every activation and rollback, whichever caller asks for it (Customize, a rollback, the staff verifier), is refused inside the kernel's swap, after the pointer row is locked, when a record type whose stored computation the move changes holds a committed live row (fix round 1, moved into the kernel in fix round 2 / X12-check B2).",
+      "file": "packages/postgres-provider/src/release-activation-service.ts",
+      "original": "        locked.release_id !== null &&",
+      "replacement": "        false &&",
+      "test": {
+        "files": ["test/postgres/derived-chains.test.ts"],
+        "namePattern": "^(X12 member: .*|X12 fix round 2: the kernel swap .*)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/derived-chains.test.ts",
+          "name": "X12 member: a tenant drafts and approves the chain through Customize on empty tables; once records exist a stored computation is refused by name at approval, at activation and at rollback, and a derived total is not",
+          "expected": "a stored computation approved on empty tables went live over records saved after its approval"
+        },
+        {
+          "file": "test/postgres/derived-chains.test.ts",
+          "name": "X12 fix round 2: the kernel swap checks committed rows for a caller that supplies no check, under either swap role, and a table a rolled-back release left behind is checked",
+          "expected": "a kernel activation with no caller check went live over committed records"
+        }
+      ]
+    },
+    {
+      "name": "x12-absent-total-no-default",
+      "claim": "An absence default may not name a total or derived total in a derived total (fix round 2: an absent subtotal read as a number, a partial sum).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "        rollupTypes.get(entry.fieldId)?.entityId === declaration.entityId ||",
+      "replacement": "        false ||",
+      "test": {
+        "files": ["test/unit/derived-chains.test.ts"],
+        "namePattern": "^X12 fix round: an absence default on a total in a derived total is refused, so an absent subtotal never reads as a number$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/derived-chains.test.ts",
+          "name": "X12 fix round: an absence default on a total in a derived total is refused, so an absent subtotal never reads as a number",
+          "expected": "an absence default on a total was admitted"
+        }
+      ]
+    },
+    {
+      "name": "x12-no-core-written-operand",
+      "claim": "A stored derived value may not read a figure the core writes on an open item or taxed document (fix round 3: a stored value never re-derived after issue or payment).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      if (written)",
+      "replacement": "      if (written && false)",
+      "test": {
+        "files": ["test/unit/derived-chains.test.ts"],
+        "namePattern": "^X12 fix round: a stored derived value cannot read a figure the core writes on an open item or a taxed document$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/derived-chains.test.ts",
+          "name": "X12 fix round: a stored derived value cannot read a figure the core writes on an open item or a taxed document",
+          "expected": "the balance was read"
+        }
+      ]
+    },
+    {
+      "name": "x12-swap-probe-reads-rows",
+      "claim": "The swap's row probe (module_table_holds_live_rows, on the swap transaction's own client) sees a committed live row on the swap's own client; neither swap role (runtime, staff verifier) reads a module table itself (X12-check B2).",
+      "file": "packages/postgres-provider/src/derived-value-admission.ts",
+      "original": "    if (held.rows[0]?.held === true)",
+      "replacement": "    if (held.rows[0]?.held === true && false)",
+      "test": {
+        "files": ["test/postgres/derived-chains.test.ts"],
+        "namePattern": "^X12 fix round 2: the kernel swap checks committed rows for a caller that supplies no check, under either swap role, and a table a rolled-back release left behind is checked$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/derived-chains.test.ts",
+          "name": "X12 fix round 2: the kernel swap checks committed rows for a caller that supplies no check, under either swap role, and a table a rolled-back release left behind is checked",
+          "expected": "the swap probe did not see the committed line"
+        }
+      ]
+    },
+    {
+      "name": "x12-rolled-back-table-checked",
+      "claim": "A stored computation on a record type the live release does not store is still checked against the physical table the candidate names, so rows a rolled-back release left behind refuse it (X12-check B3).",
+      "file": "packages/postgres-provider/src/derived-value-admission.ts",
+      "original": "  const named = [physicalTables(view(live)), physicalTables(view(next))];",
+      "replacement": "  const named = [physicalTables(view(live))];",
+      "test": {
+        "files": ["test/postgres/derived-chains.test.ts"],
+        "namePattern": "^X12 fix round 2: the kernel swap checks committed rows for a caller that supplies no check, under either swap role, and a table a rolled-back release left behind is checked$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/derived-chains.test.ts",
+          "name": "X12 fix round 2: the kernel swap checks committed rows for a caller that supplies no check, under either swap role, and a table a rolled-back release left behind is checked",
+          "expected": "a stored computation was admitted over rows a rolled-back release left behind"
+        }
+      ]
+    },
+    {
+      "name": "x12-derived-pins-bound",
+      "claim": "Release admission refuses, as DERIVED_VALUE_PROJECTION_CONTRACT_MISMATCH, any get's derivedTotals or create/update's derivedFields (operands, evaluation order, absence defaults, presence) that differ from the binder's output for the stored definition (X12-check B4).",
+      "file": "packages/postgres-provider/src/release-repository.ts",
+      "original": "  const differs = (expected: unknown, actual: unknown) =>",
+      "replacement": "  const differs = (expected: unknown, actual: unknown) => false &&",
+      "test": {
+        "files": ["test/postgres/releases.test.ts"],
+        "namePattern": "^X12 fix round 2: release admission binds every pinned derived value and derived total to the stored definition, both ways$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/releases.test.ts",
+          "name": "X12 fix round 2: release admission binds every pinned derived value and derived total to the stored definition, both ways",
+          "expected": "a forged derived pin was admitted"
+        }
+      ]
+    }
+  ]
+}

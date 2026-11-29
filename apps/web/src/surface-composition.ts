@@ -1,7 +1,7 @@
 import type { CompiledLogicalField } from './surface-contract.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import { SavedAddressSchema } from '@north-star/canonical-model';
-import { recordZoneText } from './date-time-field.js';
+import { displayInstant, recordZoneText } from './date-time-field.js';
 import { readCivilDate } from '../../../packages/runtime/src/civil-date.js';
 import { randomUUID } from 'node:crypto';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
@@ -379,13 +379,7 @@ export function displayFieldValue(
     field?.kind === 'dateTimeFieldType' &&
     Number.isFinite(Date.parse(result))
   )
-    return (
-      new Intl.DateTimeFormat('en', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-        timeZone: 'UTC',
-      }).format(new Date(result)) + ' UTC'
-    );
+    return displayInstant(result, 'UTC') + ' UTC';
   return result;
 }
 

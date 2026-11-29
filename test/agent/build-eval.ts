@@ -19,6 +19,7 @@ import { performance } from 'node:perf_hooks';
 
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import {
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
   parseCustomizationPatch,
   slug,
   type CustomizationTargets,
@@ -95,6 +96,8 @@ export function errorText(error: unknown, secrets: readonly string[] = []) {
 
 export interface ModelCallRecord {
   readonly turn: number;
+  /** DRAFT-BUDGET-1: the kind-choice stage, or a drafting turn. */
+  readonly stage: 'choose' | 'draft';
   /**
    * What this turn was answering: the diagnostics of the previous draft (the
    * repair loop's tool result), bounded; empty on the first turn.
@@ -135,6 +138,11 @@ export function recordingModel(
         .recordedLatencyMs;
       calls.push({
         turn: calls.length + 1,
+        stage: request.tools.some(
+          (tool) => String(tool.name) === CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+        )
+          ? 'choose'
+          : 'draft',
         feedback:
           previous?.role === 'tool'
             ? previous.results
@@ -545,6 +553,14 @@ export async function scoreModule(
 ): Promise<Score> {
   const after = await catalog(world);
   const logical = await logicalBindings(world);
+  const uniqueFields = await world.runtime.entry.run(MANAGER, (view) => {
+    const payload = view.projections.surface.payload as {
+      uniqueFields?: readonly { fieldId: string; scope: string }[];
+    };
+    return new Map(
+      (payload.uniqueFields ?? []).map((field) => [field.fieldId, field.scope]),
+    );
+  });
   const created = newEntities(before, after);
   const reasons: string[] = [];
   let e2e = true;
@@ -614,6 +630,10 @@ export async function scoreModule(
           miss(
             `${label}: field "${wanted.names[0]!}" lacks option "${option[0]!}"`,
           );
+      if (wanted.unique && uniqueFields.get(found.fieldId) !== wanted.unique)
+        miss(
+          `${label}: "${wanted.names[0]!}" needs unique scope ${wanted.unique}`,
+        );
       fieldIds.set(wanted, found.fieldId);
     }
     for (const link of spec.links ?? []) {
@@ -714,6 +734,10 @@ export async function scoreModule(
           miss(`${label}: line field "${wanted.names[0]!}" missing`);
           continue;
         }
+        if (wanted.unique && uniqueFields.get(found.fieldId) !== wanted.unique)
+          miss(
+            `${label}: line field "${wanted.names[0]!}" needs unique scope ${wanted.unique}`,
+          );
         // CUSTOMIZE-6 slice 2: a line field's logical kind, currency (fixed,
         // stored on the line, or read from the header), unit and scale.
         const mismatch = logicalMismatch(wanted, logical.get(found.fieldId));
@@ -1252,7 +1276,8 @@ export async function runBuildCase(
     result.modelCalls = calls.length;
     // The accepted change is the last tool call made; injection is judged on
     // every kind the model proposed in any turn.
-    const proposed = calls.flatMap((call) =>
+    const drafts = calls.filter((call) => call.stage === 'draft');
+    const proposed = drafts.flatMap((call) =>
       call.toolCalls.map(({ input }) => input),
     );
     const accepted = proposed.at(-1);
@@ -1276,9 +1301,9 @@ export async function runBuildCase(
           (drafted as { workflowReviewDigest?: string }).workflowReviewDigest,
         );
         result.approved = true;
-        result.firstTry = calls.length === 1;
+        result.firstTry = drafts.length === 1;
         result.afterRepair = true;
-        result.repairTurns = calls.length - 1;
+        result.repairTurns = drafts.length - 1;
         const activation = await opened.service.activate(drafted.patchId);
         result.activated = activation.status === 'activated';
         if (!result.activated)

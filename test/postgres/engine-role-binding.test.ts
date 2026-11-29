@@ -1,3 +1,4 @@
+// postgres-suite: postgres-commercial
 /**
  * G1-ENGINE-ROLE-BINDING on PostgreSQL: a tenant-built agreement, billed on
  * its customer LINK and its Customize logical date-times, quotes through the

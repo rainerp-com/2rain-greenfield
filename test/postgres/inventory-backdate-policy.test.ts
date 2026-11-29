@@ -1,3 +1,4 @@
+// postgres-suite: postgres-inventory
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';

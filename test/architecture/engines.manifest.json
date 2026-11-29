@@ -47,7 +47,8 @@
         "packages/compiler/src/billing.ts",
         "db/migrations/0051_billing_rate_tables.sql",
         "db/migrations/0057_billing_publication.sql",
-        "db/migrations/0068_billing_publication_xid.sql"
+        "db/migrations/0068_billing_publication_xid.sql",
+        "db/migrations/0084_billing_pricing_identity.sql"
       ]
     },
     {

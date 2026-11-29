@@ -224,13 +224,27 @@ export function selectRange(base, tip, packetRef = false) {
   return plan;
 }
 
+export function isQueueRun(eventName, ref) {
+  return (
+    eventName === 'merge_group' ||
+    ref.startsWith('refs/heads/gh-readonly-queue/')
+  );
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
   const pr = event.pull_request;
   const head = git('rev-parse', 'HEAD').trim();
   const main = process.env.GITHUB_REF === 'refs/heads/main';
   const mainPush = main && process.env.GITHUB_EVENT_NAME === 'push';
+  const queue = isQueueRun(
+    process.env.GITHUB_EVENT_NAME,
+    process.env.GITHUB_REF,
+  );
+  if (queue && head !== process.env.GITHUB_SHA)
+    throw new Error('Queue CI must execute the exact queue commit');
   const forced =
+    queue ||
     (main && !mainPush) ||
     event.inputs?.tier === 'full' ||
     (pr && pr.head.repo.full_name !== process.env.GITHUB_REPOSITORY);
