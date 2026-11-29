@@ -613,6 +613,31 @@ test(
               );
             }
           }
+          await world.invoke('custom_specification_update', {
+            recordId: owner.recordId,
+            expectedRevision: 1,
+            patch: { [o.baseCodeId]: 'BOX' },
+          });
+          const remeasured = await world.invoke(
+            'custom_cut_ticket_create',
+            command(cut, 'cut_ticket', '1', 'BOX'),
+          );
+          assert.equal(remeasured.readBack?.values[cut.baseCodeId], 'BOX');
+          assert.equal(Number(remeasured.readBack?.values[cut.fieldId]), 1);
+          const oldBasis = await world.invoke('custom_cut_ticket_update', {
+            recordId: fractional.readBack!.recordId,
+            expectedRevision: 2,
+            patch: {
+              'northstar.app:field.custom_cut_ticket_name': 'Retained basis',
+            },
+          });
+          assert.equal(oldBasis.readBack?.values[cut.baseCodeId], 'EA');
+          assert.equal(Number(oldBasis.readBack?.values[cut.fieldId]), 0.5);
+          await world.invoke('custom_specification_update', {
+            recordId: owner.recordId,
+            expectedRevision: 2,
+            patch: { [o.baseCodeId]: 'EA' },
+          });
           // Archive every converted business row before probing the previous release.
           for (const [b, local] of [
             [cut, 'cut_ticket'],

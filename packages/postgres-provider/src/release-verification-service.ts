@@ -2635,15 +2635,28 @@ class SemanticVerificationExecutor {
         );
       return { record, row, receipt };
     };
-    const independent = (value: unknown) =>
-      typeof value === 'string' && /^-?\d+\.\d+$/u.test(value)
+    const decimals = new Set(
+      op.inputContract?.fields
+        .filter((f) =>
+          [
+            'exactDecimalFieldType',
+            'quantityFieldType',
+            'moneyFieldType',
+          ].includes(f.fieldKind),
+        )
+        .map((f) => f.fieldId),
+    );
+    const independent = (id: string, value: unknown) =>
+      decimals.has(id) &&
+      typeof value === 'string' &&
+      /^-?\d+\.\d+$/u.test(value)
         ? value.replace(/0+$/u, '').replace(/\.$/u, '')
         : value;
     const base = await save(await input(w.base, '-first'));
     const expectedBase = this.#resolveInput(w.base, aliases).values;
     if (
       Object.entries(expectedBase).some(
-        ([key, v]) => independent(base.row.values[key]) !== v,
+        ([key, v]) => independent(key, base.row.values[key]) !== v,
       ) ||
       w.base.omit?.some((key) => base.row.values[key] != null)
     )
@@ -2684,7 +2697,7 @@ class SemanticVerificationExecutor {
     if (
       (a * n) % d !== 0n ||
       Object.entries(expected).some(
-        ([id, v]) => independent(accepted.row.values[id]) !== v,
+        ([id, v]) => independent(id, accepted.row.values[id]) !== v,
       )
     )
       throw failure(
