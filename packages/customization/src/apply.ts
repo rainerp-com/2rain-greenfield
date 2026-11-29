@@ -24,6 +24,7 @@ import { declareDocumentTax } from './apply/document-tax.js';
 import { addDateTimeField, addField } from './apply/field.js';
 import { addLayoutRevision } from './apply/layout.js';
 import { declareLifecycle, extendLifecycle } from './apply/lifecycle.js';
+import { requireApproval } from './apply/approval.js';
 import { addLineTable } from './apply/line-table.js';
 import { addLink } from './apply/link.js';
 import { arrangeLayout, saveListView } from './apply/list-view.js';
@@ -239,6 +240,8 @@ export function applyOne(
       return declareLifecycle(authored, patch);
     case 'extendLifecycle':
       return extendLifecycle(authored, patch);
+    case 'requireApproval':
+      return requireApproval(authored, patch);
     case 'declareDocumentTax':
       return declareDocumentTax(authored, patch, previous);
     case 'addRecordTemplateBindingRevision':

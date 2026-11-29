@@ -1733,6 +1733,13 @@ function validateOwnedReferences(
         '$.stateMachines.transitions.permission',
         transition.transitionId,
       );
+      if (transition.approval)
+        check(
+          transition.approval.decider,
+          'permissionReference',
+          '$.stateMachines.transitions.approval.decider',
+          transition.transitionId,
+        );
     }
   }
   for (const surface of packageRevision.surfaces) {
@@ -2165,6 +2172,30 @@ function validateReferenceLocality(
       );
     }
     for (const transition of machine.transitions) {
+      // X30: the decider permission is a transition permission on this
+      // machine's own record type, so a grant is always checked in the
+      // record's company and never names another record type.
+      const decider = transition.approval
+        ? packageRevision.permissions.find(
+            (permission) =>
+              permission.permissionId === transition.approval!.decider.targetId,
+          )
+        : undefined;
+      if (
+        transition.approval &&
+        decider &&
+        (decider.action !== 'transition' ||
+          decider.resource.targetId !== machine.entity.targetId)
+      )
+        diagnostics.push(
+          diagnostic(
+            'CANON_STATE_MACHINE_LOCALITY',
+            '$.stateMachines.transitions.approval.decider',
+            "an approval's decider is a transition permission on the machine's record type",
+            "declare a transition permission whose resource is this machine's entity",
+            transition.transitionId,
+          ),
+        );
       if (
         stateOwner.get(transition.fromState.targetId) !== machine.machineId ||
         stateOwner.get(transition.toState.targetId) !== machine.machineId

@@ -189,6 +189,11 @@ export const DRAFTER_KINDS = {
     guidance:
       'Grow an existing lifecycle: new states (appended) and new actions between existing or new states, by label. Never rename, remove or reorder an existing state or action. At most twelve states in all.',
   },
+  requireApproval: {
+    input: member('requireApproval'),
+    guidance:
+      'One action of an existing lifecycle on a tenant record type needs an approval: the action runs only after a person holding the new "Approve <action>" permission approves the record as it is now; any later change to the record or its lines voids the approval. action is the action label. The requester cannot approve their own request unless requesterMayDecide is true. Never use it for first-party documents.',
+  },
   declareDocumentTax: {
     input: member('declareDocumentTax'),
     guidance:

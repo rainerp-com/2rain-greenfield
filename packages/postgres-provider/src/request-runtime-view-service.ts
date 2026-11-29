@@ -1,4 +1,8 @@
 import {
+  declaresMoveApprovals,
+  MOVE_APPROVAL_OPERATION_READER,
+} from '../../canonical-model/src/move-approval.js';
+import {
   DOCUMENT_POSTING_OPERATION_READER,
   hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
@@ -1107,6 +1111,8 @@ function definitionFromSnapshotRows(
   // TAX-2: the document-tax reader tops it, then the line-transition reader
   // (LINE-ROWS-1).
   const documentTaxes = hasDocumentTaxes(declarations.definition);
+  // X30: presence from the declaration; above the rule rungs.
+  const moveApprovals = declaresMoveApprovals(declarations.definition);
   const lineTransitions =
     lineTransitionGuards(
       declarations.definition as unknown as VersionedNormalizedApplicationPackage,
@@ -1122,25 +1128,28 @@ function definitionFromSnapshotRows(
     );
   if (
     // X12: a derived chain's reader tops the ladder.
-    lineTotals.chained
-      ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-      : hasOpenItemPostings(declarations.definition)
-        ? operationFloor !== OPEN_ITEM_POSTING_READER
-        : documentTaxes
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitions
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : documentPosting
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : openItems
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotals.operation
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : templates
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : booking
-                      ? operationFloor !== expectedBookingFloor
-                      : operationFloor >= BOOKING_OPERATION_READER
+    // X30: a move approval tops the ladder.
+    moveApprovals
+      ? operationFloor !== MOVE_APPROVAL_OPERATION_READER
+      : lineTotals.chained
+        ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+        : hasOpenItemPostings(declarations.definition)
+          ? operationFloor !== OPEN_ITEM_POSTING_READER
+          : documentTaxes
+            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+            : lineTransitions
+              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+              : documentPosting
+                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                : openItems
+                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                  : lineTotals.operation
+                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                    : templates
+                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                      : booking
+                        ? operationFloor !== expectedBookingFloor
+                        : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
@@ -1148,6 +1157,7 @@ function definitionFromSnapshotRows(
   const consumesRules = operationConsumesRules({
     lineTransitions,
     otherFeature:
+      moveApprovals ||
       documentPosting ||
       openItems ||
       lineTotals.operation ||
@@ -1203,6 +1213,7 @@ function definitionFromSnapshotRows(
       documentPosting,
       openItems,
       otherFeature:
+        moveApprovals ||
         templates ||
         booking ||
         usage ||
@@ -1228,6 +1239,7 @@ function definitionFromSnapshotRows(
       );
       if (
         (!lineTransitions &&
+          !moveApprovals &&
           !documentPosting &&
           !openItems &&
           !templates &&

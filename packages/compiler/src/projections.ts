@@ -1,5 +1,9 @@
 import { lowerDeclaredReports } from './declared-reports.js';
 import {
+  declaresMoveApprovals,
+  MOVE_APPROVAL_OPERATION_READER,
+} from '../../canonical-model/src/move-approval.js';
+import {
   DOCUMENT_TAX_OPERATION_READER,
   declaresDocumentTaxes,
 } from '../../canonical-model/src/document-tax.js';
@@ -390,36 +394,39 @@ export function lowerBaseProjectionPayloads(
   // reader (TAX-2, an issue's tax block), then the line-transition reader
   // (LINE-ROWS-1), then the document-posting reader (DOCUMENT-POSTING), then
   // the open-item reader (OPEN-ITEM-1).
-  const operationFloor = lineTotals.chained
-    ? DERIVED_CHAIN_OPERATION_READER
-    : hasOpenItemPostings(verificationPackageRevision)
-      ? OPEN_ITEM_POSTING_READER
-      : declaresDocumentTaxes(verificationPackageRevision)
-        ? DOCUMENT_TAX_OPERATION_READER
-        : lineTransitionGuards(verificationPackageRevision).size > 0
-          ? LINE_TRANSITION_OPERATION_READER
-          : hasDocumentPosting(verificationPackageRevision)
-            ? DOCUMENT_POSTING_OPERATION_READER
-            : declaresOpenItems(verificationPackageRevision)
-              ? OPEN_ITEM_OPERATION_READER
-              : lineTotals.derived.size ||
-                  lineTotals.createOnly.size ||
-                  lineTotals.totalled.size ||
-                  zeroComparesStoredMoney(verificationPackageRevision)
-                ? LINE_TOTALS_OPERATION_READER
-                : hasRecordTemplateBinding(verificationPackageRevision)
-                  ? RECORD_TEMPLATE_OPERATION_READER
-                  : hasBookingOperations(verificationPackageRevision)
-                    ? bookingReaderFloor(verificationPackageRevision)
-                    : formulaRules
-                      ? requiredFormulaValidationOperationReader(
-                          formulaRules.bindings.map(({ rule }) => rule),
-                        )
-                      : 'operationRoleNarrowings' in
-                            verificationPackageRevision &&
-                          verificationPackageRevision.operationRoleNarrowings
-                        ? 2
-                        : 1;
+  // X30: a move approval tops the ladder (the compiled effect carries it).
+  const operationFloor = declaresMoveApprovals(verificationPackageRevision)
+    ? MOVE_APPROVAL_OPERATION_READER
+    : lineTotals.chained
+      ? DERIVED_CHAIN_OPERATION_READER
+      : hasOpenItemPostings(verificationPackageRevision)
+        ? OPEN_ITEM_POSTING_READER
+        : declaresDocumentTaxes(verificationPackageRevision)
+          ? DOCUMENT_TAX_OPERATION_READER
+          : lineTransitionGuards(verificationPackageRevision).size > 0
+            ? LINE_TRANSITION_OPERATION_READER
+            : hasDocumentPosting(verificationPackageRevision)
+              ? DOCUMENT_POSTING_OPERATION_READER
+              : declaresOpenItems(verificationPackageRevision)
+                ? OPEN_ITEM_OPERATION_READER
+                : lineTotals.derived.size ||
+                    lineTotals.createOnly.size ||
+                    lineTotals.totalled.size ||
+                    zeroComparesStoredMoney(verificationPackageRevision)
+                  ? LINE_TOTALS_OPERATION_READER
+                  : hasRecordTemplateBinding(verificationPackageRevision)
+                    ? RECORD_TEMPLATE_OPERATION_READER
+                    : hasBookingOperations(verificationPackageRevision)
+                      ? bookingReaderFloor(verificationPackageRevision)
+                      : formulaRules
+                        ? requiredFormulaValidationOperationReader(
+                            formulaRules.bindings.map(({ rule }) => rule),
+                          )
+                        : 'operationRoleNarrowings' in
+                              verificationPackageRevision &&
+                            verificationPackageRevision.operationRoleNarrowings
+                          ? 2
+                          : 1;
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
@@ -1093,7 +1100,24 @@ function resolvedEffect(
   const transition = machine.transitions.find(
     (candidate) => candidate.transitionId === effect.transition.targetId,
   )!;
+  // X30: a declared approval travels in the compiled effect, with the
+  // decider's resource resolved here so the runtime never walks permissions.
+  const decider = transition.approval
+    ? packageRevision.permissions.find(
+        (permission) =>
+          permission.permissionId === transition.approval!.decider.targetId,
+      )
+    : undefined;
   return {
+    ...(transition.approval && decider
+      ? {
+          approval: {
+            deciderPermissionId: decider.permissionId,
+            deciderResourceId: decider.resource.targetId,
+            requesterMayDecide: transition.approval.requesterMayDecide === true,
+          },
+        }
+      : {}),
     entity: machine.entity,
     fromStateId: transition.fromState.targetId,
     kind: effect.kind,

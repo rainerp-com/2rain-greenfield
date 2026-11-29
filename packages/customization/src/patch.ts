@@ -287,6 +287,18 @@ const extendLifecycle = z
     message: 'an extension adds at least one state or action',
   });
 
+/**
+ * X30-APPROVAL-BLOCK: one action of a declared lifecycle needs an approval
+ * of the record's current version. The requester may not decide unless
+ * requesterMayDecide is true.
+ */
+const requireApproval = z.strictObject({
+  kind: z.literal('requireApproval'),
+  entity: canonicalId,
+  action: label,
+  requesterMayDecide: z.boolean().optional(),
+});
+
 const addLineTable = z.strictObject({
   kind: z.literal('addLineTable'),
   entity: canonicalId,
@@ -430,6 +442,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   addLineTable,
   declareLifecycle,
   extendLifecycle,
+  requireApproval,
   DeclareDocumentTaxSchema,
   arrangeLayout,
   saveListView,
@@ -570,6 +583,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addLineTable',
   'declareLifecycle',
   'extendLifecycle',
+  'requireApproval',
   'declareDocumentTax',
   'arrangeLayout',
   'addLayoutRevision',

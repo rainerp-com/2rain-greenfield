@@ -150,6 +150,12 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
       readonly schemaVersion: string;
       readonly targetId: string;
     };
+    /** X30-APPROVAL-BLOCK: the move needs a decision on the stored revision. */
+    readonly approval?: {
+      readonly deciderPermissionId: string;
+      readonly deciderResourceId: string;
+      readonly requesterMayDecide: boolean;
+    };
     readonly fromStateId: string;
     readonly kind: 'transitionStateEffect';
     readonly schemaVersion: string;
@@ -1690,6 +1696,7 @@ export function assertPinnedOperationDefinition(
     assertExactKeys(
       value.effect,
       [
+        ...(Object.hasOwn(value.effect, 'approval') ? ['approval'] : []),
         'entity',
         'fromStateId',
         'kind',
@@ -1700,6 +1707,30 @@ export function assertPinnedOperationDefinition(
       ],
       invalid,
     );
+    // X30-APPROVAL-BLOCK: a declared approval is closed and fully typed; a
+    // malformed one refuses the catalog rather than running the move unguarded.
+    if (Object.hasOwn(value.effect, 'approval')) {
+      const approval = value.effect.approval;
+      if (!isRecord(approval))
+        throw invalid('a move approval names its decider');
+      assertExactKeys(
+        approval,
+        ['deciderPermissionId', 'deciderResourceId', 'requesterMayDecide'],
+        invalid,
+      );
+      assertCanonicalId(
+        approval.deciderPermissionId,
+        'effect.approval.deciderPermissionId',
+        invalid,
+      );
+      assertCanonicalId(
+        approval.deciderResourceId,
+        'effect.approval.deciderResourceId',
+        invalid,
+      );
+      if (typeof approval.requesterMayDecide !== 'boolean')
+        throw invalid('a move approval states whether the requester decides');
+    }
     // Every nested reference is checked to the same depth the record arm
     // below checks its entity. Leaving `schemaVersion` untyped and the two
     // references unshaped admitted `{ ...valid, schemaVersion: 7,

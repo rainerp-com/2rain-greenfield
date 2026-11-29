@@ -1,0 +1,16 @@
+{
+  "packet": "X30-APPROVAL-BLOCK",
+  "rationale": {
+    "observedOutsideRelationScope": "X30-APPROVAL-BLOCK adds an optional approval block on a transition (its presence, decider reference kind and schemaVersion, kind, schemaVersion, and the optional requesterMayDecide); the absence of the new optional keys is observed because every first-party package omits them, which is an inventory correction and claims nothing executes.",
+    "unobserved": "X30-APPROVAL-BLOCK: the present approval block and requesterMayDecide are unobserved by the corpus; their execution evidence is test/postgres/x30-approval-block.test.ts (refused without a decision, allowed with one, voided by an edit, a decider from another company refused)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stateMachines[].transitions[].approval.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.decider.kind",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.decider.schemaVersion",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.kind",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.requesterMayDecide",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.requesterMayDecide.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.schemaVersion"
+  ]
+}

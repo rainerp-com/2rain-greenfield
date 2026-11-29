@@ -110,6 +110,8 @@ import type {
   AcceptedMutationCommand,
 } from '../../platform-runtime/src/trust/contracts.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
+import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
+import { consumeMoveApproval } from './move-approval.js';
 import {
   BUSINESS_DATE_FIELD_ID,
   type BoundFormulaValidation,
@@ -1815,6 +1817,30 @@ async function prepareMutation(
   // Prior image, for every effect that consumes an existing record. This is
   // what stops a mutation of already-terminal evidence.
   requirePrecondition(request.definition.precondition, prior.values, 'prior');
+  // X30-APPROVAL-BLOCK: a move that declares approval runs only with a
+  // decision on the current revision image, consumed in this transaction.
+  // The prior read above holds the record lock (FOR UPDATE); lines are read
+  // FOR SHARE after it. Every writer of a generic move reaches this branch:
+  // UI, agent and workflow effects all enter through the operation gateway.
+  if (
+    kind === 'transitionStateEffect' &&
+    request.definition.effect.kind === 'transitionStateEffect' &&
+    request.definition.effect.approval &&
+    !verifying &&
+    !(await consumeMoveApproval(
+      client,
+      storage,
+      entity,
+      input.recordId,
+      request.definition.effect.transition.targetId,
+      request.definition.effect.approval,
+    ))
+  )
+    throw failure(
+      MOVE_APPROVAL_REQUIRED,
+      'This action needs an approval of the current version of the record.',
+      request.definition.operationId,
+    );
   if (kind === 'updateRecordEffect') {
     // Projected image, a SEPARATE obligation. Without it an update could move
     // a record INTO the guarded state -- the prior image passes, and the row
@@ -7764,7 +7790,7 @@ function queryResult(
   });
 }
 
-async function loadPinnedStorageTarget(
+export async function loadPinnedStorageTarget(
   client: PoolClient,
   request: Pick<SemanticQueryExecutionRequest, 'view' | 'context'>,
   observeValidation: PinnedStorageTargetValidationObservation,

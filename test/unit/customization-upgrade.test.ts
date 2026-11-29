@@ -613,6 +613,28 @@ const cases = {
       });
     },
   ),
+  // X30-APPROVAL-BLOCK: the approval mints one decider permission; a base
+  // that gained its id reports the collision by name.
+  requireApproval: collision(
+    changeSet(
+      record,
+      {
+        kind: 'declareLifecycle',
+        entity: equipment,
+        initial: 'Pending',
+        states: [{ label: 'Pending' }, { label: 'Passed' }],
+        transitions: [{ from: 'Pending', to: 'Passed', label: 'Pass' }],
+      },
+      { kind: 'requireApproval', entity: equipment, action: 'Pass' },
+    ),
+    id('permission.custom_equipment_approve_pass'),
+    (target) => {
+      (target.permissions as Base[]).push({
+        ...(target.permissions as Base[])[0],
+        permissionId: id('permission.custom_equipment_approve_pass'),
+      });
+    },
+  ),
   arrangeLayout: listRetired({
     kind: 'arrangeLayout',
     surface: itemList,
