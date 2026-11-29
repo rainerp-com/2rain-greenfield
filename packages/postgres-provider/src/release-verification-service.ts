@@ -2211,9 +2211,14 @@ class SemanticVerificationExecutor {
     ).inputContract.fields.find((field) => field.normalization !== 'none');
     const rejection = unique
       ? await this.#captureRejection(
-          this.#create(scenario.entityId, `${token}-duplicate`, {
-            [unique.fieldId]: record.values[unique.fieldId],
-          }),
+          this.#create(
+            scenario.entityId,
+            `${token}-duplicate`,
+            {
+              [unique.fieldId]: record.values[unique.fieldId],
+            },
+            record.relations,
+          ),
           ['MODULE_UNIQUE_VIOLATION'],
         )
       : await this.#captureRejection(
@@ -2255,9 +2260,14 @@ class SemanticVerificationExecutor {
       [scenario.subjectId]: upper,
     });
     const rejected = await this.#captureRejection(
-      this.#create(scenario.entityId, `${token}-lower`, {
-        [scenario.subjectId]: upper.toLowerCase(),
-      }),
+      this.#create(
+        scenario.entityId,
+        `${token}-lower`,
+        {
+          [scenario.subjectId]: upper.toLowerCase(),
+        },
+        accepted.relations,
+      ),
       ['MODULE_UNIQUE_VIOLATION'],
     );
     return { negativeProbe: rejected, positiveProbe: accepted };

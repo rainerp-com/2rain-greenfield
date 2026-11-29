@@ -30,6 +30,7 @@ export type FieldType =
   | 'currency';
 
 export interface FieldSpec {
+  readonly unique?: 'everywhere' | 'company' | 'parent';
   readonly names: readonly string[];
   readonly type: FieldType;
   /** Each inner list is the aliases of one option that must exist. */
@@ -1561,6 +1562,43 @@ export const BUILD_CASES: readonly BuildCase[] = [
               decimal(2, 'discount percent', 'discount'),
             ],
           },
+        },
+      ],
+    },
+  },
+  {
+    id: 'US01',
+    split: 'dev',
+    category: 'follow-up',
+    base: [toolBase],
+    request:
+      'Add an optional Asset tag text field to Tools. A tag can be used just once across all companies, ignoring case.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['addField'],
+      types: [
+        {
+          names: ['tool'],
+          existing: 'custom_tool',
+          fields: [{ ...text('asset tag'), unique: 'everywhere' }],
+        },
+      ],
+    },
+  },
+  {
+    id: 'US02',
+    split: 'test',
+    category: 'multi-step',
+    request:
+      'Create a company-owned Dispatch record type with a Name and a text Dispatch code unique within each company. Give it a Lines table with a Serial text field unique within that dispatch. Different dispatches may reuse the serial.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['changeSet', 'addRecordType', 'addLineTable'],
+      types: [
+        {
+          names: ['dispatch'],
+          fields: [{ ...text('dispatch code', 'code'), unique: 'company' }],
+          lines: { fields: [{ ...text('serial'), unique: 'parent' }] },
         },
       ],
     },

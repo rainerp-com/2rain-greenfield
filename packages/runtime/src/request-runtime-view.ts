@@ -292,9 +292,10 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // LONG_LIFECYCLE_READER reads a record progression of 9-12 lifecycle steps.
     // BILLING_DRAFT_READER reads a plan whose charges are drafted as document
     // lines (BILLING-1 s3b; renumbered above LINE-ROWS-1 at TRAIN-AH).
+    // UNIQUE_SCOPE_SURFACE_READER reads scoped unique fields.
     // A literal, because the name law keeps engine names out of this generic
     // file; request-runtime-view.test.ts pins it to the constant.
-    maximumSupportedVersion: 68,
+    maximumSupportedVersion: 69,
   },
 });
 

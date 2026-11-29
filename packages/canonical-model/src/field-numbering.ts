@@ -59,14 +59,20 @@ export function validateFieldNumbering(
         fail(id, 'a number assigned at issue is counted per company');
       if (field.presence === 'required')
         fail(id, 'a number assigned at issue is absent on a draft');
-      if (field.businessKey === 'tenantEnvironmentCaseInsensitiveUnique')
+      if (field.businessKey && field.businessKey !== 'none')
         fail(id, 'a number assigned at issue carries no business key');
     } else {
       if (numbering.scope !== undefined)
         fail(id, 'only a number assigned at issue names its series scope');
       if (field.presence !== 'required')
         fail(id, 'a document number is required on every record');
-      if (field.businessKey !== 'tenantEnvironmentCaseInsensitiveUnique')
+      if (
+        field.businessKey !== 'tenantEnvironmentCaseInsensitiveUnique' &&
+        !(
+          typeof field.businessKey === 'object' &&
+          field.businessKey.scope === 'everywhere'
+        )
+      )
         fail(id, 'a document number is a tenant-wide unique business key');
     }
     if (numbering.prefix === VERIFICATION_SENTINEL_PREFIX)

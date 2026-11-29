@@ -18,7 +18,12 @@ export function validationRefusalForOperation(
   if (
     error instanceof Error &&
     'code' in error &&
-    error.code === 'MODULE_FIELD_VALUE_NOT_ALLOWED' &&
+    (error.code === 'MODULE_FIELD_VALUE_NOT_ALLOWED' ||
+      (error.code === 'MODULE_UNIQUE_VIOLATION' &&
+        'details' in error &&
+        typeof error.details === 'object' &&
+        error.details !== null &&
+        'fieldId' in error.details)) &&
     'subjectId' in error &&
     typeof error.subjectId === 'string'
   )

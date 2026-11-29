@@ -14,6 +14,7 @@ import {
   STORED_CURRENCY_CODES,
   LOGICAL_DECIMAL_MAXIMUM_SCALE,
   UnitLabelSchema,
+  UniqueScopeSchema,
   DATE_TIME_PATCH_VERSION,
   DateTimeZoneSourceSchema,
   CalculatedDisplayFieldDefinitionSchema,
@@ -120,6 +121,9 @@ export const CustomFieldSchema = z
         'text is one line; longText is paragraphs; number is a whole number; decimal is an exact number with a scale; money is an exact amount with a currency; quantity is an exact amount in a unit; currency is a three-letter currency code (CAD, USD or EUR) that a stored money field reads.',
       ),
     required: z.boolean().optional(),
+    unique: UniqueScopeSchema.optional().describe(
+      'A new text or whole-number field may be unique everywhere in the tenant environment, per company on company-owned types, or per parent on line tables. Text ignores case. Omit to allow duplicates.',
+    ),
     options: z.array(label).min(1).max(20).optional(),
     scale: z
       .int()

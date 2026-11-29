@@ -1219,6 +1219,7 @@ export class PostgresModuleRuntimeInterpreter
                 currentStorage,
                 currentEntity.entityId,
                 this.#providerErrorMappings,
+                request.view.projections.surface.payload,
               );
             }
           });
@@ -8920,12 +8921,39 @@ export function translateModuleProviderError(
   storage: StorageTargetPayloadV1,
   entityId: string,
   providerErrorMappings: readonly ModuleProviderErrorMapping[] = [],
+  surface?: unknown,
 ): ModuleRuntimeInterpreterError {
   const entity = requiredEntity(storage, entityId);
   if (error instanceof ModuleRuntimeInterpreterError) return error;
   const code = providerErrorProperty(error, 'code');
   const constraint = providerErrorProperty(error, 'constraint');
   if (code === '23505') {
+    // A compound operation can also write a child row. PostgreSQL reports
+    // the index that actually rejected it; map that name on the pinned release.
+    const scopedIndex = storage.entities.some((e) =>
+      e.indexes.some(
+        (i) => i.indexKind === 'scopedUnique' && i.physicalName === constraint,
+      ),
+    );
+    if (constraint && scopedIndex) {
+      const fieldId = canonicalUniqueSubject(storage, constraint);
+      const field =
+        isRecord(surface) && Array.isArray(surface.uniqueFields)
+          ? (surface.uniqueFields.find(
+              (f: unknown) => isRecord(f) && f.fieldId === fieldId,
+            ) as unknown)
+          : undefined;
+      const label =
+        isRecord(field) && typeof field.label === 'string'
+          ? field.label
+          : fieldId;
+      return failure(
+        'MODULE_UNIQUE_VIOLATION',
+        `"${label}" already has this value on another active record.`,
+        fieldId,
+        { fieldId },
+      );
+    }
     const uniquePhysicalName = [
       ...entity.uniqueKeys.map((candidate) => candidate.physicalName),
       ...entity.indexes

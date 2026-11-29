@@ -673,13 +673,21 @@ function askForm(service: CustomizeScreenService): string {
   return `<form method="post" data-customize-form="ask"><fieldset><legend>Ask in plain English</legend><label>What should change?<br><textarea name="request" rows="3" cols="60" required placeholder="Add an Equipment record with name, serial number, purchase date and a status"></textarea></label><input type="hidden" name="action" value="ask"><p><button type="submit">Draft it</button></p></fieldset></form>`;
 }
 
+function uniqueSelect(
+  name: string,
+  label: string,
+  allowParent: boolean,
+): string {
+  return `<select name="${name}" aria-label="${label}"><option value="">Allow duplicates</option><option value="everywhere">Across all companies</option><option value="company">Within each company</option>${allowParent ? '<option value="parent">Within each parent record</option>' : ''}</select>`;
+}
+
 function fieldRows(prefix = 'field', firstNamesRecord = false): string {
   const rows = Array.from({ length: FIELD_ROWS }, (_, index) => {
     const n = String(index + 1);
     const first = firstNamesRecord && index === 0;
-    return `<tr><td><input name="${prefix}_${n}_label" aria-label="Field ${n} name"${first ? ' required value="Name"' : ''}></td><td>${typeSelect(`${prefix}_${n}_type`, `Field ${n} type`, first)}</td><td><input type="checkbox" name="${prefix}_${n}_required" aria-label="Field ${n} required"${first ? ' checked disabled' : ''}></td><td><input name="${prefix}_${n}_options" aria-label="Field ${n} choices" placeholder="For a choice, enter comma-separated options"></td></tr>`;
+    return `<tr><td><input name="${prefix}_${n}_label" aria-label="Field ${n} name"${first ? ' required value="Name"' : ''}></td><td>${typeSelect(`${prefix}_${n}_type`, `Field ${n} type`, first)}</td><td><input type="checkbox" name="${prefix}_${n}_required" aria-label="Field ${n} required"${first ? ' checked disabled' : ''}></td><td><input name="${prefix}_${n}_options" aria-label="Field ${n} choices" placeholder="For a choice, enter comma-separated options"></td><td>${uniqueSelect(`${prefix}_${n}_unique`, `Field ${n} uniqueness`, prefix === 'line')}</td></tr>`;
   }).join('');
-  return `<table><thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Choices</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `<table><thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Choices</th><th>Unique value</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function recordTypeForm(targets: CustomizationTargets): string {
@@ -729,7 +737,7 @@ function fieldForm(targets: CustomizationTargets): string {
         `<option value="${escapeHtml(entity.entityId)}">${escapeHtml(entity.label)}</option>`,
     )
     .join('');
-  return `<form method="post" data-customize-form="addField"><fieldset><legend>A new field</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button type="submit">Draft this field</button></p></fieldset></form>`;
+  return `<form method="post" data-customize-form="addField"><fieldset><legend>A new field</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button type="submit">Draft this field</button></p></fieldset></form>`;
 }
 
 function addressForms(targets: CustomizationTargets) {
@@ -1048,6 +1056,7 @@ export function patchFromForm(
     return {
       label,
       type,
+      ...(form[`${key}_unique`] ? { unique: form[`${key}_unique`] } : {}),
       ...(form[`${key}_required`] === 'on' ? { required: true } : {}),
       ...(type === 'choice' ? { options } : {}),
     };

@@ -887,6 +887,15 @@ export function renderedDiffDigest(text: string): string {
 function describeField(field: Json, to?: DiffDefinition): string {
   const fieldType = field.fieldType as Json;
   const required = field.presence === 'required' ? ', required' : '';
+  const scope = (field.businessKey as Json | undefined)?.scope;
+  const unique =
+    scope === 'everywhere'
+      ? ', unique across all companies'
+      : scope === 'company'
+        ? ', unique within each company'
+        : scope === 'parent'
+          ? ', unique within each parent record'
+          : '';
   const logical = to ? logicalBindingsOf(to).get(String(field.fieldId)) : null;
   if (logical) {
     const label = String(field.label);
@@ -935,9 +944,9 @@ function describeField(field: Json, to?: DiffDefinition): string {
   }
   switch (fieldType.kind) {
     case 'textFieldType':
-      return `${String(field.label)} (text${required})`;
+      return `${String(field.label)} (text${required}${unique})`;
     case 'integerFieldType':
-      return `${String(field.label)} (whole number${required})`;
+      return `${String(field.label)} (whole number${required}${unique})`;
     case 'dateFieldType':
       return `${String(field.label)} (date${required})`;
     case 'booleanFieldType':
