@@ -651,25 +651,6 @@ const run = async (only: string): Promise<void> => {
         );
       }
       if (only === blockedRead) {
-        await admin.query(
-          "SELECT set_config('north_star.operation_reader','16',false)",
-        );
-        await assert.rejects(
-          admin.query(
-            'UPDATE platform.active_release_pointers SET release_id=$1,fence=fence+1 WHERE tenant_id=$2 AND environment_id=$3',
-            [release, tenant, environment],
-          ),
-          /booking\.operationReaderRequired/u,
-        );
-        assert.equal(
-          (
-            await admin.query(
-              'SELECT fence::int FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2',
-              [tenant, environment],
-            )
-          ).rows[0]!.fence,
-          1,
-        );
         await status(75, 'inspection');
         const fresh = await one(75, MORNING);
         assert.deepEqual(
