@@ -20,8 +20,9 @@ export interface ScalarImportField {
   readonly fieldId: string;
   readonly label: string;
   readonly type: Exclude<FieldType, { kind: 'addressFieldType' }>;
-  readonly signed?: boolean;
-  readonly dateTime?: DateTimeFieldDeclaration['zoneSource']['kind'];
+  readonly signed?: boolean | undefined;
+  readonly dateTime?:
+    DateTimeFieldDeclaration['zoneSource']['kind'] | undefined;
 }
 
 export function suggestImportMapping(

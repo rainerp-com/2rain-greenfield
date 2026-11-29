@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  canonicalize,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
+import { RECORD_IMPORT_COMPONENT } from '../../packages/canonical-model/src/schemas.js';
+import {
+  compileApplicationRelease,
+  DEFAULT_COMPILER_LIMITS,
+  expectedActiveReleaseFrom,
+  MODULE_COMPILER_PROFILE,
+} from '../../packages/compiler/src/index.js';
+import {
+  applyCustomizationPatches,
+  CustomizationPatchSchema,
+  serializeRelease,
+} from '../../packages/customization/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { acknowledgementForBase } from './reports-preceding-release.js';
+import { withoutDocumentPosting } from './without-document-posting.js';
+const ns = 'northstar.app:';
+export const customer = 'custom_customer_import';
+export const keyless = 'custom_delivery_note';
+export const taskId = (local: string) => ns + 'surface.' + local + '_import';
+export const field = (local: string, key: string) =>
+  ns + 'field.' + local + '_' + key;
+
+export function importApplication() {
+  const base = withoutDocumentPosting(
+    JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')),
+  );
+  const applied = applyCustomizationPatches(
+    base,
+    [
+      {
+        kind: 'addRecordType',
+        label: 'Customer import',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Customer Code', type: 'text', unique: 'company' },
+          { label: 'Trading Name', type: 'text', required: true },
+        ],
+      },
+      {
+        kind: 'addRecordType',
+        label: 'Delivery note',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Description', type: 'text', required: true }],
+      },
+    ].map((p) => CustomizationPatchSchema.parse(p)),
+  );
+  assert.equal(
+    applied.status,
+    'applied',
+    JSON.stringify(applied.status === 'applied' ? null : applied),
+  );
+  if (applied.status !== 'applied') throw new Error('invalid import fixture');
+  const authored = applied.authored;
+  const surfaces = authored.surfaces as {
+    surfaceId: string;
+    slots: { content: unknown }[];
+    module: unknown;
+    dataSource: unknown;
+  }[];
+  for (const [local, fields] of [
+    [customer, ['customer_code', 'trading_name']],
+    [keyless, ['description']],
+  ] as const) {
+    const list = surfaces.find(
+      (s) => s.surfaceId === ns + 'surface.' + local + '_list',
+    )!;
+    surfaces.push({
+      ...list,
+      archetype: 'task',
+      list: undefined,
+      surfaceRole: undefined,
+      workspace: { membership: 'contextual' },
+      label: 'Import ' + local,
+      surfaceId: taskId(local),
+      slots: ['decision', 'scanInput', 'primaryAction'].map((slot, i) => ({
+        kind: 'surfaceSlot',
+        schemaVersion: 'v6',
+        orderKey: i + 1,
+        slot,
+        slotId: ns + 'slot.' + local + '_import_' + i,
+        content: list.slots[0]!.content,
+      })),
+      recordImport: {
+        component: RECORD_IMPORT_COMPONENT,
+        mode: 'create',
+        entityId: ns + 'entity.' + local,
+        operationId: ns + 'operation.' + local + '_create',
+        fields: fields.map((f) => ({ fieldId: field(local, f) })),
+      },
+    } as typeof list);
+  }
+  const definition = normalizeApplicationPackage(
+    JSON.parse(
+      JSON.stringify({
+        ...authored,
+        package: { ...(authored.package as object), provenance: 'firstParty' },
+      }),
+    ),
+  );
+  const normalizedDefinitionBytes = Buffer.from(canonicalize(definition));
+  const { bootstrap } = parseCompiledApplication(
+    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  );
+  const approval = acknowledgementForBase(base);
+  const compiled = compileApplicationRelease(
+    {
+      kind: 'compilerInput',
+      dependencies: [],
+      expectedActiveRelease: expectedActiveReleaseFrom(bootstrap.compiled),
+      limits: { ...DEFAULT_COMPILER_LIMITS },
+      normalizedDefinitionBytes,
+      profile: {
+        ...MODULE_COMPILER_PROFILE,
+        languageVersion: definition.languageVersion,
+        normalizationProfileVersion: definition.normalizationProfileVersion,
+      },
+    },
+    {
+      ...approval,
+      evaluatorBindings: [
+        ...(approval.evaluatorBindings ?? []),
+        ...applied.permissionBindings,
+      ],
+    },
+  );
+  assert.ok(
+    compiled.status === 'compiled',
+    JSON.stringify(
+      compiled.status === 'compiled' ? null : compiled.diagnostics,
+    ),
+  );
+  return {
+    schemaVersion: 'northstar.web:compiled-application-release/v1',
+    application: serializeRelease({ compiled, normalizedDefinitionBytes }),
+    bootstrap: serializeRelease(bootstrap),
+  };
+}

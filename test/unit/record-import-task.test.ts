@@ -145,3 +145,22 @@ test('a declaration cannot bind a scalar from a different entity', () => {
     /distinct writable scalar/,
   );
 });
+
+test('the installable release binds both tenant-declared company types', async () => {
+  const { importApplication, customer, keyless, taskId } =
+    await import('../helpers/record-import-fixture.js');
+  const { parseCompiledApplication } =
+    await import('../../packages/postgres-provider/src/composed-application-runtime.js');
+  const release = parseCompiledApplication(importApplication());
+  const manifest = projectionPayload<{
+    surfaces: { surfaceId: string; recordImport?: unknown }[];
+  }>(release.application.compiled, PROJECTION_FAMILY_IDS.surfaceManifest);
+  for (const local of [customer, keyless]) {
+    const target = ReleasedRecordImportSchema.parse(
+      manifest.surfaces.find((s) => s.surfaceId === taskId(local))
+        ?.recordImport,
+    );
+    assert.equal(target.ownership, 'entityOwned');
+    assert.ok(target.fields.length);
+  }
+});
