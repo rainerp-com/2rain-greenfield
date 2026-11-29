@@ -48,14 +48,9 @@ export function compileDateTimeFields(
       return refuse(
         'only a tenant record type can hold a dateTime field in v1 (first-party records, document headers and lines are named gaps).',
       );
-    if (
-      def.relations.some(
-        (r) =>
-          r.ownership === 'parentScopedChild' &&
-          r.sourceEntity.targetId === declaration.entityId,
-      )
-    )
-      return refuse('a line table cannot hold a dateTime field in v1.');
+    // LINE-ROWS-1 (G7): a line row of a tenant record type holds its own
+    // date-time (surface rung LINE_DATE_TIME_FIELD_READER); its company
+    // calendar is the line's own company, which is its header's.
     const type = field.fieldType;
     if (
       type.kind !== 'dateTimeFieldType' ||

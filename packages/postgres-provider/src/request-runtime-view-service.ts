@@ -13,6 +13,10 @@ import {
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
 import {
+  LINE_TRANSITION_OPERATION_READER,
+  lineTransitionGuards,
+} from '../../canonical-model/src/line-rows.js';
+import {
   hasRecordTemplateBinding,
   RECORD_TEMPLATE_OPERATION_READER,
 } from '@north-star/canonical-model';
@@ -1091,29 +1095,38 @@ function definitionFromSnapshotRows(
   // DOCUMENT-POSTING: the document-posting reader tops the ladder, then the
   // open-item reader (OPEN-ITEM-1).
   const documentPosting = hasDocumentPosting(operation.payload);
+  const lineTransitions =
+    lineTransitionGuards(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+    ).size > 0;
   if (
-    documentPosting
-      ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-      : openItems
-        ? operationFloor !== OPEN_ITEM_OPERATION_READER
-        : lineTotals.operation
-          ? operationFloor !== LINE_TOTALS_OPERATION_READER
-          : templates
-            ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-            : booking
-              ? operationFloor !== expectedBookingFloor
-              : operationFloor >= BOOKING_OPERATION_READER
+    lineTransitions
+      ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+      : documentPosting
+        ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+        : openItems
+          ? operationFloor !== OPEN_ITEM_OPERATION_READER
+          : lineTotals.operation
+            ? operationFloor !== LINE_TOTALS_OPERATION_READER
+            : templates
+              ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+              : booking
+                ? operationFloor !== expectedBookingFloor
+                : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
     );
-  const consumesRules =
-    !documentPosting &&
-    !openItems &&
-    !lineTotals.operation &&
-    !booking &&
-    !templates &&
-    operationFloor >= LITERAL_VALIDATION_OPERATION_READER;
+  const consumesRules = operationConsumesRules({
+    lineTransitions,
+    otherFeature:
+      documentPosting ||
+      openItems ||
+      lineTotals.operation ||
+      booking ||
+      templates,
+    operationFloor,
+  });
   const queryFloor = query.requiredRuntimeCapability?.minimumVersion ?? 0;
   // The query floor is the HIGHEST catalog feature present: optional
   // read-model dependencies, then booking owner usage, both read from the
@@ -1154,7 +1167,8 @@ function definitionFromSnapshotRows(
   const consumesFormula =
     consumesRules ||
     consumesDisplays ||
-    ((documentPosting ||
+    ((lineTransitions ||
+      documentPosting ||
       templates ||
       booking ||
       usage ||
@@ -1178,7 +1192,8 @@ function definitionFromSnapshotRows(
         ({ rule }) => rule,
       );
       if (
-        (!documentPosting &&
+        (!lineTransitions &&
+          !documentPosting &&
           !templates &&
           !booking &&
           !lineTotals.operation &&
@@ -1249,6 +1264,22 @@ function definitionFromSnapshotRows(
     }),
     tenantId: context.tenantId,
   });
+}
+
+/**
+ * Whether the operation catalog's floor is carried by rule operands alone: no
+ * higher feature (a line transition, or any other feature) accounts for it.
+ */
+export function operationConsumesRules(features: {
+  readonly lineTransitions: boolean;
+  readonly otherFeature: boolean;
+  readonly operationFloor: number;
+}): boolean {
+  return (
+    !features.lineTransitions &&
+    !features.otherFeature &&
+    features.operationFloor >= LITERAL_VALIDATION_OPERATION_READER
+  );
 }
 
 function validateReleaseManifest(

@@ -77,6 +77,10 @@ import {
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
 import {
+  LINE_TRANSITION_OPERATION_READER,
+  lineTransitionGuards,
+} from '../../canonical-model/src/line-rows.js';
+import {
   DOCUMENT_POSTING_OPERATION_READER,
   documentPostingCatalogTerms,
   documentPostingDeclarationProblem,
@@ -2465,21 +2469,24 @@ function verifyCompleteness(
       Number(Boolean(declaredRules || declaredDisplays)) ||
     // The line-totals reader (ADR-0094) is the highest operation floor, then
     // the record template reader; each claims every reader below it.
-    // The document-posting reader tops the ladder (DOCUMENT-POSTING), then
-    // the open-item reader (OPEN-ITEM-1).
-    (hasDocumentPosting(packageRevision)
-      ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-      : declaresOpenItems(packageRevision)
-        ? operationFloor !== OPEN_ITEM_OPERATION_READER
-        : lineTotalsRaiseOperationFloor(packageRevision)
-          ? operationFloor !== LINE_TOTALS_OPERATION_READER
-          : hasRecordTemplateBinding(packageRevision)
-            ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-            : hasBookingOperations(packageRevision)
-              ? operationFloor !== bookingReaderFloor(packageRevision)
-              : declaredRules &&
-                operationFloor !==
-                  requiredFormulaValidationOperationReader(declaredRules)) ||
+    // The line-transition reader tops the ladder (LINE-ROWS-1), then the
+    // document-posting reader (DOCUMENT-POSTING), then the open-item reader
+    // (OPEN-ITEM-1).
+    (lineTransitionGuards(packageRevision).size > 0
+      ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+      : hasDocumentPosting(packageRevision)
+        ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+        : declaresOpenItems(packageRevision)
+          ? operationFloor !== OPEN_ITEM_OPERATION_READER
+          : lineTotalsRaiseOperationFloor(packageRevision)
+            ? operationFloor !== LINE_TOTALS_OPERATION_READER
+            : hasRecordTemplateBinding(packageRevision)
+              ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+              : hasBookingOperations(packageRevision)
+                ? operationFloor !== bookingReaderFloor(packageRevision)
+                : declaredRules &&
+                  operationFloor !==
+                    requiredFormulaValidationOperationReader(declaredRules)) ||
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
     (hasBookingAvailability(packageRevision)

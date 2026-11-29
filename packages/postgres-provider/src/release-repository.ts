@@ -9,6 +9,10 @@ import {
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
 import {
+  LINE_TRANSITION_OPERATION_READER,
+  lineTransitionGuards,
+} from '../../canonical-model/src/line-rows.js';
+import {
   DOCUMENT_POSTING_OPERATION_READER,
   documentPostingCatalogTerms,
   documentPostingDeclarationProblem,
@@ -1144,6 +1148,32 @@ function verifyCompiledRelease(
         'DOCUMENT_POSTING_PROJECTION_CONTRACT_MISMATCH',
         'document-posting operations disagree with the released declarations',
       );
+    // LINE-ROWS-1: every line transition's compiled header guard is the one
+    // the stored definition derives, both ways, so forged catalog bytes can
+    // neither widen the header states nor point at another state field.
+    const byOperation = ([left]: unknown[], [right]: unknown[]) =>
+      String(left) < String(right) ? -1 : 1;
+    const derivedGuards = [
+      ...lineTransitionGuards(
+        parseNormalizedApplicationPackageJson(revision.desiredState),
+      ),
+    ].sort(byOperation);
+    const catalogGuards = (
+      Array.isArray(catalog?.operations)
+        ? (catalog.operations as unknown[])
+        : []
+    )
+      .flatMap((operation) =>
+        isRecord(operation) && Object.hasOwn(operation, 'parentStates')
+          ? [[operation.operationId, operation.parentStates]]
+          : [],
+      )
+      .sort(byOperation);
+    if (canonicalize(derivedGuards) !== canonicalize(catalogGuards))
+      throw integrity(
+        'LINE_TRANSITION_PROJECTION_CONTRACT_MISMATCH',
+        'line transition header guards disagree with the released declarations',
+      );
   }
   if (hasReports) {
     const def = parseNormalizedApplicationPackageJson(revision.desiredState);
@@ -1324,21 +1354,26 @@ function verifyFormulaProjectionReference(
     );
   if (
     references.length !== Number(Boolean(declaring)) ||
-    // DOCUMENT-POSTING: the document-posting reader tops the ladder.
-    (hasDocumentPosting(normalized)
-      ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-      : openItems
-        ? operationFloor !== OPEN_ITEM_OPERATION_READER
-        : lineTotals.operation
-          ? operationFloor !== LINE_TOTALS_OPERATION_READER
-          : hasRecordTemplateBinding(normalized)
-            ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-            : hasBookingOperations(normalized)
-              ? operationFloor !== bookingReaderFloor(normalized)
-              : rules.length
-                ? operationFloor !==
-                  requiredFormulaValidationOperationReader(rules)
-                : operationFloor >= LITERAL_VALIDATION_OPERATION_READER) ||
+    // LINE-ROWS-1: the line-transition reader tops the ladder, then the
+    // document-posting reader (DOCUMENT-POSTING).
+    (lineTransitionGuards(
+      parseNormalizedApplicationPackageJson(revision.desiredState),
+    ).size > 0
+      ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+      : hasDocumentPosting(normalized)
+        ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+        : openItems
+          ? operationFloor !== OPEN_ITEM_OPERATION_READER
+          : lineTotals.operation
+            ? operationFloor !== LINE_TOTALS_OPERATION_READER
+            : hasRecordTemplateBinding(normalized)
+              ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+              : hasBookingOperations(normalized)
+                ? operationFloor !== bookingReaderFloor(normalized)
+                : rules.length
+                  ? operationFloor !==
+                    requiredFormulaValidationOperationReader(rules)
+                  : operationFloor >= LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     (hasBookingAvailability(normalized)
       ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
