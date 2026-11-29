@@ -1,0 +1,349 @@
+// postgres-suite: postgres-39 (estimate 200 s)
+/**
+ * G13-FILTERED-AGGREGATES on PostgreSQL: work orders with visits that link to
+ * them, in two companies. A count of open visits (filtered), the hours of the
+ * visits in the 7 days before the order's start (windowed: start - 7 days
+ * included, start itself not), and the longest visit (max), read on the get;
+ * a validation that the hour limit covers the recent hours, computed in the
+ * write with the window as the write leaves it, read under a grant in the
+ * order's own company; and a visit write that waits on its order's lock.
+ * The declaring release is installed, so release verification proves the
+ * rule. Each assertion names the check whose removal reds it
+ * (test/evidence/G13-FILTERED-AGGREGATES.expected-red.json).
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import { escapeIdentifier } from 'pg';
+
+import { registeredSemanticQueryFromPinnedView } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { startRuntime } from '../helpers/customization-fixture.js';
+import {
+  LINK,
+  LONGEST_VISIT,
+  NS,
+  o,
+  OPEN_VISITS,
+  RECENT_HOURS,
+  v,
+  VISIT_LIST,
+  workOrderApplication,
+  workOrderAuthored,
+} from '../helpers/filtered-aggregates-fixture.js';
+import {
+  canonical,
+  lockWaiters,
+  outcome,
+  tableHolding,
+} from '../helpers/line-totals-suite.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+
+const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
+
+test(
+  'G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order',
+  { timeout: 900_000 },
+  async () => {
+    await withEphemeralPostgres(
+      'filtered-aggregates',
+      async ({ connection, pool }) => {
+        const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+        // Installing runs release verification on the declaring release.
+        const runtime = await startRuntime(databaseUrl, 'filtered-aggregates', {
+          compiledApplication: workOrderApplication(
+            workOrderAuthored({ rule: true }),
+          ),
+        }).catch((error: unknown) =>
+          assert.fail(
+            `the declaring release failed to install: ${String(
+              (error as { code?: string }).code,
+            )} ${(error as Error).message}`,
+          ),
+        );
+        try {
+          const world = worldOver(runtime, String(connection.database));
+          const south = randomUUID();
+          const southCreated = await world.invoke('legal_entity_create', {
+            recordId: south,
+            values: {
+              [`${NS}:field.legal_entity_code`]: 'SOUTH',
+              [`${NS}:field.legal_entity_name`]: 'South',
+              [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+              [`${NS}:field.legal_entity_is_default`]: false,
+            },
+          });
+          assert.equal(southCreated.outcome, 'succeeded');
+          const order = async (company: string, name: string) => {
+            const created = await world.invoke('custom_work_order_create', {
+              recordId: randomUUID(),
+              legalEntityId: company,
+              values: {
+                [o('name')]: name,
+                [o('start')]: '2026-03-10',
+                [o('hour_limit')]: '100',
+              },
+            });
+            assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
+            return created.readBack!;
+          };
+          const visit = (
+            company: string,
+            parent: string,
+            status: string,
+            hours: string,
+            date: string,
+          ) =>
+            world.invoke('custom_visit_create', {
+              recordId: randomUUID(),
+              legalEntityId: company,
+              values: {
+                [v('status')]: status,
+                [v('hours')]: hours,
+                [v('visit_date')]: date,
+              },
+              relations: { [LINK]: parent },
+            });
+          const created = async (
+            ...args: Parameters<typeof visit>
+          ): Promise<{ recordId: string; revision: number }> => {
+            const result = await visit(...args);
+            assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+            return result.readBack!;
+          };
+          const get = (recordId: string, company: string) =>
+            world.runtime.entry.run(manager, (view) =>
+              world.runtime.queryGateway.invoke(view, {
+                schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                queryId: `${NS}:query.custom_work_order_get`,
+                arguments: {
+                  recordId,
+                  [`${NS}:parameter.custom_work_order_get_legal_entity_scope`]:
+                    company,
+                },
+              }),
+            );
+          const totals = async (
+            recordId: string,
+            company: string = COMPANY,
+          ) => {
+            const result = await get(recordId, company);
+            assert.equal(result.records.length, 1, JSON.stringify(result));
+            const values = result.records[0]!.values;
+            return [OPEN_VISITS, RECENT_HOURS, LONGEST_VISIT].map((id) =>
+              canonical(values[id]),
+            );
+          };
+
+          const north = await order(COMPANY, 'North job');
+          const neighbour = await order(COMPANY, 'North other job');
+          const southern = await order(south, 'South job');
+          // An empty order: a count and a sum are zero, a max is absent.
+          assert.deepEqual(await totals(north.recordId), ['0', '0', null]);
+
+          // From-edge (start - 7 days, included), inside and done, to-edge
+          // (start itself, not included), before the window, and archived.
+          await created(COMPANY, north.recordId, 'Open', '2', '2026-03-03');
+          await created(COMPANY, north.recordId, 'Done', '3', '2026-03-09');
+          const edge = await created(
+            COMPANY,
+            north.recordId,
+            'Open',
+            '5',
+            '2026-03-10',
+          );
+          await created(COMPANY, north.recordId, 'Open', '7', '2026-03-02');
+          const archived = await created(
+            COMPANY,
+            north.recordId,
+            'Open',
+            '11',
+            '2026-03-05',
+          );
+          const archive = await world.invoke('custom_visit_archive', {
+            recordId: archived.recordId,
+            expectedRevision: archived.revision,
+          });
+          assert.equal(archive.outcome, 'succeeded', JSON.stringify(archive));
+          // Another order's visit in the same company, and South's own.
+          await created(
+            COMPANY,
+            neighbour.recordId,
+            'Open',
+            '13',
+            '2026-03-05',
+          );
+          await created(south, southern.recordId, 'Open', '17', '2026-03-05');
+          // A South visit cannot point at North's order at all.
+          assert.doesNotMatch(
+            await outcome(
+              visit(south, north.recordId, 'Open', '19', '2026-03-05'),
+            ),
+            /"outcome":"succeeded"/u,
+            "a South visit linked to North's order",
+          );
+
+          const [open, recent, longest] = await totals(north.recordId);
+          // Asserted max first: only a counted archived, foreign-order or
+          // foreign-company visit moves it (11, 13 or 17 hours).
+          assert.equal(
+            longest,
+            '7',
+            "an archived visit, another order's or another company's visit was counted",
+          );
+          assert.equal(
+            recent,
+            '5',
+            'the window ends were not inclusive and exclusive as declared',
+          );
+          assert.equal(open, '3', 'the filter was not applied to the count');
+          assert.deepEqual(await totals(southern.recordId, south), [
+            '1',
+            '0',
+            '17',
+          ]);
+
+          // The rule: the hour limit covers the recent hours (5).
+          const update = (
+            record: { recordId: string; revision: number },
+            patch: Record<string, string>,
+          ) =>
+            world.invoke('custom_work_order_update', {
+              recordId: record.recordId,
+              expectedRevision: record.revision,
+              patch,
+            });
+          let current = north;
+          const refused = await outcome(
+            update(current, { [o('hour_limit')]: '4' }),
+          );
+          assert.match(
+            refused,
+            /MODULE_VALIDATION_REFUSED/u,
+            'a limit below the recent hours was accepted',
+          );
+          const covered = await update(current, { [o('hour_limit')]: '5' });
+          assert.equal(covered.outcome, 'succeeded', JSON.stringify(covered));
+          current = covered.readBack!;
+          // Moving the start moves the window the rule reads: from 03-04 the
+          // window is 02-25..03-03, holding the 7 h and 2 h visits (9 h).
+          assert.match(
+            await outcome(
+              update(current, {
+                [o('start')]: '2026-03-04',
+                [o('hour_limit')]: '8',
+              }),
+            ),
+            /MODULE_VALIDATION_REFUSED/u,
+            'the rule read the window as stored, not as the write leaves it',
+          );
+          const moved = await update(current, {
+            [o('start')]: '2026-03-04',
+            [o('hour_limit')]: '9',
+          });
+          assert.equal(moved.outcome, 'succeeded', JSON.stringify(moved));
+          current = moved.readBack!;
+
+          // A visit write waits on its order's lock (a rule reading the
+          // total and a visit change are serialized). The holder's NO KEY
+          // UPDATE does not block the foreign key's KEY SHARE, only the
+          // aggregate's parent lock.
+          const table = await tableHolding(pool, north.recordId);
+          const holder = await pool.connect();
+          let settled: string;
+          try {
+            await holder.query('BEGIN');
+            await holder.query(
+              `SELECT 1 FROM north_star_module.${escapeIdentifier(table)} WHERE record_id = $1 FOR NO KEY UPDATE`,
+              [north.recordId],
+            );
+            const changing = outcome(
+              world.invoke('custom_visit_update', {
+                recordId: edge.recordId,
+                expectedRevision: edge.revision,
+                patch: { [v('status')]: 'Done' },
+              }),
+            );
+            await lockWaiters(pool, 1).catch(() =>
+              assert.fail('a visit change did not wait on its order lock'),
+            );
+            await holder.query('COMMIT');
+            settled = await changing;
+          } finally {
+            await holder.query('ROLLBACK').catch(() => undefined);
+            holder.release();
+          }
+          assert.match(settled, /"outcome":"succeeded"/u, settled);
+          assert.equal((await totals(north.recordId))[0], '2');
+
+          // Grant in the order's company: the visits' read granted only in
+          // South leaves North's total unreadable to the rule and withheld
+          // on the page; granted in North, the rule decides again.
+          const { tenantId, environmentId } = world.runtime.identity;
+          const { permissionId, principalId } = await world.runtime.entry.run(
+            manager,
+            (view) =>
+              Promise.resolve({
+                permissionId: registeredSemanticQueryFromPinnedView(
+                  view,
+                  VISIT_LIST,
+                )!.permissionId,
+                principalId:
+                  trustedContextForRequestRuntimeView(view).principalId,
+              }),
+          );
+          const role = randomUUID();
+          await pool.query(
+            `INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key)
+             VALUES ($1, $2, $3, 'g13-visit-reader')`,
+            [tenantId, environmentId, role],
+          );
+          const regranted = await pool.query(
+            `UPDATE platform.current_policy_permission_grants SET role_id = $3
+              WHERE tenant_id = $1 AND environment_id = $2 AND permission_id = $4
+                AND revoked_at IS NULL`,
+            [tenantId, environmentId, role, permissionId],
+          );
+          assert.ok(regranted.rowCount);
+          const membership = randomUUID();
+          await pool.query(
+            `INSERT INTO platform.current_policy_memberships
+               (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [tenantId, environmentId, membership, principalId, role, south],
+          );
+          assert.match(
+            await outcome(update(current, { [o('hour_limit')]: '1' })),
+            /MODULE_VALIDATION_OPERAND_UNREADABLE/u,
+            "a grant in another company read the order's total",
+          );
+          const page = await get(north.recordId, COMPANY);
+          assert.ok(
+            !Object.hasOwn(page.records[0]!.values, RECENT_HOURS) &&
+              page.records[0]!.withheldFieldIds?.includes(RECENT_HOURS),
+            `a total over visits the reader cannot read was shown: ${JSON.stringify(page.records[0])}`,
+          );
+          await pool.query(
+            `UPDATE platform.current_policy_memberships SET legal_entity_id = $4
+              WHERE tenant_id = $1 AND environment_id = $2 AND membership_id = $3`,
+            [tenantId, environmentId, membership, COMPANY],
+          );
+          assert.match(
+            await outcome(update(current, { [o('hour_limit')]: '1' })),
+            /MODULE_VALIDATION_REFUSED/u,
+            "a grant in the order's own company did not let the rule decide",
+          );
+        } finally {
+          await runtime.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);

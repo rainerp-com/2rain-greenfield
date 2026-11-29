@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "G13-FILTERED-AGGREGATES",
+  "entries": [
+    {
+      "name": "g13-filter-applied",
+      "claim": "A filtered aggregate counts only the children whose filter is TRUE (open visits, not done ones).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    conditions.push(aggregateFilterSql(plan.filter, line, values));",
+      "replacement": "    void aggregateFilterSql(plan.filter, line, values);",
+      "test": {
+        "files": ["test/postgres/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/filtered-aggregates.test.ts",
+          "name": "G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order",
+          "expected": "the filter was not applied to the count"
+        }
+      ]
+    },
+    {
+      "name": "g13-window-from-inclusive",
+      "claim": "A window's start declared inclusive counts a child dated exactly on it.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            ? '>='",
+      "replacement": "            ? '>'",
+      "test": {
+        "files": ["test/postgres/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/filtered-aggregates.test.ts",
+          "name": "G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order",
+          "expected": "the window ends were not inclusive and exclusive as declared"
+        }
+      ]
+    },
+    {
+      "name": "g13-window-to-exclusive",
+      "claim": "A window's end declared exclusive does not count a child dated exactly on it.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            : '<';",
+      "replacement": "            : '<=';",
+      "test": {
+        "files": ["test/postgres/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/filtered-aggregates.test.ts",
+          "name": "G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order",
+          "expected": "the window ends were not inclusive and exclusive as declared"
+        }
+      ]
+    },
+    {
+      "name": "g13-archived-excluded",
+      "claim": "An archived child is never counted, over a link as over lines.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          AND ${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL${sameCompanySql(line, plan.lines, ROLLUP_RECORD_ALIAS, record)}${scope}${conditions.map((condition) => `\\n          AND ${condition}`).join('')})`;",
+      "replacement": "          AND (${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL OR true)${sameCompanySql(line, plan.lines, ROLLUP_RECORD_ALIAS, record)}${scope}${conditions.map((condition) => `\\n          AND ${condition}`).join('')})`;",
+      "test": {
+        "files": ["test/postgres/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/filtered-aggregates.test.ts",
+          "name": "G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order",
+          "expected": "an archived visit, another order's or another company's visit was counted"
+        }
+      ]
+    },
+    {
+      "name": "g13-grant-in-record-company",
+      "claim": "A rule reads a total only when the writer may read its children in the record's own company; a grant in another company leaves it unreadable (never read across companies).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      !(await authorize(",
+      "replacement": "      false && !(await authorize(",
+      "test": {
+        "files": ["test/postgres/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/filtered-aggregates.test.ts",
+          "name": "G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order",
+          "expected": "a grant in another company read the order's total"
+        }
+      ]
+    },
+    {
+      "name": "g13-window-as-written",
+      "claim": "A rule reads a windowed total with the window's ends as the write leaves them, not as stored.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      Object.hasOwn(input.patch, end.fieldId)",
+      "replacement": "      false && Object.hasOwn(input.patch, end.fieldId)",
+      "test": {
+        "files": ["test/postgres/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/filtered-aggregates.test.ts",
+          "name": "G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order",
+          "expected": "the rule read the window as stored, not as the write leaves it"
+        }
+      ]
+    },
+    {
+      "name": "g13-link-child-locks-parent",
+      "claim": "A child write over an aggregated link locks its parent, so a rule reading the total and a child change are serialized.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (parentId === null) continue;",
+      "replacement": "    if (parentId === null || relation.ownership === 'reference') continue;",
+      "test": {
+        "files": ["test/postgres/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/filtered-aggregates.test.ts",
+          "name": "G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order",
+          "expected": "a visit change did not wait on its order lock"
+        }
+      ]
+    },
+    {
+      "name": "g13-unreadable-not-absent",
+      "claim": "A total the write could not read in full is unreadable (the rule refuses), never absent (which would pass) and never a partial value.",
+      "file": "packages/runtime/src/formula-validation.ts",
+      "original": "          : unreadableTotal;",
+      "replacement": "          : ({ status: 'absent' } as const);",
+      "test": {
+        "files": ["test/unit/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 runtime: a rule decides on the total; a total the writer may not read refuses as unreadable, never as a partial value$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/filtered-aggregates.test.ts",
+          "name": "G13 runtime: a rule decides on the total; a total the writer may not read refuses as unreadable, never as a partial value",
+          "expected": "an unreadable total must refuse as unreadable"
+        }
+      ]
+    }
+  ]
+}

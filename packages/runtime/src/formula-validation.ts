@@ -42,6 +42,8 @@ const unreadable = {
   status: 'refused',
   code: 'VALIDATION_OPERAND_UNREADABLE',
 } as const;
+// G13: a total the write could not read in full is unreadable, never absent.
+const unreadableTotal = unreadable;
 const malformed = {
   status: 'refused',
   code: 'VALIDATION_OPERAND_MALFORMED',
@@ -153,13 +155,10 @@ export function observeValidationRefusals(
       );
       if (aggregate) {
         if (operand.select !== 'value') return malformed;
-        if (!Object.hasOwn(mutation.aggregateValues ?? {}, aggregate.fieldId))
-          return unreadable;
-        return readField(
-          mutation.aggregateValues ?? {},
-          aggregate.fieldId,
-          aggregate.valueType,
-        );
+        const totals = mutation.aggregateValues ?? {};
+        return Object.hasOwn(totals, aggregate.fieldId)
+          ? readField(totals, aggregate.fieldId, aggregate.valueType)
+          : unreadableTotal;
       }
       if (operand.fieldId === BUSINESS_DATE_FIELD_ID) {
         return mutation.businessDate === null
