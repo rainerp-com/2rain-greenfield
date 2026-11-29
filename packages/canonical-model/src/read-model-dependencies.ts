@@ -35,3 +35,10 @@ export function declaresOptionalReadModelDependency(queries: unknown): boolean {
     );
   });
 }
+
+/** A company Record may open a bounded tabular inquiry anchored to its exact get. */
+export const RECORD_INQUIRY_QUERY_READER = 10;
+export function hasRecordInquiries(source: unknown): boolean {
+  if (!source || typeof source !== 'object' || !('queries' in source) || !Array.isArray(source.queries)) return false;
+  return source.queries.some((query: {readModel?: {queries?: Record<string, unknown>}} | null) => !!query?.readModel?.queries?.inquiryOwner);
+}

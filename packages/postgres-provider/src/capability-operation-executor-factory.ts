@@ -134,22 +134,26 @@ interface CapabilityOperationReference {
 export function capabilityEngineGrants(
   operations: readonly CapabilityOperationReference[],
   held: readonly CurrentPolicyPermissionBinding[],
-  factories: readonly PostgresCapabilityOperationExecutorFactory[],
+  factories: readonly Pick<PostgresCapabilityOperationExecutorFactory,'capabilityId'|'engineGrants'>[],
+  queries: readonly {lifecycle?:string; permission:{targetId:string}; readModel?: {capability:{targetId:string}} | undefined}[] = [],
 ): CurrentPolicyPermissionBinding[] {
   const heldIds = new Set(held.map((binding) => binding.permissionId));
   const byCapability = new Map(
     factories.map((factory) => [factory.capabilityId, factory.engineGrants]),
   );
   const owed = new Map<string, CurrentPolicyPermissionBinding>();
-  for (const operation of operations) {
+  const uses = [
+    ...operations.filter(op=>op.effect.kind==='registeredCapabilityEffect').map(op=>({ ...op, capability:op.effect.capability})),
+    ...queries.map(q=>({...q,capability:q.readModel?.capability})),
+  ];
+  for (const operation of uses) {
     if (
       operation.lifecycle === 'retired' ||
-      operation.effect.kind !== 'registeredCapabilityEffect' ||
       !heldIds.has(operation.permission.targetId)
     )
       continue;
     for (const grant of byCapability.get(
-      operation.effect.capability?.targetId ?? '',
+      operation.capability?.targetId ?? '',
     ) ?? [])
       if (!heldIds.has(grant.permissionId)) owed.set(grant.permissionId, grant);
   }

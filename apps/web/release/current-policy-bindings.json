@@ -83,6 +83,11 @@
         "resource": "northstar.app:entity.bookkeeping_draft"
       },
       {
+        "action": "read",
+        "permissionId": "northstar.app:permission.bookkeeping_report_read",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
         "action": "transition",
         "permissionId": "northstar.app:permission.purchase_order_approve",
         "resource": "northstar.app:entity.purchase_order_approval"

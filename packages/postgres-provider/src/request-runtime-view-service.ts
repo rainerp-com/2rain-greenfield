@@ -1,3 +1,4 @@
+import {hasRecordInquiries, RECORD_INQUIRY_QUERY_READER} from '../../canonical-model/src/read-model-dependencies.js';
 import {
   DOCUMENT_POSTING_OPERATION_READER,
   hasDocumentPosting,
@@ -1165,7 +1166,7 @@ function definitionFromSnapshotRows(
     isRecord(query.payload) ? query.payload.queries : undefined,
   );
   // X12: the derived-total reader tops the query ladder.
-  const featureFloor = lineTotals.derivedTotals
+  const featureFloor = hasRecordInquiries(query.payload) ? RECORD_INQUIRY_QUERY_READER : lineTotals.derivedTotals
     ? DERIVED_TOTAL_QUERY_READER
     : hasBookingAvailability(query.payload)
       ? BOOKING_AVAILABILITY_QUERY_READER

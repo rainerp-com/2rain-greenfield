@@ -48,8 +48,7 @@ DECLARE entity jsonb; permission text; visible boolean; BEGIN
     INTO visible USING t,e,company,source_record;
   IF visible THEN RETURN jsonb_build_object('source_type_id',source_entity,'record_id',source_record,'source_header_revision',source_revision::text); END IF;
   RETURN NULL;
-EXCEPTION WHEN no_data_found OR too_many_rows THEN RETURN NULL;
-END $$;
+EXCEPTION WHEN no_data_found OR too_many_rows THEN RETURN NULL; END $$;
 
 -- All financial operands, labels, the entry counter and coverage share this
 -- STABLE statement snapshot, including the reads made by the SQL functions.
@@ -173,11 +172,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       'summary',coalesce(CASE WHEN detail THEN (SELECT jsonb_agg(jsonb_build_object('currency_code',currency_code,'minor_unit',minor_unit,'account_id',account_id,'code',code,'label',label,
       'opening',opening::text,'debits',debits::text,'credits',credits::text,'closing',(opening+debits-credits)::text) ORDER BY currency_code COLLATE "C",code COLLATE "C",account_id) FROM grouped)
       ELSE (SELECT jsonb_agg(to_jsonb(p) ORDER BY currency_code COLLATE "C") FROM totals p) END,'[]'),
-      'chartVersion',(SELECT md5(string_agg(jsonb_build_array(account_id,code,label,class,currency_code,minor_unit)::text,',' ORDER BY currency_code COLLATE "C",account_id)) FROM grouped))
-    END INTO answer FROM budget;
+      'chartVersion',(SELECT md5(string_agg(jsonb_build_array(account_id,code,label,class,currency_code,minor_unit)::text,',' ORDER BY currency_code COLLATE "C",account_id)) FROM grouped)) END INTO answer FROM budget;
   IF octet_length(answer::text)>2097152 THEN RETURN '{"kind":"narrow"}'::jsonb; END IF;
-  RETURN answer;
-END $$;
+  RETURN answer; END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.ledger_visible_source(uuid,uuid,uuid,text,uuid,bigint,jsonb,jsonb),
   north_star_internal.calendar_for_civil_day(uuid,uuid,uuid,date),

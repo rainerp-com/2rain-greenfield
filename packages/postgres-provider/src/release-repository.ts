@@ -1,3 +1,4 @@
+import {hasRecordInquiries, RECORD_INQUIRY_QUERY_READER} from '../../canonical-model/src/read-model-dependencies.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
   bindLineTotals,
@@ -1448,7 +1449,7 @@ function verifyFormulaProjectionReference(
                           LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     // X12: the derived-total reader tops it.
-    (lineTotals.derivedTotals
+    (hasRecordInquiries(normalized) ? queryFloor !== RECORD_INQUIRY_QUERY_READER : lineTotals.derivedTotals
       ? queryFloor !== DERIVED_TOTAL_QUERY_READER
       : hasBookingAvailability(normalized)
         ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER

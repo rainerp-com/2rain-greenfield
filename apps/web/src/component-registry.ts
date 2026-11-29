@@ -222,6 +222,7 @@ export type SurfaceDataRenderState =
       readonly addressLayout?: LayoutBody;
       readonly addressMaps?: Readonly<Record<string, string>>;
       readonly documentsSection?: string;
+      readonly inquirySection?: string;
       readonly receivingNavigation?: ReceivingNavigation;
       readonly composition?: CompositionData;
       readonly popupButtons?: string;
@@ -1504,7 +1505,7 @@ function renderLayoutDetailSection(
 function renderSections(context: SurfaceComponentContext): string {
   const documents =
     context.data?.status === 'READY'
-      ? (context.data.documentsSection ?? '')
+      ? (context.data.inquirySection ?? '') + (context.data.documentsSection ?? '')
       : '';
   const layout =
     context.surface.layouts?.find((l) => l.body.mode === 'detail')?.body ??

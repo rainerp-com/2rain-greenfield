@@ -10,6 +10,7 @@ import {
   salesWorkspaceQueries,
   packingWorkspace,
 } from '../sales/workspace.js';
+import { journalInquiryDeclarations } from '../bookkeeping/reports.js';
 import { bookkeepingModuleDefinition } from '../bookkeeping/definition.js';
 import { bookkeepingCompanyWorkspace } from '../bookkeeping/workspace.js';
 import { catalogModuleDefinition } from '../catalog/definition.js';
@@ -369,7 +370,11 @@ export function composedApplicationDefinition(): Record<string, unknown> {
     APPLICATION_NAMESPACE,
     merged(definitions, 'queries') as Record<string, unknown>[],
   );
+  const inquiries = journalInquiryDeclarations(APPLICATION_NAMESPACE, moduleQueries.find(
+    query => query.queryId === `${APPLICATION_NAMESPACE}:query.legal_entity_get`
+  )!, `${APPLICATION_NAMESPACE}:query.inventory_period_lock_get`);
   const queries = [
+    ...inquiries.queries,
     // An item's value and cost, read in one company through Inventory's
     // valuation (VALUATION).
     ...valuationQueries(
@@ -392,6 +397,7 @@ export function composedApplicationDefinition(): Record<string, unknown> {
     capabilityRequirements: [
       sharedCapability,
       ...moduleCapabilities,
+      inquiries.capability,
       {
         capabilityId: VALUATION_CAPABILITY_ID,
         capabilityVersion: 1,
@@ -419,7 +425,7 @@ export function composedApplicationDefinition(): Record<string, unknown> {
       schemaVersion: version,
       version: '1.0.0',
     },
-    permissions: merged(definitions, 'permissions'),
+    permissions: [...merged(definitions, 'permissions'), inquiries.permission],
     queries,
     relations: merged(definitions, 'relations'),
     schemaVersion: version,
