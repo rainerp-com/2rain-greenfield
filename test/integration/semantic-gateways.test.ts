@@ -370,6 +370,7 @@ test('O1 capability operations require confirmation and dispatch by one exact ID
     schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
   } as const;
   let executions = 0;
+  let preparations = 0;
   const gateway = new SemanticOperationGateway(
     fixture.policy,
     undefined,
@@ -379,6 +380,7 @@ test('O1 capability operations require confirmation and dispatch by one exact ID
       {
         capabilityId,
         prepareAuthorization(execution) {
+          preparations += 1;
           return Promise.resolve({
             decisionInput: execution.input,
             legalEntityReadScopeIds: [],
@@ -426,6 +428,20 @@ test('O1 capability operations require confirmation and dispatch by one exact ID
       input,
     ),
   };
+  await assert.rejects(
+    gateway.invoke(
+      view,
+      confirmed,
+      fixture.operationMediation.issueInvocation(view, 'IMPORT'),
+    ),
+    { code: 'import.targetUnavailable' },
+  );
+  assert.equal(
+    preparations,
+    0,
+    'an independent executor prepared an import child',
+  );
+  assert.equal(executions, 0);
   const result = await gateway.invoke(
     view,
     confirmed,

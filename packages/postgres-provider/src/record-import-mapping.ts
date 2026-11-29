@@ -7,6 +7,7 @@ import {
   type FieldType,
 } from '@north-star/canonical-model';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
+import type { SemanticQueryResultEnvelope } from '../../runtime/src/semantic-query-gateway.js';
 import type { SemanticOperationResultEnvelope } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   RECORD_IMPORT_PARSER,
@@ -198,7 +199,7 @@ export function importRecordValues(
 /** Paths come from the operation, never from the submitted mapping. Only
  * scalar leaves may be provisional. Missing, null and withheld stay distinct. */
 export function importResultDigest(
-  result: SemanticOperationResultEnvelope,
+  result: SemanticOperationResultEnvelope | SemanticQueryResultEnvelope,
   provisional: readonly (readonly string[])[],
 ): string {
   const copy = structuredClone(result);

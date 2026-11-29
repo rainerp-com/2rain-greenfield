@@ -362,6 +362,9 @@ export interface SemanticOperationExecutor {
 /** Exact-ID registration for capability-backed O1 execution. */
 export interface RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
+  /** The executor and its authorization/read-back join the importing host's
+   * transaction. Only the installed executor can declare this property. */
+  readonly joinsRecordWriterContext?: true;
   /** A binary publication is available only inside its issued staging call. */
   resolveStagedOperation?(
     view: IssuedRequestRuntimeView,
@@ -724,6 +727,15 @@ export class NoSuchRegisteredOperationError extends Error {
   }
 }
 
+export class ImportTargetUnavailableError extends Error {
+  readonly code = 'import.targetUnavailable';
+  override readonly name = 'ImportTargetUnavailableError';
+
+  constructor() {
+    super('The target operation cannot run in the import transaction.');
+  }
+}
+
 export class NoSuchRegisteredCapabilityError extends Error {
   readonly code = 'NO_SUCH_REGISTERED_CAPABILITY' as const;
   override readonly name = 'NoSuchRegisteredCapabilityError';
@@ -1018,6 +1030,11 @@ export class SemanticOperationGateway {
           this.#capabilityExecutors.get(
             definition.effect.capability.targetId,
           ) ?? null;
+        if (
+          invocation.channel === 'IMPORT' &&
+          capabilityExecutor?.joinsRecordWriterContext !== true
+        )
+          throw new ImportTargetUnavailableError();
         if (!capabilityExecutor) {
           throw new NoSuchRegisteredCapabilityError(
             definition.effect.capability.targetId,
@@ -2461,6 +2478,8 @@ function isUuid(value: unknown): value is string {
 }
 
 function stableFailureCode(error: unknown): string {
+  if (error instanceof ImportTargetUnavailableError)
+    return 'IMPORT_TARGET_UNAVAILABLE';
   if (
     typeof error === 'object' &&
     error !== null &&

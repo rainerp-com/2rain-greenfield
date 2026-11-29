@@ -72,6 +72,9 @@ import {
   rehearseRecordWrites,
   recordWriterRequestKey,
 } from '../../packages/postgres-provider/src/record-writer-transaction.js';
+import { readImportCsv } from '../../packages/postgres-provider/src/record-import-csv.js';
+import { bindImportColumns } from '../../packages/postgres-provider/src/record-import-mapping.js';
+import { rehearseScalarRecordRows } from '../../packages/postgres-provider/src/record-import-rehearsal.js';
 import { TrustEvidenceError } from '../../packages/postgres-provider/src/trust/postgres-trust-service.js';
 import { TrustedActorEnvelopeIssuer } from '../../packages/postgres-provider/src/trust/trusted-actor-envelope.js';
 import {
@@ -557,6 +560,96 @@ test('the press and trust share the host transaction and preserve interactive cr
     assert.equal(JSON.stringify(joined), JSON.stringify(replay));
     assert.equal(await receiptCount(), 1);
   });
+});
+
+test('three CSV creates rehearse through the press, preserve the duplicate field on row two and roll back all rows', async () => {
+  await withOptionalRestrictRuntime(
+    'unset',
+    async ({ view, namespace, operations, interpreter, runtimePool }) => {
+      const number = namespace + ':field.master_number';
+      const name = namespace + ':field.master_name';
+      const csv = await readImportCsv([
+        Buffer.from(
+          'Customer Code,Trading Name\r\nC-001,"Apex, West"\r\nc-001,Apex Service\r\nC-003,North Works\r\n',
+        ),
+      ]);
+      const { columns } = bindImportColumns(
+        csv.headers,
+        [number, name].map((fieldId, index) => ({
+          fieldId,
+          label: csv.headers[index]!,
+          type: {
+            kind: 'textFieldType',
+            schemaVersion: 'v1',
+            maximumLength: 240,
+          },
+        })),
+        [number, name],
+      );
+      const policy = new AllowPolicy();
+      const scope = await issueLegalEntityReadScope(policy, view, [
+        randomUUID(),
+      ]);
+      const queries = new SemanticQueryGateway(policy, interpreter);
+      const mediation = operationMediationByGateway.get(operations)!;
+      const rows = csv.rows.map((cells) => ({ recordId: randomUUID(), cells }));
+      const job = {
+        attemptId: randomUUID(),
+        jobId: randomUUID(),
+        firstRow: 1,
+        revision: 1,
+        operationId: namespace + ':operation.master_create',
+        rows,
+        columns,
+        provisional: [],
+      };
+      const results = await rehearseScalarRecordRows(
+        runtimePool,
+        operations,
+        queries,
+        mediation,
+        policy,
+        view,
+        scope,
+        job,
+      );
+      assert.deepEqual(
+        results.map((result) => [result.row, result.outcome]),
+        [
+          [1, 'ok'],
+          [2, 'refused'],
+          [3, 'ok'],
+        ],
+      );
+      const second = results[1]!;
+      assert.ok(second.outcome === 'refused');
+      assert.deepEqual(
+        [second.code, second.subjectId, second.column, second.fieldAnchors],
+        ['MODULE_UNIQUE_VIOLATION', number, 1, [number]],
+      );
+      for (const { recordId } of rows)
+        assert.equal(
+          (await query(queries, view, 'master_get', { recordId }, namespace))
+            .outcome,
+          'not-found',
+        );
+      const context = trustedContextForRequestRuntimeView(view);
+      const receipts = await withTrustedRequestTransaction(
+        runtimePool,
+        context,
+        (client) =>
+          client.query(
+            'SELECT invocation_id FROM platform.semantic_operation_receipts WHERE idempotency_key=ANY($1::uuid[])',
+            [
+              rows.map((_, index) =>
+                recordWriterRequestKey('rehearsal', job.jobId, 1, index + 1, 1),
+              ),
+            ],
+          ),
+      );
+      assert.equal(receipts.rowCount, 0);
+    },
+  );
 });
 
 test('an unset optional restrict relation archives, restores, and verifies through the real operation path', async () => {
