@@ -27,9 +27,10 @@ export const ENGINE_FACT_CHANGED_EVENT_TYPE =
 /**
  * ADR-0073 A1 scheduledOnField (X4-DATE-TRIGGERS). Its own rung, never
  * reserved: 69 on the packet branch (main's highest was BILLING_DRAFT_READER 68);
- * renumbered at merge by scripts/renumber-rungs.mjs.
+ * renumbered to 71 at its post-TRAIN-AN merge (main's top was
+ * UNIQUE_SCOPE_SURFACE_READER 70) by scripts/renumber-rungs.mjs.
  */
-export const SCHEDULED_FIELD_TRIGGER_READER = 69;
+export const SCHEDULED_FIELD_TRIGGER_READER = 71;
 /** The platform event type a scheduledOnField definition persists. */
 export const SCHEDULED_FIELD_EVENT_TYPE =
   'northstar.runtime:event.field-date-reached';

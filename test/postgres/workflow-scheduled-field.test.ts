@@ -1,3 +1,4 @@
+// postgres-suite: postgres-commercial
 /**
  * X4-DATE-TRIGGERS (ADR-0073 A1 scheduledOnField). A tenant Job with a
  * Scheduled date starts a workflow three days before that date: the scoped

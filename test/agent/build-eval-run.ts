@@ -1,7 +1,7 @@
 /**
  * AI-BUILD-1: the live module-building eval. LOCAL ONLY, against a fresh copy
  * of the local demo database per request; CI runs the same core with scripted
- * models (`test/postgres/build-eval.test.ts`).
+ * models (`test/postgres/build-eval-*.test.ts`).
  *
  *   NORTH_STAR_AGENT_KEY_FILE=/path/.env node --import tsx test/agent/build-eval-run.ts --cap 15
  *
@@ -36,6 +36,7 @@ import {
 import { withAgentWorlds } from './agent-world.js';
 import {
   BUILD_CASES,
+  DERIVED_CHAIN_CASES,
   RECORD_TEMPLATE_CASES,
   WORKFLOW_SCHEDULE_CASES,
   WORKFLOW_TRANSITION_CASES,
@@ -125,6 +126,7 @@ async function main(): Promise<void> {
     ...(wanted
       ? [
           ...RECORD_TEMPLATE_CASES,
+          ...DERIVED_CHAIN_CASES,
           ...WORKFLOW_TRIGGER_CASES,
           ...WORKFLOW_TRANSITION_CASES,
           ...WORKFLOW_SCHEDULE_CASES,

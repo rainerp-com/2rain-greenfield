@@ -107,15 +107,15 @@
     {
       "name": "wf3-created-binding-keys",
       "claim": "A recordCreated approval binding gains no key (B4).",
-      "file": "db/migrations/0075_record_transition_occurrences.sql",
+      "file": "db/migrations/0077_engine_fact_occurrences.sql",
       "original": "           || CASE WHEN d.to_state IS NULL THEN '{}'::jsonb",
       "replacement": "           || CASE WHEN false THEN '{}'::jsonb",
       "test": {
-        "files": ["test/postgres/workflow-record-created.test.ts"]
+        "files": ["test/postgres/workflow-record-created-occurrences.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/workflow-record-created.test.ts",
+          "file": "test/postgres/workflow-record-created-occurrences.test.ts",
           "name": "a tenant record type starts one pinned run per created record, in its own company",
           "expected": "a recordCreated approval binding keeps exactly its keys"
         }

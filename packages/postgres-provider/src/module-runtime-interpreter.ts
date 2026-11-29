@@ -4,8 +4,10 @@ import {
   recordTransitions,
 } from './record-creation-occurrences.js';
 import {
+  derivedOperandIds,
   evaluateDerivedField,
   sameDecimal,
+  type CompiledDerivedTotal,
 } from '../../canonical-model/src/line-totals.js';
 import type { TemplateApplicationSelection } from '../../runtime/src/record-template-library.js';
 import {
@@ -224,6 +226,7 @@ interface MutationInput {
 interface MutationPreparation {
   changes: readonly BusinessFieldChangeInput[];
   expectedRevision: number | null;
+  input: MutationInput;
   projectedRevision: number;
   recordId: string;
 }
@@ -825,7 +828,12 @@ export class PostgresModuleRuntimeInterpreter
     authorize?: AuthorizeRecordCompany,
   ): Promise<SemanticOperationResultEnvelope> {
     let policyVersion = request.policyVersion;
-    const parsedInput = parseMutationInput(request.definition, request.input);
+    const surfacePayload = request.view.projections.surface.payload;
+    const parsedInput = parseMutationInput(
+      request.definition,
+      request.input,
+      surfacePayload,
+    );
     const authorizedValidationReads = await this.#authorizeValidationReads(
       request,
       parsedInput,
@@ -1035,7 +1043,7 @@ export class PostgresModuleRuntimeInterpreter
                 request,
                 expandDateTimeInputs(
                   currentEntity,
-                  expandAddressInputs(currentEntity, input),
+                  expandAddressInputs(currentEntity, preparation.input),
                 ),
                 request.readBackDefinition.selections,
               );
@@ -1080,6 +1088,7 @@ export class PostgresModuleRuntimeInterpreter
                         ),
                       },
                     },
+                    surfacePayload,
                   );
                   // ADR-0094 gap d: the template path derives, locks and
                   // counts like any line create.
@@ -1152,6 +1161,7 @@ export class PostgresModuleRuntimeInterpreter
                           ),
                         },
                       },
+                      surfacePayload,
                     );
                     await lockTotalledParents(
                       client,
@@ -1219,6 +1229,7 @@ export class PostgresModuleRuntimeInterpreter
                 currentStorage,
                 currentEntity.entityId,
                 this.#providerErrorMappings,
+                request.view.projections.surface.payload,
               );
             }
           });
@@ -1578,9 +1589,11 @@ async function deriveStoredDecimals(
     : null;
   // A missing row is refused by name when the change is prepared.
   if (update && !prior) return { input, overflow: null };
-  const values: Readonly<Record<string, ImmutableJsonValue>> = prior
+  // X12: the pinned order is the evaluation order; each derived value reads
+  // the values before it as this write leaves them, never their prior value.
+  const values: Record<string, ImmutableJsonValue> = prior
     ? { ...prior.values, ...input.patch }
-    : input.patch;
+    : { ...input.patch };
   const patch: Record<string, ImmutableJsonValue> = { ...input.patch };
   let overflow: string | null = null;
   for (const field of derived) {
@@ -1602,6 +1615,7 @@ async function deriveStoredDecimals(
     }
     if (outcome.kind === 'overflow') overflow ??= field.fieldId;
     const value = outcome.kind === 'value' ? outcome.value : null;
+    values[field.fieldId] = value;
     if (prior) {
       if (sameDecimal(prior.values[field.fieldId] ?? null, value)) continue;
     } else if (value === null) continue;
@@ -1767,10 +1781,14 @@ async function prepareMutation(
     return {
       changes: createChanges(request.definition.inputContract, input),
       expectedRevision: null,
+      input,
       projectedRevision: 1,
       recordId: input.recordId,
     };
   }
+  // Hold the same lifecycle lock through the read and write on restore.
+  if (kind === 'restoreRecordEffect')
+    await lockLifecycleRecord(client, entity, input.recordId);
   const prior = await loadRawRecord(
     client,
     entity,
@@ -1856,9 +1874,31 @@ async function prepareMutation(
               oldState: valueState(kind !== 'archiveRecordEffect'),
             }),
           ];
+  // Releases already exercised before this rule may have archived empty
+  // strings. Clear them in the same statement that makes the row live.
+  const restored =
+    kind === 'restoreRecordEffect' && prior.archivedAt !== null
+      ? emptyScopedUniqueTextPatch(
+          entity.columns.map((column) => column.fieldContract),
+          prior.values,
+          request.view.projections.surface.payload,
+        )
+      : {};
   return {
-    changes,
+    changes: [
+      ...changes,
+      ...Object.keys(restored)
+        .sort()
+        .map((fieldId): BusinessFieldChangeInput => ({
+          classification: 'INTERNAL',
+          fieldId: auditFieldId(fieldId),
+          newState: valueState(null),
+          oldState: valueState(''),
+        })),
+    ],
     expectedRevision: input.expectedRevision,
+    input:
+      kind === 'restoreRecordEffect' ? { ...input, patch: restored } : input,
     projectedRevision: prior.revision + 1,
     recordId: input.recordId,
   };
@@ -2935,8 +2975,8 @@ async function setArchiveState(
   input: MutationInput,
   archive: boolean,
 ): Promise<void> {
-  await lockLifecycleRecord(client, entity, input.recordId);
   if (archive) {
+    await lockLifecycleRecord(client, entity, input.recordId);
     await assertNoActiveDependents(client, storage, entity, input.recordId);
   } else {
     await assertRestorableRelations(client, storage, entity, input.recordId);
@@ -2944,10 +2984,14 @@ async function setArchiveState(
   const values: unknown[] = [];
   const recordParameter = parameter(values, input.recordId);
   const revisionParameter = parameter(values, input.expectedRevision);
+  const clears = entity.columns
+    .filter((column) => Object.hasOwn(input.patch, column.canonicalFieldId))
+    .map((column) => `, ${quoted(column.physicalName)} = NULL`)
+    .join('');
   const result = await client.query(
     `UPDATE north_star_module.${quoted(entity.physicalTableName)}
         SET ${quoted(entity.archive.archivedAtColumn)} = ${archive ? 'clock_timestamp()' : 'NULL'},
-            ${quoted(entity.optimisticRevision.column)} = ${quoted(entity.optimisticRevision.column)} + 1
+            ${quoted(entity.optimisticRevision.column)} = ${quoted(entity.optimisticRevision.column)} + 1${clears}
       WHERE ${quoted(entity.recordIdentity.column)} = ${recordParameter}
         AND ${quoted(entity.optimisticRevision.column)} = ${revisionParameter}
         AND ${quoted(entity.archive.archivedAtColumn)} IS ${archive ? 'NULL' : 'NOT NULL'}`,
@@ -3339,6 +3383,7 @@ async function executeQueryOnClient(
             ),
             entry,
             'rollups' in request ? request.rollups : undefined,
+            definition.derivedTotals,
           ),
         ),
         null,
@@ -7570,17 +7615,49 @@ function withRollups(
   dto: SemanticRecordDto,
   record: RawRecord,
   rollups: SemanticQueryExecutionRequest['rollups'],
+  derivedTotals: readonly CompiledDerivedTotal[] = [],
 ): SemanticRecordDto {
   if (!rollups) return dto;
-  const values = { ...dto.values };
+  const values: Record<string, ImmutableJsonValue> = { ...dto.values };
   for (const fieldId of rollups.authorized)
     values[fieldId] = record.rollupValues?.[fieldId] ?? null;
+  const withheld = [...rollups.withheld];
+  // X12: each derived total in the pinned evaluation order, from this read's
+  // totals, the stored values the get returns and the derived totals before
+  // it. One that reads a withheld total, or a value the get does not return,
+  // is withheld itself: it never discloses what its reader cannot read.
+  for (const total of derivedTotals) {
+    if (
+      [...derivedOperandIds(total.expression)].some(
+        (operand) =>
+          withheld.includes(operand) || !Object.hasOwn(values, operand),
+      )
+    ) {
+      withheld.push(total.fieldId);
+      continue;
+    }
+    let outcome: ReturnType<typeof evaluateDerivedField>;
+    try {
+      outcome = evaluateDerivedField(total, values);
+    } catch {
+      throw failure(
+        'MODULE_FIELD_VALUE_INVALID',
+        'a derived total reads an operand that is not a decimal',
+        total.fieldId,
+      );
+    }
+    if (outcome.kind === 'overflow')
+      throw failure(
+        'MODULE_DERIVED_VALUE_OVERFLOW',
+        'the derived total does not fit its declared precision',
+        total.fieldId,
+      );
+    values[total.fieldId] = outcome.kind === 'value' ? outcome.value : null;
+  }
   return Object.freeze({
     ...dto,
     values: Object.freeze(values),
-    ...(rollups.withheld.length
-      ? { withheldFieldIds: Object.freeze([...rollups.withheld]) }
-      : {}),
+    ...(withheld.length ? { withheldFieldIds: Object.freeze(withheld) } : {}),
   });
 }
 
@@ -7992,6 +8069,7 @@ export function parseMutationInput(
     | RegisteredRecordOperationDefinition
     | RegisteredTransitionOperationDefinition,
   value: ImmutableJsonValue,
+  surface?: unknown,
 ): MutationInput {
   const contract = definition.inputContract;
   if (!contract) {
@@ -8006,22 +8084,30 @@ export function parseMutationInput(
   switch (definition.effect.kind) {
     case 'createRecordEffect':
       assertAllowedKeys(input, contract.closedArgumentKeys);
-      return validateMutationInput(contract, {
-        expectedRevision: null,
-        patch: immutableRecord(input.values, 'values'),
-        recordId,
-        relations: uuidRecord(input.relations, 'relations'),
-        systemInput: requiredSystemInput(contract, input),
-      });
+      return validateMutationInput(
+        contract,
+        {
+          expectedRevision: null,
+          patch: immutableRecord(input.values, 'values'),
+          recordId,
+          relations: uuidRecord(input.relations, 'relations'),
+          systemInput: requiredSystemInput(contract, input),
+        },
+        surface,
+      );
     case 'updateRecordEffect':
       assertAllowedKeys(input, contract.closedArgumentKeys);
-      return validateMutationInput(contract, {
-        expectedRevision: requiredRevision(input.expectedRevision),
-        patch: immutableRecord(input.patch, 'patch'),
-        recordId,
-        relations: Object.freeze({}),
-        systemInput: null,
-      });
+      return validateMutationInput(
+        contract,
+        {
+          expectedRevision: requiredRevision(input.expectedRevision),
+          patch: immutableRecord(input.patch, 'patch'),
+          recordId,
+          relations: Object.freeze({}),
+          systemInput: null,
+        },
+        surface,
+      );
     // A transition takes the SAME closed two-argument input as archive and
     // restore, and carries an empty patch. That emptiness is not incidental:
     // it is what makes the target server-selected rather than caller-supplied.
@@ -8045,7 +8131,15 @@ export function parseMutationInput(
 function validateMutationInput(
   contract: RegisteredOperationInputContract,
   input: MutationInput,
+  surface?: unknown,
 ): MutationInput {
+  const clears = emptyScopedUniqueTextPatch(
+    contract.fields,
+    input.patch,
+    surface,
+  );
+  if (Object.keys(clears).length > 0)
+    input = { ...input, patch: { ...input.patch, ...clears } };
   const fields = new Map(
     contract.fields.map((field) => [field.fieldId, field] as const),
   );
@@ -8099,6 +8193,31 @@ function validateMutationInput(
     }
   }
   return input;
+}
+
+function emptyScopedUniqueTextPatch(
+  fields: readonly Pick<
+    RegisteredOperationInputContract['fields'][number],
+    'fieldId' | 'fieldKind' | 'required'
+  >[],
+  values: Readonly<Record<string, ImmutableJsonValue>>,
+  surface: unknown,
+): Record<string, null> {
+  const clears: Record<string, null> = {};
+  for (const field of fields) {
+    if (field.fieldKind !== 'textFieldType' || values[field.fieldId] !== '')
+      continue;
+    const label = scopedUniqueFieldLabel(surface, field.fieldId);
+    if (label === undefined) continue;
+    if (field.required)
+      throw failure(
+        'MODULE_REQUIRED_FIELD_MISSING',
+        `Required field "${label}" is missing.`,
+        field.fieldId,
+      );
+    clears[field.fieldId] = null;
+  }
+  return clears;
 }
 
 function requiredSystemInput(
@@ -8915,17 +9034,49 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function scopedUniqueFieldLabel(surface: unknown, fieldId: string) {
+  if (!isRecord(surface) || !Array.isArray(surface.uniqueFields))
+    return undefined;
+  for (const field of surface.uniqueFields as unknown[]) {
+    if (
+      isRecord(field) &&
+      field.fieldId === fieldId &&
+      typeof field.label === 'string'
+    )
+      return field.label;
+  }
+  return undefined;
+}
+
 export function translateModuleProviderError(
   error: unknown,
   storage: StorageTargetPayloadV1,
   entityId: string,
   providerErrorMappings: readonly ModuleProviderErrorMapping[] = [],
+  surface?: unknown,
 ): ModuleRuntimeInterpreterError {
   const entity = requiredEntity(storage, entityId);
   if (error instanceof ModuleRuntimeInterpreterError) return error;
   const code = providerErrorProperty(error, 'code');
   const constraint = providerErrorProperty(error, 'constraint');
   if (code === '23505') {
+    // A compound operation can also write a child row. PostgreSQL reports
+    // the index that actually rejected it; map that name on the pinned release.
+    const scopedIndex = storage.entities.some((e) =>
+      e.indexes.some(
+        (i) => i.indexKind === 'scopedUnique' && i.physicalName === constraint,
+      ),
+    );
+    if (constraint && scopedIndex) {
+      const fieldId = canonicalUniqueSubject(storage, constraint);
+      const label = scopedUniqueFieldLabel(surface, fieldId) ?? fieldId;
+      return failure(
+        'MODULE_UNIQUE_VIOLATION',
+        `"${label}" already has this value on another active record.`,
+        fieldId,
+        { fieldId },
+      );
+    }
     const uniquePhysicalName = [
       ...entity.uniqueKeys.map((candidate) => candidate.physicalName),
       ...entity.indexes

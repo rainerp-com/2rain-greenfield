@@ -218,14 +218,14 @@ export function steps(changed) {
       'hygiene',
       'repository hygiene: test inventories, shard lists, PostgreSQL shard coverage',
       ['test/architecture/repository-hygiene.test.ts'],
-      'a new unit or architecture file must be added to the list in package.json AND in test/architecture/repository-hygiene.test.ts; a new test/postgres file must be in exactly one shard (or the catch-all) in package.json AND test/helpers/reachability-producers.ts, identically (copy the catch-all glob from main, never hand-merge)',
+      'a new unit or architecture file must be added to the list in package.json AND in test/architecture/repository-hygiene.test.ts; a new test/postgres file needs one first line "// postgres-suite: postgres-<n> (estimate <seconds> s)" naming the shard it runs in (test/helpers/postgres-suites.ts); no shard list exists to edit',
       ['--test-skip-pattern=matrix lock and legacy-process waits'],
     ),
     architecture(
       'reachability',
       'reachability producers',
       ['test/architecture/test-reachability.test.ts'],
-      'package.json and test/helpers/reachability-producers.ts must name the same files in the same order for every producer; add the file in both',
+      'package.json and test/helpers/reachability-producers.ts must name the same files in the same order for every non-PostgreSQL producer; a PostgreSQL suite takes its files from the // postgres-suite: tags and its script runs test/helpers/run-postgres-suite.ts <id>',
     ),
     architecture(
       'lock-observability',

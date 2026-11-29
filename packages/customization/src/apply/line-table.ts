@@ -1,0 +1,303 @@
+/**
+ * Customize patch application, line-table (APPLY-SPLIT: moved verbatim from
+ * apply.ts; apply.ts dispatches each member here).
+ */
+import type { SingleCustomizationPatch } from '../patch.js';
+import { unsupported } from '../patch.js';
+import {
+  appendEditorLink,
+  editorField,
+  editorLifecycle,
+  linkTarget,
+  longTextFields,
+  recordComposition,
+} from './editor.js';
+import {
+  declareLogicalFields,
+  fieldDefinition,
+  uniqueFieldProblem,
+} from './field-definition.js';
+import { addRecordOperations } from './record-type.js';
+import {
+  type Json,
+  type Outcome,
+  firstDuplicate,
+  isTenantId,
+  list,
+  localOf,
+  namespaceOf,
+  nextOrder,
+  push,
+  refusal,
+  slug,
+  version,
+} from './shared.js';
+
+export function addLineTable(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'addLineTable' }>,
+): Outcome | null {
+  const parent = list(authored, 'entities').find(
+    (entity) => entity.entityId === patch.entity,
+  );
+  const machine = list(authored, 'stateMachines').find(
+    (candidate) => (candidate.entity as Json).targetId === patch.entity,
+  );
+  if (!parent || !isTenantId(patch.entity))
+    return unsupported(
+      'line tables on first-party record types',
+      'Choose a tenant record type for this line table.',
+    );
+
+  const namespace = namespaceOf(authored);
+  const parentLocal = localOf(patch.entity);
+  const local = `${parentLocal}_lines`;
+  const id = (kind: string, suffix = '') =>
+    `${namespace}:${kind}.${local}${suffix}`;
+  const reference = (kind: string, targetId: string) => ({
+    kind,
+    schemaVersion: version,
+    targetId,
+  });
+  const entityId = id('entity');
+  const surfaces = list(authored, 'surfaces');
+  const parentForm = surfaces.find(
+    (surface) =>
+      surface.surfaceId === `${namespace}:surface.${parentLocal}_form`,
+  )!;
+  const parentDetail = surfaces.find(
+    (surface) =>
+      surface.surfaceId === `${namespace}:surface.${parentLocal}_detail`,
+  )!;
+  if (
+    parentForm.documentEditor ||
+    list(authored, 'entities').some((entity) => entity.entityId === entityId)
+  )
+    return unsupported(
+      'multiple line tables',
+      'This record type already has a line table, or its generated line type name is in use.',
+    );
+
+  const problem = uniqueFieldProblem(
+    patch.fields,
+    parent.companyOwnership,
+    true,
+  );
+  if (problem) return problem;
+  const nameIndex = patch.fields.findIndex((field) => field.type === 'text');
+  if (nameIndex < 0)
+    return unsupported(
+      'line tables without a text field',
+      'Add a text field such as Characteristic to identify the line.',
+    );
+  const duplicate = firstDuplicate([
+    'line_number',
+    ...patch.fields.map((field) => slug(field.label)),
+  ]);
+  if (duplicate)
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      `Two line fields would share the name "${duplicate}".`,
+    );
+
+  const moduleId = String((parent.module as Json).targetId);
+  const lineNumberId = id('field', '_line_number');
+  const fields = [
+    { label: 'Line number', type: 'number', required: true } as const,
+    ...patch.fields,
+  ];
+  const lineFields = fields.map((field, index) =>
+    fieldDefinition(namespace, entityId, `${local}_${slug(field.label)}`, {
+      ...field,
+      orderKey: (index + 1) * 10,
+      // A line currency code is searchable, as on a record (addRecordType):
+      // a 3-character value cannot be held out of search.
+      searchable: index === nameIndex + 1 || field.type === 'currency',
+    }),
+  );
+  push(authored, 'entities', {
+    ...(parent.companyOwnership === undefined
+      ? {}
+      : { companyOwnership: parent.companyOwnership }),
+    entityId,
+    kind: 'entityDefinition',
+    label: patch.label,
+    module: parent.module,
+    orderKey: nextOrder(
+      list(authored, 'entities').filter(
+        (entity) => (entity.module as Json).targetId === moduleId,
+      ),
+    ),
+    schemaVersion: version,
+    storage: reference('storageMappingReference', id('storage')),
+  });
+  push(authored, 'fields', ...lineFields);
+  push(authored, 'storageMappings', {
+    entity: reference('entityReference', entityId),
+    kind: 'storageMappingDefinition',
+    schemaVersion: version,
+    storageClass: 'dedicatedTable',
+    storageMappingId: id('storage'),
+  });
+  const parentRelationId = id('relation', '_parent');
+  push(authored, 'relations', {
+    archiveBehavior: 'restrict',
+    cardinality: 'manyToOne',
+    joinEligibility: 'query',
+    kind: 'relationDefinition',
+    orderKey: 10,
+    ownership: 'parentScopedChild',
+    relationId: parentRelationId,
+    required: true,
+    schemaVersion: version,
+    sourceEntity: reference('entityReference', entityId),
+    targetEntity: reference('entityReference', patch.entity),
+  });
+  // CUSTOMIZE-6 slice 2: line fields hold the same logical kinds as their
+  // header, and line money may read the header's currency.
+  const declared = declareLogicalFields(
+    authored,
+    entityId,
+    patch.fields.map((field, index) => ({
+      fieldId: String(lineFields[index + 1]!.fieldId),
+      field,
+    })),
+  );
+  if (declared) return declared;
+  addRecordOperations(
+    authored,
+    entityId,
+    moduleId,
+    patch.label,
+    lineFields.map((field) => String(field.fieldId)),
+    parent.companyOwnership === 'entityOwned',
+    String(lineFields[nameIndex + 1]!.fieldId),
+  );
+  // The gateway uses the parent's update precondition for child mutations.
+  const lifecycle = machine
+    ? editorLifecycle(authored, patch.entity, machine)
+    : {};
+  const lineFormId = id('surface', '_form');
+  for (const [role, suffix, source] of [
+    ['form', '_form', parentForm],
+    ['record', '_detail', parentDetail],
+    [
+      'list',
+      '_list',
+      surfaces.find(
+        (surface) =>
+          surface.surfaceId === `${namespace}:surface.${parentLocal}_list`,
+      )!,
+    ],
+  ] as const) {
+    push(authored, 'surfaces', {
+      archetype: role === 'list' ? 'list' : 'record',
+      dataSource: reference(
+        'queryReference',
+        id('query', role === 'list' ? '_list' : '_get'),
+      ),
+      kind: 'surfaceDefinition',
+      label: `${patch.label} ${suffix.slice(1)}`,
+      module: parent.module,
+      schemaVersion: version,
+      slots: (source.slots as Json[])
+        .filter((slot) => slot.slot !== 'childTables')
+        .map((slot) => ({
+          ...slot,
+          slotId: id(
+            'slot',
+            `${suffix}_${String(slot.slot).replace(/[A-Z]/gu, (character) => `_${character.toLowerCase()}`)}`,
+          ),
+        })),
+      statusRoles: [],
+      surfaceId: id('surface', suffix),
+      surfaceRole: role,
+      workspace: {
+        ...(parentForm.workspace as Json),
+        ownerSurfaceId: `${namespace}:surface.${parentLocal}_list`,
+      },
+    });
+  }
+  push(authored, 'assertions', {
+    assertionId: id('assertion', '_read_line'),
+    evidenceKinds: [
+      'structure',
+      'provider',
+      'userInterface',
+      'agent',
+      'migration',
+      'recovery',
+    ],
+    expectedDiagnosticCode: null,
+    expectedOutcome: 'succeeds',
+    invocation: {
+      kind: 'queryInvocation',
+      query: reference('queryReference', id('query', '_get')),
+      schemaVersion: version,
+    },
+    kind: 'assertionDefinition',
+    schemaVersion: version,
+  });
+  const headerFields = list(authored, 'fields').filter(
+    (field) => (field.entity as Json).targetId === patch.entity,
+  );
+  parentForm.documentEditor = {
+    ...lifecycle,
+    ...(parent.companyOwnership === 'entityOwned'
+      ? {}
+      : { scope: 'tenantShared' }),
+    headerFields: headerFields.map((field) =>
+      editorField(field, longTextFields(authored)),
+    ),
+    headerFormSurfaceId: parentForm.surfaceId,
+    kind: 'draftDocumentEditor',
+    lineFields: lineFields
+      .slice(1)
+      .map((field) => editorField(field, longTextFields(authored))),
+    lineFormSurfaceId: lineFormId,
+    lineNumberFieldId: lineNumberId,
+    lineQueryId: id('query', '_list'),
+    linesLabel: patch.label,
+    parentRelationId,
+    recordSurfaceId: parentDetail.surfaceId,
+    saveMode: 'sequential',
+  };
+  const composition = recordComposition(authored, parentDetail, patch.entity);
+  for (const column of composition.fields as Json[]) {
+    const relation = list(authored, 'relations').find(
+      (candidate) => candidate.relationId === column.field,
+    );
+    if (!relation || relation.ownership !== 'reference') continue;
+    const target = linkTarget(
+      authored,
+      String((relation.targetEntity as Json).targetId),
+    );
+    if (!target) throw new Error('A declared link has no picker target');
+    appendEditorLink(
+      parentForm.documentEditor as Json,
+      String(relation.relationId),
+      String(column.label),
+      target,
+    );
+  }
+  (composition.children as Json[]).push({
+    columns: lineFields.map((field) => ({
+      columnId: id('column', `_${slug(String(field.label))}`),
+      field: field.fieldId,
+      label: field.label,
+      orderKey: field.orderKey,
+    })),
+    datasetId: id('dataset'),
+    label: patch.label,
+    orderKey: 10,
+    parent: {
+      relationId: parentRelationId,
+      value: { source: 'record', field: 'recordId' },
+      ownership: 'parentScopedChild',
+    },
+    presentation: { selection: 'none', compact: 'scrollTable' },
+    query: reference('queryReference', id('query', '_list')),
+    sort: [{ fieldId: lineNumberId, direction: 'ascending' }],
+  });
+  return null;
+}

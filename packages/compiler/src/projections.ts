@@ -9,6 +9,8 @@ import {
 } from '../../canonical-model/src/document-posting.js';
 import {
   bindLineTotals,
+  DERIVED_CHAIN_OPERATION_READER,
+  DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
   ROLLUP_QUERY_READER,
   type BoundLineTotals,
@@ -58,6 +60,9 @@ import {
   MAP_VIEW_READER,
   BOARD_READER,
   COMPANY_ACCESS_INDEX_READER,
+  UNIQUE_SCOPE_SURFACE_READER,
+  uniqueScope,
+  foldsUniqueText,
   REPORT_SOURCE_READER,
   boardPresentation,
   type BoardSource,
@@ -380,38 +385,41 @@ export function lowerBaseProjectionPayloads(
   // ADR-0094: the line-totals reader is the highest operation floor; it
   // claims every reader below it.
   const lineTotals = lineTotalsOf(verificationPackageRevision);
-  // G12: the open-item posting reader tops the ladder, then the document-tax
+  // X12: a derived chain's reader tops the ladder, then (G12) the open-item
+  // posting reader, then the document-tax
   // reader (TAX-2, an issue's tax block), then the line-transition reader
   // (LINE-ROWS-1), then the document-posting reader (DOCUMENT-POSTING), then
   // the open-item reader (OPEN-ITEM-1).
-  const operationFloor = hasOpenItemPostings(verificationPackageRevision)
-    ? OPEN_ITEM_POSTING_READER
-    : declaresDocumentTaxes(verificationPackageRevision)
-      ? DOCUMENT_TAX_OPERATION_READER
-      : lineTransitionGuards(verificationPackageRevision).size > 0
-        ? LINE_TRANSITION_OPERATION_READER
-        : hasDocumentPosting(verificationPackageRevision)
-          ? DOCUMENT_POSTING_OPERATION_READER
-          : declaresOpenItems(verificationPackageRevision)
-            ? OPEN_ITEM_OPERATION_READER
-            : lineTotals.derived.size ||
-                lineTotals.createOnly.size ||
-                lineTotals.totalled.size ||
-                zeroComparesStoredMoney(verificationPackageRevision)
-              ? LINE_TOTALS_OPERATION_READER
-              : hasRecordTemplateBinding(verificationPackageRevision)
-                ? RECORD_TEMPLATE_OPERATION_READER
-                : hasBookingOperations(verificationPackageRevision)
-                  ? bookingReaderFloor(verificationPackageRevision)
-                  : formulaRules
-                    ? requiredFormulaValidationOperationReader(
-                        formulaRules.bindings.map(({ rule }) => rule),
-                      )
-                    : 'operationRoleNarrowings' in
-                          verificationPackageRevision &&
-                        verificationPackageRevision.operationRoleNarrowings
-                      ? 2
-                      : 1;
+  const operationFloor = lineTotals.chained
+    ? DERIVED_CHAIN_OPERATION_READER
+    : hasOpenItemPostings(verificationPackageRevision)
+      ? OPEN_ITEM_POSTING_READER
+      : declaresDocumentTaxes(verificationPackageRevision)
+        ? DOCUMENT_TAX_OPERATION_READER
+        : lineTransitionGuards(verificationPackageRevision).size > 0
+          ? LINE_TRANSITION_OPERATION_READER
+          : hasDocumentPosting(verificationPackageRevision)
+            ? DOCUMENT_POSTING_OPERATION_READER
+            : declaresOpenItems(verificationPackageRevision)
+              ? OPEN_ITEM_OPERATION_READER
+              : lineTotals.derived.size ||
+                  lineTotals.createOnly.size ||
+                  lineTotals.totalled.size ||
+                  zeroComparesStoredMoney(verificationPackageRevision)
+                ? LINE_TOTALS_OPERATION_READER
+                : hasRecordTemplateBinding(verificationPackageRevision)
+                  ? RECORD_TEMPLATE_OPERATION_READER
+                  : hasBookingOperations(verificationPackageRevision)
+                    ? bookingReaderFloor(verificationPackageRevision)
+                    : formulaRules
+                      ? requiredFormulaValidationOperationReader(
+                          formulaRules.bindings.map(({ rule }) => rule),
+                        )
+                      : 'operationRoleNarrowings' in
+                            verificationPackageRevision &&
+                          verificationPackageRevision.operationRoleNarrowings
+                        ? 2
+                        : 1;
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
@@ -438,6 +446,9 @@ export function lowerBaseProjectionPayloads(
             minimumVersion: Math.max(
               calculatedFields.length > 0 ? CALCULATED_DISPLAY_QUERY_READER : 0,
               lineTotals.rollups.size > 0 ? ROLLUP_QUERY_READER : 0,
+              lineTotals.derivedTotals.size > 0
+                ? DERIVED_TOTAL_QUERY_READER
+                : 0,
             ),
           }
         : undefined,
@@ -488,7 +499,11 @@ export function lowerBaseProjectionPayloads(
       PROJECTION_FAMILY_IDS.verificationPlan,
       namespace,
       packageScope,
-      verificationPlanPayload(verificationPackageRevision, formulaRules),
+      verificationPlanPayload(
+        verificationPackageRevision,
+        formulaRules,
+        previousStorageTarget,
+      ),
     ),
   ];
   if (isModuleV1) {
@@ -1105,6 +1120,8 @@ export function lineTotalsOf(
         totalled: new Map(),
         rollups: new Map(),
         createOnly: new Map(),
+        derivedTotals: new Map(),
+        chained: false,
         declared: false,
       };
 }
@@ -1500,7 +1517,12 @@ function surfaceManifestPayload(
         child.columns.some((column) => relationIds.has(column.field)),
       ),
     );
+  const uniqueFields = original.fields.flatMap((field) => {
+    const scope = uniqueScope(field.businessKey);
+    return scope ? [{ fieldId: field.fieldId, label: field.label, scope }] : [];
+  });
   const surfaceFloor = Math.max(
+    uniqueFields.length ? UNIQUE_SCOPE_SURFACE_READER : 0,
     lineRelations ? LINE_RELATION_READER : 0,
     // LINE-ROWS-1 (G6): a progression of more than eight lifecycle steps.
     [...compositions.values()].some(
@@ -1558,6 +1580,7 @@ function surfaceManifestPayload(
   return {
     payload: {
       kind: 'surfaceManifestPayload',
+      ...(uniqueFields.length ? { uniqueFields } : {}),
       ...(navigation ? { navigation } : {}),
       schemaVersion: payloadSchemaVersion,
       surfaces: packageRevision.surfaces.map((surface) => {
@@ -2651,6 +2674,7 @@ function agentFigureLabels(figures: SurfaceListFigures) {
 function verificationPlanPayload(
   packageRevision: VersionedNormalizedApplicationPackage,
   formulaRules: FormulaRulePayload | null,
+  previousStorageTarget: StorageTargetPayloadV1 | null,
 ): unknown {
   const scenarios: Array<Record<string, unknown>> = [];
   const addScenario = (scenario: Record<string, unknown>) => {
@@ -2775,11 +2799,30 @@ function verificationPlanPayload(
         subjectId: field.fieldId,
       });
     }
-    if (field.businessKey === 'tenantEnvironmentCaseInsensitiveUnique') {
+    // On a populated table the approved attempt builds and verifies the new
+    // index after admission. Probe its enforcement on subsequent releases;
+    // indexes on same-plan tables are already present during admission.
+    const scope = uniqueScope(field.businessKey);
+    const existingTable = scope
+      ? previousStorageTarget?.entities.find(
+          (e) => e.entityId === field.entity.targetId,
+        )
+      : undefined;
+    if (
+      existingTable &&
+      !existingTable.columns.some((c) => c.canonicalFieldId === field.fieldId)
+    )
+      continue;
+    const fold = foldsUniqueText(field);
+    if (fold || (scope && field.fieldType.kind === 'integerFieldType')) {
       addScenario({
         entityId: field.entity.targetId,
-        kind: 'uniquenessFold',
-        nfkcPolicy: 'preserveCompatibilityDistinctions',
+        ...(fold
+          ? {
+              kind: 'uniquenessFold',
+              nfkcPolicy: 'preserveCompatibilityDistinctions',
+            }
+          : { kind: 'uniquenessExact' }),
         probePolarity: 'positiveAndNegative',
         provider: 'realPostgresql',
         subjectId: field.fieldId,
@@ -2965,10 +3008,9 @@ function operationInputContract(
               : [],
           fieldId: field.fieldId,
           fieldKind: field.fieldType.kind,
-          normalization:
-            field.businessKey === 'tenantEnvironmentCaseInsensitiveUnique'
-              ? 'unicodeCaseFoldNoCompatibilityNormalization'
-              : 'none',
+          normalization: foldsUniqueText(field)
+            ? 'unicodeCaseFoldNoCompatibilityNormalization'
+            : 'none',
           required: field.presence === 'required',
           temporal:
             field.fieldType.kind === 'dateFieldType'

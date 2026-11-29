@@ -189,7 +189,11 @@ export function generateWorkflowSdk(
             const operation = operations.get(id);
             if (!operation || operation.tier !== 'o0')
               throw new Error(`Workflow operation grant refused: ${id}`);
-            parseMutationInput(operation, argumentsValue);
+            parseMutationInput(
+              operation,
+              argumentsValue,
+              view.projections.surface.payload,
+            );
           }
           return { kind, id, input: argumentsValue };
         }
@@ -236,7 +240,11 @@ export function generateWorkflowSdk(
             if (!operation || operation.tier !== 'o0' || !isRecord(value.input))
               throw new Error('Workflow approval operation grant refused');
             const input = value.input as Record<string, ImmutableJsonValue>;
-            parseMutationInput(operation, input);
+            parseMutationInput(
+              operation,
+              input,
+              view.projections.surface.payload,
+            );
             return {
               kind: 'requestApproval',
               summary: value.summary,

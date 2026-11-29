@@ -1,3 +1,4 @@
+import { UniqueScopeSchema } from './unique-scope.js';
 import { PopupRevisionSchema } from './popup-actions.js';
 import {
   compiledPresentationSchema,
@@ -625,10 +626,17 @@ const authoredEntityDefinition = normalizedEntityDefinition.extend({
   lifecycle: z.enum(['active', 'retired']).optional(),
 });
 
+const scopedBusinessKey = z
+  .union([
+    z.enum(['none', 'tenantEnvironmentCaseInsensitiveUnique']),
+    z.strictObject({ scope: UniqueScopeSchema }),
+  ])
+  .optional();
 const normalizedFieldDefinition = z.strictObject({
-  businessKey: z
-    .enum(['none', 'tenantEnvironmentCaseInsensitiveUnique'])
-    .optional(),
+  businessKey: scopedBusinessKey.refine(
+    (key): boolean => typeof key !== 'object',
+    'Scoped uniqueness requires v6.',
+  ),
   classification: z.enum(['public', 'internal', 'confidential', 'restricted']),
   collation: z.enum(['binary', 'unicodeCaseInsensitive']).optional(),
   defaultSemantics: z
@@ -3055,11 +3063,13 @@ const assistantConfirmation = {
 const normalizedV6FieldDefinition = normalizedV3FieldDefinition.extend({
   fieldType: FieldTypeSchema,
   ...assistantConfirmation,
+  businessKey: scopedBusinessKey,
   numbering: FieldNumberingSchema.optional(),
 });
 const authoredV6FieldDefinition = authoredV3FieldDefinition.extend({
   fieldType: FieldTypeSchema,
   ...assistantConfirmation,
+  businessKey: scopedBusinessKey,
   numbering: FieldNumberingSchema.optional(),
 });
 const companyOwnership = z.enum(['entityOwned', 'tenantShared']).optional();

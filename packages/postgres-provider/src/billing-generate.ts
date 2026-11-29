@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+
+import type { PoolClient } from 'pg';
 import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
@@ -99,6 +101,78 @@ interface StoredCoverage {
 }
 
 type Pins = NonNullable<BillingQuoteEvidence['termPins']>;
+type DraftLines = NonNullable<
+  NonNullable<
+    NonNullable<ReturnType<typeof billingPlansIn>[number]['bindings']>['drafts']
+  >['lines']
+>;
+type BilledEntity = StorageTargetPayloadV1['entities'][number];
+
+/**
+ * BILLING-SUPPLY-SEAM: each component's line role and tax code as the plan
+ * declares them. A literal is the plan's own; a `{fieldId}` code is the
+ * billed record's STORED value, read with the source fence's predicate
+ * (tenant, environment, record, its stored company, the reviewed revision,
+ * not archived) without the lock: the source FOR SHARE after the draft
+ * header proves it unchanged (design read amendment 4). No row refuses
+ * billing.sourceChanged; a blank value is `null` (refused where supplied).
+ */
+async function draftLineClassifications(
+  client: PoolClient,
+  declared: DraftLines,
+  entity: BilledEntity,
+  at: readonly [string, string, string, string, number],
+): Promise<
+  (componentId: string) => {
+    readonly roleId?: string | undefined;
+    readonly taxCode?: string | null | undefined;
+  }
+> {
+  const fields = [
+    ...new Set(
+      declared.flatMap((entry) =>
+        entry.taxCode && 'fieldId' in entry.taxCode
+          ? [entry.taxCode.fieldId]
+          : [],
+      ),
+    ),
+  ];
+  const stored = new Map<string, string | null>();
+  if (fields.length) {
+    const columns = fields.map((fieldId) => {
+      const column = entity.columns.find((c) => c.canonicalFieldId === fieldId);
+      if (!column) throw unbound();
+      return `${identifier(column.physicalName)}::text`;
+    });
+    const row = await withModuleRuntimeRole(client, () =>
+      client.query<{ values: (string | null)[] }>(
+        `SELECT ARRAY[${columns.join(',')}] AS values FROM ${fulfillmentTable(entity)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+            AND ${identifier(entity.legalEntity!.column)}=$4 AND revision=$5 AND archived_at IS NULL`,
+        [...at],
+      ),
+    );
+    const values = row.rows[0]?.values;
+    if (row.rowCount !== 1 || !values) refused('billing.sourceChanged');
+    fields.forEach((fieldId, k) => {
+      const value = values[k] ?? null;
+      stored.set(fieldId, value === '' ? null : value);
+    });
+  }
+  return (componentId) => {
+    const entry = declared.find((e) => e.componentId === componentId);
+    const code = entry?.taxCode;
+    return {
+      roleId: entry?.roleId,
+      taxCode:
+        code === undefined
+          ? undefined
+          : 'code' in code
+            ? code.code
+            : (stored.get(code.fieldId) ?? null),
+    };
+  };
+}
 const iso = (value: string | null) =>
   value === null ? null : new Date(value).toISOString();
 
@@ -226,13 +300,15 @@ function generateExecutor(
             binding.bindingVersion === 'openItem.issue/v1' &&
             binding.item.entityId === drafts.documentEntityId,
         );
-      const item =
-        issue?.bindingVersion === 'openItem.issue/v1' ? issue.item : undefined;
+      const issued =
+        issue?.bindingVersion === 'openItem.issue/v1' ? issue : undefined;
+      const item = issued?.item;
       const definition =
         r.readBackDefinition.queryId === b.quoteQueryId
           ? r.readBackDefinition
           : undefined;
       if (
+        !issued ||
         !item ||
         item.direction !== 'receivable' ||
         item.side !== 'debit' ||
@@ -296,44 +372,10 @@ function generateExecutor(
           const states = await suppliedLineStates(
             client,
             storage,
-            item,
+            issued,
             tenantScope,
             stored.lines.map((line) => line.lineId),
           );
-          const coverage: BillingCoverage = {
-            revision: Number(held.revision),
-            termPins: held.term_pins,
-            pinsCustomerId: held.pins_customer,
-            chargeSets: stored.sets.map((set) => ({
-              chargeSetId: set.chargeSetId,
-              cycleEnd: iso(set.cycleEnd),
-            })),
-            lines: stored.lines.map((line) => {
-              const now = states.get(line.lineId);
-              return {
-                lineId: line.lineId,
-                documentId: line.documentId,
-                chargeSetId: line.chargeSetId,
-                componentId: line.componentId,
-                occurrence: line.occurrence,
-                periodStart: iso(line.periodStart)!,
-                periodEnd: iso(line.periodEnd)!,
-                cents: line.cents,
-                issued: line.issued,
-                released: line.released,
-                // A draft line edited or archived by hand, or on a draft that
-                // was archived or left draft: no longer what was supplied.
-                edited:
-                  !line.issued &&
-                  (!now ||
-                    now.archived ||
-                    now.documentArchived ||
-                    !now.documentDraft ||
-                    now.revision !== line.lineRevision),
-                fence: line.fence,
-              };
-            }),
-          };
           // The quote under the caller's grants; then the review, first to
           // read the current fence, then against the coverage it implies.
           const quote = await ctx.queryGateway.invoke(r.view, quoteRequest);
@@ -371,6 +413,67 @@ function generateExecutor(
           const first = await billingServiceReview(ctx.pool, reviewRequest);
           const current = fenceOf(first);
           if (first.kind !== 'review') throw unbound();
+          // BILLING-SUPPLY-SEAM: what each component's line carries now, from
+          // the plan by stable ID or from the billed record's STORED field at
+          // the reviewed revision (never the request or the quote result).
+          const classify = await draftLineClassifications(
+            client,
+            drafts.lines ?? [],
+            entity,
+            [
+              r.context.tenantId,
+              r.context.environmentId,
+              recordId,
+              company,
+              current.revision,
+            ],
+          );
+          const roleDeclared =
+            item.posting?.counterRole.lineRoleFieldId !== undefined;
+          const coverage: BillingCoverage = {
+            revision: Number(held.revision),
+            termPins: held.term_pins,
+            pinsCustomerId: held.pins_customer,
+            chargeSets: stored.sets.map((set) => ({
+              chargeSetId: set.chargeSetId,
+              cycleEnd: iso(set.cycleEnd),
+            })),
+            lines: stored.lines.map((line) => {
+              const now = states.get(line.lineId);
+              return {
+                lineId: line.lineId,
+                documentId: line.documentId,
+                chargeSetId: line.chargeSetId,
+                componentId: line.componentId,
+                occurrence: line.occurrence,
+                periodStart: iso(line.periodStart)!,
+                periodEnd: iso(line.periodEnd)!,
+                cents: line.cents,
+                issued: line.issued,
+                released: line.released,
+                // A draft line edited or archived by hand, or on a draft that
+                // was archived or left draft: no longer what was supplied. Its
+                // stored role or tax code differing from what the current plan
+                // supplies is stale too (design read amendment 2a): the next
+                // Generate re-drafts it, so one draft never carries a
+                // component under two roles.
+                edited:
+                  !line.issued &&
+                  (!now ||
+                    now.archived ||
+                    now.documentArchived ||
+                    !now.documentDraft ||
+                    now.revision !== line.lineRevision ||
+                    (roleDeclared &&
+                      now.roleId !==
+                        (classify(line.componentId).roleId ?? null)) ||
+                    (issued.tax !== undefined &&
+                      now.taxCode !==
+                        (classify(line.componentId).taxCode ?? null))),
+                fence: line.fence,
+              };
+            }),
+          };
           const customerId = first.evidence.customerId;
           const prior = coverageEvidence(
             coverage,
@@ -441,9 +544,20 @@ function generateExecutor(
               ...line,
               lineId: randomUUID(),
             }));
+            const supplied = lines.map((line) => {
+              const { roleId, taxCode } = classify(line.componentId);
+              // A blank stored code is refused by name, nothing drafted.
+              if (taxCode === null) refused('billing.lineTaxCodeMissing');
+              return {
+                lineId: line.lineId,
+                cents: line.cents,
+                ...(roleId !== undefined && { roleId }),
+                ...(taxCode !== undefined && { taxCode }),
+              };
+            });
             const written = await writeSuppliedDraft(client, {
               storage,
-              item,
+              issue: issued,
               ...tenantScope,
               company,
               counterpartyId: customerId,
@@ -453,10 +567,7 @@ function generateExecutor(
                 currency: plan.currency,
                 companyId: company,
               }),
-              lines: lines.map((line) => ({
-                lineId: line.lineId,
-                cents: line.cents,
-              })),
+              lines: supplied,
               withdraw: set.withdraw,
             });
             documentId = written.documentId;
