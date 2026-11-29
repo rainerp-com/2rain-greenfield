@@ -1,5 +1,5 @@
 import { addressEditor } from './address-context.js';
-import { addressFromForm } from './address-field.js';
+import { addressFromForm, unchangedAddress } from './address-field.js';
 import { renderLayoutSection } from './component-registry.js';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -3599,11 +3599,18 @@ function plan(
     // ADR-0087 logical date-times (LINE-ROWS-1): written whole as a civil
     // entry the server resolves; a saved value whose civil time is unchanged
     // is not sent, so it keeps its capture.
-    const untouchedDateTimes = new Set<string>();
+    const untouchedFields = new Set<string>();
     for (const field of written) {
       let value = row.values[field.fieldId] ?? null;
       if (allowed.get(field.fieldId)!.required && value === null)
         throw new Error('Required editor field absent');
+      if (
+        allowed.get(field.fieldId)?.kind === 'addressFieldType' &&
+        unchangedAddress(row.record?.values[field.fieldId], value)
+      ) {
+        untouchedFields.add(field.fieldId);
+        continue;
+      }
       if (logicalDateTimes.has(field.fieldId)) {
         const saved = SavedDateTimeSchema.safeParse(
           row.record?.values[field.fieldId],
@@ -3614,7 +3621,7 @@ function plan(
             ? value.slice(0, 16)
             : null;
         if (saved.success && saved.data.civil.slice(0, 16) === civil) {
-          untouchedDateTimes.add(field.fieldId);
+          untouchedFields.add(field.fieldId);
           continue;
         }
         values[field.fieldId] =
@@ -3697,7 +3704,7 @@ function plan(
       !row.removed &&
       written.every(
         (field) =>
-          untouchedDateTimes.has(field.fieldId) ||
+          untouchedFields.has(field.fieldId) ||
           sameValue(
             allowed.get(field.fieldId)!.kind,
             row.record!.values[field.fieldId],

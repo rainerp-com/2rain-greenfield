@@ -14,6 +14,7 @@ import test from 'node:test';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   canonicalize,
+  VersionedNormalizedApplicationPackageSchema,
   LINE_ADDRESS_READER,
   LINE_DATE_TIME_FIELD_READER,
   LINE_RELATION_READER,
@@ -38,6 +39,7 @@ import {
   serializeRelease,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { compileAddressBindings } from '../../packages/compiler/src/address.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
@@ -1011,6 +1013,7 @@ test('company-owned line addresses compile on either published table, survive re
   const renamed = structuredClone(before);
   renamed.entities.find((e: Json) => e.entityId === JOB).label =
     'Renamed dispatch';
+  renamed.entities.find((e: Json) => e.entityId === TASKS).label = 'Visits';
   const addresses = [TASKS, JOB + '_parts'].map((entity, index) =>
     patch({
       kind: 'addAddressField',
@@ -1071,5 +1074,75 @@ test('company-owned line addresses compile on either published table, survive re
   assert.equal(
     shared.status === 'refused' && shared.code,
     'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET',
+  );
+});
+
+test('a line address needs its scoped exact read, active create and update, and cannot host a map placement', () => {
+  const fieldId = NS + ':field.custom_stop_address';
+  const definition = VersionedNormalizedApplicationPackageSchema.parse(
+    normalizeApplicationPackage(
+      apply(
+        change(job(), tasks, {
+          kind: 'addAddressField',
+          schemaVersion: 'v6',
+          entity: TASKS,
+          label: 'Site',
+          fieldId,
+          required: false,
+        }),
+      ),
+    ),
+  );
+  assert.equal(definition.languageVersion, 'v6');
+  if (definition.languageVersion !== 'v6') return;
+  for (const effect of ['createRecordEffect', 'updateRecordEffect']) {
+    const bad = {
+      ...definition,
+      operations: definition.operations.filter(
+        (op) =>
+          !(
+            op.effect.kind === effect &&
+            'entity' in op.effect &&
+            op.effect.entity.targetId === TASKS
+          ),
+      ),
+    };
+    const result = compileAddressBindings(bad);
+    assert.ok(result && 'message' in result);
+  }
+  const missing = {
+    ...definition,
+    queries: definition.queries.filter(
+      (q) =>
+        !(
+          q.queryType === 'get' &&
+          q.sourceEntity.targetId === TASKS &&
+          q.legalEntityScope
+        ),
+    ),
+  };
+  const noRead = compileAddressBindings(missing);
+  assert.ok(noRead && 'message' in noRead);
+  const map = compileAddressBindings({
+    ...definition,
+    mapPlacements: [
+      {
+        schemaVersion: 'v6',
+        placementId: NS + ':placement.custom_bad_map',
+        fieldId,
+        surfaceId: NS + ':surface.custom_job_lines_detail',
+        sectionId: 'details',
+      },
+    ],
+  });
+  assert.ok(map && 'message' in map);
+  assert.match(map.message, /map must name/u);
+  const interval = parseCustomizationPatch({
+    kind: 'addIntervalField',
+    entity: TASKS,
+  });
+  assert.equal(
+    interval.status === 'unsupported' && interval.missingCapability,
+    'addIntervalField',
   );
 });

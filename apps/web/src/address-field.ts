@@ -1,5 +1,7 @@
 import { addressEditor, selectedPlace } from './address-context.js';
 import {
+  AddressInputSchema,
+  canonicalize,
   AddressWriteSchema,
   SavedAddressSchema,
   addressJson,
@@ -73,5 +75,21 @@ export function addressFromForm(
         pin: { kind: 'user', latitude, longitude },
       }),
     }),
+  );
+}
+
+const businessValue = AddressInputSchema.strip();
+
+/** The host assigns revisions and consumes the enrichment request. Neither is
+ * part of what the user typed. Compare only the business value when saving a draft. */
+export function unchangedAddress(stored: unknown, submitted: unknown): boolean {
+  const prior = SavedAddressSchema.safeParse(stored);
+  if (!prior.success) return false;
+  if (stored === submitted) return true;
+  const next = AddressWriteSchema.safeParse(submitted);
+  if (!next.success) return false;
+  return (
+    canonicalize(businessValue.parse(prior.data)) ===
+    canonicalize(businessValue.parse(next.data))
   );
 }
