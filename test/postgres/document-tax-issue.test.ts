@@ -396,8 +396,9 @@ async function run(
             c.recoverable,
           ]),
           [
-            [GST, '1.01', '1.01'],
+            // Ordered by component ID: 'ca-bc.pst' sorts before 'ca.gst'.
             [PST, '1.41', '0.00'],
+            [GST, '1.01', '1.01'],
           ],
           'the recoverable share of input tax differs',
         );
@@ -462,7 +463,8 @@ async function run(
       assert.equal(await issue('fee_note', invoice, '21.92'), 'succeeded');
       assert.deepEqual(
         (await assessment(NOTE, invoice))?.components.map((c) => c.tax),
-        ['1.01', '0.71'],
+        // PST then GST (component ID order).
+        ['0.71', '1.01'],
         'an exempt line was taxed',
       );
       const typo = await draftNote([
