@@ -1,0 +1,10 @@
+# CI-15-PR-QUICK-GATE · A same-repository PR runs quick; the merge queue runs full
+Status: BUILT (Critical: CI gate). Branch `packet/CI-15-PR-QUICK-GATE` from main f980c37c; code tip 50a5e84c.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46299522142
+Change: `ci-selection.mjs` exports `pullRequestPlan`; a non-forced `pull_request` whose plan is full runs quick with no selected files and never promotes. Forced runs are untouched: merge_group and gh-readonly-queue refs (still required full by `ci-gate.mjs`, unchanged), fork PRs, `tier=full` dispatches, main pushes (MAIN-PUSH-1). A quick dispatch on an executable diff still promotes.
+Tests: merge-queue.test.ts (Critical plan -> quick on a same-repo PR, gate passes quick; merge_group/fork/dispatch/push keep full; merge_group refuses quick); ci-main-push.test.ts (real selector: same-repo PR with a Critical migration -> quick, promote false; merge_group and fork -> full; dispatch still promotes). No existing expectation pinned PR promotion, so none changed. Doc: evidence-on-demand.md.
+Evidence: files https://github.com/rainerp-com/2rain-greenfield/actions/runs/46299515595 (merge-queue, ci-main-push, ci-tiers, main-push, test-reachability: 5/5 green); controls https://github.com/rainerp-com/2rain-greenfield/actions/runs/46299518792 (all 7 MERGE-QUEUE-1 entries killed and restored; none targets the changed line, so none re-pointed).
+Narrow: a PR's own run no longer exercises the full suite or the selected PostgreSQL files of a full diff; the merge-group full is the only full before main. The `promote && pr` dispatch branch and the gate's promoted `pull_request` arm are now unreachable for PRs but kept (minimal change).
+Review focus: can any non-forced path other than a same-repo PR reach the downgrade (event name is checked exactly); can a queue run ever be non-forced (isQueueRun is inside `forced`).
+checklist: pass (items 1-8 not applicable: no data path, SQL, refusal code or writer touched; item 5: no SQL object; item 7: no refusal text changed).
+Local: preflight green except lock-observability, which fails identically on unmodified main in this container.
