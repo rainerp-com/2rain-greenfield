@@ -106,6 +106,11 @@
           "file": "test/postgres/workflow-scheduled-field.test.ts",
           "name": "an engine-written value arms and fires, attributed to the workflow principal when no change document names it",
           "expected": "an engine-written value never fired"
+        },
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "an engine-written date is judged by when it changed, never by a late poll",
+          "expected": "a late poll lost an engine-written reminder"
         }
       ]
     },
@@ -113,8 +118,8 @@
       "name": "x4-bad-value-never-stalls",
       "claim": "A stored value the database refuses to register rolls back to its own savepoint: it never aborts the claim, so every other registration and workflow still runs (fix round F2).",
       "file": "packages/postgres-provider/src/workflow-consumer.ts",
-      "original": "      } catch {\n        await client.query('ROLLBACK TO SAVEPOINT date_registration');",
-      "replacement": "      } catch (cause) {\n        throw cause;",
+      "original": "      } catch (error) {\n        await client.query('ROLLBACK TO SAVEPOINT date_registration');",
+      "replacement": "      } catch (error) {\n        throw error;",
       "test": {
         "files": ["test/postgres/workflow-scheduled-field.test.ts"]
       },
@@ -123,6 +128,91 @@
           "file": "test/postgres/workflow-scheduled-field.test.ts",
           "name": "one bad stored value never stalls the claim: it is invalid by name and the rest still fire",
           "expected": "one bad stored value stalled every workflow in the tenant"
+        }
+      ]
+    },
+    {
+      "name": "x4-anchor-changed-time",
+      "claim": "The past-date rule judges an engine-written date by when the stored anchor changed (bounded by the last read of the previous state), never by the poll that first saw it, so a late poll never loses a reminder (X4-check 1).",
+      "file": "packages/postgres-provider/src/workflow-consumer.ts",
+      "original": "  const enteredAt = row.entered_at ?? watermark.captured_at;",
+      "replacement": "  const enteredAt = row.source_change_document_id ? (row.entered_at ?? watermark.captured_at) : now;",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "an engine-written date is judged by when it changed, never by a late poll",
+          "expected": "a late poll lost an engine-written reminder"
+        }
+      ]
+    },
+    {
+      "name": "x4-anchor-write-causation",
+      "claim": "A date's source and causation are the write that set it: a document naming the field counts only when no undocumented write followed it, so an older document never makes a valid reminder self-caused (X4-check 2).",
+      "file": "db/migrations/0084_scheduled_field_registrations.sql",
+      "original": "         named.change_document_id IS NOT NULL AND later.complete AS documented) AS pick",
+      "replacement": "         named.change_document_id IS NOT NULL AS documented) AS pick",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "the write that set a date is its source: never an older document, and a cleared and restored date takes the new write",
+          "expected": "an older document was taken as the source of a date it did not set"
+        }
+      ]
+    },
+    {
+      "name": "x4-native-range-before-format",
+      "claim": "A stored date outside years 1-9999 is range-checked before it is formatted, so it is one invalid row, never an error that aborts the claim (X4-check 4).",
+      "file": "db/migrations/0084_scheduled_field_registrations.sql",
+      "original": "           THEN format('CASE WHEN r.%1$I >= DATE ''0001-01-01'' AND r.%1$I < DATE ''10000-01-01''",
+      "replacement": "           THEN format('CASE WHEN true",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "one bad stored value never stalls the claim: it is invalid by name and the rest still fire",
+          "expected": "one bad stored value stalled every workflow in the tenant"
+        }
+      ]
+    },
+    {
+      "name": "x4-operational-failure-retries",
+      "claim": "Only a value the database refuses makes a firing terminal; a lock timeout or other operational failure keeps the registration armed and is surfaced with its SQLSTATE (X4-check 5).",
+      "file": "packages/postgres-provider/src/workflow-consumer.ts",
+      "original": "      if (isValueRefusal(error)) {",
+      "replacement": "      if (isValueRefusal(error) || true) {",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "a lock timeout while firing keeps the reminder armed and surfaces its SQLSTATE",
+          "expected": "an operational failure stranded the reminder as invalid"
+        }
+      ]
+    },
+    {
+      "name": "x4-calendar-identity-revisit",
+      "claim": "An invalid registration is revisited when its company's calendar changes by identity or version, so a corrected calendar at the same version number re-derives it (X4-check 6).",
+      "file": "db/migrations/0084_scheduled_field_registrations.sql",
+      "original": "                 AND (g.calendar_id, g.calendar_version) IS DISTINCT FROM (cal.calendar_id, cal.version)))))",
+      "replacement": "                 AND g.calendar_version IS DISTINCT FROM cal.version))))",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "an invalid registration is revisited when its company’s calendar changes, by calendar and version",
+          "expected": "a corrected calendar never revisited an invalid registration"
         }
       ]
     }

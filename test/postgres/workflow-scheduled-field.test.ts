@@ -27,7 +27,10 @@ import {
 } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { workflowAutomationPrincipal } from '../../packages/postgres-provider/src/workflow-admission.js';
 import { compileWorkflowBody } from '../../packages/postgres-provider/src/workflow-compile.js';
-import { PostgresWorkflowConsumer } from '../../packages/postgres-provider/src/workflow-consumer.js';
+import {
+  PostgresWorkflowConsumer,
+  WorkflowDateRowsDeferred,
+} from '../../packages/postgres-provider/src/workflow-consumer.js';
 import { PostgresWorkflowExecution } from '../../packages/postgres-provider/src/workflow-execution.js';
 import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/workflow-gateway.js';
 import { storeWorkflowBundle } from '../../packages/postgres-provider/src/workflow-bundle.js';
@@ -208,7 +211,7 @@ test(
             revisions.set(recordId, 1);
             return recordId;
           };
-          const reschedule = async (recordId: string, on: string) => {
+          const reschedule = async (recordId: string, on: string | null) => {
             const expectedRevision = revisions.get(recordId)!;
             const result = await world.invoke('custom_job_update', {
               recordId,
@@ -640,6 +643,45 @@ test(
                 `${r.reason ? `${r.status}/${r.reason}` : r.status} ${r.source}${r.source_change_document_id ? ' +doc' : ''}`,
               ]),
             );
+          const engineSets = (recordId: string, on: string | null) =>
+            pool.query(
+              `UPDATE ${table} SET ${quote(dateColumn[0]!)} = $3::date, revision = revision + 1
+                WHERE tenant_id = $1 AND ${quote(store.identity_column)} = $2`,
+              [tenantId, recordId, on],
+            );
+          const undated = async (name: string) => {
+            const recordId = randomUUID();
+            const created = await world.invoke('custom_job_create', {
+              recordId,
+              legalEntityId: COMPANY,
+              values: { [jobName]: name },
+            });
+            assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
+            return recordId;
+          };
+          const registrationOf = async (
+            record: string,
+            company: string = COMPANY,
+          ) =>
+            (
+              await pool.query<{ registration_id: string }>(
+                `SELECT registration_id FROM platform.workflow_date_registrations
+                  WHERE tenant_id = $1 AND record_id = $2 AND company_id = $3`,
+                [tenantId, record, company],
+              )
+            ).rows[0]!.registration_id;
+          const fires = (registration: string) =>
+            withScopedWorker(
+              workerPool,
+              scope,
+              async (client) =>
+                (
+                  await client.query(
+                    'SELECT * FROM platform.workflow_date_occurrence($1)',
+                    [registration],
+                  )
+                ).rows.length,
+            );
           await t.test(
             'an engine-written value arms and fires, attributed to the workflow principal when no change document names it',
             async () => {
@@ -668,7 +710,9 @@ test(
               assert.deepEqual(
                 await sources([bumped, engine, home]),
                 {
-                  [`${bumped} ${COMPANY}`]: 'armed change document +doc',
+                  // X4-check 2: the clerk's creation document never named
+                  // the date, so it is not the date's source.
+                  [`${bumped} ${COMPANY}`]: 'armed engine write',
                   [`${engine} ${COMPANY}`]: 'armed engine write',
                   [`${home} ${COMPANY}`]: 'fired/started change document +doc',
                   [`${home} ${otherCompany}`]: 'armed engine write',
@@ -711,13 +755,8 @@ test(
                   i,
                 ]),
               );
-              assert.notEqual(by.get(`${bumped} ${COMPANY}`)!.event_id, null);
-              assert.notEqual(
-                by.get(`${bumped} ${COMPANY}`)!.trigger_principal_id,
-                automation,
-                'the clerk’s document is the source of the bumped job',
-              );
               for (const key of [
+                `${bumped} ${COMPANY}`,
                 `${engine} ${COMPANY}`,
                 `${home} ${otherCompany}`,
               ]) {
@@ -756,15 +795,15 @@ test(
             'one bad stored value never stalls the claim: it is invalid by name and the rest still fire',
             async () => {
               // Validated per row: 0001-01-01 three days before is year 0000.
-              const sentinel = await schedule(COMPANY, 'Sentinel', day(70));
-              await pool.query(
-                `UPDATE north_star_module.${quote(store.physical_table)}
-                    SET ${quote(dateColumn[0]!)} = '0001-01-01'::date, revision = revision + 1
-                  WHERE tenant_id = $1 AND ${quote(store.identity_column)} = $2`,
-                [tenantId, sentinel],
-              );
-              // And a row the database itself refuses (any refusal at all):
-              // it rolls back to its own savepoint instead of the claim.
+              const sentinel = await undated('Sentinel');
+              await engineSets(sentinel, '0001-01-01');
+              // X4-check 4: a date PostgreSQL stores but cannot format as a
+              // timestamp is range-checked before it is formatted.
+              const far = await undated('Far');
+              await engineSets(far, '300000-01-01');
+              // And a row the database itself refuses for no value reason (a
+              // CHECK, as a lock timeout would): it rolls back to its own
+              // savepoint, stays retry-eligible and is surfaced (X4-check 5).
               const refused = await schedule(COMPANY, 'Refused', day(52));
               const healthy = await schedule(COMPANY, 'Healthy', day(52));
               await pool.query(
@@ -783,56 +822,186 @@ test(
                   'ALTER TABLE platform.workflow_date_registrations DROP CONSTRAINT x4_probe_refuses_one_row',
                 );
               }
-              const afterBad = await sources([sentinel, healthy, refused]);
+              const afterBad = await sources([sentinel, far, healthy, refused]);
               // Once the database accepts the row again, it derives normally;
-              // this also drains a stalled claim so the journey goes on.
+              // clearing the far date and this claim also drain a stalled
+              // claim, so the journey goes on.
+              await engineSets(far, null);
               const recovered = await consumer.claim(scope);
-              const afterRecovery = await sources([refused]);
-              assert.equal(
-                stalled,
-                null,
+              const afterRecovery = await sources([refused, far]);
+              assert.equal(fired, -1, 'a deferred row was not surfaced');
+              assert.ok(
+                stalled instanceof WorkflowDateRowsDeferred,
                 'one bad stored value stalled every workflow in the tenant',
               );
-              assert.equal(fired, 1, 'the healthy job still fires');
+              assert.deepEqual(
+                stalled.rows.map((row) => [
+                  row.phase,
+                  row.subjectId,
+                  row.sqlState,
+                ]),
+                [['derive', refused, '23514']],
+                'a refusal that is not a value error was not surfaced with its SQLSTATE',
+              );
+              assert.equal(stalled.started, 1, 'the healthy job still fires');
               assert.deepEqual(afterBad, {
                 [`${sentinel} ${COMPANY}`]:
-                  'invalid/anchor.out-of-range change document +doc',
+                  'invalid/anchor.out-of-range engine write',
+                [`${far} ${COMPANY}`]:
+                  'invalid/anchor.out-of-range engine write',
                 [`${healthy} ${COMPANY}`]: 'fired/started change document +doc',
               });
               assert.equal(recovered, 1);
               assert.deepEqual(afterRecovery, {
                 [`${refused} ${COMPANY}`]: 'fired/started change document +doc',
+                [`${far} ${COMPANY}`]: 'closed/no-value engine write',
               });
             },
           );
 
+          // ---- Fix round 2 (X4-check) ----
+          await t.test(
+            'an engine-written date is judged by when it changed, never by a late poll',
+            async () => {
+              // Read with no date at +51 days; an engine then sets a date
+              // whose instant and day both pass before the next poll (+56).
+              clock = new Date(Date.now() + 51 * DAY);
+              const moved = await undated('Moved');
+              await consumer.claim(scope);
+              await engineSets(moved, day(53));
+              clock = new Date(Date.now() + 56 * DAY);
+              await consumer.claim(scope);
+              assert.deepEqual(
+                await sources([moved]),
+                { [`${moved} ${COMPANY}`]: 'fired/started engine write' },
+                'a late poll lost an engine-written reminder',
+              );
+            },
+          );
+          await t.test(
+            'the write that set a date is its source: never an older document, and a cleared and restored date takes the new write',
+            async () => {
+              // A clerk's document set one date; an engine then moved it.
+              const older = await schedule(COMPANY, 'Older', day(80));
+              await engineSets(older, day(81));
+              const restored = await schedule(COMPANY, 'Restored', day(90));
+              await consumer.claim(scope);
+              const armedFrom = await registrationOf(restored);
+              // Between polls, the clerk clears it and sets it again.
+              await reschedule(restored, null);
+              await reschedule(restored, day(90));
+              assert.equal(
+                await fires(armedFrom),
+                0,
+                'a registration fired on a write its anchor no longer comes from',
+              );
+              await consumer.claim(scope);
+              assert.deepEqual(
+                await sources([older, restored]),
+                {
+                  [`${older} ${COMPANY}`]: 'armed engine write',
+                  [`${restored} ${COMPANY}`]: 'armed change document +doc',
+                },
+                'an older document was taken as the source of a date it did not set',
+              );
+              const latest = (
+                await pool.query<{ change_document_id: string }>(
+                  `SELECT change_document_id FROM platform.trust_business_change_documents
+                    WHERE tenant_id = $1 AND record_id = $2 ORDER BY revision DESC LIMIT 1`,
+                  [tenantId, restored],
+                )
+              ).rows[0]!.change_document_id;
+              assert.equal(
+                (
+                  await pool.query<{ source_change_document_id: string }>(
+                    `SELECT source_change_document_id FROM platform.workflow_date_registrations
+                      WHERE registration_id = $1`,
+                    [armedFrom],
+                  )
+                ).rows[0]!.source_change_document_id,
+                latest,
+                'a cleared and restored date kept the earlier write as its source',
+              );
+            },
+          );
+          await t.test(
+            'a lock timeout while firing keeps the reminder armed and surfaces its SQLSTATE',
+            async () => {
+              const locked = await schedule(COMPANY, 'Locked', day(58));
+              await pool.query(
+                `CREATE FUNCTION platform.x4_probe_lock() RETURNS trigger LANGUAGE plpgsql AS $$
+                 BEGIN
+                   IF NEW.record_id = '${locked}'::uuid THEN
+                     RAISE EXCEPTION 'probe: lock not available' USING ERRCODE = '55P03';
+                   END IF;
+                   RETURN NEW;
+                 END $$`,
+              );
+              await pool.query(
+                `CREATE TRIGGER x4_probe_lock BEFORE INSERT ON platform.record_creation_occurrences
+                   FOR EACH ROW EXECUTE FUNCTION platform.x4_probe_lock()`,
+              );
+              let surfaced: unknown = null;
+              try {
+                clock = new Date(Date.now() + 57 * DAY);
+                await consumer.claim(scope);
+              } catch (cause) {
+                surfaced = cause;
+              } finally {
+                await pool.query(
+                  'DROP TRIGGER x4_probe_lock ON platform.record_creation_occurrences',
+                );
+                await pool.query('DROP FUNCTION platform.x4_probe_lock()');
+              }
+              const held = await sources([locked]);
+              const retried = await consumer.claim(scope);
+              assert.deepEqual(
+                held,
+                { [`${locked} ${COMPANY}`]: 'armed change document +doc' },
+                'an operational failure stranded the reminder as invalid',
+              );
+              assert.ok(
+                surfaced instanceof WorkflowDateRowsDeferred,
+                'a lock timeout was swallowed',
+              );
+              assert.deepEqual(
+                surfaced.rows.map((row) => [row.phase, row.sqlState]),
+                [['fire', '55P03']],
+              );
+              assert.equal(retried, 1, 'the retried reminder fires');
+              assert.deepEqual(await sources([locked]), {
+                [`${locked} ${COMPANY}`]: 'fired/started change document +doc',
+              });
+            },
+          );
+          await t.test(
+            'an invalid registration is revisited when its company’s calendar changes, by calendar and version',
+            async () => {
+              const calendar = await schedule(COMPANY, 'Calendar', day(100));
+              await consumer.claim(scope);
+              // Invalid under another calendar at the same version number (a
+              // tenant calendar's version 1, then a company override's).
+              await pool.query(
+                `UPDATE platform.workflow_date_registrations
+                    SET status = 'invalid', reason = 'anchor.unconvertible', anchor_at = NULL,
+                        due_at = NULL, calendar_id = gen_random_uuid()
+                  WHERE tenant_id = $1 AND record_id = $2`,
+                [tenantId, calendar],
+              );
+              await consumer.claim(scope);
+              assert.deepEqual(
+                await sources([calendar]),
+                { [`${calendar} ${COMPANY}`]: 'armed change document +doc' },
+                'a corrected calendar never revisited an invalid registration',
+              );
+            },
+          );
+
           // ---- The firing guards, one check per subtest ----
+          clock = new Date(Date.now() + 51 * DAY);
           const probe = await schedule(COMPANY, 'Probe', day(60));
           assert.equal(await consumer.claim(scope), 0);
-          const registrationOf = async (
-            record: string,
-            company: string = COMPANY,
-          ) =>
-            (
-              await pool.query<{ registration_id: string }>(
-                `SELECT registration_id FROM platform.workflow_date_registrations
-                  WHERE tenant_id = $1 AND record_id = $2 AND company_id = $3`,
-                [tenantId, record, company],
-              )
-            ).rows[0]!.registration_id;
           const probeRegistration = await registrationOf(probe);
-          const fires = (registration: string) =>
-            withScopedWorker(
-              workerPool,
-              scope,
-              async (client) =>
-                (
-                  await client.query(
-                    'SELECT * FROM platform.workflow_date_occurrence($1)',
-                    [registration],
-                  )
-                ).rows.length,
-            );
           await t.test(
             'a registration whose stored value moved never fires',
             async () => {
@@ -870,12 +1039,12 @@ test(
                  status, reason, anchor, archived, record_revision, schedule_digest, anchor_at, due_at,
                  time_zone, day_boundary, calendar_id, calendar_version, tzdb_version, boundary_rule,
                  entered_at, source_change_document_id, source, cause_workflow_id, cause_depth,
-                 release_id, fence, derived_at)
+                 release_id, fence, derived_at, anchor_revision, observed_at)
                SELECT tenant_id, environment_id, $2, workflow_id, record_type, record_id, field_id,
                  status, reason, anchor, archived, record_revision, schedule_digest, anchor_at, due_at,
                  time_zone, day_boundary, calendar_id, calendar_version, tzdb_version, boundary_rule,
                  entered_at, source_change_document_id, source, cause_workflow_id, cause_depth,
-                 release_id, fence, derived_at
+                 release_id, fence, derived_at, anchor_revision, observed_at
                  FROM platform.workflow_date_registrations WHERE registration_id = $1`,
                 [probeRegistration, otherCompany],
               );

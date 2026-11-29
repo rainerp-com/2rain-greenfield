@@ -255,6 +255,18 @@ export class PostgresWorkflowConsumer {
   }
 
   async claim(scope: WorkflowScope): Promise<number> {
+    const deferred: WorkflowDateRowDeferred[] = [];
+    const count = await this.#claim(scope, deferred);
+    // X4-check 5: rows an operational failure deferred stay retry-eligible;
+    // the rest of the claim committed, and the failures are surfaced.
+    if (deferred.length) throw new WorkflowDateRowsDeferred(deferred, count);
+    return count;
+  }
+
+  #claim(
+    scope: WorkflowScope,
+    deferred: WorkflowDateRowDeferred[],
+  ): Promise<number> {
     const key = `${scope.tenant_id}/${scope.environment_id}`;
     return withWorkflowTransaction(this.pool, scope, async (client) => {
       const lock = await client.query<{ acquired: boolean }>(
@@ -278,6 +290,7 @@ export class PostgresWorkflowConsumer {
         pointer,
         watermark,
         this.now(),
+        deferred,
       );
       const definitions = await client.query<{ workflow_id: string }>(
         `SELECT d.workflow_id
@@ -543,8 +556,18 @@ interface DateAnchorRow {
   readonly record_id: string;
   readonly company_id: string;
   readonly anchor: string | null;
+  /** False when the stored value is outside years 1-9999 (X4-check 4). */
+  readonly anchor_in_range: boolean;
   readonly archived: boolean;
   readonly record_revision: string;
+  /** The revision of the write that set the anchor (X4-check 2). */
+  readonly anchor_revision: string;
+  /**
+   * When the stored anchor changed (X4-check 1), as the page decided it: the
+   * document's time, the registration's persisted time, or for an engine
+   * write the last time the previous state was read. NULL only for a record
+   * never read before with no document: the activation capture bounds it.
+   */
   readonly entered_at: Date | null;
   readonly source_change_document_id: string | null;
   readonly cause_workflow_id: string | null;
@@ -575,6 +598,7 @@ async function claimDateRegistrations(
   pointer: WorkflowPointer,
   watermark: Watermark,
   now: Date,
+  deferred: WorkflowDateRowDeferred[],
 ): Promise<number> {
   const scopeKeys = [scope.tenant_id, scope.environment_id];
   const definitions = (
@@ -640,8 +664,10 @@ async function claimDateRegistrations(
     for (const row of page.rows) {
       // Fix round F2: one row's failure never aborts the claim transaction.
       // The row is validated in derivation (an out-of-range or unconvertible
-      // instant is 'invalid' by name), and anything the database still
-      // refuses rolls back to this row's savepoint and is recorded 'invalid'.
+      // instant is 'invalid' by name). X4-check 5: a value the database still
+      // refuses rolls back to this row's savepoint and is recorded 'invalid';
+      // any other failure (a lock timeout, a serialization failure) leaves
+      // the row retry-eligible and is surfaced with its SQLSTATE.
       await client.query('SAVEPOINT date_registration');
       try {
         await upsertDateRegistration(
@@ -657,26 +683,32 @@ async function claimDateRegistrations(
           row,
           null,
         );
-      } catch {
+      } catch (error) {
         await client.query('ROLLBACK TO SAVEPOINT date_registration');
-        try {
-          await upsertDateRegistration(
-            client,
-            scope,
-            pointer,
-            watermark,
-            now,
-            workflowId,
-            trigger,
-            digest,
-            tzdb,
-            row,
-            'derive.refused',
+        if (!isValueRefusal(error)) {
+          deferred.push(
+            dateRowDeferred('derive', workflowId, row.record_id, error),
           );
-        } catch {
-          // Not even the refusal could be stored: the next poll retries
-          // this row; every other row and workflow goes on.
-          await client.query('ROLLBACK TO SAVEPOINT date_registration');
+        } else {
+          try {
+            await upsertDateRegistration(
+              client,
+              scope,
+              pointer,
+              watermark,
+              now,
+              workflowId,
+              trigger,
+              digest,
+              tzdb,
+              row,
+              'derive.refused',
+            );
+          } catch {
+            // Not even the refusal could be stored: the original error
+            // propagates (the claim rolls back; the next poll retries).
+            throw error;
+          }
         }
       }
       await client.query('RELEASE SAVEPOINT date_registration');
@@ -689,7 +721,83 @@ async function claimDateRegistrations(
     watermark,
     now,
     definitions,
+    deferred,
   );
+}
+
+/**
+ * X4-check 5: 'invalid' is reserved for a value the database refuses (class
+ * 22, data exception: a value out of range, an unconvertible instant).
+ */
+function isValueRefusal(error: unknown): boolean {
+  return sqlState(error)?.startsWith('22') === true;
+}
+
+function sqlState(error: unknown): string | undefined {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? (error as { code: unknown }).code
+      : undefined;
+  return typeof code === 'string' && /^[0-9A-Z]{5}$/u.test(code)
+    ? code
+    : undefined;
+}
+
+/** One date row an operational failure deferred (it is retried next poll). */
+export class WorkflowDateRowDeferred extends Error {
+  constructor(
+    readonly phase: 'derive' | 'fire',
+    readonly workflowId: string,
+    readonly subjectId: string,
+    readonly sqlState: string | undefined,
+    cause: unknown,
+  ) {
+    super(
+      `workflow date ${phase} deferred for ${workflowId} ${subjectId}: SQLSTATE ${sqlState ?? 'none'}`,
+      { cause },
+    );
+    this.name = 'WorkflowDateRowDeferred';
+  }
+}
+
+/**
+ * The claim committed, but these rows were deferred; `started` is what the
+ * committed claim started.
+ */
+export class WorkflowDateRowsDeferred extends AggregateError {
+  constructor(
+    readonly rows: readonly WorkflowDateRowDeferred[],
+    readonly started: number,
+  ) {
+    super(
+      rows,
+      `workflow date rows deferred: ${rows.map((row) => row.sqlState ?? 'none').join(', ')}`,
+    );
+    this.name = 'WorkflowDateRowsDeferred';
+  }
+}
+
+function dateRowDeferred(
+  phase: 'derive' | 'fire',
+  workflowId: string,
+  subjectId: string,
+  error: unknown,
+): WorkflowDateRowDeferred {
+  const row = new WorkflowDateRowDeferred(
+    phase,
+    workflowId,
+    subjectId,
+    sqlState(error),
+    error,
+  );
+  // Surfaced with its SQLSTATE and ids only (never the value or the message).
+  console.error('WORKFLOW_DATE_ROW_DEFERRED', {
+    phase,
+    workflowId,
+    subjectId,
+    sqlState: row.sqlState ?? null,
+  });
+  return row;
 }
 
 /**
@@ -713,19 +821,24 @@ async function upsertDateRegistration(
   refusal: string | null,
 ): Promise<void> {
   const scopeKeys = [scope.tenant_id, scope.environment_id];
+  // X4-check 1: the past-date rule is judged against when the stored anchor
+  // changed (the page's decision), never the poll that first saw it.
+  const enteredAt = row.entered_at ?? watermark.captured_at;
   const derived: ScheduleDerivation =
-    refusal === null
-      ? deriveScheduleRegistration({
-          anchor: row.anchor,
-          archived: row.archived,
-          fieldContract: trigger.fieldContract,
-          offset: trigger.offset,
-          zone: row.time_zone,
-          dayBoundary: row.day_boundary,
-          enteredAt: row.entered_at ?? now,
-          activatedAt: watermark.captured_at,
-        })
-      : { status: 'invalid', reason: refusal };
+    refusal !== null
+      ? { status: 'invalid', reason: refusal }
+      : !row.archived && !row.anchor_in_range
+        ? { status: 'invalid', reason: 'anchor.out-of-range' }
+        : deriveScheduleRegistration({
+            anchor: row.anchor,
+            archived: row.archived,
+            fieldContract: trigger.fieldContract,
+            offset: trigger.offset,
+            zone: row.time_zone,
+            dayBoundary: row.day_boundary,
+            enteredAt,
+            activatedAt: watermark.captured_at,
+          });
   const source = row.source_change_document_id
     ? 'change document'
     : 'engine write';
@@ -739,9 +852,9 @@ async function upsertDateRegistration(
            status, reason, anchor, archived, record_revision, schedule_digest, anchor_at, due_at,
            time_zone, day_boundary, calendar_id, calendar_version, tzdb_version, boundary_rule,
            entered_at, source_change_document_id, source, cause_workflow_id, cause_depth,
-           release_id, fence, derived_at
+           release_id, fence, derived_at, anchor_revision, observed_at
          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-                   $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
+                   $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $29)
          ON CONFLICT (tenant_id, environment_id, company_id, workflow_id, record_id, field_id, anchor_generation)
          DO UPDATE SET status = EXCLUDED.status, reason = EXCLUDED.reason, anchor = EXCLUDED.anchor,
            archived = EXCLUDED.archived, record_revision = EXCLUDED.record_revision,
@@ -749,7 +862,8 @@ async function upsertDateRegistration(
            due_at = EXCLUDED.due_at, time_zone = EXCLUDED.time_zone, day_boundary = EXCLUDED.day_boundary,
            calendar_id = EXCLUDED.calendar_id, calendar_version = EXCLUDED.calendar_version,
            tzdb_version = EXCLUDED.tzdb_version, boundary_rule = EXCLUDED.boundary_rule,
-           entered_at = EXCLUDED.entered_at, source_change_document_id = EXCLUDED.source_change_document_id,
+           entered_at = EXCLUDED.entered_at, anchor_revision = EXCLUDED.anchor_revision,
+           observed_at = EXCLUDED.observed_at, source_change_document_id = EXCLUDED.source_change_document_id,
            source = EXCLUDED.source,
            cause_workflow_id = EXCLUDED.cause_workflow_id, cause_depth = EXCLUDED.cause_depth,
            release_id = EXCLUDED.release_id, fence = EXCLUDED.fence, derived_at = EXCLUDED.derived_at
@@ -775,7 +889,7 @@ async function upsertDateRegistration(
       row.calendar_version,
       tzdb,
       SCHEDULE_BOUNDARY_RULE,
-      row.entered_at ?? now,
+      enteredAt,
       row.source_change_document_id,
       source,
       row.cause_workflow_id,
@@ -783,6 +897,7 @@ async function upsertDateRegistration(
       pointer.release_id,
       pointer.fence,
       now,
+      row.anchor_revision,
     ],
   );
 }
@@ -803,6 +918,7 @@ async function fireDateRegistrations(
     readonly trigger: ScheduledOnFieldTrigger;
     readonly digest: string;
   }[],
+  deferred: WorkflowDateRowDeferred[],
 ): Promise<number> {
   const scopeKeys = [scope.tenant_id, scope.environment_id];
   const due = await client.query<{
@@ -843,15 +959,32 @@ async function fireDateRegistrations(
         now,
         registration,
       );
-    } catch {
+    } catch (error) {
       await client.query('ROLLBACK TO SAVEPOINT date_firing');
-      await client.query(
-        `UPDATE platform.workflow_date_registrations
-            SET status = 'invalid', reason = 'fire.refused', derived_at = $4
-          WHERE tenant_id = $1 AND environment_id = $2 AND registration_id = $3
-            AND status = 'armed'`,
-        [...scopeKeys, registration.registration_id, now],
-      );
+      // X4-check 5: only a value the database refuses is terminal; a lock
+      // timeout or any other failure stays armed and is surfaced.
+      if (isValueRefusal(error)) {
+        try {
+          await client.query(
+            `UPDATE platform.workflow_date_registrations
+                SET status = 'invalid', reason = 'fire.refused', derived_at = $4
+              WHERE tenant_id = $1 AND environment_id = $2 AND registration_id = $3
+                AND status = 'armed'`,
+            [...scopeKeys, registration.registration_id, now],
+          );
+        } catch {
+          throw error;
+        }
+      } else {
+        deferred.push(
+          dateRowDeferred(
+            'fire',
+            registration.workflow_id,
+            registration.registration_id,
+            error,
+          ),
+        );
+      }
     }
     await client.query('RELEASE SAVEPOINT date_firing');
   }
