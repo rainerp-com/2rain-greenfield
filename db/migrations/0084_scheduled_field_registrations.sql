@@ -294,8 +294,7 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     FROM (SELECT CASE jsonb_typeof(written->'value')
                    WHEN 'string' THEN written->>'value'
                    WHEN 'object' THEN CASE WHEN jsonb_typeof(written->'value'->'instant') = 'string'
-                                           THEN written->'value'->>'instant' END
-                 END AS value) AS v
+                                           THEN written->'value'->>'instant' END END AS value) AS v
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.workflow_wrote_anchor(jsonb, text, text) FROM PUBLIC;
 
