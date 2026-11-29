@@ -1,6 +1,7 @@
 # BILLING-PINS-1 — Billing ruling tests
 
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46253922055
+(PR full: dispatched full on packet head 283d07218d6a5db6a4f37fc07bfe2ab001d267c4, the merge of main 6e8251871; the PR run selects quick for a test-only change.)
 
 - 1 → `Billing ruling 1: discounts leave one net line and no negative lines` and `B13: a percent discount applies after the minimum and the cap (E3)`.
 - 2 → `B13: a percentage component rates its base at the named stage (E5)`.
