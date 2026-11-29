@@ -557,66 +557,6 @@ test(
               'a narrowed rule read refused as a decision, not as unreadable',
             );
 
-            // Fix round 4, narrowing default (G13-check3): the terminal
-            // agent's composition is given no narrowing configuration, so it
-            // leaves the narrowing unstated and never states "none" beside a
-            // server that narrows. Its create with an hour limit of 0 (which
-            // would pass on zero recent hours) refuses with exactly
-            // UNREADABLE; this fixture deployment, configured "none", decides.
-            const unattended = (recordId: string) => ({
-              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-              operationId: ORDER_CREATE,
-              input: {
-                recordId,
-                legalEntityId: COMPANY,
-                values: {
-                  [o('name')]: 'Terminal job',
-                  [o('start')]: '2026-03-10',
-                  [o('hour_limit')]: '0',
-                },
-              },
-              idempotencyKey: randomUUID(),
-              confirmationGrant: null,
-            });
-            const terminal = await openComposedApplicationRuntime({
-              compiledApplication: compiledApplication as never,
-              databaseUrl,
-              tenantSlug: 'filtered-aggregates',
-            });
-            try {
-              const refused = await terminal.entry
-                .run(manager, (view) =>
-                  terminal.operationGateway.invoke(
-                    view,
-                    unattended(randomUUID()),
-                    terminal.operationMediation.issueInvocation(view, 'AGENT'),
-                  ),
-                )
-                .then(
-                  (result) => JSON.stringify(result),
-                  (error: Error & { code?: string }) => String(error.code),
-                );
-              assert.equal(
-                refused,
-                'MODULE_VALIDATION_OPERAND_UNREADABLE',
-                'a composition given no narrowing configuration stated "none"',
-              );
-            } finally {
-              await terminal.close();
-            }
-            const configured = await world.runtime.entry.run(manager, (view) =>
-              world.runtime.operationGateway.invoke(
-                view,
-                unattended(randomUUID()),
-                world.runtime.operationMediation.issueInvocation(view, 'AGENT'),
-              ),
-            );
-            assert.equal(
-              configured.outcome,
-              'succeeded',
-              JSON.stringify(configured),
-            );
-
             // Fix round 4, B3 through a real workflow run (G13-check3): a
             // recordCreated workflow on visits creates a work order with an
             // hour limit of 0, which passes on zero recent hours. Its runs go
@@ -855,7 +795,7 @@ test(
               assert.equal(
                 await settle(visits.unstated.recordId, undefined),
                 'QUARANTINED:MODULE_VALIDATION_OPERAND_UNREADABLE',
-                'a workflow worker never told the narrowing read the total as unnarrowed',
+                'an interpreter never told the narrowing read the total as unnarrowed',
               );
               assert.equal(
                 await settle(
@@ -874,6 +814,66 @@ test(
               await customization.close();
               await workerPool.end();
             }
+
+            // Fix round 4, narrowing default (G13-check3): the terminal
+            // agent's composition is given no narrowing configuration, so it
+            // leaves the narrowing unstated and never states "none" beside a
+            // server that narrows. Its create with an hour limit of 0 (which
+            // would pass on zero recent hours) refuses with exactly
+            // UNREADABLE; this fixture deployment, configured "none", decides.
+            const unattended = (recordId: string) => ({
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId: ORDER_CREATE,
+              input: {
+                recordId,
+                legalEntityId: COMPANY,
+                values: {
+                  [o('name')]: 'Terminal job',
+                  [o('start')]: '2026-03-10',
+                  [o('hour_limit')]: '0',
+                },
+              },
+              idempotencyKey: randomUUID(),
+              confirmationGrant: null,
+            });
+            const terminal = await openComposedApplicationRuntime({
+              compiledApplication: compiledApplication as never,
+              databaseUrl,
+              tenantSlug: 'filtered-aggregates',
+            });
+            try {
+              const refused = await terminal.entry
+                .run(manager, (view) =>
+                  terminal.operationGateway.invoke(
+                    view,
+                    unattended(randomUUID()),
+                    terminal.operationMediation.issueInvocation(view, 'AGENT'),
+                  ),
+                )
+                .then(
+                  (result) => JSON.stringify(result),
+                  (error: Error & { code?: string }) => String(error.code),
+                );
+              assert.equal(
+                refused,
+                'MODULE_VALIDATION_OPERAND_UNREADABLE',
+                'a composition given no narrowing configuration stated "none"',
+              );
+            } finally {
+              await terminal.close();
+            }
+            const configured = await world.runtime.entry.run(manager, (view) =>
+              world.runtime.operationGateway.invoke(
+                view,
+                unattended(randomUUID()),
+                world.runtime.operationMediation.issueInvocation(view, 'AGENT'),
+              ),
+            );
+            assert.equal(
+              configured.outcome,
+              'succeeded',
+              JSON.stringify(configured),
+            );
           } finally {
             await narrowedPool.end();
           }

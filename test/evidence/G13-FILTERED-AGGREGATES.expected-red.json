@@ -376,7 +376,7 @@
         {
           "file": "test/postgres/filtered-aggregates.test.ts",
           "name": "G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order",
-          "expected": "a workflow worker never told the narrowing read the total as unnarrowed"
+          "expected": "an interpreter never told the narrowing read the total as unnarrowed"
         }
       ]
     }
