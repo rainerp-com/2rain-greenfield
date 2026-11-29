@@ -16,7 +16,7 @@
         {
           "file": "test/integration/billing-drafts.test.ts",
           "name": "s3b fix 1 and finding 8: a voided week after the last cycle is billed again, under its own period",
-          "expected": "a voided week after the last cycle must be billed again, under its own period (lost period)"
+          "expected": "a voided week after the last cycle must be billed again, under its own period \\(lost period\\)"
         }
       ]
     },
@@ -34,7 +34,7 @@
         {
           "file": "test/integration/billing-drafts.test.ts",
           "name": "s3b fix 1: a return corrected after the last cycle is reviewed, the excess refused",
-          "expected": "an issued charge must keep counting after its source moves (double billing)"
+          "expected": "an issued charge must keep counting after its source moves \\(double billing\\)"
         }
       ]
     },
@@ -52,7 +52,7 @@
         {
           "file": "test/integration/billing-drafts.test.ts",
           "name": "s3b fix 2: a service-use change fences the draft without a record revision",
-          "expected": "a draft must not issue after its service use moved (fence bypass)"
+          "expected": "a draft must not issue after its service use moved \\(fence bypass\\)"
         }
       ]
     },
@@ -70,7 +70,7 @@
         {
           "file": "test/integration/billing-drafts.test.ts",
           "name": "s3b fix 3: another customer starts with no pins, or refuses while an issued line is live",
-          "expected": "another customer must never be priced at the pins chosen for the first (wrong price)"
+          "expected": "another customer must never be priced at the pins chosen for the first \\(wrong price\\)"
         }
       ]
     },
@@ -88,7 +88,7 @@
         {
           "file": "test/integration/billing-drafts.test.ts",
           "name": "s3b fix 3: another customer starts with no pins, or refuses while an issued line is live",
-          "expected": "another customer's charges must never join the first customer's draft (wrong customer)"
+          "expected": "another customer's charges must never join the first customer's draft \\(wrong customer\\)"
         }
       ]
     },
@@ -105,7 +105,7 @@
         {
           "file": "test/postgres/billing-drafts.test.ts",
           "name": "a source edit fences the draft until Generate refreshes it",
-          "expected": "a draft whose source moved must never be issued (fence bypass)"
+          "expected": "a draft whose source moved must never be issued \\(fence bypass\\)"
         }
       ]
     },
@@ -122,7 +122,7 @@
         {
           "file": "test/postgres/billing-drafts.test.ts",
           "name": "a void bills the period again, and only once",
-          "expected": "a voided period must be billed again (lost period)"
+          "expected": "a voided period must be billed again \\(lost period\\)"
         }
       ]
     }
