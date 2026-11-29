@@ -29,6 +29,28 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalo
     AND north_star_internal.ledger_company_live(company,false) IS NOT NULL
 $$;
 
+-- Provenance is a separate read. Resolve an active, unfiltered, company-scoped
+-- get and its stored owner before returning any of the three identifiers.
+CREATE FUNCTION north_star_internal.ledger_visible_source(t uuid,e uuid,company uuid,
+  source_entity text,source_record uuid,source_revision bigint,storage jsonb,catalog jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE entity jsonb; permission text; visible boolean; BEGIN
+  IF source_entity IS NULL OR source_record IS NULL OR source_revision IS NULL THEN RETURN NULL; END IF;
+  SELECT item INTO STRICT entity FROM jsonb_array_elements(storage->'entities') item
+    WHERE item->>'entityId'=source_entity AND item#>>'{legalEntity,familyClassification}'='entityOwned';
+  SELECT item->>'permissionId' INTO STRICT permission FROM jsonb_array_elements(catalog->'queries') item
+    WHERE item->>'sourceEntityId'=source_entity AND item->>'queryType'='get' AND item->>'tier'='q0'
+      AND item->>'lifecycle'='active' AND NOT (item ? 'readModel') AND item#>>'{legalEntityScope,cardinality}'='exactlyOne'
+      AND item#>>'{filter,kind}'='booleanPredicate' AND item#>>'{filter,value}'='true';
+  IF NOT north_star_internal.ledger_may(company,permission,source_entity) THEN RETURN NULL; END IF;
+  EXECUTE format('SELECT EXISTS (SELECT FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND %I=$3 AND %I=$4 AND %I IS NULL)',
+    entity->>'physicalTableName',entity#>>'{legalEntity,column}',entity#>>'{recordIdentity,column}',entity#>>'{archive,archivedAtColumn}')
+    INTO visible USING t,e,company,source_record;
+  IF visible THEN RETURN jsonb_build_object('source_type_id',source_entity,'record_id',source_record,'source_header_revision',source_revision::text); END IF;
+  RETURN NULL;
+EXCEPTION WHEN no_data_found OR too_many_rows THEN RETURN NULL;
+END $$;
+
 -- All financial operands, labels, the entry counter and coverage share this
 -- STABLE statement snapshot, including the reads made by the SQL functions.
 CREATE FUNCTION platform.ledger_report_page(company uuid, released uuid, pinned_fence bigint, epoch text,
@@ -37,8 +59,7 @@ CREATE FUNCTION platform.ledger_report_page(company uuid, released uuid, pinned_
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   cal record; fiscal date; pivot_day date; whole_until date; edge_end date; books date; closed date;
-  counter bigint; answer jsonb; meta jsonb; today date;
-BEGIN
+  counter bigint; answer jsonb; meta jsonb; today date; BEGIN
   IF NOT platform.ledger_report_access(company,released,pinned_fence,epoch) THEN RETURN NULL; END IF;
   SELECT c.books_start, c.closed_through, n.last_number INTO books, closed, counter
     FROM platform.ledger_companies c JOIN platform.ledger_entry_counters n USING (tenant_id,environment_id,company_id)
@@ -88,7 +109,9 @@ BEGIN
       AND (show_zero OR (detail AND wanted_account=a.account_id AND unit IS NOT NULL))
     LIMIT 501
   ), budget AS (
-    SELECT (SELECT count(*) FROM months)+(SELECT count(*) FROM edges)+(SELECT count(*) FROM empty_accounts)<=10000
+    SELECT (SELECT count(*) FROM months)+(SELECT count(*) + count(DISTINCT entry_id) FROM edges)
+      +(SELECT count(*) FROM empty_accounts)+(SELECT count(*) FROM
+        (SELECT account_id,currency_code FROM months UNION SELECT account_id,currency_code FROM edges) joined_accounts)<=10000
       AND (SELECT count(*) FROM empty_accounts)<=500 AS ok
   ), facts AS (
     SELECT account_id,currency_code,day,dr,cr FROM months
@@ -132,19 +155,32 @@ BEGIN
       entry_kind,source_type_id,record_id,source_header_revision::text,dr::text,cr::text,running::text
     FROM movement m WHERE seek IS NULL OR (currency_code COLLATE "C",m.entry_number,line_number)>(seek->>0,(seek->>1)::bigint,(seek->>2)::integer)
     ORDER BY currency_code COLLATE "C",m.entry_number,line_number LIMIT page_size+1
+  ), source_contract AS MATERIALIZED (
+    SELECT north_star_internal.ledger_release_storage() AS storage,convert_from(b.canonical_bytes,'UTF8')::jsonb AS catalog
+    FROM platform.tenant_release_chunk_links l JOIN platform.tenant_release_projection_links p USING (tenant_id,environment_id,release_id,projection_instance_id)
+    JOIN platform.release_artifact_blobs b ON b.content_hash=l.chunk_hash AND b.artifact_kind='projectionChunk'
+    WHERE (l.tenant_id,l.environment_id,l.release_id)=(t,e,released) AND p.projection_family_id='northstar.compiler:projection-family.query-catalog'
+      AND EXISTS(SELECT FROM gl_page WHERE record_id IS NOT NULL)
+  ), safe_lines AS (
+    SELECT p.*, (to_jsonb(p)-'source_type_id'-'record_id'-'source_header_revision') || jsonb_build_object('has_source',p.record_id IS NOT NULL)
+      || coalesce(north_star_internal.ledger_visible_source(t,e,company,p.source_type_id,p.record_id,p.source_header_revision::bigint,
+        sc.storage,sc.catalog),jsonb_build_object('source_type_id',NULL,'record_id',NULL,'source_header_revision',NULL)) AS body
+    FROM gl_page p LEFT JOIN source_contract sc ON true
   )
   SELECT CASE WHEN NOT budget.ok OR (SELECT count(*) FROM grouped)>500 THEN '{"kind":"narrow"}'::jsonb ELSE
-    jsonb_build_object('kind','page','meta',meta,'rows',coalesce(CASE WHEN detail THEN (SELECT jsonb_agg(to_jsonb(p) ORDER BY currency_code COLLATE "C",entry_number::bigint,line_number) FROM gl_page p)
+    jsonb_build_object('kind','page','meta',meta,'rows',coalesce(CASE WHEN detail THEN (SELECT jsonb_agg(body ORDER BY currency_code COLLATE "C",entry_number::bigint,line_number) FROM safe_lines)
       ELSE (SELECT jsonb_agg(to_jsonb(p) ORDER BY currency_code COLLATE "C",account_id IS NULL,code COLLATE "C",account_id) FROM tb_page p) END,'[]'),
       'summary',coalesce(CASE WHEN detail THEN (SELECT jsonb_agg(jsonb_build_object('currency_code',currency_code,'minor_unit',minor_unit,'account_id',account_id,'code',code,'label',label,
       'opening',opening::text,'debits',debits::text,'credits',credits::text,'closing',(opening+debits-credits)::text) ORDER BY currency_code COLLATE "C",code COLLATE "C",account_id) FROM grouped)
       ELSE (SELECT jsonb_agg(to_jsonb(p) ORDER BY currency_code COLLATE "C") FROM totals p) END,'[]'),
       'chartVersion',(SELECT md5(string_agg(jsonb_build_array(account_id,code,label,class,currency_code,minor_unit)::text,',' ORDER BY currency_code COLLATE "C",account_id)) FROM grouped))
     END INTO answer FROM budget;
+  IF octet_length(answer::text)>2097152 THEN RETURN '{"kind":"narrow"}'::jsonb; END IF;
   RETURN answer;
 END $$;
 
-REVOKE ALL ON FUNCTION north_star_internal.calendar_for_civil_day(uuid,uuid,uuid,date),
+REVOKE ALL ON FUNCTION north_star_internal.ledger_visible_source(uuid,uuid,uuid,text,uuid,bigint,jsonb,jsonb),
+  north_star_internal.calendar_for_civil_day(uuid,uuid,uuid,date),
   platform.ledger_report_access(uuid,uuid,bigint,text),
   platform.ledger_report_page(uuid,uuid,bigint,text,boolean,date,date,uuid,text,boolean,text,jsonb,integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.ledger_report_access(uuid,uuid,bigint,text),
