@@ -628,7 +628,7 @@ test('no general PostgreSQL shard is estimated over its time budget', () => {
   assert.deepEqual(
     unrecorded,
     [],
-    'a file in a general shard has no recorded estimate in test/helpers/postgres-shard-estimates.json',
+    'a file in a general shard has no estimate in its // postgres-suite: tag',
   );
   const stale = Object.keys(postgresShardEstimates.files).filter(
     (file) => !placed.has(file),
@@ -636,7 +636,7 @@ test('no general PostgreSQL shard is estimated over its time budget', () => {
   assert.deepEqual(
     stale,
     [],
-    'an estimate in test/helpers/postgres-shard-estimates.json names a file no shard runs',
+    'an estimated file (a // postgres-suite: tag) names a suite no shard producer runs',
   );
   assert.deepEqual(shardsOverBudget(layout, postgresShardEstimates), []);
 });
