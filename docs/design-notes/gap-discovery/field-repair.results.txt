@@ -1,0 +1,45 @@
+A F1a      applied+compiled
+A F1b      applied+compiled
+A F1c      invalid  {"issues":["field: Unrecognized key: \"unique\""],"status":"invalid"}
+A F2a      applied+compiled
+A F2b      invalid  {"issues":["patches.1.states: Too big: expected array to have <=8 items"],"status":"invalid"}
+A F2c      applied+compiled
+A F3a      applied+compiled
+A F3d      unsupported  {"message":"A record page can show four links and a list can show sixteen columns.","missingCapability":"additional links on this record type","status":"unsupported","patchIndex":9}
+A F3e      applied+compiled
+A F3b      applied+compiled
+A F3c      applied+compiled
+A F4a      applied+compiled
+A F5a      applied+compiled
+A F5b      unsupported  {"message":"Choose a tenant record type with its own list and record page.","missingCapability":"links on this source record type","status":"unsupported","patchIndex":18}
+A F6a      unsupported  {"message":"This record type already has a line table, or its generated line type name is in use.","missingCapability":"multiple line tables","status":"unsupported","patchIndex":18}
+A F6a2     applied+compiled
+A F6b      refused  {"code":"CUSTOMIZE_CHOICE_PLATFORM_OWNED","message":"The choices of Location type belong to the platform; only a choice field added by customization can gain choices.","status":"refused","patchIndex":19}
+A F6c      applied+compiled
+A F6e      applied, compile failed  ["COMPILER_TYPE_INVALID | $.workflows | northstar.app:operation.inventory_transaction_post"]
+A F6f      applied+compiled
+A F6d      unsupported  {"message":"Choose a tenant record type with its own list and record page.","missingCapability":"links on this source record type","status":"unsupported","patchIndex":21}
+A F7a      applied+compiled
+A F7b      unsupported  {"message":"This record type already has a line table, or its generated line type name is in use.","missingCapability":"multiple line tables","status":"unsupported","patchIndex":24}
+A F8a      applied+compiled
+A F8a2     unsupported  {"message":"This record type already has a line table, or its generated line type name is in use.","missingCapability":"multiple line tables","status":"unsupported","patchIndex":26}
+A F8c      applied+compiled
+A F8b      applied+compiled
+A F9a      applied+compiled
+A F9b      applied+compiled
+A F10a     unsupported  {"message":"A record page can show four links and a list can show sixteen columns.","missingCapability":"additional links on this record type","status":"unsupported","patchIndex":32}
+A F10b     applied+compiled
+A F11a     applied+compiled
+A F11c     invalid  {"issues":["ratePlan: Advance billing requires an interval or service-use source"],"status":"invalid"}
+A F11b     invalid  {"issues":["workflow.trigger: Invalid input"],"status":"invalid"}
+A F12a     applied+compiled
+A F12b     unsupported  {"message":"Add these fields to your own record types for now.","missingCapability":"decimal, money, quantity, currency and long-text fields on built-in record types","status":"unsupported","patchIndex":38}
+B B1       compiled
+B B2       compiled
+B B3       compiled
+B B4       compile-threw  ["CANON_DATE_TIME_CONSUMER_UNSUPPORTED | $.derivedDecimals | "]
+B B5       compiled
+B B6       compiled
+B B7       compiled
+B B8       compiled
+B B9       compile-threw  ["CANON_SCHEMA_INVALID | $.rollups[1] | ","CANON_SCHEMA_INVALID | $.rollups[1].aggregandFieldId | ","CANON_SCHEMA_INVALID | $.rollups[1].operator | "]
