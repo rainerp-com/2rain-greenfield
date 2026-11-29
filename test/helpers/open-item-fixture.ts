@@ -560,20 +560,27 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
       version: 1,
       openItemEntityId: entity(local),
       counterRole:
-        local === 'fee_note'
+        options.tax === 'payable' && local !== 'receipt'
           ? {
-              lineRoleFieldId: line('item'),
-              defaultRoleId: role('revenue'),
-              allowedRoleIds: [role('other_income'), role('revenue')],
+              lineRoleFieldId:
+                local === 'fee_note' ? line('item') : creditLine('item'),
+              defaultRoleId: role('expense'),
+              allowedRoleIds: [role('expense'), role('other_expense')],
             }
-          : {
-              defaultRoleId: role(
-                local === 'receipt' ? 'undeposited_funds' : 'revenue',
-              ),
-              allowedRoleIds: [
-                role(local === 'receipt' ? 'undeposited_funds' : 'revenue'),
-              ],
-            },
+          : local === 'fee_note'
+            ? {
+                lineRoleFieldId: line('item'),
+                defaultRoleId: role('revenue'),
+                allowedRoleIds: [role('other_income'), role('revenue')],
+              }
+            : {
+                defaultRoleId: role(
+                  local === 'receipt' ? 'undeposited_funds' : 'revenue',
+                ),
+                allowedRoleIds: [
+                  role(local === 'receipt' ? 'undeposited_funds' : 'revenue'),
+                ],
+              },
     }));
   }
   return { authored, bindings };

@@ -19,6 +19,7 @@ import {
   bindOpenItems,
   MAPPED_POSTING_OPERATION_READER,
   OPEN_ITEM_POSTING_READER,
+  PAYABLE_POSTING_OPERATION_READER,
   openItemPostingCatalogMatches,
   CanonicalModelError,
   normalizeApplicationPackage,
@@ -526,4 +527,67 @@ test('G12-S2 admission binds floor 15 to the legacy issue and floor 16 to the co
     bindOpenItems(payable, MAPPED_POSTING_OPERATION_READER).status,
     'refused',
   );
+});
+
+test('G12-S3 posting a payable requires the input-tax operation floor', () => {
+  const { authored, bindings } = openItemAuthored({
+    posting: true,
+    tax: 'payable',
+  });
+  const result = compileOpenItems(authored, bindings);
+  assert.ok(
+    result.status === 'compiled',
+    JSON.stringify(result.status === 'compiled' ? [] : result.diagnostics),
+  );
+  assert.equal(
+    result.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+    )?.requiredRuntimeCapability.minimumVersion,
+    PAYABLE_POSTING_OPERATION_READER,
+  );
+  const normalized = normalizeApplicationPackage(authored);
+  const bound = bindOpenItems(normalized, PAYABLE_POSTING_OPERATION_READER);
+  assert.ok(bound.status === 'bound');
+  const catalog = {
+    operations: [...bound.binding.operations].map(
+      ([operationId, openItem]) => ({ operationId, openItem }),
+    ),
+  };
+  assert.ok(
+    openItemPostingCatalogMatches(
+      normalized,
+      catalog,
+      PAYABLE_POSTING_OPERATION_READER,
+    ),
+  );
+  assert.equal(
+    openItemPostingCatalogMatches(
+      normalized,
+      catalog,
+      MAPPED_POSTING_OPERATION_READER,
+    ),
+    false,
+  );
+});
+
+test('G12-S3 payable declarations refuse both inventory counter roles', () => {
+  const { authored, bindings } = openItemAuthored({
+    posting: true,
+    tax: 'payable',
+  });
+  for (const name of ['cost_of_sales', 'inventory_asset']) {
+    const changed = structuredClone(authored);
+    const roleId = 'northstar.ledger:role.' + name;
+    changed.openItemPostings[0].counterRole.allowedRoleIds.push(roleId);
+    const result = compileOpenItems(changed, bindings);
+    assert.ok(
+      result.status !== 'compiled',
+      'a payable declaration admitted an inventory counter role',
+    );
+    assert.ok(
+      result.diagnostics.some(
+        (d) => d.code === 'COMPILER_TYPE_INVALID' && d.rule?.includes(roleId),
+      ),
+    );
+  }
 });

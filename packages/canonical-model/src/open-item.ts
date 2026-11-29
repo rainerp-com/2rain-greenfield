@@ -59,6 +59,7 @@ export const OPEN_ITEM_EVENT_SCHEMA_VERSION = 'northstar.open-item-event/v1';
 export const OPEN_ITEM_OPERATION_READER = 10;
 export const OPEN_ITEM_POSTING_READER = 15;
 export const MAPPED_POSTING_OPERATION_READER = 16;
+export const PAYABLE_POSTING_OPERATION_READER = 17;
 export const LEDGER_MAP_PUT_CAPABILITY =
   'northstar.ledger:capability.ledger_map_put';
 
@@ -83,6 +84,35 @@ export function hasOpenItemPostings(definition: unknown): boolean {
     Array.isArray(definition.openItemPostings) &&
     definition.openItemPostings.length > 0
   );
+}
+
+/** Admissible released floors, newest first. Only a posting-declared payable
+ * needs the input-tax translation. Map-only releases still require floor 16. */
+export function openItemPostingReaderFloors(
+  definition: unknown,
+): readonly number[] {
+  if (isRecord(definition) && Array.isArray(definition.openItemPostings)) {
+    const postedTypes = new Set(
+      definition.openItemPostings
+        .filter(isRecord)
+        .map((rule) => rule.openItemEntityId),
+    );
+    if (
+      Array.isArray(definition.openItems) &&
+      definition.openItems.some(
+        (item) =>
+          isRecord(item) &&
+          item.direction === 'payable' &&
+          postedTypes.has(item.entityId),
+      )
+    )
+      return [PAYABLE_POSTING_OPERATION_READER];
+  }
+  if (hasAccountMapOperation(definition))
+    return [MAPPED_POSTING_OPERATION_READER];
+  if (hasOpenItemPostings(definition))
+    return [MAPPED_POSTING_OPERATION_READER, OPEN_ITEM_POSTING_READER];
+  return [];
 }
 
 // ADR-0093 §3 core account kinds available to the counter leg. Tax and
@@ -344,7 +374,7 @@ function draftOnly(
  */
 export function bindOpenItems(
   revision: VersionedNormalizedApplicationPackage,
-  postingFloor: number = MAPPED_POSTING_OPERATION_READER,
+  postingFloor: number = PAYABLE_POSTING_OPERATION_READER,
 ): OpenItemsBinding {
   const empty: BoundOpenItems = {
     declared: false,
@@ -513,10 +543,25 @@ export function bindOpenItems(
     const role = rule.counterRole;
     const reject = (message: string) =>
       refuse('$.openItemPostings', rule.id, message);
-    if (!item || item.direction !== 'receivable' || !item.documentDateFieldId)
+    if (!item || !item.documentDateFieldId)
       return reject(
-        'Receivable posting requires an open item with a document date.',
+        'Document posting requires an open item with a document date.',
       );
+    if (item.direction === 'payable') {
+      if (postingFloor < PAYABLE_POSTING_OPERATION_READER)
+        return reject(
+          'This posting version does not support payable documents.',
+        );
+      const inventoryRole = role.allowedRoleIds.find(
+        (id) =>
+          id === 'northstar.ledger:role.cost_of_sales' ||
+          id === 'northstar.ledger:role.inventory_asset',
+      );
+      if (inventoryRole)
+        return reject(
+          `Payable counter role ${inventoryRole} requires inventory posting.`,
+        );
+    }
     if (seenTypes.has(type) || seenRules.has(rule.id))
       return reject('One distinct posting rule issues each open item type.');
     seenTypes.add(type);
@@ -1143,7 +1188,7 @@ export function bindOpenItems(
 export function openItemPostingCatalogMatches(
   definition: VersionedNormalizedApplicationPackage,
   catalog: unknown,
-  postingFloor: number = MAPPED_POSTING_OPERATION_READER,
+  postingFloor: number = PAYABLE_POSTING_OPERATION_READER,
 ): boolean {
   const operations =
     isRecord(catalog) && Array.isArray(catalog.operations)

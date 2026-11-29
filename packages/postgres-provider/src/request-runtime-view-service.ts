@@ -14,11 +14,8 @@ import {
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
   declaresOpenItems,
-  hasOpenItemPostings,
-  hasAccountMapOperation,
-  MAPPED_POSTING_OPERATION_READER,
+  openItemPostingReaderFloors,
   openItemPostingCatalogMatches,
-  OPEN_ITEM_POSTING_READER,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
 import {
@@ -1121,28 +1118,25 @@ function definitionFromSnapshotRows(
     throw malformedProjection(
       'Open item posting disagrees with its declaration.',
     );
+  const postingFloors = openItemPostingReaderFloors(declarations.definition);
   if (
-    hasAccountMapOperation(declarations.definition)
-      ? operationFloor !== MAPPED_POSTING_OPERATION_READER
-      : hasOpenItemPostings(declarations.definition)
-        ? ![OPEN_ITEM_POSTING_READER, MAPPED_POSTING_OPERATION_READER].includes(
-            operationFloor,
-          )
-        : documentTaxes
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitions
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : documentPosting
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : openItems
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotals.operation
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : templates
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : booking
-                      ? operationFloor !== expectedBookingFloor
-                      : operationFloor >= BOOKING_OPERATION_READER
+    postingFloors.length > 0
+      ? !postingFloors.includes(operationFloor)
+      : documentTaxes
+        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+        : lineTransitions
+          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+          : documentPosting
+            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+            : openItems
+              ? operationFloor !== OPEN_ITEM_OPERATION_READER
+              : lineTotals.operation
+                ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                : templates
+                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                  : booking
+                    ? operationFloor !== expectedBookingFloor
+                    : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
