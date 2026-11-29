@@ -1,4 +1,6 @@
 # X24-MAP-GROUP-BY-LINK
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46309837850
+Review: Fable MERGE (2rain-missions X24-review.result.txt); notes N1-N5 ride the next slice.
 Non-Critical. Governed to-one grouping applies to Maps and grouped reports across logistics, rentals, handyman work and field service.
 Groups use linked record IDs and live titles. Missing links have their own group. Unreadable targets share the Restricted group.
 The building block covers one direct, declared link. To-many links could duplicate source rows and report facts.
