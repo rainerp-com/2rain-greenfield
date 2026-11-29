@@ -1,5 +1,6 @@
 import {
   MAP_SIZES,
+  RESTRICTED_LINK_GROUP,
   fitMap,
   MapViewportSchema,
   panMap,
@@ -71,14 +72,14 @@ export async function readMapSlots(
   const groupField = surface.fields?.find(
     (f) => f.fieldId === b.group?.fieldId,
   );
-  const routes = groupField?.kind === 'enumFieldType' ? groupField.options : [];
+  const linkGrouped = b.group?.fieldType === 'relation';
   // Wording comes from the declarations: the group and day fields' List
   // column labels (rule 16), never dispatch vocabulary. Sentences never
   // pluralize a declared label, so a singular List label reads well too.
   const owner = surfaces.find((s) => s.surfaceId === b.listSurfaceId);
   const groupLabel =
     owner?.list?.columns.find((c) => c.field === b.group?.fieldId)?.label ??
-    surface.label;
+    (linkGrouped ? 'Group' : surface.label);
   const dayLabel =
     (b.defaultScope.kind === 'day' &&
       owner?.list?.columns.find(
@@ -86,10 +87,6 @@ export async function readMapSlots(
           b.defaultScope.kind === 'day' && c.field === b.defaultScope.fieldId,
       )?.label) ||
     'Day';
-  const routeName = (group: string | null) =>
-    routes.find((option) => option.optionId === group)?.label ??
-    group ??
-    'No ' + groupLabel;
   const labelField = surface.fields?.find((f) => f.fieldId === b.label.fieldId);
   const titleOf = (r: (typeof result.records)[number]) => {
     const value = r.values[b.label.fieldId];
@@ -165,6 +162,20 @@ export async function readMapSlots(
     result.records.length > Math.min(100, page.pageSize)
   )
     throw new Error('Map coverage unavailable.');
+  const unassigned = linkGrouped ? 'Unassigned' : 'No ' + groupLabel;
+  const routes = linkGrouped
+    ? (page.linkGroups ?? []).map(({ id, title }) => ({
+        optionId: id,
+        label: id === RESTRICTED_LINK_GROUP ? 'Restricted' : title || 'Unnamed',
+      }))
+    : groupField?.kind === 'enumFieldType'
+      ? groupField.options
+      : [];
+  const routeLabels = new Map(routes.map((r) => [r.optionId, r.label]));
+  const routeName = (group: string | null) =>
+    group === null
+      ? unassigned
+      : (routeLabels.get(group) ?? (linkGrouped ? 'Unnamed' : group));
   const points = page.stops.flatMap((s) => (s.point ? [s.point] : []));
   const v = prior ?? fitMap(points, size);
   setView(params, v, area);
@@ -270,7 +281,10 @@ export async function readMapSlots(
         h(b.group ? routeName(s.group) : '') +
         ' · ' +
         h(s.provenance) +
-        (s.ordinal === null ? ' · Order unknown' : '') +
+        (s.ordinal === null &&
+        !(linkGrouped && s.group === RESTRICTED_LINK_GROUP)
+          ? ' · Order unknown'
+          : '') +
         '</li>',
     );
   }
@@ -419,7 +433,7 @@ export async function readMapSlots(
       ? '<label>' +
         h(groupLabel) +
         ' <select name="route"><option value="">All</option>' +
-        [...routes, { optionId: 'ungrouped', label: 'No ' + groupLabel }]
+        [...routes, { optionId: 'ungrouped', label: unassigned }]
           .map(
             (option) =>
               '<option value="' +

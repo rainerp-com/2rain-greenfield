@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   MapViewportSchema,
   MERCATOR_LIMIT,
+  RESTRICTED_LINK_GROUP,
   mapExtent,
   SurfaceMapSchema,
   type SurfaceMap,
@@ -68,6 +69,7 @@ type Point = { latitude: number; longitude: number };
 export interface MapCandidate {
   record: SemanticRecordDto;
   group: string | null;
+  groupTitle?: string | null;
   ordered: boolean;
   ordinal: number;
 }
@@ -92,6 +94,8 @@ export async function finishMapPage(
     b = map.body,
     company = input.companyId;
   const pageSize = Math.min(100, request.definition.maximumResultCount);
+  const linkGrouped = b.group?.fieldType === 'relation';
+  const groups = new Map<string, string | null>();
   const page = (
     rows: Located[],
     meta: {
@@ -114,17 +118,31 @@ export async function finishMapPage(
       ...meta,
       revisionId: map.revisionId,
       pageSize,
+      ...(linkGrouped && {
+        linkGroups: [...groups].map(([id, title]) => ({ id, title })),
+      }),
       stops: rows.map((r) => ({
         recordId: r.record.recordId,
         group: r.group,
-        ordinal: r.ordered ? r.ordinal : null,
+        ordinal:
+          r.ordered && (!linkGrouped || r.group !== RESTRICTED_LINK_GROUP)
+            ? r.ordinal
+            : null,
         point: r.point,
         provenance: r.provenance,
       })),
     },
   });
   if (candidates.length > 512) return page([], { partial: true });
-  const addresses = candidates.map((r) => {
+  if (linkGrouped) {
+    for (const { group, groupTitle } of candidates)
+      if (group !== null) groups.set(group, groupTitle ?? null);
+  }
+  const routeCandidates =
+    linkGrouped && input.route !== undefined
+      ? candidates.filter((r) => r.group === (input.route || null))
+      : candidates;
+  const addresses = routeCandidates.map((r) => {
     const address = r.record.values[b.addressFieldId];
     return address as {
       revision?: string;
@@ -150,7 +168,7 @@ export async function finishMapPage(
     ) SELECT i.installation_id,i.provider,p.* FROM installed i LEFT JOIN located p ON true`,
     [
       company,
-      candidates.map((r) => r.record.recordId),
+      routeCandidates.map((r) => r.record.recordId),
       addresses.map((a) => a?.revision ?? null),
       b.entityId,
       b.addressFieldId,
@@ -167,7 +185,7 @@ export async function finishMapPage(
         { latitude: Number(r.latitude), longitude: Number(r.longitude) },
       ]),
   );
-  const located: Located[] = candidates.map((c, i) => {
+  const located: Located[] = routeCandidates.map((c, i) => {
     const user = addresses[i]?.pin;
     const point = user
       ? { latitude: Number(user.latitude), longitude: Number(user.longitude) }
@@ -211,7 +229,13 @@ export async function finishMapPage(
         input.route,
         input.area,
         installationId,
-        located.map((r) => [r.record.recordId, r.record.revision, r.point]),
+        located.map((r) => [
+          r.record.recordId,
+          r.record.revision,
+          r.group,
+          r.groupTitle,
+          r.point,
+        ]),
       ]),
     )
     .digest('hex');

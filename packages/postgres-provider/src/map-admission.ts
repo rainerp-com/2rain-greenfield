@@ -1,5 +1,6 @@
 import {
   canonicalize,
+  LINK_GROUP_SURFACE_READER,
   MAP_VIEW_READER,
   mapDigest,
   SurfaceMapSchema,
@@ -52,6 +53,8 @@ export function mapBindingsProblem(
     )
       return 'Malformed Map declaration.';
     const b = parsed.data.body;
+    if (b.group?.fieldType === 'relation' && floor < LINK_GROUP_SURFACE_READER)
+      return 'Map bindings and the reader floor disagree.';
     if (
       s.dataSourceQueryId !== b.listQueryId ||
       row(s.workspace).ownerSurfaceId !== b.listSurfaceId
@@ -95,7 +98,7 @@ export function mapBindingsProblem(
         b.label.fieldId,
         b.addressFieldId,
         b.order.field.fieldId,
-        ...(b.group ? [b.group.fieldId] : []),
+        ...(b.group?.fieldType === 'enumFieldType' ? [b.group.fieldId] : []),
         ...(b.defaultScope.kind === 'day' ? [b.defaultScope.fieldId] : []),
       ].every((id) => selected.includes(id))
     )

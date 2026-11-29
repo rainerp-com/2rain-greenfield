@@ -1593,11 +1593,17 @@ export async function runBuildCase(
                 !had.has(r.revision.revisionId) &&
                 nameMatches(expect.label, slug(r.label)) &&
                 (!expect.grain ||
-                  (r.revision.body.version === 'grouped-report/v2' &&
+                  (r.revision.body.version !== 'grouped-report/v1' &&
                     r.revision.body.source.grain === expect.grain)) &&
                 (expect.dimensions ?? []).every((d) =>
                   r.revision.body.dimensions.some((x) => x.kind === d),
                 ) &&
+                (!expect.groupLink ||
+                  r.revision.body.dimensions.some(
+                    (d) =>
+                      d.kind === 'link' &&
+                      localOf(d.via[0]) === expect.groupLink,
+                  )) &&
                 expect.operators.every((o) =>
                   operators(r.revision.body).includes(o),
                 ),
@@ -1614,8 +1620,12 @@ export async function runBuildCase(
         const found = (after.maps ?? []).some(
           (map) =>
             localOf(map.frame.listSurfaceId).startsWith(expect.list) &&
-            map.views.some((view) =>
-              nameMatches(expect.label, slug(view.label)),
+            map.views.some(
+              (view) =>
+                nameMatches(expect.label, slug(view.label)) &&
+                (!expect.group ||
+                  (view.body.group?.fieldType === expect.group.type &&
+                    localOf(view.body.group.fieldId) === expect.group.field)),
             ) &&
             !mapsHad(boardsBefore, map.frame.listSurfaceId, map.views.length),
         );
