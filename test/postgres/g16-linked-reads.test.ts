@@ -1,3 +1,4 @@
+// postgres-suite: postgres-commercial
 /**
  * G16-LINKED-READS skeleton: a validation rule reads a field THROUGH a to-one
  * link to a company-owned record type, always in the writer's company. Two
@@ -256,20 +257,47 @@ test(
                     [billing.relationId]: accountId,
                   },
                 ).then(
-                  (result) => ({
+                  (
+                    result,
+                  ): {
+                    code: string;
+                    message: string;
+                    subjectId?: string | null;
+                    details?: unknown;
+                  } => ({
                     code: `accepted:${result.outcome}`,
                     message: '',
                   }),
                   (caught: unknown) =>
-                    caught as { code: string; message: string },
+                    caught as {
+                      code: string;
+                      message: string;
+                      subjectId?: string | null;
+                      details?: unknown;
+                    },
                 );
                 await absent(recordId);
-                return { code: error.code, message: error.message };
+                // The whole refusal, serialized: byte-identical or not.
+                return JSON.stringify([
+                  error.code,
+                  error.subjectId ?? null,
+                  error.message,
+                  error.details ?? null,
+                ]);
               };
               const unknown = await refusal(randomUUID());
               const crossed = await refusal(foreignAccount);
-              assert.equal(unknown.code, NOT_FOUND, JSON.stringify(unknown));
+              // Fix round: the refusal names the writer's own link.
               assert.deepEqual(
+                (JSON.parse(unknown) as unknown[]).slice(0, 3),
+                [
+                  NOT_FOUND,
+                  billing.relationId,
+                  'relation target was not found',
+                ],
+                unknown,
+              );
+              assert.equal(
                 crossed,
                 unknown,
                 'G16 existence oracle: another company id is told apart from an unknown id',

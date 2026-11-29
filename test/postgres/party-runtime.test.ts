@@ -1,3 +1,4 @@
+// postgres-suite: postgres-3 (estimate 14 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -835,7 +836,7 @@ test('Party executes the compiled declared-semantics contract on real PostgreSQL
                   },
                 ),
                 'MODULE_RELATION_TARGET_NOT_FOUND',
-                null,
+                PARTY_IDS.relationIds.roleParty,
               );
           return { negativeProbe: rejected, positiveProbe: read };
         }

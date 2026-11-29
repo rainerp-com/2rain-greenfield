@@ -1,3 +1,4 @@
+// postgres-suite: postgres-commercial
 /**
  * G1-ENGINE-ROLE-BINDING on PostgreSQL: a tenant-built agreement, billed on
  * its customer LINK and its Customize logical date-times, quotes through the
@@ -421,8 +422,9 @@ test(
                 (result) => result,
                 (error: Error & { code?: string }) => error,
               );
+              // G16 A3: refused as an unknown agreement id would be.
               if (stray instanceof Error)
-                assert.equal(stray.code, 'MODULE_RELATION_VIOLATION');
+                assert.equal(stray.code, 'MODULE_RELATION_TARGET_NOT_FOUND');
               else if (stray.outcome === 'succeeded')
                 await assert.rejects(
                   () =>

@@ -3001,9 +3001,13 @@ async function requireRelationTarget(
   );
   const parent = result.rows[0] ? rawRecord(target, result.rows[0]) : null;
   if (!parent) {
+    // G16 A3 fix round: the failure names the writer's own link (schema, not
+    // the target's existence), and is the same failure for another company's
+    // id and an unknown id: same code, same subject, same message.
     throw failure(
       'MODULE_RELATION_TARGET_NOT_FOUND',
       'relation target was not found',
+      relation.relationId,
     );
   }
   if (relation.archiveBehavior === 'restrict' && parent.archivedAt !== null) {

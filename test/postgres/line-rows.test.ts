@@ -1,3 +1,4 @@
+// postgres-suite: postgres-composed
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -175,7 +176,8 @@ test(
           });
           assert.match(linked, /"outcome":"succeeded"/u, linked);
           // Silent-harm claim: a North line never points at South's asset.
-          // The company-carrying foreign key refuses it by the link's name.
+          // G16 A3: South's asset is looked up in North's company, so it
+          // refuses as an unknown id does, by the link's name.
           const crossed = await line('2', {
             [PARENT]: job,
             [ASSET_LINK]: southAsset,
@@ -187,7 +189,7 @@ test(
           );
           assert.match(
             crossed,
-            new RegExp(`^MODULE_RELATION_VIOLATION ${ASSET_LINK} `, 'u'),
+            new RegExp(`^MODULE_RELATION_TARGET_NOT_FOUND ${ASSET_LINK} `, 'u'),
             crossed,
           );
           // The link is required: a line without it is refused by name.
