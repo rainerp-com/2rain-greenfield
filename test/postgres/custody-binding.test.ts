@@ -242,8 +242,24 @@ test(
                   }
                 },
               );
-              const other = randomUUID();
-              for (const recordId of [request.recordId, randomUUID()]) {
+              const secondCompany = randomUUID();
+              const createdCompany = await world.invoke('legal_entity_create', {
+                recordId: secondCompany,
+                relations: {},
+                values: {
+                  'northstar.app:field.legal_entity_name': 'Other workshop',
+                  'northstar.app:field.legal_entity_code': 'CUSTB',
+                  'northstar.app:field.legal_entity_is_default': false,
+                  'northstar.app:field.legal_entity_status':
+                    'northstar.app:option.legal_entity_status_active',
+                },
+              });
+              assert.equal(createdCompany.outcome, 'succeeded');
+              for (const [other, recordId] of [
+                [secondCompany, request.recordId],
+                [secondCompany, randomUUID()],
+                [randomUUID(), request.recordId],
+              ]) {
                 const key = randomUUID();
                 keys.push(key);
                 await assert.rejects(

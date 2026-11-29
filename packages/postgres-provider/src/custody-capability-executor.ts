@@ -26,6 +26,7 @@ import {
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
+import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
@@ -366,7 +367,12 @@ class CustodyExecutor implements RegisteredCapabilityOperationExecutor {
         input,
       );
     } catch (e) {
-      if (e instanceof SemanticQueryPolicyDeniedError) return unavailable();
+      if (
+        e instanceof SemanticQueryPolicyDeniedError ||
+        (e instanceof ModuleRuntimeInterpreterError &&
+          e.code === 'MODULE_LEGAL_ENTITY_READ_SCOPE_NOT_FOUND')
+      )
+        return unavailable();
       throw e;
     }
     const company = input.arguments.companyId;
