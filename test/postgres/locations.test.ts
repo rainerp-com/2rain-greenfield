@@ -696,17 +696,14 @@ test(
         );
       const empty = await bin('EMPTY-BIN');
       const stocked = await bin('STOCKED-BIN');
-      const archive = async (place: typeof empty) => {
-        const result = await f.invoke('location_archive', {
-          recordId: place.recordId,
-          expectedRevision: place.revision,
-        });
-        assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
-      };
       const other = '71000000-0000-4000-8000-000000000013'; // Task lamp, EA
       await receive({ ...f, item: other }, f.location, '2');
       await receive(f, stocked.recordId, '3');
-      await archive(empty);
+      const archived = await f.invoke('location_archive', {
+        recordId: empty.recordId,
+        expectedRevision: empty.revision,
+      });
+      assert.equal(archived.outcome, 'succeeded', JSON.stringify(archived));
       const figures = (
         result: Awaited<ReturnType<typeof stockRows>>,
         item: string,
@@ -720,7 +717,16 @@ test(
         ['13', '13', '0', '13'],
         'an empty archived bin leaves the warehouse figures intact',
       );
-      await archive(stocked);
+      // Movement references restrict a governed archive. Reproduce the legacy
+      // stocked-and-archived row directly while keeping its facts intact.
+      const places = (await governedStorageTarget()).entities.find(
+        (e) => e.entityId === ns + ':entity.location',
+      )!;
+      const legacy = await f.pool.query(
+        `UPDATE ${fulfillmentTable(places)} SET archived_at=transaction_timestamp() WHERE record_id=$1`,
+        [stocked.recordId],
+      );
+      assert.equal(legacy.rowCount, 1);
       const result = await stockRows(f, f.location);
       assert.deepEqual(
         figures(result, f.item),
