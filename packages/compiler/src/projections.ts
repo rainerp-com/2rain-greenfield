@@ -22,7 +22,7 @@ import {
   hasOpenItemPostings,
   hasAccountMapOperation,
   LEDGER_MAP_PUT_CAPABILITY,
-  MAPPED_POSTING_READER,
+  MAPPED_POSTING_OPERATION_READER,
   OPEN_ITEM_OPERATION_READER,
   type BoundOpenItems,
 } from '../../canonical-model/src/open-item.js';
@@ -389,7 +389,7 @@ export function lowerBaseProjectionPayloads(
   const operationFloor =
     hasAccountMapOperation(verificationPackageRevision) ||
     hasOpenItemPostings(verificationPackageRevision)
-      ? MAPPED_POSTING_READER
+      ? MAPPED_POSTING_OPERATION_READER
       : declaresDocumentTaxes(verificationPackageRevision)
         ? DOCUMENT_TAX_OPERATION_READER
         : lineTransitionGuards(verificationPackageRevision).size > 0

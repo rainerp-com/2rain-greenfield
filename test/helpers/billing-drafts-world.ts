@@ -5,7 +5,6 @@
  * the document core). The world is a test case only (rule 17).
  */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
 import { escapeIdentifier, type Pool } from 'pg';
@@ -200,7 +199,7 @@ export async function withBillingDraftsWorld(
   );
   await withEphemeralPostgres(
     slug,
-    async ({ connection, pool, containerName }) => {
+    async ({ connection, pool }) => {
       const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
       let current = billingDraftsApplication(options);
       const boot = (compiledApplication: typeof current) =>
@@ -439,9 +438,6 @@ export async function withBillingDraftsWorld(
             ),
         });
       } finally {
-        const logs = spawnSync('docker',['logs',containerName],{encoding:'utf8',maxBuffer:8*1024*1024});
-        const errors = logs.stderr?.split('\n').filter(line => line.includes('ERROR:')) ?? [];
-        if (errors.length) process.stderr.write(errors.slice(-25).join('\n')+'\n');
         await runtime.close();
       }
     },

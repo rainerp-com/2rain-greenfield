@@ -150,13 +150,25 @@ test('G12-S2 company map and output tax', { timeout: 1_800_000 }, async (t) => {
       // The operator still creates tenant-shared customers. Only the Books
       // configure permission is company scoped, on its own membership.
       const booksRole = randomUUID();
-      await pool.query(`UPDATE platform.current_policy_permission_grants g SET revoked_at=clock_timestamp()
+      await pool.query(
+        `UPDATE platform.current_policy_permission_grants g SET revoked_at=clock_timestamp()
         FROM platform.current_policy_memberships m WHERE (g.tenant_id,g.environment_id,g.role_id)=(m.tenant_id,m.environment_id,m.role_id)
-        AND (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3) AND g.permission_id='northstar.ledger:permission.books_configure'`,[...scope,manager]);
-      await pool.query("INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'scoped_books')",[...scope,booksRole]);
-      await pool.query(`INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
-        VALUES($1,$2,$3,'northstar.ledger:permission.books_configure','northstar.ledger:capability.books')`,[...scope,booksRole]);
-      await pool.query('INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES($1,$2,gen_random_uuid(),$3,$4,$5)',[...scope,manager,booksRole,COMPANY]);
+        AND (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3) AND g.permission_id='northstar.ledger:permission.books_configure'`,
+        [...scope, manager],
+      );
+      await pool.query(
+        "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'scoped_books')",
+        [...scope, booksRole],
+      );
+      await pool.query(
+        `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+        VALUES($1,$2,$3,'northstar.ledger:permission.books_configure','northstar.ledger:capability.books')`,
+        [...scope, booksRole],
+      );
+      await pool.query(
+        'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES($1,$2,gen_random_uuid(),$3,$4,$5)',
+        [...scope, manager, booksRole, COMPANY],
+      );
       const map = async (
         qualifier: string | null,
         accountId: string,
@@ -167,8 +179,14 @@ test('G12-S2 company map and output tax', { timeout: 1_800_000 }, async (t) => {
         outcome(
           world.invoke('bookkeeping_map_put', {
             recordId: company,
-            expectedRevision: Number((await pool.query(
-              `SELECT revision FROM ${w.physical('northstar.app:entity.legal_entity').table} WHERE record_id=$1`,[company])).rows[0].revision),
+            expectedRevision: Number(
+              (
+                await pool.query(
+                  `SELECT revision FROM ${w.physical('northstar.app:entity.legal_entity').table} WHERE record_id=$1`,
+                  [company],
+                )
+              ).rows[0].revision,
+            ),
             arguments: {
               roleId: role('tax_payable'),
               qualifier,
@@ -237,7 +255,7 @@ test('G12-S2 company map and output tax', { timeout: 1_800_000 }, async (t) => {
               values: {
                 [line('line_number')]: '1',
                 [line('item')]: role('revenue'),
-                [line('amount')]: '210.00',
+                [line('amount')]: '210',
                 [line('tax_code')]: code,
               },
               relations: {
@@ -460,8 +478,54 @@ test('G12-S2 company map and output tax', { timeout: 1_800_000 }, async (t) => {
         },
       );
       await t.test(
+        'a supplied line without an earned date cannot post',
+        async () => {
+          const service = await w.service(
+            'Unknown earned date',
+            'TEST-GST-PST',
+          );
+          await pool.query(
+            'CREATE FUNCTION public.g12_no_earned_date() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.earned_through:=NULL; RETURN NEW; END $$',
+          );
+          await pool.query(
+            'CREATE TRIGGER g12_no_earned_date BEFORE INSERT ON platform.open_item_supplied_lines FOR EACH ROW EXECUTE FUNCTION public.g12_no_earned_date()',
+          );
+          try {
+            assert.equal(await w.generate(service.hire.recordId), 'succeeded');
+          } finally {
+            await pool.query(
+              'DROP TRIGGER g12_no_earned_date ON platform.open_item_supplied_lines',
+            );
+          }
+          const id = (await service.lines())[0]!.note;
+          await w.dateNote(id);
+          assert.match(
+            await w.issue(id, '244.02'),
+            /openItemPost.unearnedSuppliedLine/u,
+            'a missing earned date credited revenue',
+          );
+          assert.deepEqual(await numberOfEntries(id), {
+            entries: 0,
+            numbers: 0,
+            assessments: 0,
+          });
+        },
+      );
+      await t.test(
         'remapping between preview and issue invalidates confirmation',
         async () => {
+          const version = Number(
+            (
+              await pool.query(
+                'SELECT version FROM platform.ledger_account_maps WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)',
+                [...scope, COMPANY],
+              )
+            ).rows[0].version,
+          );
+          assert.equal(
+            await map(GST, accounts.get(COMPANY + '2120')!, version, 'CAD'),
+            'succeeded',
+          );
           const id = await manual();
           const stale = await previewPosting(pool, world, issue, id);
           assert.equal(
@@ -469,7 +533,7 @@ test('G12-S2 company map and output tax', { timeout: 1_800_000 }, async (t) => {
             accounts.get(COMPANY + '2120'),
           );
           assert.equal(
-            await map(GST, accounts.get(COMPANY + '2100')!, 4, 'CAD'),
+            await map(GST, accounts.get(COMPANY + '2100')!, version + 1, 'CAD'),
             'succeeded',
           );
           for (const digest of [stale.postingDigest, null]) {

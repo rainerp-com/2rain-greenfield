@@ -80,7 +80,7 @@ import {
   declaresOpenItems,
   hasOpenItemPostings,
   hasAccountMapOperation,
-  MAPPED_POSTING_READER,
+  MAPPED_POSTING_OPERATION_READER,
   openItemPostingCatalogMatches,
   OPEN_ITEM_POSTING_READER,
   OPEN_ITEM_OPERATION_READER,
@@ -2483,9 +2483,9 @@ function verifyCompleteness(
     // document-posting reader (DOCUMENT-POSTING), then the open-item reader
     // (OPEN-ITEM-1).
     (hasAccountMapOperation(packageRevision)
-      ? operationFloor !== MAPPED_POSTING_READER
+      ? operationFloor !== MAPPED_POSTING_OPERATION_READER
       : hasOpenItemPostings(packageRevision)
-        ? ![OPEN_ITEM_POSTING_READER, MAPPED_POSTING_READER].includes(
+        ? ![OPEN_ITEM_POSTING_READER, MAPPED_POSTING_OPERATION_READER].includes(
             operationFloor,
           )
         : declaresDocumentTaxes(packageRevision)

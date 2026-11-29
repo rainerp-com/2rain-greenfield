@@ -16,7 +16,7 @@ import {
   declaresOpenItems,
   hasOpenItemPostings,
   hasAccountMapOperation,
-  MAPPED_POSTING_READER,
+  MAPPED_POSTING_OPERATION_READER,
   openItemPostingCatalogMatches,
   OPEN_ITEM_POSTING_READER,
   OPEN_ITEM_OPERATION_READER,
@@ -1123,9 +1123,9 @@ function definitionFromSnapshotRows(
     );
   if (
     hasAccountMapOperation(declarations.definition)
-      ? operationFloor !== MAPPED_POSTING_READER
+      ? operationFloor !== MAPPED_POSTING_OPERATION_READER
       : hasOpenItemPostings(declarations.definition)
-        ? ![OPEN_ITEM_POSTING_READER, MAPPED_POSTING_READER].includes(
+        ? ![OPEN_ITEM_POSTING_READER, MAPPED_POSTING_OPERATION_READER].includes(
             operationFloor,
           )
         : documentTaxes

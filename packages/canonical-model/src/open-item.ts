@@ -58,7 +58,7 @@ export const OPEN_ITEM_EVENT_SCHEMA_VERSION = 'northstar.open-item-event/v1';
 // reader below.
 export const OPEN_ITEM_OPERATION_READER = 10;
 export const OPEN_ITEM_POSTING_READER = 15;
-export const MAPPED_POSTING_READER = 16;
+export const MAPPED_POSTING_OPERATION_READER = 16;
 export const LEDGER_MAP_PUT_CAPABILITY =
   'northstar.ledger:capability.ledger_map_put';
 
@@ -344,7 +344,7 @@ function draftOnly(
  */
 export function bindOpenItems(
   revision: VersionedNormalizedApplicationPackage,
-  postingFloor: number = MAPPED_POSTING_READER,
+  postingFloor: number = MAPPED_POSTING_OPERATION_READER,
 ): OpenItemsBinding {
   const empty: BoundOpenItems = {
     declared: false,
@@ -901,7 +901,7 @@ export function bindOpenItems(
     });
     operationBindings.set(item.issue.operationId, {
       bindingVersion:
-        binding.posting && postingFloor >= MAPPED_POSTING_READER
+        binding.posting && postingFloor >= MAPPED_POSTING_OPERATION_READER
           ? 'openItem.issue/v2'
           : 'openItem.issue/v1',
       item: binding,
@@ -1143,7 +1143,7 @@ export function bindOpenItems(
 export function openItemPostingCatalogMatches(
   definition: VersionedNormalizedApplicationPackage,
   catalog: unknown,
-  postingFloor: number = MAPPED_POSTING_READER,
+  postingFloor: number = MAPPED_POSTING_OPERATION_READER,
 ): boolean {
   const operations =
     isRecord(catalog) && Array.isArray(catalog.operations)
@@ -1154,8 +1154,11 @@ export function openItemPostingCatalogMatches(
   if (!hasOpenItemPostings(definition))
     return operations.every((op) => {
       const binding = op.openItem as Record<string, unknown>;
-      return [binding.item, binding.source, binding.target].every(
-        (item) => !isRecord(item) || !('posting' in item),
+      return (
+        binding.bindingVersion !== 'openItem.issue/v2' &&
+        [binding.item, binding.source, binding.target].every(
+          (item) => !isRecord(item) || !('posting' in item),
+        )
       );
     });
   const expected = bindOpenItems(definition, postingFloor);

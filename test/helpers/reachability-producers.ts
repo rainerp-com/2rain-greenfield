@@ -244,6 +244,7 @@ export const reachabilityProducers = [
   ]),
   nodeProducer('postgres-38', 'postgres', 'test:postgres:38', [
     'test/postgres/ledger-document-post.test.ts',
+    'test/postgres/open-item-taxed-posting.test.ts',
   ]),
   nodeProducer('postgres-39', 'postgres', 'test:postgres:39', [
     'test/postgres/catalog-extras.test.ts',
@@ -320,7 +321,6 @@ export const reachabilityProducers = [
       'test/postgres/purchase-order-ending.test.ts',
       'test/postgres/receiving-authorization.test.ts',
       'test/postgres/open-item-posting.test.ts',
-      'test/postgres/open-item-taxed-posting.test.ts',
       'test/postgres/open-items.test.ts',
       'test/postgres/document-tax-issue.test.ts',
       'test/postgres/workflow-engine-fact.test.ts',

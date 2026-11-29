@@ -13,7 +13,7 @@ import {
   declaresOpenItems,
   hasOpenItemPostings,
   hasAccountMapOperation,
-  MAPPED_POSTING_READER,
+  MAPPED_POSTING_OPERATION_READER,
   openItemPostingCatalogMatches,
   OPEN_ITEM_POSTING_READER,
   OPEN_ITEM_OPERATION_READER,
@@ -1381,9 +1381,9 @@ function verifyFormulaProjectionReference(
     // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
     // document-posting reader (DOCUMENT-POSTING).
     (hasAccountMapOperation(normalized)
-      ? operationFloor !== MAPPED_POSTING_READER
+      ? operationFloor !== MAPPED_POSTING_OPERATION_READER
       : hasOpenItemPostings(normalized)
-        ? ![OPEN_ITEM_POSTING_READER, MAPPED_POSTING_READER].includes(
+        ? ![OPEN_ITEM_POSTING_READER, MAPPED_POSTING_OPERATION_READER].includes(
             operationFloor,
           )
         : hasDocumentTaxes(normalized)

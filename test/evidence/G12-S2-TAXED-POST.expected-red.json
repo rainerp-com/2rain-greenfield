@@ -6,8 +6,8 @@
       "name": "g12-s2-exact-component",
       "claim": "A qualified tax liability can only resolve the same component.",
       "file": "db/migrations/0085_open_item_taxed_posting.sql",
-      "original": "          AND b.qualifier IS NOT DISTINCT FROM leg.qualifier",
-      "replacement": "          AND (b.qualifier IS NOT DISTINCT FROM leg.qualifier OR b.qualifier IS NULL)",
+      "original": "      IF account IS NULL AND leg.qualifier IS NULL THEN",
+      "replacement": "      IF account IS NULL AND leg.qualifier IS NOT NULL THEN\n        SELECT b.account_id INTO account FROM platform.ledger_account_bindings b\n          WHERE (b.tenant_id,b.environment_id,b.company_id,b.role_id)=(t,e,company,leg.role_id) AND b.qualifier IS NULL\n          AND (b.currency_code=currency OR b.currency_code IS NULL) ORDER BY b.currency_code NULLS LAST LIMIT 1; END IF;\n      IF account IS NULL AND leg.qualifier IS NULL THEN",
       "test": {
         "files": ["test/postgres/open-item-taxed-posting.test.ts"]
       },
@@ -67,6 +67,11 @@
           "file": "test/postgres/open-item-taxed-posting.test.ts",
           "name": "Billing Generate and Issue use earned lines and void mirrors each account",
           "expected": "advance service revenue posted before the last earned day"
+        },
+        {
+          "file": "test/postgres/open-item-taxed-posting.test.ts",
+          "name": "a supplied line without an earned date cannot post",
+          "expected": "a missing earned date credited revenue"
         }
       ]
     },

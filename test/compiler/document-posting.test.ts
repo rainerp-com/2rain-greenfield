@@ -17,7 +17,9 @@ import {
 import { DOCUMENT_POSTING_ENGINES } from '../../packages/canonical-model/src/document-posting-engines.js';
 import {
   bindOpenItems,
-  MAPPED_POSTING_READER,
+  MAPPED_POSTING_OPERATION_READER,
+  OPEN_ITEM_POSTING_READER,
+  openItemPostingCatalogMatches,
   CanonicalModelError,
   normalizeApplicationPackage,
   type VersionedNormalizedApplicationPackage,
@@ -415,7 +417,7 @@ test('G12 binds one untaxed posting to a dated receivable and fences its catalog
     compiled.bundle.releaseManifest.projections.find(
       (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
     )?.requiredRuntimeCapability.minimumVersion,
-    MAPPED_POSTING_READER,
+    MAPPED_POSTING_OPERATION_READER,
   );
   const normalized = normalizeApplicationPackage(authored);
   const checks: readonly [string, (definition: Authored) => void][] = [
@@ -481,4 +483,47 @@ test('G12 binds one untaxed posting to a dated receivable and fences its catalog
     mutate(changed);
     assert.equal(bindOpenItems(changed).status, 'refused', name);
   }
+});
+
+test('G12-S2 admission binds floor 15 to the legacy issue and floor 16 to the confirmed map', () => {
+  const { authored } = openItemAuthored({ posting: true });
+  const definition = normalizeApplicationPackage(authored);
+  for (const [floor, other] of [
+    [OPEN_ITEM_POSTING_READER, MAPPED_POSTING_OPERATION_READER],
+    [MAPPED_POSTING_OPERATION_READER, OPEN_ITEM_POSTING_READER],
+  ] as const) {
+    const bound = bindOpenItems(definition, floor);
+    assert.ok(bound.status === 'bound');
+    const catalog = {
+      operations: [...bound.binding.operations].map(
+        ([operationId, openItem]) => ({ operationId, openItem }),
+      ),
+    };
+    assert.equal(
+      openItemPostingCatalogMatches(definition, catalog, floor),
+      true,
+    );
+    assert.equal(
+      openItemPostingCatalogMatches(definition, catalog, other),
+      false,
+    );
+  }
+  const taxed = normalizeApplicationPackage(
+    openItemAuthored({ posting: true, tax: 'receivable' }).authored,
+  );
+  assert.equal(
+    bindOpenItems(taxed, OPEN_ITEM_POSTING_READER).status,
+    'refused',
+  );
+  assert.equal(
+    bindOpenItems(taxed, MAPPED_POSTING_OPERATION_READER).status,
+    'bound',
+  );
+  const payable = normalizeApplicationPackage(
+    openItemAuthored({ posting: true, tax: 'payable' }).authored,
+  );
+  assert.equal(
+    bindOpenItems(payable, MAPPED_POSTING_OPERATION_READER).status,
+    'refused',
+  );
 });

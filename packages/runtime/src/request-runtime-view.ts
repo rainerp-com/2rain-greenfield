@@ -1,5 +1,5 @@
 import { BOOKING_AVAILABILITY_QUERY_READER } from '../../canonical-model/src/booking.js';
-import { MAPPED_POSTING_READER } from '../../canonical-model/src/open-item.js';
+import { MAPPED_POSTING_OPERATION_READER } from '../../canonical-model/src/open-item.js';
 import { CONNECTOR_FAMILY } from '@north-star/canonical-model';
 import {
   assertTrustedRequestContext,
@@ -194,7 +194,7 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // (LINE-ROWS-1); 14 an issue binding's tax block (TAX-2); 15 an open
     // item's posting at issue and void (G12; 13 is another packet's number,
     // gaps tolerated).
-    maximumSupportedVersion: MAPPED_POSTING_READER,
+    maximumSupportedVersion: MAPPED_POSTING_OPERATION_READER,
   },
   [REQUEST_RUNTIME_FORMULA_RULE_FAMILY]: {
     capabilityId: 'northstar.runtime:capability.formula-rule',
