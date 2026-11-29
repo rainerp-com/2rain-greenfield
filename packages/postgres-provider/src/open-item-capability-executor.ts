@@ -43,6 +43,7 @@ import {
   isCurrentPolicyVersion,
 } from './current-policy.js';
 import { recordCreations } from './record-creation-occurrences.js';
+import { serviceUseFence } from './service-use-fence.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
@@ -570,7 +571,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             : binding.bindingVersion === 'openItem.apply/v1'
               ? await this.#apply(client, request, prepared, binding)
               : binding.bindingVersion === 'openItem.void/v1'
-                ? await this.#void(client, request, prepared, binding)
+                ? await this.#void(client, request, prepared, binding, grant)
                 : await this.#unapply(client, request, prepared, binding);
         const metadata = {
           legalEntityId: {
@@ -844,6 +845,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       if (row[unquote(stateColumn)] !== states.draft)
         return refused('openItem.notDraft');
       let total: bigint;
+      let lineRows: readonly { record_id: string; revision: string }[] = [];
       if (item.lines) {
         const lines = await client.query<{
           record_id: string;
@@ -871,6 +873,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           ) !== prepared.arguments.lineSetDigest
         )
           return refused('openItem.linesChanged');
+        lineRows = lines.rows;
         total = 0n;
         for (const line of lines.rows) {
           const amount = units(line.amount, scale);
@@ -890,8 +893,24 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       // The figure the person previewed is the figure that is frozen.
       if (units(prepared.arguments.total, scale) !== total)
         return refused('openItem.totalChanged');
-      return { row, total };
+      return { row, total, lineRows };
     });
+    // BILLING-1 s3b: a supplied line is issued only as it was supplied, from
+    // sources that have not moved (the issue fence), and exactly the issued
+    // set is marked issued.
+    const supplied = await this.#suppliedFence(
+      client,
+      request,
+      item,
+      binding.item,
+      header.row,
+      header.lineRows,
+    );
+    await client.query('SELECT platform.open_item_mark_supplied($1,$2,$3)', [
+      grant,
+      prepared.recordId,
+      supplied,
+    ]);
     // Counter last: the number, drawn for this confirmed issue only.
     const numbered = await client.query<{ number: string }>(
       'SELECT platform.open_item_allocate_number($1,$2,$3,$4,$5,$6,$7) AS number',
@@ -941,6 +960,115 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       }),
       metadata: { number, total },
     };
+  }
+
+  /**
+   * The issue fence over supplied lines (BILLING-1 s3b, engine-neutral): a
+   * line written by no supplier (a person's extra charge) is issued as it
+   * stands. A supplied line is refused `openItem.lineSourceChanged` when its
+   * row is released or issued, its revision moved, the header's counterparty
+   * or currency differ from the supplied ones, a source record moved revision
+   * or was archived (each held FOR SHARE to commit), or a service-use cursor
+   * moved (compared through its registered fence). A supplied line still
+   * drafted on the item but not in the issued set refuses too (fix 5).
+   * Returns the supplied line IDs of the issued set.
+   */
+  async #suppliedFence(
+    client: PoolClient,
+    request: Execution,
+    item: ItemStorage,
+    binding: OpenItemTypeBinding,
+    header: Row,
+    lines: readonly { record_id: string; revision: string }[],
+  ): Promise<string[]> {
+    const rows = await client.query<{
+      line_id: string;
+      line_revision: string;
+      counterparty_id: string;
+      currency: string;
+      sources: { entityId: string; recordId: string; revision: number }[];
+      use_fences: {
+        binding: string;
+        queryId: string;
+        entityId: string;
+        recordId: string;
+        cursor: string;
+      }[];
+      issued: boolean;
+      released: boolean;
+    }>(
+      'SELECT line_id::text, line_revision::text, counterparty_id::text, currency, sources, use_fences, issued, released FROM platform.open_item_supplied_of($1)',
+      [String(header.record_id)],
+    );
+    if (!rows.rows.length) return [];
+    const changed = (): never => refused('openItem.lineSourceChanged');
+    const live = new Map(lines.map((line) => [line.record_id, line]));
+    const party = String(header[unquote(item.counterparty)]);
+    const currency = String(
+      header[unquote(item.column(binding.currencyFieldId))],
+    );
+    const issued: string[] = [];
+    for (const row of rows.rows) {
+      const line = live.get(row.line_id);
+      if (!line) {
+        if (!row.released && !row.issued) changed();
+        continue;
+      }
+      if (
+        row.released ||
+        row.issued ||
+        row.line_revision !== line.revision ||
+        row.counterparty_id !== party ||
+        row.currency !== currency
+      )
+        changed();
+      for (const source of row.sources) {
+        const entity = this.#storage.entity(source.entityId);
+        const held = await withModuleRuntimeRole(client, () =>
+          client.query<{ revision: string; archived: boolean }>(
+            `SELECT revision::text, archived_at IS NOT NULL AS archived
+               FROM north_star_module.${quote(entity.physicalTableName)}
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+              FOR SHARE`,
+            [
+              request.context.tenantId,
+              request.context.environmentId,
+              source.recordId,
+            ],
+          ),
+        );
+        const current = held.rows[0];
+        if (
+          !current ||
+          current.archived ||
+          current.revision !== String(source.revision)
+        )
+          changed();
+      }
+      for (const use of row.use_fences) {
+        const fence = serviceUseFence(use.binding);
+        if (!fence) return changed();
+        try {
+          await fence(
+            client,
+            request.view.release.releaseId,
+            request.view.pointer.fence,
+            [
+              {
+                queryId: use.queryId,
+                entityId: use.entityId,
+                recordId: use.recordId,
+                cursor: use.cursor,
+              },
+            ],
+          );
+        } catch {
+          changed();
+        }
+      }
+      issued.push(row.line_id);
+    }
+    return issued.sort();
   }
 
   async #apply(
@@ -1142,6 +1270,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     request: Execution,
     prepared: Prepared,
     binding: Bound<'openItem.void/v1'>,
+    grant: string,
   ): Promise<Applied> {
     const item = this.#storage.item(binding.item);
     const { scale, states } = binding.item;
@@ -1186,6 +1315,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         return refused('openItem.applied');
       const zero = decimal(0n, scale);
       const balanceBefore = row[unquote(balanceColumn)];
+      // A voided item's supplied lines are released: their supplier bills
+      // that coverage again on current evidence (BILLING-1 s3b).
+      await client.query(
+        'SELECT platform.open_item_mark_supplied($1,$2,NULL)',
+        [grant, prepared.recordId],
+      );
       const revision = await this.#update(
         client,
         request,
@@ -1391,6 +1526,236 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       };
     });
   }
+}
+
+/**
+ * The core's supply API (engine-neutral): a supplier capability drafts lines
+ * on a draft item of a declared type, inside its own accepted operation. The
+ * supplier never writes item rows: `writeSuppliedDraft` (before the receipt)
+ * creates the draft header when none is reused, archives the supplier's
+ * withdrawn lines and inserts the new ones; `recordSuppliedLines` (after the
+ * receipt, in the same transaction) writes their supplied rows, the fence
+ * issue reads. A reused draft must still be a live draft of the same company,
+ * counterparty and currency, held FOR SHARE before its lines are written.
+ */
+export interface SuppliedDraft {
+  readonly storage: StorageTargetPayloadV1;
+  readonly item: OpenItemTypeBinding;
+  readonly tenantId: string;
+  readonly environmentId: string;
+  readonly company: string;
+  readonly counterpartyId: string;
+  readonly currency: string;
+  /** A draft to add to; absent creates a new one (no number). */
+  readonly documentId?: string | undefined;
+  /** Amounts in minor units of two decimals (cents). */
+  readonly lines: readonly {
+    readonly lineId: string;
+    readonly cents: string;
+  }[];
+  readonly withdraw: readonly string[];
+}
+
+export async function writeSuppliedDraft(
+  client: PoolClient,
+  supply: SuppliedDraft,
+): Promise<{
+  readonly documentId: string;
+  readonly created: boolean;
+  readonly lines: readonly {
+    readonly lineId: string;
+    readonly revision: number;
+  }[];
+}> {
+  const storage = new Storage(supply.storage);
+  const item = storage.item(supply.item);
+  const binding = supply.item;
+  if (!item.lines || !binding.lines || binding.scale < 2)
+    return refused('openItem.supplyUnbound');
+  const lines = item.lines;
+  const lineEntity = storage.entity(binding.lines.entityId);
+  const scope = [supply.tenantId, supply.environmentId];
+  const currencyColumn = item.column(binding.currencyFieldId);
+  const stateColumn = item.column(binding.stateFieldId);
+  return withModuleRuntimeRole(client, async () => {
+    let documentId = supply.documentId;
+    const created = documentId === undefined;
+    if (documentId === undefined) {
+      if (!supply.lines.length) return refused('openItem.supplyUnbound');
+      documentId = randomUUID();
+      await client.query(
+        `INSERT INTO ${item.table}
+           (tenant_id,environment_id,${item.company},record_id,revision,archived_at,
+            ${item.counterparty},${currencyColumn},${stateColumn})
+         VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7)`,
+        [
+          ...scope,
+          supply.company,
+          documentId,
+          supply.counterpartyId,
+          supply.currency,
+          binding.states.draft,
+        ],
+      );
+      await recordCreations(client, item.entity, supply.company, [documentId]);
+    } else {
+      const held = await client.query<Row>(
+        `SELECT * FROM ${item.table}
+          WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR SHARE`,
+        [...scope, documentId],
+      );
+      const row = held.rows[0];
+      if (
+        !row ||
+        row.archived_at !== null ||
+        row[unquote(stateColumn)] !== binding.states.draft ||
+        String(row[unquote(item.company)]) !== supply.company ||
+        String(row[unquote(item.counterparty)]) !== supply.counterpartyId ||
+        row[unquote(currencyColumn)] !== supply.currency
+      )
+        return refused('openItem.supplyTargetChanged');
+    }
+    if (supply.withdraw.length)
+      await client.query(
+        `UPDATE ${lines.table} SET archived_at=clock_timestamp(), revision=revision+1
+          WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
+            AND archived_at IS NULL`,
+        [...scope, [...supply.withdraw]],
+      );
+    const factor = 10n ** BigInt(binding.scale - 2);
+    for (const line of supply.lines)
+      await client.query(
+        `INSERT INTO ${lines.table}
+           (tenant_id,environment_id,${quote(lineEntity.legalEntity!.column)},record_id,revision,archived_at,
+            ${lines.parent},${lines.amount})
+         VALUES ($1,$2,$3,$4,1,NULL,$5,$6::numeric)`,
+        [
+          ...scope,
+          supply.company,
+          line.lineId,
+          documentId,
+          decimal(BigInt(line.cents) * factor, binding.scale),
+        ],
+      );
+    await recordCreations(
+      client,
+      lineEntity,
+      supply.company,
+      supply.lines.map((line) => line.lineId),
+    );
+    return {
+      documentId,
+      created,
+      lines: supply.lines.map((line) => ({ lineId: line.lineId, revision: 1 })),
+    };
+  });
+}
+
+export async function recordSuppliedLines(
+  client: PoolClient,
+  supply: {
+    readonly supplier: string;
+    readonly operationId: string;
+    readonly requestKey: string;
+    readonly rows: readonly {
+      readonly legalEntityId: string;
+      readonly itemId: string;
+      readonly lineId: string;
+      readonly lineRevision: number;
+      readonly counterpartyId: string;
+      readonly currency: string;
+      readonly supplyKey: string;
+      readonly sources: readonly {
+        readonly entityId: string;
+        readonly recordId: string;
+        readonly revision: number;
+      }[];
+      readonly useFences: readonly {
+        readonly binding: string;
+        readonly queryId: string;
+        readonly entityId: string;
+        readonly recordId: string;
+        readonly cursor: string;
+      }[];
+    }[];
+    readonly withdrawn: readonly string[];
+  },
+): Promise<void> {
+  await client.query(
+    'SELECT platform.open_item_supply_lines($1,$2,$3,$4::jsonb,$5::uuid[])',
+    [
+      supply.supplier,
+      supply.operationId,
+      supply.requestKey,
+      JSON.stringify(supply.rows),
+      [...supply.withdrawn],
+    ],
+  );
+}
+
+/** The supplied lines' items, revisions and archive state as the item tables
+ * hold them now (a supplier's view of hand edits to its drafts). */
+export async function suppliedLineStates(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  item: OpenItemTypeBinding,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  lineIds: readonly string[],
+): Promise<
+  ReadonlyMap<
+    string,
+    {
+      readonly revision: number;
+      readonly archived: boolean;
+      readonly documentArchived: boolean;
+      readonly documentDraft: boolean;
+      readonly counterpartyId: string;
+      readonly currency: string;
+      readonly company: string;
+    }
+  >
+> {
+  if (!lineIds.length) return new Map();
+  const storageOf = new Storage(storage);
+  const target = storageOf.item(item);
+  if (!target.lines) return refused('openItem.supplyUnbound');
+  const result = await withModuleRuntimeRole(client, () =>
+    client.query<{
+      record_id: string;
+      revision: string;
+      archived: boolean;
+      document_archived: boolean;
+      state: string | null;
+      party: string | null;
+      currency: string | null;
+      company: string;
+    }>(
+      `SELECT l.record_id::text, l.revision::text, l.archived_at IS NOT NULL AS archived,
+              h.archived_at IS NOT NULL AS document_archived,
+              h.${target.column(item.stateFieldId)}::text AS state,
+              h.${target.counterparty}::text AS party,
+              h.${target.column(item.currencyFieldId)}::text AS currency,
+              h.${target.company}::text AS company
+         FROM ${target.lines!.table} l
+         JOIN ${target.table} h ON (h.tenant_id,h.environment_id,h.record_id)=(l.tenant_id,l.environment_id,l.${target.lines!.parent})
+        WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.record_id = ANY($3::uuid[])`,
+      [scope.tenantId, scope.environmentId, [...lineIds]],
+    ),
+  );
+  return new Map(
+    result.rows.map((row) => [
+      row.record_id,
+      {
+        revision: Number(row.revision),
+        archived: row.archived,
+        documentArchived: row.document_archived,
+        documentDraft: row.state === item.states.draft,
+        counterpartyId: row.party ?? '',
+        currency: row.currency ?? '',
+        company: row.company,
+      },
+    ]),
+  );
 }
 
 const factory = (kind: Kind): PostgresCapabilityOperationExecutorFactory =>
