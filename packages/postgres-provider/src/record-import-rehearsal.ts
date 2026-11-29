@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
+import { requestDeadline } from '../../runtime/src/request-deadline.js';
+import { setTransactionDeadline } from './request-context.js';
 import { canonicalize } from '@north-star/canonical-model';
 import {
   registeredQueryFromPinnedView,
@@ -49,6 +51,7 @@ interface ScalarRehearsal {
   readonly choices: readonly (string | null)[];
   readonly artifact: Uint8Array;
   readonly limits?: Partial<CsvLimits>;
+  readonly onEvaluated?: (row: number) => void;
   readonly recordIds: readonly string[];
   readonly firstRow: number;
   readonly provisional: readonly (readonly string[])[];
@@ -63,6 +66,7 @@ export type RehearsalRow =
       readonly subjectId: string | null;
       readonly column: number | null;
       readonly header?: string;
+      readonly reason?: string;
       readonly message: string;
       readonly fieldAnchors: readonly string[];
     };
@@ -166,6 +170,8 @@ export async function evaluateScalarRecordRows(
   }[] = [];
   for (const [index, recordId] of job.recordIds.entries()) {
     const row = job.firstRow + index;
+    const remaining = requestDeadline.getStore();
+    if (remaining) await setTransactionDeadline(client, remaining);
     await client.query('SAVEPOINT import_source_row');
     const read = () => readRecord(recordId);
     try {
@@ -282,6 +288,10 @@ export async function evaluateScalarRecordRows(
           outcome: 'refused',
           code: error.code,
           subjectId: error.subjectId,
+          ...(error.details.reason &&
+          /^[A-Z][A-Z0-9_]{1,79}$/u.test(error.details.reason)
+            ? { reason: error.details.reason }
+            : {}),
           column: index === -1 ? null : index + 1,
           ...(index >= 0 ? { header: csv.headers[index]! } : {}),
           fieldAnchors: anchors,
@@ -290,6 +300,7 @@ export async function evaluateScalarRecordRows(
       } else throw error;
     }
     await client.query('RELEASE SAVEPOINT import_source_row');
+    job.onEvaluated?.(row);
   }
   // Only a complete successful rehearsal can supply the six terms for a
   // decision. Bind stable record IDs and row order even if a target declares

@@ -30,6 +30,7 @@ export type ImportTaskState =
         outcome: string;
         column?: number | null;
         header?: string;
+        reason?: string;
         code?: string;
         message?: string;
         fieldAnchors?: readonly string[];
@@ -64,6 +65,7 @@ export class RecordImportRefusal extends Error {
     readonly code: string,
     readonly receiptId?: string,
     cause?: unknown,
+    readonly lastEvaluatedRow?: number,
   ) {
     super(code, { cause });
   }

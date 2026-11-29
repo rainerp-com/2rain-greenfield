@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { SavedDateTimeSchema } from '../../packages/canonical-model/src/date-time-field.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { RecordImportRefusal } from '../../packages/runtime/src/record-import.js';
@@ -244,9 +245,20 @@ test(
           );
           // An unrelated keyless type has no natural key to catch a replay.
           const delivery = taskId(keyless);
-          const artifact = Buffer.from(
-            'Description,Destination\nFirst,West\nSecond,North\nThird,West\n',
-          ).toString('base64');
+          const localVisit = (civil: string, offset?: number) =>
+            '"' +
+            JSON.stringify({
+              schemaVersion: 'northstar.date-time-value/v1',
+              civil,
+              zone: 'America/Edmonton',
+              ...(offset === undefined ? {} : { offsetSeconds: offset }),
+            }).replaceAll('"', '""') +
+            '"';
+          const source =
+            'Description,Destination,Arrival\nFirst,West,' +
+            localVisit('2026-11-01T01:30', -25200) +
+            '\nSecond,North,\nThird,West,\n';
+          const artifact = Buffer.from(source).toString('base64');
           const reviewDelivery = async () => {
             const { jobId } = await submit(
               { importAction: 'upload', artifact },
@@ -259,6 +271,7 @@ test(
                 revision: '1',
                 'column-1': field(keyless, 'description'),
                 'column-2': field(keyless, 'destination'),
+                'column-3': field(keyless, 'arrival'),
               },
               delivery,
             );
@@ -273,6 +286,15 @@ test(
           await submit(first.form, delivery);
           const firstReceipt = await read(first.jobId, delivery);
           assert.ok(firstReceipt.stage === 'committed');
+          const written = await world.read(
+            keyless,
+            firstReceipt.records[0]!.recordId,
+          );
+          const savedTime = SavedDateTimeSchema.parse(
+            written.values[field(keyless, 'arrival')],
+          );
+          assert.equal(savedTime.instant, '2026-11-01T08:30:00.000Z');
+          assert.equal(savedTime.offsetSeconds, -25200);
           const repeated = await reviewDelivery();
           const duplicate = await submit(repeated.form, delivery).catch(
             (error: unknown) => error,
@@ -323,6 +345,33 @@ test(
             field(keyless, 'destination'),
           ]);
           assert.equal(checked.terms, null);
+
+          const ambiguous = await submit(
+            {
+              importAction: 'upload',
+              artifact: Buffer.from(
+                'Description,Destination,Arrival\nScheduled,North,' +
+                  localVisit('2026-11-01T01:30'),
+              ).toString('base64'),
+            },
+            delivery,
+          );
+          await submit(
+            {
+              importAction: 'rehearse',
+              ...ambiguous,
+              revision: '1',
+              'column-1': field(keyless, 'description'),
+              'column-2': field(keyless, 'destination'),
+              'column-3': field(keyless, 'arrival'),
+            },
+            delivery,
+          );
+          const dst = await read(ambiguous.jobId, delivery);
+          assert.ok(dst.stage === 'review');
+          assert.equal(dst.rows[0]?.code, 'MODULE_FIELD_VALUE_INVALID');
+          assert.equal(dst.rows[0]?.reason, 'DATE_TIME_AMBIGUOUS');
+          assert.equal(dst.terms, null);
 
           const south = randomUUID();
           assert.equal(

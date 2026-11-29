@@ -23,7 +23,7 @@ CREATE TABLE platform.record_import_attempts (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, principal_id uuid NOT NULL,
   job_id uuid NOT NULL, attempt_id uuid NOT NULL, revision integer NOT NULL, mode text NOT NULL CHECK(mode IN ('rehearsal','commit')),
   started_at timestamptz NOT NULL DEFAULT statement_timestamp(), mapping jsonb NOT NULL,
-  outcome text NOT NULL CHECK(outcome IN ('running','rateLimited','reviewed','refused','committed')),
+  outcome text NOT NULL CHECK(outcome IN ('running','rateLimited','reviewed','refused','incomplete','committed')),
   findings jsonb, review_terms jsonb,
   PRIMARY KEY(tenant_id,environment_id,attempt_id),
   FOREIGN KEY(tenant_id,environment_id,job_id) REFERENCES platform.record_import_jobs

@@ -3958,7 +3958,7 @@ export function renderRecordImportSlot(
   const rows = state.rows
     .map(
       (r) =>
-        `<tr><th scope="row">${h(String(r.row))}</th><td>${h(r.outcome)}</td><td>${r.code ? '<details><summary>' + (r.header ? h(r.header) + ' · ' : '') + h(r.code) + '</summary>' + h(r.message ?? '') + ' ' + h(r.fieldAnchors?.join(', ') ?? '') + (r.column ? ' · Column ' + h(String(r.column)) : '') + '</details>' : ''}</td></tr>`,
+        `<tr><th scope="row">${h(String(r.row))}</th><td>${h(r.outcome)}</td><td>${r.code ? '<details><summary>' + (r.header ? h(r.header) + ' · ' : '') + h(r.code) + '</summary>' + h(r.message ?? '') + (r.reason ? ' · ' + h(r.reason) : '') + ' ' + h(r.fieldAnchors?.join(', ') ?? '') + (r.column ? ' · Column ' + h(String(r.column)) : '') + '</details>' : ''}</td></tr>`,
     )
     .join('');
   const review = `<table><caption>Rehearsal · 0 saved</caption><thead><tr><th>Row</th><th>Outcome</th><th>Finding</th></tr></thead><tbody>${rows}</tbody></table>`;

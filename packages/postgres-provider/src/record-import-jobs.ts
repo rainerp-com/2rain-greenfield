@@ -473,7 +473,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     if (approval.committed) return { jobId };
     const attempt = approval.attempt;
     try {
-      await boundedImportAttempt(() =>
+      await boundedImportAttempt((onEvaluated) =>
         commitRecordWrites(
           this.pool,
           trustedContextForRequestRuntimeView(view),
@@ -485,6 +485,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
               target,
               terms,
               attempt,
+              onEvaluated,
             );
             if (!result) return;
             await c.query(
@@ -516,20 +517,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
           return true;
         }
         const refusal = publicImportFailure(error);
-        await c.query(
-          "UPDATE platform.record_import_attempts SET outcome='refused',findings=$2,review_terms=NULL WHERE attempt_id=$1 AND outcome='running'",
-          [
-            attempt,
-            JSON.stringify([
-              {
-                row: 0,
-                outcome: 'refused',
-                code: refusal.code,
-                message: refusal.message,
-              },
-            ]),
-          ],
-        );
+        await recordImportFailure(c, attempt, refusal);
         return false;
       });
       if (!recovered) throw publicImportFailure(error);
@@ -543,6 +531,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     target: Target,
     terms: ImportReviewTerms,
     attempt: string,
+    onEvaluated: (row: number) => void,
   ) {
     const job = await this.lockedJob(c, view, target, terms.jobId, attempt);
     if (job.receipt_id) {
@@ -552,7 +541,15 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     if (job.attempt_mode !== 'commit' || job.outcome !== 'running')
       throw changed();
     requireImportReview(terms, job.review_terms);
-    const result = await this.evaluate(c, 'commit', view, target, job, attempt);
+    const result = await this.evaluate(
+      c,
+      'commit',
+      view,
+      target,
+      job,
+      attempt,
+      onEvaluated,
+    );
     if (!result.commitInput)
       throw new RecordImportRefusal(
         result.rows.find((r) => r.outcome === 'refused')?.code ??
@@ -589,14 +586,22 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     });
     if (status !== 'running') throw new RecordImportRefusal(status);
     try {
-      const result = await boundedImportAttempt(() =>
+      const result = await boundedImportAttempt((onEvaluated) =>
         rehearseRecordWrites(
           this.pool,
           trustedContextForRequestRuntimeView(view),
           attempt,
           async (c) => {
             const job = await this.lockedJob(c, view, target, jobId, attempt);
-            return this.evaluate(c, 'rehearsal', view, target, job, attempt);
+            return this.evaluate(
+              c,
+              'rehearsal',
+              view,
+              target,
+              job,
+              attempt,
+              onEvaluated,
+            );
           },
         ),
       );
@@ -615,24 +620,11 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     } catch (error) {
       // A deferred SQL refusal is job-wide. Persist a safe code only, after
       // the business transaction and its locks have been released.
+      const refusal = publicImportFailure(error);
       await this.scoped(view, target, (c) =>
-        c.query(
-          "UPDATE platform.record_import_attempts SET outcome='refused',findings=$2 WHERE attempt_id=$1 AND outcome='running'",
-          [
-            attempt,
-            JSON.stringify([
-              {
-                row: 0,
-                outcome: 'refused',
-                code: 'import.jobRefused',
-                message: 'The job was refused. No records were saved.',
-              },
-            ]),
-          ],
-        ),
+        recordImportFailure(c, attempt, refusal),
       );
-      if (error instanceof RecordImportRefusal) throw error;
-      throw new RecordImportRefusal('import.jobRefused', undefined, error);
+      throw refusal;
     }
     return { jobId };
   }
@@ -643,6 +635,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     target: Target,
     job: Job,
     attemptId: string,
+    onEvaluated: (row: number) => void,
   ) {
     if (!job.mapping) throw changed();
     const result = await evaluateScalarRecordRows(
@@ -658,6 +651,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
         jobId: job.job_id,
         revision: job.revision,
         attemptId,
+        onEvaluated,
         operationId: target.declaration.operationId,
         fields: target.declaration.fields,
         choices: job.mapping,
@@ -691,26 +685,66 @@ function publicImportFailure(error: unknown) {
   return new RecordImportRefusal('import.jobRefused', undefined, error);
 }
 
-async function boundedImportAttempt<T>(run: () => Promise<T>) {
+async function recordImportFailure(
+  client: PoolClient,
+  attempt: string,
+  refusal: RecordImportRefusal,
+) {
+  const timedOut = refusal.code === 'import.timeout';
+  await client.query(
+    "UPDATE platform.record_import_attempts SET outcome=$3,findings=$2,review_terms=NULL WHERE attempt_id=$1 AND outcome='running'",
+    [
+      attempt,
+      JSON.stringify([
+        {
+          row: 0,
+          outcome: timedOut ? 'incomplete' : 'refused',
+          code: refusal.code,
+          message: timedOut
+            ? 'Last evaluated row ' +
+              String(refusal.lastEvaluatedRow ?? 0) +
+              '. No records were saved.'
+            : 'No records were saved.',
+        },
+      ]),
+      timedOut ? 'incomplete' : 'refused',
+    ],
+  );
+}
+
+async function boundedImportAttempt<T>(
+  run: (onEvaluated: (row: number) => void) => Promise<T>,
+) {
   const parent = requestDeadline.getStore();
   const end = performance.now() + 30000;
+  let lastRow = 0;
+  const timeout = () =>
+    new RecordImportRefusal('import.timeout', undefined, undefined, lastRow);
   const remaining = () => {
     const ms = Math.min(
       Math.ceil(end - performance.now()),
       parent?.() ?? Infinity,
     );
-    if (ms <= 0) throw new RecordImportRefusal('import.timeout');
+    if (ms <= 0) throw timeout();
     return ms;
   };
   return requestDeadline.run(remaining, async () => {
-    try {
-      return await run();
-    } catch (error) {
-      const failure = row(error),
-        state = row(failure.providerMetadata).sqlstate ?? failure.code;
-      if (state !== '40P01' && state !== '40001') throw error;
-      remaining();
-      return run();
+    for (let attempt = 0; ; attempt++) {
+      lastRow = 0;
+      try {
+        return await run((row) => {
+          lastRow = row;
+        });
+      } catch (error) {
+        const failure = row(error);
+        const state =
+          row(failure.providerMetadata).sqlstate ??
+          failure.sqlState ??
+          failure.code;
+        if (state === '57014' || performance.now() >= end) throw timeout();
+        if (attempt || (state !== '40001' && state !== '40P01')) throw error;
+        remaining();
+      }
     }
   });
 }

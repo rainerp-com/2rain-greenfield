@@ -51,6 +51,18 @@ export function importApplication() {
           { label: 'Destination', type: 'text', required: true },
         ],
       },
+      {
+        kind: 'addDateTimeField',
+        schemaVersion: 'northstar.date-time-field/v1',
+        target: {
+          kind: 'tenantRecordType',
+          recordTypeId: ns + 'entity.' + keyless,
+        },
+        fieldId: field(keyless, 'arrival'),
+        label: 'Arrival',
+        required: false,
+        zoneSource: { kind: 'perRecordIana', version: 'v1' },
+      },
     ].map((p) => CustomizationPatchSchema.parse(p)),
   );
   assert.equal(
@@ -99,7 +111,7 @@ export function importApplication() {
   }[];
   for (const [local, fields] of [
     [customer, ['customer_code', 'trading_name']],
-    [keyless, ['description', 'destination']],
+    [keyless, ['description', 'destination', 'arrival']],
   ] as const) {
     const list = surfaces.find(
       (s) => s.surfaceId === ns + 'surface.' + local + '_list',
