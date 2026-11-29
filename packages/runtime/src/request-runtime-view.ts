@@ -279,9 +279,13 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // 60 reads billing roles beyond the billed record: a customer link, a
     // logical dateTime start or end, a billed line's parent
     // (BILLING_ROLE_SOURCE_READER, G1-ENGINE-ROLE-BINDING; assigned at
-    // TRAIN-AE). A literal, because the name law keeps engine names out of
-    // this generic file; request-runtime-view.test.ts pins it to the constant.
-    maximumSupportedVersion: 60,
+    // TRAIN-AE).
+    // 64 reads cumulative meter readings beside an interval or service-use
+    // billing source (BILLING_METER_READINGS_READER, BILLING-G8; kept at
+    // TRAIN-AF; 61-63 are LINE-ROWS-1's). A literal, because the name law
+    // keeps engine names out of this generic file; request-runtime-view.test.ts
+    // pins it to the constant.
+    maximumSupportedVersion: 64,
   },
 });
 

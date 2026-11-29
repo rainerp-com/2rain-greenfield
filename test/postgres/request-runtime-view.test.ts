@@ -17,6 +17,7 @@ import {
   BILLING_PRICING_READER,
   BILLING_ADVANCE_TIME_READER,
   BILLING_ROLE_SOURCE_READER,
+  BILLING_METER_READINGS_READER,
   BILLING_INTERVAL_READER,
 } from '../../packages/canonical-model/src/billing.js';
 import { RECORD_TEMPLATE_READER } from '../../packages/canonical-model/src/record-template.js';
@@ -579,6 +580,7 @@ test('the capability comparison binds the family to its capability, then compare
     ENGINE_FACT_TRIGGER_READER,
     BILLING_ADVANCE_TIME_READER,
     BILLING_ROLE_SOURCE_READER,
+    BILLING_METER_READINGS_READER,
   ];
   // Each capability owns its own rung: a renumbering collision at a merge
   // would let one feature's floor stand in for another's.
@@ -639,7 +641,7 @@ test('the capability comparison binds the family to its capability, then compare
   // capability on one side alone reds here rather than in production.
   assert.deepEqual(SUPPORTED_RUNTIME_CAPABILITIES[surface], {
     capabilityId: 'northstar.runtime:capability.surface-manifest',
-    maximumSupportedVersion: BILLING_ROLE_SOURCE_READER,
+    maximumSupportedVersion: BILLING_METER_READINGS_READER,
   });
 });
 
@@ -1273,7 +1275,7 @@ test('G1-P5 pins one immutable release while policy and pointer authority remain
               ],
               {
                 capabilityId: 'northstar.runtime:capability.surface-manifest',
-                maximumSupportedVersion: BILLING_ROLE_SOURCE_READER,
+                maximumSupportedVersion: BILLING_METER_READINGS_READER,
               },
             );
           },
@@ -1298,7 +1300,7 @@ test('G1-P5 pins one immutable release while policy and pointer authority remain
                 ),
               'UNSUPPORTED_RUNTIME_CAPABILITY',
               new RegExp(
-                `requires version 999 and this runtime supports ${BILLING_ROLE_SOURCE_READER}`,
+                `requires version 999 and this runtime supports ${BILLING_METER_READINGS_READER}`,
               ),
             );
           },
@@ -1329,7 +1331,7 @@ test('G1-P5 pins one immutable release while policy and pointer authority remain
                 ),
               'UNSUPPORTED_RUNTIME_CAPABILITY',
               new RegExp(
-                `requires version 999 and this runtime supports ${BILLING_ROLE_SOURCE_READER}`,
+                `requires version 999 and this runtime supports ${BILLING_METER_READINGS_READER}`,
               ),
             );
           },
