@@ -1,3 +1,4 @@
+import { hasLineFills, LINE_FILL_OPERATION_READER, lineFillCatalogMatches } from '../../canonical-model/src/line-fill.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
   bindLineTotals,
@@ -1154,6 +1155,8 @@ function verifyCompiledRelease(
     const catalog = documentPostingPayloads.get(
       PROJECTION_FAMILY_IDS.operationCatalog,
     );
+    if (!lineFillCatalogMatches(layoutDefinition as VersionedNormalizedApplicationPackage, catalog))
+      throw integrity('LINE_FILL_DECLARATION_MISMATCH', 'Line fill disagrees with its declaration.');
     const declared = documentPostingCatalogTerms(layoutDefinition);
     if (
       !openItemPostingCatalogMatches(
@@ -1421,7 +1424,7 @@ function verifyFormulaProjectionReference(
     // posting reader, then the document-tax
     // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
     // document-posting reader (DOCUMENT-POSTING).
-    (lineTotals.chained
+    (hasLineFills(normalized) ? operationFloor !== LINE_FILL_OPERATION_READER : lineTotals.chained
       ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
       : hasOpenItemPostings(normalized)
         ? operationFloor !== OPEN_ITEM_POSTING_READER

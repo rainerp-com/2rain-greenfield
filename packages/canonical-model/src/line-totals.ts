@@ -413,7 +413,7 @@ interface Exact {
   readonly scale: number;
 }
 
-function exactOf(text: string): Exact | null {
+export function exactOf(text: string): Exact | null {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(text);
   if (!match) return null;
   const [, sign = '', whole = '', fraction = ''] = match;

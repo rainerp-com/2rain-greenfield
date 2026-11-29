@@ -1,3 +1,4 @@
+import { hasLineFills, LINE_FILL_OPERATION_READER } from '../../canonical-model/src/line-fill.js';
 import { lowerDeclaredReports } from './declared-reports.js';
 import {
   DOCUMENT_TAX_OPERATION_READER,
@@ -390,7 +391,7 @@ export function lowerBaseProjectionPayloads(
   // reader (TAX-2, an issue's tax block), then the line-transition reader
   // (LINE-ROWS-1), then the document-posting reader (DOCUMENT-POSTING), then
   // the open-item reader (OPEN-ITEM-1).
-  const operationFloor = lineTotals.chained
+  const operationFloor = hasLineFills(verificationPackageRevision) ? LINE_FILL_OPERATION_READER : lineTotals.chained
     ? DERIVED_CHAIN_OPERATION_READER
     : hasOpenItemPostings(verificationPackageRevision)
       ? OPEN_ITEM_POSTING_READER

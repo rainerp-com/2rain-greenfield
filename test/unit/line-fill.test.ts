@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import test from 'node:test';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  lineFillOperations,
+  scaledLineValue,
+  LINE_FILL_OPERATION_READER,
+} from '../../packages/canonical-model/src/line-fill.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
+import { compileRental } from '../helpers/line-totals-fixture.js';
+import { fillFixture, field, fill, id } from '../helpers/line-fill-fixture.js';
+
+test('line fill rounds exactly once and preserves large and signed operands', () => {
+  assert.equal(scaledLineValue('2.50', '9', '4', 2), '5.63');
+  assert.equal(scaledLineValue('-2.50', '9', '4', 2), '-5.63');
+  assert.equal(
+    scaledLineValue('9007199254740993', '9', '3', 0),
+    '27021597764222979',
+  );
+  assert.equal(scaledLineValue('0', '9', '4', 2), '0');
+  for (const absent of [null, undefined, ''])
+    assert.throws(
+      () => scaledLineValue(absent, '9', '4', 2),
+      /missingOperand/u,
+    );
+  for (const batch of ['0', '-1'])
+    assert.throws(
+      () => scaledLineValue('1', '9', batch, 2),
+      /nonpositiveBatch/u,
+    );
+});
+test('line fill refuses a nonzero result rounded to zero', () => {
+  assert.throws(
+    () => scaledLineValue('0.01', '1', '4', 2),
+    /lineFill.roundsToZero/u,
+    'a nonzero component disappeared',
+  );
+});
+test('line fill compiles on company and tenant shared sources and preserves absent bytes', () => {
+  for (const shared of [false, true]) {
+    const { authored, bindings } = fillFixture(shared);
+    const release = compileRental(authored, bindings);
+    assert.ok(
+      release.status === 'compiled',
+      JSON.stringify(release.status === 'compiled' ? [] : release.diagnostics),
+    );
+    const op = release.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+    )!;
+    assert.equal(
+      op.requiredRuntimeCapability.minimumVersion,
+      LINE_FILL_OPERATION_READER,
+    );
+  }
+});
+test('omitting lineFills reproduces every committed application lineage byte', () => {
+  execFileSync(
+    process.execPath,
+    ['--import', 'tsx', 'apps/web/scripts/compile-app-release.ts', '--check'],
+    { stdio: 'pipe' },
+  );
+});
+test('line fill refuses wrong owners, scaled text, incompatible links, monetary, tax, total, derived and frozen targets', () => {
+  const { authored } = fillFixture();
+  const normalized = normalizeApplicationPackage(authored);
+  assert.ok(normalized.languageVersion === 'v6');
+  const rejected = (
+    change: (pkg: typeof normalized, entry: typeof fill) => void,
+    why: RegExp,
+  ) => {
+    const pkg = structuredClone(normalized);
+    change(pkg, pkg.lineFills![0] as typeof fill);
+    assert.throws(() => lineFillOperations(pkg), why);
+  };
+  rejected((_, f) => {
+    f.targetLines = f.sourceLines;
+  }, /invalidLineRelation/u);
+  rejected((_, f) => {
+    f.map[1]!.scaled = true;
+  }, /incompatibleField/u);
+  rejected((_, f) => {
+    f.map[0]!.from = f.sourceLink;
+  }, /incompatibleLink/u);
+  rejected((pkg, f) => {
+    pkg.fields.find((x) => x.fieldId === f.map[2]!.to)!.fieldType = {
+      kind: 'moneyFieldType',
+    } as never;
+  }, /unwritableTarget/u);
+  rejected((pkg, f) => {
+    pkg.documentTaxes = [{ lineTaxCodeFieldId: f.map[1]!.to }] as never;
+  }, /unwritableTarget/u);
+  rejected((pkg, f) => {
+    pkg.rollups = [{ fieldId: f.map[2]!.to }] as never;
+  }, /unwritableTarget/u);
+  rejected((pkg, f) => {
+    pkg.derivedDecimals = [{ fieldId: f.map[2]!.to }] as never;
+  }, /unwritableTarget/u);
+  rejected((pkg, f) => {
+    pkg.operations[0]!.documentPosting = {
+      header: { entity: fill.targetEntity },
+      lines: { relation: fill.targetLines },
+    } as never;
+    f.allowedStates = [id('state', 'sheet_closed')];
+  }, /frozenState/u);
+  rejected((_, f) => {
+    f.scale.targetQuantityField = field('sheet_name');
+  }, /invalidScale/u);
+});

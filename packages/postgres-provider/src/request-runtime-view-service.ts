@@ -1,3 +1,4 @@
+import { hasLineFills, LINE_FILL_OPERATION_READER, lineFillCatalogMatches } from '../../canonical-model/src/line-fill.js';
 import {
   DOCUMENT_POSTING_OPERATION_READER,
   hasDocumentPosting,
@@ -963,6 +964,8 @@ function definitionFromSnapshotRows(
   } catch {
     throw malformedProjection('invalid dateTime field declaration');
   }
+  if (!lineFillCatalogMatches(declarations.definition as unknown as VersionedNormalizedApplicationPackage, operation.payload))
+    throw malformedProjection('Line fill disagrees with its declaration.');
   const templateProblem = recordTemplateDeclarationProblem(
     declarations.definition,
     surface.payload,
@@ -1122,7 +1125,7 @@ function definitionFromSnapshotRows(
     );
   if (
     // X12: a derived chain's reader tops the ladder.
-    lineTotals.chained
+    hasLineFills(declarations.definition) ? operationFloor !== LINE_FILL_OPERATION_READER : lineTotals.chained
       ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
       : hasOpenItemPostings(declarations.definition)
         ? operationFloor !== OPEN_ITEM_POSTING_READER
@@ -1148,7 +1151,7 @@ function definitionFromSnapshotRows(
   const consumesRules = operationConsumesRules({
     lineTransitions,
     otherFeature:
-      documentPosting ||
+      hasLineFills(declarations.definition) || documentPosting ||
       openItems ||
       lineTotals.operation ||
       booking ||
@@ -1203,7 +1206,7 @@ function definitionFromSnapshotRows(
       documentPosting,
       openItems,
       otherFeature:
-        templates ||
+        hasLineFills(declarations.definition) || templates ||
         booking ||
         usage ||
         lineTotals.operation ||
@@ -1227,7 +1230,7 @@ function definitionFromSnapshotRows(
         ({ rule }) => rule,
       );
       if (
-        (!lineTransitions &&
+        (!hasLineFills(declarations.definition) && !lineTransitions &&
           !documentPosting &&
           !openItems &&
           !templates &&
