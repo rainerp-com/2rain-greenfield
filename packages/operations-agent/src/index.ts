@@ -28,6 +28,7 @@ export {
 } from './model.js';
 export {
   agentPreamble,
+  ASCII_BYTES_PER_TOKEN,
   CALL_OUTPUT_CEILING,
   estimateInputTokens,
   meteredNext,
