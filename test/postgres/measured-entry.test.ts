@@ -211,19 +211,6 @@ test(
           const holdingUnit = await pool.connect();
           let identity;
           try {
-            // A writer with a pinned view must lose to a committed release swap.
-            assert.equal(await lockPointer(gate), active);
-            const stale = reject(
-              createIdentity(),
-              'UNIT_CONVERSION_UNAVAILABLE',
-              'an old writer committed past the swap',
-            );
-            void stale.catch(() => {});
-            await lockWaiters(pool, 1);
-            await move(gate, active, old);
-            await stale;
-            assert.equal(await lockPointer(gate), old);
-            await move(gate, old, active);
             // The writer's shared pointer lock outlives its blocked unit read.
             await holdingUnit.query('BEGIN');
             await holdingUnit.query(
@@ -234,7 +221,12 @@ test(
             );
             const saving = createIdentity();
             void saving.catch(() => {});
-            await lockWaiters(pool, 1);
+            await Promise.race([
+              lockWaiters(pool, 1),
+              saving.then(() => {
+                throw new Error('writer bypassed the locked unit');
+              }),
+            ]);
             const rollingBack = lockPointer(gate).then((from) =>
               move(gate, from, old),
             );
@@ -353,6 +345,49 @@ test(
             'a conversion crossed companies',
           );
           assert.equal(await unavailable('UNKNOWN'), refused);
+          assert.equal(
+            await unavailable('ea'),
+            refused,
+            'unit codes were case folded',
+          );
+          assert.equal(
+            await unavailable('Each'),
+            refused,
+            'a label was treated as identity',
+          );
+          await world.invoke('custom_measure_update', {
+            recordId: base.recordId,
+            expectedRevision: 1,
+            patch: { [u.placesId]: '1' },
+          });
+          const fractional = await world.invoke(
+            'custom_cut_ticket_create',
+            command(cut, 'cut_ticket', '0.5', 'EA'),
+          );
+          await world.invoke('custom_measure_update', {
+            recordId: base.recordId,
+            expectedRevision: 2,
+            patch: { [u.placesId]: '0' },
+          });
+          const preserved = await world.invoke('custom_cut_ticket_update', {
+            recordId: fractional.readBack!.recordId,
+            expectedRevision: 1,
+            patch: { 'northstar.app:field.custom_cut_ticket_name': 'Reopened' },
+          });
+          assert.equal(Number(preserved.readBack?.values[cut.fieldId]), 0.5);
+          assert.equal(
+            preserved.readBack?.values[cut.evidence.basePlaces],
+            '1',
+          );
+          await reject(
+            world.invoke(
+              'custom_cut_ticket_create',
+              command(cut, 'cut_ticket', '0.5', 'EA'),
+            ),
+            'UNIT_CONVERSION_NOT_EXACT',
+            'a fresh write ignored the new places',
+          );
+
           const foreign = await ensureScope(
             pool,
             'measured-other',
@@ -651,6 +686,65 @@ test(
             'a hidden unit was used',
           );
           assert.equal(await unavailable('UNKNOWN'), refused);
+          await pool.query(
+            'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3',
+            [
+              scope.runtime.tenantId,
+              scope.runtime.environmentId,
+              'northstar.app:permission.custom_measure_read',
+            ],
+          );
+          // Explicit clears make the rollback eligible. No subsequent command
+          // depends on serving an unverified physical generation.
+          for (const [b, local] of [
+            [cut, 'cut_ticket'],
+            [visit, 'pump_visit'],
+          ] as const) {
+            const paired = await pool.query(
+              'SELECT record_id,revision,archived_at FROM north_star_module."' +
+                physicalNameFor('table', b.entityId) +
+                '" WHERE tenant_id=$1 AND environment_id=$2 AND "' +
+                physicalNameFor('column', b.enteredCodeId) +
+                '" IS NOT NULL',
+              [scope.runtime.tenantId, scope.runtime.environmentId],
+            );
+            for (const row of paired.rows) {
+              let revision = Number(row.revision);
+              if (row.archived_at) {
+                const restored = await world.invoke(
+                  'custom_' + local + '_restore',
+                  { recordId: row.record_id, expectedRevision: revision },
+                );
+                revision = restored.readBack!.revision;
+              }
+              await world.invoke('custom_' + local + '_update', {
+                recordId: row.record_id,
+                expectedRevision: revision,
+                patch: {
+                  [b.fieldId]: '1',
+                  [b.enteredFieldId]: null,
+                  [b.enteredCodeId]: null,
+                },
+              });
+            }
+          }
+          const lastSwap = await pool.connect();
+          try {
+            // A writer with a pinned view must lose to a committed release swap.
+            assert.equal(await lockPointer(lastSwap), active);
+            const stale = reject(
+              createIdentity(),
+              'UNIT_CONVERSION_UNAVAILABLE',
+              'an old writer committed past the swap',
+            );
+            void stale.catch(() => {});
+            await lockWaiters(pool, 1);
+            await move(lastSwap, active, old);
+            await stale;
+          } finally {
+            await lastSwap.query('ROLLBACK');
+            lastSwap.release();
+          }
         } finally {
           await runtime.close();
         }
