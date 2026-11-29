@@ -1,7 +1,7 @@
 # LEDGER-REPORTS-1 · S1 · Read the posted books
 
 An accountant opens a trial balance on the company record and drills into the dated journal lines behind an account. Each currency ties independently.
-X36, Critical for money and company isolation. Branch `packet/LEDGER-REPORTS-1-s1`. The implementation is `a53f1f220`. The CI-generated schema brings the source tip to `2d62e9491`. [Files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307022559) · [Controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307026492) · [Snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46306726308).
+X36, Critical for money and company isolation. Branch `packet/LEDGER-REPORTS-1-s1`. The original implementation is `a53f1f220`. The S1 fix-round source and CI-generated schema are at `8bb6abcd1`. Original evidence follows. [Files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307022559) · [Controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307026492) · [Snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46306726308).
 
 **Rule 17.** A released record query can offer a bounded table over another authorized source, with civil-date, unit and owner filters and a signed continuation. Fabrication job accounts, rental and repair accounts, and distributor accounts use the same read unchanged. S1 specializes the accounting arithmetic and keeps currency partitions separate.
 
@@ -25,7 +25,7 @@ CI tier: pending full
 - 10. S1 extends main `f980c37c2` plus the reviewed note `88093fc0e`. It consumes the existing journal and includes no P-stack writer changes.
 - 11. The SQL checks the company grant and active master, and protects source identifiers behind their own released read. A missing or foreign scope gives the same unavailable result.
 - Posting coverage is unavailable. “Posted through” is deferred to S2. Books start, accounting close and inventory close have separate labels.
-- Provisional migration 0087 and query reader 10. Before the first tenant, exercise the preceding reader against this specimen and both report queries (rule 21c).
+- Migration 0087 and query reader 10 both follow merged main `52cef7342` (merge `eb3299838`). Before the first tenant, exercise the preceding reader against this specimen and both report queries (rule 21c).
 
 **S1 fix round**
 
@@ -33,7 +33,10 @@ CI tier: pending full
 - Finding 2 → `4c91d4063`. Fiscal detail includes only flow accounts, in both the totals and the journal lines.
 - Finding 3 → `4c91d4063`. The column reads “Running balance (entry order)”.
 - Finding 4 → `4c91d4063`. The related boundary uses its declared Record and field labels. The coverage note reads “Posting coverage unavailable”.
-- Note 5 → S2. When adding “Posted through”, use the instant of the page’s held snapshot for “Read”. The S1 statement timestamp can be later than that snapshot.
+- Note 5 → S2, recorded in `c20b08228`. When adding “Posted through”, use the instant of the page’s held snapshot for “Read”. The S1 statement timestamp can be later than that snapshot.
+- Note 6 → `eb3299838`. Main ends at 0086. Both renumber checks passed. Only the release hash changed in the regenerated SECTION-BLOCKS goldens.
+- [Initial CI-9](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46310576098) refused the SQL block layout. `7de342c6e` corrected it. [Ledger files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311950709) and [CI-9](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311902959) passed. `8bb6abcd1` records the changed migration snapshot. The fresh-tenant snapshot matched.
+- `370aa2a11` carries the published CONTROL-ROT-2 gate and its seven target corrections because merged main predates them. The census includes the seven new S1 SQL controls and four tax controls on main.
 
 **Silent-harm controls**
 
@@ -61,7 +64,7 @@ Alongside the fiscal-opening control, `report-company-grant` removes the journal
 
 ```record-claim
 {
-  "schemaVersion":"northstar.record-claim/v1","packet":"LEDGER-REPORTS-1","base":"88093fc0ef7ad1d7149ee46ed6827b687524a287","head":"4c91d4063ed8cee60f2faa39412c065164cd04ce",
+  "schemaVersion":"northstar.record-claim/v1","packet":"LEDGER-REPORTS-1","base":"52cef7342d9c5ef1c5c6fbcc7ae8550939d7d6b4","head":"8bb6abcd1c21095a1963717fb51b8697488e5948",
   "changedPaths":[
     "apps/web/release/app.authored.json","apps/web/release/app.compiled.json","apps/web/release/current-policy-bindings.json","apps/web/src/component-registry.ts",
     "apps/web/src/record-inquiries.ts","apps/web/src/surface-runtime.ts","db/migrations/0087_ledger_report_reads.sql","db/schema.snapshot.json",
@@ -69,8 +72,8 @@ Alongside the fiscal-opening control, `report-company-grant` removes the journal
     "packages/compiler/src/compiler.ts","packages/domain/src/app/builder.ts","packages/domain/src/bookkeeping/reports.ts","packages/postgres-provider/src/capability-operation-executor-factory.ts",
     "packages/postgres-provider/src/composed-application-runtime.ts","packages/postgres-provider/src/ledger-report-read-model.ts","packages/postgres-provider/src/release-repository.ts","packages/postgres-provider/src/request-context.ts",
     "packages/postgres-provider/src/request-runtime-view-service.ts","packages/postgres-provider/src/serving-gateways.ts","packages/runtime/src/declared-report.ts","packages/runtime/src/record-inquiry.ts",
-    "test/architecture/engines.manifest.json","test/architecture/ledger-journal-core.test.ts","test/evidence/LEDGER-REPORTS-1-s1.expected-red.json","test/postgres/ledger-report-reads.test.ts",
-    "test/unit/ledger-report.test.ts"
+    "test/architecture/engines.manifest.json","test/architecture/expected-red-live-target.test.ts","test/architecture/ledger-journal-core.test.ts","test/evidence/LEDGER-REPORTS-1-s1.expected-red.json","test/postgres/ledger-report-reads.test.ts",
+    "test/evidence/WORKFLOW-1.expected-red.json","test/evidence/WORKFLOW-3-s1.expected-red.json","test/evidence/pur-2b.expected-red.json","test/fixtures/section-blocks-s1/golden-renders.json","test/unit/ledger-report.test.ts"
   ],
   "symbols":[{"path":"packages/postgres-provider/src/ledger-report-read-model.ts","name":"reportReadRegistration"},{"path":"apps/web/src/record-inquiries.ts","name":"recordInquirySection"}]
 }
