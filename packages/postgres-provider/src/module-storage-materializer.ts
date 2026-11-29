@@ -1573,6 +1573,22 @@ async function applyDdlElement(
   }
 }
 
+function confirmedFactTriggers(tableName: string) {
+  const table = 'north_star_module.' + quoted(tableName);
+  return [
+    {
+      name: 'confirmed_fact_insert',
+      tableName,
+      definition: `CREATE TRIGGER confirmed_fact_insert BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION north_star_internal.verify_confirmed_fact()`,
+    },
+    {
+      name: 'confirmed_fact_immutable',
+      tableName,
+      definition: `CREATE TRIGGER confirmed_fact_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON ${table} FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.custody_immutable()`,
+    },
+  ];
+}
+
 async function createManagedTable(
   client: PoolClient,
   target: StorageTargetPayloadV1,
@@ -1711,6 +1727,19 @@ async function createManagedTable(
   );
   const predicate = `tenant_id = north_star_internal.trusted_tenant_id()
     AND environment_id = north_star_internal.trusted_environment_id()`;
+  if (entity.confirmedFact) {
+    const table = 'north_star_module.' + quoted(entity.physicalTableName);
+    await client.query(
+      `GRANT TRIGGER ON ${table} TO north_star_module_materializer`,
+    );
+    for (const trigger of confirmedFactTriggers(entity.physicalTableName)) {
+      const exists = await client.query(
+        'SELECT 1 FROM pg_trigger WHERE tgrelid=$1::regclass AND tgname=$2 AND NOT tgisinternal',
+        [table, trigger.name],
+      );
+      if (!exists.rowCount) await client.query(trigger.definition);
+    }
+  }
   const policyCommands = entity.confirmedFact
     ? (['SELECT'] as const)
     : entity.factStorage
@@ -4990,7 +5019,9 @@ function buildExpectedTriggers(
       definition?: string;
       name: string;
       tableName: string;
-    }> = [];
+    }> = entity.confirmedFact
+      ? confirmedFactTriggers(entity.physicalTableName)
+      : [];
     if (entity.factStorage) {
       triggers.push(
         {

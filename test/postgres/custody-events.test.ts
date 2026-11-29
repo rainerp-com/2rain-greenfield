@@ -110,6 +110,10 @@ test('custody event storage', async (t) => {
           record_id uuid PRIMARY KEY, lot uuid, parent uuid, delta integer)`);
         await admin.query(`CREATE TABLE north_star_module.test_source (tenant_id uuid,environment_id uuid,legal_entity_id uuid,
           record_id uuid PRIMARY KEY,revision bigint DEFAULT 1,archived_at timestamptz)`);
+        for (const table of ['test_position', 'test_event']) {
+          await admin.query(`CREATE TRIGGER confirmed_fact_insert BEFORE INSERT ON north_star_module.${table}
+            FOR EACH ROW EXECUTE FUNCTION north_star_internal.verify_confirmed_fact()`);
+        }
         const role = randomUUID();
         const grant = 'example.office:permission.write',
           resource = 'example.office:entity.line';
@@ -405,6 +409,14 @@ test('custody event storage', async (t) => {
           'event rows refuse mutation and require their own consumed grant and receipt',
           async () => {
             const a = await post('issue', 1);
+            await assert.rejects(
+              admin.query(
+                'INSERT INTO north_star_module.test_event(record_id,tenant_id,environment_id,legal_entity_id,delta) VALUES($1,$2,$3,$4,5)',
+                [randomUUID(), tenantId, environmentId, company],
+              ),
+              /custody\.unverifiedProjection/u,
+              'a fact was visible without a consumed grant',
+            );
             await assert.rejects(
               admin.query(
                 'UPDATE platform.custody_events SET quantity=5 WHERE event_id=$1',

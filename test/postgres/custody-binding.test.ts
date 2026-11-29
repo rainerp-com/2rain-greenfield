@@ -7,6 +7,12 @@ import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabiliti
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
+import {
+  loadSurfaceComposition,
+  renderCompositionChildren,
+  renderCompositionFields,
+} from '../../apps/web/src/surface-composition.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   custodyApplication,
@@ -131,6 +137,40 @@ test(
             assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
             const shown = await world.read('custom_holding', position.recordId);
             assert.equal(String(shown.values[field('holding_balance')]), '1');
+            await runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              async (view) => {
+                const surface = readCompiledSurfaceManifest(view).surfaces.find(
+                  (s) =>
+                    s.surfaceId ===
+                    'northstar.app:surface.custom_holding_detail',
+                );
+                assert.ok(surface);
+                const data = await loadSurfaceComposition(
+                  view,
+                  surface,
+                  shown,
+                  '/record',
+                  COMPANY,
+                  runtime,
+                );
+                assert.equal(data.fieldsFailed, false);
+                assert.match(
+                  renderCompositionFields(surface, data),
+                  /<dt>Outstanding<\/dt><dd>1<\/dd>/u,
+                );
+                assert.deepEqual(
+                  data.children[0]?.rows.map(
+                    (r) => r.record.values[field('handback_action')],
+                  ),
+                  ['issue', 'return'],
+                );
+                assert.match(
+                  renderCompositionChildren(data, surface, view),
+                  /Dated history/u,
+                );
+              },
+            );
             const events = (await history()).map((row) => ({
               action: row.values[field('handback_action')],
               date: row.values[field('handback_occurred')],

@@ -130,6 +130,30 @@ DECLARE tab text := projection->>'table'; cols text; present boolean;
     EXECUTE format('INSERT INTO north_star_module.%1$I (%2$s)
       SELECT %2$s FROM jsonb_populate_record(NULL::north_star_module.%1$I,$1)',tab,cols) USING data; END IF; END $$;
 
+-- The row an ordinary get or rollup will see must be the projection of the
+-- same transaction's consumed grant. The journal's deferred trigger below
+-- then requires its successful receipt, including for the projected row.
+CREATE FUNCTION north_star_internal.verify_confirmed_fact() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE expected jsonb; matches boolean; BEGIN
+  SELECT CASE WHEN v.event_id=NEW.record_id THEN
+      mapping->'event'->'cells' || jsonb_build_object(mapping->'event'->>'positionColumn',v.position_id,
+        mapping->'event'->>'lotColumn',v.lot_id) ELSE mapping->'position'->'cells' END INTO expected
+    FROM platform.custody_events v JOIN platform.custody_grant_uses u USING (grant_id,invocation_id)
+    JOIN platform.custody_grants g ON g.grant_id=u.grant_id
+    CROSS JOIN LATERAL (SELECT g.effect->'projection' AS mapping) AS released
+    WHERE (v.tenant_id,v.environment_id,v.legal_entity_id)=(NEW.tenant_id,NEW.environment_id,NEW.legal_entity_id)
+      AND u.consumed_xact=pg_current_xact_id()
+      AND ((v.event_id=NEW.record_id AND mapping->'event'->>'table'=TG_TABLE_NAME)
+        OR (v.position_id=NEW.record_id AND mapping->'position'->>'table'=TG_TABLE_NAME))
+    LIMIT 1;
+  IF expected IS NULL THEN RAISE EXCEPTION 'custody.unverifiedProjection'; END IF;
+  -- Compare through the actual column types, including timestamps and UUIDs.
+  EXECUTE format('SELECT to_jsonb(jsonb_populate_record($1::north_star_module.%I,$2))=to_jsonb($1)',TG_TABLE_NAME)
+    INTO matches USING NEW,expected;
+  IF matches IS DISTINCT FROM true THEN RAISE EXCEPTION 'custody.unverifiedProjection'; END IF;
+  RETURN NEW; END $$;
+
 CREATE FUNCTION platform.custody_permitted(company uuid, permission text, resource text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (SELECT FROM platform.current_policy_memberships m
@@ -309,3 +333,6 @@ GRANT EXECUTE ON FUNCTION platform.custody_attest(uuid,uuid,uuid,uuid,uuid,uuid,
   TO north_star_approval_issuer;
 GRANT EXECUTE ON FUNCTION platform.custody_permitted(uuid,text,text),platform.custody_lock(uuid,uuid,uuid,text,jsonb), platform.custody_append(uuid,uuid,uuid,text,jsonb)
   TO north_star_runtime;
+
+REVOKE ALL ON FUNCTION north_star_internal.verify_confirmed_fact() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.verify_confirmed_fact(), north_star_internal.custody_immutable() TO north_star_module_materializer;
