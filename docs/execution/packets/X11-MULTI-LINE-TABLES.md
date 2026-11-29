@@ -1,6 +1,7 @@
 # X11 · Named line tables
 
-Executable tip `7a13fb986046d69bf8321e51c43a2d4f9cad6ea4`. Ready for the train.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46281005947
+Note: full run on merge head 9a497bb66 (main 1292f2e2d merged; HOT-FILES-1 tag postgres-35; goldens unchanged); attempt 1 cancelled when the unrelated commercial PostgreSQL job hit its 30-min cap, attempt 2 green. Review: Fable MERGE (X11-MULTI-LINE-TABLES-review.result.txt). Merge queue, not a train.
 Both PostgreSQL suites, repository hygiene and module press law passed on implementation commit `f87b888b6`. [Evidence](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46256372045)
 Existing apply/compile digests and all three drafter suites passed. The new fixture initially grouped a calculated display with another change. The corrected standalone draft passed on the executable tip. [Digests and drafter](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46256430056) · [Line members and replay](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46256688427)
 Local checks passed for the build type-check, ESLint, Prettier and all 64 unit tests run, including the display limits and pinned digests.
