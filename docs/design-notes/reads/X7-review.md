@@ -1,0 +1,20 @@
+# X7-DATE-MATHS silent-harm review (Codex gpt-6.2-astra, read-only, tip a9cd52c87)
+
+FIX
+
+- **F1** `packages/canonical-model/src/date-maths.ts:230` — In Toronto on 2026-11-01, hand-out at the first 01:30 and return at the second 01:30 pass `back > out`. One hour elapsed, yet `ceiling` stores **0 days charged**. The spring gap overcharges too: March 7 at 02:30 to its one-day shifted deadline, March 8 at 03:00, stores **2 days**. Count whole days between resolved civil-day boundaries and round the exact remaining fraction once.
+- **F2** `packages/canonical-model/src/date-maths.ts:283` — Vancouver, 2026-10-31 09:00 + 2 civil days stores **17:00Z** under tzdb 2025c. After upgrading to 2026f, editing only the description rewrites the deadline to **16:00Z**. Preserve the stored result when its operands are unchanged, or pin the rules used to resolve the shift.
+- **F3** `packages/canonical-model/src/date-maths.ts:121` — The accepted UTC input `0100-01-01T12:00` minus one civil day stores **1999-12-31** instead of **0099-12-31**. `civilCandidates` reconstructs the year with `Date.UTC`, which adds 1900 for years 0–99. Use the year-safe `setUTCFullYear` construction there.
+- **F4** `packages/canonical-model/src/line-totals.ts:1251` — `shift(days, sold, N)` with scale-0 `N` and `absentAs[N] = "0.5"` passes compilation. The fractional-shift refusal occurs only when a row omits `N`. Validate numeric absence defaults against their operand’s declared scale during binding.
+- **N1 — Pre-existing.** `packages/postgres-provider/src/module-runtime-interpreter.ts:1629` omits absent derived targets on insert, allowing a SQL default to populate them. X12 already did this for numeric targets. In X7, an absent `sold` can therefore leave a warranty end of `1970-01-01` if that is the target’s declared default. Write an explicit `NULL`.
+- **N2 — Verifier false refusals.** `packages/postgres-provider/src/release-verification-service.ts:3584` arranged `sold = "9938"` for `copy = sold`, `due = copy + 1 day`. Traverse the copy as a temporal operand. Separately, forcing a duration end thousands of days forward can violate a valid `end = start` rule during verification. Preserve its satisfying witness. `packages/postgres-provider/src/release-verification-service.ts:2583`
+- **N3 — Pre-existing verifier blind spot.** `packages/postgres-provider/src/release-verification-service.ts:2103` searches for `[object Object]` when probing an excluded logical date-time. That probe can pass without testing whether the actual timestamp is searchable.
+- **N4 — Verified scope.** Read-only Node probes reproduced F1 and the F3 year conversion, and confirmed the 23-hour and 25-hour full days each count as one. Source inspection confirmed exact elapsed-unit rounding, dependency ordering, temporal change comparison, and reader 17 at all four floor sites and the runtime maximum. PostgreSQL and the preceding reader binary were not run.
+
+## LEAD-C rulings (2026-11-29), one fix round
+- F1 IN: civil-day durations count whole days between resolved civil-day boundaries, then round the exact remaining fraction ONCE in the declared mode. Fall-back first 01:30 -> second 01:30 with ceiling = 1 day, not 0. Spring 02:30 -> next day 03:00 = 1 day, not 2. A control pins each.
+- F2 IN: a stored derived date/date-time (and any derived value) is recomputed only when one of its operands changed in this write. Otherwise the stored value is kept, so a tzdb upgrade never silently moves a deadline on an unrelated edit. Pin it with a test that edits only an unrelated field.
+- F3 IN: year-safe construction (setUTCFullYear) for years 0-99 everywhere civil dates are rebuilt.
+- F4 IN: numeric absence defaults are validated against the operand's declared scale and type at binding (a fractional default on a whole-number shift amount refuses at compile).
+- N1 IN (cheap, it turns into a wrong date under X7): an absent derived target writes an explicit NULL on insert, never the column default.
+- N2, N3 OWED (verifier false refusals fail closed; pre-existing search probe).
