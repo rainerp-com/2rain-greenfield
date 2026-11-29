@@ -1,6 +1,8 @@
 # G15 price selection, slice 1 · operation rung 17 · no migration
 
 CI tier: pending full
+The bootstrap drops `resolvedValues` with the sales-line fields, storage mappings and operations, so it cannot write an unpriced line.
+The full release retains the declaration and binds its item, list, assignment and entry queries before enabling sales-line writes.
 Critical fix round passed at executable tip `29be22f3b577008dfeb18116021960f0018b3d19`. [PostgreSQL, 2/2 passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305797770) · [Mutation controls, 7/7 passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305797760)
 D1 and D2 in `resolveStoredValues`. A changed price on an automatic line is compared with the current ranked source. Changing the reference resolves a new price and evidence. Changing only the quantity on an override preserves the price, basis and actor and refreshes the table, source row and reference amount.
 **Owed** before the first tenant — settle how pre-s1 hand-typed prices survive quantity edits, restore the legacy display label, and prove activation, rollback and preceding-binary refusal of reader 17 while it serves its pinned release. For s2, settle typing the list price back onto an override and align editor previews for empty or nonpositive quantities.

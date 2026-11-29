@@ -1,4 +1,5 @@
 // postgres-suite: postgres-inventory-posting
+import { emptyApplicationDefinition as emptyDefinitionFrom } from '../../apps/web/scripts/empty-application-definition.js';
 import { activateInventoryFixture } from '../helpers/verified-fixture-release.js';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -7051,27 +7052,6 @@ async function loadInventoryDefinition(): Promise<Record<string, unknown>> {
     1,
     'composed application must contain the inventory module exactly once',
   );
-  return definition;
-}
-
-function emptyDefinitionFrom(
-  source: Record<string, unknown>,
-): Record<string, unknown> {
-  const definition = structuredClone(source);
-  for (const family of [
-    'assertions',
-    'entities',
-    'fields',
-    'operations',
-    'permissions',
-    'queries',
-    'relations',
-    'stateMachines',
-    'storageMappings',
-    'surfaces',
-  ]) {
-    definition[family] = [];
-  }
   return definition;
 }
 

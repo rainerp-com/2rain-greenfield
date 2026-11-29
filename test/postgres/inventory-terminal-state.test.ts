@@ -6,6 +6,7 @@ import test from 'node:test';
 
 import pg from 'pg';
 
+import { emptyApplicationDefinition } from '../../apps/web/scripts/empty-application-definition.js';
 import {
   CANONICALIZATION_PROFILE_VERSION,
   CONTENT_HASH_ALGORITHM,
@@ -1091,27 +1092,6 @@ function inventoryApplicationDefinition(): Record<string, unknown> {
     'composed application must contain the inventory module exactly once',
   );
   return application;
-}
-
-function emptyApplicationDefinition(
-  source: Record<string, unknown>,
-): Record<string, unknown> {
-  const definition = structuredClone(source);
-  for (const collection of [
-    'assertions',
-    'entities',
-    'fields',
-    'operations',
-    'permissions',
-    'queries',
-    'relations',
-    'stateMachines',
-    'storageMappings',
-    'surfaces',
-  ]) {
-    definition[collection] = [];
-  }
-  return definition;
 }
 
 function operation(

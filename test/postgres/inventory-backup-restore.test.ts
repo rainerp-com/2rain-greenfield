@@ -1,4 +1,5 @@
 // postgres-suite: postgres-inventory
+import { emptyApplicationDefinition as emptyDefinitionFrom } from '../../apps/web/scripts/empty-application-definition.js';
 import { activateInventoryFixture } from '../helpers/verified-fixture-release.js';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -1899,27 +1900,6 @@ async function loadInventoryDefinition(): Promise<Record<string, unknown>> {
     applicationBuilder.composedApplicationDefinition as () => unknown
   )();
   assert.ok(isRecord(definition));
-  return definition;
-}
-
-function emptyDefinitionFrom(
-  source: Record<string, unknown>,
-): Record<string, unknown> {
-  const definition = structuredClone(source);
-  for (const family of [
-    'assertions',
-    'entities',
-    'fields',
-    'operations',
-    'permissions',
-    'queries',
-    'relations',
-    'stateMachines',
-    'storageMappings',
-    'surfaces',
-  ]) {
-    definition[family] = [];
-  }
   return definition;
 }
 

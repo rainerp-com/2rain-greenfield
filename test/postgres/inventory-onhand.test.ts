@@ -1,4 +1,5 @@
 // postgres-suite: postgres-inventory
+import { emptyApplicationDefinition as emptyDefinitionFrom } from '../../apps/web/scripts/empty-application-definition.js';
 import { activateInventoryFixture } from '../helpers/verified-fixture-release.js';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -1208,27 +1209,6 @@ function inventoryDefinitionForTest(options: {
 // helper that restamps a package to the version it already carries cannot be
 // right, it can only be currently harmless. Prefer the wrong thing being
 // unrepresentable to it being detectable.
-
-function emptyDefinitionFrom(
-  source: Record<string, unknown>,
-): Record<string, unknown> {
-  const definition = structuredClone(source);
-  for (const family of [
-    'assertions',
-    'entities',
-    'fields',
-    'operations',
-    'permissions',
-    'queries',
-    'relations',
-    'stateMachines',
-    'storageMappings',
-    'surfaces',
-  ]) {
-    definition[family] = [];
-  }
-  return definition;
-}
 
 function definitionBytes(definition: unknown): Uint8Array {
   return new TextEncoder().encode(

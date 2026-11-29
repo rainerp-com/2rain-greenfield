@@ -7,6 +7,7 @@ import test from 'node:test';
 import pg from 'pg';
 import type { Pool, PoolClient } from 'pg';
 
+import { emptyApplicationDefinition as emptyDefinitionFrom } from '../../apps/web/scripts/empty-application-definition.js';
 import {
   CANONICALIZATION_PROFILE_VERSION,
   CONTENT_HASH_ALGORITHM,
@@ -956,27 +957,6 @@ async function grantExecutorAuthority(pool: Pool): Promise<void> {
     'SELECT platform.set_release_executor_authority($1,$2,true,$2,$3)',
     [tenantId, principalId, randomUuid()],
   );
-}
-
-function emptyDefinitionFrom(
-  source: Record<string, unknown>,
-): Record<string, unknown> {
-  const definition = structuredClone(source);
-  for (const family of [
-    'assertions',
-    'entities',
-    'fields',
-    'operations',
-    'permissions',
-    'queries',
-    'relations',
-    'stateMachines',
-    'storageMappings',
-    'surfaces',
-  ]) {
-    definition[family] = [];
-  }
-  return definition;
 }
 
 function definitionBytes(definition: unknown): Uint8Array {

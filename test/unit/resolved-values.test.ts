@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
-import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  normalizeApplicationPackage,
+  parseNormalizedApplicationPackageJson,
+} from '../../packages/canonical-model/src/index.js';
 import {
   bindLineTotals,
   compiledResolvedValuesSchema,
@@ -22,6 +28,58 @@ const authored = JSON.parse(
 const line = 'northstar.app:entity.sales_order_line';
 const bind = (source: unknown) =>
   bindLineTotals(normalizeApplicationPackage(source));
+
+test('a fresh release binds every price source and exposes no bootstrap line writer', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'g15-release-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const output = join(directory, 'app.compiled.json');
+  execFileSync(
+    process.execPath,
+    ['--import', 'tsx', 'apps/web/scripts/compile-app-release.ts'],
+    {
+      env: { ...process.env, NORTH_STAR_APP_COMPILED_PATH: output },
+    },
+  );
+  const { bootstrap, application } = parseCompiledApplication(
+    JSON.parse(readFileSync(output, 'utf8')),
+  );
+  const empty = parseNormalizedApplicationPackageJson(
+    bootstrap.normalizedDefinitionBytes,
+  );
+  assert.equal(empty.fields.length, 0);
+  assert.equal(empty.operations.length, 0);
+  assert.equal(empty.storageMappings.length, 0);
+  assert.ok(!('resolvedValues' in empty));
+
+  const full = parseNormalizedApplicationPackageJson(
+    application.normalizedDefinitionBytes,
+  );
+  assert.ok('resolvedValues' in full && full.resolvedValues?.length);
+  const bindings = bindLineTotals(full);
+  assert.ok(bindings.status === 'bound');
+  for (const rule of full.resolvedValues) {
+    assert.ok(
+      bindings.binding.resolved
+        .get(rule.entityId)
+        ?.some((field) => field.fieldId === rule.fieldId),
+    );
+    for (const id of [
+      rule.referenceQueryId,
+      rule.tiers.tables.queryId,
+      rule.tiers.tables.assignment.queryId,
+      rule.tiers.rows.queryId,
+    ]) {
+      const query = full.queries.find((candidate) => candidate.queryId === id);
+      assert.ok(query, id);
+      assert.ok(
+        full.storageMappings.some(
+          (mapping) => mapping.entity.targetId === query.sourceEntity.targetId,
+        ),
+        id,
+      );
+    }
+  }
+});
 
 test('G15 binds editor sources to storage IDs and pins them only on the declaring record writes', async () => {
   const bound = bind(authored);
