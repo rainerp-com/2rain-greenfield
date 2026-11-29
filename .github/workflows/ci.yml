@@ -143,6 +143,66 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  postgres-composed-relation-install:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: PostgreSQL composed application (relation install)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      replay: ${{ steps.replay.outcome }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Install frozen dependencies
+        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Run composed application PostgreSQL tests
+        id: replay
+        run: corepack pnpm test:postgres:composed-relation-install
+      - name: Retain composed PostgreSQL executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-postgres-composed-relation-install-${{ github.sha }}
+          path: test-results/reachability/postgres-composed-relation-install.json
+          if-no-files-found: error
+          retention-days: 7
+
+  postgres-composed-advancement:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: PostgreSQL composed application (advancement)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      replay: ${{ steps.replay.outcome }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Install frozen dependencies
+        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Run composed application PostgreSQL tests
+        id: replay
+        run: corepack pnpm test:postgres:composed-advancement
+      - name: Retain composed PostgreSQL executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-postgres-composed-advancement-${{ github.sha }}
+          path: test-results/reachability/postgres-composed-advancement.json
+          if-no-files-found: error
+          retention-days: 7
+
   quality:
     needs: select
     if: needs.select.outputs.promote == 'false'
@@ -1162,6 +1222,8 @@ jobs:
       - performance
       - postgres
       - postgres-composed
+      - postgres-composed-relation-install
+      - postgres-composed-advancement
       - postgres-commercial
       - postgres-sales
       - postgres-inventory

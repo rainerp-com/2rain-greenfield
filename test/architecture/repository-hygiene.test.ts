@@ -190,7 +190,9 @@ const suiteDefinitions = [
   {
     discoveryPattern: 'test/postgres/**/*.test.ts',
     excludedFiles: [
-      'test/postgres/composed-application.test.ts',
+      'test/postgres/composed-application-verification.test.ts',
+      'test/postgres/composed-application-relation-install.test.ts',
+      'test/postgres/composed-application-advancement.test.ts',
       'test/postgres/commercial-totals.test.ts',
       'test/postgres/counter-sale.test.ts',
       'test/postgres/customer-credit.test.ts',
@@ -361,9 +363,22 @@ const suiteDefinitions = [
     ],
   },
   {
-    discoveryPattern: 'test/postgres/composed-application.test.ts',
-    expectedFiles: ['test/postgres/composed-application.test.ts'],
+    discoveryPattern: 'test/postgres/composed-application-verification.test.ts',
+    expectedFiles: ['test/postgres/composed-application-verification.test.ts'],
     script: 'test:postgres:composed',
+  },
+  {
+    discoveryPattern:
+      'test/postgres/composed-application-relation-install.test.ts',
+    expectedFiles: [
+      'test/postgres/composed-application-relation-install.test.ts',
+    ],
+    script: 'test:postgres:composed-relation-install',
+  },
+  {
+    discoveryPattern: 'test/postgres/composed-application-advancement.test.ts',
+    expectedFiles: ['test/postgres/composed-application-advancement.test.ts'],
+    script: 'test:postgres:composed-advancement',
   },
   {
     // SPEED-1: the page budget serves the composed application beside the
@@ -976,6 +991,8 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:45',
     'corepack pnpm test:postgres:46',
     'corepack pnpm test:postgres:composed',
+    'corepack pnpm test:postgres:composed-relation-install',
+    'corepack pnpm test:postgres:composed-advancement',
     'corepack pnpm test:postgres:commercial',
     'corepack pnpm test:postgres:sales',
     'corepack pnpm test:postgres:inventory:balances',
@@ -1002,6 +1019,8 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}performance:$/mu);
   assert.match(workflow, /^ {2}postgres:$/mu);
   assert.match(workflow, /^ {2}postgres-composed:$/mu);
+  assert.match(workflow, /^ {2}postgres-composed-relation-install:$/mu);
+  assert.match(workflow, /^ {2}postgres-composed-advancement:$/mu);
   assert.match(workflow, /^ {2}postgres-commercial:$/mu);
   assert.match(workflow, /^ {2}postgres-sales:$/mu);
   assert.match(workflow, /^ {2}postgres-inventory:$/mu);

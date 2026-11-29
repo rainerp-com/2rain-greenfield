@@ -502,9 +502,12 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
       `${producer.id} evidence path is absent from CI job ${producer.ciJob}`,
     );
     const body = loadProducerImplementation(producer, rootScripts, webScripts);
-    if (producer.id === 'postgres-composed') {
+    if (producer.id.startsWith('postgres-composed')) {
       // The leased suite prepares a fresh run from CI's token itself.
-      assert.match(body, /bash scripts\/run-suite\.sh postgres-composed -- /u);
+      assert.match(
+        body,
+        new RegExp(`bash scripts/run-suite\\.sh ${producer.id} -- `, 'u'),
+      );
       assert.match(
         readFileSync('scripts/run-suite.sh', 'utf8'),
         /node --import tsx "\$REPOSITORY_ROOT\/test\/helpers\/prepare-reachability-evidence\.ts" "\$SUITE"/u,
@@ -883,6 +886,14 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
       security: { result: 'success' },
       postgres: { result: 'success' },
       'postgres-composed': { result: 'success', outputs: { replay } },
+      'postgres-composed-relation-install': {
+        result: 'success',
+        outputs: { replay: 'success' },
+      },
+      'postgres-composed-advancement': {
+        result: 'success',
+        outputs: { replay: 'success' },
+      },
     };
     jobs[jobName].result = result;
     const run = spawnSync(
