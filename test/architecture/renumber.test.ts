@@ -172,7 +172,11 @@ test('BUILD-MODE-2 migrations: refuses to rename, edit or drop a migration that 
     fixture.write(entries);
     const before = fixture.run('status', '--porcelain');
     const result = fixture.cli(MIGRATIONS);
-    assert.equal(result.status, 3, result.stdout);
+    assert.equal(
+      result.status,
+      3,
+      `a change to a migration on main was not refused (${String(reason)}): ${result.stdout}`,
+    );
     assert.match(result.stderr, reason);
     assert.equal(
       fixture.run('status', '--porcelain'),
@@ -270,7 +274,11 @@ test('BUILD-MODE-2 rungs: the runtime maximum never rises for a rung the packet 
     fixture.read(`${RUNG_DIRECTORY}/packet.ts`),
     /PACKET_FEATURE_READER = 62;/u,
   );
-  assert.match(fixture.read(RUNTIME_FILE), /maximumSupportedVersion: 61,/u);
+  assert.match(
+    fixture.read(RUNTIME_FILE),
+    /maximumSupportedVersion: 61,/u,
+    'the runtime surface maximum rose for a rung the packet did not claim to read',
+  );
   assert.match(
     result.stdout,
     /check by hand: the runtime's surface maximum is 61/u,
@@ -314,7 +322,11 @@ test('BUILD-MODE-2 rungs: refuses a renumbered base rung, a removed one and a na
     fixture.write(entries);
     const before = fixture.run('status', '--porcelain');
     const result = fixture.cli(RUNGS);
-    assert.equal(result.status, 3, result.stdout);
+    assert.equal(
+      result.status,
+      3,
+      `a change to a rung on main was not refused (${String(reason)}): ${result.stdout}`,
+    );
     assert.match(result.stderr, reason);
     assert.equal(
       fixture.run('status', '--porcelain'),
@@ -347,7 +359,11 @@ test('BUILD-MODE-2 strict mode: both scripts refuse before reading or writing, e
         encoding: 'utf8',
         env: { ...process.env, NORTH_STAR_BUILD_MODE: '', ...env },
       });
-      assert.equal(result.status, 2, `${how}: ${result.stdout}`);
+      assert.equal(
+        result.status,
+        2,
+        `strict mode (${how}) did not refuse: ${result.stdout}`,
+      );
       assert.match(
         result.stderr,
         /strict mode .*renumber by hand\. Nothing was read or written\./u,
