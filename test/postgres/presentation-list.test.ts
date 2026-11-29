@@ -1,3 +1,4 @@
+// postgres-suite: postgres-21 (estimate 231 s)
 import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
