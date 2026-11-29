@@ -393,6 +393,13 @@ test(
               );
               assert.equal(await generate(hire.recordId), 'succeeded');
               assert.equal(await issue(draft.note, '85'), 'succeeded');
+              // Ruling 14: numbered per type and company at issue, gap-free;
+              // the voided FN-000001 keeps its number.
+              assert.deepEqual(
+                [...new Set((await drafted()).map((l) => l.number))].sort(),
+                ['FN-000001', 'FN-000002'],
+                'issue must number each fee note once, in one gap-free series per company',
+              );
               assert.equal(await generate(hire.recordId), 'succeeded');
               assert.deepEqual(
                 (await drafted()).map((l) => l.amount),

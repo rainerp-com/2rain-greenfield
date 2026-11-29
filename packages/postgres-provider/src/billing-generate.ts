@@ -415,8 +415,8 @@ function generateExecutor(
           let afterReceipt;
           if (set.status === 'draft') {
             // Fix 4: only a live draft of the same counterparty, currency and
-            // company takes the new lines.
-            const withdrawn = new Set(set.withdraw);
+            // company takes the new lines (a draft whose lines are being
+            // withdrawn included: the refresh re-drafts onto it).
             const candidates = new Map<
               string,
               {
@@ -431,7 +431,6 @@ function generateExecutor(
               if (
                 line.issued ||
                 line.released ||
-                withdrawn.has(line.lineId) ||
                 !now ||
                 !now.documentDraft ||
                 now.documentArchived
