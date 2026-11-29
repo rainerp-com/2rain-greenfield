@@ -1,4 +1,9 @@
 import {
+  hasStockProjection,
+  stockCatalogMatches,
+  STOCK_PROJECTION_QUERY_READER,
+} from '../../canonical-model/src/stock-projection.js';
+import {
   DOCUMENT_POSTING_OPERATION_READER,
   hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
@@ -1165,17 +1170,28 @@ function definitionFromSnapshotRows(
     isRecord(query.payload) ? query.payload.queries : undefined,
   );
   // X12: the derived-total reader tops the query ladder.
-  const featureFloor = lineTotals.derivedTotals
-    ? DERIVED_TOTAL_QUERY_READER
-    : hasBookingAvailability(query.payload)
-      ? BOOKING_AVAILABILITY_QUERY_READER
-      : lineTotals.query
-        ? ROLLUP_QUERY_READER
-        : optionalDependencies
-          ? OPTIONAL_DEPENDENCY_QUERY_READER
-          : usage
-            ? BOOKING_USAGE_QUERY_READER
-            : 0;
+  if (
+    !stockCatalogMatches(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      query.payload,
+    )
+  )
+    throw malformedProjection(
+      'Stock projection disagrees with its declaration.',
+    );
+  const featureFloor = hasStockProjection(declarations.definition)
+    ? STOCK_PROJECTION_QUERY_READER
+    : lineTotals.derivedTotals
+      ? DERIVED_TOTAL_QUERY_READER
+      : hasBookingAvailability(query.payload)
+        ? BOOKING_AVAILABILITY_QUERY_READER
+        : lineTotals.query
+          ? ROLLUP_QUERY_READER
+          : optionalDependencies
+            ? OPTIONAL_DEPENDENCY_QUERY_READER
+            : usage
+              ? BOOKING_USAGE_QUERY_READER
+              : 0;
   if (
     featureFloor
       ? queryFloor !== featureFloor

@@ -42,6 +42,7 @@ import {
 } from './constants.js';
 import { calculatedDisplayFieldSchema } from './calculated-display-schema.js';
 import { formulaValidationRuleSchema } from './formula-validation-schema.js';
+import { stockSources } from './stock-projection-schema.js';
 import { lineTotalsSchemas } from './line-totals-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
@@ -3429,6 +3430,8 @@ const v6NormalizedShape = {
   formulaRules,
   calculatedDisplayFields,
   ...lineTotals,
+  stockDemands: stockSources,
+  stockSupplies: stockSources,
   ...openItems,
   ...documentTaxes,
   operationRoleNarrowings,
@@ -3581,6 +3584,8 @@ const v6AuthoredShape = {
   formulaRules,
   calculatedDisplayFields,
   ...lineTotals,
+  stockDemands: stockSources,
+  stockSupplies: stockSources,
   ...openItems,
   ...documentTaxes,
   operationRoleNarrowings,

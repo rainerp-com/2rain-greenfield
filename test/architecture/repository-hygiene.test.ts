@@ -88,6 +88,7 @@ const suiteDefinitions = [
       'test/unit/reminder-deadline.test.ts',
       'test/unit/request-work-meter.test.ts',
       'test/unit/sales-definition.test.ts',
+      'test/unit/stock-projection.test.ts',
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
       'test/unit/tax-catalog-bindings.test.ts',

@@ -1,3 +1,8 @@
+import {
+  hasStockProjection,
+  normalizedStockSources,
+  declareStockQuery,
+} from './stock-projection.js';
 import { reportBindingProblem } from './declared-report.js';
 import { normalizeBillingPlan } from './billing-normalization.js';
 import { dateTimeConsumerRefusal } from './date-time-field.js';
@@ -259,6 +264,8 @@ export function normalizeApplicationPackage(
       ),
     ]);
   }
+  if (authored.languageVersion === 'v6' && hasStockProjection(authored))
+    declareStockQuery(authored);
   enforceFamilyBounds(authored);
   validateAuthoredDerivedStateFields(authored);
   // ADR-0087: an unadmitted consumer of a logical dateTime field refuses by
@@ -406,6 +413,14 @@ export function normalizeApplicationPackage(
             ),
           }))
           .sort((left, right) => compareCodeUnits(left.fieldId, right.fieldId)),
+      }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.stockDemands && {
+        stockDemands: normalizedStockSources(authored.stockDemands),
+      }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.stockSupplies && {
+        stockSupplies: normalizedStockSources(authored.stockSupplies),
       }),
     // ADR-0094: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&

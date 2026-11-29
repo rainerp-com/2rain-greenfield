@@ -1,0 +1,341 @@
+// postgres-suite: postgres-commercial
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import {
+  canonicalize,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
+import {
+  stockEngineRoles,
+  stockField,
+  stockQueryId,
+} from '../../packages/canonical-model/src/stock-projection.js';
+import { serializeRelease } from '../../packages/customization/src/index.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { COMPANY, worldOver } from '../agent/agent-world.js';
+import {
+  withEphemeralPostgres,
+  LINEAGE_INSTALL_VOLUME,
+} from '../helpers/postgres.js';
+import {
+  compileStock,
+  ns,
+  ref,
+  retained,
+  stockFixture,
+} from '../helpers/stock-projection-fixture.js';
+
+const item = '71000000-0000-4000-8000-000000000011',
+  location = '71000000-0000-4000-8000-000000000021';
+const metric = (role: string) => stockField(ns, role);
+const registry = stockEngineRoles(ns);
+
+for (const supply of [true, false]) {
+  test(
+    supply
+      ? 'stock projection nets engine balances and holds in the authorized company and withholds incomplete reads'
+      : 'stock projection labels undeclared incoming absent',
+    { timeout: 900_000 },
+    async () => {
+      const def = stockFixture(supply);
+      const compiled = compileStock(def);
+      assert.ok(
+        compiled.status === 'compiled',
+        JSON.stringify(
+          compiled.status === 'compiled' ? null : compiled.diagnostics,
+        ),
+      );
+      const application = serializeRelease({
+        compiled,
+        normalizedDefinitionBytes: Buffer.from(
+          canonicalize(normalizeApplicationPackage(def)),
+        ),
+      });
+      await withEphemeralPostgres(
+        'stock-projection',
+        async ({ pool, connection }) => {
+          const databaseUrl =
+            'postgresql://' +
+            connection.user +
+            '@' +
+            connection.host +
+            ':' +
+            connection.port +
+            '/' +
+            connection.database;
+          const app = await startComposedApplication({
+            databaseUrl,
+            port: 0,
+            tenantSlug: 'projection',
+            compiledApplication: {
+              schemaVersion: 'northstar.web:compiled-application-release/v1',
+              bootstrap: serializeRelease(retained.bootstrap),
+              application,
+            },
+          });
+          try {
+            const world = worldOver(app.runtime, String(connection.database));
+            const query = (company = COMPANY) =>
+              app.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+                (view) =>
+                  app.runtime.queryGateway.invoke(view, {
+                    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                    queryId: stockQueryId(ns),
+                    arguments: {
+                      [ref('parameter.stock_projection_legal_entity_scope')]:
+                        company,
+                    },
+                  }),
+              );
+            const position = async () => {
+              const result = await query();
+              const row = result.records.find(
+                (r) =>
+                  r.values[registry.balances.item] === item &&
+                  r.values[registry.balances.location] === location,
+              );
+              assert.ok(row, JSON.stringify(result));
+              return row;
+            };
+            const scopedCreate = async (
+              local: string,
+              company: string,
+              values: Record<string, string>,
+              relations: Record<string, string>,
+            ) => {
+              const result = await world.invoke(local + '_create', {
+                recordId: randomUUID(),
+                legalEntityId: company,
+                values: Object.fromEntries(
+                  Object.entries(values).map(([k, v]) => [
+                    ref('field.' + local + '_' + k),
+                    v,
+                  ]),
+                ),
+                relations: Object.fromEntries(
+                  Object.entries(relations).map(([k, v]) => [
+                    ref('relation.' + local + '_' + k),
+                    v,
+                  ]),
+                ),
+              });
+              assert.ok(result.readBack, JSON.stringify(result));
+              return result.readBack;
+            };
+            const ticket = (company = COMPANY) =>
+              scopedCreate(
+                'custom_ticket',
+                company,
+                { name: 'Open ticket' },
+                { depot: location },
+              );
+            const part = (
+              header: string,
+              number: string,
+              open: string,
+              unit = 'EA',
+              company = COMPANY,
+            ) =>
+              scopedCreate(
+                'custom_ticket_lines',
+                company,
+                { line_number: number, open, unit, due: '2026-11-29' },
+                { parent: header, part: item },
+              );
+            const move = async (
+              local: string,
+              record: { recordId: string; revision: number },
+            ) => {
+              const r = await world.invoke(local, {
+                recordId: record.recordId,
+                expectedRevision: record.revision,
+              });
+              assert.equal(r.outcome, 'succeeded', JSON.stringify(r));
+            };
+            const demand = await ticket();
+            const line = await part(demand.recordId, '1', '15');
+            if (!supply) {
+              const p = await position();
+              assert.equal(p.values[metric('incoming')], null);
+              assert.equal(
+                p.displayValues?.[metric('incoming')],
+                'not included',
+              );
+              assert.equal(p.values[metric('shortage')], '15');
+              return;
+            }
+            const inbound = await ticket();
+            await part(inbound.recordId, '1', '4');
+            await move('custom_ticket_action_receive', inbound);
+            // Arrange a real posting and two independent live engine holds. None
+            // of the declared ticket lines owns either hold.
+            const now = new Date().toISOString(),
+              stockId = randomUUID();
+            const stock = await world.create(
+              'inventory_transaction',
+              {
+                actor_id: 'projection-fixture',
+                recorded_at: now,
+                effective_at: now,
+                source_id: stockId,
+                source_type: 'inventoryTransaction',
+                reason_code: 'SETUP',
+                reason_narrative: 'Projection opening stock',
+                state: ref('option.inventory_transaction_state_draft'),
+                type: ref('option.inventory_transaction_type_adjustment'),
+              },
+              {},
+              stockId,
+            );
+            await world.create(
+              'inventory_transaction_line',
+              {
+                item_id: item,
+                quantity: '12',
+                line_number: '1',
+                to_location_id: location,
+                unit_id: 'EA',
+              },
+              { transaction: stockId },
+            );
+            await move('inventory_transaction_post', stock);
+            const customer = '71000000-0000-4000-8000-000000000001';
+            const role = await world.invoke('party_role_create', {
+              recordId: randomUUID(),
+              values: {
+                [ref('field.party_role_kind')]: ref('option.customer'),
+                [ref('field.party_role_status')]: ref('option.active'),
+              },
+              relations: { [ref('relation.party_role_party')]: customer },
+            });
+            assert.equal(role.outcome, 'succeeded', JSON.stringify(role));
+            const order = await world.create('sales_order', {
+              currency: 'CAD',
+              customer_party_id: customer,
+              order_date: now,
+              requested_date: now,
+              ship_to_name: 'Shop',
+              ship_to_street: '1 Main',
+              ship_to_city: 'Calgary',
+              ship_to_region: 'AB',
+              ship_to_postal_code: 'T2P 0A1',
+              ship_to_country: 'Canada',
+            });
+            const orderLine = await world.create(
+              'sales_order_line',
+              {
+                item_id: item,
+                line_number: '1',
+                ordered_quantity: '5',
+                unit_id: 'EA',
+                unit_price: '10',
+              },
+              { order: order.recordId },
+            );
+            await move('sales_order_release', order);
+            for (const amount of ['2', '3']) {
+              const hold = await world.create(
+                'reservation',
+                {
+                  item_id: item,
+                  location_id: location,
+                  number: 'RSV-' + randomUUID(),
+                  quantity: amount,
+                  reason: 'Fixture',
+                  state: ref('option.reservation_state_draft'),
+                  unit_id: 'EA',
+                },
+                { order_line: orderLine.recordId },
+              );
+              await move('reservation_reserve', hold);
+            }
+            const other = randomUUID();
+            const created = await world.invoke('legal_entity_create', {
+              recordId: other,
+              values: {
+                [ref('field.legal_entity_code')]: 'SOUTH',
+                [ref('field.legal_entity_name')]: 'South',
+                [ref('field.legal_entity_status')]: ref(
+                  'option.legal_entity_status_active',
+                ),
+                [ref('field.legal_entity_is_default')]: false,
+              },
+            });
+            assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
+            await part((await ticket(other)).recordId, '1', '99', 'EA', other);
+            const p = await position();
+            assert.equal(
+              p.values[metric('demand')],
+              '15',
+              'foreign company demand reached the projection',
+            );
+            assert.deepEqual(
+              ['onHand', 'reserved', 'incoming', 'projected', 'shortage'].map(
+                (k) => p.values[metric(k)],
+              ),
+              ['12', '5', '4', '-4', '4'],
+              'the net position or remaining engine holds are wrong',
+            );
+            assert.match(
+              JSON.stringify(p.values[metric('lines')]),
+              new RegExp(line.recordId),
+            );
+            const bad = await part(demand.recordId, '2', '2', 'box of 12');
+            const mismatch = await position();
+            assert.ok(
+              mismatch.withheldFieldIds?.includes(metric('shortage')) &&
+                !Object.hasOwn(mismatch.values, metric('demand')),
+              'a malformed open line was dropped',
+            );
+            await move('custom_ticket_lines_archive', bad);
+            const { tenantId, environmentId } = app.runtime.identity;
+            const denied = await pool.query(
+              'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL',
+              [
+                tenantId,
+                environmentId,
+                ref('permission.custom_ticket_lines_read'),
+              ],
+            );
+            assert.ok(denied.rowCount);
+            const hidden = await query();
+            assert.ok(
+              hidden.records.some(
+                (r) =>
+                  r.withheldFieldIds?.includes(metric('demand')) &&
+                  !Object.hasOwn(r.values, metric('projected')),
+              ),
+              'unreadable demand was counted as zero',
+            );
+            assert.ok(!JSON.stringify(hidden).includes(line.recordId));
+            // Changing a hidden line's existence cannot change any public byte.
+            await move('custom_ticket_lines_archive', line);
+            assert.deepEqual(
+              await query(),
+              hidden,
+              'hidden demand changed the public answer',
+            );
+            await pool.query(
+              'UPDATE platform.current_policy_memberships SET legal_entity_id=$3 WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id IS NULL AND revoked_at IS NULL',
+              [tenantId, environmentId, COMPANY],
+            );
+            async function refusal(company: string) {
+              return query(company).then(
+                () => assert.fail('company was admitted'),
+                (error: Error & { code?: string }) =>
+                  JSON.stringify([error.code, error.message]),
+              );
+            }
+            assert.equal(await refusal(other), await refusal(randomUUID()));
+          } finally {
+            await app.close();
+          }
+        },
+        LINEAGE_INSTALL_VOLUME,
+      );
+    },
+  );
+}

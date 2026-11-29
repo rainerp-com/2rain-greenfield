@@ -1,3 +1,8 @@
+import {
+  hasStockProjection,
+  stockCatalogMatches,
+  STOCK_PROJECTION_QUERY_READER,
+} from '../../canonical-model/src/stock-projection.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
   bindLineTotals,
@@ -1218,6 +1223,16 @@ function verifyCompiledRelease(
     // included) are exactly what the binder derives from the stored
     // definition, both ways: hash-consistent catalog bytes can neither
     // substitute an operand, default an absent total, nor reorder a chain.
+    if (
+      !stockCatalogMatches(
+        parseNormalizedApplicationPackageJson(revision.desiredState),
+        documentPostingPayloads.get(PROJECTION_FAMILY_IDS.queryCatalog),
+      )
+    )
+      throw integrity(
+        'STOCK_PROJECTION_CONTRACT_MISMATCH',
+        'Stock projection disagrees with its declaration.',
+      );
     const derivedMismatch = derivedPinsMismatch(
       parseNormalizedApplicationPackageJson(revision.desiredState),
       catalog,
@@ -1448,21 +1463,23 @@ function verifyFormulaProjectionReference(
                           LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     // X12: the derived-total reader tops it.
-    (lineTotals.derivedTotals
-      ? queryFloor !== DERIVED_TOTAL_QUERY_READER
-      : hasBookingAvailability(normalized)
-        ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
-        : lineTotals.query
-          ? queryFloor !== ROLLUP_QUERY_READER
-          : declaresOptionalReadModelDependency(
-                isRecord(normalized) ? normalized.queries : undefined,
-              )
-            ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
-            : hasBookingUsage(normalized)
-              ? queryFloor !== BOOKING_USAGE_QUERY_READER
-              : displays.length
-                ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
-                : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
+    (hasStockProjection(normalized)
+      ? queryFloor !== STOCK_PROJECTION_QUERY_READER
+      : lineTotals.derivedTotals
+        ? queryFloor !== DERIVED_TOTAL_QUERY_READER
+        : hasBookingAvailability(normalized)
+          ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
+          : lineTotals.query
+            ? queryFloor !== ROLLUP_QUERY_READER
+            : declaresOptionalReadModelDependency(
+                  isRecord(normalized) ? normalized.queries : undefined,
+                )
+              ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
+              : hasBookingUsage(normalized)
+                ? queryFloor !== BOOKING_USAGE_QUERY_READER
+                : displays.length
+                  ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
+                  : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
     (declaring &&
       (reference?.instanceId !==
         `${declaring.package.namespace}:projection.formula-rule` ||

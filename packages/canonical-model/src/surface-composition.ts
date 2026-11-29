@@ -1,3 +1,4 @@
+import { stockOutputIds } from './stock-projection.js';
 import type {
   SurfaceComposition,
   VersionedNormalizedApplicationPackage,
@@ -48,6 +49,7 @@ export function validateSurfaceCompositions(
       'recordId',
       'revision',
       ...query.selections.map((selection) => String(selection.field.targetId)),
+      ...stockOutputIds(model, model.package.namespace, queryId),
       ...('readModel' in query && query.readModel
         ? Object.values(query.readModel.resultFields)
         : []),

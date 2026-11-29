@@ -19,6 +19,7 @@
  * A rung number with no constant here either predates constants (recorded
  * where it was introduced) or was never taken.
  */
+import { STOCK_PROJECTION_QUERY_READER } from './stock-projection.js';
 import { ADDRESS_FIELD_READER, ADDRESS_MAP_READER } from './address.js';
 import {
   BILLING_ADVANCE_TIME_READER,
@@ -177,6 +178,7 @@ export const QUERY_READER_RUNGS = rungTable({
   DERIVED_TOTAL_QUERY_READER,
   OPTIONAL_DEPENDENCY_QUERY_READER,
   ROLLUP_QUERY_READER,
+  STOCK_PROJECTION_QUERY_READER,
 });
 
 /** agent-discovery reader rungs. */

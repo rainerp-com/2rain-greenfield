@@ -1,3 +1,5 @@
+import { SemanticQueryPolicyDeniedError } from '../../runtime/src/semantic-query-gateway.js';
+import { readStockProjection } from './stock-projection.js';
 import { z } from 'zod';
 import {
   recordCreations,
@@ -732,6 +734,72 @@ export class PostgresModuleRuntimeInterpreter
           },
         );
       if (
+        'stockProjection' in request.definition &&
+        request.definition.stockProjection
+      ) {
+        const projection = request.definition.stockProjection;
+        const stockRequest = request as SemanticQueryExecutionRequest;
+        const scope = stockRequest.legalEntityReadScope;
+        const companies =
+          scope && legalEntityIdsFromIssuedReadScope(scope, request.view);
+        if (!scope || companies?.length !== 1 || !stockRequest.stockReadQueries)
+          throw failure(
+            'MODULE_READ_SCOPE_INVALID',
+            'Stock projection requires one authorized company.',
+            request.definition.queryId,
+          );
+        const company = companies[0]!;
+        return await withReadSnapshot(
+          this.pool,
+          () =>
+            withTrustedRequestRead(
+              this.pool,
+              request.context,
+              async (client, held) => {
+                if (
+                  !held ||
+                  (isCurrentPolicyVersion(scope.policyVersion) &&
+                    currentPolicyVersionOf(held.policyVersion) !==
+                      scope.policyVersion)
+                )
+                  throw failure(
+                    'MODULE_READ_SCOPE_POLICY_CHANGED',
+                    'The stock read authorization has changed.',
+                    request.definition.queryId,
+                  );
+                const storage = await this.#loadPinnedStorageTarget(
+                  client,
+                  request,
+                );
+                return withModuleRuntimeRole(client, async () => {
+                  if (
+                    !(await activeReportCompany(
+                      client,
+                      storage.entities,
+                      request.view.tenantId,
+                      request.view.environmentId,
+                      company,
+                    ))
+                  )
+                    throw new SemanticQueryPolicyDeniedError(
+                      request.definition.queryId,
+                      request.view,
+                    );
+                  return readStockProjection(
+                    client,
+                    storage,
+                    stockRequest,
+                    projection,
+                    company,
+                    renderQueryFilterPlan,
+                  );
+                });
+              },
+            ),
+          { retry: false },
+        );
+      }
+      if (
         (request.arguments as Record<string, unknown> | null)?.mapPage !==
         undefined
       ) {
@@ -808,6 +876,7 @@ export class PostgresModuleRuntimeInterpreter
         MODULE_RUNTIME_READ_ROLE,
       );
     } catch (error) {
+      if (error instanceof SemanticQueryPolicyDeniedError) throw error;
       throw providerBoundaryFailure(
         error,
         request.definition.sourceEntityId,

@@ -1,4 +1,8 @@
 import {
+  StockProjectionSchema,
+  type StockProjection,
+} from '../../canonical-model/src/stock-projection.js';
+import {
   parseCompiledDerivedTotals,
   parseCompiledRollups,
   type CompiledDerivedTotal,
@@ -149,6 +153,11 @@ export interface SemanticQueryResultEnvelope {
   readonly queryId: string;
   readonly records: readonly SemanticRecordDto[];
   readonly schemaVersion: typeof SEMANTIC_QUERY_RESULT_VERSION;
+  readonly stockCoverage?: {
+    readonly incoming: 'included' | 'not included';
+    readonly withheldFieldIds: readonly string[];
+    readonly description: string;
+  };
   readonly mapCoverage?: {
     readonly revisionId: string;
     readonly pageSize: number;
@@ -243,6 +252,7 @@ export interface RegisteredQueryDefinition extends RegisteredQueryDefinitionBase
   readonly exportMaximumResultCount?: number;
   readonly listSumFields?: readonly string[];
   /** ADR-0094: the get's on-read totals (query catalog reader 7). */
+  readonly stockProjection?: StockProjection;
   readonly rollups?: readonly CompiledRollup[];
   /** X12: the get's derived totals, in evaluation order (reader 9). */
   readonly derivedTotals?: readonly CompiledDerivedTotal[];
@@ -285,6 +295,11 @@ export interface SemanticQueryExecutionContext {
   readonly legalEntityReadScope?: LegalEntityReadScope;
 }
 
+export interface AuthorizedStockRead {
+  readonly queryId: string;
+  readonly filters: readonly QueryFilterLoweringPlan[];
+  readonly parameters: Readonly<Record<string, ImmutableJsonValue>>;
+}
 export interface SemanticQueryExecutionRequest {
   readonly arguments: ImmutableJsonValue;
   readonly companyListScope?: Readonly<{
@@ -298,6 +313,7 @@ export interface SemanticQueryExecutionRequest {
   readonly list: AuthorizedSharedListRequest | null;
   readonly parameterValues: Readonly<Record<string, ImmutableJsonValue>>;
   /** ADR-0094: a get's on-read totals, authorized or withheld per request. */
+  readonly stockReadQueries?: readonly AuthorizedStockRead[];
   readonly rollups?: AuthorizedRollups;
   readonly view: IssuedRequestRuntimeView;
 }
@@ -988,6 +1004,72 @@ export class SemanticQueryGateway {
       await this.#recordDenied(view, request.queryId, error.policyVersion);
       throw new SemanticQueryPolicyDeniedError(request.queryId, view);
     }
+    let stockReadQueries: AuthorizedStockRead[] | undefined;
+    if (definition.queryType === 'list' && definition.stockProjection) {
+      if (
+        !legalEntityReadScope ||
+        !declaredScope ||
+        scopeSelection?.length !== 1 ||
+        queryDecision.policyVersion !== legalEntityReadScope.policyVersion
+      )
+        throw new SemanticQueryPolicyDeniedError(request.queryId, view);
+      stockReadQueries = [];
+      for (const source of definition.stockProjection.sources) {
+        // A narrowed grant cannot certify absence anywhere in this company's source.
+        const dependent = registeredQueryFromPinnedView(view, source.queryId);
+        const read = await authorizeDependentRead(
+          this.currentPolicy,
+          view,
+          source.queryId,
+          {
+            fieldIds: new Set(source.fieldIds),
+            relationIds: new Set(source.relationIds),
+            label: false,
+          },
+          {
+            members: scopeSelection,
+            parameterId:
+              dependent?.legalEntityScope?.operand.parameterId ??
+              declaredScope.operand.parameterId,
+          },
+          'registeredSemanticDependentReadPolicyInput',
+          this.observePredicateReceipt,
+        );
+        if (read.policyVersion !== legalEntityReadScope.policyVersion)
+          throw new SemanticQueryPolicyDeniedError(request.queryId, view);
+        if (
+          read.sourceEntityId === source.entityId &&
+          read.decision === 'ALLOW' &&
+          read.predicateAccepted
+        ) {
+          if (!dependent)
+            throw new NoSuchRegisteredQueryError(source.queryId, view);
+          const parameters = dependent.legalEntityScope
+            ? {
+                [dependent.legalEntityScope.operand.parameterId]:
+                  scopeSelection[0]!,
+              }
+            : {};
+          const filters = this.policyNarrowing
+            ? [
+                parsePolicyNarrowing(
+                  await this.policyNarrowing.narrow({
+                    view,
+                    definition: dependent,
+                    arguments: parameters,
+                  }),
+                  dependent,
+                ),
+              ]
+            : [];
+          stockReadQueries.push({
+            queryId: source.queryId,
+            filters,
+            parameters,
+          });
+        }
+      }
+    }
     const rollups =
       definition.queryType === 'get'
         ? await authorizeRollups(
@@ -1042,6 +1124,7 @@ export class SemanticQueryGateway {
           list,
           parameterValues,
           ...(rollups ? { rollups } : {}),
+          ...(stockReadQueries ? { stockReadQueries } : {}),
           view,
         }),
       );
@@ -1967,7 +2050,11 @@ export function registeredQueryFromPinnedView(
   queryId: string,
 ): RegisteredQueryDefinition | undefined {
   const definition = registeredSemanticQueryFromPinnedView(view, queryId);
-  return definition?.queryType === 'aggregate' ? undefined : definition;
+  // Physical record consumers must never substitute the projection's entry
+  // grant for the separate grants on its stock sources.
+  if (definition?.queryType === 'aggregate' || definition?.stockProjection)
+    return undefined;
+  return definition;
 }
 
 // A request view is issued with deeply immutable projections. Cache only the
@@ -2121,12 +2208,14 @@ function parseQueryDefinition(
   const hasExportMaximum =
     !aggregate && Object.hasOwn(value, 'exportMaximumResultCount');
   const hasSumFields = !aggregate && Object.hasOwn(value, 'listSumFields');
+  const hasStock = !aggregate && Object.hasOwn(value, 'stockProjection');
   const hasRollups = !aggregate && Object.hasOwn(value, 'rollups');
   const hasDerivedTotals = !aggregate && Object.hasOwn(value, 'derivedTotals');
   assertExactKeys(
     value,
     [
       ...expectedKeys,
+      ...(hasStock ? ['stockProjection'] : []),
       ...(hasRollups ? ['rollups'] : []),
       ...(hasDerivedTotals ? ['derivedTotals'] : []),
       ...(hasExportMaximum ? ['exportMaximumResultCount'] : []),
@@ -2166,6 +2255,15 @@ function parseQueryDefinition(
   ) {
     throw invalid('pinned query definition has an invalid shape');
   }
+  if (
+    hasStock &&
+    (value.queryType !== 'list' ||
+      value.tier !== 'q0' ||
+      !hasLegalEntityScope ||
+      value.readModel !== undefined ||
+      !StockProjectionSchema.safeParse(value.stockProjection).success)
+  )
+    throw invalid('Invalid stock projection list.');
   if (value.tier === 'q1') {
     if (!hasFilterPlan) {
       throw invalid('q1 query requires a predicate lowering plan');

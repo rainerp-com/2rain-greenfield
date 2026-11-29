@@ -1,3 +1,8 @@
+import {
+  hasStockProjection,
+  stockOutputIds,
+  STOCK_PROJECTION_QUERY_READER,
+} from '../../canonical-model/src/stock-projection.js';
 import { lowerDeclaredReports } from './declared-reports.js';
 import {
   DOCUMENT_TAX_OPERATION_READER,
@@ -440,10 +445,15 @@ export function lowerBaseProjectionPayloads(
       packageScope,
       queryCatalogPayload(packageRevision, currentStorageTarget),
       undefined,
-      calculatedFields.length > 0 || lineTotals.rollups.size > 0
+      hasStockProjection(verificationPackageRevision) ||
+        calculatedFields.length > 0 ||
+        lineTotals.rollups.size > 0
         ? {
             ...runtimeCapabilities[PROJECTION_FAMILY_IDS.queryCatalog],
             minimumVersion: Math.max(
+              hasStockProjection(verificationPackageRevision)
+                ? STOCK_PROJECTION_QUERY_READER
+                : 0,
               calculatedFields.length > 0 ? CALCULATED_DISPLAY_QUERY_READER : 0,
               lineTotals.rollups.size > 0 ? ROLLUP_QUERY_READER : 0,
               lineTotals.derivedTotals.size > 0
@@ -2295,6 +2305,11 @@ function agentDiscoveryPayload(
     })),
     queries: packageRevision.queries.map((query) => ({
       fieldIds: [
+        ...stockOutputIds(
+          original,
+          packageRevision.package.namespace,
+          query.queryId,
+        ),
         ...query.selections.map((selection) => selection.field.targetId),
         ...(() => {
           const source = declared.get(query.queryId);

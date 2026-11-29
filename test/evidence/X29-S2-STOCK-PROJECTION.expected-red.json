@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "packet": "X29-S2-STOCK-PROJECTION",
+  "entries": [
+    {
+      "name": "x29-stock-grant",
+      "claim": "Incomplete demand coverage withholds all dependent quantities even when the source is empty.",
+      "file": "packages/postgres-provider/src/stock-projection.ts",
+      "original": "    if (!masterCoverage || !children || !headers) {\n      global.add(l.kind);",
+      "replacement": "    if (!masterCoverage || !children || !headers) {\n      void l.kind;",
+      "test": {
+        "files": [
+          "test/postgres/stock-projection.test.ts"
+        ],
+        "namePattern": "^stock projection nets engine balances and holds in the authorized company and withholds incomplete reads$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-projection.test.ts",
+          "name": "stock projection nets engine balances and holds in the authorized company and withholds incomplete reads",
+          "expected": "unreadable demand was counted as zero"
+        }
+      ]
+    },
+    {
+      "name": "x29-stock-malformed",
+      "claim": "An open line in a different unit withholds its position.",
+      "file": "packages/postgres-provider/src/stock-projection.ts",
+      "original": "      pos.withheld.add(kind);",
+      "replacement": "      void kind;",
+      "test": {
+        "files": [
+          "test/postgres/stock-projection.test.ts"
+        ],
+        "namePattern": "^stock projection nets engine balances and holds in the authorized company and withholds incomplete reads$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-projection.test.ts",
+          "name": "stock projection nets engine balances and holds in the authorized company and withholds incomplete reads",
+          "expected": "a malformed open line was dropped"
+        }
+      ]
+    },
+    {
+      "name": "x29-stock-company",
+      "claim": "Company-scoped stock positions never include another company at a shared location.",
+      "file": "packages/postgres-provider/src/stock-projection.ts",
+      "original": "escapeIdentifier(entity.legalEntity.column) + ' = $3'",
+      "replacement": "escapeIdentifier(entity.legalEntity.column) + ' IS NOT NULL AND $3::uuid IS NOT NULL'",
+      "test": {
+        "files": [
+          "test/postgres/stock-projection.test.ts"
+        ],
+        "namePattern": "^stock projection nets engine balances and holds in the authorized company and withholds incomplete reads$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-projection.test.ts",
+          "name": "stock projection nets engine balances and holds in the authorized company and withholds incomplete reads",
+          "expected": "foreign company demand reached the projection"
+        }
+      ]
+    },
+    {
+      "name": "x29-stock-overlap",
+      "claim": "A typed line cannot be enrolled twice in overlapping states.",
+      "file": "packages/canonical-model/src/stock-projection.ts",
+      "original": "            l.line === line &&",
+      "replacement": "            false && l.line === line &&",
+      "test": {
+        "files": [
+          "test/unit/stock-projection.test.ts"
+        ],
+        "namePattern": "^overlapping declarations cannot count a typed line twice$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/stock-projection.test.ts",
+          "name": "overlapping declarations cannot count a typed line twice",
+          "expected": "overlapping declarations were admitted"
+        }
+      ]
+    },
+    {
+      "name": "x29-stock-holds",
+      "claim": "The projection subtracts all remaining live holds once.",
+      "file": "packages/postgres-provider/src/stock-projection.ts",
+      "original": "t.onHand - t.reserved + t.incoming - t.demand",
+      "replacement": "t.onHand + t.incoming - t.demand",
+      "test": {
+        "files": [
+          "test/postgres/stock-projection.test.ts"
+        ],
+        "namePattern": "^stock projection nets engine balances and holds in the authorized company and withholds incomplete reads$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-projection.test.ts",
+          "name": "stock projection nets engine balances and holds in the authorized company and withholds incomplete reads",
+          "expected": "the net position or remaining engine holds are wrong"
+        }
+      ]
+    }
+  ]
+}

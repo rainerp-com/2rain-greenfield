@@ -1,0 +1,31 @@
+{
+  "capabilityId": "northstar.inventory:capability.posting",
+  "items": { "entity": "entity.item", "unit": "field.item_base_unit" },
+  "locations": {
+    "entity": "entity.location",
+    "status": "field.location_status",
+    "usable": "option.location_status_usable"
+  },
+  "balances": {
+    "entity": "entity.posted_stock_balance",
+    "item": "field.posted_stock_balance_item_id",
+    "location": "field.posted_stock_balance_location_id",
+    "quantity": "field.posted_stock_balance_posted_quantity",
+    "unit": "field.posted_stock_balance_unit_id"
+  },
+  "holds": {
+    "entity": "entity.reservation",
+    "item": "field.reservation_item_id",
+    "location": "field.reservation_location_id",
+    "unit": "field.reservation_unit_id",
+    "state": "field.reservation_state",
+    "active": "option.reservation_state_active",
+    "partial": "option.reservation_state_partially_consumed"
+  },
+  "remaining": {
+    "entity": "entity.reservation_balance",
+    "hold": "relation.reservation_balance_reservation",
+    "quantity": "field.reservation_balance_remaining_quantity",
+    "unit": "field.reservation_balance_unit_id"
+  }
+}

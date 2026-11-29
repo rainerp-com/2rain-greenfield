@@ -1,3 +1,4 @@
+import { stockOutputIds } from './stock-projection.js';
 import type {
   SurfaceComposition,
   SurfaceList,
@@ -121,11 +122,12 @@ export function validateSurfaceLists(
     );
     // A read model's figures, such as an order's total, are computed from the
     // page the list statement returned, so they exist only after paging.
-    const readModelOutputs = new Set<string>(
-      'readModel' in query && query.readModel
+    const readModelOutputs = new Set<string>([
+      ...stockOutputIds(model, model.package.namespace, query.queryId),
+      ...('readModel' in query && query.readModel
         ? Object.values(query.readModel.resultFields)
-        : [],
-    );
+        : []),
+    ]);
     unique(
       list.columns
         .filter((column) => column.relation)

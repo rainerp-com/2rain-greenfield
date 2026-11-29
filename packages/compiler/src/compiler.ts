@@ -76,6 +76,12 @@ import {
   LINE_TOTALS_OPERATION_READER,
   ROLLUP_QUERY_READER,
 } from '../../canonical-model/src/line-totals.js';
+import {
+  bindStockProjection,
+  hasStockProjection,
+  stockQueryId,
+  STOCK_PROJECTION_QUERY_READER,
+} from '../../canonical-model/src/stock-projection.js';
 import { lineTotalsOf } from './projections.js';
 import {
   bindOpenItems,
@@ -587,6 +593,22 @@ function compileApplicationInternal(
   }
 
   // ADR-0094: derived stored decimals, rollups and create-only fields.
+  const stock = bindStockProjection(packageRevision);
+  if (stock.problem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.stockProjection',
+            packageRevision.package.packageId,
+          ),
+          rule: stock.problem,
+        },
+      ],
+      maximumDiagnostics,
+    );
   const lineTotals = bindLineTotals(packageRevision);
   if (lineTotals.status === 'refused') {
     const diagnostic = compilerDiagnostic(
@@ -1753,6 +1775,7 @@ function decorateV3ProjectionPlans(
       };
       // ADR-0094: each active get of a totalled record carries its on-read
       // totals; emitted only when declared.
+      const stock = bindStockProjection(packageRevision).plan;
       const { rollups, derivedTotals } = lineTotalsOf(packageRevision);
       const rollupsOf = (query: (typeof packageRevision.queries)[number]) => {
         const declared = readsRollups(query)
@@ -1870,6 +1893,9 @@ function decorateV3ProjectionPlans(
                     queryId: query.queryId,
                     queryType: query.queryType,
                     ...rollupsOf(query),
+                    ...(stock && query.queryId === stockQueryId(stock.namespace)
+                      ? { stockProjection: stock }
+                      : {}),
                     resolveMatchKeys: (query.resolveMatchKeys ?? []).map(
                       (matchKey) => ({
                         authority: matchKey.authority,
@@ -2518,20 +2544,22 @@ function verifyCompleteness(
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
     // X12: the derived-total reader tops the query ladder.
-    (lineTotalsOf(packageRevision).derivedTotals.size > 0
-      ? queryFloor !== DERIVED_TOTAL_QUERY_READER
-      : hasBookingAvailability(packageRevision)
-        ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
-        : lineTotalsOf(packageRevision).rollups.size > 0
-          ? queryFloor !== ROLLUP_QUERY_READER
-          : hasBookingUsage(packageRevision) ||
-              declaresOptionalReadModelDependency(packageRevision.queries)
-            ? queryFloor !==
-              (declaresOptionalReadModelDependency(packageRevision.queries)
-                ? OPTIONAL_DEPENDENCY_QUERY_READER
-                : BOOKING_USAGE_QUERY_READER)
-            : declaredDisplays &&
-              queryFloor !== CALCULATED_DISPLAY_QUERY_READER) ||
+    (hasStockProjection(packageRevision)
+      ? queryFloor !== STOCK_PROJECTION_QUERY_READER
+      : lineTotalsOf(packageRevision).derivedTotals.size > 0
+        ? queryFloor !== DERIVED_TOTAL_QUERY_READER
+        : hasBookingAvailability(packageRevision)
+          ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
+          : lineTotalsOf(packageRevision).rollups.size > 0
+            ? queryFloor !== ROLLUP_QUERY_READER
+            : hasBookingUsage(packageRevision) ||
+                declaresOptionalReadModelDependency(packageRevision.queries)
+              ? queryFloor !==
+                (declaresOptionalReadModelDependency(packageRevision.queries)
+                  ? OPTIONAL_DEPENDENCY_QUERY_READER
+                  : BOOKING_USAGE_QUERY_READER)
+              : declaredDisplays &&
+                queryFloor !== CALCULATED_DISPLAY_QUERY_READER) ||
     ((declaredRules || declaredDisplays) &&
       (ruleReference?.instanceId !==
         `${packageRevision.package.namespace}:projection.formula-rule` ||
