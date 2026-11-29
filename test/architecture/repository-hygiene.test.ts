@@ -833,6 +833,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:composed-relation-install',
     'corepack pnpm test:postgres:composed-advancement',
     'corepack pnpm test:postgres:commercial',
+    'corepack pnpm test:postgres:commercial-2',
     'corepack pnpm test:postgres:sales',
     'corepack pnpm test:postgres:inventory:balances',
     'corepack pnpm test:postgres:inventory:counts',
@@ -861,6 +862,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}postgres-composed-relation-install:$/mu);
   assert.match(workflow, /^ {2}postgres-composed-advancement:$/mu);
   assert.match(workflow, /^ {2}postgres-commercial:$/mu);
+  assert.match(workflow, /^ {2}postgres-commercial-2:$/mu);
   assert.match(workflow, /^ {2}postgres-sales:$/mu);
   assert.match(workflow, /^ {2}postgres-inventory:$/mu);
   assert.match(workflow, /^ {2}postgres-inventory-counts:$/mu);

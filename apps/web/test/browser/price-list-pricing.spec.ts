@@ -86,7 +86,6 @@ test('a sales line is priced from its customer’s price list, by quantity break
 
     // A typed price stays when the quantity crosses the next break, and
     // reads as manual; the list price shows the break it would take.
-    await page.locator('.composition-record-actions > summary').click();
     await page.getByRole('link', { name: 'Edit', exact: true }).click();
     await page.getByLabel('Line 1 unit price', { exact: true }).fill('9');
     await page.getByLabel('Line 1 quantity', { exact: true }).fill('60');
