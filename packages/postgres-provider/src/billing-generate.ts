@@ -55,6 +55,7 @@ import {
 import { withTrustedRequestTransaction } from './request-context.js';
 import { serviceUseFence } from './service-use-fence.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
+import { holdBusinessWriteFence } from './write-fence.js';
 
 /**
  * BILLING-1 s3b: Generate charges. One transaction: the service's coverage
@@ -337,19 +338,20 @@ function generateExecutor(
           inputDigest: r.inputDigest,
           releaseContentHash: r.view.release.contentHash,
           releaseId: r.view.release.releaseId,
+          pointerId: r.view.pointer.pointerId,
+          fence: r.view.pointer.fence,
         },
         async (client) => {
           const scope = [r.context.tenantId, r.context.environmentId];
-          const pointer = await client.query(
-            'SELECT 1 FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2 AND pointer_id=$3 AND release_id=$4 AND fence=$5 FOR SHARE',
-            [
-              ...scope,
-              r.view.pointer.pointerId,
-              r.view.release.releaseId,
-              r.view.pointer.fence,
-            ],
-          );
-          if (pointer.rowCount !== 1) throw unbound();
+          // WRITE-FENCE-1: the trust service holds this generation already;
+          // re-taken through the one fence (pilot-safe), never a raw lock.
+          if (
+            !(await holdBusinessWriteFence(client, {
+              ...r.view.pointer,
+              releaseId: r.view.release.releaseId,
+            }))
+          )
+            throw unbound();
           // Q1: the coverage row exists before it is locked.
           const key = [company, entity.entityId, recordId, plan.id];
           const locked = await client.query<{

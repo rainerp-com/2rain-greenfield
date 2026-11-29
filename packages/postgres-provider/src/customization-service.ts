@@ -167,6 +167,8 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_ALREADY_ACTIVE'
   | 'CUSTOMIZE_NOTHING_TO_ROLL_BACK'
   | 'CUSTOMIZE_ACTIVATION_FAILED'
+  // WRITE-FENCE-1: the swap is still waiting for in-flight changes (retryable).
+  | 'CUSTOMIZE_ACTIVATION_WAITING'
   | 'CUSTOMIZE_ACTIVATION_UNVERIFIED'
   | 'CUSTOMIZE_RELEASE_REVISION_CONFLICT'
   | 'CUSTOMIZE_ROLLBACK_NOT_REVERSIBLE'
@@ -192,6 +194,9 @@ function assertOpenItemRolesKept(
       `${change.subjectId}: ${change.message}`,
     );
 }
+
+/** WRITE-FENCE-1 ruling A8: the same activation attempt, retried. */
+const SWAP_RETRY_BACKOFF_MILLISECONDS = Object.freeze([250, 500, 1000, 2000]);
 
 export class CustomizationServiceRefusal extends Error {
   override readonly name = 'CustomizationServiceRefusal';
@@ -2621,13 +2626,35 @@ export class PostgresCustomizationService {
     // ADR-0094 gaps b and c: the kernel checks committed rows inside its swap
     // transaction for every caller (X12 fix round 2); an approval or a
     // rollback past a changed stored computation over live rows refuses here.
-    const activated = await activateWithExactSwapTrigger(
-      admin,
+    const kernel =
       this.options.activationKernel?.(this.connection.runtimePool) ??
-        new PostgresReleaseActivationService(this.connection.runtimePool),
-      await trustedContext(this.connection.identities.system),
+      new PostgresReleaseActivationService(this.connection.runtimePool);
+    const system = await trustedContext(this.connection.identities.system);
+    // WRITE-FENCE-1 ruling A8: a swap that waited past its lock timeout for
+    // in-flight changes comes back RECONCILING (retryable, nothing swapped).
+    // Retry the SAME attempt with backoff; the kernel's durable age alarm
+    // stays the operator's signal if it never settles.
+    let activated = await activateWithExactSwapTrigger(
+      admin,
+      kernel,
+      system,
       activationAttemptId,
     ).catch(refuseStoredComputationOnRows);
+    for (const delay of SWAP_RETRY_BACKOFF_MILLISECONDS) {
+      if (activated.status !== 'RECONCILING' || !activated.retryable) break;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      activated = await activateWithExactSwapTrigger(
+        admin,
+        kernel,
+        system,
+        activationAttemptId,
+      ).catch(refuseStoredComputationOnRows);
+    }
+    if (activated.status === 'RECONCILING' && activated.retryable)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_ACTIVATION_WAITING',
+        'Waiting for in-flight changes to finish. Nothing was switched yet; activate this change again in a moment.',
+      );
     if (activated.status !== 'SWAPPED_VERIFIED') {
       throw new CustomizationServiceRefusal(
         'CUSTOMIZE_ACTIVATION_FAILED',

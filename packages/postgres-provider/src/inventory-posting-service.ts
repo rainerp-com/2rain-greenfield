@@ -76,6 +76,19 @@ import {
   type FulfillmentBinding,
   type ShipmentCommand,
 } from './fulfillment.js';
+import {
+  holdBusinessWriteFence,
+  WRITE_FENCE_REFUSAL_CODE,
+  WRITE_FENCE_REFUSAL_MESSAGE,
+  type AdmittingGeneration,
+} from './write-fence.js';
+
+/**
+ * WRITE-FENCE-1: the pointer generation that admitted a posting request
+ * (its view's pointer). Required on every posting entry, so no caller can
+ * post unfenced; the release is the registration's.
+ */
+export type PostingAdmission = Pick<AdmittingGeneration, 'pointerId' | 'fence'>;
 
 /**
  * The version this provider IMPLEMENTS, imported from the frozen contract that
@@ -951,8 +964,9 @@ export class PostgresInventoryPostingService {
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
     command: InventoryAdjustmentPostingCommandV1,
+    admission: PostingAdmission,
   ): Promise<InventoryAdjustmentPostingResultV1> {
-    return this.#post(context, actorEnvelope, {
+    return this.#post(context, actorEnvelope, admission, {
       command: validateAdjustmentCommand(command),
       family: this.#familyFor(authoredTransactionFamilyId),
       postingRole: 'adjustment',
@@ -963,8 +977,9 @@ export class PostgresInventoryPostingService {
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
     command: InventoryTransferPostingCommandV1,
+    admission: PostingAdmission,
   ): Promise<InventoryTransferPostingResultV1> {
-    return this.#post(context, actorEnvelope, {
+    return this.#post(context, actorEnvelope, admission, {
       command: validateTransferCommand(command),
       family: this.#familyFor(authoredTransactionFamilyId),
       postingRole: 'transfer',
@@ -975,10 +990,11 @@ export class PostgresInventoryPostingService {
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
     command: InventoryStockCountPostingCommandV2,
+    admission: PostingAdmission,
   ): Promise<InventoryStockCountPostingResultV1> {
     const family = this.#familyFor(stockCountFamilyId);
     const parsed = validateStockCountCommand(family, command);
-    return this.#post(context, actorEnvelope, {
+    return this.#post(context, actorEnvelope, admission, {
       command: parsed,
       family,
       postingRole: parsed.kind === 'initial' ? 'count' : 'correction',
@@ -1001,6 +1017,7 @@ export class PostgresInventoryPostingService {
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
     command: GoodsReceiptCommand,
+    admission: PostingAdmission,
   ): Promise<InventoryPostingResultV1> {
     const family = this.#familyFor('goods_receipt');
     validateCommandEnvelope(
@@ -1101,7 +1118,7 @@ export class PostgresInventoryPostingService {
         };
       }),
     };
-    return this.#post(context, actorEnvelope, {
+    return this.#post(context, actorEnvelope, admission, {
       command: derived,
       family,
       postingRole: 'receipt',
@@ -1112,6 +1129,7 @@ export class PostgresInventoryPostingService {
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
     command: ShipmentCommand,
+    admission: PostingAdmission,
   ): Promise<InventoryPostingResultV1> {
     const family = this.#familyFor('shipment');
     validateCommandEnvelope(
@@ -1197,7 +1215,7 @@ export class PostgresInventoryPostingService {
         };
       }),
     };
-    return this.#post(context, actorEnvelope, {
+    return this.#post(context, actorEnvelope, admission, {
       command: derived,
       family,
       postingRole: 'shipment',
@@ -1215,6 +1233,7 @@ export class PostgresInventoryPostingService {
   async #post(
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
+    admission: PostingAdmission,
     posting: ParsedPosting,
   ): Promise<InventoryPostingResultV1> {
     assertTrustedRequestContext(context);
@@ -1289,6 +1308,21 @@ export class PostgresInventoryPostingService {
       }
 
       await assertActiveRelease(client, context, this.registration);
+      // WRITE-FENCE-1 (ruling A1): the one exact-generation fence, after the
+      // stored-receipt miss and before any posting row lock. The admitting
+      // pointer and fence come from the request, so a pointer that moved and
+      // came back (R1 -> R2 -> R1) refuses too: the fence is a new number.
+      if (
+        !(await holdBusinessWriteFence(client, {
+          pointerId: admission.pointerId,
+          releaseId: this.registration.releaseId,
+          fence: admission.fence,
+        }))
+      )
+        throw postingError(
+          WRITE_FENCE_REFUSAL_CODE,
+          WRITE_FENCE_REFUSAL_MESSAGE,
+        );
       const recordedAt = canonicalInstant(
         this.recordedAtAuthority.currentInstant(),
         'recordedAt authority',

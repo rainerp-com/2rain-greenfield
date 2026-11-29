@@ -1,4 +1,5 @@
 // postgres-suite: postgres-inventory
+import { liveAdmission } from '../helpers/posting-admission.js';
 import { activateInventoryFixture } from '../helpers/verified-fixture-release.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -323,6 +324,7 @@ test('reconciliation names divergence, confirms consistency, repairs nothing, an
         scopeA.context,
         actor,
         consistentAdjustment,
+        await liveAdmission(postingService, scopeA.context),
       );
 
       const divergentAdjustment = adjustmentCommand({
@@ -342,6 +344,7 @@ test('reconciliation names divergence, confirms consistency, repairs nothing, an
         scopeA.context,
         actor,
         divergentAdjustment,
+        await liveAdmission(postingService, scopeA.context),
       );
 
       const transfer = transferCommand({
@@ -351,7 +354,12 @@ test('reconciliation names divergence, confirms consistency, repairs nothing, an
         transactionId: transferTransactionId,
       });
       await seedTransferDraft(runtimePool, scopeA, binding, transfer);
-      await postingService.postTransfer(scopeA.context, actor, transfer);
+      await postingService.postTransfer(
+        scopeA.context,
+        actor,
+        transfer,
+        await liveAdmission(postingService, scopeA.context),
+      );
 
       // --- a real aggregate read, so one anchor exists that somebody read ---
       const cacheObservations: AggregateCacheObservation[] = [];
@@ -1171,6 +1179,7 @@ test('reconciliation names divergence, confirms consistency, repairs nothing, an
             scopeA.context,
             actor,
             witnessAdjustment,
+            await liveAdmission(postingService, scopeA.context),
           );
           const witnessBalance = await invokeOnHand(gateway, view, {
             itemId: itemPrimary,

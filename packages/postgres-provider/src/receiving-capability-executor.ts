@@ -421,6 +421,7 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
       request.context,
       await this.context.actorIssuer.issue(request.context),
       command,
+      request.view.pointer,
     );
     const scope = request.readBackDefinition.legalEntityScope;
     if (!scope || scope.cardinality !== 'exactlyOne')

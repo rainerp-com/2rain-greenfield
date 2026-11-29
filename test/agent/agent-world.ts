@@ -60,6 +60,8 @@ export interface AgentWorld {
       actor?: DemoActor;
       channel?: 'AGENT' | 'UI';
       idempotencyKey?: string;
+      /** Runs after the request's view is admitted, before it is invoked. */
+      afterAdmission?: () => Promise<void>;
     },
   ): Promise<SemanticOperationResultEnvelope>;
   create(
@@ -161,7 +163,8 @@ export function worldOver(
     headers: { cookie: `northstar-demo-actor=${actor}` },
   });
   const invoke: AgentWorld['invoke'] = (local, input, options = {}) =>
-    runtime.entry.run(headers(options.actor ?? 'manager'), (view) => {
+    runtime.entry.run(headers(options.actor ?? 'manager'), async (view) => {
+      await options.afterAdmission?.();
       const operationId = `${NS}:operation.${local}`;
       const operation = parsePinnedOperationCatalog(
         view.projections.operation.payload,

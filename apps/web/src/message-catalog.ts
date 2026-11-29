@@ -340,6 +340,17 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'Legal entity unavailable for new work',
     subject: 'legalEntityId',
   },
+  // WRITE-FENCE-1: the live release moved while the write was in flight. The
+  // write rolled back and stored nothing; submitting again is safe.
+  OPERATION_RELEASE_MOVED: {
+    consequence: 'advisory',
+    detail:
+      'The app was updated while this change was being saved, so nothing was saved.',
+    nextAction: 'Save again; the change is checked against the updated app.',
+    placements: ['page'],
+    sentence: 'App updated, save again',
+    subject: null,
+  },
   OPERATION_REFUSED: {
     consequence: 'blocking',
     detail:
@@ -627,6 +638,7 @@ export const OPERATION_DIAGNOSTIC_CODES = Object.freeze([
   'OPERATION_LEGAL_ENTITY_INACTIVE',
   'OPERATION_PERMISSION_DENIED',
   'OPERATION_REFUSED',
+  'OPERATION_RELEASE_MOVED',
   'OPERATION_UNAVAILABLE',
   'OPERATION_UNSUPPORTED',
 ] as const satisfies readonly SurfaceMessageCode[]);

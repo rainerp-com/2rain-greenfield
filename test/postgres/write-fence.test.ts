@@ -1,27 +1,35 @@
-// postgres-suite: postgres-38 (estimate 240 s)
+// postgres-suite: postgres-38 (estimate 400 s)
 /**
- * WRITE-FENCE-1 on PostgreSQL (docs/design-notes/WRITE-FENCE-1.md): an
- * ordinary UI write races a release swap whose live-row check (X12) refuses
- * a stored-computation change over records. Two transactions, both orders:
+ * WRITE-FENCE-1 on PostgreSQL (docs/design-notes/WRITE-FENCE-1.md). Every
+ * business write holds the pointer generation that admitted it FOR SHARE to
+ * commit, so a release swap either waits for it or the write refuses by name
+ * and stores nothing. Each interleaving is forced by a blocker session that
+ * holds the lock the next step needs, never by timing.
  *
- *  (B) the write is admitted under the old release and paused before its
- *      fence; the swap commits; the write then refuses by name and stores
- *      nothing (without the fence it would commit a row under a release that
- *      is no longer live).
- *  (A) the write holds its fence and is paused before commit; the swap waits
- *      on the pointer row, then sees the committed row and refuses (without
- *      the fence it would swap over the uncommitted row).
- *
- * A third session (the blocker) holds the lock the write needs next, so each
- * interleaving is forced, not timed.
+ * Rental runtime (a stored computation whose swap the X12 live-row check
+ * refuses over records):
+ *  (B)  generic writer admitted under the old release, paused before its
+ *       fence; the swap commits; the write refuses and stores nothing.
+ *  (A)  generic writer holds its fence, paused before commit; the swap waits,
+ *       then sees the committed row and refuses.
+ *  (C)  ruling A3: an update blocked at its owner-row lock already holds the
+ *       fence, so the swap waits for it (pointer before owner row).
+ *  (D)  ruling A7: an ordinary replay across a swap returns its receipt and
+ *       writes nothing.
+ *  (E)  ruling A4: the swap's pool defaults to REPEATABLE READ; the swap still
+ *       sees a row committed while it waited for the pointer.
+ *  (F)  ruling A8: a swap starved by an in-flight write ends as a retryable
+ *       result (Customize: "Waiting for in-flight changes"), not a hang.
+ * The executor, posting and pilot-login families: write-fence-world.test.ts.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import type { Pool } from 'pg';
+import pg from 'pg';
 
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { startRuntime } from '../helpers/customization-fixture.js';
 import {
@@ -31,7 +39,7 @@ import {
 import {
   h,
   l,
-  NS,
+  NS as RENTAL_NS,
   PARENT,
   rentalApplication,
 } from '../helpers/line-totals-fixture.js';
@@ -39,42 +47,18 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
-
-type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
-const settle = <T>(promise: Promise<T>): Promise<Settled<T>> =>
-  promise.then(
-    (value) => ({ ok: true as const, value }),
-    (error: unknown) => ({ ok: false as const, error }),
-  );
-const codeOf = (outcome: Settled<unknown>): string | undefined =>
-  outcome.ok
-    ? (outcome.value as { error?: { code?: string } } | undefined)?.error?.code
-    : (outcome.error as { code?: string }).code;
-
-/** Resolves once `count` lock requests wait, or `settled` finishes first. */
-async function waiters(
-  pool: Pool,
-  count: number,
-  settled: Promise<unknown>,
-): Promise<boolean> {
-  let done = false;
-  void settled.finally(() => {
-    done = true;
-  });
-  for (let attempt = 0; attempt < 600; attempt += 1) {
-    const result = await pool.query<{ waiting: string }>(
-      'SELECT count(*) AS waiting FROM pg_locks WHERE NOT granted',
-    );
-    if (Number(result.rows[0]?.waiting) >= count) return true;
-    if (done) return false;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  return false;
-}
+import {
+  codeOf,
+  holding,
+  settle,
+  trustKeyLock,
+  waiters,
+  within,
+} from '../helpers/write-fence-race.js';
 
 test(
-  'WRITE-FENCE-1: a UI write racing a swap either commits before the swap sees it or refuses after; never under a release that is no longer live',
-  { timeout: 900_000 },
+  'WRITE-FENCE-1: a generic write racing a swap either commits before the swap sees it or refuses after; the swap waits at READ COMMITTED, bounded',
+  { timeout: 1_200_000 },
   async () => {
     await withEphemeralPostgres(
       'write-fence',
@@ -84,12 +68,27 @@ test(
         const runtime = await startRuntime(databaseUrl, 'write-fence', {
           compiledApplication,
         });
+        // Ruling A4: a swap pool whose default isolation is REPEATABLE READ.
+        const runtimeUrl = new URL(databaseUrl);
+        runtimeUrl.username = 'north_star_runtime';
+        const repeatableRead = new pg.Pool({
+          connectionString: runtimeUrl.href,
+          max: 2,
+          options: '-c default_transaction_isolation=repeatable\\ read',
+        });
         try {
           const world = worldOver(runtime, String(connection.database));
           const opened = await openCustomizeService({
             databaseUrl,
             tenantSlug: 'write-fence',
             compiledApplication: compiledApplication as never,
+          });
+          const openedRepeatable = await openCustomizeService({
+            databaseUrl,
+            tenantSlug: 'write-fence',
+            compiledApplication: compiledApplication as never,
+            activationKernel: () =>
+              new PostgresReleaseActivationService(repeatableRead),
           });
           try {
             const service = opened.service;
@@ -102,7 +101,7 @@ test(
                 {
                   kind: 'addDerivedValue',
                   schemaVersion: 'v6',
-                  entity: `${NS}:entity.custom_rental_contract_lines`,
+                  entity: `${RENTAL_NS}:entity.custom_rental_contract_lines`,
                   value: { kind: 'createOnly', fieldId: l(field) },
                 },
                 'visualBuilder',
@@ -112,11 +111,15 @@ test(
               await service.approve(change.patchId);
               return change.patchId;
             };
-            const header = await world.invoke('custom_rental_contract_create', {
+            const headerInput = (name: string) => ({
               recordId: randomUUID(),
               legalEntityId: COMPANY,
-              values: { [h('name')]: 'Spring hire', [h('currency')]: 'USD' },
+              values: { [h('name')]: name, [h('currency')]: 'USD' },
             });
+            const header = await world.invoke(
+              'custom_rental_contract_create',
+              headerInput('Spring hire'),
+            );
             assert.equal(header.outcome, 'succeeded', JSON.stringify(header));
             const lineInput = (n: string) => ({
               recordId: randomUUID(),
@@ -129,18 +132,23 @@ test(
               },
               relations: { [PARENT]: header.readBack!.recordId },
             });
+            const headers = physicalNameFor(
+              'table',
+              `${RENTAL_NS}:entity.custom_rental_contract`,
+            );
             const lines = physicalNameFor(
               'table',
-              `${NS}:entity.custom_rental_contract_lines`,
+              `${RENTAL_NS}:entity.custom_rental_contract_lines`,
             );
             const { tenantId, environmentId } = world.runtime.identity;
+            const scope = { tenantId, environmentId };
             // Live rows of the tenant's environment, the kernel probe's own
             // rule: release verification archives the records it arranges.
-            const lineCount = async (recordId?: string) =>
+            const count = async (table: string, recordId?: string) =>
               Number(
                 (
                   await pool.query<{ n: string }>(
-                    `SELECT count(*) AS n FROM north_star_module.${lines}
+                    `SELECT count(*) AS n FROM north_star_module.${table}
                       WHERE tenant_id = $1 AND environment_id = $2
                         AND ${recordId ? 'record_id = $3' : 'archived_at IS NULL'}`,
                     recordId
@@ -149,53 +157,61 @@ test(
                   )
                 ).rows[0]?.n,
               );
+            const lineCount = (recordId?: string) => count(lines, recordId);
+
+            // (D) part 1: an ordinary header create under the release (B)
+            // swaps away from; replayed after that swap below.
+            const replayKey = randomUUID();
+            const replayInput = headerInput('Replayed hire');
+            const original = await world.invoke(
+              'custom_rental_contract_create',
+              replayInput,
+              { idempotencyKey: replayKey },
+            );
+            assert.equal(original.outcome, 'succeeded');
 
             // (B) swap first. The blocker holds the write's idempotency
             // serializer, which the trust service takes before the fence.
             const first = await createOnly('item');
             let racedId = '';
             const key = randomUUID();
-            const blockerB = await pool.connect();
-            try {
-              await blockerB.query('BEGIN');
-              await blockerB.query(
-                'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
-                [
-                  [
-                    tenantId.toLowerCase(),
-                    environmentId.toLowerCase(),
-                    `${NS}:operation.custom_rental_contract_lines_create`,
+            await holding(
+              pool,
+              (blocker) =>
+                blocker.query(
+                  'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+                  trustKeyLock(
+                    scope,
+                    `${RENTAL_NS}:operation.custom_rental_contract_lines_create`,
                     key,
-                  ].join('\u001f'),
-                ],
-              );
-              const raced = lineInput('1');
-              racedId = raced.recordId;
-              const write = settle(
-                world.invoke('custom_rental_contract_lines_create', raced, {
-                  idempotencyKey: key,
-                }),
-              );
-              assert.ok(
-                await waiters(pool, 1, write),
-                'the write did not pause at its idempotency serializer',
-              );
-              const swapped = await settle(service.activate(first));
-              assert.ok(
-                swapped.ok,
-                `the swap over an empty table was refused: ${String(codeOf(swapped))}`,
-              );
-              await blockerB.query('COMMIT');
-              const late = await write;
-              assert.equal(
-                codeOf(late),
-                'MODULE_WRITE_RELEASE_MOVED',
-                `a write admitted under the old release was not refused after the swap: ${JSON.stringify(late)}`,
-              );
-            } finally {
-              await blockerB.query('ROLLBACK').catch(() => undefined);
-              blockerB.release();
-            }
+                  ),
+                ),
+              async (release) => {
+                const raced = lineInput('1');
+                racedId = raced.recordId;
+                const write = settle(
+                  world.invoke('custom_rental_contract_lines_create', raced, {
+                    idempotencyKey: key,
+                  }),
+                );
+                assert.ok(
+                  await waiters(pool, 1, write),
+                  'the write did not pause at its idempotency serializer',
+                );
+                const swapped = await settle(service.activate(first));
+                assert.ok(
+                  swapped.ok,
+                  `the swap over an empty table was refused: ${String(codeOf(swapped))}`,
+                );
+                await release();
+                const late = await write;
+                assert.equal(
+                  codeOf(late),
+                  'MODULE_WRITE_RELEASE_MOVED',
+                  `a write admitted under the old release was not refused after the swap: ${JSON.stringify(late)}`,
+                );
+              },
+            );
             assert.equal(
               await lineCount(racedId),
               0,
@@ -203,15 +219,39 @@ test(
             );
             assert.equal(await lineCount(), 0);
 
+            // (D) part 2: the same request after the swap returns its stored
+            // receipt; nothing is written twice and nothing refuses.
+            const headersBefore = await count(headers);
+            const replayed = await world.invoke(
+              'custom_rental_contract_create',
+              replayInput,
+              { idempotencyKey: replayKey },
+            );
+            assert.equal(
+              replayed.outcome,
+              'succeeded',
+              `an ordinary replay across a swap did not return its receipt: ${JSON.stringify(replayed)}`,
+            );
+            assert.equal(
+              replayed.trust?.invocationId,
+              original.trust?.invocationId,
+              'the replay wrote fresh evidence',
+            );
+            assert.equal(await count(headers), headersBefore);
+
+            // Every later change is approved now, while the table is empty.
+            const second = await createOnly('days');
+            const third = await createOnly('daily_rate');
+            const fourth = await createOnly('discount');
+            const fifth = await createOnly('line_number');
+
             // (A) write first. The blocker holds the header table, whose row
             // a line write locks after its fence (ADR-0094 obligation 9).
-            const second = await createOnly('days');
-            const blockerA = await pool.connect();
-            try {
-              await blockerA.query('BEGIN');
-              await blockerA.query(
-                `LOCK TABLE north_star_module.${physicalNameFor('table', `${NS}:entity.custom_rental_contract`)} IN EXCLUSIVE MODE`,
+            const holdHeaders = (blocker: pg.PoolClient) =>
+              blocker.query(
+                `LOCK TABLE north_star_module.${headers} IN EXCLUSIVE MODE`,
               );
+            await holding(pool, holdHeaders, async (release) => {
               const write = settle(
                 world.invoke(
                   'custom_rental_contract_lines_create',
@@ -224,7 +264,7 @@ test(
               );
               const swap = settle(service.activate(second));
               const waited = await waiters(pool, 2, swap);
-              await blockerA.query('COMMIT');
+              await release();
               const saved = await write;
               assert.ok(
                 saved.ok && saved.value.outcome === 'succeeded',
@@ -240,15 +280,123 @@ test(
                 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS',
                 'the swap went live over a row its check could not see',
               );
-            } finally {
-              await blockerA.query('ROLLBACK').catch(() => undefined);
-              blockerA.release();
-            }
+            });
             assert.equal(await lineCount(), 1);
+
+            // (C) ruling A3: an update of the header blocked at its owner
+            // row already holds its fence, so a swap waits for it.
+            const headerId = header.readBack!.recordId;
+            await holding(
+              pool,
+              (blocker) =>
+                blocker.query(
+                  `SELECT 1 FROM north_star_module.${headers}
+                    WHERE tenant_id = $1 AND environment_id = $2
+                      AND record_id = $3 FOR UPDATE`,
+                  [tenantId, environmentId, headerId],
+                ),
+              async (release) => {
+                const current = await world.read(
+                  'custom_rental_contract',
+                  headerId,
+                );
+                const write = settle(
+                  world.invoke('custom_rental_contract_update', {
+                    recordId: headerId,
+                    expectedRevision: current.revision,
+                    patch: { [h('name')]: 'Spring hire, revised' },
+                  }),
+                );
+                assert.ok(
+                  await waiters(pool, 1, write),
+                  'the update did not pause at its owner row',
+                );
+                const swap = settle(service.activate(third));
+                const waited = await waiters(pool, 2, swap);
+                await release();
+                const saved = await write;
+                assert.ok(
+                  saved.ok && saved.value.outcome === 'succeeded',
+                  `the update did not commit: ${JSON.stringify(saved)}`,
+                );
+                await swap;
+                assert.ok(
+                  waited,
+                  'a write blocked at its owner row did not hold its fence: the fence comes after the owner lock',
+                );
+              },
+            );
+
+            // (E) ruling A4: the same interleaving as (A), the swap on a
+            // pool that defaults to REPEATABLE READ.
+            await holding(pool, holdHeaders, async (release) => {
+              const write = settle(
+                world.invoke(
+                  'custom_rental_contract_lines_create',
+                  lineInput('3'),
+                ),
+              );
+              assert.ok(await waiters(pool, 1, write));
+              const swap = settle(openedRepeatable.service.activate(fourth));
+              const waited = await waiters(pool, 2, swap);
+              await release();
+              const saved = await write;
+              assert.ok(saved.ok && saved.value.outcome === 'succeeded');
+              const swapResult = await swap;
+              assert.ok(waited, 'the REPEATABLE READ swap did not wait');
+              assert.equal(
+                codeOf(swapResult),
+                'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS',
+                `the swap's snapshot predates its pointer wait and missed a committed row: ${JSON.stringify(swapResult)}`,
+              );
+            });
+
+            // (F) ruling A8: a write that holds its fence past the swap's
+            // lock timeout. The swap ends retryable, nothing swapped.
+            const pointerBefore = await world.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              async (view) => Promise.resolve(view.pointer.fence),
+            );
+            await holding(pool, holdHeaders, async (release) => {
+              const write = settle(
+                world.invoke(
+                  'custom_rental_contract_lines_create',
+                  lineInput('4'),
+                ),
+              );
+              assert.ok(await waiters(pool, 1, write));
+              const swap = settle(service.activate(fifth));
+              const starved = await within(swap, 120_000);
+              await release();
+              assert.ok(
+                starved !== 'pending',
+                'the swap waited on an in-flight write without a bound',
+              );
+              assert.equal(
+                codeOf(starved),
+                'CUSTOMIZE_ACTIVATION_WAITING',
+                `a starved swap did not end as a retryable wait: ${JSON.stringify(starved)}`,
+              );
+              assert.match(
+                (starved as { error: Error }).error.message,
+                /^Waiting for in-flight changes/u,
+              );
+              assert.ok((await write).ok);
+            });
+            const pointerAfter = await world.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              async (view) => Promise.resolve(view.pointer.fence),
+            );
+            assert.equal(pointerAfter, pointerBefore, 'a starved swap moved');
+            // Retried once the write is done, the same change settles.
+            const retried = await settle(service.activate(fifth));
+            assert.notEqual(codeOf(retried), 'CUSTOMIZE_ACTIVATION_WAITING');
           } finally {
+            await openedRepeatable.close();
             await opened.close();
           }
         } finally {
+          await repeatableRead.end();
           await runtime.close();
         }
       },

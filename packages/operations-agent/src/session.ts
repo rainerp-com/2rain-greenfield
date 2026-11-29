@@ -2295,6 +2295,25 @@ export class OperationsAgentSession {
         });
       } catch (error) {
         stopped = true;
+        // WRITE-FENCE-1: the live release moved while this step was saving.
+        // It rolled back and stored nothing, so it is retryable: the plan is
+        // replanned on the current release, exactly as for a release change
+        // seen before the step.
+        if (releaseMovedDuringWrite(error)) {
+          releaseChanged = await this.#run((view) =>
+            Promise.resolve(releaseOf(view)),
+          );
+          results.push({
+            step: step.step,
+            operationId: step.operation.operationId,
+            outcome: 'not-run',
+            recordId: null,
+            revision: null,
+            error:
+              'the active release changed while this step was saving; nothing was written',
+          });
+          continue;
+        }
         results.push({
           step: step.step,
           operationId: step.operation.operationId,
@@ -2917,6 +2936,16 @@ function sameRelease(a: PlanRelease, b: PlanRelease): boolean {
  * The typed, recoverable answer when the active release changed after the
  * plan was made: nothing more runs; what already committed is listed.
  */
+/** The writers' retryable fence refusal (WRITE-FENCE-1), by its stable code. */
+function releaseMovedDuringWrite(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'MODULE_WRITE_RELEASE_MOVED'
+  );
+}
+
 function replanResult(
   plan: StoredPlan,
   now: PlanRelease,

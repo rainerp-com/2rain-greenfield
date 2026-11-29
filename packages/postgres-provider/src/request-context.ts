@@ -154,6 +154,30 @@ export function detachedFromReadSnapshot<T>(
   return requestEvidence.exit(() => heldSnapshots.exit(work));
 }
 
+export type TransactionIsolationLevel = 'READ COMMITTED' | 'REPEATABLE READ';
+const ISOLATION = Symbol('north_star.transactionIsolation');
+
+/**
+ * Tags a transaction body with the isolation level its BEGIN must name,
+ * whatever the pool's default (WRITE-FENCE-1 ruling A4: the release swap
+ * reads after its pointer lock and must see writes committed while it
+ * waited). Every trusted transaction runner honours the tag; a body checks
+ * `current_setting('transaction_isolation')` itself.
+ */
+export function atIsolation<T, F extends (client: PoolClient) => Promise<T>>(
+  level: TransactionIsolationLevel,
+  run: F,
+): F {
+  return Object.assign(run, { [ISOLATION]: level });
+}
+
+function beginStatement(run: unknown): string {
+  const level = (run as { [ISOLATION]?: TransactionIsolationLevel })[ISOLATION];
+  return level === 'READ COMMITTED' || level === 'REPEATABLE READ'
+    ? `BEGIN ISOLATION LEVEL ${level}`
+    : 'BEGIN';
+}
+
 async function runTrustedTransaction<T>(
   pool: Pool,
   context: TrustedRequestContext,
@@ -169,7 +193,7 @@ async function runTrustedTransaction<T>(
   let transactionOpen = false;
 
   try {
-    await client.query('BEGIN');
+    await client.query(beginStatement(run));
     transactionOpen = true;
     if (remainingMilliseconds)
       await setTransactionDeadline(client, remainingMilliseconds);

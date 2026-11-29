@@ -331,11 +331,13 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
             request.context,
             actor,
             command.command,
+            request.view.pointer,
           )
         : await this.#posting.postAdjustment(
             request.context,
             actor,
             command.command,
+            request.view.pointer,
           );
     let readBack;
     try {
@@ -385,6 +387,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
               request.context,
               await this.context.actorIssuer.issue(request.context),
               stockCountPostingCommand(request, input, count.hydrated),
+              request.view.pointer,
             )
           ).trust
         : await executeStockCountChange(

@@ -352,6 +352,8 @@ export async function executeStockCountChange(
       inputDigest: request.inputDigest,
       releaseContentHash: request.view.release.contentHash,
       releaseId: request.view.release.releaseId,
+      pointerId: request.view.pointer.pointerId,
+      fence: request.view.pointer.fence,
     },
     async (client) => {
       // Read before the module role is assumed: the configuration is the

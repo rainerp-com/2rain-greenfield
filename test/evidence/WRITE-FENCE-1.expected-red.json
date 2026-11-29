@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "WRITE-FENCE-1",
+  "entries": [
+    {
+      "name": "write-fence-generic-writer-dropped",
+      "claim": "Every fresh write through the trust service (UI, AGENT, workflow, every capability executor) holds its admitting pointer generation FOR SHARE to commit, so a write admitted before a swap that already committed refuses and stores nothing.",
+      "file": "packages/postgres-provider/src/trust/postgres-trust-service.ts",
+      "original": "      if (\n        fenced &&\n        !(await holdBusinessWriteFence(client, {\n          pointerId: binding.pointerId,\n          releaseId: binding.releaseId,\n          fence: binding.fence,\n        }))\n      )\n        throw new BusinessWriteFenceError(binding.actionId);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/write-fence.test.ts"],
+        "namePattern": "a generic write racing a swap"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/write-fence.test.ts",
+          "name": "WRITE-FENCE-1: a generic write racing a swap either commits before the swap sees it or refuses after; the swap waits at READ COMMITTED, bounded",
+          "expected": "a write admitted under the old release was not refused after the swap"
+        }
+      ]
+    },
+    {
+      "name": "write-fence-inventory-posting-dropped",
+      "claim": "Inventory posting owns its transaction and takes the same exact-generation fence after its receipt miss, so a posting admitted under R1 refuses after R1 -> R2 -> R1 although R1 is live again.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      if (\n        !(await holdBusinessWriteFence(client, {\n          pointerId: admission.pointerId,\n          releaseId: this.registration.releaseId,\n          fence: admission.fence,\n        }))\n      )\n        throw postingError(\n          WRITE_FENCE_REFUSAL_CODE,\n          WRITE_FENCE_REFUSAL_MESSAGE,\n        );\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/write-fence-world.test.ts"],
+        "namePattern": "a capability executor and inventory posting"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/write-fence-world.test.ts",
+          "name": "WRITE-FENCE-1: a capability executor and inventory posting admitted before a swap refuse after it, even when the release returns; the pilot runtime login is fenced too",
+          "expected": "a posting admitted under R1 committed after R1 -> R2 -> R1"
+        }
+      ]
+    },
+    {
+      "name": "write-fence-after-owner-lock",
+      "claim": "A receipt miss takes its fence before any allocation, owner or template row lock, so a write blocked at its owner row already holds the pointer and the swap waits for it (one lock order: pointer before owner row).",
+      "file": "packages/postgres-provider/src/trust/postgres-trust-service.ts",
+      "original": "      if (\n        fenced &&\n        !(await holdBusinessWriteFence(client, {\n          pointerId: binding.pointerId,\n          releaseId: binding.releaseId,\n          fence: binding.fence,\n        }))\n      )\n        throw new BusinessWriteFenceError(binding.actionId);\n      await lockAfterFence?.(client);\n      await authorizeBeforeReplay?.(client);\n",
+      "replacement": "      await lockAfterFence?.(client);\n      await authorizeBeforeReplay?.(client);\n      if (\n        fenced &&\n        !(await holdBusinessWriteFence(client, {\n          pointerId: binding.pointerId,\n          releaseId: binding.releaseId,\n          fence: binding.fence,\n        }))\n      )\n        throw new BusinessWriteFenceError(binding.actionId);\n",
+      "test": {
+        "files": ["test/postgres/write-fence.test.ts"],
+        "namePattern": "a generic write racing a swap"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/write-fence.test.ts",
+          "name": "WRITE-FENCE-1: a generic write racing a swap either commits before the swap sees it or refuses after; the swap waits at READ COMMITTED, bounded",
+          "expected": "a write blocked at its owner row did not hold its fence"
+        }
+      ]
+    },
+    {
+      "name": "write-fence-verifier-exemption-reachable",
+      "claim": "Only the verifier-only constructor builds an unfenced trust service; an ordinary interpreter's writes are fenced, so no option or mode can reach the verifier exemption.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    this.#trust = new PostgresTrustService(pool);\n",
+      "replacement": "    this.#trust = PostgresTrustService.forReleaseVerification(pool);\n",
+      "test": {
+        "files": ["test/postgres/write-fence.test.ts"],
+        "namePattern": "a generic write racing a swap"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/write-fence.test.ts",
+          "name": "WRITE-FENCE-1: a generic write racing a swap either commits before the swap sees it or refuses after; the swap waits at READ COMMITTED, bounded",
+          "expected": "a write admitted under the old release was not refused after the swap"
+        }
+      ]
+    },
+    {
+      "name": "write-fence-swap-repeatable-read",
+      "claim": "The swap begins at READ COMMITTED, so its live-row check, read after the pointer lock, sees a row a fenced writer committed while the swap waited; at REPEATABLE READ the snapshot predates the wait and the swap goes live over the row.",
+      "file": "packages/postgres-provider/src/release-activation-service.ts",
+      "original": "const SWAP_ISOLATION_LEVEL: TransactionIsolationLevel = 'READ COMMITTED';",
+      "replacement": "const SWAP_ISOLATION_LEVEL: TransactionIsolationLevel = 'REPEATABLE READ';",
+      "test": {
+        "files": ["test/postgres/write-fence.test.ts"],
+        "namePattern": "a generic write racing a swap"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/write-fence.test.ts",
+          "name": "WRITE-FENCE-1: a generic write racing a swap either commits before the swap sees it or refuses after; the swap waits at READ COMMITTED, bounded",
+          "expected": "the swap went live over a row its check could not see"
+        }
+      ]
+    },
+    {
+      "name": "write-fence-swap-no-lock-timeout",
+      "claim": "Every swap lock wait is bounded by lock_timeout, so a swap starved by in-flight writes ends as a retryable result (Customize: Waiting for in-flight changes) instead of waiting without bound.",
+      "file": "packages/postgres-provider/src/release-activation-service.ts",
+      "original": "        await client.query(\"SELECT set_config('lock_timeout', $1, true)\", [\n          SWAP_LOCK_TIMEOUT,\n        ]);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/write-fence.test.ts"],
+        "namePattern": "a generic write racing a swap"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/write-fence.test.ts",
+          "name": "WRITE-FENCE-1: a generic write racing a swap either commits before the swap sees it or refuses after; the swap waits at READ COMMITTED, bounded",
+          "expected": "the swap waited on an in-flight write without a bound"
+        }
+      ]
+    }
+  ]
+}

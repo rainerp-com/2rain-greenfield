@@ -30,7 +30,14 @@ import {
   withIdempotentTransaction,
   withTrustedRequestTransaction,
 } from '../request-context.js';
+import {
+  BusinessWriteFenceError,
+  holdBusinessWriteFence,
+} from '../write-fence.js';
 import { assertTrustedActorEnvelope } from './trusted-actor-envelope.js';
+
+/** Trust services built by `forReleaseVerification` only (ruling A6). */
+const VERIFIER_TRUST_SERVICES = new WeakSet<PostgresTrustService>();
 
 export interface AcceptedMutationReceipt<TMutationResult> {
   readonly changeDocumentId: string;
@@ -169,12 +176,26 @@ export class PostgresTrustService {
     });
   }
 
+  /**
+   * The verifier-only constructor (WRITE-FENCE-1 ruling A6). Release
+   * verification arranges records for a candidate that is by design not live,
+   * so its writes are the only ones not fenced to the live generation. The
+   * exemption is reachable only through this factory, which an architecture
+   * test (write-fence-placement) confines to the release verification service;
+   * no option, binding field or document-number mode can disable the fence.
+   */
+  static forReleaseVerification(pool: Pool): PostgresTrustService {
+    const service = new PostgresTrustService(pool);
+    VERIFIER_TRUST_SERVICES.add(service);
+    return service;
+  }
+
   async executeIdempotentAcceptedMutation<TMutationResult>(
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
     binding: IdempotentMutationBinding,
     mutate: IdempotentBusinessMutation<TMutationResult>,
-    serializeBeforeIdempotency?: BusinessMutation<void>,
+    lockAfterFence?: BusinessMutation<void>,
     authorizeBeforeReplay?: BusinessMutation<void>,
     readReplay?: (
       client: PoolClient,
@@ -183,19 +204,18 @@ export class PostgresTrustService {
   ): Promise<AcceptedMutationReceipt<TMutationResult>> {
     assertExecutionAuthority(context, actorEnvelope);
     validateIdempotencyBinding(binding);
+    const fenced = !VERIFIER_TRUST_SERVICES.has(this);
     return withIdempotentTransaction(this.pool, context, async (client) => {
-      // Stock-affecting domain capabilities must establish the canonical stock
-      // serializer before any request-key or row lock. Ordinary trust callers
-      // omit this hook and retain the existing transaction order.
-      await serializeBeforeIdempotency?.(client);
       await lockIdempotencyBinding(client, context, binding);
-      await authorizeBeforeReplay?.(client);
       const existing = await findIdempotencyReceipt<TMutationResult>(
         client,
         context,
         binding,
       );
       if (existing) {
+        // A stored receipt is no fresh write: it is authorized, then returned,
+        // and needs no fence (ruling A3/A7).
+        await authorizeBeforeReplay?.(client);
         if (
           existing.principal_id.toLowerCase() !==
           context.principalId.toLowerCase()
@@ -223,6 +243,21 @@ export class PostgresTrustService {
           recordedAt: existing.recorded_at.toISOString(),
         });
       }
+      // WRITE-FENCE-1: a miss is a fresh write. It holds its admitting
+      // generation before any allocation, owner, template or record row lock
+      // (pointer before policy epoch before record), so a swap waits for it
+      // or it refuses here, storing nothing.
+      if (
+        fenced &&
+        !(await holdBusinessWriteFence(client, {
+          pointerId: binding.pointerId,
+          releaseId: binding.releaseId,
+          fence: binding.fence,
+        }))
+      )
+        throw new BusinessWriteFenceError(binding.actionId);
+      await lockAfterFence?.(client);
+      await authorizeBeforeReplay?.(client);
       await assertPinnedRelease(client, context, binding);
       await client.query(
         "SELECT set_config('north_star.creation_action', $1, true)",
@@ -342,6 +377,10 @@ function validateIdempotencyBinding(binding: IdempotentMutationBinding): void {
   assertCanonicalId(binding.actionId, 'actionId');
   assertUuid(binding.idempotencyKey, 'idempotencyKey');
   assertUuid(binding.releaseId, 'releaseId');
+  assertUuid(binding.pointerId, 'pointerId');
+  if (!Number.isSafeInteger(binding.fence) || binding.fence < 0) {
+    throw new TypeError('fence must be a non-negative safe integer');
+  }
   if (!/^[0-9a-f]{64}$/.test(binding.inputDigest)) {
     throw new TypeError('inputDigest must be a lowercase SHA-256 digest');
   }

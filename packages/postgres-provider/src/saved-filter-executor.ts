@@ -257,6 +257,8 @@ export class PostgresSavedFilterExecutor
         inputDigest: request.inputDigest,
         releaseContentHash: request.view.release.contentHash,
         releaseId: request.view.release.releaseId,
+        pointerId: request.view.pointer.pointerId,
+        fence: request.view.pointer.fence,
       }),
       async (client) => {
         const release = await loadReleaseMetadata(client, request.view);

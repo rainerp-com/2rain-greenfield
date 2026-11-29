@@ -41,7 +41,11 @@ import {
 import type { Pool, PoolClient } from 'pg';
 
 import { assertNoLiveRowsUnderSwap } from './derived-value-admission.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import {
+  atIsolation,
+  withTrustedRequestTransaction,
+  type TransactionIsolationLevel,
+} from './request-context.js';
 import { authorizeReverseTransitionIfApplicable } from './release-reverse-transition-policy.js';
 
 const uuidPattern =
@@ -603,203 +607,223 @@ export class PostgresReleaseActivationService {
     context: TrustedRequestContext,
     command: ActivateReleaseCommand,
   ): Promise<SwapTransactionResult> {
-    return this.#transaction(this.pool, context, async (client) => {
-      const record = await loadAttemptRecord(
-        client,
-        context,
-        command.activationAttemptId,
-      );
-      assertExecutionPrincipal(context, record);
-
-      const existingReceipt = await loadSwapReceipt(
-        client,
-        command.activationAttemptId,
-      );
-      if (existingReceipt) {
-        return {
-          result: resultFromReceipt(context, existingReceipt),
-          swapped: true,
-        };
-      }
-      const existingOutcome = await loadOutcome(
-        client,
-        command.activationAttemptId,
-      );
-      if (existingOutcome) {
-        return {
-          result: resultFromOutcome(context, record, existingOutcome),
-          swapped: existingOutcome.outcome_code === 'SWAPPED',
-        };
-      }
-      if (record.recovery_of_attempt_id)
-        await lockPointerForReconciliation(client, context);
-      if (record.expected_release_id !== null) {
-        await authorizeReverseTransitionIfApplicable(client, context, {
-          recoveryOfAttemptId: record.recovery_of_attempt_id,
-          expectedPointerId: record.expected_pointer_id,
-          expectedFence: safeFence(record.expected_fence),
-          sourceReleaseId: record.expected_release_id,
-          targetReleaseId: record.target_release_id,
-        });
-      }
-
-      const epoch = await lockAuthorityEpoch(client, context.tenantId);
-      const approverEligible = await loadCurrentApproverEligibility(
-        client,
-        context.tenantId,
-        record.approving_human_id,
-        context.environmentId,
-      );
-      if (!approverEligible) {
-        return {
-          result: await this.#insertTerminalOutcome(
-            client,
-            context,
-            record,
-            'APPROVER_REVOCATION',
-          ),
-          swapped: false,
-        };
-      }
-      const control = await loadControlState(
-        client,
-        context,
-        record.rollout_id,
-      );
-      if (control.livePolicyDenied) {
-        return {
-          result: await this.#insertTerminalOutcome(
-            client,
-            context,
-            record,
-            'PRE_CAS_POLICY_DENY',
-          ),
-          swapped: false,
-        };
-      }
-      if (control.rolloutPaused) {
-        await insertPhaseReceipt(
+    return this.#transaction(
+      this.pool,
+      context,
+      atIsolation(SWAP_ISOLATION_LEVEL, async (client) => {
+        // WRITE-FENCE-1 ruling A8: every swap lock wait is bounded. Fenced
+        // writers hold the pointer FOR SHARE and PostgreSQL does not queue
+        // compatible lockers behind this FOR UPDATE, so a stream of overlapping
+        // writes could starve it; a timeout is 55P03, retryable (RECONCILING),
+        // and nothing is swapped.
+        await client.query("SELECT set_config('lock_timeout', $1, true)", [
+          SWAP_LOCK_TIMEOUT,
+        ]);
+        // Ruling A4: the swap reads after its pointer lock and must see the
+        // writes that committed while it waited. Under REPEATABLE READ its
+        // snapshot predates the wait and the live-row check sees an empty table.
+        await assertSwapIsolation(client);
+        const record = await loadAttemptRecord(
           client,
           context,
           command.activationAttemptId,
-          'ROLLOUT_PAUSED',
-          null,
         );
-        return {
-          result: runningResult(context, record, 'PAUSED'),
-          swapped: false,
-        };
-      }
-      const executorAuthorized = await loadCurrentExecutorAuthority(
-        client,
-        context.tenantId,
-        record.execution_principal_id,
-      );
-      if (!executorAuthorized) {
-        await insertPhaseReceipt(
+        assertExecutionPrincipal(context, record);
+
+        const existingReceipt = await loadSwapReceipt(
+          client,
+          command.activationAttemptId,
+        );
+        if (existingReceipt) {
+          return {
+            result: resultFromReceipt(context, existingReceipt),
+            swapped: true,
+          };
+        }
+        const existingOutcome = await loadOutcome(
+          client,
+          command.activationAttemptId,
+        );
+        if (existingOutcome) {
+          return {
+            result: resultFromOutcome(context, record, existingOutcome),
+            swapped: existingOutcome.outcome_code === 'SWAPPED',
+          };
+        }
+        // Ruling A5, ONE lock order for every swap (normal, recovery, staff):
+        // the activation authority epoch, then the pointer, then the policy
+        // epoch (staff eligibility takes it below, after the pointer). Writers
+        // take the pointer before the policy epoch too, so no cycle forms.
+        const epoch = await lockAuthorityEpoch(client, context.tenantId);
+        const locked = await lockPointerForReconciliation(client, context);
+        if (record.expected_release_id !== null) {
+          await authorizeReverseTransitionIfApplicable(client, context, {
+            recoveryOfAttemptId: record.recovery_of_attempt_id,
+            expectedPointerId: record.expected_pointer_id,
+            expectedFence: safeFence(record.expected_fence),
+            sourceReleaseId: record.expected_release_id,
+            targetReleaseId: record.target_release_id,
+          });
+        }
+
+        const approverEligible = await loadCurrentApproverEligibility(
+          client,
+          context.tenantId,
+          record.approving_human_id,
+          context.environmentId,
+        );
+        if (!approverEligible) {
+          return {
+            result: await this.#insertTerminalOutcome(
+              client,
+              context,
+              record,
+              'APPROVER_REVOCATION',
+            ),
+            swapped: false,
+          };
+        }
+        const control = await loadControlState(
           client,
           context,
-          command.activationAttemptId,
-          'EXECUTOR_UNAVAILABLE',
-          null,
+          record.rollout_id,
         );
-        return {
-          result: runningResult(context, record, 'EXECUTOR_UNAVAILABLE'),
-          swapped: false,
-        };
-      }
-      if (
-        safeFence(epoch.approver_policy_version) !==
-        safeFence(record.authority_policy_version)
-      ) {
-        return {
-          result: await this.#insertTerminalOutcome(
+        if (control.livePolicyDenied) {
+          return {
+            result: await this.#insertTerminalOutcome(
+              client,
+              context,
+              record,
+              'PRE_CAS_POLICY_DENY',
+            ),
+            swapped: false,
+          };
+        }
+        if (control.rolloutPaused) {
+          await insertPhaseReceipt(
             client,
             context,
-            record,
-            'OBSOLETE_POLICY',
-          ),
-          swapped: false,
-        };
-      }
+            command.activationAttemptId,
+            'ROLLOUT_PAUSED',
+            null,
+          );
+          return {
+            result: runningResult(context, record, 'PAUSED'),
+            swapped: false,
+          };
+        }
+        const executorAuthorized = await loadCurrentExecutorAuthority(
+          client,
+          context.tenantId,
+          record.execution_principal_id,
+        );
+        if (!executorAuthorized) {
+          await insertPhaseReceipt(
+            client,
+            context,
+            command.activationAttemptId,
+            'EXECUTOR_UNAVAILABLE',
+            null,
+          );
+          return {
+            result: runningResult(context, record, 'EXECUTOR_UNAVAILABLE'),
+            swapped: false,
+          };
+        }
+        if (
+          safeFence(epoch.approver_policy_version) !==
+          safeFence(record.authority_policy_version)
+        ) {
+          return {
+            result: await this.#insertTerminalOutcome(
+              client,
+              context,
+              record,
+              'OBSOLETE_POLICY',
+            ),
+            swapped: false,
+          };
+        }
 
-      const expiry = await client.query<{ expired: boolean }>(
-        `SELECT clock_timestamp() >=
+        const expiry = await client.query<{ expired: boolean }>(
+          `SELECT clock_timestamp() >=
                   $1::timestamptz - ($2::text || ' milliseconds')::interval
                   AS expired`,
-        [record.expires_at, APPROVAL_EXPIRY_SKEW_MARGIN_MILLISECONDS],
-      );
-      if (expiry.rows[0]?.expired !== false) {
-        return {
-          result: await this.#insertTerminalOutcome(
-            client,
-            context,
-            record,
-            'EXPIRED_APPROVAL',
-          ),
-          swapped: false,
-        };
-      }
-      if (!record.binding_valid) {
-        return {
-          result: await this.#insertTerminalOutcome(
-            client,
-            context,
-            record,
-            'INVALID_BINDING',
-          ),
-          swapped: false,
-        };
-      }
-      if (!record.readiness_valid || Number(record.target_artifact_count) < 1) {
-        return {
-          result: await this.#insertTerminalOutcome(
-            client,
-            context,
-            record,
-            'DEFINITIVE_BLOCKING_FAILURE',
-          ),
-          swapped: false,
-        };
-      }
-
-      const locked = await lockPointerForReconciliation(client, context);
-      if (
-        locked.release_id !== null &&
-        locked.release_id === record.expected_release_id &&
-        locked.release_id !== record.target_release_id
-      )
-        await assertNoLiveRowsUnderSwap(
-          client,
-          context,
-          locked.release_id,
-          record.target_release_id,
+          [record.expires_at, APPROVAL_EXPIRY_SKEW_MARGIN_MILLISECONDS],
         );
-      const pointer = await loadPointer(client, context);
-      if (
-        pointer.pointer_id !== record.expected_pointer_id ||
-        pointer.release_id !== record.expected_release_id ||
-        pointer.fence !== record.expected_fence
-      ) {
-        return {
-          result: await this.#insertTerminalOutcome(
+        if (expiry.rows[0]?.expired !== false) {
+          return {
+            result: await this.#insertTerminalOutcome(
+              client,
+              context,
+              record,
+              'EXPIRED_APPROVAL',
+            ),
+            swapped: false,
+          };
+        }
+        if (!record.binding_valid) {
+          return {
+            result: await this.#insertTerminalOutcome(
+              client,
+              context,
+              record,
+              'INVALID_BINDING',
+            ),
+            swapped: false,
+          };
+        }
+        if (
+          !record.readiness_valid ||
+          Number(record.target_artifact_count) < 1
+        ) {
+          return {
+            result: await this.#insertTerminalOutcome(
+              client,
+              context,
+              record,
+              'DEFINITIVE_BLOCKING_FAILURE',
+            ),
+            swapped: false,
+          };
+        }
+
+        if (
+          locked.release_id !== null &&
+          locked.release_id === record.expected_release_id &&
+          locked.release_id !== record.target_release_id
+        )
+          await assertNoLiveRowsUnderSwap(
             client,
             context,
-            record,
-            'STALE_POINTER',
-          ),
-          swapped: false,
-        };
-      }
+            locked.release_id,
+            record.target_release_id,
+          );
+        const pointer = await loadPointer(client, context);
+        if (
+          pointer.pointer_id !== record.expected_pointer_id ||
+          pointer.release_id !== record.expected_release_id ||
+          pointer.fence !== record.expected_fence
+        ) {
+          return {
+            result: await this.#insertTerminalOutcome(
+              client,
+              context,
+              record,
+              'STALE_POINTER',
+            ),
+            swapped: false,
+          };
+        }
 
-      const ids = {
-        historyId: randomUUID() as MintedUuid,
-        outboxId: randomUUID() as MintedUuid,
-        swapReceiptId: randomUUID() as MintedUuid,
-      };
-      const newFence = safeFence(record.expected_fence) + 1;
-      const cas = await client.query<PointerRow>(
-        `UPDATE platform.active_release_pointers AS pointer
+        const ids = {
+          historyId: randomUUID() as MintedUuid,
+          outboxId: randomUUID() as MintedUuid,
+          swapReceiptId: randomUUID() as MintedUuid,
+        };
+        const newFence = safeFence(record.expected_fence) + 1;
+        const cas = await client.query<PointerRow>(
+          `UPDATE platform.active_release_pointers AS pointer
             SET release_id = $1,
                 fence = pointer.fence + 1
            FROM platform.release_activation_authority_epochs AS epoch
@@ -854,64 +878,68 @@ export class PostgresReleaseActivationService {
                        'northstar.release-activation-control/v1'
             )
           RETURNING pointer.pointer_id, pointer.release_id, pointer.fence`,
-        [
-          record.target_release_id,
-          context.tenantId,
-          context.environmentId,
-          record.expected_pointer_id,
-          record.expected_release_id,
-          record.expected_fence,
-          record.authority_policy_version,
-          record.expires_at,
-          APPROVAL_EXPIRY_SKEW_MARGIN_MILLISECONDS,
-          record.approving_human_id,
-          epoch.executor_policy_version,
-          epoch.control_policy_version,
-          record.execution_principal_id,
-          record.rollout_id,
-        ],
-      );
-      if (cas.rowCount !== 1) {
-        const current = await loadPointer(client, context);
-        const latestEpoch = await loadAuthorityEpoch(client, context.tenantId);
-        const nowExpired = await approvalExpired(client, record.expires_at);
-        const code: DecisiveActivationOutcomeCode = nowExpired
-          ? 'EXPIRED_APPROVAL'
-          : latestEpoch.approver_policy_version !==
-              record.authority_policy_version
-            ? 'OBSOLETE_POLICY'
-            : safeFence(current.fence) > safeFence(record.expected_fence)
-              ? 'LOST_RACE'
-              : 'STALE_POINTER';
-        return {
-          result: await this.#insertTerminalOutcome(
+          [
+            record.target_release_id,
+            context.tenantId,
+            context.environmentId,
+            record.expected_pointer_id,
+            record.expected_release_id,
+            record.expected_fence,
+            record.authority_policy_version,
+            record.expires_at,
+            APPROVAL_EXPIRY_SKEW_MARGIN_MILLISECONDS,
+            record.approving_human_id,
+            epoch.executor_policy_version,
+            epoch.control_policy_version,
+            record.execution_principal_id,
+            record.rollout_id,
+          ],
+        );
+        if (cas.rowCount !== 1) {
+          const current = await loadPointer(client, context);
+          const latestEpoch = await loadAuthorityEpoch(
             client,
-            context,
-            record,
-            code,
-          ),
-          swapped: false,
-        };
-      }
+            context.tenantId,
+          );
+          const nowExpired = await approvalExpired(client, record.expires_at);
+          const code: DecisiveActivationOutcomeCode = nowExpired
+            ? 'EXPIRED_APPROVAL'
+            : latestEpoch.approver_policy_version !==
+                record.authority_policy_version
+              ? 'OBSOLETE_POLICY'
+              : safeFence(current.fence) > safeFence(record.expected_fence)
+                ? 'LOST_RACE'
+                : 'STALE_POINTER';
+          return {
+            result: await this.#insertTerminalOutcome(
+              client,
+              context,
+              record,
+              code,
+            ),
+            swapped: false,
+          };
+        }
 
-      await insertCommittedSwapFacts(client, context, record, ids, newFence);
-      return {
-        result: Object.freeze({
-          activationAttemptId: record.activation_attempt_id,
-          alarmDue: false,
-          decisiveOutcomeCode: 'SWAPPED',
-          environmentId: context.environmentId,
-          fence: newFence,
-          pointerId: record.expected_pointer_id,
-          releaseId: record.target_release_id,
-          retryable: true,
-          status: 'SWAPPED_VERIFY_PENDING',
-          tenantId: context.tenantId,
-          terminal: false,
-        }),
-        swapped: true,
-      };
-    });
+        await insertCommittedSwapFacts(client, context, record, ids, newFence);
+        return {
+          result: Object.freeze({
+            activationAttemptId: record.activation_attempt_id,
+            alarmDue: false,
+            decisiveOutcomeCode: 'SWAPPED',
+            environmentId: context.environmentId,
+            fence: newFence,
+            pointerId: record.expected_pointer_id,
+            releaseId: record.target_release_id,
+            retryable: true,
+            status: 'SWAPPED_VERIFY_PENDING',
+            tenantId: context.tenantId,
+            terminal: false,
+          }),
+          swapped: true,
+        };
+      }),
+    );
   }
 
   async #inspectForReconciliation(
@@ -2544,6 +2572,25 @@ function requiredRow<T>(value: T | undefined, message: string): T {
     throw new ReleaseActivationError('CANONICAL_RECORD_NOT_FOUND', message);
   }
   return value;
+}
+
+/**
+ * WRITE-FENCE-1. The swap's isolation level (ruling A4) and its bound on each
+ * lock wait (ruling A8). One constant each: the BEGIN and the check read it.
+ */
+const SWAP_ISOLATION_LEVEL: TransactionIsolationLevel = 'READ COMMITTED';
+const SWAP_LOCK_TIMEOUT = '5s';
+
+async function assertSwapIsolation(client: PoolClient): Promise<void> {
+  const result = await client.query<{ level: string }>(
+    "SELECT current_setting('transaction_isolation') AS level",
+  );
+  if (result.rows[0]?.level !== SWAP_ISOLATION_LEVEL.toLowerCase()) {
+    throw new ReleaseActivationError(
+      'SWAP_ISOLATION_INVALID',
+      `the release swap must run at ${SWAP_ISOLATION_LEVEL}`,
+    );
+  }
 }
 
 const RESUMABLE_DATABASE_ERROR_CODES = new Set([
