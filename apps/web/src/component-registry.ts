@@ -25,6 +25,7 @@ import {
   SavedAddressSchema,
 } from '@north-star/canonical-model';
 import type { LayoutBody } from '@north-star/canonical-model';
+import { STORED_CURRENCY_CODES } from '@north-star/canonical-model';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
 import {
   renderCompositionAlerts,
@@ -2186,12 +2187,13 @@ function identifierLabel(value: string, currencyField: boolean): string {
   );
 }
 
-let currencyCodeWords: ReadonlySet<string> | undefined;
+// Only the currencies the platform can store read as a code: an Intl-wide set
+// would turn "cost_per_cup" into "Cost per (CUP)" or "fee_all" into "(ALL)".
+const CURRENCY_CODE_WORDS: ReadonlySet<string> = new Set(
+  STORED_CURRENCY_CODES.map((code) => code.toLowerCase()),
+);
 function isCurrencyCodeWord(word: string): boolean {
-  currencyCodeWords ??= new Set(
-    Intl.supportedValuesOf('currency').map((code) => code.toLowerCase()),
-  );
-  return currencyCodeWords.has(word);
+  return CURRENCY_CODE_WORDS.has(word);
 }
 
 function slotPanel(

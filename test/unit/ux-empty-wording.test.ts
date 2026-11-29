@@ -108,6 +108,8 @@ test('only declared money fields format a currency suffix in generated field lab
   const entityId = 'example:entity.item';
   const cost = 'example:field.item_cost_per_cup';
   const price = 'example:field.item_price_cad';
+  const perCup = 'example:field.item_charge_per_cup';
+  const fee = 'example:field.item_fee_all';
   const html = renderSurfaceDataComponent({
     data: {
       status: 'READY',
@@ -117,17 +119,21 @@ test('only declared money fields format a currency suffix in generated field lab
           recordId: 'example',
           revision: 1,
           archived: false,
-          values: { [cost]: '2', [price]: '12' },
+          values: { [cost]: '2', [price]: '12', [perCup]: '1', [fee]: '3' },
         },
       ],
     },
     surface: {
       archetype: 'list',
       dataSourceQueryId: 'example:query.items',
-      fieldIds: [cost, price],
+      fieldIds: [cost, price, perCup, fee],
       fields: [
         { fieldId: cost, kind: 'exactDecimalFieldType', required: false },
         { fieldId: price, kind: 'moneyFieldType', required: false },
+        // Money fields whose last word is an Intl code the platform cannot
+        // store (CUP, ALL) keep it as an ordinary word.
+        { fieldId: perCup, kind: 'moneyFieldType', required: false },
+        { fieldId: fee, kind: 'moneyFieldType', required: false },
       ],
       label: 'Items',
       lifecycle: 'active',
@@ -141,4 +147,6 @@ test('only declared money fields format a currency suffix in generated field lab
   });
   assert.match(html, /<th scope="col">Cost per cup<\/th>/u);
   assert.match(html, /<th scope="col">Price \(CAD\)<\/th>/u);
+  assert.match(html, /<th scope="col">Charge per cup<\/th>/u);
+  assert.match(html, /<th scope="col">Fee all<\/th>/u);
 });
