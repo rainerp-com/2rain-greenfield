@@ -5,7 +5,7 @@ import type {
   RequestRuntimeView,
 } from '../../../packages/runtime/src/request-runtime-view.js';
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import { recordZoneText } from './date-time-field.js';
+import { displayInstant, recordZoneText } from './date-time-field.js';
 import { moneyText } from './list-declaration.js';
 import {
   readCompiledSurfaceManifest,
@@ -129,12 +129,6 @@ export function displayFieldValue(
     field?.kind === 'dateTimeFieldType' &&
     Number.isFinite(Date.parse(result))
   )
-    return (
-      new Intl.DateTimeFormat('en', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-        timeZone: 'UTC',
-      }).format(new Date(result)) + ' UTC'
-    );
+    return displayInstant(result, 'UTC') + ' UTC';
   return result;
 }

@@ -468,14 +468,44 @@
         "name:inventory_period_lock": 4
       }
     },
-    "packages/customization/src/apply.ts": {
+    "packages/customization/src/apply/editor.ts": {
       "owner": "GENERALIZE-1",
       "cluster": "C8",
       "expires": "2027-03-31",
       "names": {
-        "engine:billing": 3,
-        "name:inventory": 1,
-        "name:standard_surface_content": 3
+        "name:standard_surface_content": 1
+      }
+    },
+    "packages/customization/src/apply/list-view.ts": {
+      "owner": "GENERALIZE-1",
+      "cluster": "C8",
+      "expires": "2027-03-31",
+      "names": {
+        "name:standard_surface_content": 1
+      }
+    },
+    "packages/customization/src/apply/metric-card.ts": {
+      "owner": "GENERALIZE-1",
+      "cluster": "C8",
+      "expires": "2027-03-31",
+      "names": {
+        "name:inventory": 1
+      }
+    },
+    "packages/customization/src/apply/rate-plan.ts": {
+      "owner": "GENERALIZE-1",
+      "cluster": "C8",
+      "expires": "2027-03-31",
+      "names": {
+        "engine:billing": 3
+      }
+    },
+    "packages/customization/src/apply/record-type.ts": {
+      "owner": "GENERALIZE-1",
+      "cluster": "C8",
+      "expires": "2027-03-31",
+      "names": {
+        "name:standard_surface_content": 1
       }
     },
     "packages/customization/src/patch.ts": {

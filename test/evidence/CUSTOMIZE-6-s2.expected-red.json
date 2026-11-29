@@ -316,7 +316,7 @@
     {
       "name": "line-header-path-not-written",
       "claim": "Customize writes a line amount's header currency with the parent-link path.",
-      "file": "packages/customization/src/apply.ts",
+      "file": "packages/customization/src/apply/field-definition.ts",
       "original": "        currencyVia = [String(parent!.relationId)];",
       "replacement": "        currencyVia = undefined;",
       "test": {
@@ -334,7 +334,7 @@
     {
       "name": "line-ambiguous-currency-label",
       "claim": "A currency label on both the line and its header is refused, never resolved silently.",
-      "file": "packages/customization/src/apply.ts",
+      "file": "packages/customization/src/apply/field-definition.ts",
       "original": "      if (currencyFieldId && onHeader)",
       "replacement": "      if (false && onHeader)",
       "test": {
@@ -352,7 +352,7 @@
     {
       "name": "line-long-text-not-multiline",
       "claim": "A line long-text field is edited in a text area.",
-      "file": "packages/customization/src/apply.ts",
+      "file": "packages/customization/src/apply/line-table.ts",
       "original": "      .map((field) => editorField(field, longTextFields(authored))),",
       "replacement": "      .map((field) => editorField(field)),",
       "test": {
@@ -423,7 +423,7 @@
     {
       "name": "line-currency-not-searchable",
       "claim": "A line currency field is searchable, so release verification can approve a line table holding one.",
-      "file": "packages/customization/src/apply.ts",
+      "file": "packages/customization/src/apply/line-table.ts",
       "original": "      searchable: index === nameIndex + 1 || field.type === 'currency',",
       "replacement": "      searchable: index === nameIndex + 1,",
       "test": {

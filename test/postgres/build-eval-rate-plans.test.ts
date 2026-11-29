@@ -1,3 +1,4 @@
+// postgres-suite: postgres-20 (estimate 250 s)
 /**
  * BILLING-1 s3a-i (rule 12): the rate-plan cases B01-B03 and the priced
  * rule cases run end to end on the real in-app path -- draftFromRequest,
@@ -10,7 +11,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { DRAFT_CUSTOMIZATION_TOOL } from '../../packages/customization/src/index.js';
-import { scriptedModel } from '../../packages/operations-agent/src/index.js';
+import { scriptedDrafter } from '../helpers/drafting-kind-choice.js';
 import { withAgentWorlds } from '../agent/agent-world.js';
 import { BUILD_CASES } from '../agent/build-eval-cases.js';
 import { runBuildCase } from '../agent/build-eval.js';
@@ -116,7 +117,7 @@ test(
         try {
           const found = BUILD_CASES.find((c) => c.id === id)!;
           return await runBuildCase(world, found, {
-            provider: () => scriptedModel([draft(ratePlan)]),
+            provider: () => scriptedDrafter([draft(ratePlan)]),
             log: () => {},
           });
         } finally {

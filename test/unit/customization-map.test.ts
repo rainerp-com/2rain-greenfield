@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { randomUUID } from 'node:crypto';
@@ -165,7 +166,8 @@ test('drafter advertises the Map schema and emits the same selected contracts as
     const expected = draftMapRevision(target, input);
     const model = {
       modelId: 'map-test',
-      async next() {
+      async next(request: { readonly tools: readonly { name: string }[] }) {
+        if (choosesKinds(request)) return kindChoice([input]);
         return {
           text: '',
           toolCalls: [{ id: 'map', name: DRAFT_CUSTOMIZATION_TOOL, input }],

@@ -40,6 +40,7 @@ import {
 } from '@north-star/runtime';
 import type { Pool, PoolClient } from 'pg';
 
+import { assertNoLiveRowsUnderSwap } from './derived-value-admission.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { authorizeReverseTransitionIfApplicable } from './release-reverse-transition-policy.js';
 
@@ -227,6 +228,17 @@ export class PostgresReleaseActivationService {
     this.#reconciliationMaxAgeMilliseconds = maxAge;
   }
 
+  /**
+   * X12 fix round 2 (ADR-0094 gaps b and c): every activation, whichever
+   * caller asks for it (Customize, a rollback, the staff verifier), checks
+   * on its own swap transaction, after the live pointer row is locked FOR
+   * UPDATE and before the compare-and-swap, that no record type whose stored
+   * computation the move changes holds a committed live row. A module write
+   * commits under the pointer's exact fence (FOR SHARE), so no committed
+   * write lands at the old fence unseen. A refusal rolls the swap transaction
+   * back and propagates as `CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS`; nothing is
+   * recorded for the attempt.
+   */
   async activate(
     context: TrustedRequestContext,
     command: ActivateReleaseCommand,
@@ -751,6 +763,18 @@ export class PostgresReleaseActivationService {
         };
       }
 
+      const locked = await lockPointerForReconciliation(client, context);
+      if (
+        locked.release_id !== null &&
+        locked.release_id === record.expected_release_id &&
+        locked.release_id !== record.target_release_id
+      )
+        await assertNoLiveRowsUnderSwap(
+          client,
+          context,
+          locked.release_id,
+          record.target_release_id,
+        );
       const pointer = await loadPointer(client, context);
       if (
         pointer.pointer_id !== record.expected_pointer_id ||
