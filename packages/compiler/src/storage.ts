@@ -661,7 +661,7 @@ export function lowerStorageTargetV1(
         );
         if (!peer) return field;
         const effects: ('issue' | 'return')[] =
-          stockIssue.version === 6 ? ['issue', 'return'] : ['issue'];
+          'members' in stockIssue ? ['issue', 'return'] : ['issue'];
         const options = effects.map((effect, index) => ({
           ...peer,
           label: effect,

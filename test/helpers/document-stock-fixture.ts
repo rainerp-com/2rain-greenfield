@@ -153,7 +153,7 @@ export function addFullReturn(
 }
 
 /** The installable fixture keeps the same policy bindings as the renamed document. */
-export function stockIssueApplication(withReturn = false) {
+export function stockIssueApplication(withReturn = false, valued = false) {
   const name = 'custom_material_slip';
   const { app, block, operation } = stockIssueFixture(name);
   // One declared cost object can be another record of the header's own type.
@@ -163,6 +163,11 @@ export function stockIssueApplication(withReturn = false) {
   const fullReturn = withReturn
     ? addFullReturn({ app, block, operation }, name)
     : undefined;
+  if (valued)
+    for (const b of [block, ...(fullReturn ? [fullReturn.block] : [])]) {
+      b.bindingVersion = 'documentStock/v3';
+      b.costing = 'movingAverage';
+    }
   const bootstrap = parseCompiledApplication(
     JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
   ).bootstrap;

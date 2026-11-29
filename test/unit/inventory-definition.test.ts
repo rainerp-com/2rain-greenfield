@@ -28,6 +28,7 @@ import {
   legacyInventoryRoute,
   STOCK_ISSUE_OPERATION_READER,
   STOCK_RETURN_OPERATION_READER,
+  STOCK_VALUED_OPERATION_READER,
 } from '../../packages/canonical-model/src/inventory-document-posting.js';
 
 import {
@@ -776,4 +777,24 @@ test('a cumulative v2 issue is admitted and a return requires its own typed issu
       documentPostingReleaseProblem(revision, catalog, queries, plan)?.reason,
       'originalIssue',
     );
+});
+
+test('valued issue and return require the next operation reader and the pinned cost reads', () => {
+  const f = stockIssueApplication(true, true);
+  const release = parseCompiledApplication(f.application).application;
+  const catalog = release.compiled.bundle.releaseManifest.projections.find(
+    (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  assert.equal(
+    catalog?.requiredRuntimeCapability.minimumVersion,
+    STOCK_VALUED_OPERATION_READER,
+  );
+  const route = f.storage.documentStock;
+  assert.ok(route && 'members' in route && 'reversalField' in route.members);
+  for (const o of route.operations) {
+    assert.equal(o.block.costing, 'movingAverage');
+    assert.ok(
+      o.reads.some((r) => r.queryId === 'northstar.app:query.vendor_bill_list'),
+    );
+  }
 });

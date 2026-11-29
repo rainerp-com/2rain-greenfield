@@ -1048,6 +1048,12 @@
     },
     {
       "schema": "platform",
+      "table": "inventory_cost_components",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "inventory_document_grants",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"

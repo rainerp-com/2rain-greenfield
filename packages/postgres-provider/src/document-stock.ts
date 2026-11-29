@@ -145,6 +145,7 @@ export interface DocumentStockLine {
   originalMovementId?: string;
 }
 export interface DocumentStockImage {
+  costDigest?: string;
   revision: number;
   state: string;
   effectiveAt: string;
@@ -154,9 +155,14 @@ export interface DocumentStockImage {
   original?: { record: string; transaction: string; revision: number };
   references: string;
 }
-function targetJoin(e: Entity, alias: string, recordId: string) {
+function targetJoin(
+  e: Entity,
+  alias: string,
+  recordId: string,
+  stored = false,
+) {
   return `LEFT JOIN ${table(e)} ${alias} ON ${alias}.tenant_id=h.tenant_id AND ${alias}.environment_id=h.environment_id
-    AND ${alias}.record_id=${recordId} AND ${alias}.archived_at IS NULL
+    AND ${alias}.record_id=${recordId} ${stored ? '' : 'AND ' + alias + '.archived_at IS NULL'}
     ${e.legalEntity ? 'AND ' + alias + '.' + q(e.legalEntity.column) + '=h.legal_entity_id' : ''}`;
 }
 function linkedTarget(link: BoundLink, alias: string, source: string) {
@@ -250,10 +256,10 @@ export async function readDocumentStock(
       (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)=($1,$2,$3,$4)
       AND h.archived_at IS NULL AND h.${q(original.state)}=$6
     LEFT JOIN ${table(b.line)} l ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.record_id)=(h.tenant_id,h.environment_id,h.legal_entity_id,f.source_line_id)
-      AND l.archived_at IS NULL AND f.source_line_entity_id=$7
-    ${targetJoin(b.item.target, 'i', 'f.item_id')}
-    ${targetJoin(b.location.target, 'p', 'f.location_id')}
-    ${targetJoin(b.cost.target, 'c', 'f.cost_object_record_id')} AND f.cost_object_entity_id=$8
+      AND f.source_line_entity_id=$7
+    ${targetJoin(b.item.target, 'i', 'f.item_id', true)}
+    ${targetJoin(b.location.target, 'p', 'f.location_id', true)}
+    ${targetJoin(b.cost.target, 'c', 'f.cost_object_record_id', true)} AND f.cost_object_entity_id=$8
     ORDER BY f.movement_id`,
         [
           ctx.tenantId,

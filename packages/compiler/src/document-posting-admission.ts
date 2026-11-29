@@ -151,8 +151,17 @@ export function documentPostingReleaseProblem(
       );
     },
   });
-  if (problem || storage === undefined) return problem;
+  if (problem) return problem;
   const expected = documentStockDependencies(revision);
+  if (
+    expected?.operations.some(
+      (o) =>
+        o.block.costing === 'movingAverage' &&
+        o.reads.some((r) => !r.queryId || !r.permissionId || !r.resourceId),
+    )
+  )
+    return { operationId: revision.package.packageId, reason: 'dependencies' };
+  if (storage === undefined) return undefined;
   if (
     canonicalize(expected ?? null) !==
     canonicalize((record(storage) && storage.documentStock) || null)

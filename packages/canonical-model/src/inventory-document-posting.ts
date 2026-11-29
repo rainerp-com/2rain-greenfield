@@ -1,6 +1,7 @@
 import {
   STOCK_ISSUE_BINDING_VERSION,
   STOCK_RETURN_BINDING_VERSION,
+  STOCK_VALUED_BINDING_VERSION,
 } from './document-posting-schema.js';
 import type {
   DocumentPostingEngine,
@@ -31,6 +32,8 @@ export const STOCK_ISSUE_OPERATION_READER = 18;
 
 export const STOCK_RETURN_OPERATION_READER = 19;
 
+export const STOCK_VALUED_OPERATION_READER = 20;
+
 export function declaresDocumentStock(operation: object): boolean {
   if (!('documentPosting' in operation)) return false;
   const block = operation.documentPosting;
@@ -39,7 +42,8 @@ export function declaresDocumentStock(operation: object): boolean {
     typeof block === 'object' &&
     'bindingVersion' in block &&
     (block.bindingVersion === STOCK_ISSUE_BINDING_VERSION ||
-      block.bindingVersion === STOCK_RETURN_BINDING_VERSION)
+      block.bindingVersion === STOCK_RETURN_BINDING_VERSION ||
+      block.bindingVersion === STOCK_VALUED_BINDING_VERSION)
   );
 }
 

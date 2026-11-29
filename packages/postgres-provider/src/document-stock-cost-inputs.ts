@@ -1,0 +1,219 @@
+import { createHash } from 'node:crypto';
+import { canonicalize } from '@north-star/canonical-model';
+import type { PoolClient } from 'pg';
+import { escapeIdentifier as quote } from 'pg';
+import inputs from '../../canonical-model/src/stock-cost-inputs.json' with { type: 'json' };
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+import type { TrustedRequestContext } from '@north-star/runtime';
+import {
+  allocateLandedCharges,
+  type BilledReceiptSource,
+  type LandedBill,
+  type LandedBillLine,
+} from './inventory-landed-cost.js';
+import {
+  exact,
+  type CostMovement,
+  type ReceiptCost,
+  type Fraction,
+} from './inventory-valuation.js';
+import {
+  freezeStockCosts,
+  costDigest,
+  type FrozenCost,
+} from './document-stock-cost.js';
+import { unavailable, type DocumentStockBinding } from './document-stock.js';
+
+type Row = { id: string; revision: string } & Record<string, string | null>;
+type Snapshot = Record<keyof typeof inputs.sources, Row[]> & {
+  facts: Record<string, FrozenCost | null>;
+};
+const required = (v: string | undefined | null) => v ?? unavailable();
+
+/** Project the pinned dependency columns as text (including numeric and bigint).
+ * Both the permission decision and all operands belong to this one snapshot. */
+export async function readStockCosts(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  ctx: TrustedRequestContext,
+  b: DocumentStockBinding,
+  company: string,
+  proposed: CostMovement[],
+) {
+  const ns = b.header.entityId.split(':')[0] + ':';
+  const parts = Object.entries(inputs.sources).map(([name, source]) => {
+    const entityId = ns + 'entity.' + source.family;
+    const entity = storage.entities.find((e) => e.entityId === entityId);
+    if (
+      !entity?.legalEntity ||
+      !b.dependencies.reads.some(
+        (r) => r.entityId === entityId && r.permissionId,
+      )
+    )
+      return unavailable();
+    const project = (role: string, column: string) =>
+      quote(column) + '::text AS ' + quote(role);
+    const columns = ['record_id::text AS id', 'revision::text'];
+    for (const [role, field] of Object.entries(source.fields)) {
+      const col = entity.columns.find(
+        (c) =>
+          c.canonicalFieldId === ns + 'field.' + source.family + '_' + field,
+      );
+      columns.push(project(role, col?.physicalName ?? unavailable()));
+    }
+    for (const [role, link] of Object.entries(
+      'links' in source ? source.links : {},
+    )) {
+      const rel = storage.relations.find(
+        (r) =>
+          r.sourceEntityId === entityId &&
+          r.relationId === ns + 'relation.' + source.family + '_' + link,
+      );
+      columns.push(
+        project(role, rel?.relationColumn.physicalName ?? unavailable()),
+      );
+    }
+    return `(SELECT coalesce(jsonb_agg(to_jsonb(row) ORDER BY row.id),'[]') FROM
+      (SELECT ${columns.join(',')} FROM north_star_module.${quote(entity.physicalTableName)}
+       WHERE (tenant_id,environment_id,${quote(entity.legalEntity.column)})=($1,$2,$3) AND archived_at IS NULL) row) AS ${quote(name)}`;
+  });
+  const {
+    rows: [snapshot],
+  } = await client.query<Snapshot>(
+    `SELECT facts,${parts.join(',')} FROM north_star_internal.inventory_book_history($4,$3) facts WHERE facts IS NOT NULL`,
+    [ctx.tenantId, ctx.environmentId, company, b.dependencies.operationId],
+  );
+  if (!snapshot) return unavailable();
+  const option = (s: string) => ns + 'option.' + s;
+  const history = snapshot.movements.map((m): CostMovement => ({
+    id: m.id,
+    item: required(m.item),
+    unit: required(m.unit),
+    quantity: required(m.quantity),
+    effectiveAt: new Date(required(m.effectiveAt)).toISOString(),
+    recordedAt: new Date(required(m.recordedAt)).toISOString(),
+    sourceType: required(m.sourceType),
+    sourceId: required(m.sourceId),
+    sourceLine: required(m.sourceLine),
+    role:
+      m.role === option(inputs.options.transfer)
+        ? 'transfer'
+        : required(m.role),
+    reversal: m.reversal ?? null,
+  }));
+  const receipts = new Map<string, ReceiptCost>(),
+    sources = new Map<string, BilledReceiptSource>();
+  const byId = (rows: Row[]) => new Map(rows.map((r) => [r.id, r]));
+  const headers = byId(snapshot.receipts),
+    costRows = byId(snapshot.costs),
+    orders = byId(snapshot.orders),
+    ordered = byId(snapshot.ordered);
+  for (const m of history.filter((m) => m.sourceType === 'goodsReceipt')) {
+    const line = costRows.get(m.sourceLine),
+      h = headers.get(m.sourceId);
+    if (
+      !line ||
+      !h ||
+      h.state !== option(inputs.options.posted) ||
+      line.receipt !== h.id ||
+      line.item !== m.item ||
+      line.unit !== m.unit
+    )
+      return unavailable();
+    const known = line.status === option(inputs.options.known);
+    if (
+      (!known && line.status !== option(inputs.options.absent)) ||
+      (known && (!line.currency || line.unitCost == null))
+    )
+      return unavailable();
+    receipts.set(JSON.stringify([m.sourceId, m.sourceLine]), {
+      item: m.item,
+      unit: m.unit,
+      known,
+      currency: line.currency ?? null,
+      unitCost: line.unitCost ?? null,
+    });
+    const orderLine = ordered.get(required(line.orderLine));
+    if (
+      !orderLine ||
+      orderLine.item !== m.item ||
+      orderLine.order !== h.order ||
+      !orders.has(required(h.order))
+    )
+      return unavailable();
+    sources.set(m.sourceLine, {
+      orderLine: orderLine.id,
+      item: m.item,
+      unit: m.unit,
+    });
+  }
+  const liveStates = inputs.options.live.map(option);
+  const bills: LandedBill[] = snapshot.bills
+    .filter((r) => liveStates.includes(required(r.state)))
+    .map((r) => ({
+      id: r.id,
+      date: required(r.date),
+      currency: required(r.currency),
+      charges: required(r.charges),
+      live: true,
+    }));
+  let charges = new Map<string, Fraction>(),
+    invalidItems = new Map<string, string>();
+  if (bills.some((b) => exact(b.charges).n !== 0n)) {
+    const live = new Set(bills.map((b) => b.id)),
+      billRows = byId(snapshot.bills);
+    const lines: LandedBillLine[] = snapshot.billed
+      .filter((r) => live.has(required(r.bill)))
+      .map((l) => {
+        const bill = required(l.bill),
+          orderLine = required(l.orderLine),
+          orderedLine = ordered.get(orderLine);
+        if (
+          !orderedLine ||
+          orderedLine.order !== billRows.get(bill)?.order ||
+          orderedLine.item !== l.item
+        )
+          return unavailable();
+        return {
+          bill,
+          orderLine,
+          item: required(l.item),
+          unit: required(l.unit),
+          quantity: required(l.quantity),
+        };
+      });
+    const result = allocateLandedCharges(
+      history.filter((m) => m.effectiveAt <= proposed[0]!.effectiveAt),
+      receipts,
+      sources,
+      bills,
+      lines,
+    );
+    charges = result.grossCharges;
+    invalidItems = result.invalidItems;
+  }
+  if (
+    history.some(
+      (m) =>
+        m.sourceType === 'documentStock' &&
+        !Object.hasOwn(snapshot.facts, m.id),
+    )
+  )
+    return unavailable();
+  const facts = new Map(
+    Object.entries(snapshot.facts).filter(
+      (entry): entry is [string, FrozenCost] => entry[1] !== null,
+    ),
+  );
+  const costs = freezeStockCosts(
+    { history, receipts, charges, invalidItems, facts },
+    proposed,
+  );
+  return {
+    digest: costDigest(snapshot, costs),
+    figuresDigest: createHash('sha256')
+      .update(canonicalize(costs))
+      .digest('hex'),
+    costs,
+  };
+}

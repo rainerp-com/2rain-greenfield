@@ -18,8 +18,9 @@ export async function withStockDocuments(
   run: (
     world: Awaited<ReturnType<typeof prepareStockDocuments>>,
   ) => Promise<void>,
+  valued = false,
 ) {
-  const f = stockIssueApplication(withReturn),
+  const f = stockIssueApplication(withReturn, valued),
     slug = withReturn ? 'document-stock-return' : 'document-stock';
   await withEphemeralPostgres(
     slug,
@@ -143,6 +144,36 @@ async function prepareStockDocuments(
     assert.equal(res.outcome, 'succeeded');
     return id;
   };
+  const createReturn = async (
+    original: string,
+    instant = new Date().toISOString(),
+  ) => {
+    const returned = f.fullReturn!;
+    const recordId = randomUUID();
+    const created = await world.invoke(returned.name + '_create', {
+      recordId,
+      legalEntityId: COMPANY,
+      relations: { [returned.block.roles.originalIssue]: original },
+      values: {
+        [field(returned.name + '_kind')]:
+          ns + 'option.' + returned.name + '_kind_manual',
+        [field(returned.name + '_currency')]: 'CAD',
+        [field(returned.name + '_date')]: effective.slice(0, 10),
+        [returned.block.roles.effectiveAt]: instant,
+      },
+    });
+    assert.equal(created.outcome, 'succeeded');
+    assert.equal(
+      (
+        await world.invoke(returned.name + '_ready', {
+          recordId,
+          expectedRevision: 1,
+        })
+      ).outcome,
+      'succeeded',
+    );
+    return recordId;
+  };
   const cost = await createHeader();
   const draft = async (
     qty: string,
@@ -239,6 +270,8 @@ async function prepareStockDocuments(
     location,
     effective,
     createHeader,
+    createReturn,
+    master,
     cost,
     draft,
     review,

@@ -1,3 +1,4 @@
+import inputs from '../../canonical-model/src/stock-cost-inputs.json' with { type: 'json' };
 import { stockDocumentMembers } from '../../canonical-model/src/inventory-document-posting.js';
 import {
   canonicalizeAndHash,
@@ -38,6 +39,58 @@ const mirrorAccess = {
 } as const;
 export const DOCUMENT_RETURN_DEPENDENCY_ROOT =
   canonicalizeAndHash(mirrorAccess).contentHash;
+
+const valuedAccess = {
+  extends: DOCUMENT_RETURN_DEPENDENCY_ROOT,
+  version: 7,
+  read: [...mirrorAccess.read, 'frozenCostComponents', 'operationalCostInputs'],
+  write: [...mirrorAccess.write, 'frozenCostComponents'],
+} as const;
+export const DOCUMENT_VALUED_DEPENDENCY_ROOT = canonicalizeAndHash({
+  valuedAccess,
+  inputs,
+}).contentHash;
+
+function costReads(revision: VersionedNormalizedApplicationPackage) {
+  const model = revision.queries.find(
+    (q) =>
+      q.lifecycle === 'active' &&
+      'readModel' in q &&
+      q.readModel?.binding === inputs.binding,
+  );
+  return Object.values(inputs.sources).map(({ family }) => {
+    const entityId = revision.package.namespace + ':entity.' + family;
+    const ref =
+      model && 'readModel' in model
+        ? model.readModel?.queries[family]
+        : undefined;
+    const q =
+      ref &&
+      revision.queries.find(
+        (q) =>
+          q.queryId === ref.targetId &&
+          q.sourceEntity.targetId === entityId &&
+          q.lifecycle === 'active' &&
+          q.queryType === 'list' &&
+          !('readModel' in q && q.readModel) &&
+          'legalEntityScope' in q &&
+          q.legalEntityScope?.cardinality === 'exactlyOne' &&
+          q.filter.kind === 'booleanPredicate' &&
+          q.filter.value === true,
+      );
+    const p =
+      q &&
+      revision.permissions.find(
+        (p) => p.permissionId === q.permission.targetId,
+      );
+    return {
+      entityId,
+      queryId: q?.queryId ?? null,
+      permissionId: p?.permissionId ?? null,
+      resourceId: p?.resource.targetId ?? null,
+    };
+  });
+}
 
 /** The immutable storage chunk binds the additive dependency set to the concrete
  * operation, its declared fields and relations and the active get permissions. */
@@ -109,8 +162,22 @@ export function documentStockDependencies(
         resourceId: permission?.resource.targetId ?? null,
       };
     });
+    if (b.costing === 'movingAverage') reads.push(...costReads(revision));
     return [{ operationId: operation.operationId, block: b, reads }];
   });
+  if (operations.some((o) => o.block.bindingVersion === 'documentStock/v3')) {
+    const ns = revision.package.namespace;
+    const m = inputs.sources.movements;
+    return {
+      ...valuedAccess,
+      dependencySetRoot: DOCUMENT_VALUED_DEPENDENCY_ROOT,
+      members: {
+        ...stockDocumentMembers(ns),
+        reversalField: ns + ':field.' + m.family + '_' + m.fields.reversal,
+      },
+      operations,
+    };
+  }
   if (operations.some((o) => o.block.bindingVersion === 'documentStock/v2'))
     return {
       ...mirrorAccess,

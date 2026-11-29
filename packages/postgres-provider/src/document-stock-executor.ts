@@ -1,3 +1,5 @@
+import { readStockCosts } from './document-stock-cost-inputs.js';
+import { display, fraction } from './inventory-valuation.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { type StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
@@ -90,7 +92,7 @@ export class DocumentStockExecutor {
       header.legalEntityScope?.cardinality !== 'exactlyOne'
     )
       return unavailable();
-    const get = async (query: typeof header, id: string) => {
+    const get = async (query: typeof header, id: string, stored = false) => {
       const scope = query.legalEntityScope;
       try {
         const result = await this.service.queryGateway.invoke(view, {
@@ -98,6 +100,7 @@ export class DocumentStockExecutor {
           queryId: query.queryId,
           arguments: {
             recordId: id,
+            ...(stored ? { includeArchived: true } : {}),
             ...(scope
               ? {
                   [scope.operand.parameterId]:
@@ -154,7 +157,7 @@ export class DocumentStockExecutor {
         const query =
           idOfQuery && registeredQueryFromPinnedView(view, idOfQuery);
         if (!query || !revision) return unavailable();
-        const row = await get(query, id);
+        const row = await get(query, id, !!b.original);
         if (row.revision !== Number(revision))
           throw new DocumentReferenceChanged();
         references.set(key, Number(revision));
@@ -174,22 +177,90 @@ export class DocumentStockExecutor {
     );
     if (image.state !== binding.block.state.from || !image.lines.length)
       return stale();
+    const valued =
+      binding.block.costing === 'movingAverage'
+        ? await withTrustedRequestTransaction(
+            this.service.pool,
+            request.context,
+            (client) =>
+              withModuleRuntimeRole(client, () =>
+                readStockCosts(
+                  client,
+                  this.storage,
+                  request.context,
+                  binding,
+                  request.company,
+                  image.lines.map((l) => ({
+                    id: l.id,
+                    item: l.itemId,
+                    unit: l.unitId,
+                    quantity: binding.original ? l.quantity : '-' + l.quantity,
+                    effectiveAt: image.effectiveAt,
+                    recordedAt: this.service.currentInstant(),
+                    sourceType: 'documentStock',
+                    sourceId: request.recordId,
+                    sourceLine: l.id,
+                    role: binding.block.effect,
+                    reversal: l.originalMovementId ?? null,
+                  })),
+                ),
+              ),
+          )
+        : undefined;
     return {
       input: {
         recordId: request.recordId,
         expectedRevision: image.revision,
-        arguments: { company: request.company, lineSetDigest: image.digest },
+        arguments: {
+          company: request.company,
+          lineSetDigest: image.digest,
+          ...(valued
+            ? { costDigest: valued.digest, figuresDigest: valued.figuresDigest }
+            : {}),
+        },
       },
       summary: image.original
         ? `Return all stock from issue ${image.original.record} effective ${image.effectiveAt}`
         : 'Issue stock effective ' + image.effectiveAt,
-      columns: ['Item', 'Location', 'Quantity', 'Base unit', 'Cost object'],
+      columns: [
+        'Item',
+        'Location',
+        'Quantity',
+        'Base unit',
+        'Cost object',
+        ...(valued ? ['Coverage', 'Frozen value', 'Uncovered quantity'] : []),
+      ],
       rows: image.lines.map((l) => [
         l.itemId,
         l.locationId,
         l.quantity,
         l.unitId,
         l.costId,
+        ...(valued
+          ? (() => {
+              const c = valued.costs[l.id]!;
+              return [
+                c.coverageReason
+                  ? c.disposition + ' · ' + c.coverageReason
+                  : c.disposition,
+                c.components
+                  .map(
+                    (x) =>
+                      x.currency +
+                      ' ' +
+                      display(
+                        fraction(
+                          BigInt(x.minorDelta),
+                          10n ** BigInt(x.minorScale),
+                        ),
+                        x.minorScale,
+                      ),
+                  )
+                  .join(' · ') || 'Unstated',
+                c.unvaluedQuantityDelta.n + '/' + c.unvaluedQuantityDelta.d,
+              ];
+            })()
+          : []),
       ]),
     };
   }
@@ -203,7 +274,13 @@ export class DocumentStockExecutor {
       !object(v.arguments) ||
       !uuid(v.arguments.company) ||
       typeof v.arguments.lineSetDigest !== 'string' ||
-      Object.keys(v.arguments).length !== 2
+      (binding.block.costing === 'movingAverage'
+        ? Object.keys(v.arguments).length !== 4 ||
+          typeof v.arguments.figuresDigest !== 'string' ||
+          !/^[a-f0-9]{64}$/u.test(v.arguments.figuresDigest) ||
+          typeof v.arguments.costDigest !== 'string' ||
+          !/^[a-f0-9]{64}$/u.test(v.arguments.costDigest)
+        : Object.keys(v.arguments).length !== 2)
     )
       return approvalRequired();
     const company = v.arguments.company,
@@ -211,6 +288,8 @@ export class DocumentStockExecutor {
       revision = Number(v.expectedRevision);
     const { image } = await this.#discover(request, binding, company, record);
     if (image.digest !== v.arguments.lineSetDigest) return stale();
+    if (typeof v.arguments.costDigest === 'string')
+      image.costDigest = v.arguments.costDigest;
     const authorization = {
       decisionInput: { legalEntityId: company },
       legalEntityReadScopeIds: [company],
@@ -282,6 +361,14 @@ export class DocumentStockExecutor {
                 originalRecord: p.image.original.record,
               }
             : {}),
+          ...(p.image.costDigest &&
+          object(request.input) &&
+          object(request.input.arguments)
+            ? {
+                costDigest: p.image.costDigest,
+                figuresDigest: request.input.arguments.figuresDigest,
+              }
+            : {}),
           lines: p.image.lines,
           lineEntity: p.binding.line.entityId,
           costEntity: p.binding.cost.target.entityId,
@@ -332,7 +419,10 @@ export class DocumentStockExecutor {
         p.record,
       );
       if (image.digest !== p.image.digest) return stale();
-      return post(image);
+      return post({
+        ...image,
+        ...(p.image.costDigest ? { costDigest: p.image.costDigest } : {}),
+      });
     });
     let readBack = null;
     try {

@@ -311,6 +311,7 @@ export function documentPostingDeclarationProblem(
         !issue.success ||
         !('effect' in issue.data) ||
         issue.data.effect !== 'issue' ||
+        issue.data.costing !== b.costing ||
         issue.data.engine !== b.engine ||
         issue.data.header.entity === header.entityId ||
         link?.targetEntity.targetId !== issue.data.header.entity

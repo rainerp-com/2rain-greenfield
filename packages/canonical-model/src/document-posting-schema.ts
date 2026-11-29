@@ -11,6 +11,8 @@ export const STOCK_ISSUE_BINDING_VERSION = 'documentStock/v1' as const;
 
 export const STOCK_RETURN_BINDING_VERSION = 'documentStock/v2' as const;
 
+export const STOCK_VALUED_BINDING_VERSION = 'documentStock/v3' as const;
+
 const id = z
   .string()
   .max(180)
@@ -45,6 +47,17 @@ export const DocumentPostingBinding = z.union([
     bindingVersion: z.literal(STOCK_RETURN_BINDING_VERSION),
     effect: z.literal('return'),
     costing: z.literal('quantityOnly'),
+    issueOperation: id,
+  }),
+  documentPosting.extend({
+    bindingVersion: z.literal(STOCK_VALUED_BINDING_VERSION),
+    effect: z.literal('issue'),
+    costing: z.enum(['quantityOnly', 'movingAverage']),
+  }),
+  documentPosting.omit({ lines: true }).extend({
+    bindingVersion: z.literal(STOCK_VALUED_BINDING_VERSION),
+    effect: z.literal('return'),
+    costing: z.enum(['quantityOnly', 'movingAverage']),
     issueOperation: id,
   }),
 ]);

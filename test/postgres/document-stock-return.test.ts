@@ -17,11 +17,12 @@ test(
         runtime,
         world,
         manager,
-        field,
+        createReturn,
         ns,
         scope,
         pool,
         location,
+        item,
         effective,
         createHeader,
         draft,
@@ -34,35 +35,6 @@ test(
         type Review = Awaited<ReturnType<typeof review>>;
         const returned = f.fullReturn!;
         const returnOp: string = returned.operation.operationId;
-        const createReturn = async (
-          original: string,
-          instant = new Date().toISOString(),
-        ) => {
-          const recordId = randomUUID();
-          const created = await world.invoke(returned.name + '_create', {
-            recordId,
-            legalEntityId: COMPANY,
-            relations: { [returned.block.roles.originalIssue]: original },
-            values: {
-              [field(returned.name + '_kind')]:
-                ns + 'option.' + returned.name + '_kind_manual',
-              [field(returned.name + '_currency')]: 'CAD',
-              [field(returned.name + '_date')]: effective.slice(0, 10),
-              [returned.block.roles.effectiveAt]: instant,
-            },
-          });
-          assert.equal(created.outcome, 'succeeded');
-          assert.equal(
-            (
-              await world.invoke(returned.name + '_ready', {
-                recordId,
-                expectedRevision: 1,
-              })
-            ).outcome,
-            'succeeded',
-          );
-          return recordId;
-        };
         const refused = {
           code: 'INVENTORY_DOCUMENT_UNAVAILABLE',
           message: 'Unavailable',
@@ -214,20 +186,44 @@ test(
           },
         );
         await t.test(
-          'an archived original location refuses without spending the return',
+          'a full return restores the stored quantity with archived masters',
           async () => {
-            const locationTable = table(ns + 'entity.location');
-            await pool.query(
-              `UPDATE ${locationTable} SET archived_at=clock_timestamp() WHERE record_id=$1`,
-              [location],
-            );
-            try {
-              await assert.rejects(executeReturn(first), refused);
-            } finally {
+            for (const [kind, id] of [
+              ['item', item],
+              ['location', location],
+            ] as const) {
+              const archivedSource = await draft('0.75');
+              await post(await review(archivedSource.id));
+              const returned = await createReturn(archivedSource.id);
+              const masterTable = table(ns + 'entity.' + kind);
               await pool.query(
-                `UPDATE ${locationTable} SET archived_at=NULL WHERE record_id=$1`,
-                [location],
+                `UPDATE ${masterTable} SET archived_at=clock_timestamp() WHERE record_id=$1`,
+                [id],
               );
+              try {
+                const result = await review(returned, returnOp)
+                  .then((r) => executeReturn(r))
+                  .catch(() => null);
+                assert.equal(
+                  result?.outcome,
+                  'succeeded',
+                  'archived master prevented the stored return',
+                );
+                assert.deepEqual(
+                  (
+                    await pool.query(
+                      'SELECT trim_scale(quantity_delta)::text AS quantity,location_id FROM platform.inventory_movement_facts WHERE source_record_id=$1',
+                      [returned],
+                    )
+                  ).rows,
+                  [{ quantity: '0.75', location_id: location }],
+                );
+              } finally {
+                await pool.query(
+                  `UPDATE ${masterTable} SET archived_at=NULL WHERE record_id=$1`,
+                  [id],
+                );
+              }
             }
           },
         );
@@ -299,8 +295,8 @@ test(
             assert.equal(
               (
                 await pool.query(
-                  "SELECT count(*)::int AS n FROM platform.record_creation_occurrences WHERE action_id=$1 AND kind='transitioned'",
-                  [returnOp],
+                  "SELECT count(*)::int AS n FROM platform.record_creation_occurrences WHERE action_id=$1 AND kind='transitioned' AND record_id=ANY($2::uuid[])",
+                  [returnOp, [r1, r2]],
                 )
               ).rows[0].n,
               1,
@@ -344,6 +340,19 @@ test(
                 { code: 'INVENTORY_DOCUMENT_FACT_INCOMPLETE' },
                 'a return replay lost its frozen attribution',
               );
+          },
+        );
+        await t.test(
+          'the fact table independently refuses a second mirror',
+          async () => {
+            await assert.rejects(
+              pool.query(`INSERT INTO platform.inventory_movement_facts
+            SELECT (jsonb_populate_record(NULL::platform.inventory_movement_facts,to_jsonb(m)||jsonb_build_object(
+              'movement_id',gen_random_uuid(),'transaction_id',gen_random_uuid()))).*
+            FROM platform.inventory_movement_facts m WHERE effect='return' LIMIT 1`),
+              { code: '23505', constraint: 'inventory_one_movement_return' },
+              'duplicate movement mirror was accepted',
+            );
           },
         );
       },

@@ -1,12 +1,14 @@
 import {
   STOCK_ISSUE_BINDING_VERSION,
   STOCK_RETURN_BINDING_VERSION,
+  STOCK_VALUED_BINDING_VERSION,
 } from './document-posting-schema.js';
 import { openItemPostingReaderFloors } from './open-item.js';
 import {
   INVENTORY_DOCUMENT_POSTING_ENGINE,
   STOCK_ISSUE_OPERATION_READER,
   STOCK_RETURN_OPERATION_READER,
+  STOCK_VALUED_OPERATION_READER,
   INVENTORY_DOCUMENT_V2_ENGINE,
 } from './inventory-document-posting.js';
 import {
@@ -25,6 +27,10 @@ export const DOCUMENT_POSTING_ENGINES: readonly DocumentPostingEngine[] =
     LEDGER_DOCUMENT_POSTING_ENGINE,
     INVENTORY_DOCUMENT_POSTING_ENGINE,
     INVENTORY_DOCUMENT_V2_ENGINE,
+    {
+      ...INVENTORY_DOCUMENT_V2_ENGINE,
+      bindingVersion: STOCK_VALUED_BINDING_VERSION,
+    },
   ]);
 
 /** Preserve historical open-item floors unless another declaration raises the catalog. */
@@ -34,11 +40,13 @@ export function postingOperationReaderFloors(
   const floors = openItemPostingReaderFloors(revision);
   const declared = documentPostingCatalogTerms(revision).flatMap(([, block]) =>
     typeof block === 'object' && block && 'bindingVersion' in block
-      ? block.bindingVersion === STOCK_RETURN_BINDING_VERSION
-        ? [STOCK_RETURN_OPERATION_READER]
-        : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
-          ? [STOCK_ISSUE_OPERATION_READER]
-          : []
+      ? block.bindingVersion === STOCK_VALUED_BINDING_VERSION
+        ? [STOCK_VALUED_OPERATION_READER]
+        : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
+          ? [STOCK_RETURN_OPERATION_READER]
+          : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
+            ? [STOCK_ISSUE_OPERATION_READER]
+            : []
       : [],
   );
   return declared.length ? [Math.max(...declared, ...floors)] : floors;

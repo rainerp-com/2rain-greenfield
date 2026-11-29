@@ -1,7 +1,9 @@
+import { readStockCosts } from './document-stock-cost-inputs.js';
 import { stockDocumentMembers } from '../../canonical-model/src/inventory-document-posting.js';
 import {
   DOCUMENT_STOCK_DEPENDENCY_ROOT,
   DOCUMENT_RETURN_DEPENDENCY_ROOT,
+  DOCUMENT_VALUED_DEPENDENCY_ROOT,
 } from '../../compiler/src/document-stock-dependencies.js';
 import {
   approvalRequired,
@@ -1404,6 +1406,7 @@ export class PostgresInventoryPostingService {
         action,
         parsed.idempotencyKey,
       );
+      let costPlan: string | undefined;
       let documentImage: DocumentStockImage | undefined;
       if (isDocumentPosting(posting)) {
         const r = posting.request;
@@ -1685,6 +1688,33 @@ export class PostgresInventoryPostingService {
         ordered,
         posting.postingRole === 'return',
       );
+      if (
+        isDocumentPosting(posting) &&
+        posting.binding.block.costing === 'movingAverage'
+      ) {
+        const locked = await readStockCosts(
+          client,
+          this.registration.storageTarget,
+          context,
+          posting.binding,
+          parsed.legalEntityId,
+          ordered.map((m) => ({
+            id: m.movementId,
+            item: m.itemId,
+            unit: m.unitId,
+            quantity: m.quantityDelta,
+            effectiveAt: m.effectiveAt,
+            recordedAt: m.recordedAt,
+            sourceType: m.sourceType,
+            sourceId: m.sourceId,
+            sourceLine: m.sourceLine,
+            role: m.postingRole,
+            reversal: m.reversalOfMovementId,
+          })),
+        );
+        if (locked.digest !== posting.request.image.costDigest) return stale();
+        costPlan = canonicalize(locked.costs);
+      }
       const negativeStockFlag = await enforceNegativeStock(
         client,
         this.#binding,
@@ -2001,7 +2031,11 @@ export class PostgresInventoryPostingService {
             posting.request.grantId,
             ids.invocationId,
             parsed.transactionId,
-            JSON.stringify(documentFacts(posting, persistedMovements)),
+            JSON.stringify(
+              documentFacts(posting, persistedMovements).map((f, i) =>
+                costPlan && i === 0 ? { ...f, cost_plan: costPlan } : f,
+              ),
+            ),
           ],
         );
         await verifyDocumentFacts(client, posting, {
@@ -2148,10 +2182,14 @@ function validateRegistration(
     (registration.documentStock &&
       registration.dependencySetRoot !==
         (registration.storageTarget.documentStock?.operations.some(
-          (o) => o.block.bindingVersion === 'documentStock/v2',
+          (o) => o.block.bindingVersion === 'documentStock/v3',
         )
-          ? DOCUMENT_RETURN_DEPENDENCY_ROOT
-          : DOCUMENT_STOCK_DEPENDENCY_ROOT))
+          ? DOCUMENT_VALUED_DEPENDENCY_ROOT
+          : registration.storageTarget.documentStock?.operations.some(
+                (o) => o.block.bindingVersion === 'documentStock/v2',
+              )
+            ? DOCUMENT_RETURN_DEPENDENCY_ROOT
+            : DOCUMENT_STOCK_DEPENDENCY_ROOT))
   ) {
     throw postingError(
       'INVENTORY_POSTING_CAPABILITY_MISMATCH',
@@ -4017,7 +4055,7 @@ async function assertPostingMasters(
   context: TrustedRequestContext,
   legalEntityId: string,
   movements: readonly PlannedMovement[],
-  lockLocations: boolean,
+  storedReturn: boolean,
 ): Promise<void> {
   const itemIds = [
     ...new Set(movements.map((movement) => movement.itemId)),
@@ -4028,7 +4066,7 @@ async function assertPostingMasters(
        FROM ${table(binding, binding.item)}
       WHERE tenant_id = $1 AND environment_id = $2
         AND ${quoted(binding.item.recordIdColumn)} = ANY($3::uuid[])
-        AND ${quoted(binding.item.archiveColumn)} IS NULL
+        ${storedReturn ? '' : 'AND ' + quoted(binding.item.archiveColumn) + ' IS NULL'}
       ORDER BY ${quoted(binding.item.recordIdColumn)}
       FOR NO KEY UPDATE`,
     [context.tenantId, context.environmentId, itemIds],
@@ -4079,7 +4117,7 @@ async function assertPostingMasters(
            FROM ${table(binding, binding.location)}
           WHERE tenant_id = $1 AND environment_id = $2
             AND ${quoted(binding.location.recordIdColumn)} = $3
-            AND ${quoted(binding.location.archiveColumn)} IS NULL ${lockLocations ? 'FOR SHARE' : ''}`,
+            ${storedReturn ? 'FOR SHARE' : 'AND ' + quoted(binding.location.archiveColumn) + ' IS NULL'}`,
         [context.tenantId, context.environmentId, movement.locationId],
       );
       if (!location.rows[0]?.present) {
@@ -6387,6 +6425,9 @@ function documentFacts(
       return stale();
     lines.delete(m.sourceLine);
     return {
+      ...(posting.request.image.costDigest
+        ? { basis_digest: posting.request.image.costDigest }
+        : {}),
       movement_id: m.movementId,
       reversal_of_movement_id: m.reversalOfMovementId ?? null,
       source_line_entity_id: posting.binding.line.entityId,
@@ -10089,6 +10130,7 @@ function digestCommand(posting: ParsedPosting, version: number): string {
           company: r.company,
           revision: r.expectedRevision,
           lineDigest: r.image.digest,
+          ...(r.image.costDigest ? { costDigest: r.image.costDigest } : {}),
           channel: r.channel,
         }),
       )
