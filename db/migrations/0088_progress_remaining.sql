@@ -8,8 +8,7 @@ DECLARE
   actor uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid;
   catalog jsonb; ops jsonb; storage jsonb; q jsonb; measure jsonb; rel jsonb;
   source jsonb; parent jsonb; dep jsonb; required_type text; actual_company uuid;
-  parent_id uuid; cap numeric; unit text; consumed numeric;
-BEGIN
+  parent_id uuid; cap numeric; unit text; consumed numeric; BEGIN
   IF NOT EXISTS (SELECT FROM platform.active_release_pointers
     WHERE (tenant_id,environment_id,release_id,fence)=(t,e,released,fence_number))
     THEN RAISE EXCEPTION 'PROGRESS_STALE_RELEASE'; END IF;
@@ -51,19 +50,13 @@ BEGIN
       WHERE value->>'queryId'=q->'readModel'->'queries'->required_type->>'targetId'
         AND value->>'sourceEntityId'=required_type AND value->>'lifecycle'='active'
         AND value->>'tier'='q0' AND value->>'queryType'='get' AND NOT (value ? 'readModel');
-    BEGIN
-      PERFORM north_star_internal.booking_require_permission(t,e,actor,actual_company,dep->>'permissionId',required_type);
-    EXCEPTION WHEN raise_exception THEN
-      IF SQLERRM <> 'booking.endpointUnavailable' THEN RAISE; END IF;
-      RETURN NULL; -- Withhold the whole proposal on a missing grant.
-    END;
-  END LOOP;
+    IF NOT north_star_internal.ledger_may(actual_company,dep->>'permissionId',required_type)
+      THEN RETURN NULL; END IF; END LOOP;
   SELECT coalesce(sum(a.quantity),0) INTO consumed FROM platform.progress_allocations a
     WHERE (a.tenant_id,a.environment_id,a.company_id,a.measure_id,a.source_line_id)=(t,e,actual_company,measure->>'id',source_id);
   RETURN jsonb_build_object('measureId',measure->>'id','sourceLineId',source_id,'sourceParentId',parent_id,
     'unit',unit,'cap',trim_scale(cap)::text,'consumed',trim_scale(consumed)::text,'remaining',trim_scale(cap-consumed)::text);
-EXCEPTION WHEN no_data_found OR too_many_rows THEN RETURN NULL;
-END $$;
+EXCEPTION WHEN no_data_found OR too_many_rows THEN RETURN NULL; END $$;
 REVOKE ALL ON FUNCTION platform.progress_remaining(uuid,bigint,text,uuid,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.progress_remaining(uuid,bigint,text,uuid,uuid) TO north_star_runtime;
 
@@ -93,8 +86,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           WHERE (a.tenant_id,a.environment_id,a.company_id,a.measure_id,a.source_parent_id)=(t,e,stored.company,measure->>'id',source_id)
           GROUP BY a.source_line_id HAVING sum(a.quantity)>0)
           THEN RAISE EXCEPTION 'PROGRESS_SOURCE_FLOOR'; END IF;
-        CONTINUE;
-      END IF;
+        CONTINUE; END IF;
       EXECUTE format('SELECT legal_entity_id AS company,%I::text AS cap,%I::text AS unit,%I AS parent FROM north_star_module.%I'
         ' WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND revision=$4-1 AND archived_at IS NULL FOR NO KEY UPDATE',
         north_star_internal.ledger_bound_column(source,measure#>>'{cap,fieldId}'),north_star_internal.ledger_bound_column(source,measure->>'unitField'),
