@@ -84,6 +84,53 @@ function refused(reason = 'booking.endpointUnavailable'): never {
   });
 }
 
+interface BookingDecision {
+  bookingId?: string;
+  groupId?: string;
+  placeId?: string;
+  unitId?: string;
+  placesNamed?: number;
+  shortPlaces?: number;
+  releasedPlaces?: number;
+  limit?: boolean;
+  unitKey?: string;
+  change?: string;
+  revision: number;
+  state: string;
+  deadline: string;
+  resourceKey?: string;
+}
+
+export function bookingDecision(result: BookingDecision) {
+  const decision: Record<string, string | number | boolean> = {
+    revision: result.revision,
+  };
+  for (const field of [
+    'placeId',
+    'unitId',
+    'placesNamed',
+    'shortPlaces',
+    'releasedPlaces',
+    'limit',
+    'unitKey',
+    'change',
+  ] as const) {
+    const value = result[field];
+    if (value !== undefined) decision[field] = value;
+  }
+  if (result.groupId) decision.groupId = result.groupId;
+  if (result.bookingId) {
+    Object.assign(decision, {
+      bookingId: result.bookingId,
+      state: result.state,
+      deadline: result.deadline,
+    });
+  } else if (result.resourceKey) {
+    decision.resourceKey = result.resourceKey;
+  }
+  return decision;
+}
+
 class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId = BOOKING_CAPABILITY;
   private readonly prepared = new WeakMap<Authorization, Preparation>();
@@ -230,14 +277,8 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       request.context,
       async (client) => {
         const response = await client.query<{
-          result: {
+          result: BookingDecision & {
             refused?: string;
-            bookingId?: string;
-            groupId?: string;
-            revision: number;
-            state: string;
-            deadline: string;
-            resourceKey: string;
             changeDocumentId: string;
             domainEventId: string;
             invocationId: string;
@@ -277,26 +318,13 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     } catch (error) {
       if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
     }
-    const decision: Record<string, string | number> = {
-      revision: result.revision,
-    };
-    if (result.groupId) decision.groupId = result.groupId;
-    if (result.bookingId) {
-      Object.assign(decision, {
-        bookingId: result.bookingId,
-        state: result.state,
-        deadline: result.deadline,
-      });
-    } else {
-      decision.resourceKey = result.resourceKey;
-    }
     return {
       kind: 'semanticOperationResult',
       schemaVersion: SEMANTIC_OPERATION_RESULT_VERSION,
       operationId: request.definition.operationId,
       outcome: 'succeeded',
       readBack: record,
-      ...(record ? { capabilityResult: decision } : {}),
+      ...(record ? { capabilityResult: bookingDecision(result) } : {}),
       trust: {
         changeDocumentId: result.changeDocumentId,
         domainEventId: result.domainEventId,

@@ -219,6 +219,7 @@ export function bookingDeclarationProblem(
   pkg: VersionedNormalizedApplicationPackage,
 ): string | undefined {
   const configs = new Map<string, string>();
+  const memberTypes = new Map<string, string>();
   for (const query of pkg.queries) {
     if (
       'readModel' in query &&
@@ -316,6 +317,10 @@ export function bookingDeclarationProblem(
     )
       return operation.operationId;
     if (b.bindingVersion === 'booking.class/v1') {
+      const declared = memberTypes.get(b.declarationRevision);
+      if (declared !== undefined && declared !== b.memberEntity)
+        return operation.operationId;
+      memberTypes.set(b.declarationRevision, b.memberEntity);
       // The member type is an active entity with its own Q0 read, and a
       // membership edit is owned by the class record itself.
       if (

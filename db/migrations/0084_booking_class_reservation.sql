@@ -21,7 +21,8 @@
 --     ascending diary statement. Every writer that adds planned occupancy to a member
 --     therefore holds the class row. Pins change only under the class row.
 
-ALTER TABLE platform.booking_resources DROP CONSTRAINT booking_resources_kind_check,
+ALTER TABLE platform.booking_resources ADD COLUMN class_member_entity text CHECK (class_member_entity IS NULL OR kind='class'),
+  DROP CONSTRAINT booking_resources_kind_check,
   ADD CONSTRAINT booking_resources_kind_check CHECK (kind IN ('unit','pool','class')),
   ADD CONSTRAINT booking_class_whole_places CHECK (kind <> 'class' OR quantity_scale = 0);
 
@@ -76,6 +77,32 @@ ALTER TABLE platform.booking_commitments
     (kind = 'unit' AND group_id IS NULL AND import_source_key IS NULL AND requested_resource_key IS NULL)),
   ADD CONSTRAINT booking_class_short CHECK ((kind = 'class') = (short_places IS NOT NULL)
     AND (short_places IS NULL OR (short_places >= 0 AND short_places <= quantity)));
+ALTER TABLE platform.booking_commitments DROP CONSTRAINT booking_commitments_resource_key_occupied_interval_excl,
+  ADD EXCLUDE USING gist (resource_key WITH =,occupied_interval WITH &&)
+    WHERE (kind='unit' AND state IN ('hold','confirmed','inUse') AND binding->>'operation' IS DISTINCT FROM 'recordOutage');
+
+-- The writer already holds the unit or its class diary. A mirror update runs under
+-- that same class lock. Existing conflicts can always be shortened or released.
+CREATE FUNCTION north_star_internal.booking_guard_fixed_unit() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE decision timestamptz; proposed tstzrange; BEGIN
+  IF TG_OP='UPDATE' AND OLD.resource_key=NEW.resource_key AND OLD.occupied_interval @> NEW.occupied_interval
+    AND OLD.state IN ('hold','confirmed','inUse') AND (NEW.state<>'inUse' OR OLD.state='inUse') THEN RETURN NEW; END IF;
+  SELECT greatest(north_star_internal.booking_now(),d.decision_floor) INTO decision FROM platform.booking_resources d
+    WHERE d.resource_key=NEW.resource_key;
+  proposed:=NEW.occupied_interval*tstzrange(decision,NULL,'[)');
+  IF EXISTS (SELECT FROM platform.booking_commitments c WHERE c.resource_key=NEW.resource_key AND c.booking_id<>NEW.booking_id
+    AND c.binding->>'operation'='recordOutage' AND c.state='confirmed' AND c.occupied_interval && proposed)
+    THEN RAISE EXCEPTION 'booking.unitOutage'; END IF;
+  IF NEW.parent_id IS NOT NULL AND NOT isempty(proposed) AND EXISTS (SELECT FROM platform.booking_commitments c
+    WHERE c.resource_key=NEW.resource_key AND c.booking_id<>NEW.booking_id AND c.state='inUse' AND upper(c.occupied_interval)<=decision)
+    THEN RAISE EXCEPTION 'booking.classUnitTaken'; END IF;
+  RETURN NEW; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.booking_guard_fixed_unit() FROM PUBLIC;
+CREATE TRIGGER booking_guard_fixed_unit BEFORE INSERT OR UPDATE ON platform.booking_commitments FOR EACH ROW
+  WHEN (NEW.kind='unit' AND NEW.state IN ('hold','confirmed','inUse') AND NEW.binding->>'operation' IS DISTINCT FROM 'recordOutage')
+  EXECUTE FUNCTION north_star_internal.booking_guard_fixed_unit();
+
 CREATE INDEX booking_class_places ON platform.booking_commitments (tenant_id,environment_id,parent_id)
   WHERE parent_id IS NOT NULL;
 -- Same name: the writers' exception handlers match it. A pin shares its claim's owner
@@ -166,6 +193,24 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT array_agg(key ORDER BY key) FROM closure
 $$;
 
+-- Pin the member type on the class diary across releases; all commands of the
+-- same released declaration must agree before either enrollment or consumption.
+CREATE FUNCTION north_star_internal.booking_bind_class(t uuid,e uuid,r uuid,diary uuid,binding jsonb) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE types text[]; saved text; BEGIN
+  SELECT array_agg(DISTINCT op#>>'{booking,memberEntity}') INTO types
+    FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations') op
+    WHERE op->>'lifecycle'='active' AND op#>>'{effect,capability,targetId}'='northstar.booking:capability.commitments'
+      AND op#>>'{booking,bindingVersion}'='booking.class/v1' AND op#>>'{booking,resourceEntity}'=binding->>'resourceEntity'
+      AND op#>>'{booking,declarationRevision}'=binding->>'declarationRevision';
+  SELECT class_member_entity INTO STRICT saved FROM platform.booking_resources WHERE resource_key=diary AND kind='class'
+    AND entity_id=binding->>'resourceEntity';
+  IF cardinality(types) IS DISTINCT FROM 1 OR types[1] IS NULL OR (saved IS NOT NULL AND saved<>types[1])
+    THEN RAISE EXCEPTION 'booking.classMemberTypeMismatch'; END IF;
+  IF saved IS NULL THEN UPDATE platform.booking_resources SET class_member_entity=types[1] WHERE resource_key=diary; END IF;
+END $$;
+REVOKE ALL ON FUNCTION north_star_internal.booking_bind_class(uuid,uuid,uuid,uuid,jsonb) FROM PUBLIC;
+
 -- ---- The class question: can every promised place still be served? ----
 
 -- Live class claims with unnamed places, clipped to the future. Overdue possession is
@@ -204,7 +249,7 @@ $$;
 CREATE FUNCTION north_star_internal.booking_class_solve(
   class_key uuid, decision timestamptz, focus tstzrange,
   extra_places integer DEFAULT 0, extra_company uuid DEFAULT NULL, extra_window tstzrange DEFAULT NULL,
-  fixed_unit uuid DEFAULT NULL, excluded_unit uuid DEFAULT NULL,
+  fixed_unit uuid DEFAULT NULL, excluded_unit uuid DEFAULT NULL, prior_short jsonb DEFAULT NULL,
   OUT deficiency integer, OUT exact boolean, OUT place_claims uuid[], OUT place_units uuid[])
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -232,7 +277,7 @@ DECLARE
   units:=coalesce(units,'{}'); unit_company:=coalesce(unit_company,'{}'); n_units:=cardinality(units);
   FOR rec IN
     WITH demand AS (
-      SELECT x.claim,x.company,x.win,x.places FROM north_star_internal.booking_class_demand(class_key,decision) x
+      SELECT x.claim,x.company,x.win,x.places-coalesce((prior_short->>x.claim::text)::integer,0) AS places FROM north_star_internal.booking_class_demand(class_key,decision) x
         WHERE x.places>0 AND x.win && span
       UNION ALL SELECT NULL::uuid,extra_company,extra,extra_places WHERE extra_places>0 AND NOT isempty(extra)),
     expanded AS (SELECT d.claim,d.company,d.win,i FROM demand d CROSS JOIN LATERAL generate_series(1,d.places) i),
@@ -301,30 +346,28 @@ DECLARE
   place_units:=ARRAY(SELECT CASE WHEN best_assign[i]>0 THEN units[best_assign[i]] END FROM generate_series(1,n) i ORDER BY i);
   IF best=n THEN exact:=true; END IF; END $$;
 
--- The admission rule for a writer that adds demand: admit when every place is served,
--- or when an existing shortfall (an outage, an overdue return) is exactly no worse.
-CREATE FUNCTION north_star_internal.booking_class_admit(class_key uuid, decision timestamptz, focus tstzrange,
-  before_deficiency integer, before_exact boolean) RETURNS void
-LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE s record; BEGIN
-  SELECT * INTO s FROM north_star_internal.booking_class_solve(class_key,decision,focus);
-  IF s.deficiency=0 THEN RETURN; END IF;
-  IF s.exact AND before_exact AND s.deficiency<=before_deficiency THEN RETURN; END IF;
-  IF s.exact AND before_exact THEN RAISE EXCEPTION 'booking.classCapacityTaken'; END IF;
-  RAISE EXCEPTION 'booking.classSearchLimit'; END $$;
+-- Only the places already unserved on this particular claim may be waived.
+CREATE FUNCTION north_star_internal.booking_missing_places(claims uuid[],units uuid[]) RETURNS jsonb
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(jsonb_object_agg(claim::text,n),'{}') FROM
+    (SELECT claim,count(*) AS n FROM unnest(claims,units) x(claim,unit)
+     WHERE unit IS NULL AND claim IS NOT NULL GROUP BY claim) missing
+$$;
 
 CREATE FUNCTION north_star_internal.booking_class_before(classes uuid[], decision timestamptz, focus tstzrange) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT coalesce(jsonb_object_agg(c::text,jsonb_build_object('deficiency',s.deficiency,'exact',s.exact)),'{}'::jsonb)
+  SELECT coalesce(jsonb_object_agg(c::text,CASE WHEN s.exact THEN
+    north_star_internal.booking_missing_places(s.place_claims,s.place_units) END),'{}')
     FROM unnest(classes) c CROSS JOIN LATERAL north_star_internal.booking_class_solve(c,decision,focus) s
 $$;
-
 CREATE FUNCTION north_star_internal.booking_class_check(classes uuid[], decision timestamptz, focus tstzrange, prior_answers jsonb) RETURNS void
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE c uuid; BEGIN
+DECLARE c uuid; s record; BEGIN
   FOREACH c IN ARRAY coalesce(classes,'{}') LOOP
-    PERFORM north_star_internal.booking_class_admit(c,decision,focus,(prior_answers->c::text->>'deficiency')::integer,
-      coalesce((prior_answers->c::text->>'exact')::boolean,false)); END LOOP; END $$;
+    SELECT * INTO s FROM north_star_internal.booking_class_solve(c,decision,focus,prior_short=>prior_answers->c::text);
+    IF s.deficiency=0 THEN CONTINUE; END IF;
+    IF NOT s.exact OR prior_answers->c::text='null'::jsonb THEN RAISE EXCEPTION 'booking.classSearchLimit'; END IF;
+    RAISE EXCEPTION 'booking.classCapacityTaken'; END LOOP; END $$;
 
 -- Pick a member for one of the claim's places from a witness (F5: eligible members only).
 -- A claim whose unnamed places are all short asks for one extra place in its company.
@@ -378,6 +421,62 @@ DECLARE
     UPDATE platform.booking_resources SET decision_floor=greatest(decision_floor,decision) WHERE resource_key=diary.resource_key;
     processed := processed+1; END LOOP;
   RETURN processed; END $$;
+
+CREATE OR REPLACE FUNCTION north_star_internal.booking_check_use(f platform.booking_commitments,d platform.booking_resources,
+  checked_id uuid,from_time timestamptz,until_time timestamptz,amount numeric)
+RETURNS void LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF from_time=until_time THEN RETURN; END IF;
+  IF EXISTS (
+    WITH span AS (SELECT tstzrange(from_time,until_time,'[)') AS window),
+    actual AS (
+      SELECT u.booking_id,u.evidence_id,tstzrange(u.effective_start,u.effective_end,'[)') AS win,u.quantity AS qty
+      FROM platform.booking_use_revisions u
+      WHERE u.resource_key=d.resource_key AND u.evidence_kind='use' AND NOT u.voided AND u.evidence_id IS DISTINCT FROM checked_id
+        AND NOT EXISTS (SELECT FROM platform.booking_use_revisions newer WHERE
+          (newer.tenant_id,newer.environment_id,newer.booking_id,newer.evidence_id)=(u.tenant_id,u.environment_id,u.booking_id,u.evidence_id)
+          AND newer.revision>u.revision)
+      UNION ALL
+      SELECT p.parent_id,u.evidence_id,tstzrange(u.effective_start,u.effective_end,'[)'),1
+      FROM platform.booking_commitments p JOIN platform.booking_commitments parent
+        ON (parent.tenant_id,parent.environment_id,parent.booking_id)=(p.tenant_id,p.environment_id,p.parent_id)
+      CROSS JOIN LATERAL north_star_internal.booking_current_evidence(parent) u
+      WHERE p.resource_key=d.resource_key AND p.parent_id IS NOT NULL AND p.state IN ('inUse','returned')
+        AND u.evidence_kind='use' AND NOT u.voided AND u.evidence_id IS DISTINCT FROM checked_id),
+    -- Inside its original allocation the booking already held this capacity.
+    -- A timed absence also releases the diary after the occupied end.
+    planned_windows AS (
+      SELECT s.window * tstzrange(NULL,lower(f.occupied_interval),'[)') AS win FROM span s
+      WHERE from_time<lower(f.occupied_interval)
+      UNION ALL
+      SELECT s.window * tstzrange(upper(f.occupied_interval),NULL,'[)') FROM span s
+      WHERE f.state='noShow' AND upper(f.occupied_interval)<until_time),
+    demands AS (
+      SELECT a.booking_id,a.win*s.window AS win,a.qty FROM actual a,span s WHERE a.win && s.window
+      UNION ALL
+      SELECT h.booking_id,(h.after_fact->>'occupied_interval')::tstzrange * w.win *
+          tstzrange(h.recorded_at,successor.recorded_at,'[)'),
+        coalesce((h.after_fact->>'out_quantity')::numeric,(h.after_fact->>'quantity')::numeric)
+      FROM planned_windows w
+      JOIN platform.booking_history h ON h.tenant_id=f.tenant_id AND h.environment_id=f.environment_id
+        AND h.after_fact->>'resource_key'=d.resource_key::text AND h.booking_id<>f.booking_id
+        AND h.after_fact->>'state' IN ('confirmed','hold','inUse') AND h.recorded_at<upper(w.win)
+      -- A swap can move the next revision onto a different diary.
+      LEFT JOIN platform.booking_history successor ON
+        (successor.tenant_id,successor.environment_id,successor.booking_id,successor.revision)=
+        (h.tenant_id,h.environment_id,h.booking_id,h.revision+1)),
+    boundaries AS (
+      SELECT from_time AS at UNION SELECT lower(win) FROM demands WHERE NOT isempty(win)
+      UNION SELECT upper(win) FROM demands WHERE NOT isempty(win)
+      UNION SELECT valid_from FROM platform.booking_pool_capacity WHERE resource_key=d.resource_key AND valid_from>=from_time AND valid_from<until_time
+      UNION SELECT valid_to FROM platform.booking_pool_capacity WHERE resource_key=d.resource_key AND valid_to>=from_time AND valid_to<until_time)
+    SELECT FROM boundaries b WHERE b.at>=from_time AND b.at<until_time AND
+      amount+coalesce((SELECT sum(per_booking.qty) FROM
+        (SELECT max(x.qty) AS qty FROM demands x WHERE x.win @> b.at GROUP BY x.booking_id) per_booking),0)>
+        CASE WHEN d.kind='unit' THEN 1 ELSE coalesce((SELECT capacity.quantity FROM platform.booking_pool_capacity capacity
+          WHERE capacity.resource_key=d.resource_key AND tstzrange(capacity.valid_from,capacity.valid_to,'[)') @> b.at),0) END)
+    THEN
+      IF f.state='noShow' THEN RAISE EXCEPTION 'booking.capacityTaken'; END IF;
+      RAISE EXCEPTION 'booking.historicalOverlap'; END IF; END $$;
 
 -- A class handover is checked on each pinned unit: the mirror puts every place in use
 -- in the same statement, where booking_open_unit and the unit exclusion refuse a unit
@@ -465,6 +564,9 @@ DECLARE
     amount:=(input->>'quantity')::numeric;
     IF f.state NOT IN ('hold','confirmed') OR f.kind NOT IN ('pool','class') THEN RAISE EXCEPTION 'booking.invalidState'; END IF;
     IF amount IS NULL OR amount<=0 OR amount>='Infinity' OR trunc(amount,d.quantity_scale)<>amount THEN RAISE EXCEPTION 'booking.invalidQuantity'; END IF;
+    IF f.kind='class' THEN
+      SELECT least(f.short_places,amount-count(*)) INTO f.short_places FROM platform.booking_commitments p
+        WHERE p.parent_id=f.booking_id AND p.state<>'cancelled'; END IF;
     f.quantity:=amount;
   WHEN 'correctActuals' THEN
     IF nullif(trim(reason),'') IS NULL OR actual_day_limit IS NULL THEN RAISE EXCEPTION 'booking.correctionReasonRequired'; END IF;
@@ -508,8 +610,8 @@ DECLARE
        FROM evidence u WHERE u.evidence_kind='use'),false))
     THEN RAISE EXCEPTION 'booking.inconsistentTimeline'; END IF;
   UPDATE platform.booking_commitments SET
-    (state,revision,quantity,out_quantity,resource_key,requested_resource_key,assigned_unit_key,occupied_interval)=
-    (f.state,f.revision,f.quantity,f.out_quantity,f.resource_key,f.requested_resource_key,f.assigned_unit_key,f.occupied_interval)
+    (state,revision,quantity,out_quantity,resource_key,requested_resource_key,assigned_unit_key,occupied_interval,short_places)=
+    (f.state,f.revision,f.quantity,f.out_quantity,f.resource_key,f.requested_resource_key,f.assigned_unit_key,f.occupied_interval,f.short_places)
     WHERE (tenant_id,environment_id,booking_id)=(f.tenant_id,f.environment_id,f.booking_id);
   IF NOT EXISTS (SELECT FROM platform.booking_commitments saved WHERE saved IS NOT DISTINCT FROM f)
     THEN RAISE EXCEPTION 'booking.evidenceMismatch'; END IF;
@@ -636,6 +738,8 @@ DECLARE
   classes:=ARRAY(SELECT resource_key FROM platform.booking_resources WHERE resource_key=ANY(keys) AND kind='class' ORDER BY resource_key);
   effective:=decision; BEGIN
   -- Refused decisions after expiry return a typed result, so due history commits even when a confirmation loses.
+    IF diary.kind='class' AND command IN ('hold','changeInterval','changeQuantity','start') THEN
+      PERFORM north_star_internal.booking_bind_class(t,e,r,diary.resource_key,released_binding); END IF;
     IF diary.kind='class' AND command IN ('swap','recordExisting','correctActuals') THEN RAISE EXCEPTION 'booking.unsupportedForClass'; END IF;
     -- A command that adds planned demand to a class or a member compares the class
     -- answer before and after (Q1). Cancel, return, expiry, decrease and shorten do not.
@@ -718,9 +822,7 @@ DECLARE
           amount:=(input->>'quantity')::numeric;
           IF amount IS NULL OR amount<=0 OR amount>='Infinity' OR amount<>trunc(amount) THEN RAISE EXCEPTION 'booking.invalidQuantity'; END IF;
           IF amount<places THEN RAISE EXCEPTION 'booking.classPlacesAssigned'; END IF;
-          IF prior_fact.short_places>amount-places THEN
-            UPDATE platform.booking_commitments SET short_places=amount-places
-              WHERE (tenant_id,environment_id,booking_id)=(t,e,prior_fact.booking_id) RETURNING * INTO STRICT prior_fact; END IF; END IF; END IF;
+          END IF; END IF;
       IF prior_fact.state IN ('cancelled','completed','noShow','returned') AND command<>'correctActuals'
         AND NOT (prior_fact.state='noShow' AND prior_fact.fulfilment_mode='tracked' AND command='start')
         THEN RAISE EXCEPTION 'booking.closed'; END IF;
@@ -772,8 +874,9 @@ DECLARE
   member_count:=jsonb_array_length(input->'members');
   IF member_count NOT BETWEEN 2 AND 20 OR group_id_arg IS NULL OR (command='hold' AND input ? 'groupId')
     OR command NOT IN ('hold','confirm','cancel') THEN RAISE EXCEPTION 'booking.invalidGroup'; END IF;
-  FOR m IN SELECT value FROM jsonb_array_elements(input->'members')
-    ORDER BY value->>'resourceId',value->>'operationId',value->>'recordId' LOOP
+  FOR m IN SELECT item FROM jsonb_array_elements(input->'members') item
+    LEFT JOIN jsonb_array_elements(catalog->'operations') op ON op->>'operationId'=item->>'operationId'
+    ORDER BY op#>>'{booking,resourceEntity}',(item->>'resourceId')::uuid,item->>'operationId',item->>'recordId' LOOP
     IF NOT coalesce((binding->'memberOperations') ? (m->>'operationId'),false) THEN RAISE EXCEPTION 'booking.invalidGroup'; END IF;
     SELECT value INTO STRICT member_op FROM jsonb_array_elements(catalog->'operations') WHERE value->>'operationId'=m->>'operationId'
       AND value->>'lifecycle'='active' AND value#>>'{effect,capability,targetId}'='northstar.booking:capability.commitments'
@@ -907,7 +1010,7 @@ EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endp
 CREATE FUNCTION north_star_internal.booking_record_set(t uuid,e uuid,ids uuid[],lead uuid,r uuid,actor jsonb,action text,key uuid,input jsonb,
   decision timestamptz,effective timestamptz,extra jsonb) RETURNS jsonb LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE own platform.booking_owner_cursors; f platform.booking_commitments; lead_fact platform.booking_commitments;
-  previous jsonb; lead_previous jsonb; members jsonb; owners jsonb:='[]'; receipt uuid:=gen_random_uuid(); scope jsonb; BEGIN
+  previous jsonb; lead_previous jsonb; members jsonb; payload jsonb; lead_payload jsonb; receipt uuid:=gen_random_uuid(); scope jsonb; BEGIN
   FOR own IN SELECT o.* FROM platform.booking_owner_cursors o WHERE EXISTS(SELECT FROM platform.booking_commitments b WHERE
     (b.tenant_id,b.environment_id,b.owner_key)=(t,e,o.owner_key) AND b.booking_id=ANY(ids)) ORDER BY o.owner_key LOOP
     UPDATE platform.booking_owner_cursors SET cursor_value=cursor_value+1 WHERE owner_key=own.owner_key RETURNING * INTO STRICT own;
@@ -926,14 +1029,20 @@ DECLARE own platform.booking_owner_cursors; f platform.booking_commitments; lead
       PERFORM north_star_internal.booking_emit_state_fact(previous->>'state',f,own,r,receipt);
       members:=members||jsonb_build_array(jsonb_build_object('bookingId',f.booking_id,'revision',f.revision));
       IF f.booking_id=lead THEN lead_fact:=f; lead_previous:=previous; END IF; END LOOP;
-    owners:=owners||jsonb_build_array(jsonb_build_object('ownerRef',jsonb_build_object('entityId',own.entity_id,'recordId',own.record_id),
-      'previousCursor',(own.cursor_value-1)::text,'cursor',own.cursor_value::text,'bookings',members));
-    scope:=CASE WHEN own.company_id IS NULL THEN '{"kind":"shared"}'::jsonb ELSE jsonb_build_object('kind','company','companyId',own.company_id) END; END LOOP;
+    scope:=CASE WHEN own.company_id IS NULL THEN '{"kind":"shared"}'::jsonb ELSE jsonb_build_object('kind','company','companyId',own.company_id) END;
+    payload:=jsonb_build_object('operation',action,'effectiveAt',effective,'ownerScope',scope,
+      'owners',jsonb_build_array(jsonb_build_object('ownerRef',jsonb_build_object('entityId',own.entity_id,'recordId',own.record_id),
+        'previousCursor',(own.cursor_value-1)::text,'cursor',own.cursor_value::text,'bookings',members)));
+    IF own.owner_key=lead_fact.owner_key THEN lead_payload:=payload;
+    ELSE
+      PERFORM north_star_internal.booking_evidence(t,e,r,actor||jsonb_build_object('cause',receipt),action,gen_random_uuid(),
+        jsonb_build_object('outageReceiptId',receipt),gen_random_uuid(),f.booking_id,f.revision,previous,to_jsonb(f),decision,
+        'booking.changed',payload,jsonb_build_object('outageReceiptId',receipt)); END IF; END LOOP;
   IF lead_fact.booking_id IS NULL OR (SELECT count(*) FROM platform.booking_history h WHERE (h.tenant_id,h.environment_id,h.receipt_id)=(t,e,receipt))
     <>cardinality(ids) THEN RAISE EXCEPTION 'booking.evidenceMismatch'; END IF;
   RETURN north_star_internal.booking_evidence(t,e,r,actor,action,key,input,receipt,lead_fact.booking_id,lead_fact.revision,
     lead_previous,to_jsonb(lead_fact),decision,'booking.changed',
-    jsonb_build_object('operation',action,'effectiveAt',effective,'ownerScope',scope,'owners',owners),
+    lead_payload,
     jsonb_build_object('bookingId',lead_fact.booking_id,'revision',lead_fact.revision,'state',lead_fact.state,'deadline',lead_fact.deadline)
       ||coalesce(extra,'{}'::jsonb)); END $$;
 
@@ -958,7 +1067,8 @@ DECLARE
   owner_row platform.booking_owner_cursors; approval platform.booking_approval_grants; prior_receipt platform.booking_receipts;
   policy_version text; owner_table text; owner_revision bigint; decision timestamptz; calendar jsonb; term record;
   prior_fact platform.booking_commitments; fact platform.booking_commitments; place platform.booking_commitments;
-  released platform.booking_commitments; was record; now_answer record; auto boolean:=false; readmit boolean:=false;
+  released platform.booking_commitments; prior_answers jsonb; now_answer record; auto boolean:=false; readmit boolean:=false;
+  endpoint record; plans jsonb; pins uuid[]; missing jsonb; affected record; change_op jsonb;
   places integer; parents uuid[]; latest integer; change text; result jsonb; receipt uuid:=gen_random_uuid(); BEGIN
   PERFORM north_star_internal.booking_require_isolation();
   IF command IS NULL OR command NOT IN ('assignUnit','releaseUnit','addMember','removeMember','recordOutage')
@@ -974,23 +1084,37 @@ DECLARE
       WHERE (f.tenant_id,f.environment_id,f.booking_id)=(t,e,(input->>'bookingId')::uuid) AND f.kind='class'
         AND (o.entity_id,o.record_id,f.slot_id,dc.entity_id)=(class_binding->>'ownerEntity',owner_id,class_binding->>'slotId',class_binding->>'resourceEntity');
   ELSIF command IN ('addMember','removeMember') THEN class_record:=owner_id; END IF;
-  IF class_record IS NOT NULL THEN class_diary:=north_star_internal.booking_register_resource(t,e,storage,class_binding,class_record); END IF;
+
   -- F3: a unit chosen for the caller is picked before any lock, then locked with its class
   -- in one ascending statement and rechecked. The class row is never held while waiting on it.
   IF command='assignUnit' AND unit_record IS NULL THEN
     auto:=true;
-    SELECT u.record_id INTO unit_record FROM platform.booking_commitments f JOIN platform.booking_resources u
-      ON u.resource_key=north_star_internal.booking_class_pick(f,greatest(north_star_internal.booking_now(),class_diary.decision_floor))
-      WHERE (f.tenant_id,f.environment_id,f.booking_id)=(t,e,(input->>'bookingId')::uuid); END IF;
-  IF unit_record IS NOT NULL THEN unit_diary:=north_star_internal.booking_register_resource(t,e,storage,member_binding,unit_record); END IF;
-  IF from_record IS NOT NULL THEN
-    IF command<>'assignUnit' OR from_record=unit_record THEN RAISE EXCEPTION 'booking.unsupportedBinding'; END IF;
-    from_diary:=north_star_internal.booking_register_resource(t,e,storage,member_binding,from_record); END IF;
+    SELECT (b.result->>'unitId')::uuid INTO unit_record FROM platform.booking_receipts b
+      WHERE (b.tenant_id,b.environment_id,b.request_key,b.actor_id,b.operation_id)=(t,e,key,principal,action) AND NOT b.system_expiry;
+    IF unit_record IS NULL THEN
+    SELECT u.record_id INTO unit_record FROM platform.booking_commitments f JOIN platform.booking_resources cls ON cls.resource_key=f.resource_key JOIN platform.booking_resources u
+      ON u.resource_key=north_star_internal.booking_class_pick(f,greatest(north_star_internal.booking_now(),cls.decision_floor))
+      WHERE (f.tenant_id,f.environment_id,f.booking_id)=(t,e,(input->>'bookingId')::uuid); END IF; END IF;
+  IF from_record IS NOT NULL AND (command<>'assignUnit' OR from_record=unit_record) THEN RAISE EXCEPTION 'booking.unsupportedBinding'; END IF;
+  FOR endpoint IN SELECT v.* FROM (VALUES (class_binding,class_record,'class'),(member_binding,unit_record,'unit'),
+    (member_binding,from_record,'from')) v(binding,id,role) WHERE v.id IS NOT NULL
+    ORDER BY v.binding->>'resourceEntity',v.id,v.role LOOP
+    d:=north_star_internal.booking_register_resource(t,e,storage,endpoint.binding,endpoint.id);
+    CASE endpoint.role WHEN 'class' THEN class_diary:=d; WHEN 'unit' THEN unit_diary:=d; ELSE from_diary:=d; END CASE; END LOOP;
   keys:=array_remove(ARRAY[class_diary.resource_key,unit_diary.resource_key,from_diary.resource_key],NULL);
   IF cardinality(keys)=0 THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
   endpoint_keys:=keys; keys:=north_star_internal.booking_lock_diaries(keys);
   PERFORM pg_advisory_xact_lock(hashtextextended(t::text||e::text||key::text,0));
-  PERFORM north_star_internal.booking_lock_resource_endpoints(t,e,storage,class_binding->>'ownerEntity',owner_id,endpoint_keys);
+  IF command='recordOutage' THEN
+    -- The class lock stabilizes the possible parents, including anonymous demand.
+    -- Lock their module records and ancestor scopes in the ordinary endpoint order.
+    SELECT jsonb_agg(jsonb_build_object('binding',jsonb_build_object('ownerEntity',x.entity,'resourceEntity',unit_diary.entity_id),
+      'member',jsonb_build_object('recordId',x.id),'target',unit_record)) INTO plans FROM (
+      SELECT class_binding->>'ownerEntity' AS entity,owner_id AS id
+      UNION SELECT o.entity_id,o.record_id FROM platform.booking_commitments c JOIN platform.booking_owner_cursors o USING(owner_key)
+        WHERE c.resource_key=ANY(keys) AND c.kind='class' AND c.state IN ('hold','confirmed')) x;
+    PERFORM north_star_internal.booking_lock_kit_endpoints(t,e,storage,plans);
+  ELSE PERFORM north_star_internal.booking_lock_resource_endpoints(t,e,storage,class_binding->>'ownerEntity',owner_id,endpoint_keys); END IF;
   owner_company:=north_star_internal.booking_endpoint(t,e,storage,class_binding->>'ownerEntity',owner_id,false);
   policy_version:=platform.lock_current_policy_epoch(t,e)::text;
   IF actor->>'policyVersion' IS DISTINCT FROM 'northstar.current-policy/'||policy_version THEN RAISE EXCEPTION 'booking.stalePolicy'; END IF;
@@ -1016,6 +1140,8 @@ DECLARE
   IF FOUND THEN
     IF (prior_receipt.actor_id,prior_receipt.operation_id,prior_receipt.input,prior_receipt.release_id)
       IS DISTINCT FROM (principal,action,input,r) THEN RAISE EXCEPTION 'booking.requestKeyConflict'; END IF;
+    IF auto AND prior_receipt.result->>'unitId' IS DISTINCT FROM unit_record::text THEN
+      RAISE EXCEPTION 'booking.endpointChanged' USING ERRCODE='40001'; END IF;
     RETURN prior_receipt.result; END IF;
   IF approval.consumed THEN RAISE EXCEPTION 'booking.approvalSpent'; END IF;
   UPDATE platform.booking_approval_grants SET consumed=true WHERE grant_id=approval.grant_id;
@@ -1038,6 +1164,8 @@ DECLARE
   FOR d IN SELECT * FROM platform.booking_resources WHERE resource_key=ANY(keys) ORDER BY resource_key LOOP
     PERFORM north_star_internal.booking_expire(d.resource_key,decision); END LOOP;
   /* Refusals return a typed result, so due history commits even when the command loses. */ BEGIN
+    IF class_diary.resource_key IS NOT NULL THEN
+      PERFORM north_star_internal.booking_bind_class(t,e,r,class_diary.resource_key,class_binding); END IF;
     IF command IN ('assignUnit','releaseUnit') THEN
       SELECT * INTO STRICT prior_fact FROM platform.booking_commitments WHERE (tenant_id,environment_id,booking_id,owner_key,resource_key)=
         (t,e,(input->>'bookingId')::uuid,owner_row.owner_key,class_diary.resource_key);
@@ -1051,7 +1179,7 @@ DECLARE
       IF unit_diary.resource_key IS NULL THEN RAISE EXCEPTION 'booking.classUnitTaken'; END IF;
       IF NOT EXISTS (SELECT FROM platform.booking_class_members m WHERE (m.unit_key,m.class_key)=(unit_diary.resource_key,class_diary.resource_key))
         THEN RAISE EXCEPTION 'booking.classMemberRequired'; END IF;
-      SELECT * INTO was FROM north_star_internal.booking_class_solve(class_diary.resource_key,decision,prior_fact.occupied_interval);
+      prior_answers:=north_star_internal.booking_class_before(ARRAY[class_diary.resource_key],decision,prior_fact.occupied_interval);
       IF from_diary.resource_key IS NOT NULL THEN
         UPDATE platform.booking_commitments SET state='cancelled' WHERE (tenant_id,environment_id,parent_id,resource_key)=
           (t,e,prior_fact.booking_id,from_diary.resource_key) AND state<>'cancelled' RETURNING * INTO released;
@@ -1068,7 +1196,7 @@ DECLARE
           fact.fulfilment_mode,fact.binding,fact.calendar,fact.entered_interval,fact.agreed_interval,fact.occupied_interval,1,
           unit_diary.unit,fact.state,fact.deadline,fact.revision) RETURNING * INTO STRICT place;
       /* The witness may be stale by the time the locks are held: an auto-pick retries. */ BEGIN
-        PERFORM north_star_internal.booking_class_admit(class_diary.resource_key,decision,prior_fact.occupied_interval,was.deficiency,was.exact);
+        PERFORM north_star_internal.booking_class_check(ARRAY[class_diary.resource_key],decision,prior_fact.occupied_interval,prior_answers);
       EXCEPTION WHEN raise_exception THEN IF auto AND SQLERRM='booking.classCapacityTaken' THEN RAISE EXCEPTION 'booking.tryAgain'; END IF; RAISE; END;
       result:=north_star_internal.booking_record_set(t,e,ARRAY[fact.booking_id],fact.booking_id,r,actor,action,key,input,decision,decision,
         jsonb_build_object('placeId',place.booking_id,'unitId',unit_record,'placesNamed',places+1,'shortPlaces',fact.short_places));
@@ -1105,9 +1233,9 @@ DECLARE
         IF EXISTS (SELECT FROM platform.booking_commitments p WHERE p.resource_key=unit_diary.resource_key AND p.parent_id IS NOT NULL
           AND p.state IN ('hold','confirmed','inUse')) THEN RAISE EXCEPTION 'booking.classMemberAssigned'; END IF;
         -- F2: the class must still keep every promise without this member.
-        SELECT * INTO was FROM north_star_internal.booking_class_solve(class_diary.resource_key,decision,tstzrange(decision,NULL,'[)'));
+        prior_answers:=north_star_internal.booking_class_before(ARRAY[class_diary.resource_key],decision,tstzrange(decision,NULL,'[)'));
         UPDATE platform.booking_class_member_rows SET removed_revision=latest+1 WHERE unit_key=unit_diary.resource_key AND removed_revision IS NULL;
-        PERFORM north_star_internal.booking_class_admit(class_diary.resource_key,decision,tstzrange(decision,NULL,'[)'),was.deficiency,was.exact);
+        PERFORM north_star_internal.booking_class_check(ARRAY[class_diary.resource_key],decision,tstzrange(decision,NULL,'[)'),prior_answers);
         change:='removed'; END IF;
       INSERT INTO platform.booking_class_membership_changes VALUES (t,e,class_diary.resource_key,latest+1,unit_diary.resource_key,change,input->>'reason',decision,receipt);
       RETURN north_star_internal.booking_evidence(t,e,r,actor,action,key,input,receipt,class_diary.resource_key,latest+1,
@@ -1123,40 +1251,52 @@ DECLARE
       SELECT jsonb_build_object('id',tenant_id,'zone',time_zone,'boundary',business_day_boundary) INTO STRICT calendar
         FROM platform.inventory_tenant_calendars WHERE tenant_id=t;
       SELECT * INTO term FROM north_star_internal.booking_resolve_window(input->'interval',calendar,decision,NULL);
-      -- A unit already handed over is out on hire: Swap moves it, not an outage.
-      IF EXISTS (SELECT FROM platform.booking_commitments p WHERE p.resource_key=unit_diary.resource_key AND p.parent_id IS NOT NULL
-        AND p.state='inUse' AND (p.occupied_interval && term.occupied OR upper(p.occupied_interval)<=decision)) THEN RAISE EXCEPTION 'booking.classUnitInUse'; END IF;
-      SELECT * INTO was FROM north_star_internal.booking_class_solve(class_key,decision,term.occupied);
-      parents:=ARRAY(SELECT DISTINCT p.parent_id FROM platform.booking_commitments p WHERE p.resource_key=unit_diary.resource_key
-        AND p.parent_id IS NOT NULL AND p.state IN ('hold','confirmed') AND p.occupied_interval && term.occupied ORDER BY 1);
-      UPDATE platform.booking_commitments p SET state='cancelled' WHERE p.resource_key=unit_diary.resource_key AND p.parent_id=ANY(parents)
-        AND p.state IN ('hold','confirmed') AND p.occupied_interval && term.occupied;
-      UPDATE platform.booking_commitments SET revision=revision+1 WHERE (tenant_id,environment_id)=(t,e) AND booking_id=ANY(parents);
+      PERFORM north_star_internal.booking_bind_class(t,e,r,class_key,class_binding);
+      prior_answers:=north_star_internal.booking_class_before(ARRAY[class_key],decision,term.occupied);
+      -- Physical possession survives the outage. Its overlap is a visible conflict.
+      WITH released_pins AS (UPDATE platform.booking_commitments p SET state='cancelled'
+        WHERE p.resource_key=unit_diary.resource_key AND p.parent_id IS NOT NULL AND p.state IN ('hold','confirmed')
+          AND p.occupied_interval && term.occupied RETURNING p.booking_id)
+        SELECT ARRAY(SELECT booking_id FROM released_pins ORDER BY booking_id) INTO pins;
       INSERT INTO platform.booking_commitments (tenant_id,environment_id,owner_key,slot_id,resource_key,kind,assigned_unit_key,
         fulfilment_mode,binding,calendar,entered_interval,agreed_interval,occupied_interval,quantity,unit,state,deadline,revision)
         VALUES (t,e,owner_row.owner_key,class_binding->>'slotId',unit_diary.resource_key,'unit',unit_diary.resource_key,
           class_binding->>'fulfilmentMode',class_binding,calendar,input->'interval',term.agreed,term.occupied,1,unit_diary.unit,'confirmed',
           upper(term.occupied),1) RETURNING * INTO STRICT fact;
-      -- F4: the outage always records. A released place the class cannot re-home is marked
-      -- short; it leaves the promise set until an assignment re-admits it.
-      SELECT * INTO now_answer FROM north_star_internal.booking_class_solve(class_key,decision,term.occupied);
-      FOR released IN SELECT p.* FROM platform.booking_commitments p JOIN platform.booking_commitments c
-        ON (c.tenant_id,c.environment_id,c.booking_id)=(p.tenant_id,p.environment_id,p.parent_id)
-        WHERE p.resource_key=unit_diary.resource_key AND p.parent_id=ANY(parents) AND p.state='cancelled' AND p.occupied_interval && term.occupied
-          AND p.revision=c.revision-1
-        ORDER BY lower(c.occupied_interval),p.parent_id,p.booking_id LOOP
-        EXIT WHEN now_answer.deficiency=0 OR (now_answer.exact AND was.exact AND now_answer.deficiency<=was.deficiency);
-        UPDATE platform.booking_commitments SET short_places=short_places+1 WHERE (tenant_id,environment_id,booking_id)=(t,e,released.parent_id);
-        INSERT INTO platform.booking_class_assignments VALUES (t,e,released.parent_id,released.revision+1,released.booking_id,released.resource_key,'short',input->>'reason',decision);
-        SELECT * INTO now_answer FROM north_star_internal.booking_class_solve(class_key,decision,term.occupied); END LOOP;
-      result:=north_star_internal.booking_record_set(t,e,ARRAY[fact.booking_id]||parents,fact.booking_id,r,actor,action,key,input,decision,decision,
-        jsonb_build_object('releasedPlaces',(SELECT count(*) FROM platform.booking_commitments p WHERE p.resource_key=unit_diary.resource_key
-          AND p.parent_id=ANY(parents) AND p.state='cancelled' AND p.revision=(SELECT c.revision FROM platform.booking_commitments c WHERE c.booking_id=p.parent_id)-1),
-          'shortPlaces',(SELECT count(*) FROM platform.booking_class_assignments a WHERE (a.tenant_id,a.environment_id,a.change)=(t,e,'short')
-            AND a.booking_id=ANY(parents) AND a.recorded_at=decision AND a.unit_key=unit_diary.resource_key)));
+      SELECT * INTO now_answer FROM north_star_internal.booking_class_solve(class_key,decision,term.occupied,
+        prior_short=>prior_answers->class_key::text);
+      -- An incomplete search is reported explicitly. Only an exact witness decides
+      -- which customers lose places; persisted shorts never migrate between claims.
+      missing:=CASE WHEN now_answer.exact THEN north_star_internal.booking_missing_places(now_answer.place_claims,now_answer.place_units)
+        ELSE '{}'::jsonb END;
+      parents:=ARRAY(SELECT p.parent_id FROM platform.booking_commitments p WHERE p.booking_id=ANY(pins)
+        UNION SELECT jsonb_object_keys(missing)::uuid ORDER BY 1);
+      FOR affected IN SELECT c.booking_id,c.revision,c.slot_id,c.binding,o.entity_id,o.record_id,o.company_id
+        FROM platform.booking_commitments c JOIN platform.booking_owner_cursors o USING(owner_key)
+        WHERE c.booking_id=ANY(parents) ORDER BY c.booking_id LOOP
+        SELECT opn INTO change_op FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations') opn
+          WHERE opn->>'lifecycle'='active' AND opn#>>'{effect,capability,targetId}'='northstar.booking:capability.commitments'
+            AND opn#>>'{booking,bindingVersion}'='booking.class/v1' AND opn#>>'{booking,operation}'='releaseUnit'
+            AND opn#>>'{booking,ownerEntity}'=affected.entity_id AND opn#>>'{booking,slotId}'=affected.slot_id
+            AND opn#>>'{booking,resourceEntity}'=class_binding->>'resourceEntity' AND opn#>>'{booking,memberEntity}'=unit_diary.entity_id
+            AND opn#>>'{booking,declarationRevision}'=affected.binding->>'declarationRevision'
+          ORDER BY opn->>'operationId' LIMIT 1;
+        BEGIN
+          IF change_op IS NULL OR north_star_internal.booking_endpoint(t,e,storage,affected.entity_id,affected.record_id,false)
+            IS DISTINCT FROM affected.company_id THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
+          PERFORM north_star_internal.booking_require_permission(t,e,principal,affected.company_id,change_op->>'permissionId',
+            affected.entity_id,coalesce(change_op->'excludedRoleKeys','[]'));
+          PERFORM north_star_internal.booking_require_permission(t,e,principal,affected.company_id,change_op#>>'{booking,ownerReadPermission}',affected.entity_id);
+        EXCEPTION WHEN raise_exception THEN RAISE EXCEPTION 'booking.affectedOwnerDenied'; END;
+        UPDATE platform.booking_commitments SET revision=revision+1,
+          short_places=short_places+coalesce((missing->>affected.booking_id::text)::integer,0)
+          WHERE booking_id=affected.booking_id AND revision=affected.revision;
+        IF NOT FOUND THEN RAISE EXCEPTION 'booking.staleRevision'; END IF; END LOOP;
       INSERT INTO platform.booking_class_assignments SELECT t,e,p.parent_id,c.revision,p.booking_id,p.resource_key,'released',input->>'reason',decision
-        FROM platform.booking_commitments p JOIN platform.booking_commitments c ON (c.tenant_id,c.environment_id,c.booking_id)=(p.tenant_id,p.environment_id,p.parent_id)
-        WHERE p.resource_key=unit_diary.resource_key AND p.parent_id=ANY(parents) AND p.state='cancelled' AND p.revision=c.revision-1;
+        FROM platform.booking_commitments p JOIN platform.booking_commitments c ON c.booking_id=p.parent_id WHERE p.booking_id=ANY(pins);
+      result:=north_star_internal.booking_record_set(t,e,ARRAY[fact.booking_id]||parents,fact.booking_id,r,actor,action,key,input,decision,decision,
+        jsonb_build_object('releasedPlaces',cardinality(pins),'shortPlaces',(SELECT coalesce(sum(value::integer),0) FROM jsonb_each_text(missing)),
+          'limit',NOT now_answer.exact));
       RETURN result; END CASE;
   EXCEPTION WHEN exclusion_violation THEN
       RETURN jsonb_build_object('refused',CASE WHEN command='assignUnit' THEN 'booking.classUnitTaken' ELSE 'booking.noLongerAvailable' END);
@@ -1210,6 +1350,11 @@ DECLARE horizon tstzrange:=tstzrange(from_time,until_time,'[)'); s record; low i
   eligible:=ARRAY(SELECT m.unit_key FROM platform.booking_class_members m JOIN platform.booking_resources u ON u.resource_key=m.unit_key
     WHERE m.class_key=d.resource_key AND (u.company_id IS NULL OR u.company_id=d.company_id) ORDER BY m.unit_key);
   conflict:=EXISTS (SELECT FROM north_star_internal.booking_class_demand(d.resource_key,as_of) x WHERE x.short>0 AND x.win && horizon);
+  conflict:=conflict OR EXISTS (SELECT FROM platform.booking_class_members m
+    CROSS JOIN LATERAL north_star_internal.booking_unit_occupancy(ARRAY[m.unit_key],as_of) a
+    WHERE m.class_key=d.resource_key AND a.win && horizon
+    GROUP BY m.unit_key,a.win HAVING (SELECT count(*) FROM north_star_internal.booking_unit_occupancy(ARRAY[m.unit_key],as_of) b
+      WHERE b.win @> lower(a.win*horizon))>1);
   IF until_time>as_of THEN
     SELECT * INTO s FROM north_star_internal.booking_class_solve(d.resource_key,as_of,horizon);
     IF s.deficiency IS NULL OR NOT s.exact THEN limited:=true; ELSIF s.deficiency>0 THEN conflict:=true; END IF;
@@ -1220,23 +1365,31 @@ DECLARE horizon tstzrange:=tstzrange(from_time,until_time,'[)'); s record; low i
         SELECT * INTO s FROM north_star_internal.booking_class_solve(d.resource_key,as_of,horizon,mid,d.company_id,horizon);
         IF s.deficiency=0 THEN low:=mid;
         ELSE high:=mid-1; IF s.deficiency IS NULL OR NOT s.exact THEN limited:=true; END IF; END IF; END LOOP; END IF; END IF;
-  WITH occupied AS (SELECT o.unit_key,o.win FROM north_star_internal.booking_unit_occupancy(eligible,as_of) o WHERE o.win && horizon),
-  unnamed AS (SELECT x.win,x.places FROM north_star_internal.booking_class_demand(d.resource_key,as_of) x WHERE x.places>0 AND x.win && horizon),
+  WITH members AS (SELECT u.resource_key,u.company_id FROM platform.booking_class_members m JOIN platform.booking_resources u
+      ON u.resource_key=m.unit_key WHERE m.class_key=d.resource_key),
+  occupied AS (SELECT o.unit_key,o.win FROM north_star_internal.booking_unit_occupancy(ARRAY(SELECT resource_key FROM members),as_of) o WHERE o.win && horizon),
+  unnamed AS (SELECT x.win,x.places,x.company FROM north_star_internal.booking_class_demand(d.resource_key,as_of) x WHERE x.places>0 AND x.win && horizon),
   bounds AS (SELECT from_time AS at UNION SELECT lower(win) FROM occupied WHERE horizon @> lower(win)
     UNION SELECT upper(win) FROM occupied WHERE NOT upper_inf(win) AND horizon @> upper(win)
     UNION SELECT lower(win) FROM unnamed WHERE horizon @> lower(win)
     UNION SELECT upper(win) FROM unnamed WHERE NOT upper_inf(win) AND horizon @> upper(win)),
   cuts AS (SELECT at,coalesce(lead(at) OVER (ORDER BY at),until_time) AS upto FROM bounds),
-  seg AS (SELECT at,upto,greatest((SELECT count(*) FROM unnest(eligible) k WHERE NOT EXISTS
-      (SELECT FROM occupied o WHERE o.unit_key=k AND o.win @> cuts.at))
-    -coalesce((SELECT sum(places) FROM unnamed WHERE unnamed.win @> cuts.at),0),0)::integer AS free FROM cuts),
+  -- Each company's claims take its dedicated units first. Only its excess
+  -- demand competes with the other companies for shared units.
+  balances AS (SELECT cuts.at,cuts.upto,net.company,sum(net.n) AS balance FROM cuts
+    CROSS JOIN LATERAL (SELECT m.company_id AS company,1 AS n FROM members m WHERE NOT EXISTS
+      (SELECT FROM occupied o WHERE o.unit_key=m.resource_key AND o.win @> cuts.at)
+      UNION ALL SELECT x.company,-x.places FROM unnamed x WHERE x.win @> cuts.at
+      UNION ALL SELECT NULL::uuid,0) net GROUP BY cuts.at,cuts.upto,net.company),
+  seg AS (SELECT at,upto,greatest(0,sum(CASE WHEN company IS NULL THEN balance ELSE least(balance,0) END))
+    +coalesce(sum(greatest(balance,0)) FILTER (WHERE company=d.company_id),0) AS free FROM balances GROUP BY at,upto),
   marked AS (SELECT seg.*,CASE WHEN free IS DISTINCT FROM lag(free) OVER (ORDER BY at) THEN 1 ELSE 0 END AS brk FROM seg),
   grouped AS (SELECT marked.*,sum(brk) OVER (ORDER BY at) AS grp FROM marked),
   merged AS (SELECT min(at) AS s,max(upto) AS u,min(free) AS f FROM grouped GROUP BY grp)
   SELECT jsonb_agg(jsonb_build_object('start',merged.s,'end',merged.u,'free',merged.f::text) ORDER BY merged.s),min(merged.f),count(*)
     INTO free_segments,least_free,seg_count FROM merged;
   IF seg_count>256 THEN RAISE EXCEPTION 'booking.availabilityLimit'; END IF;
-  IF conflict OR until_time<=as_of THEN low:=0; END IF;
+  IF limited OR conflict OR until_time<=as_of THEN low:=0; END IF;
   RETURN jsonb_build_object('recordId',d.record_id,'kind','class','unit',d.unit,'available',low::text,
     'fits',low>=coalesce(wanted,1),'shortfall',conflict,'conflict',conflict,'limit',limited,
     'rotating',coalesce(least_free,0)>low,'freeUnits',coalesce(free_segments,'[]'::jsonb)); END $$;
@@ -1250,7 +1403,7 @@ DECLARE
   catalog jsonb; ops jsonb; storage jsonb; q jsonb; source_query jsonb; entity text; declared text[];
   id uuid; company uuid; d platform.booking_resources; as_of timestamptz; horizon tstzrange;
   answers jsonb:='[]'; segs jsonb; low numeric; seg_count integer;
-  class_key uuid; member_before record; member_after record; member_ok boolean; member_limit boolean; has_class boolean:=false; BEGIN
+  member_diary platform.booking_resources; member_reads record; class_key uuid; member_before record; member_after record; member_ok boolean; member_limit boolean; has_class boolean:=false; BEGIN
   IF principal IS NULL OR NOT EXISTS (SELECT FROM platform.active_release_pointers
     WHERE (tenant_id,environment_id,release_id,fence)=(t,e,r,fence_number)) THEN RAISE EXCEPTION 'booking.staleRelease'; END IF;
   IF from_time IS NULL OR until_time IS NULL OR NOT isfinite(from_time) OR NOT isfinite(until_time) OR until_time<=from_time
@@ -1299,6 +1452,23 @@ DECLARE
         'unit',NULL,'available',low::text,'fits',low>=coalesce(wanted,1),'shortfall',false,
         'segments',jsonb_build_array(jsonb_build_object('start',from_time,'end',until_time,'remaining',low::text,'shortfall',false))));
       CONTINUE; END IF;
+    SELECT m.class_key INTO class_key FROM platform.booking_class_members m WHERE m.unit_key=d.resource_key;
+    FOR member_diary IN SELECT u.* FROM platform.booking_class_members m JOIN platform.booking_resources u ON u.resource_key=m.unit_key
+      WHERE m.class_key=CASE WHEN d.kind='class' THEN d.resource_key ELSE class_key END ORDER BY u.resource_key LOOP
+      SELECT DISTINCT aq->>'permissionId' AS availability,src->>'permissionId' AS detail INTO STRICT member_reads
+        FROM jsonb_array_elements(catalog->'queries') aq JOIN jsonb_array_elements(catalog->'queries') src
+          ON src->>'queryId'=aq#>>'{readModel,queries,resource,targetId}'
+        WHERE aq->>'lifecycle'='active' AND aq->>'tier'='q2' AND aq->>'queryType'='get'
+          AND aq#>>'{readModel,capability,targetId}'='northstar.booking:capability.availability'
+          AND aq#>>'{readModel,binding}'='northstar.booking:protocol.availability_v1'
+          AND aq->>'sourceEntityId'=member_diary.entity_id AND (member_diary.entity_id<>entity OR aq->>'queryId'=qid)
+          AND src->>'lifecycle'='active' AND src->>'tier'='q0' AND src->>'queryType'='get' AND NOT src ? 'readModel'
+          AND src->>'sourceEntityId'=member_diary.entity_id AND src->>'permissionId'<>aq->>'permissionId';
+      company:=north_star_internal.booking_endpoint(t,e,storage,member_diary.entity_id,member_diary.record_id,false);
+      IF company IS DISTINCT FROM member_diary.company_id THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
+      PERFORM north_star_internal.booking_require_permission(t,e,principal,company,member_reads.detail,member_diary.entity_id);
+      PERFORM north_star_internal.booking_require_permission(t,e,principal,company,member_reads.availability,member_diary.entity_id);
+    END LOOP;
     IF d.kind='class' THEN
       answers:=answers||jsonb_build_array(north_star_internal.booking_class_answer(d,as_of,from_time,until_time,wanted));
       has_class:=true; CONTINUE; END IF;
@@ -1330,8 +1500,9 @@ DECLARE
     SELECT m.class_key INTO class_key FROM platform.booking_class_members m WHERE m.unit_key=d.resource_key;
     IF class_key IS NOT NULL AND until_time>as_of AND low>0 THEN
       SELECT * INTO member_before FROM north_star_internal.booking_class_solve(class_key,as_of,horizon);
-      SELECT * INTO member_after FROM north_star_internal.booking_class_solve(class_key,as_of,horizon,0,NULL,horizon,d.resource_key);
-      member_ok:=member_after.deficiency=0 OR (member_after.exact AND member_before.exact AND member_after.deficiency<=member_before.deficiency);
+      SELECT * INTO member_after FROM north_star_internal.booking_class_solve(class_key,as_of,horizon,0,NULL,horizon,d.resource_key,
+        prior_short=>CASE WHEN member_before.exact THEN north_star_internal.booking_missing_places(member_before.place_claims,member_before.place_units) END);
+      member_ok:=coalesce(member_after.deficiency=0,false);
       member_limit:=NOT member_ok AND NOT (member_after.exact AND member_before.exact); END IF;
     IF NOT member_ok THEN low:=least(low,0); END IF;
     answers:=answers||jsonb_build_array(jsonb_build_object('recordId',id,'kind',d.kind,'unit',d.unit,
@@ -1348,8 +1519,8 @@ REVOKE ALL ON FUNCTION north_star_internal.booking_mirror_places(),
   north_star_internal.booking_check_places(),
   north_star_internal.booking_class_demand(uuid,timestamptz),
   north_star_internal.booking_unit_occupancy(uuid[],timestamptz),
-  north_star_internal.booking_class_solve(uuid,timestamptz,tstzrange,integer,uuid,tstzrange,uuid,uuid),
-  north_star_internal.booking_class_admit(uuid,timestamptz,tstzrange,integer,boolean),
+  north_star_internal.booking_class_solve(uuid,timestamptz,tstzrange,integer,uuid,tstzrange,uuid,uuid,jsonb),
+  north_star_internal.booking_missing_places(uuid[],uuid[]),
   north_star_internal.booking_class_before(uuid[],timestamptz,tstzrange),
   north_star_internal.booking_class_check(uuid[],timestamptz,tstzrange,jsonb),
   north_star_internal.booking_class_pick(platform.booking_commitments,timestamptz),

@@ -9,7 +9,8 @@
       "original": "WHERE cm.unit_key=c.key) edges(next_key))",
       "replacement": "WHERE false AND cm.unit_key=c.key) edges(next_key))",
       "test": {
-        "files": ["test/postgres/booking-class-reservation.test.ts"]
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^(class places consume|company rule:|an outage records,|admission closes|two dispatchers serialize|a named place moves)"
       },
       "kills": [
         {
@@ -36,7 +37,8 @@
       "original": "c.quantity::integer-c.short_places-(SELECT count(*)::integer FROM platform.booking_commitments p",
       "replacement": "0*c.quantity::integer-c.short_places-(SELECT count(*)::integer FROM platform.booking_commitments p",
       "test": {
-        "files": ["test/postgres/booking-class-reservation.test.ts"]
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^(class places consume|company rule:|an outage records,|admission closes|two dispatchers serialize|a named place moves)"
       },
       "kills": [
         {
@@ -73,7 +75,8 @@
       "original": "    THEN RAISE EXCEPTION 'booking.classMemberActive'; END IF;",
       "replacement": "    AND false THEN RAISE EXCEPTION 'booking.classMemberActive'; END IF;",
       "test": {
-        "files": ["test/postgres/booking-class-reservation.test.ts"]
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^(class places consume|company rule:|an outage records,|admission closes|two dispatchers serialize|a named place moves)"
       },
       "kills": [
         {
@@ -90,7 +93,8 @@
       "original": "WHERE (x.company IS NULL OR x.company=e.company)",
       "replacement": "WHERE (true OR x.company=e.company)",
       "test": {
-        "files": ["test/postgres/booking-class-reservation.test.ts"]
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^(class places consume|company rule:|an outage records,|admission closes|two dispatchers serialize|a named place moves)"
       },
       "kills": [
         {
@@ -107,13 +111,122 @@
       "original": "IF prior_fact.parent_id IS NOT NULL THEN RAISE EXCEPTION 'booking.classPlaceOperationRequired'; END IF;",
       "replacement": "/* the place guard is removed */",
       "test": {
-        "files": ["test/postgres/booking-class-reservation.test.ts"]
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^(class places consume|company rule:|an outage records,|admission closes|two dispatchers serialize|a named place moves)"
       },
       "kills": [
         {
           "file": "test/postgres/booking-class-reservation.test.ts",
           "name": "class places consume member capacity once, and a pinned unit is taken on its own diary",
           "expected": "a unit command released a class place"
+        }
+      ]
+    },
+    {
+      "name": "booking-class-overdue-pin",
+      "claim": "Possession past the agreed return prevents a new pin on that unit.",
+      "file": "db/migrations/0084_booking_class_reservation.sql",
+      "original": "IF NEW.parent_id IS NOT NULL AND NOT isempty(proposed)",
+      "replacement": "IF false AND NEW.parent_id IS NOT NULL AND NOT isempty(proposed)",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^overdue possession blocks a named promise and conflicts with an existing pin$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "overdue possession blocks a named promise and conflicts with an existing pin",
+          "expected": "assigned an overdue unit"
+        }
+      ]
+    },
+    {
+      "name": "booking-class-shortfall-identity",
+      "claim": "An additive move must cover every previously serviceable customer.",
+      "file": "db/migrations/0084_booking_class_reservation.sql",
+      "original": "IF s.deficiency=0 THEN CONTINUE; END IF;",
+      "replacement": "IF s.deficiency=0 OR (prior_answers->c::text <> '{}'::jsonb AND s.deficiency <=\n      (SELECT sum(value::int) FROM jsonb_each_text(prior_answers->c::text))) THEN CONTINUE; END IF;",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^a reschedule cannot move an overdue shortfall to another promise$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "a reschedule cannot move an overdue shortfall to another promise",
+          "expected": "transferred the shortfall to the noon customer"
+        }
+      ]
+    },
+    {
+      "name": "booking-class-outage-overlap",
+      "claim": "An existing direct reservation cannot erase a maintenance outage.",
+      "file": "db/migrations/0084_booking_class_reservation.sql",
+      "original": "WHERE (kind='unit' AND state IN ('hold','confirmed','inUse') AND binding->>'operation' IS DISTINCT FROM 'recordOutage');",
+      "replacement": "WHERE (kind='unit' AND state IN ('hold','confirmed','inUse'));",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^an outage persists across a direct booking and blocks the rest of its window$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "an outage persists across a direct booking and blocks the rest of its window",
+          "expected": "direct booking erased the outage"
+        }
+      ]
+    },
+    {
+      "name": "booking-class-affected-owner",
+      "claim": "Each affected booking owner requires its own scoped write permission.",
+      "file": "db/migrations/0084_booking_class_reservation.sql",
+      "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,affected.company_id,change_op->>'permissionId',\n            affected.entity_id,coalesce(change_op->'excludedRoleKeys','[]'));",
+      "replacement": "NULL; -- omit affected owner's write authorization",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^outage authorizes each affected owner and emits one scoped notification per owner$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "outage authorizes each affected owner and emits one scoped notification per owner",
+          "expected": "outage changed another company without its write grant"
+        }
+      ]
+    },
+    {
+      "name": "booking-class-unit-possession",
+      "claim": "Historical overlaps count a class place on its actual unit.",
+      "file": "db/migrations/0084_booking_class_reservation.sql",
+      "original": "WHERE p.resource_key=d.resource_key AND p.parent_id IS NOT NULL AND p.state IN ('inUse','returned')",
+      "replacement": "WHERE false AND p.resource_key=d.resource_key AND p.parent_id IS NOT NULL AND p.state IN ('inUse','returned')",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^a corrected direct use cannot overlap prior possession of a class unit$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "a corrected direct use cannot overlap prior possession of a class unit",
+          "expected": "corrected use double-counted the class unit"
+        }
+      ]
+    },
+    {
+      "name": "booking-class-member-read",
+      "claim": "Class availability checks the member availability grant in its actual company.",
+      "file": "db/migrations/0084_booking_class_reservation.sql",
+      "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,company,member_reads.availability,member_diary.entity_id);",
+      "replacement": "NULL; -- omit the member availability permission",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^class capacity requires both member reads in the member company$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "class capacity requires both member reads in the member company",
+          "expected": "counted a member without its availability grant"
         }
       ]
     }

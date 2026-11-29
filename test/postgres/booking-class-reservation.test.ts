@@ -14,6 +14,8 @@ import {
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
 
+import { bookingDecision } from '../../packages/postgres-provider/src/booking-capability-executor.js';
+
 const fixtureId = (label: string) =>
   createHash('md5')
     .update(label)
@@ -40,12 +42,16 @@ const utc = (time: string, day = '12') =>
   ] as const;
 interface Result {
   bookingId: string;
+  deadline: string;
   revision: number;
   state: string;
   refused?: string;
   placeId?: string;
   unitId?: string;
   shortPlaces?: number;
+  releasedPlaces?: number;
+  invocationId?: string;
+  placesNamed?: number;
 }
 interface Entry {
   recordId: string;
@@ -68,9 +74,17 @@ const run = async (only: string): Promise<void> => {
       issuer = await pool.connect();
     try {
       await runMigrations(admin, await loadMigrations('db/migrations'));
-      await admin.query(
-        await readFile('test/fixtures/booking-commitments.sql', 'utf8'),
+      let fixture = await readFile(
+        'test/fixtures/booking-commitments.sql',
+        'utf8',
       );
+      if (only === 'one declaration cannot enroll a different member entity') {
+        fixture = fixture.replace(
+          "'memberEntity',target_entity",
+          "'memberEntity',CASE WHEN verb='assignUnit' THEN owner_entity ELSE target_entity END",
+        );
+      }
+      await admin.query(fixture);
       await seedBusinessCalendar(admin, {
         tenantId: tenant,
         timeZone: 'America/Denver',
@@ -101,16 +115,17 @@ const run = async (only: string): Promise<void> => {
         await as(client, staff);
       }
       let who = staff;
+      let policyNow = policy;
       // One released command. Every verb except a hold carries an exact approval.
       const apply = async (
         verb: string,
         args: object,
         kind = 'class',
         client = left,
+        key = randomUUID(),
       ): Promise<Result> => {
         const action =
           'example.booking:operation.' + verb.toLowerCase() + '_' + kind;
-        const key = randomUUID();
         let grantId: string | null = null;
         if (!['hold', 'holdTracked'].includes(verb)) {
           grantId = randomUUID();
@@ -141,7 +156,7 @@ const run = async (only: string): Promise<void> => {
               executionPrincipal: { kind: 'HUMAN', principalId: who },
               requestId: requests.get(client),
               channel: 'UI',
-              policyVersion: policy,
+              policyVersion: policyNow,
               approvalGrantId: grantId,
             },
             1,
@@ -229,6 +244,387 @@ const run = async (only: string): Promise<void> => {
           instant,
         ]);
       const MORNING = utc('09:00-11:00');
+
+      const enroll = async (cls: number, ...units: number[]) => {
+        for (const unit of units)
+          assert.equal(
+            (await member('addMember', cls, unit)).refused,
+            undefined,
+          );
+      };
+      const confirmed = async (
+        n: number,
+        r: number,
+        time: string,
+        kind = 'class',
+        tracked = false,
+      ) => {
+        const claim = await ok(
+          tracked ? 'holdTracked' : 'hold',
+          hold(n, r, time),
+          kind,
+        );
+        return ok('confirm', terms(n, claim), kind);
+      };
+      const outage = (n: number, r: number, time: string) => ({
+        ...hold(n, r, time),
+        reason: 'maintenance',
+      });
+      const refreshPolicy = async () => {
+        policyNow =
+          'northstar.current-policy/' +
+          String(
+            (
+              await admin.query(
+                'SELECT policy_version FROM platform.current_policy_epochs WHERE tenant_id=$1',
+                [tenant],
+              )
+            ).rows[0]!.policy_version,
+          );
+      };
+      const classInCompany = (n: number) =>
+        admin.query(
+          'UPDATE north_star_module.test_booking_resources SET legal_entity_id=$1 WHERE record_id=$2',
+          [company0, resource(n)],
+        );
+      const revokeSharedDetail = () =>
+        admin.query(
+          `UPDATE platform.current_policy_permission_grants SET revoked_at=now()
+        WHERE role_id=$1 AND permission_id='example.booking:permission.asset'`,
+          [fixtureId('shared-reader')],
+        );
+
+      if (
+        only ===
+        'overdue possession blocks a named promise and conflicts with an existing pin'
+      ) {
+        await enroll(70, 71, 72);
+        const out = await confirmed(2, 71, '08:00-09:00', 'unit', true);
+        const next = await confirmed(4, 70, '09:00-11:00');
+        const pinned = await confirmed(6, 70, '11:00-12:00');
+        await ok('assignUnit', assign(6, pinned, 71));
+        await clock('2030-02-12T15:05Z');
+        await ok('start', terms(2, out), 'unit');
+        await clock('2030-02-12T16:05Z');
+        assert.equal(
+          (await apply('assignUnit', assign(4, next, 71))).refused,
+          'booking.classUnitTaken',
+          'assigned an overdue unit',
+        );
+        const conflict = await one(70, utc('11:00-12:00'));
+        assert.deepEqual([conflict.available, conflict.conflict], ['0', true]);
+      }
+      if (
+        only ===
+        'a reschedule cannot move an overdue shortfall to another promise'
+      ) {
+        await enroll(70, 71, 72);
+        const out = await confirmed(2, 72, '08:00-09:00', 'unit', true);
+        const moving = await confirmed(4, 71, '09:00-10:00', 'unit');
+        await confirmed(6, 70, '09:00-10:00');
+        await confirmed(8, 70, '12:00-13:00');
+        await clock('2030-02-12T15:05Z');
+        await ok('start', terms(2, out), 'unit');
+        await clock('2030-02-12T16:05Z');
+        assert.equal(
+          (
+            await apply(
+              'changeInterval',
+              { ...terms(4, moving), interval: local('12:00-13:00') },
+              'unit',
+            )
+          ).refused,
+          'booking.classCapacityTaken',
+          'transferred the shortfall to the noon customer',
+        );
+        assert.equal((await one(70, utc('12:00-13:00'))).conflict, false);
+      }
+      if (
+        only ===
+        'an outage persists across a direct booking and blocks the rest of its window'
+      ) {
+        await enroll(70, 71, 72);
+        await confirmed(2, 71, '09:00-10:00', 'unit');
+        const result = await apply(
+          'recordOutage',
+          outage(4, 71, '09:00-12:00'),
+        );
+        assert.equal(
+          result.state,
+          'confirmed',
+          'direct booking erased the outage',
+        );
+        assert.equal((await one(70, utc('09:00-10:00'))).conflict, true);
+        assert.equal((await one(71, utc('09:00-10:00'))).available, '0');
+        assert.equal(
+          (await apply('hold', hold(6, 71, '10:00-12:00'), 'unit')).refused,
+          'booking.unitOutage',
+        );
+        assert.equal((await one(71, utc('12:00-13:00'))).fits, true);
+      }
+      if (
+        only ===
+        'the outage witness identifies both named and anonymous unserviceable places'
+      ) {
+        await enroll(70, 71, 72);
+        const early = await confirmed(2, 70, '09:00-10:00');
+        const late = await confirmed(4, 70, '11:00-12:00');
+        await ok('assignUnit', assign(2, early, 71));
+        await ok('assignUnit', assign(4, late, 71));
+        await confirmed(6, 72, '11:00-14:00', 'unit');
+        const anonymous = await confirmed(8, 70, '13:00-14:00');
+        const result = await ok('recordOutage', outage(10, 71, '09:00-14:00'));
+        assert.equal(result.releasedPlaces, 2);
+        assert.equal(result.shortPlaces, 2);
+        for (const [claim, short] of [
+          [early, 0],
+          [late, 1],
+          [anonymous, 1],
+        ] as const) {
+          assert.equal(
+            (
+              await admin.query(
+                'SELECT short_places FROM platform.booking_commitments WHERE booking_id=$1',
+                [claim.bookingId],
+              )
+            ).rows[0]!.short_places,
+            short,
+          );
+        }
+        assert.equal(bookingDecision(result).shortPlaces, 2);
+      }
+      if (
+        only ===
+        'outage authorizes each affected owner and emits one scoped notification per owner'
+      ) {
+        await enroll(70, 71);
+        const claim = await confirmed(3, 70, '09:00-11:00');
+        const pin = await ok('assignUnit', assign(3, claim, 71));
+        await admin.query(
+          `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+          VALUES($1,$2,$3,'example.booking:permission.visit','example.booking:entity.visit')`,
+          [tenant, environment, fixtureId('shared-reader')],
+        );
+        await refreshPolicy();
+        who = fixtureId('ordinary');
+        await as(left, who);
+        assert.equal(
+          (await apply('recordOutage', outage(4, 71, '09:00-11:00'))).refused,
+          'booking.affectedOwnerDenied',
+          'outage changed another company without its write grant',
+        );
+        assert.equal((await places(claim.bookingId))[0]!.state, 'confirmed');
+        who = staff;
+        await as(left, who);
+        const result = await ok('recordOutage', outage(4, 71, '09:00-11:00'));
+        const events = await admin.query(
+          `SELECT v.payload#>>'{ownerScope,value,companyId}' AS company,
+          v.payload#>>'{owners,value,0,ownerRef,recordId}' AS owner,jsonb_array_length(v.payload#>'{owners,value}') AS count
+          FROM platform.trust_domain_events v JOIN platform.trust_action_invocations i USING(tenant_id,environment_id,invocation_id)
+          JOIN platform.trust_outbox b USING(tenant_id,environment_id,invocation_id)
+          WHERE i.invocation_id=$1 OR i.causation_id=$1 ORDER BY company`,
+          [result.invocationId],
+        );
+        assert.deepEqual(
+          events.rows,
+          [
+            { company: company0, owner: owner(4), count: 1 },
+            { company: company1, owner: owner(3), count: 1 },
+          ].sort((a, b) => a.company.localeCompare(b.company)),
+        );
+        assert.equal(
+          (
+            await admin.query(
+              'SELECT revision FROM platform.booking_commitments WHERE booking_id=$1',
+              [pin.bookingId],
+            )
+          ).rows[0]!.revision,
+          pin.revision + 1,
+        );
+      }
+      if (
+        only ===
+        'a corrected direct use cannot overlap prior possession of a class unit'
+      ) {
+        await enroll(70, 71);
+        let claim = await confirmed(2, 70, '09:00-10:00', 'class', true);
+        claim = await ok('assignUnit', assign(2, claim, 71));
+        let direct = await confirmed(4, 71, '10:00-11:00', 'unit', true);
+        await clock('2030-02-12T16:00Z');
+        claim = await ok('start', terms(2, claim));
+        await clock('2030-02-12T17:00Z');
+        await ok('return', terms(2, claim));
+        direct = await ok('start', terms(4, direct), 'unit');
+        await clock('2030-02-12T18:00Z');
+        direct = await ok('return', terms(4, direct), 'unit');
+        const leg = (
+          await admin.query(
+            `SELECT u.evidence_id,u.revision FROM platform.booking_commitments c
+          CROSS JOIN LATERAL north_star_internal.booking_current_evidence(c) u WHERE c.booking_id=$1 AND u.evidence_kind='use'`,
+            [direct.bookingId],
+          )
+        ).rows[0]!;
+        assert.equal(
+          (
+            await apply(
+              'correctActuals',
+              {
+                ...terms(4, direct),
+                evidenceId: leg.evidence_id,
+                evidenceRevision: leg.revision,
+                start: '2030-02-12T16:30Z',
+                reason: 'verify handover',
+              },
+              'unit',
+            )
+          ).refused,
+          'booking.historicalOverlap',
+          'corrected use double-counted the class unit',
+        );
+      }
+      if (
+        only ===
+        'class capacity requires both member reads in the member company'
+      ) {
+        await classInCompany(70);
+        await enroll(70, 71);
+        who = fixtureId('ordinary');
+        await as(left, who);
+        await assert.rejects(
+          one(70, MORNING),
+          /booking\.endpointUnavailable/u,
+          'counted a member without its availability grant',
+        );
+        await admin.query(
+          `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+          VALUES($1,$2,$3,'example.booking:permission.availability','example.booking:entity.asset')`,
+          [tenant, environment, fixtureId('shared-reader')],
+        );
+        assert.equal((await one(70, MORNING)).available, '1');
+        await revokeSharedDetail();
+        await assert.rejects(
+          one(70, MORNING),
+          /booking\.endpointUnavailable/u,
+          'counted a member without its detail grant',
+        );
+      }
+      if (
+        only ===
+        'automatic assignment replay rechecks the unit named in its receipt'
+      ) {
+        await classInCompany(70);
+        await enroll(70, 71);
+        who = fixtureId('ordinary');
+        await as(left, who);
+        const claim = await confirmed(2, 70, '09:00-11:00');
+        const args = assign(2, claim),
+          key = randomUUID();
+        const result = await apply('assignUnit', args, 'class', left, key);
+        assert.equal(result.unitId, resource(71));
+        assert.equal(bookingDecision(result).unitId, resource(71));
+        assert.equal(bookingDecision(result).placesNamed, 1);
+        await revokeSharedDetail();
+        await refreshPolicy();
+        await assert.rejects(
+          apply('assignUnit', args, 'class', left, key),
+          /booking\.endpointUnavailable/u,
+        );
+      }
+      if (
+        only === 'an exhausted member search returns zero and an explicit limit'
+      ) {
+        await enroll(70, 71);
+        // Bulk seed a fleet so each separate claim is feasible through the writer.
+        await admin.query(
+          `INSERT INTO north_star_module.test_booking_resources(tenant_id,environment_id,record_id)
+          SELECT $1,$2,md5('fleet'||n)::uuid FROM generate_series(1,149) n`,
+          [tenant, environment],
+        );
+        await admin.query(
+          `WITH units AS (INSERT INTO platform.booking_resources(tenant_id,environment_id,entity_id,record_id,kind,unit,quantity_scale)
+          SELECT $1,$2,'example.booking:entity.asset',md5('fleet'||n)::uuid,'unit','each',0 FROM generate_series(1,149) n RETURNING resource_key)
+          INSERT INTO platform.booking_class_member_rows(tenant_id,environment_id,unit_key,class_key,added_revision)
+          SELECT $1,$2,u.resource_key,d.resource_key,1+row_number() OVER (ORDER BY u.resource_key)
+          FROM units u,platform.booking_resources d WHERE d.record_id=$3`,
+          [tenant, environment, resource(70)],
+        );
+        await ok('hold', hold(2, 70, '09:00-10:00', '150'));
+        await ok('hold', hold(4, 70, '11:00-12:00', '150'));
+        const result = await one(71, utc('09:00-12:00'));
+        assert.deepEqual(
+          [result.available, result.fits, result.limit],
+          ['0', false, true],
+        );
+      }
+      if (
+        only === 'shared segment capacity accounts for company-dedicated units'
+      ) {
+        await classInCompany(72);
+        await enroll(70, 71, 72);
+        await confirmed(2, 70, '09:00-11:00');
+        const result = await one(70, MORNING);
+        assert.equal(result.available, '1');
+        assert.deepEqual(
+          result.freeUnits?.map((x) => x.free),
+          ['1'],
+        );
+      }
+      if (
+        only ===
+        'first registration orders class and member by endpoint identity'
+      ) {
+        await admin.query(`CREATE TABLE public.registration_order(seq bigserial,id uuid);
+          CREATE FUNCTION public.log_registration() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN INSERT INTO public.registration_order(id) VALUES (NEW.record_id); RETURN NEW; END $$;
+          CREATE TRIGGER observe_registration AFTER INSERT ON platform.booking_resources FOR EACH ROW EXECUTE FUNCTION public.log_registration()`);
+        const [unit, cls] = [70, 71].sort((a, b) =>
+          resource(a).localeCompare(resource(b)),
+        ) as [number, number];
+        await enroll(cls, unit);
+        assert.deepEqual(
+          (
+            await admin.query(
+              'SELECT id FROM public.registration_order ORDER BY seq',
+            )
+          ).rows.map((r) => r.id),
+          [resource(unit), resource(cls)],
+        );
+      }
+      if (only === 'one declaration cannot enroll a different member entity') {
+        assert.equal(
+          (await member('addMember', 70, 71)).refused,
+          'booking.classMemberTypeMismatch',
+        );
+        assert.equal(
+          (
+            await admin.query(
+              'SELECT count(*)::int AS n FROM platform.booking_class_members',
+            )
+          ).rows[0]!.n,
+          0,
+        );
+      }
+      if (
+        only ===
+        'a quantity decrease preserves the previous short place in history'
+      ) {
+        await enroll(70, 71, 72);
+        let claim = await ok('hold', hold(2, 70, '09:00-11:00', '2'));
+        claim = await ok('assignUnit', assign(2, claim, 71));
+        claim = await ok('assignUnit', assign(2, claim, 72));
+        await ok('recordOutage', outage(4, 72, '09:00-11:00'));
+        const changed = await ok('changeQuantity', {
+          ...terms(2, { ...claim, revision: claim.revision + 1 }),
+          quantity: '1',
+        });
+        const { rows } = await admin.query(
+          `SELECT h.before_fact=p.after_fact AS continuous,h.before_fact->>'short_places' AS old,
+          h.after_fact->>'short_places' AS current FROM platform.booking_history h JOIN platform.booking_history p
+          ON p.booking_id=h.booking_id AND p.revision=h.revision-1 WHERE h.booking_id=$1 AND h.revision=$2`,
+          [claim.bookingId, changed.revision],
+        );
+        assert.deepEqual(rows, [{ continuous: true, old: '1', current: '0' }]);
+      }
 
       if (
         only ===
@@ -636,6 +1032,19 @@ const run = async (only: string): Promise<void> => {
 };
 
 for (const name of [
+  'overdue possession blocks a named promise and conflicts with an existing pin',
+  'a reschedule cannot move an overdue shortfall to another promise',
+  'an outage persists across a direct booking and blocks the rest of its window',
+  'the outage witness identifies both named and anonymous unserviceable places',
+  'outage authorizes each affected owner and emits one scoped notification per owner',
+  'a corrected direct use cannot overlap prior possession of a class unit',
+  'class capacity requires both member reads in the member company',
+  'automatic assignment replay rechecks the unit named in its receipt',
+  'an exhausted member search returns zero and an explicit limit',
+  'shared segment capacity accounts for company-dedicated units',
+  'first registration orders class and member by endpoint identity',
+  'one declaration cannot enroll a different member entity',
+  'a quantity decrease preserves the previous short place in history',
   'class places consume member capacity once, and a pinned unit is taken on its own diary',
   'company rule: a class picks and counts only members the owner may use',
   'an outage records, releases the places on its unit and marks the unhomed one short',
