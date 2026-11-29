@@ -3535,6 +3535,7 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_RECORD_TEMPLATE_CONFLICT',
   // UI-CUSTOM-1: a colour rule naming a value or column the list lacks.
   'CUSTOMIZE_PRESENTATION_CONFLICT',
+  'CUSTOMIZE_BOOKING_RULE_CONFLICT',
   'CUSTOMIZE_BOOKING_CLASS_CONFLICT',
 ] satisfies readonly PatchRefusalCode[]);
 

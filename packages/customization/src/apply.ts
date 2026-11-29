@@ -1,4 +1,6 @@
 import type { ReplayOrigin } from './upgrade-diagnostics.js';
+import { retiredBookingRules, isBookingRule } from './booking-rules.js';
+import { declareBookingRule } from './apply/booking-rule.js';
 import { retiredBookingClasses } from './booking-class.js';
 import { supersededReports } from './report-revision.js';
 import {
@@ -125,6 +127,7 @@ export function applyCustomizationPatches(
     ),
   };
   const pastReports = supersededReports(patches);
+  const retiredRules = retiredBookingRules(patches);
   const retiredClasses = retiredBookingClasses(patches);
   for (const [index, change] of patches.entries()) {
     const members = change.kind === 'changeSet' ? change.patches : [change];
@@ -163,6 +166,7 @@ export function applyCustomizationPatches(
         ((patch.kind === 'addReportRevision' ||
           patch.kind === 'addMeasureRevision') &&
           pastReports.has(patch.revisionId)) ||
+          (isBookingRule(patch) && retiredRules.has(patch)) ||
           (patch.kind === 'declareBookingClass' && retiredClasses.has(patch)),
       );
       if (outcome) return Object.freeze({ ...outcome, patchIndex: index });
@@ -238,6 +242,9 @@ export function applyOne(
       return declareLifecycle(authored, patch);
     case 'extendLifecycle':
       return extendLifecycle(authored, patch);
+    case 'declareResourceBlock':
+    case 'declareResourceEligibility':
+      return declareBookingRule(authored, patch, previous, identityOnly);
     case 'declareBookingClass':
       return declareBookingClass(authored, patch, previous, identityOnly);
     case 'declareDocumentTax':

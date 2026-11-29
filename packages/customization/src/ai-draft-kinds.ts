@@ -1,5 +1,9 @@
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
+import {
+  ResourceBlockDraft,
+  ResourceEligibilityDraft,
+} from './booking-rules.js';
 import { BookingClassDraft } from './booking-class.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
@@ -148,6 +152,16 @@ export const DRAFTER_SELECTION_SCHEMAS = {
 } as const;
 
 export const DRAFTER_KINDS = {
+  declareResourceBlock: {
+    input: ResourceBlockDraft,
+    guidance:
+      'Prevent new bookings of a bookable resource while its required choice field has any selected value. Use the offered resource, field and choice value IDs. Existing bookings keep their release and recovery commands.',
+  },
+  declareResourceEligibility: {
+    input: ResourceEligibilityDraft,
+    guidance:
+      'For an offered hold, compare one candidate field with any of the selected work fields. A required match on the candidate itself refuses new demand when all selected work values are blank: no candidate is eligible. A related child or link list can only guide offers and automatic picks (required false).',
+  },
   declareBookingClass: {
     input: BookingClassDraft,
     guidance:

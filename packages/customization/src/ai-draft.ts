@@ -1,4 +1,8 @@
 import { draftTemplateBinding } from './record-template-binding.js';
+import {
+  draftResourceBlock,
+  draftResourceEligibility,
+} from './booking-rules.js';
 import { draftBookingClass } from './booking-class.js';
 import { draftReport } from './report-revision.js';
 import { draftMeasure } from './measure-revision.js';
@@ -233,6 +237,18 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             (target) =>
               `- ${target.entityId} — ${target.label} (${target.side === 'credit' ? 'a credit: set taxPoint true' : 'a charge'}; ${target.direction === 'payable' ? 'input tax' : 'output tax'})`,
           ),
+        ]
+      : []),
+    ...(targets.bookingRules?.blocks.length
+      ? [
+          'Resource block targets:',
+          ...targets.bookingRules.blocks.map((t) => JSON.stringify(t)),
+        ]
+      : []),
+    ...(targets.bookingRules?.eligibility.length
+      ? [
+          'Resource eligibility targets:',
+          ...targets.bookingRules.eligibility.map((t) => JSON.stringify(t)),
         ]
       : []),
     ...(targets.bookingClasses?.length
@@ -754,6 +770,20 @@ function convertMember(
         draftTemplateBinding(
           local().templateBindings ?? [],
           req.templateBinding,
+        ),
+      ];
+    case 'declareResourceBlock':
+      return [
+        draftResourceBlock(
+          local().bookingRules ?? { blocks: [], eligibility: [] },
+          input,
+        ),
+      ];
+    case 'declareResourceEligibility':
+      return [
+        draftResourceEligibility(
+          local().bookingRules ?? { blocks: [], eligibility: [] },
+          input,
         ),
       ];
     case 'declareBookingClass':

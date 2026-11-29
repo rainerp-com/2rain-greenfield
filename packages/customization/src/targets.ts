@@ -1,4 +1,8 @@
 import {
+  bookingRuleTargets,
+  type BookingRuleTargets,
+} from './booking-rules.js';
+import {
   bookingClassTargets,
   type BookingClassTarget,
 } from './booking-class.js';
@@ -73,6 +77,7 @@ export interface DocumentTemplateTarget {
 }
 
 export interface CustomizationTargets {
+  readonly bookingRules?: BookingRuleTargets;
   readonly bookingClasses?: readonly BookingClassTarget[];
   readonly maps?: readonly MapTarget[];
   readonly presentation?: readonly PresentationTarget[];
@@ -769,6 +774,7 @@ export function customizationTargets(definition: {
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
   return Object.freeze({
+    bookingRules: bookingRuleTargets(definition),
     bookingClasses: bookingClassTargets(definition),
     ...(documentTaxTargets.length ? { documentTaxTargets } : {}),
     ...(validationTargets.length ? { validationTargets } : {}),

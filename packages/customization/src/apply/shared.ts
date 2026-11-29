@@ -11,6 +11,7 @@ export const version = 'v6' as const;
 export const TENANT_LOCAL_PREFIX = 'custom_' as const;
 
 export type CustomizationRefusalCode =
+  | 'CUSTOMIZE_BOOKING_RULE_CONFLICT'
   | 'CUSTOMIZE_BOOKING_CLASS_CONFLICT'
   | 'CUSTOMIZE_CHOICE_PLATFORM_OWNED'
   | 'CUSTOMIZE_DUPLICATE_LABEL'

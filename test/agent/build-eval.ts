@@ -1,3 +1,4 @@
+import { scoreBookingRule } from './booking-rule-eval.js';
 /**
  * AI-BUILD-1: the module-building eval's core, shared by the live run
  * (`build-eval-run.ts`, a real model, local only) and CI (`test/postgres/
@@ -1119,6 +1120,7 @@ export async function capturePrompt(
   let captured: CapturedPrompt | undefined;
   const opened = await openCustomizeService({
     databaseUrl: world.databaseUrl,
+    compiledApplication: world.compiledApplication,
     tenantSlug: world.tenantSlug,
     ...(sandboxWallClockMilliseconds ? { sandboxWallClockMilliseconds } : {}),
     draftingProvider: () =>
@@ -1223,6 +1225,7 @@ export async function runBuildCase(
   };
   const opened = await openCustomizeService({
     databaseUrl: world.databaseUrl,
+    compiledApplication: world.compiledApplication,
     tenantSlug: world.tenantSlug,
     draftingProvider: () =>
       Promise.resolve(recordingModel(provider(), calls, meter)),
@@ -1430,6 +1433,20 @@ export async function runBuildCase(
       result.e2e = true;
       result.behaviour = misses.length === 0;
       result.reasons.push(...misses);
+    }
+    if (
+      (expect.outcome === 'resourceBlock' ||
+        expect.outcome === 'resourceEligibility') &&
+      result.activated
+    ) {
+      await scoreBookingRule(world, expect);
+      result.e2e = true;
+      result.behaviour =
+        result.kinds.length === 1 &&
+        result.kinds[0] ===
+          (expect.outcome === 'resourceBlock'
+            ? 'declareResourceBlock'
+            : 'declareResourceEligibility');
     }
     if (expect.outcome === 'bookingClass' && result.activated) {
       const after = await catalog(world);

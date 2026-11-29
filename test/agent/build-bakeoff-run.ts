@@ -1,3 +1,4 @@
+import { freshBuildWorld } from './booking-rule-eval.js';
 /**
  * AI-BUILD-1 slice 3: the drafting-model bake-off. LOCAL ONLY; CI never runs
  * it (CI uses scripted models only).
@@ -453,7 +454,11 @@ async function main(): Promise<void> {
             );
             lines = lines.then(() => appendFile(record, `${line}\n`));
           };
-          const world = await worlds.fresh(`bake-${candidate.name}-${c.id}`);
+          const world = await freshBuildWorld(
+            worlds,
+            c,
+            `bake-${candidate.name}-${c.id}`,
+          );
           try {
             const result = await runBuildCase(world, c, {
               provider: () =>

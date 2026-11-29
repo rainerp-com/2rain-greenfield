@@ -2,6 +2,7 @@ import {
   presentationReplayProblem,
   supersededPresentations,
 } from './presentation-revision.js';
+import { retiredBookingRules, isBookingRule } from './booking-rules.js';
 import { retiredBookingClasses } from './booking-class.js';
 import { supersededReports } from './report-revision.js';
 import {
@@ -351,7 +352,7 @@ function applyRefusal(
         observed: { fieldId: collision.fieldId, label: collision.label },
       };
   }
-  if (patch.kind === 'declareBookingClass')
+  if (patch.kind === 'declareBookingClass' || isBookingRule(patch))
     return {
       code: ids.has(outcome.message) ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
       subject: outcome.message,
@@ -449,6 +450,7 @@ export function replayCustomizationPatches(
     ),
   };
   const pastReports = supersededReports(chain);
+  const retiredRules = retiredBookingRules(chain);
   const retiredClasses = retiredBookingClasses(chain);
   const pastPresentations = supersededPresentations(chain);
   for (const [patchIndex, change] of chain.entries()) {
@@ -476,9 +478,10 @@ export function replayCustomizationPatches(
         (kind) => !UPGRADE_PATCH_KINDS.has(kind),
       );
       original = original && structuredClone(original);
-      const retiredClass =
-        patch.kind === 'declareBookingClass' &&
-        (retiredClasses.has(patch) || !patch.choices);
+      const retiredBooking =
+        (patch.kind === 'declareBookingClass' &&
+          (retiredClasses.has(patch) || !patch.choices)) ||
+        (isBookingRule(patch) && (retiredRules.has(patch) || !patch.choices));
       const invalid =
         original &&
         applyOne(
@@ -487,7 +490,7 @@ export function replayCustomizationPatches(
           historical,
           undefined,
           undefined,
-          retiredClass,
+          retiredBooking,
         );
       historical.push(patch);
       if (invalid) {
@@ -562,7 +565,7 @@ export function replayCustomizationPatches(
         // retired presentation is carried, never validated, so it too is
         // checked by identity only: the old rules it carries never refuse.
         const identityOnly =
-          retiredClass ||
+          retiredBooking ||
           ((patch.kind === 'addReportRevision' ||
             patch.kind === 'addMeasureRevision') &&
             pastReports.has(patch.revisionId)) ||

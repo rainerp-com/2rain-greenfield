@@ -55,7 +55,7 @@ const eligibilityFields = {
     .refine((ids) => new Set(ids).size === ids.length),
   fieldId: id,
 };
-const resourceEligibility = z.discriminatedUnion('source', [
+export const BookingResourceEligibility = z.discriminatedUnion('source', [
   z.strictObject({
     ...eligibilityFields,
     source: z.literal('candidate'),
@@ -69,7 +69,15 @@ const resourceEligibility = z.discriminatedUnion('source', [
     queryId: id,
   }),
 ]);
-type ResourceEligibility = z.infer<typeof resourceEligibility>;
+type ResourceEligibility = z.infer<typeof BookingResourceEligibility>;
+
+export const BookingResourceBlocks = z.strictObject({
+  fieldId: id,
+  values: z
+    .array(id)
+    .nonempty()
+    .refine((values) => new Set(values).size === values.length),
+});
 
 /** Resolved inputs to a single operation in a booking slot. The immutable
  * release supplies the slot, both endpoint types, permissions and pack dials. */
@@ -79,16 +87,8 @@ const commitment = z.strictObject({
   slotRevision: id,
   slotId: id,
   resourceEntity: id,
-  resourceEligibility: resourceEligibility.optional(),
-  resourceBlocks: z
-    .strictObject({
-      fieldId: id,
-      values: z
-        .array(id)
-        .nonempty()
-        .refine((values) => new Set(values).size === values.length),
-    })
-    .optional(),
+  resourceEligibility: BookingResourceEligibility.optional(),
+  resourceBlocks: BookingResourceBlocks.optional(),
   ownerEntity: id,
   ownerReadPermission: id,
   resourceReadPermission: id,
