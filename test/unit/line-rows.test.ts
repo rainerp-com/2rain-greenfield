@@ -580,6 +580,17 @@ test('a header lifecycle of nine states raises the surface floor to the long-lif
     floorOf(compiled, PROJECTION_FAMILY_IDS.surfaceManifest),
     LONG_LIFECYCLE_READER,
   );
+  // This binary serves it: the surface reader reaches rung 63.
+  assert.equal(
+    unsupportedRuntimeCapability(
+      PROJECTION_FAMILY_IDS.surfaceManifest,
+      (compiled.bundle.releaseManifest.projections as Json[]).find(
+        (projection) =>
+          projection.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+      )!.requiredRuntimeCapability,
+    ),
+    null,
+  );
 });
 
 const unitLifecycle = {

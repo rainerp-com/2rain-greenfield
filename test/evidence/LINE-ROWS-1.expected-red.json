@@ -35,6 +35,24 @@
           "expected": "a line moved under a closed job"
         }
       ]
+    },
+    {
+      "name": "line-rows-guard-binding-unchecked",
+      "claim": "Release admission refuses a line transition whose compiled parentStates disagree with the stored definition, so forged catalog bytes cannot widen the header states a line may move in.",
+      "file": "packages/postgres-provider/src/release-repository.ts",
+      "original": "    if (canonicalize(derivedGuards) !== canonicalize(catalogGuards))",
+      "replacement": "    if (\n      canonicalize(derivedGuards) !== canonicalize(catalogGuards) &&\n      derivedGuards.length > 99\n    )",
+      "test": {
+        "files": ["test/postgres/releases.test.ts"],
+        "namePattern": "^release admission binds every line transition header guard to the stored definition$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/releases.test.ts",
+          "name": "release admission binds every line transition header guard to the stored definition",
+          "expected": "a forged parentStates was admitted"
+        }
+      ]
     }
   ]
 }

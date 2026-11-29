@@ -284,8 +284,9 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // a line's create-time links and dataset columns naming a link of their
     // rows (LINE_RELATION_READER, LINE-ROWS-1; provisional, assigned at
     // merge). 62 reads date-time fields on line rows
-    // (LINE_DATE_TIME_FIELD_READER, LINE-ROWS-1).
-    maximumSupportedVersion: 62,
+    // (LINE_DATE_TIME_FIELD_READER, LINE-ROWS-1). 63 reads a record
+    // progression of 9-12 lifecycle steps (LONG_LIFECYCLE_READER, LINE-ROWS-1).
+    maximumSupportedVersion: 63,
   },
 });
 
