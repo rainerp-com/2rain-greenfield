@@ -157,3 +157,17 @@ Serialize X29 with X9 on `packages/canonical-model/src/document-posting-schema.t
 3. **Keep A distinct in v1.** Does it belong in X5? The existing draft needs a non-money edit. Share the mapper later if the target contracts converge.
 4. **Ship the current projection.** Is it worthwhile before time buckets? The buyer can already explain today's four-unit shortage from the underlying lines.
 5. **Admit convert in X22.** Should a conversion move value between inventory assets and record a neutral outcome when they resolve to one account? That preserves each movement's provenance and keeps its value out of earnings.
+
+## Design read (Fable, 2026-11-29): PROCEED WITH AMENDMENTS — all adopted
+
+Result: `/home/rvham/2rain-missions/X29-design-read.result.txt`. Each amendment binds the slice named; the read's text is authoritative.
+- **A1 (S3/S4/S6, X22):** conversion facts carry their own effects (`convertOut`, `convertIn`) and the conversion transaction, never `issue`/`receive`; X22 refuses unknown effects, so an enrolled company refuses quantity-only and valued conversions until X22 admits `convert` (neutral per currency today).
+- **A2 (S4, S6):** a quantity-only conversion refuses when any item on either side has a valued fact in the company; `inventory.conversionCostIncomplete` names its exit (X22 slice 4).
+- **A3 (S6):** per-currency allocation, remainder only to positive-weight lines, weights and minor units in the confirmed digest; multi-currency outputs refuse until the receive contract widens.
+- **A4 (S5/S6):** a valued return also refuses when an output item has a later valued issue; preview shows value before and after (rule 17(c) narrowing).
+- **A5 (S4):** sourceLine order encoding within 80 chars, typed line identity in every join, a named receive posting role (never `transfer`).
+- **A6 (S3):** agree the binding-version plan with the X9 lane; v1 bytes proven unchanged; `self` cost object only on company-owned headers; both relations under the header's freeze guard.
+- **A7 (S1):** the duplicate-fill guard spans all releases and principals (index migration or provenance on the line); refuse fills into frozen states and nonzero-to-zero rounding; state the tenant-shared template rule.
+- **A8 (S2):** every demand/supply declaration binds a unit role; malformed lines withhold, never drop or zero; one repeatable-read snapshot.
+- **A9 (S2):** supply and holds are declared like demand (`stockSupplies`), holds read from the engine by stock identity; no sales or purchase-order names in the generic reader; incoming absent and labelled until declared.
+- **A10:** all numbers provisional; S1 and S2 start on main now; S3-S6 wait for the whole X9 stack on main and A1's gate recorded in the X22 note.
