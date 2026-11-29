@@ -935,15 +935,6 @@ const PROGRESSION_STATE_LABELS: Readonly<Record<ProgressionStepState, string>> =
   });
 
 /**
- * The record's progression (`presentation.progression`): its steps in order,
- * each with its state from the record's own values and its connected
- * documents, and the first next entry offered now -- an action of this page
- * by its own conditions, or an operation the record page offers now (the
- * caller renders that, as its command bar does). Each next control carries
- * its own accessible name, so it never doubles a control elsewhere on the
- * page; none is offered while a Task is open.
- */
-/**
  * The progression's states with one current step (LOOK-1 round 2): a later
  * step whose conditions also hold reads as upcoming until the earlier one
  * is complete.
@@ -985,12 +976,46 @@ function badgeStep(
     : null;
 }
 
+type NextStep =
+  | { readonly action: Action }
+  | { readonly operationId: string; readonly control: () => string };
+
+export function compositionNextStep(
+  surface: CompiledSurfaceDefinition,
+  data: CompositionData,
+  operationControl: (id: string) => (() => string) | undefined,
+  fallbackOperations: readonly string[],
+): NextStep | undefined {
+  const progression = surface.composition?.presentation?.progression;
+  if (
+    !progression ||
+    data.fieldsFailed ||
+    compositionProgressionStates(surface, data).includes('stopped')
+  )
+    return undefined;
+  const entries = progression.next.length
+    ? progression.next
+    : fallbackOperations.map((targetId) => ({ operation: { targetId } }));
+  for (const entry of entries) {
+    if ('action' in entry) {
+      const action = surface.composition!.actions.find(
+        (value) => value.actionId === entry.action,
+      );
+      if (action && applicable(action, data)) return { action };
+    } else {
+      const operationId = entry.operation.targetId;
+      const control = operationControl(operationId);
+      if (control) return { operationId, control };
+    }
+  }
+  return undefined;
+}
+
 export function renderCompositionProgression(
   surface: CompiledSurfaceDefinition,
   data: CompositionData,
   view: RequestRuntimeView,
-  operationControl: (operationId: string, name: string) => string | null,
-  offerNext = true,
+  nextStep?: NextStep,
 ): string {
   const progression = surface.composition?.presentation?.progression;
   if (!progression || data.fieldsFailed) return '';
@@ -1031,26 +1056,12 @@ export function renderCompositionProgression(
       return `<li data-step-state="${state}"${state === 'current' || state === 'attention' ? ' aria-current="step"' : ''}><span class="composition-progression-marker" aria-hidden="true">${marker}</span><div><span class="composition-progression-state">${PROGRESSION_STATE_LABELS[state]}</span><strong>${h(step.label)}</strong>${step.documents ? documents(step.documents, step.label) : ''}</div></li>`;
     })
     .join('');
-  // A stopped record (a cancelled order) has no next step.
   let next = '';
-  const offered = offerNext && !states.includes('stopped');
-  for (const entry of offered ? progression.next : []) {
-    if ('action' in entry) {
-      const action = surface.composition!.actions.find(
-        (value) => value.actionId === entry.action,
-      );
-      if (action && applicable(action, data)) {
-        nextActions.set(data, action.actionId);
-        next = `<div class="composition-progression-next" data-next-action="${h(action.actionId)}"><div><p class="eyebrow">Next step</p><strong>${h(nextSentence(surface, action, data))}</strong></div>${actionLink(action, data, view, `Next action: ${action.label}`, nextButtonText(surface, action, data))}</div>`;
-        break;
-      }
-    } else {
-      const control = operationControl(entry.operation.targetId, 'Next action');
-      if (control) {
-        next = `<div class="composition-progression-next" data-next-operation="${h(entry.operation.targetId)}"><div><p class="eyebrow">Next step</p><strong>${h(recordSentence(surface, data))}</strong></div>${control}</div>`;
-        break;
-      }
-    }
+  if (nextStep && 'action' in nextStep) {
+    const { action } = nextStep;
+    next = `<div class="composition-progression-next" data-next-action="${h(action.actionId)}"><div><p class="eyebrow">Next step</p><strong>${h(nextSentence(surface, action, data))}</strong></div>${actionLink(action, data, view, `Next action: ${action.label}`, nextButtonText(surface, action, data))}</div>`;
+  } else if (nextStep) {
+    next = `<div class="composition-progression-next" data-next-operation="${h(nextStep.operationId)}"><div><p class="eyebrow">Next step</p><strong>${h(recordSentence(surface, data))}</strong></div>${nextStep.control()}</div>`;
   }
   // At phone width the stepper's labels give way to this one line.
   const currentIndex = states.findIndex(
@@ -1232,9 +1243,6 @@ function sumDecimals(values: readonly string[]): string {
   const decimals = scale ? text.slice(-scale).replace(/0+$/u, '') : '';
   return `${negative ? '-' : ''}${decimals ? `${integer}.${decimals}` : integer}`;
 }
-
-/** The action each rendered record offers as its next step, if any. */
-const nextActions = new WeakMap<CompositionData, string>();
 
 function selectionUrl(
   data: CompositionData,
@@ -1684,13 +1692,14 @@ export function renderCompositionChildren(
 function recordTasksOf(
   surface: CompiledSurfaceDefinition,
   data: CompositionData,
+  nextActionId?: string,
 ) {
   return ordered(surface.composition!.actions).filter(
     (value) =>
       !value.presentation &&
       !value.datasetId &&
       applicable(value, data) &&
-      nextActions.get(data) !== value.actionId,
+      nextActionId !== value.actionId,
   );
 }
 
@@ -1699,10 +1708,11 @@ export function renderCompositionMenu(
   surface: CompiledSurfaceDefinition,
   data: CompositionData,
   view: RequestRuntimeView,
+  nextActionId?: string,
 ): string {
   const presentation = surface.composition!.presentation;
   if (!presentation) return '';
-  const tasks = recordTasksOf(surface, data).filter(
+  const tasks = recordTasksOf(surface, data, nextActionId).filter(
     (action) =>
       presentation.progression ||
       (action.navigate &&
@@ -1719,6 +1729,7 @@ export function renderCompositionActions(
   surface: CompiledSurfaceDefinition,
   data: CompositionData,
   view: RequestRuntimeView,
+  nextActionId?: string,
 ): string {
   const presentation = surface.composition!.presentation;
   if (presentation) {
@@ -1755,7 +1766,7 @@ export function renderCompositionActions(
     // stay beside the context they change (a customer's order defaults).
     const recordTasks = presentation.progression
       ? []
-      : recordTasksOf(surface, data);
+      : recordTasksOf(surface, data, nextActionId);
     const controls = actions.length
       ? actionLink(actions[0]!, data, view) +
         (actions.length > 1

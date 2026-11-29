@@ -300,8 +300,9 @@ async function journey(page: Page, baseUrl: string, pool: pg.Pool) {
   await expect(
     lineRow.locator('[data-cell-role="primary"] > .composition-cell-secondary'),
   ).toContainText('Unit EA');
-  await page.locator('.composition-record-actions > summary').click();
-  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Next action: Confirm', exact: true })
+    .click();
   await expect(page.getByRole('status')).toContainText('Confirm complete');
   expect(await snapshot()).toEqual(initialStock);
 
