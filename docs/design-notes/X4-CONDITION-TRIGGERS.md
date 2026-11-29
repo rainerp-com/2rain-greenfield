@@ -1,96 +1,94 @@
 # X4-CONDITION-TRIGGERS: a workflow fires when a condition on a record turns true (design note)
 
-Design only. Base: `packet/X4-DATE-TRIGGERS` at a996fb1c3 (unmerged; cited as **X4-date**). Gap X4, condition half
-(owner ruling Q14: date first, then condition). Lessons kept: X4-review F1/F2/N1, X4-check 1-6, X4-check2 R1-R5,
-X4-check3 (declared SavedDateTime values). Migration `0085` (provisional, renumbered at merge); reader rung = top + 1.
+Revised to the ruled shape (read `reads/X4C-read.md`, LEAD-C rulings A1-A8, 2026-11-29). Base: `packet/X4-DATE-TRIGGERS`
+(cited as **X4-date**; its lessons F1/F2/N1, X4-check 1-6, R1-R5 and X4-check3 are kept). Migration: next number on
+the branch, renumbered at merge; reader rung = workflow-trigger family top + 1 (feature test reads the declaration).
 
-## 1. Member
-`{kind:'conditionOnRecord', triggerVersion:'v1', recordTypeId, condition, rearm:'once'|'eachTimeTurnsTrue'}`;
-event type `northstar.runtime:event.record-condition-true`. `condition` is a `ValidationPredicate`
-(`canonical-model/src/formula-validation.ts`, node version v6: `required`, `comparison`, `not`, `all`, `any`).
-- v1 operands: `literal` and `field` (`select: value | textLength`) on the record's OWN stored fields. `path`
-  (relations) is refused at admission (named gap). The language has no "now", so truth is a pure function of
-  (condition, stored row, pinned release contracts): re-evaluating the same revision always gives the same answer.
-- Admission (pinned release): the type passes the company test of `workflowTriggerRecordTypes`; every field exists,
-  is not retired and is not SECRET/SENSITIVE (a redacted value could never be replayed, §3); the comparison typing is
-  the validation compiler's own (the same refusals a validation rule gets). The definition row stores `condition`
-  and `rearm` in a `condition jsonb` column, appended to the digest and approval binding only when present (as 0084
-  did for `schedule`), so earlier members keep their bytes.
-- Truth is three-valued (`Truth`); `unknown` (a missing value) counts as NOT true. An edge is not-true -> true.
-- Event: `{type, eventId, recordTypeId, recordId, legalEntityId, occurrenceKey, edgeGeneration, revision}`. No field
-  values ride in it; the body reads them through a granted query.
+## 1. Member and admission (A8)
+`{kind:'conditionOnRecord', triggerVersion:'v1', recordTypeId, condition, rearm:'once'|'eachTimeTurnsTrue'}`; event type
+`northstar.runtime:event.record-condition-true`. `condition` is a v6 `ValidationPredicate` (`required`, `comparison`,
+`not`, `all`, `any`) over the record's OWN stored fields: field vs literal and field vs field (`reading >= nextServiceAt`,
+`stock < minimum` are the same member). Typing is the validation compiler's own (one shared predicate binder), plus:
+- refused at compile: the contextual business-date ("today") operand; relation `path` operands; a field with no stored
+  column; SECRET/SENSITIVE fields (a redacted change document can never be replayed); retired fields; and every other
+  operand whose truth can change without a row revision (the binder's context dependencies, by name).
+- the definition stores `{condition, rearm, operands}` (operands = each watched field's id, type and column) in one
+  `condition jsonb` column, appended to the digest and approval binding only when present (as X4-date's `schedule`).
+- Truth is three-valued; `unknown` counts as not-true. An edge is a committed not-true -> true step.
 
-## 2. Evaluation versus commit (the light read's question)
-- The condition is evaluated by the scoped worker on the STORED row, read under READ COMMITTED after the writer's
-  commit, never inside a writer. A value that rolled back was never visible, so it never fires. Nothing is added to
-  a record writer (no hook, no trigger on a managed table: refused in 4b).
-- One platform-owned state row per (tenant, env, company, workflow, record): `observed_revision`, `truth`,
-  `edge_generation`, `status`, `source_document_id`, `observed_at`. The page returns (id, company, revision,
-  archived, the condition's fields) for rows whose revision differs from `observed_revision`; the worker evaluates
-  in TypeScript with `inspectValidation`, the one evaluator (no SQL copy that could drift).
-- **Firing re-check (R4).** The firing definer locks the state row, then the record `FOR SHARE` (global order:
-  registration before record), and proceeds only if the record's revision still equals the evaluated revision and it
-  is not archived. Truth depends only on that revision's values, so revision equality proves the truth is current
-  without re-evaluating in SQL. A mismatch declines; the next page re-derives.
+## 2. Committed values only (A1)
+- Evaluation is in the READ COMMITTED scoped worker, on stored rows and SUCCEEDED change documents only. A rolled-back
+  write has neither, so it yields no edge. No hook, trigger or evaluator inside a record writer.
+- Replay uses a document's values only when they were its transaction's FINAL values: change documents gain
+  `writer_xid xid8 DEFAULT pg_current_xact_id()`; a document whose next revision is written by a document of the same
+  transaction is an intermediate state (one transaction writes 501, then commits 499: only 499 is observed). A document
+  followed by an undocumented revision of different truth has unproven finality and is treated as hidden (§4).
+- One evaluator: `inspectValidation` in TypeScript. SQL never re-implements the predicate.
 
-## 3. Edges, exactly once, re-arm
-- **Exactly once per edge.** Occurrence key (tenant, env, company, workflow, record, `edge_generation`). The occurrence
-  reuses 0070/0084 (kind `condition`, `UNIQUE(tenant, env, condition_state_id, edge_generation)`), so disposition, start
-  key, trigger scope, approval and Retry are unchanged: one run per edge.
-- `once`: generation 0 only; after it fires, the state row is frozen (fired-is-frozen guard, as 0084).
-- `eachTimeTurnsTrue`: an observed true -> not-true transition after a fire re-arms (generation + 1); the next
-  not-true -> true fires that generation. Staying true across many writes fires nothing.
-- **Meter, 500 then 1000.** The general form is a field compare, not a vocabulary: `reading >= nextServiceAt`, rearm
-  `eachTimeTurnsTrue`. The run's body (or a clerk) moves `nextServiceAt` to 1000: false, re-armed; the reading reaches
-  1000: generation 1 fires. A body that makes the condition true again is `self-caused` (the edge's source write has
-  this workflow's run as causation) and skips, as X4-date; generation is a counter, not a loop bound, so the self-cause
-  rule is the bound. A fixed literal (`reading >= 500`) fires once even with `eachTimeTurnsTrue` unless the reading
-  falls back below 500: documented in the drafter line.
-- **Gaps between observations (R1: never skip silently).** Between two observed revisions R0 < R1 other committed
-  revisions may have existed (worker down, fast writes). Recommendation: replay them backwards from the stored row
-  using SUCCEEDED, company-attributed change documents (old/new state of the condition's fields; a declared date-time
-  compares its `instant`, X4-check3), evaluating each intermediate revision; an edge inside the gap fires (marked
-  `.late`). When a revision in the gap has no document (an engine or executor write), values before it cannot be
-  known: truth at R1 decides (not-true -> true fires; otherwise no fire), and the state row records
-  `gap.unobservable` with the revision range, shown on the worklist. Never a silent drop. Open for the read: whether
-  replay is worth its cost in v1, or `gap.unobservable` alone (sampled semantics, visible) is enough.
+## 3. State row, cursor and edge revision (A2, A3)
+`platform.workflow_condition_states`, one per (tenant, env, company, workflow, record): `cursor_revision`,
+`cursor_operands` (the stored operand values at the cursor), `cursor_truth`, `edge_revision` (the latest edge),
+`next_generation`, `condition_digest`, `status` (`watching`, `fired` = frozen for `once`, `closed`), release, fence.
+- The page returns rows whose revision OR stored operands differ from the cursor (A3), or that have no state row.
+- A3, compared, not proved: the storage backfill (`module-storage-materializer.ts` ~L1004) fills a NULL column without a
+  revision bump, so revision equality alone proves nothing. Operands are compared while paging and under the lock. An
+  operand change at an unchanged revision is baselined with no fire (a backfill belongs to an activation, which never
+  bursts) and persisted as a visible `gap.unrevisioned` row.
 
-## 4. Every writer, company, failures
-- **Every writer (F1).** Derived from the stored row, so a form, API, assistant, import, a workflow run's own write
-  and a capability executor (open-item lines, settlement bumps, posting-kernel rows) all arm alike. Attribution is
-  the SUCCEEDED, company-attributed change document at exactly the edge revision whose changes moved a condition
-  field (R2: a same-value resave is no change); otherwise `engine write`: the workflow's automation principal, no
-  source event (`workflow_instances_event_or_occurrence` already allows this). X4-check item 3 (same record id in
-  two companies before the first poll) stays owed, with the same fallback.
-- **Company.** Every lookup (page, state row, document, definer re-read, trigger scope) carries `company_id`; the
-  definer reads the company from the stored row; tenant and env only from GUCs; tables only from the active
-  release's storage target, quoted `%I`.
-- **Per-row isolation (F2, X4-check 5, R5).** Each row is evaluated, stored and fired under its own savepoint. A value
-  error (SQLSTATE class 22, an evaluator refusal on a stored value) is terminal for that row only: status
-  `invalid/condition.value-refused`, revisited when its revision changes. Any other error rolls back to the savepoint,
-  stays retry-eligible, is logged with its SQLSTATE and surfaced after commit (`WorkflowConditionRowDeferred`); a
-  failure recording a refusal is rolled back again and both errors surface. The claim commits healthy rows and
-  `execution.tick` always runs.
-- **Activation.** The activation backfill stores current truth with no fire (activation never bursts). A record created
-  after activation has prior truth not-true: true at creation fires. A changed condition (new digest) re-baselines
-  state without firing; a removed trigger closes armed rows.
+## 4. Ascending replay (A2, A4)
+For one row, from cursor `c` to stored revision `n`, with the company-proven (no twin) SUCCEEDED documents in `(c, n]`:
+- forward from `cursor_operands` through each final document's `newState`; backward from the stored row through each
+  document's `oldState`; both must agree where they overlap, else the whole span is one gap.
+- the known revisions, ascending, give a truth sequence. Every documented not-true -> true step is an edge at its own
+  revision: `eachTimeTurnsTrue` owes one generation per edge (r10 false, r11 true, r12 false, r13 true: generations 0
+  and 1 at r11 and r13); `once` owes only generation 0, then the row is frozen.
+- one undocumented revision between known neighbours is a fully known step (values before and after are known).
+- two or more consecutive unknown revisions hide values: a `gap.unobservable` row (company, record, revision range) is
+  persisted; later polls never erase it. Known endpoints false -> true still prove one rise: it fires once, at the
+  upper endpoint, attributed as an engine write. Exactly-once for edges no document records is a named gap.
 
-## 5. Cost
-- The page reads only types a condition workflow subscribes, only the condition's fields, keyset-paged (limit 64,
-  resumable cursor by record id), and stores `observed_revision` so an unchanged row is never re-evaluated. It is
-  still an anti-join over the subscribed type's table on each poll, as X4-date's page is (owed there too). The
-  replacement is the O2 change hint extended to every writer; until it exists this is the one scan, bounded per poll.
-- Replay (§3) reads change documents by the 0084 index `(tenant, env, record_type, record_id, revision)`, only for
-  rows with a gap, never a full document scan.
-- Retry head-of-line (X4-check2 N3) applies here too: a `next_attempt_at` on the state row is proposed in this build.
+## 5. Locked commit (A2, A5)
+`platform.workflow_condition_commit(...)` (definer): locks the state row and requires the cursor the worker replayed
+from; then locks the record `FOR SHARE` in its stored company and requires revision `n`, the evaluated operands and not
+archived (the pinned condition is re-checked through its operands at `n`: same values, same truth, one evaluator).
+Then, in separate statements under that lock, for each edge it reads attribution and inserts the occurrence; it writes
+gaps and advances the cursor. The worker writes dispositions, skips and instances in the same transaction. If a newer
+revision won the lock, nothing is written and the next poll replays from the unchanged cursor.
+- Occurrence: kind `condition` in 0070's table, `UNIQUE(tenant, env, condition_state_id, edge_generation)`. Disposition,
+  start key, trigger scope, approval and Retry are 0070's: one run per edge.
+- Attribution frozen per occurrence (A5): the company-proven document AT the edge revision, read under the record lock;
+  its id, event and principal are stored on the occurrence. Alice crosses at r11, Bob resaves at r12, Carol crosses at
+  r13: Retry of generation 0 still names Alice. No document, or an ambiguous company twin: the automation principal,
+  no source event (`workflow_instances_event_or_occurrence`).
 
-## 6. Stays narrow / named gaps
-- Own-row fields only: stock on hand kept by the inventory kernel is not a row field, so "stock below minimum" fires in
-  v1 only where the item record stores the level. Kernel balances as operands are a later member version (an
-  engine-fact-style declaration, s1b).
-- No relation paths, no aggregates, no time operand ("unchanged for 3 days" is a date trigger on a stored date).
-- Rule 12: the drafter lists each type's condition-eligible fields; eval cases: meter interval (field compare +
-  `eachTimeTurnsTrue`), stock minimum, a relation path refused, a SECRET field refused, a hostile label.
-- Expected-red candidates: rolled-back write fires nothing; executor write arms; one bad row never stalls; two
-  companies, same id, run only in its own; second write while true fires nothing; re-arm fires generation 1 once;
-  revision moved after evaluation declines; undocumented gap is recorded, not dropped.
+## 6. Loop bound (A6)
+- A documented edge carries its write's causation (the invocation's causing run, its instance and depth): the existing
+  `recordStartSkip` applies, `self-caused` and depth > 3 start nothing, recorded as start skips.
+- A repeat edge (generation >= 1) with no document cannot be traced to its cause (an executor side-write restoring the
+  condition): it is a visible start skip `untraceable-repeat`, never a silent re-fire loop. Generation 0 fires as X4-date's
+  engine write does. Provenance through executor side-writes is owed.
+
+## 7. Activation baseline (A7)
+- A row with no state (or a new condition digest, or a trigger that came back) is baselined at the activation instant
+  (`workflow_activation_watermarks.captured_at`): backward replay through documents committed after it. A document at or
+  before activation, or a creation after it, anchors the baseline; edges after the anchor are replayed and fire.
+  So a meter at 501 before activation stays quiet; 499 -> 501 by a clerk after activation, before the first poll, fires once.
+- An undocumented revision before the anchor is found leaves the baseline unproven: no fire, and if the condition is true
+  at that point a visible `gap.activation-unproven` row is persisted. Activation never bursts.
+- A removed trigger closes its rows; a changed condition digest re-baselines.
+
+## 8. Every writer, company, failures
+- Every writer arms alike (stored row): form, API, assistant, import, a run's own write, an executor's side-write.
+- Every lookup carries `company_id`; tenant and env only from GUCs; tables only from the active release's storage target,
+  quoted `%I`. A document is the company's only while no other company stores that record id (X4-date N1).
+- Per-row savepoints: SQLSTATE class 22 or an evaluator refusal on a stored value is terminal for that row only (status
+  `invalid`); any other failure rolls back to the savepoint, stays retry-eligible and is surfaced after commit.
+
+## 9. Customize, cost, narrow
+- `saveWorkflow` member + drafter: the catalog lists each type's condition-eligible fields with their types (fitted to
+  DRAFT-BUDGET-1's two-stage catalog where present); fake-model tests; eval cases (meter interval with field compare and
+  `eachTimeTurnsTrue`, stock minimum, relation path refused, "today" refused, hostile label).
+- The page is a keyset-paged (64) scan of subscribed types per poll, as X4-date's (the O2 change hint replaces it, owed).
+  Replay reads documents by X4-date's `(tenant, env, record_type, record_id, revision)` index, only for changed rows.
+- Narrow: own-row fields only (kernel stock balances, relation paths, aggregates and time operands are named gaps);
+  exactly-once for undocumented hidden edges; provenance through executor side-writes; same-id two-company attribution.
