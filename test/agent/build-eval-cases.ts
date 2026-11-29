@@ -1626,6 +1626,110 @@ const templateBase = (
   };
 };
 
+/**
+ * Dated set (2026-11-29, X12-DERIVED-CHAINS, MIGRATION-RULE rule 12): a
+ * derived chain for three businesses, written by hand before any live run
+ * and NOT part of the 40 scored; run them with `--cases D01,D02,D03`. Each
+ * base installs a company-owned record type with a stored currency and a
+ * line table whose amounts read it.
+ */
+const chainBase = (
+  type: string,
+  header: readonly { label: string; type: string; currency?: unknown }[],
+  line: string,
+  columns: readonly {
+    label: string;
+    type: string;
+    scale?: number;
+    currency?: unknown;
+  }[],
+) => {
+  const local = 'custom_' + type.toLowerCase().replaceAll(' ', '_');
+  return {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: type,
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Currency', type: 'currency', required: true },
+          ...header,
+        ],
+      },
+      {
+        kind: 'addLineTable',
+        entity: entity(local),
+        label: line,
+        fields: columns,
+      },
+    ],
+  };
+};
+const storedMoney = (label: string) => ({
+  label,
+  type: 'money',
+  currency: { kind: 'stored', fieldLabel: 'Currency' },
+});
+const chainExpect = {
+  outcome: 'module',
+  types: [],
+  allowedKinds: ['addDerivedValue', 'changeSet'],
+  requiredKinds: ['addDerivedValue'],
+} as const;
+
+export const DERIVED_CHAIN_CASES: readonly BuildCase[] = [
+  {
+    id: 'D01',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      chainBase('Work order', [storedMoney('Call-out fee')], 'Parts', [
+        { label: 'Quantity', type: 'decimal', scale: 2 },
+        storedMoney('Unit price'),
+        { label: 'Discount', type: 'decimal', scale: 2 },
+        storedMoney('Amount'),
+        storedMoney('Discount amount'),
+        storedMoney('Net'),
+      ]),
+    ],
+    request:
+      'On work orders, each part line should work out its amount as quantity times unit price, a discount amount from the discount percent, and a net after discount. The order shows a parts subtotal and a total that adds the call-out fee. Nobody should type these.',
+    expect: chainExpect,
+  },
+  {
+    id: 'D02',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      chainBase('Rental contract', [storedMoney('Delivery charge')], 'Lines', [
+        { label: 'Days', type: 'decimal', scale: 2 },
+        storedMoney('Daily rate'),
+        storedMoney('Amount'),
+      ]),
+    ],
+    request:
+      'Rental lines compute their amount from days times the daily rate; the contract shows the sum of its lines and a grand total including the delivery charge.',
+    expect: chainExpect,
+  },
+  {
+    id: 'D03',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      chainBase('Sales order', [storedMoney('Freight')], 'Order lines', [
+        { label: 'Quantity', type: 'decimal', scale: 2 },
+        storedMoney('Price'),
+        storedMoney('Line total'),
+      ]),
+    ],
+    request:
+      'Each order line total is quantity times price. Show the order subtotal and an order total with freight added, and keep the order currency fixed once the order is created.',
+    expect: chainExpect,
+  },
+];
+
 export const RECORD_TEMPLATE_CASES: readonly BuildCase[] = [
   {
     id: 'R01',
@@ -2238,6 +2342,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       owner: 'PLANNER-1 slice 2',
       reason:
         'P01-P02 are written (MAP_FOLLOWUP_CASES) but not yet in BUILD_CASES.',
+    },
+    addDerivedValue: {
+      since: '2026-11-29',
+      owner: 'X12-DERIVED-CHAINS',
+      reason:
+        'D01-D03 are written (DERIVED_CHAIN_CASES) but not yet in BUILD_CASES; they need a capped live run.',
     },
     addRecordTemplateBindingRevision: {
       since: '2026-11-22',

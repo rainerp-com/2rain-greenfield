@@ -7,6 +7,7 @@ import { PopupRevisionSchema } from '../../canonical-model/src/popup-actions.js'
 import { PresentationRevisionPatchSchema } from './presentation-revision.js';
 import { BoardViewRevisionSchema } from './board-revision.js';
 import { LayoutRevisionSchema } from './layout-revision.js';
+import { AddDerivedValueSchema } from './derived-value.js';
 import {
   COMPANY_ACCESS_INDEX,
   CURRENCY_MINOR_UNITS_V0,
@@ -355,6 +356,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,
+  AddDerivedValueSchema,
   addRecordType,
   addField,
   addChoice,
@@ -511,6 +513,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'saveListView',
   'addValidation',
   'addCalculatedDisplayField',
+  'addDerivedValue',
   'addMetricCard',
   'addDocumentField',
   'addUploadCategory',

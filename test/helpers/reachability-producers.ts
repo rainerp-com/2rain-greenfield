@@ -60,6 +60,7 @@ export const reachabilityProducers = [
     'test/unit/line-logical-field.test.ts',
     'test/unit/line-totals.test.ts',
     'test/unit/derived-chains.test.ts',
+    'test/unit/derived-value-member.test.ts',
     'test/unit/location-definition.test.ts',
     'test/unit/logical-field.test.ts',
     'test/unit/module-provider-error-mappings.test.ts',

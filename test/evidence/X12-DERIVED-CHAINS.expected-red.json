@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "X12-DERIVED-CHAINS",
+  "entries": [
+    {
+      "name": "x12-derived-evaluation-order",
+      "claim": "A record type's derived values are pinned in dependency order, not declaration or field-ID order (wrong evaluation order).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "    derived = ordered;",
+      "replacement": "    void ordered;",
+      "test": {
+        "files": ["test/unit/derived-chains.test.ts"],
+        "namePattern": "^X12 binder: line derivations are ordered by dependency, not by field ID or declaration order$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/derived-chains.test.ts",
+          "name": "X12 binder: line derivations are ordered by dependency, not by field ID or declaration order",
+          "expected": "the derived values are not in evaluation order"
+        }
+      ]
+    },
+    {
+      "name": "x12-dependent-reads-new-value",
+      "claim": "Each derived value reads the values before it as this write leaves them (a missed recompute).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    values[field.fieldId] = value;",
+      "replacement": "    void value;",
+      "test": {
+        "files": ["test/postgres/derived-chains.test.ts"],
+        "namePattern": "^X12 chain: line amount -> allowance -> net -> subtotal -> total, each recomputed once from the new input, and the total withheld with its subtotal$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/derived-chains.test.ts",
+          "name": "X12 chain: line amount -> allowance -> net -> subtotal -> total, each recomputed once from the new input, and the total withheld with its subtotal",
+          "expected": "a line create did not derive its chain in dependency order"
+        }
+      ]
+    },
+    {
+      "name": "x12-cycle-refused",
+      "claim": "A cycle of derived values is refused at compile, by name (a cycle admitted).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "  if (cycle) return { status: 'cycle', cycle };",
+      "replacement": "  if (cycle && false) return { status: 'cycle', cycle };",
+      "test": {
+        "files": ["test/unit/derived-chains.test.ts"],
+        "namePattern": "^X12 binder: a cycle is refused at compile, by name$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/derived-chains.test.ts",
+          "name": "X12 binder: a cycle is refused at compile, by name",
+          "expected": "a cycle of derived values was admitted"
+        }
+      ]
+    },
+    {
+      "name": "x12-reader-refuses-out-of-order",
+      "claim": "A reader refuses a pinned derived list whose order is not the evaluation order.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "  // evaluated before every value that reads it (and nothing reads itself).\n  if (!inEvaluationOrder(out)) return null;",
+      "replacement": "  // evaluated before every value that reads it (and nothing reads itself).\n  if (false) return null;",
+      "test": {
+        "files": ["test/unit/derived-chains.test.ts"],
+        "namePattern": "^X12 reader: a pinned derived list out of evaluation order is refused, so no reader evaluates a dependent first$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/derived-chains.test.ts",
+          "name": "X12 reader: a pinned derived list out of evaluation order is refused, so no reader evaluates a dependent first",
+          "expected": "an out-of-order pinned derived list was read"
+        }
+      ]
+    },
+    {
+      "name": "x12-derived-total-order",
+      "claim": "Derived totals are pinned after the derived totals they read.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "    derivedTotals.set(entityId, Object.freeze([...order.order]));",
+      "replacement": "    derivedTotals.set(entityId, Object.freeze([...list]));",
+      "test": {
+        "files": ["test/unit/derived-chains.test.ts"],
+        "namePattern": "^X12 binder: a derived total chained through another is ordered after it$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/derived-chains.test.ts",
+          "name": "X12 binder: a derived total chained through another is ordered after it",
+          "expected": "a derived total is not after the derived total it reads"
+        }
+      ]
+    },
+    {
+      "name": "x12-derived-total-withheld",
+      "claim": "A derived total that reads a withheld total is withheld, never shown as absent or computed.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          withheld.includes(operand) || !Object.hasOwn(values, operand),",
+      "replacement": "          false,",
+      "test": {
+        "files": ["test/postgres/derived-chains.test.ts"],
+        "namePattern": "^X12 chain: line amount -> allowance -> net -> subtotal -> total, each recomputed once from the new input, and the total withheld with its subtotal$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/derived-chains.test.ts",
+          "name": "X12 chain: line amount -> allowance -> net -> subtotal -> total, each recomputed once from the new input, and the total withheld with its subtotal",
+          "expected": "a total over a withheld subtotal was not withheld"
+        }
+      ]
+    },
+    {
+      "name": "x12-admission-rows",
+      "claim": "A stored computation is refused at Customize admission while its record type holds rows (ADR-0094 gaps b and c).",
+      "file": "packages/postgres-provider/src/derived-value-admission.ts",
+      "original": "    if (held.rowCount) throw new StoredComputationOnRowsRefusal(entityId);",
+      "replacement": "    if (held.rowCount && false) throw new StoredComputationOnRowsRefusal(entityId);",
+      "test": {
+        "files": ["test/postgres/derived-chains.test.ts"],
+        "namePattern": "^X12 member: a tenant drafts and approves the chain through Customize on empty tables; once records exist a stored computation is refused by name and a derived total is not$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/derived-chains.test.ts",
+          "name": "X12 member: a tenant drafts and approves the chain through Customize on empty tables; once records exist a stored computation is refused by name and a derived total is not",
+          "expected": "a stored computation was admitted over existing records"
+        }
+      ]
+    }
+  ]
+}

@@ -159,3 +159,55 @@ export function chainAuthored(
     ];
   return authored;
 }
+
+const derivedMember = (entity: string, value: unknown) => ({
+  kind: 'addDerivedValue',
+  schemaVersion: 'v6',
+  entity,
+  value,
+});
+
+/** The chain a model drafts for the request below, in dependency order. */
+export const DRAFTED_CHAIN = {
+  kind: 'changeSet',
+  patches: [
+    derivedMember(CONTRACT, { kind: 'createOnly', fieldId: h('currency') }),
+    derivedMember(LINES, {
+      kind: 'derived',
+      fieldId: LINE_AMOUNT,
+      expression: op('multiply', f(l('days')), f(l('daily_rate'))),
+    }),
+    derivedMember(LINES, {
+      kind: 'derived',
+      fieldId: LINE_DISCOUNT,
+      expression: op(
+        'multiply',
+        f(LINE_AMOUNT),
+        op('multiply', f(l('discount')), {
+          kind: 'decimalLiteral',
+          value: '0.01',
+        }),
+      ),
+      absentAs: [{ fieldId: l('discount'), value: '0' }],
+    }),
+    derivedMember(LINES, {
+      kind: 'derived',
+      fieldId: LINE_NET,
+      expression: op('subtract', f(LINE_AMOUNT), f(LINE_DISCOUNT)),
+    }),
+    derivedMember(CONTRACT, {
+      kind: 'total',
+      label: 'Subtotal',
+      relationId: PARENT,
+      aggregandFieldId: LINE_NET,
+    }),
+    derivedMember(CONTRACT, {
+      kind: 'derivedTotal',
+      label: 'Grand total',
+      expression: op('add', { kind: 'value', label: 'Subtotal' }, f(FREIGHT)),
+      scale: 2,
+      precision: 23,
+      absentAs: [{ fieldId: FREIGHT, value: '0' }],
+    }),
+  ],
+};

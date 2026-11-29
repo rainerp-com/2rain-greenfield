@@ -10,12 +10,15 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { registeredSemanticQueryFromPinnedView } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { startRuntime } from '../helpers/customization-fixture.js';
 import {
   chainAuthored,
+  chainPatchedAuthored,
+  DRAFTED_CHAIN,
   FREIGHT,
   GRAND_TOTAL,
   LINE_AMOUNT,
@@ -234,6 +237,112 @@ test(
                 JSON.stringify([SUBTOTAL, GRAND_TOTAL]),
             `a total over a withheld subtotal was not withheld: ${JSON.stringify(withheld)}`,
           );
+        } finally {
+          await runtime.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
+
+test(
+  'X12 member: a tenant drafts and approves the chain through Customize on empty tables; once records exist a stored computation is refused by name and a derived total is not',
+  { timeout: 900_000 },
+  async () => {
+    await withEphemeralPostgres(
+      'derived-member',
+      async ({ connection }) => {
+        const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+        const compiledApplication = rentalApplication(chainPatchedAuthored());
+        const runtime = await startRuntime(databaseUrl, 'derived-member', {
+          compiledApplication,
+        });
+        try {
+          const world = worldOver(runtime, String(connection.database));
+          const opened = await openCustomizeService({
+            databaseUrl,
+            tenantSlug: 'derived-member',
+            compiledApplication: compiledApplication as never,
+          });
+          try {
+            const service = opened.service;
+            // On empty tables the whole chain is admitted, verified and live.
+            const drafted = await service.draft(DRAFTED_CHAIN, 'visualBuilder');
+            assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+            await service.approve(drafted.patchId);
+            await service.activate(drafted.patchId);
+
+            const header = await world.invoke('custom_rental_contract_create', {
+              recordId: randomUUID(),
+              legalEntityId: COMPANY,
+              values: { [h('name')]: 'Spring hire', [h('currency')]: 'USD' },
+            });
+            assert.equal(header.outcome, 'succeeded', JSON.stringify(header));
+            const line = await world.invoke(
+              'custom_rental_contract_lines_create',
+              {
+                recordId: randomUUID(),
+                legalEntityId: COMPANY,
+                values: {
+                  [l('line_number')]: '1',
+                  [l('item')]: 'Excavator',
+                  [l('days')]: '2',
+                  [l('daily_rate')]: '10',
+                  [l('discount')]: '10',
+                },
+                relations: { [PARENT]: header.readBack!.recordId },
+              },
+            );
+            assert.equal(line.outcome, 'succeeded', JSON.stringify(line));
+            assert.equal(
+              canonical(line.readBack!.values[LINE_NET]),
+              '18',
+              'the chain a tenant drafted does not derive on the live release',
+            );
+
+            // With a line stored, a stored computation on the lines refuses.
+            const stored = await service.draft(
+              {
+                kind: 'addDerivedValue',
+                schemaVersion: 'v6',
+                entity: `${NS}:entity.custom_rental_contract_lines`,
+                value: { kind: 'createOnly', fieldId: l('item') },
+              },
+              'visualBuilder',
+            );
+            assert.ok(stored.status === 'drafted', JSON.stringify(stored));
+            await assert.rejects(
+              service.approve(stored.patchId),
+              (error: Error & { code?: string }) =>
+                error.code === 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS',
+              'a stored computation was admitted over existing records',
+            );
+            // A derived total is computed on read, so records do not block it.
+            const onRead = await service.draft(
+              {
+                kind: 'addDerivedValue',
+                schemaVersion: 'v6',
+                entity: `${NS}:entity.custom_rental_contract`,
+                value: {
+                  kind: 'derivedTotal',
+                  label: 'Doubled',
+                  expression: {
+                    kind: 'arithmetic',
+                    operator: 'multiply',
+                    left: { kind: 'value', label: 'Subtotal' },
+                    right: { kind: 'decimalLiteral', value: '2' },
+                  },
+                  scale: 2,
+                },
+              },
+              'visualBuilder',
+            );
+            assert.ok(onRead.status === 'drafted', JSON.stringify(onRead));
+            await service.approve(onRead.patchId);
+          } finally {
+            await opened.close();
+          }
         } finally {
           await runtime.close();
         }

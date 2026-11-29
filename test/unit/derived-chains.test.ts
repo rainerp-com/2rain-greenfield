@@ -157,7 +157,7 @@ test('X12 reader: a pinned derived list out of evaluation order is refused, so n
   );
 });
 
-test('X12 binder: the derived total reads the subtotal and freight; a total of stored fields alone, an unselected operand and a cycle refuse', () => {
+test('X12 binder: the derived total reads the subtotal and freight; a total of stored fields alone and a cycle refuse', () => {
   const totals = bound(chainAuthored()).derivedTotals.get(CONTRACT)!;
   assert.deepEqual(
     totals.map(({ fieldId }) => fieldId),

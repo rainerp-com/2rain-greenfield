@@ -365,6 +365,43 @@ const equipmentPresentation = customization.presentationMember(
     ],
   },
 );
+/** X12: a computed value over an operand the destination retired. */
+function derivedValueCase(): ReplayCase {
+  const meter = {
+    ...record,
+    label: 'Meter',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Hours', type: 'decimal', scale: 2 },
+      { label: 'Billed', type: 'decimal', scale: 2 },
+    ],
+  };
+  const source = applied(base, [meter]);
+  const hours = id('field.custom_meter_hours');
+  // The destination does not carry the Meter type the source built.
+  return {
+    source,
+    conflict: extended,
+    change: {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: id('entity.custom_meter'),
+      value: {
+        kind: 'derived',
+        fieldId: id('field.custom_meter_billed'),
+        expression: {
+          kind: 'arithmetic',
+          operator: 'multiply',
+          left: { kind: 'field', fieldId: hours },
+          right: { kind: 'decimalLiteral', value: '2' },
+        },
+      },
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_meter'),
+  };
+}
+
 const cases = {
   addRecordTemplateBindingRevision: {
     source: collectionBase,
@@ -539,6 +576,8 @@ const cases = {
   }),
   addValidation: retirement('fields', 'fieldId', price, rule),
   addCalculatedDisplayField: retirement('fields', 'fieldId', price, calculated),
+  // X12: a computed value over a retired operand replays as RETIRED_TARGET.
+  addDerivedValue: derivedValueCase(),
   addMetricCard: listRetired({
     kind: 'addMetricCard',
     surface: itemList,

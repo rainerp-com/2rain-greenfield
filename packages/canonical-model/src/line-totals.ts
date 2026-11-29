@@ -669,16 +669,16 @@ export function evaluationOrder<T extends { readonly fieldId: string }>(
   };
   for (const id of [...byId.keys()].sort()) visit(id);
   if (cycle) return { status: 'cycle', cycle };
-  // Kahn's order with the smallest ready field ID first.
+  // Kahn's order with the smallest ready field ID first. The cycle check
+  // above is the one guard; this loop always terminates (with none ready it
+  // takes the smallest remaining ID).
   const remaining = new Map(
     [...reads].map(([id, operands]) => [id, new Set(operands)]),
   );
   const order: T[] = [];
   while (remaining.size) {
-    const ready = [...remaining]
-      .filter(([, operands]) => operands.size === 0)
-      .map(([id]) => id)
-      .sort()[0]!;
+    const ids = [...remaining.keys()].sort();
+    const ready = ids.find((id) => remaining.get(id)!.size === 0) ?? ids[0]!;
     remaining.delete(ready);
     for (const operands of remaining.values()) operands.delete(ready);
     order.push(byId.get(ready)!);

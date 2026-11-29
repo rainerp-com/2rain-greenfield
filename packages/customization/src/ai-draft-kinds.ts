@@ -2,6 +2,7 @@ import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
+import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
 import {
   CUSTOMIZATION_CHANGE_MEMBER_KINDS,
   CUSTOMIZATION_MEMBER_SCHEMAS,
@@ -207,6 +208,10 @@ export const DRAFTER_KINDS = {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,
     guidance:
       'Show an exact decimal value on a record page from the calculated display targets. Include listSurfaceId only when both fields are on that list. Needs its own draft.',
+  },
+  addDerivedValue: {
+    input: member('addDerivedValue'),
+    guidance: DERIVED_VALUE_DRAFTER_GUIDANCE,
   },
   addRecordTemplateBindingRevision: {
     input: z.strictObject({

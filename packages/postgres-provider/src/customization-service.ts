@@ -99,6 +99,10 @@ import {
   type ScopeIdentities,
 } from './composed-application-runtime.js';
 import {
+  assertStoredComputationsOnEmptyTables,
+  StoredComputationOnRowsRefusal,
+} from './derived-value-admission.js';
+import {
   CustomizationLineageError,
   readCustomizationLineage,
 } from './customization-lineage.js';
@@ -155,6 +159,7 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE'
   | 'CUSTOMIZE_CHANGE_NOT_FOUND'
   | 'CUSTOMIZE_DRAFT_STALE'
+  | 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS'
   | 'CUSTOMIZE_NOT_APPROVED'
   | 'REPORT_INDEX_UNAVAILABLE'
   | 'CUSTOMIZE_ALREADY_ACTIVE'
@@ -2115,6 +2120,21 @@ export class PostgresCustomizationService {
             await this.#patch(context, patchId),
           );
       await this.#assertUpgradeBase(context, upgrade);
+      // ADR-0094 gaps b and c (X12): a stored computation never lands on a
+      // record type that already holds rows.
+      await assertStoredComputationsOnEmptyTables(
+        this.connection.adminPool,
+        context,
+        parent,
+        candidate,
+      ).catch((error: unknown) => {
+        if (error instanceof StoredComputationOnRowsRefusal)
+          throw new CustomizationServiceRefusal(
+            'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS',
+            error.message,
+          );
+        throw error;
+      });
       const identity = await this.#identity(context, record.resultingReleaseId);
       const admit = () =>
         ensureReleaseAdmitted(
