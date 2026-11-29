@@ -1,8 +1,6 @@
 // On-demand files-mode measurement for G15's 20,000 items × 30 lists × 3 breaks.
 import assert from 'node:assert/strict';
-import { performance } from 'node:perf_hooks';
 import test from 'node:test';
-import pg from 'pg';
 
 import {
   fulfillmentColumn,
@@ -29,6 +27,48 @@ test('G15 measures the production lookup at 1.8 million rows on the shipped and 
             r.sourceEntityId === entry.entityId &&
             r.ownership === 'parentScopedChild',
         )!.relationColumn.physicalName,
+      );
+      await f.pool.query('CREATE EXTENSION pg_stat_statements');
+      // Bind the fragment so the stats query cannot match its own SQL text.
+      const stats = async () => {
+        const result = await f.pool.query<{ calls: number; ms: number }>(
+          `SELECT COALESCE(sum(calls), 0)::integer AS calls,
+                  COALESCE(sum(total_exec_time), 0)::double precision AS ms
+             FROM pg_stat_statements WHERE strpos(query, $1) > 0`,
+          ['candidate.value::text AS ranked'],
+        );
+        return result.rows[0]!;
+      };
+      const order = await f.create('sales_order', {
+        customer_party_id: f.customer,
+        order_date: new Date().toISOString(),
+        currency: 'CAD',
+      });
+      let number = 0;
+      const measuredLine = async () => {
+        const before = await stats();
+        const line = await f.create(
+          'sales_order_line',
+          {
+            item_id: f.item,
+            unit_id: 'EA',
+            ordered_quantity: '12',
+            line_number: String(++number),
+          },
+          { order: order.recordId },
+        );
+        const after = await stats();
+        assert.equal(
+          after.calls - before.calls,
+          1,
+          'one ranked lookup per saved line',
+        );
+        return { line, elapsed: after.ms - before.ms };
+      };
+      const probe = await measuredLine();
+      assert.equal(
+        Number(probe.line.values[ns + ':field.sales_order_line_unit_price']),
+        12.5,
       );
       const lists: string[] = [];
       for (let i = 0; i < 30; i++) {
@@ -69,45 +109,10 @@ test('G15 measures the production lookup at 1.8 million rows on the shipped and 
         assert.equal(fill.rowCount, 60000);
       }
       await f.pool.query(`ANALYZE ${table}`);
-      const order = await f.create('sales_order', {
-        customer_party_id: f.customer,
-        order_date: new Date().toISOString(),
-        currency: 'CAD',
-      });
-      const times: number[] = [];
-      const original = pg.Client.prototype.query;
-      t.mock.method(
-        pg.Client.prototype,
-        'query',
-        function (this: pg.Client, ...args: unknown[]) {
-          const start = performance.now();
-          const result = Reflect.apply(original, this, args);
-          if (
-            typeof args[0] === 'string' &&
-            args[0].includes('candidate.value::text AS ranked')
-          ) {
-            return result.then((value: unknown) => {
-              times.push(performance.now() - start);
-              return value;
-            });
-          }
-          return result;
-        },
-      );
-      let number = 0;
       const sample = async (index: string) => {
-        times.length = 0;
+        const times: number[] = [];
         for (let i = 0; i < 21; i++) {
-          const line = await f.create(
-            'sales_order_line',
-            {
-              item_id: f.item,
-              unit_id: 'EA',
-              ordered_quantity: '12',
-              line_number: String(++number),
-            },
-            { order: order.recordId },
-          );
+          const { line, elapsed } = await measuredLine();
           assert.equal(
             line.values[ns + ':field.sales_order_line_price_list_id'],
             lists[1],
@@ -116,11 +121,11 @@ test('G15 measures the production lookup at 1.8 million rows on the shipped and 
             Number(line.values[ns + ':field.sales_order_line_unit_price']),
             19,
           );
+          times.push(elapsed);
         }
-        assert.equal(times.length, 21);
         const warm = times.slice(1).sort((a, b) => a - b);
         t.diagnostic(
-          `${index}, 1.8M rows, 2 assigned lists, 20 warm lookups: median ${warm[9]!.toFixed(2)} ms, p95 ${warm[18]!.toFixed(2)} ms`,
+          `${index}, 1.8M rows, 2 assigned lists, 20 warm PostgreSQL executions: median ${warm[9]!.toFixed(2)} ms, p95 ${warm[18]!.toFixed(2)} ms`,
         );
       };
       await sample('shipped indexes');
@@ -134,6 +139,6 @@ test('G15 measures the production lookup at 1.8 million rows on the shipped and 
     0,
     undefined,
     false,
-    { dataSizeMegabytes: 3072 },
+    { dataSizeMegabytes: 3072, trackStatements: true },
   );
 });
