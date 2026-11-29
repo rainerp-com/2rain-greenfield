@@ -2577,8 +2577,13 @@ class SemanticVerificationExecutor {
     const defaultFixture = this.#formulaFixtures.get(
       operation.operationId,
     )?.satisfying;
+    const ends = durationEnds(operation.inputContract.derivedFields);
     const inputOverrides = {
-      ...defaultFixture?.values,
+      ...Object.fromEntries(
+        Object.entries(defaultFixture?.values ?? {}).filter(
+          ([fieldId]) => !ends.has(fieldId),
+        ),
+      ),
       ...overrides,
     };
     const writable = operation.inputContract.fields.filter(
@@ -3499,6 +3504,34 @@ function verificationNumericValue(fieldId: string, token: string): string {
  * target, its operands get `1`, which keeps any product, sum or difference as
  * small as the declaration's own literals.
  */
+/**
+ * X7: the stored date or date-time fields that end a duration (its `to`
+ * operand, when that is a plain field other than its start). Verification
+ * arranges each far after its start; a validation's default witness does not
+ * replace it (a probe that names it explicitly still does), so a duration is
+ * never the "1" of two witness dates a day apart.
+ */
+function durationEnds(
+  derived: readonly CompiledDerivedField[] | undefined,
+): ReadonlySet<string> {
+  const derivedIds = new Set((derived ?? []).map(({ fieldId }) => fieldId));
+  const ends = new Set<string>();
+  const visit = (term: CompiledDerivedField['expression']): void => {
+    if (
+      term.kind === 'duration' &&
+      term.to.kind === 'field' &&
+      !derivedIds.has(term.to.fieldId) &&
+      !(term.from.kind === 'field' && term.from.fieldId === term.to.fieldId)
+    )
+      ends.add(term.to.fieldId);
+    if (term.kind === 'arithmetic') [term.left, term.right].forEach(visit);
+    if (term.kind === 'duration') [term.from, term.to].forEach(visit);
+    if (term.kind === 'shift') [term.from, term.amount].forEach(visit);
+  };
+  for (const field of derived ?? []) visit(field.expression);
+  return ends;
+}
+
 function derivedOperandValues(
   derived: readonly CompiledDerivedField[] | undefined,
   fields: readonly VerificationFieldContract[],
@@ -3597,21 +3630,7 @@ function derivedOperandValues(
   // gets 2026-01-01 and every date-time 12:34 that day), so the derived value
   // is as token-distinct as a scale-0 operand above, never the "0" a search
   // probe would find inside other sentinel text.
-  const ends = new Set<string>();
-  const visit = (term: CompiledDerivedField['expression']): void => {
-    if (
-      term.kind === 'duration' &&
-      term.to.kind === 'field' &&
-      !derivedById.has(term.to.fieldId) &&
-      !(term.from.kind === 'field' && term.from.fieldId === term.to.fieldId)
-    )
-      ends.add(term.to.fieldId);
-    if (term.kind === 'arithmetic') [term.left, term.right].forEach(visit);
-    if (term.kind === 'duration') [term.from, term.to].forEach(visit);
-    if (term.kind === 'shift') [term.from, term.amount].forEach(visit);
-  };
-  for (const field of derived) visit(field.expression);
-  for (const fieldId of ends) {
+  for (const fieldId of durationEnds(derived)) {
     const kind = fields.find((field) => field.fieldId === fieldId)?.fieldKind;
     const date = civilDateText(
       civilDayNumber('2026-01-01')! +
