@@ -437,7 +437,7 @@ test(
                 'ship',
                 bare,
                 refused(message),
-                'no proof',
+                'X3 skipped guard: a move ran without its guard',
               );
               await refusedWithoutWrite(
                 'rush',

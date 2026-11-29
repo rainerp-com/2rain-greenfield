@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "X3-GUARDED-MOVES",
+  "entries": [
+    {
+      "name": "x3-guard-skipped-on-move",
+      "claim": "Every bound move decides its guard inside its own transaction before the state UPDATE, so no move into a guarded state runs without it.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "if (kind === 'transitionStateEffect' && bindings.length)",
+      "replacement": "if (kind === 'transitionStateEffect' && bindings.length < 0)",
+      "test": {
+        "files": ["test/postgres/x3-guarded-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x3-guarded-moves.test.ts",
+          "name": "own evidence and the linked value decide, in one company; both aliases are guarded",
+          "expected": "X3 skipped guard"
+        }
+      ]
+    },
+    {
+      "name": "x3-company-predicate-dropped",
+      "claim": "A guard reads a company-owned link target only in the moved record's own (locked) company, so another company's limit never admits a move.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "targetScope ? ` AND ${quoted(targetScope.column)} = $2::uuid` : ''",
+      "replacement": "targetScope ? ` AND $2::uuid IS NOT NULL` : ''",
+      "test": {
+        "files": ["test/postgres/x3-guarded-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x3-guarded-moves.test.ts",
+          "name": "a crossed, archived or dangling link never satisfies the guard",
+          "expected": "X3 crossed company"
+        }
+      ]
+    },
+    {
+      "name": "x3-unknown-passes",
+      "claim": "A guard is TRUE-only: an empty link or a null operand (unknown) refuses the move; write rules keep three-valued acceptance (A1).",
+      "file": "packages/runtime/src/formula-validation.ts",
+      "original": "? evaluated.value === 'true'",
+      "replacement": "? evaluated.value !== 'false'",
+      "test": {
+        "files": ["test/postgres/x3-guarded-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x3-guarded-moves.test.ts",
+          "name": "an empty link or a null limit is unknown and refuses (A1, TRUE-only)",
+          "expected": "X3 TRUE-only"
+        }
+      ]
+    },
+    {
+      "name": "x3-company-read-scope-dropped",
+      "claim": "A guard's linked read needs company read scope for the locked owner's company, as a direct company-scoped get does, so a mover without it never learns what the linked value admits (A4).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "if (scope && !(await companyReadScope())) continue;",
+      "replacement": "if (scope && !(await companyReadScope()) && false) continue;",
+      "test": {
+        "files": ["test/postgres/x3-guarded-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x3-guarded-moves.test.ts",
+          "name": "without company read scope in B the link is never read and an empty one tells nothing (A4, A5)",
+          "expected": "X3 read scope"
+        }
+      ]
+    },
+    {
+      "name": "x3-authority-after-absence",
+      "claim": "Operand authority is decided before an empty link reads as absent, so under a denied read an empty link refuses exactly as a populated one (no empty-link oracle, A5).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      relationPaths.some(",
+      "replacement": "      recordId !== null &&\n      relationPaths.some(",
+      "test": {
+        "files": ["test/postgres/x3-guarded-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x3-guarded-moves.test.ts",
+          "name": "without company read scope in B the link is never read and an empty one tells nothing (A4, A5)",
+          "expected": "X3 absence before authority"
+        }
+      ]
+    },
+    {
+      "name": "x3-foreign-photo-evidence",
+      "claim": "Evidence present means a published version in this very record's declared files slot and company scope; another record's photo never satisfies it (A9).",
+      "file": "db/migrations/0084_transition_guard_evidence.sql",
+      "original": "AND (v.owner_scope, v.entity_id, v.record_id, v.field_id) = (scope, entity, record_key, field)",
+      "replacement": "AND (v.owner_scope, v.entity_id, v.field_id) = (scope, entity, field) AND record_key IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/x3-guarded-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x3-guarded-moves.test.ts",
+          "name": "only a published photo of this very job is evidence (A9)",
+          "expected": "X3 evidence: another job"
+        }
+      ]
+    },
+    {
+      "name": "x3-alias-unguarded",
+      "claim": "A guard must bind every active move into the state it gates (aliases and other edges), so no second action enters that state with zero guards (A3).",
+      "file": "packages/canonical-model/src/formula-validation-bindings.ts",
+      "original": "!operationIds.has(operation.operationId),",
+      "replacement": "!operationIds.has(operation.operationId) &&\n            false,",
+      "test": {
+        "files": ["test/unit/x3-guarded-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/x3-guarded-moves.test.ts",
+          "name": "X3 A3: a guard binds every move into the guarded state, aliases included",
+          "expected": "an alias of Ship stays unguarded"
+        }
+      ]
+    }
+  ]
+}
