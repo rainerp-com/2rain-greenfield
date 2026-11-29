@@ -2877,7 +2877,7 @@ function addField(
               )
             )
               return {
-                columnId: `${namespace}:list_column.${entityLocal}_list_status`,
+                columnId: `${namespace}:column.${entityLocal}-status`,
                 field: id,
                 label: 'Status',
                 orderKey: (index + 1) * 10,

@@ -735,6 +735,12 @@ test('a field added to a line table that has its own lifecycle keeps the line li
       ),
     ],
     [change(asset(), job(), tasks, jobLifecycle, taskLifecycle), patch(later)],
+    // A later line field labelled "Status" keeps its own column id.
+    [
+      change(asset(), job(), tasks, jobLifecycle, taskLifecycle),
+      patch(later),
+      patch({ ...later, field: { label: 'Status', type: 'text' } }),
+    ],
   ]) {
     const definition = apply(...chain);
     const listing = (definition.surfaces as Json[]).find(
@@ -749,6 +755,8 @@ test('a field added to a line table that has its own lifecycle keeps the line li
       ),
       JSON.stringify(listing.columns),
     );
+    const ids = listing.columns.map((column: Json) => column.columnId);
+    assert.equal(new Set(ids).size, ids.length, JSON.stringify(ids));
     const compiled = compileApplied(definition) as Json;
     assert.equal(
       compiled.status,
