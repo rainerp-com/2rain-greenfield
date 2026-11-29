@@ -303,6 +303,7 @@ export function lowerBaseProjectionPayloads(
         packageRevision,
         previousStorageTarget,
         materializedStateFields,
+        verificationPackageRevision,
       )
     : null;
   const surfaceManifest = surfaceManifestPayload(

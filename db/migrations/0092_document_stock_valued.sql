@@ -123,9 +123,11 @@ DECLARE plan jsonb; route jsonb; movement jsonb; cols jsonb; matched bigint; sto
   effect:=route#>>'{block,effect}';
   IF effect IS NULL OR (effect='return')<>(a.reviewed ? 'originalTransaction') THEN RETURN false; END IF;
   IF (route#>>'{block,costing}'='movingAverage') IS DISTINCT FROM (a.reviewed ? 'costDigest') THEN RETURN false; END IF;
+  IF effect='return' AND EXISTS (SELECT FROM platform.inventory_movement_facts src WHERE
+    (src.tenant_id,src.environment_id,src.company_id,src.transaction_id)=(a.tenant_id,a.environment_id,a.company_id,(a.reviewed->>'originalTransaction')::uuid)
+    AND (src.disposition='quantityOnly') IS DISTINCT FROM (a.book_plan IS NULL)) THEN RETURN false; END IF;
   IF plan#>>'{documentStock,members,reversalField}' IS NULL THEN
-    RETURN north_star_internal.inventory_legacy_reviewed_movements(a,tx,facts);
-  END IF;
+    RETURN north_star_internal.inventory_legacy_reviewed_movements(a,tx,facts); END IF;
   SELECT ent INTO STRICT movement FROM jsonb_array_elements(plan->'entities') ent WHERE ent->>'entityId'=plan#>>'{documentStock,members,movementEntity}';
   cols:=movement#>'{factStorage,fieldColumns}';
   role_option:=plan#>>ARRAY['documentStock','members','movement',effect];
@@ -135,7 +137,7 @@ DECLARE plan jsonb; route jsonb; movement jsonb; cols jsonb; matched bigint; sto
     basis:=north_star_internal.inventory_issue_basis(a.tenant_id,a.environment_id,a.company_id,route#>>'{block,issueOperation}',
       (SELECT v#>>'{block,header,entity}' FROM jsonb_array_elements(plan#>'{documentStock,operations}') v WHERE
         v->>'operationId'=route#>>'{block,issueOperation}'),(a.reviewed->>'originalRecord')::uuid);
-    IF basis IS NULL OR EXISTS (SELECT FROM jsonb_array_elements(basis) m WHERE (m->>'disposition'='quantityOnly') IS DISTINCT FROM (a.book_plan IS NULL)) OR jsonb_array_length(basis)<>jsonb_array_length(facts) OR EXISTS (
+    IF basis IS NULL OR jsonb_array_length(basis)<>jsonb_array_length(facts) OR EXISTS (
       SELECT FROM jsonb_to_recordset(basis) src(movement_id uuid,transaction_id uuid,source_line_id uuid,item_id uuid,location_id uuid,
         cost_object_entity_id text,cost_object_record_id uuid,base_unit_id text,quantity_delta numeric,effective_at timestamptz,recorded_at timestamptz)
       WHERE src.transaction_id IS DISTINCT FROM (a.reviewed->>'originalTransaction')::uuid OR NOT EXISTS (
@@ -212,8 +214,7 @@ DECLARE a platform.inventory_document_grants; BEGIN
     SELECT a.tenant_id,a.environment_id,a.company_id,x.movement_id,c.currency,c."minorScale",c."minorDelta",
       c."coveredQuantityDelta",c."unitCost",c."valueDelta" FROM jsonb_to_recordset(facts) x(movement_id uuid,source_line_id uuid)
       CROSS JOIN LATERAL jsonb_to_recordset(a.book_plan::jsonb->x.source_line_id::text->'components')
-        c(currency text,"minorScale" smallint,"minorDelta" numeric,"coveredQuantityDelta" jsonb,"unitCost" jsonb,"valueDelta" jsonb);
-  END $$;
+        c(currency text,"minorScale" smallint,"minorDelta" numeric,"coveredQuantityDelta" jsonb,"unitCost" jsonb,"valueDelta" jsonb); END $$;
 
 CREATE OR REPLACE FUNCTION platform.inventory_document_matches(inv uuid, tx uuid, r uuid, f bigint, op text,c uuid,entity text,
   record uuid,revision bigint,digest text,facts jsonb) RETURNS boolean

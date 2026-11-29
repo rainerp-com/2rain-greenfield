@@ -19,6 +19,7 @@ import {
   addressColumnId,
   languageHasMaterializedStateFields,
   type NormalizedApplicationPackage,
+  type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 
 import {
@@ -637,6 +638,7 @@ export function lowerStorageTargetV1(
   materializedStateFields: boolean = languageHasMaterializedStateFields(
     packageRevision.languageVersion,
   ),
+  declaredRevision: VersionedNormalizedApplicationPackage = packageRevision,
 ): StorageTargetPayloadV1 {
   const mappings: PhysicalMappingRecord[] = [];
   const previousEntities = new Map(
@@ -647,7 +649,7 @@ export function lowerStorageTargetV1(
   );
   // Only a release declaring the engine route needs its provider-written
   // companion type and movement role. Existing releases retain their storage.
-  const stockIssue = documentStockDependencies(packageRevision);
+  const stockIssue = documentStockDependencies(declaredRevision);
   const pins = stockDocumentMembers(packageRevision.package.namespace);
   const storageFields = stockIssue
     ? packageRevision.fields.map((field) => {
