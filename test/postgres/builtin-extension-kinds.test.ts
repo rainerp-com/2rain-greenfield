@@ -7,6 +7,7 @@ import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
+import { MAX_CUSTOMIZATION_CHANGE_PATCHES } from '../../packages/customization/src/patch.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import {
   COMPANY,
@@ -34,13 +35,18 @@ async function installExtensions(databaseUrl: string, tenantSlug: string) {
   const opened = await openCustomizeService({ databaseUrl, tenantSlug });
   try {
     // A change set admits at most sixteen members. Keep each currency before its amount.
-    for (const group of [
-      builtins.slice(0, 2),
-      builtins.slice(2, 4),
-      builtins.slice(4),
-    ]) {
+    const members = builtins.flatMap(extensionPatches);
+    for (
+      let start = 0;
+      start < members.length;
+      start += MAX_CUSTOMIZATION_CHANGE_PATCHES
+    ) {
+      const patches = members.slice(
+        start,
+        start + MAX_CUSTOMIZATION_CHANGE_PATCHES,
+      );
       const draft = await opened.service.draft(
-        { kind: 'changeSet', patches: group.flatMap(extensionPatches) },
+        { kind: 'changeSet', patches },
         'visualBuilder',
       );
       assert.ok(draft.status === 'drafted', JSON.stringify(draft));
@@ -72,7 +78,7 @@ async function runOrders(
   const so = await salesOrder(
     world,
     customer,
-    [{ item, quantity: '3', price: '12.50' }],
+    [{ item, quantity: '3', price: '12.5' }],
     false,
   );
 
