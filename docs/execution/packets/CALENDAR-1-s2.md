@@ -1,13 +1,15 @@
 # CALENDAR-1 slice 2 · Calendar
-Status: built on packet/CALENDAR-1-s2; the protected UX grammar pin blocks integration.
-Executable tip: `79ce3bd8d6f672b163544df185634eaaffe54067`. Surface reader 71; re-pin the preceding reader if renumbered.
+
+Built on `packet/CALENDAR-1-s2` at executable tip `026c27eef771a95d4b351c2f6a3e1c8003be6ef1`. The protected UX grammar pin blocks integration. Surface reader 71 requires a new preceding-reader pin if renumbered.
 CI tier: pending full
-- A tenant can compose a read-only time view over any governed record collection whose query selects its title, time source and up to three facts and supports the declared scope, filtering, ordering and paging.
-- Customize → Add view → Calendar and AI drafts use the same versioned choices, plain diff, preview, predecessor, retirement and structural replay contracts.
-- Day, Monday-start week and month use the declared zone, half-open windows, full endpoints, an Unscheduled list, record diagnostics and a 390 px agenda. The assistant reads the same authorized page.
-- Pages stop at 42 civil days and 100 entries. Captured appointments use their verified index; ordinary points and pairs use a bounded scan with explicit incomplete coverage.
-- Scope: one source. CUSTOMIZE-5 supplies typed timestamp points. Typed date-only intervals await its interval member. Booking awaits its authorized owner-collection query. No migration.
-- Test it yourself: in Customize add a Calendar on Locations → Status changed, choose Vancouver, draft, approve and activate. Switch Day/Week/Month and open Unscheduled on a phone.
-- Evidence: [absence, paging, reader and budget; section-block integration, passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46301040589); [architecture and grammar](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46300964773); [assistant, language coverage and grammar](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46301455298).
-- Evidence: [typed appointments, admission, architecture and rendered blocks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46302267883); [first-party DST and final PostgreSQL path](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46302503206).
-- Integration: apply [the protected skill pin](CALENDAR-1-s2-ux-grammar.patch) and rerun both grammar checks. Before first tenant: full CI including the script-off compact browser journey and the launch-shape timing check.
+
+- A tenant can compose a read-only Calendar over any governed record collection whose query selects its title, time source and up to three facts and supports its scope, filtering, ordering and paging.
+- Customize → Add view → Calendar and AI drafts share versioned choices, a plain diff, preview, predecessors, retirement and structural replay.
+- Day, Monday-start week and month show half-open windows, full endpoints, Unscheduled records, interval diagnostics and a 390 px agenda. The assistant reads the same authorized page.
+- Pages stop at 42 civil days and 100 entries. Captured appointments use their verified index. Ordinary points and pairs use a bounded scan that marks incomplete days.
+- One source per view. CUSTOMIZE-5 supplies typed timestamp points. Typed date-only intervals await its interval member. Booking awaits its authorized owner-collection query. No migration.
+- Test it yourself by adding a Calendar on Locations → Status changed, choosing Vancouver, drafting, approving and activating. Switch periods and open Unscheduled on a phone.
+- Absence paging and the prior-reader check passed. Two grammar gates reported the protected pin. Assistant coverage, language coverage and other selected architecture checks passed. [Initial PostgreSQL](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46301040589) · [Grammar conformance](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46300964773) · [Grammar skill and assistant](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46301455298)
+- Three runs reproduced the typed-field compiler refusal. The fix admits the pinned Calendar point and display positions. [Typed appointment](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46302267883) · [Location](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46302503206) · [Company axis](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46302797779)
+- Architecture and integration passed after the fix. The served PostgreSQL test passed after it asserted Location’s declared Code title and selected Name fact, including both DST paths and the continuation budget. [Architecture and integration](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46302908798) · [Final PostgreSQL](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46303471926)
+- Integration requires applying the skill pin and rerunning both grammar checks. Before first tenant, run full CI including the script-off compact browser journey and measure launch-shape timing. [Ready-to-apply grammar patch](CALENDAR-1-s2-ux-grammar.patch)

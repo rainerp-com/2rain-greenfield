@@ -1,25 +1,34 @@
 --- a/.agents/skills/ux-grammar/SKILL.md
 +++ b/.agents/skills/ux-grammar/SKILL.md
-@@ -10,16 +10,14 @@
+@@ -2,24 +2,21 @@
+ name: ux-grammar
+ description: Binding UI/UX grammar for the ERP. Read BEFORE writing or
+   reviewing any surface, screen, component, navigation, or builder code, and
+-  before designing any compiled SurfaceDefinition output. Covers the seven
++  before designing any compiled SurfaceDefinition output. Covers the eight
+   screen archetypes, the shell contract, status grammar, responsive/mobile
+   transformations, and what customization may never change.
+ ---
+
  # ux-grammar
- 
- Adopted in the greenfield repository alongside the compiled SurfaceRuntime.
+
+-Adopted in the greenfield repository alongside the compiled SurfaceRuntime.
 -The executable G1 pin below binds this guidance to plan sections 8.5-8.6 and
 -the accepted canonical/runtime vocabulary. Changing the plan, skill, or code
 -requires changing all three deliberately; accidental drift fails CI.
 +The G1 pin binds plan sections 8.5–8.6 to the canonical and runtime vocabulary.
- 
+
  ## The one rule
- 
+
  Users customize content, never grammar. The platform owns a closed set of
  screen archetypes; every module — first-party, generated, or tenant-authored —
  is content rendered inside them. If you are about to build a screen that is
 -not one of the seven archetypes, stop: you are either wrong about the screen,
 +not one of the eight archetypes, stop: you are either wrong about the screen,
  or you are proposing a platform change that needs an ADR.
- 
+
  ## G1 executable contract pin
-@@ -31,7 +29,7 @@
+@@ -31,7 +28,7 @@
  <!-- ux-grammar-contract:start -->
  ```json
  {
@@ -28,7 +37,7 @@
    "componentPolicy": "closed-own-entry-only",
    "components": [
      "northstar.shell:component.error_probe",
-@@ -45,6 +43,7 @@
+@@ -45,6 +42,7 @@
    "slots": {
      "home": ["exceptions", "setupChecklist"],
      "map": ["title", "savedViews", "mapCanvas", "stopList"],
@@ -36,13 +45,13 @@
      "board": ["title", "savedViews", "stageSelector", "columns"],
      "list": ["title", "savedViews", "dataGrid", "bulkActions"],
      "record": [
-@@ -76,13 +75,14 @@
+@@ -76,13 +74,14 @@
  package data while the platform-owned slot vocabulary controls ordinary List and
  Record rendering.
- 
+
 -## The seven archetypes
 +## The eight archetypes
- 
+
  | Archetype | Fixed anatomy (slots) |
  |---|---|
  | Home | role-shaped exception cards; setup checklist until data exists; never an empty dashboard |
@@ -52,7 +61,7 @@
  | Board | title; saved-view tabs; stage selector; stage columns with linked cards and a Move card Task |
  | Record | breadcrumb; title + status chip; command bar; key facts; sections and child tables; activity rail |
  | Task | one decision per screen; scan-first input; large targets; sticky bottom primary action |
-@@ -435,6 +435,7 @@
+@@ -435,6 +434,7 @@
    thumb-reachable;
  - list → priority-ranked cards derived from declared column priority;
  - map → numbered stop cards followed by a labelled map disclosure with the same pins, controls and legend;
