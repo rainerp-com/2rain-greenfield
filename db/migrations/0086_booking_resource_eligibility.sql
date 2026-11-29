@@ -14,8 +14,13 @@ $$;
 -- Work-to-resource comparisons. All identifiers come from a verified release.
 CREATE FUNCTION north_star_internal.booking_eligibility_rules(t uuid,e uuid,r uuid) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT coalesce(jsonb_agg(op->'booking'),'[]'::jsonb)
-  FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations') op
+  WITH operations AS MATERIALIZED (SELECT op FROM jsonb_array_elements(
+    north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations') op WHERE op->>'lifecycle'='active')
+  SELECT coalesce(jsonb_agg((op->'booking')||jsonb_build_object('candidateReadPermission',
+    CASE WHEN op#>>'{booking,kind}'='class' THEN (SELECT DISTINCT cmd.op#>>'{booking,memberReadPermission}' FROM operations cmd
+      WHERE cmd.op#>>'{booking,bindingVersion}'='booking.class/v1' AND cmd.op#>>'{booking,resourceEntity}'=o.op#>>'{booking,resourceEntity}'
+        AND cmd.op#>>'{booking,declarationRevision}'=o.op#>>'{booking,declarationRevision}')
+      ELSE op#>>'{booking,resourceReadPermission}' END)),'[]'::jsonb) FROM operations o
   WHERE op->>'lifecycle'='active' AND op#>>'{effect,capability,targetId}'='northstar.booking:capability.commitments'
     AND op#>>'{booking,bindingVersion}'='booking.commitment/v1' AND op#>>'{booking,operation}'='hold'
     AND op->'booking' ? 'resourceEligibility'
@@ -46,8 +51,7 @@ DECLARE cond jsonb:=b->'resourceEligibility'; owner_spec jsonb; holder jsonb; re
     INTO vals USING t,e,work;
   IF cond->>'source'='related' THEN
     SELECT x INTO STRICT rel FROM jsonb_array_elements(storage->'relations') x WHERE x->>'relationId'=cond->>'relationId'
-      AND x->>'targetEntityId'=candidate_type;
-  END IF;
+      AND x->>'targetEntityId'=candidate_type; END IF;
   SELECT ent,c->>'physicalName' INTO STRICT holder,val_col FROM jsonb_array_elements(storage->'entities') ent
     CROSS JOIN LATERAL jsonb_array_elements(ent->'columns') c
     WHERE ent->>'entityId'=coalesce(rel->>'sourceEntityId',candidate_type) AND c->>'canonicalFieldId'=cond->>'fieldId';
@@ -70,10 +74,8 @@ DECLARE cond jsonb:=b->'resourceEligibility'; owner_spec jsonb; holder jsonb; re
     EXECUTE format('SELECT EXISTS (SELECT FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2
       AND %I=$3 AND %I::text=ANY($4) AND archived_at IS NULL AND %s)',holder->>'physicalTableName',
       rel#>>'{relationColumn,physicalName}',val_col,scope_check) INTO found_match
-      USING t,e,candidate,array_remove(vals,''),work_company,candidate_company;
-  END IF;
-  RETURN coalesce(found_match,false);
-END $$;
+      USING t,e,candidate,array_remove(vals,''),work_company,candidate_company; END IF;
+  RETURN coalesce(found_match,false); END $$;
 
 -- Closure discovery already holds the participating class diaries. Add the managed
 -- rows whose current attributes feed anonymous promises to the same ordered lock pass.
@@ -98,8 +100,7 @@ DECLARE r uuid; rules jsonb; classes uuid[]; extra jsonb; BEGIN
     UNION SELECT o.entity_id,o.record_id FROM platform.booking_commitments c JOIN platform.booking_owner_cursors o USING(owner_key)
       WHERE c.resource_key=ANY(classes) AND c.state IN ('hold','confirmed','inUse')
         AND north_star_internal.booking_eligibility_rule(rules,c.binding)#>>'{resourceEligibility,required}'='true') x;
-  RETURN plans||coalesce(extra,'[]'::jsonb);
-END $$;
+  RETURN plans||coalesce(extra,'[]'::jsonb); END $$;
 
 ALTER FUNCTION north_star_internal.booking_lock_kit_endpoints(uuid,uuid,jsonb,jsonb) RENAME TO booking_lock_endpoint_plans;
 CREATE FUNCTION north_star_internal.booking_lock_kit_endpoints(t uuid,e uuid,storage jsonb,plans jsonb) RETURNS void
@@ -134,11 +135,14 @@ DECLARE b jsonb; r uuid; o platform.booking_owner_cursors; d platform.booking_re
   b:=north_star_internal.booking_eligibility_rule(north_star_internal.booking_eligibility_rules(NEW.tenant_id,NEW.environment_id,r),NEW.binding);
   IF b#>>'{resourceEligibility,required}' IS DISTINCT FROM 'true' THEN RETURN NEW; END IF;
   SELECT * INTO STRICT o FROM platform.booking_owner_cursors WHERE owner_key=NEW.owner_key;
+  PERFORM north_star_internal.booking_require_permission(d.tenant_id,d.environment_id,
+    nullif(current_setting('north_star.principal_id',true),'')::uuid,o.company_id,b->>'ownerReadPermission',o.entity_id);
+  PERFORM north_star_internal.booking_require_permission(d.tenant_id,d.environment_id,
+    nullif(current_setting('north_star.principal_id',true),'')::uuid,d.company_id,b->>'candidateReadPermission',d.entity_id);
   IF NOT north_star_internal.booking_eligible(d.tenant_id,d.environment_id,r,
     north_star_internal.booking_projection(d.tenant_id,d.environment_id,r,'storageTargetPayload'),b,o.record_id,o.company_id,d.entity_id,d.record_id,d.company_id)
     THEN RAISE EXCEPTION 'booking.resourceIneligible'; END IF;
-  RETURN NEW;
-END $$;
+  RETURN NEW; END $$;
 CREATE TRIGGER booking_check_eligibility BEFORE INSERT OR UPDATE ON platform.booking_commitments FOR EACH ROW
   WHEN (NEW.kind<>'class' AND NEW.state IN ('hold','confirmed','inUse') AND NEW.binding->>'operation' IS DISTINCT FROM 'recordOutage')
   EXECUTE FUNCTION north_star_internal.booking_check_eligibility();
@@ -197,7 +201,7 @@ DECLARE
           WHEN b.rule#>>'{resourceEligibility,required}'='true' THEN north_star_internal.booking_eligible_members(
             cls.tenant_id,cls.environment_id,active_release,storage,b.rule,o.record_id,x.company,class_key) END AS allowed
         FROM north_star_internal.booking_class_demand(class_key,decision) x
-        JOIN platform.booking_commitments c ON c.booking_id=x.claim JOIN platform.booking_owner_cursors o USING(owner_key)
+        JOIN platform.booking_commitments c ON (c.tenant_id,c.environment_id,c.booking_id)=(cls.tenant_id,cls.environment_id,x.claim) JOIN platform.booking_owner_cursors o USING(owner_key)
         CROSS JOIN LATERAL (SELECT north_star_internal.booking_eligibility_rule(rules,c.binding) AS rule) b
         WHERE x.places>0 AND x.win && span AND x.claim IS DISTINCT FROM omitted_claim
       UNION ALL SELECT NULL::uuid,extra_company,extra,extra_places,offer_units WHERE extra_places>0 AND NOT isempty(extra)),
@@ -289,9 +293,12 @@ DECLARE s record; i integer; company uuid; work uuid; cls platform.booking_resou
   IF b IS NOT NULL THEN
     PERFORM north_star_internal.booking_require_permission(cls.tenant_id,cls.environment_id,
       nullif(current_setting('north_star.principal_id',true),'')::uuid,company,b->>'ownerReadPermission',b->>'ownerEntity');
+    PERFORM north_star_internal.booking_require_permission(cls.tenant_id,cls.environment_id,
+      nullif(current_setting('north_star.principal_id',true),'')::uuid,scope.company_id,b->>'candidateReadPermission',scope.entity_id)
+      FROM (SELECT DISTINCT u.company_id,u.entity_id FROM platform.booking_class_members m JOIN platform.booking_resources u ON u.resource_key=m.unit_key
+        WHERE m.class_key=cls.resource_key AND (u.company_id IS NULL OR u.company_id=company)) scope;
     eligible:=north_star_internal.booking_eligible_members(cls.tenant_id,cls.environment_id,r,
-      north_star_internal.booking_projection(cls.tenant_id,cls.environment_id,r,'storageTargetPayload'),b,work,company,cls.resource_key);
-  END IF;
+      north_star_internal.booking_projection(cls.tenant_id,cls.environment_id,r,'storageTargetPayload'),b,work,company,cls.resource_key); END IF;
   SELECT * INTO s FROM north_star_internal.booking_solve_eligible(claim.resource_key,decision,claim.occupied_interval,blocked_units,
     offer_units=>eligible,pick_claim=>claim.booking_id);
   FOR i IN 1..coalesce(cardinality(s.place_claims),0) LOOP
@@ -313,9 +320,7 @@ DECLARE high integer:=cardinality(allowed); mid integer; s record; BEGIN
     mid:=(available+high+1)/2;
     SELECT * INTO s FROM north_star_internal.booking_solve_eligible(cls,as_of,win,blocked,mid,company,win,offer_units=>allowed);
     IF s.deficiency=0 THEN available:=mid;
-    ELSE high:=mid-1; limited:=limited OR s.deficiency IS NULL OR NOT s.exact; END IF;
-  END LOOP;
-END $$;
+    ELSE high:=mid-1; limited:=limited OR s.deficiency IS NULL OR NOT s.exact; END IF; END LOOP; END $$;
 
 -- Retain BOOKING-2's scoped occupancy calculation and both grants for each
 -- member. Its raw answer stays private when the release requires work context.
@@ -329,8 +334,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   principal uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid;
   base jsonb; rules jsonb; b jsonb; condition_binding jsonb; storage jsonb; entity text; item jsonb; offers jsonb:='[]';
   rid uuid; company uuid; work_company uuid; cls uuid; as_of timestamptz; win tstzrange:=tstzrange(from_time,until_time,'[)');
-  blocked uuid[]; allowed uuid[]; total record; cuts timestamptz[]; i integer; part record; segments jsonb; least_free integer;
-BEGIN
+  blocked uuid[]; allowed uuid[]; total record; cuts timestamptz[]; i integer; part record; segments jsonb; least_free integer; BEGIN
   base:=north_star_internal.booking_availability(r,fence_number,qid,ids,from_time,until_time,wanted);
   SELECT q->>'sourceEntityId' INTO STRICT entity FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'queryCatalogPayload')->'queries') q
     WHERE q->>'queryId'=qid;
@@ -338,8 +342,7 @@ BEGIN
   IF hold_operation IS NULL AND work IS NULL THEN
     IF EXISTS (SELECT FROM jsonb_array_elements(rules) rule WHERE rule->>'resourceEntity'=entity)
       THEN RAISE EXCEPTION 'booking.eligibilityWorkRequired'; END IF;
-    RETURN base;
-  END IF;
+    RETURN base; END IF;
   SELECT op->'booking' INTO STRICT b FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations') op
     WHERE op->>'operationId'=hold_operation AND op->>'lifecycle'='active' AND op#>>'{booking,operation}'='hold'
       AND op#>>'{effect,capability,targetId}'='northstar.booking:capability.commitments'
@@ -359,9 +362,7 @@ BEGIN
       -- No diary exists and the released hold disambiguates the resource kind.
       item:=item||jsonb_build_object('kind',b->>'kind');
       IF b->>'kind'='unit' AND NOT coalesce((item->>'blocked')::boolean,false) THEN
-        item:=jsonb_set(item||jsonb_build_object('available','1','fits',coalesce(wanted,1)<=1),'{segments,0,remaining}','"1"');
-      END IF;
-    END IF;
+        item:=jsonb_set(item||jsonb_build_object('available','1','fits',coalesce(wanted,1)<=1),'{segments,0,remaining}','"1"'); END IF; END IF;
     IF b->>'kind'<>'class' THEN
       IF NOT north_star_internal.booking_eligible(t,e,r,storage,condition_binding,work,work_company,entity,rid,company) THEN CONTINUE; END IF;
     ELSIF item->>'kind'='class' AND item ? 'freeUnits' THEN
@@ -384,17 +385,13 @@ BEGIN
         IF segments#>>'{-1,free}'=part.available::text THEN
           segments:=jsonb_set(segments,'{-1,end}',to_jsonb(cuts[i+1]));
         ELSE segments:=segments||jsonb_build_array(jsonb_build_object('start',cuts[i],'end',cuts[i+1],'free',part.available::text)); END IF;
-        total.limited:=total.limited OR part.limited;
-      END LOOP;
+        total.limited:=total.limited OR part.limited; END LOOP;
       IF (item->>'blocked')::boolean OR (item->>'conflict')::boolean OR total.limited THEN total.available:=0; END IF;
       item:=item||jsonb_build_object('available',total.available::text,'fits',total.available>=coalesce(wanted,1),
-        'limit',total.limited OR (item->>'limit')::boolean,'rotating',least_free>total.available,'freeUnits',segments);
-    END IF;
-    offers:=offers||jsonb_build_array(item);
-  END LOOP;
+        'limit',total.limited OR (item->>'limit')::boolean,'rotating',least_free>total.available,'freeUnits',segments); END IF;
+    offers:=offers||jsonb_build_array(item); END LOOP;
   RETURN jsonb_set(base,'{resources}',offers);
-EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endpointUnavailable';
-END $$;
+EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END $$;
 CREATE FUNCTION platform.booking_availability(r uuid,fence_number bigint,qid text,ids uuid[],from_time timestamptz,until_time timestamptz,wanted numeric)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT platform.booking_availability(r,fence_number,qid,ids,from_time,until_time,wanted,NULL,NULL)

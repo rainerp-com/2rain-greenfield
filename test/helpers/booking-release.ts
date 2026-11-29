@@ -57,7 +57,7 @@ export function bookingRelease(
    * availability read reuses the resource's own read permission. */
   availabilityFault?: 'unbound' | 'sharedPermission',
   block?: 'active' | 'hidden' | 'unknownValue' | 'conflict',
-  eligibility?: 'candidate' | 'unknownField',
+  eligibility?: 'candidate' | 'related' | 'unknownField',
 ) {
   const source = parseAuthoredApplicationPackageJson(
     JSON.stringify(applicationBeforeStockCountWorkflow().authored),
@@ -203,13 +203,21 @@ export function bookingRelease(
       bindingVersion: 'booking.commitment/v1',
       operation: 'hold',
       resourceEligibility: {
-        source: 'candidate',
-        required: true,
+        ...(eligibility === 'related'
+          ? {
+              source: 'related',
+              required: false,
+              relationId: 'northstar.app:relation.item_alias_item',
+              queryId: 'northstar.app:query.item_alias_list',
+            }
+          : { source: 'candidate', required: true }),
         workFields: ['northstar.app:field.item_name'],
         fieldId:
-          eligibility === 'unknownField'
-            ? 'northstar.app:field.unavailable'
-            : 'northstar.app:field.item_name',
+          eligibility === 'related'
+            ? 'northstar.app:field.item_alias_value'
+            : eligibility === 'unknownField'
+              ? 'northstar.app:field.unavailable'
+              : 'northstar.app:field.item_name',
       },
     },
   };

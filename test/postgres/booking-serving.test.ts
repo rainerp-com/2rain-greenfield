@@ -31,6 +31,12 @@ test('resource blocking requires an own-row choice selected under availability a
     bookingRelease('availability', false, undefined, fault);
 });
 
+test('eligibility compiles a readable comparison and rejects an unavailable operand', () => {
+  bookingRelease('availability', false, undefined, undefined, 'candidate');
+  bookingRelease('availability', false, undefined, undefined, 'related');
+  bookingRelease('availability', false, undefined, undefined, 'unknownField');
+});
+
 const archivedQuery = `
 import { readFile } from 'node:fs/promises';
 import { ObservabilityMetrics } from './packages/observability/src/index.ts';

@@ -287,7 +287,10 @@ export function hasBookingAvailability(value: unknown): boolean {
 }
 
 function eligibilityIsReadable(
-  pkg: VersionedNormalizedApplicationPackage,
+  pkg: Extract<
+    VersionedNormalizedApplicationPackage,
+    { languageVersion: 'v6' }
+  >,
   b: BookingOperationBinding,
   condition: ResourceEligibility,
   ownerQueryId: string,
@@ -318,6 +321,8 @@ function eligibilityIsReadable(
   const ownerRead = pkg.queries.find((q) => q.queryId === ownerQueryId);
   if (
     !candidate ||
+    (b.kind === 'class' &&
+      classCommands.some((c) => c.memberReadPermission !== detailPermission)) ||
     ![b.resourceEntity, candidate].every((entity) =>
       pkg.queries.some(
         (q) =>
