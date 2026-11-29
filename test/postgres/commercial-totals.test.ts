@@ -119,7 +119,7 @@ test(
         tax_rate_percent: null,
       });
       assert.deepEqual(await pricedLines(order.recordId), [
-        ['33.75', '1.69', 'List price'],
+        ['33.75', '1.69', 'Item price'],
         ['9.98', '0.00', 'Manual price'],
       ]);
       // Subtotal 43.73; freight 25 (+1.25 tax) and an untaxed fee of 10.

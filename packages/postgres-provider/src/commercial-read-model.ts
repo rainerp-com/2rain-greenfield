@@ -1,3 +1,4 @@
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { COMMERCIAL_READ_MODEL_BINDINGS } from '../../domain/src/sales/workspace.js';
 import {
   chargeAmounts,
@@ -460,6 +461,21 @@ export const commercialReadModel: SemanticQueryReadModelExecutor = async ({
   };
   const money = (cents: bigint | null) =>
     cents === null ? null : formatCents(cents);
+  const unitPrice = field(`${doc}_line_unit_price`);
+  const create =
+    model.binding === COMMERCIAL_READ_MODEL_BINDINGS.line
+      ? parsePinnedOperationCatalog(view.projections.operation.payload).find(
+          (op) =>
+            op.effect.kind === 'createRecordEffect' &&
+            op.effect.entity.targetId === definition.sourceEntityId,
+        )
+      : undefined;
+  const resolution =
+    create && 'inputContract' in create
+      ? create.inputContract?.resolvedValues?.find(
+          (rule) => rule.fieldId === unitPrice,
+        )
+      : undefined;
   const rows: SemanticRecordDto[] = [];
   for (const row of result.records) {
     const values: Record<string, ImmutableJsonValue> = { ...row.values };
@@ -504,13 +520,23 @@ export const commercialReadModel: SemanticQueryReadModelExecutor = async ({
         );
         emit('match_status', match.status);
       }
-      // A unit price that differs from the list price it started from was
-      // set by hand (ruling B); without a list price there is nothing to mark.
-      // A price a price list set reads as that (SALES-EXTRAS). A purchase
-      // line has no list price: its cost is always typed.
-      if (!purchase) {
+      // The saved document shows the same evidence as its editor. Historical
+      // releases use their original comparison of the two stored amounts.
+      if (resolution) {
+        const basis = row.values[resolution.basisFieldId];
+        emit(
+          'price_basis',
+          basis === resolution.basis.ranked
+            ? 'Price list'
+            : basis === resolution.basis.fallback
+              ? 'Item price'
+              : basis === resolution.basis.override
+                ? 'Manual price'
+                : null,
+        );
+      } else if (!purchase) {
         const list = row.values[field('sales_order_line_list_price')];
-        const unit = row.values[field('sales_order_line_unit_price')];
+        const unit = row.values[unitPrice];
         const priceList = row.values[field('sales_order_line_price_list_id')];
         emit(
           'price_basis',
