@@ -175,6 +175,11 @@ export const reachabilityProducers = [
     'test:postgres:commercial',
   ),
   postgresSuiteProducer(
+    'postgres-commercial-2',
+    'postgres-commercial-2',
+    'test:postgres:commercial-2',
+  ),
+  postgresSuiteProducer(
     'postgres-sales',
     'postgres-sales',
     'test:postgres:sales',

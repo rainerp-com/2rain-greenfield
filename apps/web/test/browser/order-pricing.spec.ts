@@ -68,7 +68,6 @@ test('an order is priced in its currency, discounted and taxed per line, with ch
     await capture(page, testInfo, 'pricing-workspace');
 
     // A currency change re-prices a line still at its list price.
-    await page.locator('.composition-record-actions > summary').click();
     await page.getByRole('link', { name: 'Edit', exact: true }).click();
     await page.getByLabel('Currency *').selectOption('USD');
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
@@ -85,7 +84,6 @@ test('an order is priced in its currency, discounted and taxed per line, with ch
     });
 
     // A price set by hand stays, and reads as a manual override.
-    await page.locator('.composition-record-actions > summary').click();
     await page.getByRole('link', { name: 'Edit', exact: true }).click();
     await page.getByLabel('Line 1 unit price', { exact: true }).fill('10');
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();

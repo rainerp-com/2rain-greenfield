@@ -1,8 +1,4 @@
-import type { CompiledLogicalField } from './surface-contract.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
-import { SavedAddressSchema } from '@north-star/canonical-model';
-import { displayInstant, recordZoneText } from './date-time-field.js';
-import { readCivilDate } from '../../../packages/runtime/src/civil-date.js';
 import { randomUUID } from 'node:crypto';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
 import { calculatedDisplaysForQuery } from '../../../packages/runtime/src/calculated-display.js';
@@ -28,12 +24,16 @@ import type {
   RequestRuntimeView,
 } from '../../../packages/runtime/src/request-runtime-view.js';
 
-import {
-  readCompiledSurfaceManifest,
-  type CompiledSurfaceDefinition,
-  type CompiledSurfaceField,
-  type CompiledSurfaceInputField,
+import type {
+  CompiledSurfaceDefinition,
+  CompiledSurfaceInputField,
 } from './surface-contract.js';
+import {
+  displayFieldValue,
+  presentedField,
+  text,
+} from './field-value-format.js';
+import { compactCardFacts } from './compact-card.js';
 import { escapeHtml as h } from './html.js';
 import { moneyText } from './list-declaration.js';
 import {
@@ -47,6 +47,9 @@ import { operationMessageRef } from './gateway-error-codes.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
 import { messageAttributes, messageBody } from './message-render.js';
 import type { SurfaceMessageCode } from './message-catalog.js';
+
+export { displayFieldValue, logicalSuffix } from './field-value-format.js';
+
 const compositionMessage = (
   code: Extract<SurfaceMessageCode, `COMPOSITION_${string}`>,
   role: 'alert' | 'status' | null = null,
@@ -63,6 +66,8 @@ const childFailure = (error: CompositionData['children'][number]['error']) =>
     : compositionMessage('COMPOSITION_CHILD_FAILED', 'alert');
 
 type Column = SurfaceComposition['fields'][number];
+const columnPriority = (column: Column) =>
+  column.presentation?.priority ?? column.orderKey;
 type Action = SurfaceComposition['actions'][number];
 type Value = Action['steps'][number]['bindings'][number]['value'];
 
@@ -125,8 +130,6 @@ const recordValue = (
   if (relation) return relation.recordId;
   throw new Error('The declared record value is unavailable.');
 };
-const text = (value: ImmutableJsonValue): string =>
-  value === null ? '—' : String(value);
 /** A positive exact decimal, as a governed figure states one. */
 const POSITIVE_DECIMAL = /^(?:[1-9]\d*(?:\.\d+)?|0\.\d*[1-9]\d*)$/;
 
@@ -223,31 +226,6 @@ async function query(
   });
 }
 
-const presentedFields = new WeakMap<
-  RequestRuntimeView,
-  Map<string, CompiledSurfaceField>
->();
-function presentedField(
-  view: RequestRuntimeView,
-  fieldId: string,
-): CompiledSurfaceField | undefined {
-  let fields = presentedFields.get(view);
-  if (!fields) {
-    fields = new Map(
-      readCompiledSurfaceManifest(view).surfaces.flatMap((surface) =>
-        (surface.fields ?? []).map((field) => [field.fieldId, field] as const),
-      ),
-    );
-    presentedFields.set(view, fields);
-  }
-  return fields.get(fieldId);
-}
-
-/**
- * A referenced record's label: an enumeration by its option's label -- a
- * location's status reads "Quarantine", not its option id (LOCATIONS) --
- * and any other field as the text it holds, as before.
- */
 /** A dataset column naming its rows' to-one link, read through the target's List. */
 function isRowLinkColumn(
   view: RequestRuntimeView,
@@ -274,6 +252,11 @@ function rowLinkLabels(
     }));
 }
 
+/**
+ * A referenced record's label: an enumeration by its option's label -- a
+ * location's status reads "Quarantine", not its option id (LOCATIONS) --
+ * and any other field as the text it holds, as before.
+ */
 export function referenceLabel(
   view: RequestRuntimeView,
   fieldId: string,
@@ -284,103 +267,6 @@ export function referenceLabel(
     ? (field.options.find((option) => option.optionId === value)?.label ??
         text(value))
     : text(value);
-}
-
-/** Presents a stored value by its compiled field kind; shared with declared Lists. */
-/**
- * What follows a logical field's value: a money field's currency (its fixed
- * code, or the record's own currency field when one is read) and a
- * quantity's unit. Nothing for other kinds, or for a stored currency the
- * record does not carry.
- */
-export function logicalSuffix(
-  logical: CompiledLogicalField,
-  record?: { readonly values: Readonly<Record<string, unknown>> },
-  /**
-   * CUSTOMIZE-6 slice 2: the line's header, when the page holds it. A line
-   * amount whose currency the header stores reads it there; without the
-   * header it says so rather than guessing a code.
-   */
-  header?: { readonly values: Readonly<Record<string, unknown>> },
-): string | null {
-  if (logical.logicalType === 'quantity') return logical.unit?.label ?? null;
-  if (logical.logicalType !== 'money' || !logical.currency) return null;
-  if (logical.currency.kind === 'fixed') return logical.currency.currencyCode;
-  if (logical.currency.via && !header) return '(header currency)';
-  const stored = (logical.currency.via ? header : record)?.values[
-    logical.currency.fieldId
-  ];
-  if (stored === undefined || stored === null) return null;
-  // Only a listed code is shown as a currency: a report sums anything else
-  // as "No currency", and the list says the same.
-  return typeof stored === 'string' &&
-    (logical.currency.codes as readonly string[]).includes(stored)
-    ? stored
-    : '(no listed currency)';
-}
-
-export function displayFieldValue(
-  view: RequestRuntimeView,
-  record: SemanticRecordDto,
-  fieldId: string,
-  value: ImmutableJsonValue,
-  /** The line's header record, when a line is shown under it. */
-  header?: SemanticRecordDto,
-): string {
-  // A logical dateTime prints its capture in record zone (ADR-0087).
-  const recorded = recordZoneText(value);
-  if (recorded !== null) return recorded;
-  const field = presentedField(view, fieldId);
-  if (field?.kind === 'addressFieldType')
-    return SavedAddressSchema.safeParse(value).data?.text ?? '';
-  if (field?.kind === 'enumFieldType')
-    return (
-      field.options.find((option) => option.optionId === value)?.label ??
-      // LINE-ROWS-1: a state this release does not declare (a row moved
-      // under a later release, read after a rollback) says so, never the
-      // bare id.
-      (value === null
-        ? text(value)
-        : fieldId.includes(':derived_state_field.')
-          ? 'Unknown status'
-          : `Unknown choice (${text(value)})`)
-    );
-  // A flag reads as a word, such as a counter sale's.
-  if (field?.kind === 'booleanFieldType' && typeof value === 'boolean')
-    return value ? 'Yes' : 'No';
-  // CUSTOMIZE-6: money reads with its currency, a quantity with its unit.
-  const logical = field?.logical;
-  if (
-    logical &&
-    typeof value === 'string' &&
-    (logical.logicalType === 'money' || logical.logicalType === 'quantity')
-  ) {
-    const suffix = logicalSuffix(logical, record, header);
-    const shown =
-      logical.logicalType === 'money'
-        ? moneyText(value)
-        : value.replace(/(\.\d*?[1-9])0+$|\.0+$/u, '$1');
-    return suffix ? `${shown} ${suffix}` : shown;
-  }
-  const result = record.displayValues?.[fieldId] ?? text(value);
-  if (
-    field &&
-    ['exactDecimalFieldType', 'quantityFieldType'].includes(field.kind) &&
-    /^-?\d+\.\d+$/.test(result)
-  )
-    return result.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
-  const civil = readCivilDate(field?.kind, result);
-  if (civil)
-    return new Intl.DateTimeFormat('en', {
-      dateStyle: 'medium',
-      timeZone: 'UTC',
-    }).format(civil);
-  if (
-    field?.kind === 'dateTimeFieldType' &&
-    Number.isFinite(Date.parse(result))
-  )
-    return displayInstant(result, 'UTC') + ' UTC';
-  return result;
 }
 
 async function present(
@@ -927,15 +813,6 @@ const PROGRESSION_STATE_LABELS: Readonly<Record<ProgressionStepState, string>> =
   });
 
 /**
- * The record's progression (`presentation.progression`): its steps in order,
- * each with its state from the record's own values and its connected
- * documents, and the first next entry offered now -- an action of this page
- * by its own conditions, or an operation the record page offers now (the
- * caller renders that, as its command bar does). Each next control carries
- * its own accessible name, so it never doubles a control elsewhere on the
- * page; none is offered while a Task is open.
- */
-/**
  * The progression's states with one current step (LOOK-1 round 2): a later
  * step whose conditions also hold reads as upcoming until the earlier one
  * is complete.
@@ -977,12 +854,46 @@ function badgeStep(
     : null;
 }
 
+type NextStep =
+  | { readonly action: Action }
+  | { readonly operationId: string; readonly control: () => string };
+
+export function compositionNextStep(
+  surface: CompiledSurfaceDefinition,
+  data: CompositionData,
+  operationControl: (id: string) => (() => string) | undefined,
+  fallbackOperations: readonly string[],
+): NextStep | undefined {
+  const progression = surface.composition?.presentation?.progression;
+  if (
+    !progression ||
+    data.fieldsFailed ||
+    compositionProgressionStates(surface, data).includes('stopped')
+  )
+    return undefined;
+  const entries = progression.next.length
+    ? progression.next
+    : fallbackOperations.map((targetId) => ({ operation: { targetId } }));
+  for (const entry of entries) {
+    if ('action' in entry) {
+      const action = surface.composition!.actions.find(
+        (value) => value.actionId === entry.action,
+      );
+      if (action && applicable(action, data)) return { action };
+    } else {
+      const operationId = entry.operation.targetId;
+      const control = operationControl(operationId);
+      if (control) return { operationId, control };
+    }
+  }
+  return undefined;
+}
+
 export function renderCompositionProgression(
   surface: CompiledSurfaceDefinition,
   data: CompositionData,
   view: RequestRuntimeView,
-  operationControl: (operationId: string, name: string) => string | null,
-  offerNext = true,
+  nextStep?: NextStep,
 ): string {
   const progression = surface.composition?.presentation?.progression;
   if (!progression || data.fieldsFailed) return '';
@@ -1023,26 +934,12 @@ export function renderCompositionProgression(
       return `<li data-step-state="${state}"${state === 'current' || state === 'attention' ? ' aria-current="step"' : ''}><span class="composition-progression-marker" aria-hidden="true">${marker}</span><div><span class="composition-progression-state">${PROGRESSION_STATE_LABELS[state]}</span><strong>${h(step.label)}</strong>${step.documents ? documents(step.documents, step.label) : ''}</div></li>`;
     })
     .join('');
-  // A stopped record (a cancelled order) has no next step.
   let next = '';
-  const offered = offerNext && !states.includes('stopped');
-  for (const entry of offered ? progression.next : []) {
-    if ('action' in entry) {
-      const action = surface.composition!.actions.find(
-        (value) => value.actionId === entry.action,
-      );
-      if (action && applicable(action, data)) {
-        nextActions.set(data, action.actionId);
-        next = `<div class="composition-progression-next" data-next-action="${h(action.actionId)}"><div><p class="eyebrow">Next step</p><strong>${h(nextSentence(surface, action, data))}</strong></div>${actionLink(action, data, view, `Next action: ${action.label}`, nextButtonText(surface, action, data))}</div>`;
-        break;
-      }
-    } else {
-      const control = operationControl(entry.operation.targetId, 'Next action');
-      if (control) {
-        next = `<div class="composition-progression-next" data-next-operation="${h(entry.operation.targetId)}"><div><p class="eyebrow">Next step</p><strong>${h(recordSentence(surface, data))}</strong></div>${control}</div>`;
-        break;
-      }
-    }
+  if (nextStep && 'action' in nextStep) {
+    const { action } = nextStep;
+    next = `<div class="composition-progression-next" data-next-action="${h(action.actionId)}"><div><p class="eyebrow">Next step</p><strong>${h(nextSentence(surface, action, data))}</strong></div>${actionLink(action, data, view, `Next action: ${action.label}`, nextButtonText(surface, action, data))}</div>`;
+  } else if (nextStep) {
+    next = `<div class="composition-progression-next" data-next-operation="${h(nextStep.operationId)}"><div><p class="eyebrow">Next step</p><strong>${h(recordSentence(surface, data))}</strong></div>${nextStep.control()}</div>`;
   }
   // At phone width the stepper's labels give way to this one line.
   const currentIndex = states.findIndex(
@@ -1225,9 +1122,6 @@ function sumDecimals(values: readonly string[]): string {
   return `${negative ? '-' : ''}${decimals ? `${integer}.${decimals}` : integer}`;
 }
 
-/** The action each rendered record offers as its next step, if any. */
-const nextActions = new WeakMap<CompositionData, string>();
-
 function selectionUrl(
   data: CompositionData,
   datasetId: string,
@@ -1301,9 +1195,7 @@ function renderPresentedChild(
 ): string {
   const definition = child.definition;
   const columns = [...definition.columns].sort(
-    (a, b) =>
-      (a.presentation?.priority ?? a.orderKey) -
-      (b.presentation?.priority ?? b.orderKey),
+    (a, b) => columnPriority(a) - columnPriority(b),
   );
   const primary = columns.find(
     (column) => column.presentation?.role === 'primary',
@@ -1338,25 +1230,38 @@ function renderPresentedChild(
     progressTotal && progressDone
       ? `<th scope="col" class="composition-progress-heading">Progress</th>`
       : '';
+  const titleColumn = primary ?? displayed[0];
+  // The progress figure follows its primary column. Secondary columns share
+  // the same three places as ordinary facts; disclosed details stay disclosed.
+  const cardFact =
+    definition.presentation?.compact === 'scrollTable'
+      ? () => ''
+      : compactCardFacts(
+          columns.flatMap((column) => {
+            if (column === titleColumn)
+              return progressHeading ? ['progress'] : [];
+            return primary && detail.includes(column) ? [] : [column.columnId];
+          }),
+        );
   const progressCell = (row: Row) => {
     if (!progressTotal || !progressDone) return '';
     const total = decimalOf(row.record, progressTotal.field);
     const done = decimalOf(row.record, progressDone.field);
     if (total === null || done === null)
-      return `<td data-cell-role="progress" data-column-label="Progress">—</td>`;
+      return `<td data-cell-role="progress" data-column-label="Progress"${cardFact('progress')}>—</td>`;
     const state =
       !POSITIVE_DECIMAL.test(done) || !POSITIVE_DECIMAL.test(total)
         ? 'none'
         : compareDecimals(done, total) >= 0
           ? 'complete'
           : 'partial';
-    return `<td data-cell-role="progress" data-column-label="Progress"><span class="line-progress" data-progress="${state}">${POSITIVE_DECIMAL.test(total) ? `<progress value="${h(done)}" max="${h(total)}">${h(done)} of ${h(total)}</progress>` : ''}<span><b>${h(row.cells[progressDone.columnId] ?? done)}</b> of ${h(row.cells[progressTotal.columnId] ?? total)}</span></span></td>`;
+    return `<td data-cell-role="progress" data-column-label="Progress"${cardFact('progress')}><span class="line-progress" data-progress="${state}">${POSITIVE_DECIMAL.test(total) ? `<progress value="${h(done)}" max="${h(total)}">${h(done)} of ${h(total)}</progress>` : ''}<span><b>${h(row.cells[progressDone.columnId] ?? done)}</b> of ${h(row.cells[progressTotal.columnId] ?? total)}</span></span></td>`;
   };
-  const cells = (row: Row, values: Column[]) =>
+  const cells = (row: Row, values: Column[], ranked = false) =>
     values
       .map(
         (column) =>
-          `<span><span class="composition-cell-label">${h(column.label)}</span> ${h(row.cells[column.columnId] ?? '—')}</span>`,
+          `<span${ranked ? cardFact(column.columnId) : ''}><span class="composition-cell-label">${h(column.label)}</span> ${h(row.cells[column.columnId] ?? '—')}</span>`,
       )
       .join('');
   const hasActions =
@@ -1413,7 +1318,7 @@ function renderPresentedChild(
                     .map((action) => actionLink(action, rowData, view))
                     .join('')}</td>`
                 : '';
-              return `<tr data-compact-card="true" data-presented-row="true" data-record-id="${h(row.record.recordId)}" ${selected ? 'data-selected="true"' : ''}>${displayed.map((column) => `<td data-column-label="${h(column.label)}" data-column-priority="${column.presentation?.priority ?? column.orderKey}" data-cell-role="${column.presentation?.role ?? 'value'}">${column === primary ? `<strong>${h(row.cells[column.columnId] ?? '—')}</strong><div class="composition-cell-secondary">${cells(row, secondary)}</div>${detail.length ? `<details class="composition-cell-details" data-cell-role="detail"><summary>Supporting details</summary><div class="composition-cell-secondary">${cells(row, detail)}</div></details>` : ''}` : h(row.cells[column.columnId] ?? '—')}</td>${column === actionsAfter ? actionCell : ''}${column === primary ? progressCell(row) : ''}`).join('')}</tr>`;
+              return `<tr data-compact-card="true" data-presented-row="true" data-record-id="${h(row.record.recordId)}" ${selected ? 'data-selected="true"' : ''}>${displayed.map((column) => `<td data-column-label="${h(column.label)}" data-column-priority="${column.presentation?.priority ?? column.orderKey}" data-cell-role="${column.presentation?.role ?? (column === titleColumn && !definition.presentation?.compact ? 'title' : 'value')}"${column === titleColumn ? '' : cardFact(column.columnId)}>${column === primary ? `<strong>${h(row.cells[column.columnId] ?? '—')}</strong><div class="composition-cell-secondary">${cells(row, secondary, true)}</div>${detail.length ? `<details class="composition-cell-details" data-cell-role="detail"><summary>Supporting details</summary><div class="composition-cell-secondary">${cells(row, detail)}</div></details>` : ''}` : h(row.cells[column.columnId] ?? '—')}</td>${column === actionsAfter ? actionCell : ''}${column === primary ? progressCell(row) : ''}`).join('')}</tr>`;
             })
             .join('')}</tbody></table></div>`;
   return `<section id="${h(definition.datasetId)}" class="panel data-panel composition-collection" data-composition-dataset="${h(definition.datasetId)}" data-resolution="${child.status}"${definition.presentation?.rail ? ' data-composition-rail' : ''}><div class="composition-collection-heading"><h2>${h(definition.label)}</h2>${definition.presentation?.description ? `<details><summary>About these quantities</summary><p class="composition-description">${h(definition.presentation.description)}</p></details>` : ''}</div>${body}</section>`;
@@ -1624,6 +1529,13 @@ export function renderCompositionChildren(
           : presented;
       }
       const columns = ordered(child.definition.columns);
+      const primary =
+        columns.find((column) => column.presentation?.role === 'primary') ??
+        columns[0];
+      const cardFact = compactCardFacts(
+        columns.filter((column) => column !== primary),
+        columnPriority,
+      );
       return `<section class="panel data-panel" data-composition-dataset="${h(child.definition.datasetId)}" data-resolution="${child.status}"><h2>${h(child.definition.label)}</h2>${
         child.status === 'failed'
           ? childFailure(child.error)
@@ -1638,7 +1550,7 @@ export function renderCompositionChildren(
                     `select:${child.definition.datasetId}`,
                     row.record.recordId,
                   );
-                  return `<tr data-compact-card="true" data-record-id="${h(row.record.recordId)}"><td data-column-label="Select" data-column-priority="0"><a href="${h(url.pathname + url.search)}" ${data.selected?.recordId === row.record.recordId ? 'aria-current="true"' : ''}>${data.selected?.recordId === row.record.recordId ? 'Selected' : 'Select'}</a></td>${columns.map((column, index) => `<td data-column-label="${h(column.label)}" data-column-priority="${index + 1}">${h(row.cells[column.columnId] ?? '—')}</td>`).join('')}</tr>`;
+                  return `<tr data-compact-card="true" data-record-id="${h(row.record.recordId)}"><td data-column-label="Select" data-column-priority="0" data-cell-role="select"><a href="${h(url.pathname + url.search)}" ${data.selected?.recordId === row.record.recordId ? 'aria-current="true"' : ''}>${data.selected?.recordId === row.record.recordId ? 'Selected' : 'Select'}</a></td>${columns.map((column, index) => `<td data-column-label="${h(column.label)}" data-column-priority="${column.presentation?.priority ?? index + 1}"${column === primary ? ' data-cell-role="title"' : cardFact(column)}>${h(row.cells[column.columnId] ?? '—')}</td>`).join('')}</tr>`;
                 })
                 .join('')}</tbody></table></div>`
       }</section>`;
@@ -1658,13 +1570,14 @@ export function renderCompositionChildren(
 function recordTasksOf(
   surface: CompiledSurfaceDefinition,
   data: CompositionData,
+  nextActionId?: string,
 ) {
   return ordered(surface.composition!.actions).filter(
     (value) =>
       !value.presentation &&
       !value.datasetId &&
       applicable(value, data) &&
-      nextActions.get(data) !== value.actionId,
+      nextActionId !== value.actionId,
   );
 }
 
@@ -1673,10 +1586,11 @@ export function renderCompositionMenu(
   surface: CompiledSurfaceDefinition,
   data: CompositionData,
   view: RequestRuntimeView,
+  nextActionId?: string,
 ): string {
   const presentation = surface.composition!.presentation;
   if (!presentation) return '';
-  const tasks = recordTasksOf(surface, data).filter(
+  const tasks = recordTasksOf(surface, data, nextActionId).filter(
     (action) =>
       presentation.progression ||
       (action.navigate &&
@@ -1693,6 +1607,7 @@ export function renderCompositionActions(
   surface: CompiledSurfaceDefinition,
   data: CompositionData,
   view: RequestRuntimeView,
+  nextActionId?: string,
 ): string {
   const presentation = surface.composition!.presentation;
   if (presentation) {
@@ -1729,7 +1644,7 @@ export function renderCompositionActions(
     // stay beside the context they change (a customer's order defaults).
     const recordTasks = presentation.progression
       ? []
-      : recordTasksOf(surface, data);
+      : recordTasksOf(surface, data, nextActionId);
     const controls = actions.length
       ? actionLink(actions[0]!, data, view) +
         (actions.length > 1
@@ -2757,10 +2672,15 @@ export async function submitCompositionAction(
     if (!taskRowsDeclared || !prepared || !rowsDataset) return '';
     const { primary } = rowColumns();
     const quantities = figures ? rowColumns().quantities : [];
+    const cardFact = compactCardFacts<Column | (typeof perRowInputs)[number]>(
+      [...quantities.filter((column) => !figureClass(column)), ...perRowInputs],
+      (column) =>
+        'columnId' in column ? columnPriority(column) : column.orderKey,
+    );
     return `<div class="data-table-wrap composition-task-rows-review"><table><caption>${h(`${rowsDataset.definition.label} (${String(prepared.rows.length)})`)}</caption><thead><tr><th scope="col">${h(primary?.label ?? '')}</th>${quantities.map((column) => `<th scope="col" class="composition-quantity${figureClass(column)}">${h(column.label)}</th>`).join('')}${perRowInputs.map((input) => `<th scope="col"${input.presentation?.kind === 'derived' ? ' class="composition-task-derived"' : ''}>${h(input.label)}</th>`).join('')}</tr></thead><tbody>${prepared.rows
       .map((rowId) => {
         const row = frozenRow(rowId);
-        return `<tr data-compact-card="true" data-task-row="${h(rowId)}"><td data-cell-role="primary" data-column-label="${h(primary?.label ?? '')}"><strong>${h(row ? rowName(rowsDataset.definition, row) : '—')}</strong></td>${quantities.map((column) => `<td data-cell-role="quantity" class="${figureClass(column).trim()}" data-column-label="${h(column.label)}">${h(row?.cells[column.columnId] ?? '—')}</td>`).join('')}${perRowInputs.map((input) => `<td data-column-label="${h(input.label)}">${h(prepared.rowInputs[rowId]?.[input.inputId] || '—')}</td>`).join('')}</tr>`;
+        return `<tr data-compact-card="true" data-task-row="${h(rowId)}"><td data-cell-role="primary" data-column-label="${h(primary?.label ?? '')}"><strong>${h(row ? rowName(rowsDataset.definition, row) : '—')}</strong></td>${quantities.map((column) => `<td data-cell-role="quantity" class="${figureClass(column).trim()}" data-column-label="${h(column.label)}"${cardFact(column)}>${h(row?.cells[column.columnId] ?? '—')}</td>`).join('')}${perRowInputs.map((input) => `<td data-column-label="${h(input.label)}"${cardFact(input)}>${h(prepared.rowInputs[rowId]?.[input.inputId] || '—')}</td>`).join('')}</tr>`;
       })
       .join('')}</tbody></table></div>`;
   };
@@ -3280,6 +3200,10 @@ export async function submitCompositionAction(
         (child) => child.definition.datasetId === taskRowsDeclared.datasetId,
       );
       const { primary, secondary, quantities } = rowColumns();
+      const cardFact = compactCardFacts(
+        [...secondary, ...quantities.filter((column) => !figureClass(column))],
+        columnPriority,
+      );
       const errorId = 'composition-task-rows-error';
       const numericRowInput = (input: (typeof perRowInputs)[number]) =>
         input.type === 'quantity' ||
@@ -3298,7 +3222,7 @@ export async function submitCompositionAction(
           const context = secondary[0]
             ? `, ${secondary[0].label} ${cells[secondary[0].columnId] ?? '—'}`
             : '';
-          return `<tr data-compact-card="true" data-task-row="${h(rowId)}"><td data-cell-role="primary" data-column-label="${h(primary?.label ?? '')}"><strong>${h(name)}</strong>${secondary.length ? `<div class="composition-cell-secondary">${secondary.map((column) => `<span><span class="composition-cell-label">${h(column.label)}</span> ${h(cells[column.columnId] ?? '—')}</span>`).join('')}</div>` : ''}</td>${quantities.map((column) => `<td data-cell-role="quantity" class="${figureClass(column).trim()}" data-column-label="${h(column.label)}">${h(cells[column.columnId] ?? '—')}</td>`).join('')}${perRowInputs
+          return `<tr data-compact-card="true" data-task-row="${h(rowId)}"><td data-cell-role="primary" data-column-label="${h(primary?.label ?? '')}"><strong>${h(name)}</strong>${secondary.length ? `<div class="composition-cell-secondary">${secondary.map((column) => `<span${cardFact(column)}><span class="composition-cell-label">${h(column.label)}</span> ${h(cells[column.columnId] ?? '—')}</span>`).join('')}</div>` : ''}</td>${quantities.map((column) => `<td data-cell-role="quantity" class="${figureClass(column).trim()}" data-column-label="${h(column.label)}"${cardFact(column)}>${h(cells[column.columnId] ?? '—')}</td>`).join('')}${perRowInputs
             .map((input) => {
               const key = rowField(input.inputId, rowId);
               const problem = rowErrors.get(key);
@@ -3309,7 +3233,7 @@ export async function submitCompositionAction(
               if (input.presentation?.kind === 'derived')
                 return `<td class="composition-task-derived" data-column-label="${h(input.label)}"><output class="derived-value" data-derived-input>${h(cells[input.presentation.column.columnId] ?? '—')}</output>${message}</td>`;
               const numeric = numericRowInput(input);
-              return `<td data-column-label="${h(input.label)}"${numeric ? ' data-cell-kind="number"' : ''}><input name="${h(key)}" value="${h(current.rowInputs[rowId]?.[input.inputId] ?? '')}" aria-label="${h(`${input.label}, ${name}${context}`)}"${numeric ? ' inputmode="decimal" autocomplete="off"' : ''}${problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : ''}>${message}</td>`;
+              return `<td data-cell-role="input" data-column-label="${h(input.label)}"${numeric ? ' data-cell-kind="number"' : ''}><input name="${h(key)}" value="${h(current.rowInputs[rowId]?.[input.inputId] ?? '')}" aria-label="${h(`${input.label}, ${name}${context}`)}"${numeric ? ' inputmode="decimal" autocomplete="off"' : ''}${problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : ''}>${message}</td>`;
             })
             .join('')}</tr>`;
         })
