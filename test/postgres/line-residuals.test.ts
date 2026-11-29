@@ -147,12 +147,17 @@ test(
           );
           const work = () =>
             app.runtime.entry.run({ headers }, (view) => gateway.workOne(view));
-          const create = (local: string, parent: string, text: string) =>
+          const create = (
+            local: string,
+            parent: string,
+            text: string,
+            lineNumber = '1',
+          ) =>
             world.create(
               local,
               {
                 description: 'Arrival',
-                line_number: '1',
+                line_number: lineNumber,
                 arrival: { ...site(text), locateFor },
               },
               { parent },
@@ -253,6 +258,10 @@ test(
             SavedAddressSchema.parse(stored.values[field(tables[0]!)]).text,
             '22 Lake Road',
           );
+          // Only the first line table is rendered in the document grid.
+          await create(tables[0]!, second.recordId, '11 River Road', '2');
+          assert.equal(await work(), true);
+          assert.equal(calls.mock.callCount(), 1);
           const url = new URL('/', app.baseUrl);
           url.searchParams.set('surface', ns + ':surface.' + header + '_form');
           url.searchParams.set('record', second.recordId);
@@ -263,8 +272,10 @@ test(
           const response = await fetch(url, { headers });
           const html = await response.text();
           assert.equal(response.status, 200, html.slice(0, 1000));
-          assert.match(html, /<small role="status">Pinned<\/small>/u);
-          assert.match(html, /<small role="status">Map unavailable<\/small>/u);
+          assert.ok(html.includes('<small role="status">Pinned</small>'));
+          assert.ok(
+            html.includes('<small role="status">Map unavailable</small>'),
+          );
           for (const coordinate of [
             rows.rows[0].latitude,
             rows.rows[0].longitude,
