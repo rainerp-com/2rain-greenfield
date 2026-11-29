@@ -158,8 +158,11 @@ function syntheticScalars(
           }
         }
       }
+      // HARDEN-F1: the runtime refuses required text stated as blank, so a
+      // blank is never a base-valid witness for a required field.
       return [...new Set(candidates)]
         .filter((value) => value.length <= limit)
+        .filter((value) => field.presence !== 'required' || value.trim() !== '')
         .map((value) => ({ kind: 'text', value }));
     }
   }
