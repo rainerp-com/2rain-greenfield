@@ -1,4 +1,7 @@
-import type { CustomizationRefusalCode } from './apply.js';
+import {
+  DOCUMENT_TAX_CREDIT_TAX_POINT_CAPABILITY,
+  type CustomizationRefusalCode,
+} from './apply.js';
 
 /**
  * The platform's own authoring rules, stated to the AI drafter so a
@@ -74,6 +77,7 @@ export const COMPILER_AUTHORING_RULES: readonly string[] = Object.freeze([
   'A link to the same record type must be optional. A record page shows at most four links.',
   'An Address field goes on a record type with a record page; a map placement names an Address field and an existing section of that record page.',
   'arrangeLayout with upFront names added fields of one listed form; order, hide and relabel arrange list columns only. Today has at most eight metric cards.',
+  'declareDocumentTax names a listed taxable document type; a credit-side one sets taxPoint true, since a credit reverses at the rate of the original document.',
 ]);
 
 /** `unsupported` capabilities from patch application that are draft mistakes. */
@@ -83,6 +87,7 @@ export const DRAFT_SHAPE_CAPABILITIES: readonly string[] = Object.freeze([
   'required links to the same record type',
   'arrangeLayout.upFront',
   'arrangeLayout.recordPage',
+  DOCUMENT_TAX_CREDIT_TAX_POINT_CAPABILITY,
 ]);
 
 export function authoringRuleLines(): readonly string[] {

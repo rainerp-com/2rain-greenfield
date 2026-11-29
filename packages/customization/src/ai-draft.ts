@@ -225,6 +225,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.documentTaxTargets?.length
+      ? [
+          'Taxable document types (declareDocumentTax):',
+          ...targets.documentTaxTargets.map(
+            (target) =>
+              `- ${target.entityId} — ${target.label} (${target.side === 'credit' ? 'a credit: set taxPoint true' : 'a charge'}; ${target.direction === 'payable' ? 'input tax' : 'output tax'})`,
+          ),
+        ]
+      : []),
     'Record types you can add a field to:',
     ...targets.recordTypes.map(
       (entity) => `- ${entity.entityId} — ${entity.label}`,

@@ -19,6 +19,7 @@ export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
   'addLink',
   'addLineTable',
   'declareLifecycle',
+  'declareDocumentTax',
   'arrangeLayout',
   'addLayoutRevision',
   'saveListView',

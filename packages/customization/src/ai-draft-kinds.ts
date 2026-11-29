@@ -183,6 +183,11 @@ export const DRAFTER_KINDS = {
     guidance:
       "Named states and actions on a tenant record type; actions change the record's own status only. Roles: success, attention, blocked, inProgress. from, to and initial are state labels.",
   },
+  declareDocumentTax: {
+    input: member('declareDocumentTax'),
+    guidance:
+      'Charge sales tax (GST, HST, VAT, sales or input tax) on a listed taxable document type. It adds a required "Tax code" on each line (a code of the tax catalog), a "Tax" total on the document that the platform assesses and writes at issue from the catalog rates, optionally a "Tax point" date (taxPoint) and line exemption fields (lineExemptions). Never compute tax or rates yourself. A credit-side document sets taxPoint true. Only for the taxable document types listed below; for any other record type return unsupported. Needs no other member.',
+  },
   arrangeLayout: {
     input: member('arrangeLayout'),
     guidance:
