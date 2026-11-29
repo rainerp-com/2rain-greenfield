@@ -1,4 +1,11 @@
 import {
+  CUSTODY_OPERATION_READER,
+  declaresCustody,
+  custodyDeclarationProblem,
+  custodyStorageMatches,
+  custodyCatalogMatches,
+} from '../../canonical-model/src/custody.js';
+import {
   DATE_TIME_COMPONENTS,
   dateTimeComponentId,
   addressColumnId,
@@ -602,6 +609,22 @@ function compileApplicationInternal(
   }
 
   // OPEN-ITEM-1: the open-item role and its application type.
+  const custodyProblem = custodyDeclarationProblem(packageRevision);
+  if (custodyProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.operations.custody',
+            custodyProblem,
+          ),
+          rule: 'The custody operation must bind an authorized source, a complete quantity history and protected record types.',
+        },
+      ],
+      maximumDiagnostics,
+    );
   const openItems = bindOpenItems(packageRevision);
   if (openItems.status === 'refused') {
     const diagnostic = compilerDiagnostic(
@@ -2492,29 +2515,31 @@ function verifyCompleteness(
     // posting reader (G12), then the document-tax reader (TAX-2), then the
     // line-transition reader (LINE-ROWS-1), then the document-posting reader
     // (DOCUMENT-POSTING), then the open-item reader (OPEN-ITEM-1).
-    (lineTotalsReaderFloors(packageRevision)?.chained
-      ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-      : hasOpenItemPostings(packageRevision)
-        ? operationFloor !== OPEN_ITEM_POSTING_READER
-        : declaresDocumentTaxes(packageRevision)
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitionGuards(packageRevision).size > 0
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : hasDocumentPosting(packageRevision)
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : declaresOpenItems(packageRevision)
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotalsRaiseOperationFloor(packageRevision)
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : hasRecordTemplateBinding(packageRevision)
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : hasBookingOperations(packageRevision)
-                      ? operationFloor !== bookingReaderFloor(packageRevision)
-                      : declaredRules &&
-                        operationFloor !==
-                          requiredFormulaValidationOperationReader(
-                            declaredRules,
-                          )) ||
+    (declaresCustody(packageRevision)
+      ? operationFloor !== CUSTODY_OPERATION_READER
+      : lineTotalsReaderFloors(packageRevision)?.chained
+        ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+        : hasOpenItemPostings(packageRevision)
+          ? operationFloor !== OPEN_ITEM_POSTING_READER
+          : declaresDocumentTaxes(packageRevision)
+            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+            : lineTransitionGuards(packageRevision).size > 0
+              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+              : hasDocumentPosting(packageRevision)
+                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                : declaresOpenItems(packageRevision)
+                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                  : lineTotalsRaiseOperationFloor(packageRevision)
+                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                    : hasRecordTemplateBinding(packageRevision)
+                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                      : hasBookingOperations(packageRevision)
+                        ? operationFloor !== bookingReaderFloor(packageRevision)
+                        : declaredRules &&
+                          operationFloor !==
+                            requiredFormulaValidationOperationReader(
+                              declaredRules,
+                            )) ||
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
     // X12: the derived-total reader tops the query ladder.
@@ -2591,6 +2616,22 @@ function verifyCompleteness(
         companyScopedRelation(emittedStorage, relationId),
     },
   );
+  if (
+    !custodyStorageMatches(packageRevision, emittedStorage) ||
+    !custodyCatalogMatches(
+      packageRevision,
+      byFamily.get(PROJECTION_FAMILY_IDS.operationCatalog),
+    )
+  ) {
+    diagnostics.push(
+      compilerDiagnostic(
+        'COMPILER_TYPE_INVALID',
+        'verifyCompleteness',
+        '$.operations.custody',
+        packageRevision.package.packageId,
+      ),
+    );
+  }
   if (
     !openItemPostingCatalogMatches(
       packageRevision,

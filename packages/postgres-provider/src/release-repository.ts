@@ -1,3 +1,9 @@
+import {
+  CUSTODY_OPERATION_READER,
+  declaresCustody,
+  custodyStorageMatches,
+  custodyCatalogMatches,
+} from '../../canonical-model/src/custody.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
   bindLineTotals,
@@ -1154,6 +1160,20 @@ function verifyCompiledRelease(
     const catalog = documentPostingPayloads.get(
       PROJECTION_FAMILY_IDS.operationCatalog,
     );
+    if (
+      !custodyStorageMatches(
+        layoutDefinition,
+        documentPostingPayloads.get(PROJECTION_FAMILY_IDS.storageTarget),
+      ) ||
+      !custodyCatalogMatches(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        catalog,
+      )
+    )
+      throw integrity(
+        'FORMULA_PROJECTION_CONTRACT_MISMATCH',
+        'The custody operation disagrees with its declaration.',
+      );
     const declared = documentPostingCatalogTerms(layoutDefinition);
     if (
       !openItemPostingCatalogMatches(
@@ -1421,31 +1441,33 @@ function verifyFormulaProjectionReference(
     // posting reader, then the document-tax
     // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
     // document-posting reader (DOCUMENT-POSTING).
-    (lineTotals.chained
-      ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-      : hasOpenItemPostings(normalized)
-        ? operationFloor !== OPEN_ITEM_POSTING_READER
-        : hasDocumentTaxes(normalized)
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitionGuards(
-                parseNormalizedApplicationPackageJson(revision.desiredState),
-              ).size > 0
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : hasDocumentPosting(normalized)
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : openItems
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotals.operation
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : hasRecordTemplateBinding(normalized)
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : hasBookingOperations(normalized)
-                      ? operationFloor !== bookingReaderFloor(normalized)
-                      : rules.length
-                        ? operationFloor !==
-                          requiredFormulaValidationOperationReader(rules)
-                        : operationFloor >=
-                          LITERAL_VALIDATION_OPERATION_READER) ||
+    (declaresCustody(normalized)
+      ? operationFloor !== CUSTODY_OPERATION_READER
+      : lineTotals.chained
+        ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+        : hasOpenItemPostings(normalized)
+          ? operationFloor !== OPEN_ITEM_POSTING_READER
+          : hasDocumentTaxes(normalized)
+            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+            : lineTransitionGuards(
+                  parseNormalizedApplicationPackageJson(revision.desiredState),
+                ).size > 0
+              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+              : hasDocumentPosting(normalized)
+                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                : openItems
+                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                  : lineTotals.operation
+                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                    : hasRecordTemplateBinding(normalized)
+                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                      : hasBookingOperations(normalized)
+                        ? operationFloor !== bookingReaderFloor(normalized)
+                        : rules.length
+                          ? operationFloor !==
+                            requiredFormulaValidationOperationReader(rules)
+                          : operationFloor >=
+                            LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     // X12: the derived-total reader tops it.
     (lineTotals.derivedTotals

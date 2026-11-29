@@ -1711,11 +1711,13 @@ async function createManagedTable(
   );
   const predicate = `tenant_id = north_star_internal.trusted_tenant_id()
     AND environment_id = north_star_internal.trusted_environment_id()`;
-  const policyCommands = entity.factStorage
-    ? (['SELECT', 'INSERT'] as const)
-    : entity.periodLock
-      ? (['SELECT', 'UPDATE'] as const)
-      : (['SELECT', 'INSERT', 'UPDATE'] as const);
+  const policyCommands = entity.confirmedFact
+    ? (['SELECT'] as const)
+    : entity.factStorage
+      ? (['SELECT', 'INSERT'] as const)
+      : entity.periodLock
+        ? (['SELECT', 'UPDATE'] as const)
+        : (['SELECT', 'INSERT', 'UPDATE'] as const);
   for (const command of policyCommands) {
     const policy = managedPolicyName(entity.physicalTableName, command);
     const exists = await client.query<{ present: boolean }>(
@@ -5077,11 +5079,13 @@ function buildExpectedPolicies(
     );
     const tablePolicies = [
       {
-        commands: entity.factStorage
-          ? (['SELECT', 'INSERT'] as const)
-          : entity.periodLock
-            ? (['SELECT', 'UPDATE'] as const)
-            : (['SELECT', 'INSERT', 'UPDATE'] as const),
+        commands: entity.confirmedFact
+          ? (['SELECT'] as const)
+          : entity.factStorage
+            ? (['SELECT', 'INSERT'] as const)
+            : entity.periodLock
+              ? (['SELECT', 'UPDATE'] as const)
+              : (['SELECT', 'INSERT', 'UPDATE'] as const),
         tableName: entity.physicalTableName,
       },
       ...(entity.factStorage
