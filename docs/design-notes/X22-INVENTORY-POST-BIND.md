@@ -142,3 +142,9 @@ The registry is in `packages/canonical-model/src/reader-rungs.ts:156â€“180,187â€
 2. When should warehouse work stop? Recommend refusal at inventory close and a durable whole-document hold at ledger close, incomplete coverage, failed membership or multiple currencies.
 3. How much bill matching belongs in v1? Recommend full one-to-one matches to original GRNI, including exact frozen non-recoverable tax in the comparison. Keep direct bill debits to inventory and cost of sales closed.
 4. What can clear negative coverage? Recommend documented physical coverage and an append-only, confirmed cost resolution with a zero-residual proof. Keep unfunded landed charges and multi-currency documents visible until their posting mechanisms exist.
+
+## Cross-lane addendum (lead, 2026-11-29; from X29 PRODUCTION design read A1 and ruling 5)
+
+- **Unknown effects refuse.** X22's plan function books only the stock effects it names. Any other effect value refuses the post, never a silent skip. In an enrolled company, the movement-anchored check (X22 read A2) also refuses a post that has zero stock effects. Both rules cover quantity-only facts as well as valued ones.
+- **Convert is admitted as a neutral outcome.** X22 will admit the `convertOut` / `convertIn` facts of a stock conversion (X29: one item built from others). This is an inventory-to-inventory outcome, recorded per currency. The asset account resolves by company and currency, not by item, so today a conversion makes zero ledger writer calls and needs no multi-currency hold. A two-leg entry applies only if a later map resolves assets by item class. A conversion never books a P&L leg and never touches the clearing (GRNI) account.
+  - Worked example: a CAD 80 build is recorded as convertOut 80 and convertIn 80. Booking it as an issue plus a receipt would be wrong: Dr expense 80 / Cr inventory 80, then Dr inventory 80 / Cr GRNI 80, which takes 80 off earnings and leaves a liability no bill will clear.
