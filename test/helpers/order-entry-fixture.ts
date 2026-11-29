@@ -1467,6 +1467,9 @@ async function seed(
           patch: {
             [`${ns}:field.item_reorder_point`]: reorderPoint,
             [`${ns}:field.item_reorder_up_to`]: reorderUpTo,
+            ...(recordId === lamp && {
+              [`${ns}:field.item_price_cad`]: '12.5',
+            }),
           },
         });
         assert.equal(updated.outcome, 'succeeded');
