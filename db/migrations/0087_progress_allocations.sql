@@ -38,8 +38,7 @@ CREATE TRIGGER progress_no_truncate BEFORE TRUNCATE ON platform.progress_allocat
 
 CREATE FUNCTION north_star_internal.progress_operation(released uuid, operation text, request_key uuid,
   subject uuid, action text, OUT op jsonb, OUT invocation uuid, OUT revision bigint)
-LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
-BEGIN
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'PROGRESS_ISOLATION_REQUIRED'; END IF;
   SELECT def INTO op FROM jsonb_array_elements(north_star_internal.ledger_release_projection(
     released,'northstar.compiler:projection-family.operation-catalog')->'operations') def
@@ -52,8 +51,7 @@ BEGIN
       AND (r.idempotency_key=request_key OR (action='floor' AND request_key IS NULL))
       AND r.mutation_result->>'recordId'=subject::text AND r.mutation_result->>'entityId'=op#>>'{effect,entity,targetId}'
       AND r.xmin=pg_current_xact_id()::text::xid;
-  IF invocation IS NULL OR revision IS NULL THEN RAISE EXCEPTION 'PROGRESS_OPERATION_UNBOUND'; END IF;
-END $$;
+  IF invocation IS NULL OR revision IS NULL THEN RAISE EXCEPTION 'PROGRESS_OPERATION_UNBOUND'; END IF; END $$;
 
 CREATE FUNCTION north_star_internal.progress_entity(storage jsonb, id text) RETURNS jsonb
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
@@ -77,8 +75,7 @@ DECLARE
   auth record; storage jsonb; header jsonb; company uuid; binding jsonb; link jsonb; measure jsonb;
   source jsonb; child jsonb; parent jsonb; rows_for_link jsonb; batch jsonb := '[]'; endpoint record;
   present uuid; proposed record; cap numeric; unit text; source_parent uuid; used numeric;
-  leg jsonb; original platform.progress_allocations;
-BEGIN
+  leg jsonb; original platform.progress_allocations; BEGIN
   SELECT * INTO auth FROM north_star_internal.progress_operation(released,operation,request_key,target,action);
   storage := north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.storage-target');
   header := north_star_internal.progress_entity(storage,auth.op#>>'{effect,entity,targetId}');
@@ -108,8 +105,7 @@ BEGIN
       child->>'physicalTableName',source->>'physicalTableName',north_star_internal.progress_relation(storage,link->>'sourceRelation')#>>'{relationColumn,physicalName}',
       north_star_internal.progress_relation(storage,link->>'lineParentRelation')#>>'{relationColumn,physicalName}')
       INTO rows_for_link USING t,e,target,company,parent->>'targetEntityId',measure->>'sourceLineType',link->>'targetLineType',measure,link->>'id';
-    batch := batch || coalesce(rows_for_link,'[]');
-  END LOOP;
+    batch := batch || coalesce(rows_for_link,'[]'); END LOOP;
   IF jsonb_array_length(batch)=0 THEN RAISE EXCEPTION 'PROGRESS_LINES_REQUIRED'; END IF;
 
   -- Across ALL links, root parents first, source lines second, leaf lines last.
@@ -122,8 +118,7 @@ BEGIN
       ' AND north_star_internal.progress_company(legal_entity_id,$3) AND record_id=$4 AND archived_at IS NULL FOR NO KEY UPDATE',
       north_star_internal.progress_entity(storage,endpoint.type_id)->>'physicalTableName')
       INTO present USING t,e,company,endpoint.id;
-    IF present IS NULL THEN RAISE EXCEPTION 'PROGRESS_ENDPOINT_UNAVAILABLE'; END IF;
-  END LOOP;
+    IF present IS NULL THEN RAISE EXCEPTION 'PROGRESS_ENDPOINT_UNAVAILABLE'; END IF; END LOOP;
 
   FOR proposed IN SELECT x->'measure' AS measure,(x->>'source')::uuid AS id,(x->>'parent')::uuid AS parent,
       sum((x->>'quantity')::numeric) AS quantity, array_agg(x->>'unit') AS units,
@@ -144,8 +139,7 @@ BEGIN
     SELECT coalesce(sum(a.quantity),0) INTO used FROM platform.progress_allocations a
       WHERE (a.tenant_id,a.environment_id,a.company_id,a.measure_id,a.source_line_id)=(t,e,company,measure->>'id',proposed.id);
     IF (used + CASE WHEN action='apply' THEN proposed.quantity ELSE -proposed.quantity END) NOT BETWEEN 0 AND cap
-      THEN RAISE EXCEPTION 'PROGRESS_QUANTITY_EXCEEDED'; END IF;
-  END LOOP;
+      THEN RAISE EXCEPTION 'PROGRESS_QUANTITY_EXCEEDED'; END IF; END LOOP;
   FOR leg IN SELECT value FROM jsonb_array_elements(batch) LOOP
     original := NULL;
     IF action='undo' THEN
@@ -154,15 +148,12 @@ BEGIN
           (t,e,company,leg#>>'{measure,id}',(leg->>'source')::uuid,leg->>'link',target,(leg->>'line')::uuid)
           AND a.compensates IS NULL AND NOT EXISTS (SELECT FROM platform.progress_allocations c WHERE c.compensates=a.allocation_id);
       IF original.quantity IS DISTINCT FROM (leg->>'quantity')::numeric OR original.unit_id IS DISTINCT FROM leg->>'unit'
-        THEN RAISE EXCEPTION 'PROGRESS_ORIGINAL_UNAVAILABLE'; END IF;
-    END IF;
+        THEN RAISE EXCEPTION 'PROGRESS_ORIGINAL_UNAVAILABLE'; END IF; END IF;
     INSERT INTO platform.progress_allocations(tenant_id,environment_id,company_id,measure_id,source_line_id,source_parent_id,
       link_id,target_header_id,target_line_id,header_revision,quantity,unit_id,compensates,release_id,invocation_id)
       VALUES (t,e,company,leg#>>'{measure,id}',(leg->>'source')::uuid,(leg->>'parent')::uuid,leg->>'link',target,
         (leg->>'line')::uuid,auth.revision,CASE WHEN action='apply' THEN (leg->>'quantity')::numeric ELSE -original.quantity END,
-        leg->>'unit',original.allocation_id,released,auth.invocation);
-  END LOOP;
-END $$;
+        leg->>'unit',original.allocation_id,released,auth.invocation); END LOOP; END $$;
 
 CREATE FUNCTION platform.progress_apply(released uuid, operation text, request_key uuid, target uuid) RETURNS void
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -191,8 +182,7 @@ CREATE FUNCTION platform.progress_floor(released uuid, operation text, sources u
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   source_id uuid; auth record; measure jsonb; storage jsonb; source jsonb; rel jsonb; changes jsonb; stored record;
-  cap numeric; unit text; used numeric; coherent boolean;
-BEGIN
+  cap numeric; unit text; used numeric; coherent boolean; BEGIN
   IF coalesce(cardinality(sources),0)=0 THEN RAISE EXCEPTION 'PROGRESS_OPERATION_UNBOUND'; END IF;
   storage := north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.storage-target');
   FOR source_id IN SELECT DISTINCT id FROM unnest(sources) id ORDER BY id LOOP
@@ -214,9 +204,6 @@ BEGIN
         INTO used,coherent FROM platform.progress_allocations a
         WHERE (a.tenant_id,a.environment_id,a.company_id,a.measure_id,a.source_line_id)=(t,e,stored.company,measure->>'id',source_id);
       IF used>0 AND (cap IS NULL OR cap<used OR NOT coherent OR auth.op#>>'{effect,kind}'='archiveRecordEffect')
-        THEN RAISE EXCEPTION 'PROGRESS_SOURCE_FLOOR'; END IF;
-    END LOOP;
-  END LOOP;
-END $$;
+        THEN RAISE EXCEPTION 'PROGRESS_SOURCE_FLOOR'; END IF; END LOOP; END LOOP; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.progress_changed_value(jsonb,text,text),platform.progress_floor(uuid,text,uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.progress_floor(uuid,text,uuid[]) TO north_star_runtime;
