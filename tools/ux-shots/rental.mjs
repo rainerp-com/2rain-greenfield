@@ -107,7 +107,7 @@ await step('board', async () => {
   await p.waitForLoadState('load');
   await approveAndActivate('customize-board');
   await p.goto(list);
-  const tab = p.getByRole('link', { name: /Board/ }).first();
+  const tab = p.getByRole('link', { name: /board/i }).first();
   await tab.click();
   await p.waitForLoadState('load');
   board = p.url();
