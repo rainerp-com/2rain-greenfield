@@ -1,5 +1,6 @@
 // postgres-suite: postgres-28 (estimate 183 s)
 import assert from 'node:assert/strict';
+import { STATED_TOTAL_OPERATION_READER } from '../../packages/canonical-model/src/stated-total.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -415,10 +416,9 @@ test(
                   'UNSUPPORTED_RUNTIME_CAPABILITY',
                   JSON.stringify(refused),
                 );
-                assert.match(
-                  refused.message ?? '',
-                  // DOCUMENT-POSTING: operation reader 11 is refused first, by name.
-                  /northstar\.runtime:capability\.operation-catalog requires version 11 and this runtime supports 6/u,
+                assert.equal(
+                  refused.message,
+                  `runtime capability northstar.runtime:capability.operation-catalog requires version ${STATED_TOTAL_OPERATION_READER} and this runtime supports 6`,
                 );
               },
             );

@@ -6,6 +6,7 @@ import {
   normalizeApplicationPackage,
   progressCatalogMatches,
 } from '../../packages/canonical-model/src/index.js';
+import { withoutStatedTotal } from '../helpers/without-stated-total.js';
 import { progressFixture } from '../fixtures/progress-quantity.js';
 import { customPermissionBindings } from '../../packages/customization/src/index.js';
 import {
@@ -233,7 +234,7 @@ test('progress refuses unguarded generic writers, counted transitions, non-leaf 
 });
 
 test('a tenant progress declaration compiles both transition seats at the progress operation rung', () => {
-  const authored = progressFixture();
+  const authored = withoutStatedTotal(progressFixture());
   const result = compileRental(authored, customPermissionBindings(authored));
   assert.ok(
     result.status === 'compiled',

@@ -1,4 +1,4 @@
-# G15 price selection, slice 1
+# G15 price selection, slice 1 · operation rung 17 · no migration
 
 CI tier: pending full
 Critical fix round passed at executable tip `29be22f3b577008dfeb18116021960f0018b3d19`. [PostgreSQL, 2/2 passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305797770) · [Mutation controls, 7/7 passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305797760)

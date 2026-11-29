@@ -12,7 +12,7 @@ import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 import { truncateBookingInstant } from '../../packages/canonical-model/src/booking.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { archivedBillingReleaseBytes } from '../helpers/archived-billing-probes.js';
-import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
+import { STATED_TOTAL_OPERATION_READER } from '../../packages/canonical-model/src/stated-total.js';
 import {
   advancePlan,
   archivedBase,
@@ -174,8 +174,8 @@ test('a period meter reviews the first earned cycle through its company-scoped g
         assert.deepEqual(await probeArchivedBilling(run, f), {
           outcome: 'refused',
           code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-          // DOCUMENT-POSTING: operation reader 11 is refused first, by name.
-          message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DOCUMENT_POSTING_OPERATION_READER} and this runtime supports 6`,
+          // The composed release’s stated-total reader is refused first, by name.
+          message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${STATED_TOTAL_OPERATION_READER} and this runtime supports 6`,
         });
       });
     },

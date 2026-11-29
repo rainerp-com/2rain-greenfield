@@ -29,6 +29,7 @@ import {
   type ValidationPredicate,
   type ValidationScalar,
 } from '../../packages/canonical-model/src/formula-validation.js';
+import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 import { withoutDocumentPosting } from '../helpers/without-document-posting.js';
 
 test('calendar witnesses cross month and year boundaries without a clock', () => {
@@ -171,9 +172,11 @@ test('a text-length operand counts Unicode code points', () => {
 });
 
 test('a literal guard binds to the actual typed create and update operations', () => {
-  const authored = withoutDocumentPosting(
-    parseVersionedAuthoredApplicationPackageJson(
-      readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  const authored = withoutCommerceReaders(
+    withoutDocumentPosting(
+      parseVersionedAuthoredApplicationPackageJson(
+        readFileSync('apps/web/release/app.authored.json', 'utf8'),
+      ),
     ),
   );
   assert.ok(authored.languageVersion === 'v6');

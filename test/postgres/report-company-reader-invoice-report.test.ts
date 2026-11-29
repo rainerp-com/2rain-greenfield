@@ -1,5 +1,5 @@
 // postgres-suite: postgres-7 (estimate 438 s)
-import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
+import { STATED_TOTAL_OPERATION_READER } from '../../packages/canonical-model/src/stated-total.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Pool, PoolClient } from 'pg';
@@ -75,9 +75,9 @@ test(
                   outcome: 'refused',
                   phase: 'load',
                   code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-                  // DOCUMENT-POSTING: operation reader 11 is refused first,
+                  // The composed release’s stated-total reader is refused first,
                   // whatever surface floor the release also needs.
-                  message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DOCUMENT_POSTING_OPERATION_READER} and this runtime supports 6`,
+                  message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${STATED_TOTAL_OPERATION_READER} and this runtime supports 6`,
                 });
               },
             );

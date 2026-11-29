@@ -8,6 +8,9 @@ import {
   compiledResolvedValuesSchema,
   RESOLVED_VALUE_OPERATION_READER,
 } from '../../packages/canonical-model/src/line-totals.js';
+import { STATED_TOTAL_OPERATION_READER } from '../../packages/canonical-model/src/stated-total.js';
+import { compileRental } from '../helpers/line-totals-fixture.js';
+import { withoutStatedTotal } from '../helpers/without-stated-total.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -52,6 +55,14 @@ test('G15 binds editor sources to storage IDs and pins them only on the declarin
   );
   assert.equal(
     application.compiled.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+    )?.requiredRuntimeCapability.minimumVersion,
+    STATED_TOTAL_OPERATION_READER,
+  );
+  const priceOnly = compileRental(withoutStatedTotal(authored), []);
+  assert.ok(priceOnly.status === 'compiled');
+  assert.equal(
+    priceOnly.bundle.releaseManifest.projections.find(
       (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
     )?.requiredRuntimeCapability.minimumVersion,
     RESOLVED_VALUE_OPERATION_READER,

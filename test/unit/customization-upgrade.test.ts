@@ -25,7 +25,7 @@ import {
   type SurfaceLayout,
 } from '../../packages/canonical-model/src/index.js';
 import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
-import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
+import { STATED_TOTAL_OPERATION_READER } from '../../packages/canonical-model/src/stated-total.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
@@ -997,11 +997,10 @@ test('a record template binding compiles beside a validation rule in either orde
     const operation = manifest.projections.find((p) =>
       p.familyId.endsWith('operation-catalog'),
     )!;
-    // The highest operation reader present wins: the composed base carries
-    // Books' document-posting block (DOCUMENT-POSTING), above templates.
+    // The composed base requires the stated-total reader above templates.
     assert.equal(
       operation.requiredRuntimeCapability.minimumVersion,
-      DOCUMENT_POSTING_OPERATION_READER,
+      STATED_TOTAL_OPERATION_READER,
       label,
     );
   }

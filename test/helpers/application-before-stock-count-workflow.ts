@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { withoutCommerceReaders } from './without-stated-total.js';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -33,7 +34,7 @@ export function applicationBeforeStockCountWorkflow() {
 function compileFixture() {
   const authoredPath = resolve('apps/web/release/app.authored.json');
   const authored = withoutStockCountWorkflow(
-    JSON.parse(readFileSync(authoredPath, 'utf8')),
+    withoutCommerceReaders(JSON.parse(readFileSync(authoredPath, 'utf8'))),
   );
   // The compatibility fixtures also predate DOCS-1's optional PO approval
   // dependencies. Keep those reads mandatory for their older query catalogs.

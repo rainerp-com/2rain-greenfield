@@ -1,3 +1,4 @@
+import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -107,7 +108,9 @@ function problem(
 }
 
 test('DOCUMENT-POSTING: the product post compiles, its catalog carries the block and the release needs reader 11', () => {
-  const compiled = mustCompile(compilerInput(normalizedBytes(source())));
+  const compiled = mustCompile(
+    compilerInput(normalizedBytes(withoutCommerceReaders(source()))),
+  );
   const family = PROJECTION_FAMILY_IDS.operationCatalog;
   const payload = projectionPayload<{ operations: Json[] }>(compiled, family);
   const declared = payload.operations.find((o) => o.operationId === POST)!;
