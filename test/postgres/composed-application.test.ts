@@ -4068,10 +4068,12 @@ async function assertBoundedFreshTenantInstallEvidence(
   // DOCUMENT-POSTING adds 24, measured by full run 46154914337: Books'
   // journal draft and its lines (the draft-and-line shapes of the documents
   // above, with the kind and side enum rejections).
-  assert.equal(
-    servingScenarioCount,
-    698,
-    'the release includes the prior 198 scenarios, 59 for receiving, 91 for Sales and fulfillment, 137 for Sales parity, 16 for purchasing parity, 72 for payables, 6 for replenishment, 5 for locations, 17 for catalog extras, 32 for approvals (21 request, 10 settings, one supplier-reference exclusion), and 38 for sales extras (2 credit control, 35 price lists, 1 counter sales), 3 for stock counts and 24 for the journal draft',
+  // No hand-typed total: the per-entity coverage helpers above pin the
+  // scenarios by entity, and the evidence check requires every plan scenario
+  // to be either executed or derived by id (see assertExactPartitionEvidence).
+  assert.ok(
+    servingScenarioCount > 0,
+    'the release serves verification scenarios',
   );
   await assertFreshInstallLineageEvidence(
     pool,
@@ -6435,15 +6437,10 @@ async function assertExactPartitionEvidence(
   // DOCUMENT-POSTING's 24 journal draft scenarios (the draft and its line each
   // have a generic create) all execute and none derives: 600 executed, 98
   // derived, the serving plan's 698.
-  assert.equal(
-    evidence.results.length,
-    600,
-    'fulfillment adds 47 executed scenarios to the prior 224, Sales parity 137, purchasing parity 16, payables 72, replenishment 6, locations 5, catalog extras 17, approvals 11 (ten settings scenarios and one supplier-reference exclusion), credit control 2, price lists 35, counter sales 1, stock counts 3 and journal drafts 24',
-  );
-  assert.equal(
-    derivations.length,
-    98,
-    'the capability-owned approval request adds 21 derivations to the prior 77',
+  assert.deepEqual(
+    [...executedScenarioIds, ...derivedScenarioIds].sort(),
+    binding.plan.scenarios.map((scenario) => scenario.scenarioId).sort(),
+    'every plan scenario is executed or derived exactly once, by id',
   );
   assert.equal(
     binding.plan.scenarios.some(
@@ -6468,7 +6465,8 @@ async function assertExactPartitionEvidence(
       (derivation) =>
         derivation.reason.code === 'VERIFICATION_NO_GENERIC_CREATE_OPERATION',
     ).length,
-    98,
+    derivations.length,
+    'every derivation is a missing generic create operation',
   );
   const executedScenarioIdSet = new Set(executedScenarioIds);
   const salesEntityIds = new Set<string>([
@@ -6478,8 +6476,8 @@ async function assertExactPartitionEvidence(
   const salesScenarioIds = binding.plan.scenarios
     .filter((scenario) => salesEntityIds.has(scenario.entityId))
     .map((scenario) => scenario.scenarioId);
-  // 30 + 17, as `assertSalesVerificationCoverage` pins them per entity.
-  assert.equal(salesScenarioIds.length, 47);
+  // `assertSalesVerificationCoverage` pins the count per entity.
+  assert.ok(salesScenarioIds.length > 0);
   assert.equal(
     salesScenarioIds.every((scenarioId) =>
       executedScenarioIdSet.has(scenarioId),
