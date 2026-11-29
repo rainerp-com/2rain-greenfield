@@ -275,10 +275,13 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // (ENGINE_FACT_TRIGGER_READER, ADR-0073 A1; WORKFLOW-3 s1b, assigned at
     // TRAIN-AC).
     // 59 reads time billed in advance (BILLING_ADVANCE_TIME_READER, BILLING-1
-    // s3a-ii-c; assigned at TRAIN-AC). A literal, because the name law keeps
-    // engine names out of this generic file; request-runtime-view.test.ts pins
-    // it to the constant.
-    maximumSupportedVersion: 59,
+    // s3a-ii-c; assigned at TRAIN-AC).
+    // 60 reads billing roles beyond the billed record: a customer link, a
+    // logical dateTime start or end, a billed line's parent
+    // (BILLING_ROLE_SOURCE_READER, G1-ENGINE-ROLE-BINDING; assigned at
+    // TRAIN-AE). A literal, because the name law keeps engine names out of
+    // this generic file; request-runtime-view.test.ts pins it to the constant.
+    maximumSupportedVersion: 60,
   },
 });
 
