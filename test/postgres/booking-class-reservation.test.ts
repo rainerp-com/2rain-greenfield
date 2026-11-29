@@ -777,16 +777,16 @@ const run = async (only: string): Promise<void> => {
           await as(left, who);
           try {
             const first = await ok('hold', hold(10, 40, '09:00-11:00'));
+            assert.equal(
+              (await apply('hold', hold(12, 40, '09:00-11:00'))).refused,
+              'booking.classCapacityTaken',
+              "another company's member was counted as capacity",
+            );
             const pick = await ok('assignUnit', assign(10, first));
             assert.equal(
               pick.unitId,
               resource(41),
               "an automatic pick handed another company's unit",
-            );
-            assert.equal(
-              (await apply('hold', hold(12, 40, '09:00-11:00'))).refused,
-              'booking.classCapacityTaken',
-              "another company's member was counted as capacity",
             );
             const second = await ok('hold', hold(14, 40, '13:00-14:00'));
             // The released writer's company rule refuses the other company's unit by name.
