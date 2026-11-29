@@ -8,8 +8,7 @@ DECLARE
   e uuid := north_star_internal.trusted_environment_id();
   tab text; col text; held boolean; BEGIN
   IF t IS NULL OR e IS NULL OR nullif(current_setting('north_star.principal_id',true),'') IS NULL THEN
-    RAISE EXCEPTION 'module.trustedScopeRequired';
-  END IF;
+    RAISE EXCEPTION 'module.trustedScopeRequired'; END IF;
   SELECT ent->>'physicalTableName', fld->>'physicalName' INTO STRICT tab,col
     FROM platform.tenant_releases r
     JOIN platform.tenant_release_projection_links projection USING (tenant_id,environment_id,release_id)
@@ -26,8 +25,7 @@ DECLARE
   IF to_regclass(format('north_star_module.%I',tab)) IS NULL THEN RETURN false; END IF;
   EXECUTE format('SELECT EXISTS (SELECT FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND %I IS NOT NULL)',tab,col)
     INTO held USING t,e;
-  RETURN held;
-END $$;
+  RETURN held; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.release_holds_measured_entry(uuid,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.release_holds_measured_entry(uuid,text) TO north_star_runtime,north_star_activation_verifier;
 
