@@ -170,7 +170,7 @@ test(
               }),
             );
           const stateOf = async (recordId: string) =>
-            (await world.read('custom_expense_get', recordId)).values[
+            (await world.read('custom_expense', recordId)).values[
               expenseState
             ];
           const submit = (record: { recordId: string; revision: number }) =>
