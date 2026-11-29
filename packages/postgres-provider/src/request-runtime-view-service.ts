@@ -1,4 +1,8 @@
-import { hasLineFills, LINE_FILL_OPERATION_READER, lineFillCatalogMatches } from '../../canonical-model/src/line-fill.js';
+import {
+  hasLineFills,
+  LINE_FILL_OPERATION_READER,
+  lineFillCatalogMatches,
+} from '../../canonical-model/src/line-fill.js';
 import {
   DOCUMENT_POSTING_OPERATION_READER,
   hasDocumentPosting,
@@ -964,7 +968,12 @@ function definitionFromSnapshotRows(
   } catch {
     throw malformedProjection('invalid dateTime field declaration');
   }
-  if (!lineFillCatalogMatches(declarations.definition as unknown as VersionedNormalizedApplicationPackage, operation.payload))
+  if (
+    !lineFillCatalogMatches(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+    )
+  )
     throw malformedProjection('Line fill disagrees with its declaration.');
   const templateProblem = recordTemplateDeclarationProblem(
     declarations.definition,
@@ -1125,25 +1134,27 @@ function definitionFromSnapshotRows(
     );
   if (
     // X12: a derived chain's reader tops the ladder.
-    hasLineFills(declarations.definition) ? operationFloor !== LINE_FILL_OPERATION_READER : lineTotals.chained
-      ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-      : hasOpenItemPostings(declarations.definition)
-        ? operationFloor !== OPEN_ITEM_POSTING_READER
-        : documentTaxes
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitions
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : documentPosting
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : openItems
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotals.operation
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : templates
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : booking
-                      ? operationFloor !== expectedBookingFloor
-                      : operationFloor >= BOOKING_OPERATION_READER
+    hasLineFills(declarations.definition)
+      ? operationFloor !== LINE_FILL_OPERATION_READER
+      : lineTotals.chained
+        ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+        : hasOpenItemPostings(declarations.definition)
+          ? operationFloor !== OPEN_ITEM_POSTING_READER
+          : documentTaxes
+            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+            : lineTransitions
+              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+              : documentPosting
+                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                : openItems
+                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                  : lineTotals.operation
+                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                    : templates
+                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                      : booking
+                        ? operationFloor !== expectedBookingFloor
+                        : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
@@ -1151,7 +1162,8 @@ function definitionFromSnapshotRows(
   const consumesRules = operationConsumesRules({
     lineTransitions,
     otherFeature:
-      hasLineFills(declarations.definition) || documentPosting ||
+      hasLineFills(declarations.definition) ||
+      documentPosting ||
       openItems ||
       lineTotals.operation ||
       booking ||
@@ -1206,7 +1218,8 @@ function definitionFromSnapshotRows(
       documentPosting,
       openItems,
       otherFeature:
-        hasLineFills(declarations.definition) || templates ||
+        hasLineFills(declarations.definition) ||
+        templates ||
         booking ||
         usage ||
         lineTotals.operation ||
@@ -1230,7 +1243,8 @@ function definitionFromSnapshotRows(
         ({ rule }) => rule,
       );
       if (
-        (!hasLineFills(declarations.definition) && !lineTransitions &&
+        (!hasLineFills(declarations.definition) &&
+          !lineTransitions &&
           !documentPosting &&
           !openItems &&
           !templates &&

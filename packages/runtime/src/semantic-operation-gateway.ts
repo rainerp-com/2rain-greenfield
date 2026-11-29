@@ -1,4 +1,8 @@
-import { LINE_FILL_CAPABILITY, LineFillBinding, LineFillRefusal } from '../../canonical-model/src/line-fill.js';
+import {
+  LINE_FILL_CAPABILITY,
+  LineFillBinding,
+  LineFillRefusal,
+} from '../../canonical-model/src/line-fill.js';
 import {
   parseCompiledDerivedFields,
   parseCompiledTotalledRelations,
@@ -360,12 +364,23 @@ export interface LineFillRequest {
   readonly authorize: (company: string) => Promise<void>;
 }
 export interface LineFillPreview {
-  readonly rows: readonly {values: Readonly<Record<string, ImmutableJsonValue>>; relations: Readonly<Record<string,string>>}[];
-  readonly input: {recordId: string; expectedRevision: number; arguments: {previewDigest: string}};
+  readonly rows: readonly {
+    values: Readonly<Record<string, ImmutableJsonValue>>;
+    relations: Readonly<Record<string, string>>;
+  }[];
+  readonly input: {
+    recordId: string;
+    expectedRevision: number;
+    arguments: { previewDigest: string };
+  };
 }
 export interface SemanticOperationExecutor {
   previewLineFill?(request: LineFillRequest): Promise<LineFillPreview>;
-  executeLineFill?(request: LineFillRequest, confirmation: SemanticOperationRequestEnvelope, channel: TrustedInvocationChannel): Promise<SemanticOperationResultEnvelope>;
+  executeLineFill?(
+    request: LineFillRequest,
+    confirmation: SemanticOperationRequestEnvelope,
+    channel: TrustedInvocationChannel,
+  ): Promise<SemanticOperationResultEnvelope>;
   executeWithRecordCompany?(
     request: SemanticOperationExecutionRequest,
     authorize: AuthorizeRecordCompany,
@@ -869,48 +884,133 @@ export class SemanticOperationGateway {
     return 'eligible';
   }
 
-  async previewLineFill(view: IssuedRequestRuntimeView, operationId: string, recordId: string): Promise<LineFillPreview> {
+  async previewLineFill(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+  ): Promise<LineFillPreview> {
     assertRequestRuntimeView(view);
-    const op = readPinnedOperationCatalog(view).find(o => o.operationId === operationId);
-    if (!op || !isRegisteredCapabilityOperation(op) || !op.lineFill || !this.executor?.previewLineFill)
+    const op = readPinnedOperationCatalog(view).find(
+      (o) => o.operationId === operationId,
+    );
+    if (
+      !op ||
+      !isRegisteredCapabilityOperation(op) ||
+      !op.lineFill ||
+      !this.executor?.previewLineFill
+    )
       throw new NoSuchRegisteredOperationError(operationId, view);
-    return this.executor.previewLineFill(this.#lineFillRequest(view, op.lineFill, recordId));
+    return this.executor.previewLineFill(
+      this.#lineFillRequest(view, op.lineFill, recordId),
+    );
   }
 
-  #lineFillRequest(view: IssuedRequestRuntimeView, binding: LineFillBinding, recordId: string | null): LineFillRequest {
-    if (!recordId || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(recordId)) throw new LineFillRefusal('lineFill.sourceUnavailable');
+  #lineFillRequest(
+    view: IssuedRequestRuntimeView,
+    binding: LineFillBinding,
+    recordId: string | null,
+  ): LineFillRequest {
+    if (
+      !recordId ||
+      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(recordId)
+    )
+      throw new LineFillRefusal('lineFill.sourceUnavailable');
     const ops = readPinnedOperationCatalog(view);
     const writer = (id: string, entity: string, kind: string) => {
-      const op = ops.find(o => o.operationId === id);
-      if (!op || !('entity' in op.effect) || op.effect.kind !== kind || op.effect.entity.targetId !== entity || op.lifecycle !== 'active') throw new LineFillRefusal('lineFill.sourceUnavailable');
+      const op = ops.find((o) => o.operationId === id);
+      if (
+        !op ||
+        !('entity' in op.effect) ||
+        op.effect.kind !== kind ||
+        op.effect.entity.targetId !== entity ||
+        op.lifecycle !== 'active'
+      )
+        throw new LineFillRefusal('lineFill.sourceUnavailable');
       return op as RegisteredRecordOperationDefinition;
     };
-    const update = writer(binding.updateOperation, binding.targetEntity, 'updateRecordEffect');
-    const create = writer(binding.createOperation, binding.targetLineEntity, 'createRecordEffect');
-    const reads = binding.reads.map(r => {
+    const update = writer(
+      binding.updateOperation,
+      binding.targetEntity,
+      'updateRecordEffect',
+    );
+    const create = writer(
+      binding.createOperation,
+      binding.targetLineEntity,
+      'createRecordEffect',
+    );
+    const reads = binding.reads.map((r) => {
       const query = registeredQueryFromPinnedView(view, r.query);
-      if (!query || query.lifecycle !== 'active' || query.sourceEntityId !== r.entity || query.tier !== 'q0' || query.queryType !== 'get' || inspectPredicateForExecution(query.filter).outcome !== 'accepted') throw new LineFillRefusal('lineFill.sourceUnavailable');
+      if (
+        !query ||
+        query.lifecycle !== 'active' ||
+        query.sourceEntityId !== r.entity ||
+        query.tier !== 'q0' ||
+        query.queryType !== 'get' ||
+        inspectPredicateForExecution(query.filter).outcome !== 'accepted'
+      )
+        throw new LineFillRefusal('lineFill.sourceUnavailable');
       return query;
     });
-    return {binding, view, context: trustedContextForRequestRuntimeView(view), recordId, update, create, parentGuards: parentGuardsFromCatalog(ops),
-      readBack: reads.find(q => q.queryId === update.readBackQueryId)!,
-      authorize: async company => {
+    return {
+      binding,
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      recordId,
+      update,
+      create,
+      parentGuards: parentGuardsFromCatalog(ops),
+      readBack: reads.find((q) => q.queryId === update.readBackQueryId)!,
+      authorize: async (company) => {
         const allow = async (id: string, input: ImmutableJsonValue) => {
-          const d = await authorizeCurrentPolicy(this.currentPolicy, view, id, input);
-          if (d.decision !== 'ALLOW' || d.policyVersion !== view.entryPolicyVersion) throw new LineFillRefusal('lineFill.sourceUnavailable');
+          const d = await authorizeCurrentPolicy(
+            this.currentPolicy,
+            view,
+            id,
+            input,
+          );
+          if (
+            d.decision !== 'ALLOW' ||
+            d.policyVersion !== view.entryPolicyVersion
+          )
+            throw new LineFillRefusal('lineFill.sourceUnavailable');
         };
-        for (const op of [update,create]) {
-          const input = {input:{legalEntityId: company}, operationId: op.operationId, requestId:view.requestId, schemaVersion:OPERATION_POLICY_INPUT_VERSION};
-          await allow(OPERATION_BOUNDARY_PERMISSION_ID, {...input, kind:'semanticOperationPolicyInput'});
-          await allow(op.permissionId, {...input, kind:'registeredSemanticOperationPolicyInput'});
+        for (const op of [update, create]) {
+          const input = {
+            input: { legalEntityId: company },
+            operationId: op.operationId,
+            requestId: view.requestId,
+            schemaVersion: OPERATION_POLICY_INPUT_VERSION,
+          };
+          await allow(OPERATION_BOUNDARY_PERMISSION_ID, {
+            ...input,
+            kind: 'semanticOperationPolicyInput',
+          });
+          await allow(op.permissionId, {
+            ...input,
+            kind: 'registeredSemanticOperationPolicyInput',
+          });
         }
-        await allow(LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID, {legalEntityId:company});
+        await allow(LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID, {
+          legalEntityId: company,
+        });
         for (const q of reads) {
-          const input = {queryId:q.queryId, requestId:view.requestId, schemaVersion:'northstar.semantic-query-policy-input/v1', arguments:{legalEntityId:company}};
-          await allow(QUERY_BOUNDARY_PERMISSION_ID, {...input,kind:'semanticQueryPolicyInput'});
-          await allow(q.permissionId,{...input,kind:'registeredSemanticQueryPolicyInput'});
+          const input = {
+            queryId: q.queryId,
+            requestId: view.requestId,
+            schemaVersion: 'northstar.semantic-query-policy-input/v1',
+            arguments: { legalEntityId: company },
+          };
+          await allow(QUERY_BOUNDARY_PERMISSION_ID, {
+            ...input,
+            kind: 'semanticQueryPolicyInput',
+          });
+          await allow(q.permissionId, {
+            ...input,
+            kind: 'registeredSemanticQueryPolicyInput',
+          });
         }
-      }};
+      },
+    };
   }
 
   async invoke(
@@ -1072,9 +1172,21 @@ export class SemanticOperationGateway {
         );
       }
       if (isRegisteredCapabilityOperation(definition) && definition.lineFill) {
-        if (!this.executor?.executeLineFill) throw new NoSuchRegisteredCapabilityError(LINE_FILL_CAPABILITY, operationId);
-        const context = this.#lineFillRequest(view, definition.lineFill, operationTargetBinding(request.input).targetRecordId);
-        return await this.executor.executeLineFill(context, request, invocation.channel);
+        if (!this.executor?.executeLineFill)
+          throw new NoSuchRegisteredCapabilityError(
+            LINE_FILL_CAPABILITY,
+            operationId,
+          );
+        const context = this.#lineFillRequest(
+          view,
+          definition.lineFill,
+          operationTargetBinding(request.input).targetRecordId,
+        );
+        return await this.executor.executeLineFill(
+          context,
+          request,
+          invocation.channel,
+        );
       }
       const inputDigest = digestOperationInput(request.input);
       let capabilityExecutor: RegisteredCapabilityOperationExecutor | null =
@@ -1729,12 +1841,24 @@ export function assertPinnedOperationDefinition(
         'document-posting operation requires its engine capability and the declared approval',
       );
   }
-  if (Object.hasOwn(value, 'lineFill') || (isRecord(value.effect.capability) && value.effect.capability.targetId === LINE_FILL_CAPABILITY)) {
+  if (
+    Object.hasOwn(value, 'lineFill') ||
+    (isRecord(value.effect.capability) &&
+      value.effect.capability.targetId === LINE_FILL_CAPABILITY)
+  ) {
     const parsed = LineFillBinding.safeParse(value.lineFill);
-    if (!parsed.success || parsed.data.id !== value.operationId || value.tier !== 'o1' ||
-      value.confirmation !== 'humanRequired' || value.effect.kind !== 'registeredCapabilityEffect' ||
-      !isRecord(value.effect.capability) || value.effect.capability.targetId !== LINE_FILL_CAPABILITY)
-      throw invalid('line fill requires its released human-confirmed operation');
+    if (
+      !parsed.success ||
+      parsed.data.id !== value.operationId ||
+      value.tier !== 'o1' ||
+      value.confirmation !== 'humanRequired' ||
+      value.effect.kind !== 'registeredCapabilityEffect' ||
+      !isRecord(value.effect.capability) ||
+      value.effect.capability.targetId !== LINE_FILL_CAPABILITY
+    )
+      throw invalid(
+        'line fill requires its released human-confirmed operation',
+      );
   }
   if (value.effect.kind === 'registeredCapabilityEffect') {
     assertExactKeys(
@@ -2551,7 +2675,8 @@ function stableFailureCode(error: unknown): string {
 
 export function typedOperationFailure(error: unknown): Error {
   return error instanceof Error &&
-    (error instanceof LineFillRefusal || stableFailureCode(error) !== 'SEMANTIC_OPERATION_EXECUTION_FAILED' ||
+    (error instanceof LineFillRefusal ||
+      stableFailureCode(error) !== 'SEMANTIC_OPERATION_EXECUTION_FAILED' ||
       error instanceof RequestRuntimeViewIntegrityError)
     ? error
     : new SemanticOperationExecutionFailedError(error);

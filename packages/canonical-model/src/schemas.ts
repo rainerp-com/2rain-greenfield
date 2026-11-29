@@ -3429,7 +3429,11 @@ const v6NormalizedShape = {
   workflows,
   formulaRules,
   calculatedDisplayFields,
-  lineFills: z.array(lineFillSchema(CanonicalIdSchema)).min(1).max(128).optional(),
+  lineFills: z
+    .array(lineFillSchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...lineTotals,
   ...openItems,
   ...documentTaxes,
@@ -3582,7 +3586,11 @@ const v6AuthoredShape = {
   workflows,
   formulaRules,
   calculatedDisplayFields,
-  lineFills: z.array(lineFillSchema(CanonicalIdSchema)).min(1).max(128).optional(),
+  lineFills: z
+    .array(lineFillSchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...lineTotals,
   ...openItems,
   ...documentTaxes,
