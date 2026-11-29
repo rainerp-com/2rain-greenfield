@@ -1,4 +1,7 @@
-import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
+import type {
+  CompiledDerivedField,
+  CompiledResolvedValue,
+} from '../../canonical-model/src/line-totals.js';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
 import {
   assertWorkflowEvidence,
@@ -1247,6 +1250,7 @@ interface VerificationOperationContract {
     readonly fields: readonly VerificationFieldContract[];
     /** ADR-0094: derived targets the server computes; never an input. */
     readonly derivedFields?: readonly CompiledDerivedField[];
+    readonly resolvedValues?: readonly CompiledResolvedValue[];
     readonly relationInputs: readonly {
       readonly relationId: string;
       readonly required: boolean;
@@ -1549,6 +1553,7 @@ class SemanticVerificationExecutor {
   readonly #probeableUniqueFields = new Set<string>();
   readonly #arrangedLegalEntityIds = new Set<string>();
   readonly #createdRecords: VerificationRecord[] = [];
+  readonly #resolverHeaderValues = new Map<string, string>();
   readonly #excludedFieldsByEntity = new Map<string, Set<string>>();
   readonly #operations: readonly VerificationOperationContract[];
   readonly #queries: readonly VerificationQueryContract[];
@@ -1591,6 +1596,33 @@ class SemanticVerificationExecutor {
     );
     this.#relations = storage.relations;
     this.#storageEntities = storage.entities;
+    // Construct headers that their declared ranked tables can match, including
+    // headers arranged separately by archive-restriction and relation probes.
+    for (const operation of this.#operations) {
+      for (const rule of operation.inputContract?.resolvedValues ?? []) {
+        this.#resolverHeaderValues.set(
+          rule.sourceByHeader.headerFieldId,
+          rule.sourceByHeader.cases[0]!.value,
+        );
+        for (const match of rule.tables.match) {
+          if (
+            'headerFieldId' in match &&
+            match.options?.length &&
+            !match.options.some(
+              (option) =>
+                option.label ===
+                this.#resolverHeaderValues.get(match.headerFieldId),
+            )
+          ) {
+            this.#resolverHeaderValues.set(
+              match.headerFieldId,
+              match.options[0]!.label,
+            );
+          }
+        }
+      }
+    }
+
     // The immutable application lineage includes releases compiled before any
     // query elected ADR-0031's v4 operand. Once a release elects the contract,
     // storage becomes the independent authority for the complete required set:
@@ -2423,18 +2455,26 @@ class SemanticVerificationExecutor {
     const registered = this.#createdRecords.push(arranged) - 1;
     // ADR-0094: a derived value is not in the input either; the probes that
     // read it use the value the create derived and stored.
-    const derived = operation.inputContract.derivedFields ?? [];
+    const computed = [
+      ...(operation.inputContract.derivedFields ?? []).map((f) => f.fieldId),
+      ...(operation.inputContract.resolvedValues ?? []).flatMap((r) => [
+        r.fieldId,
+        r.basisFieldId,
+        r.actorFieldId,
+        r.sourceRowFieldId,
+        r.tableFieldId,
+        r.referenceValueFieldId,
+      ]),
+    ];
     let base = arranged;
-    if (derived.length) {
+    if (computed.length) {
       const readBack = isRecord(created.readBack) ? created.readBack : null;
       const stored = isRecord(readBack?.values) ? readBack.values : {};
       base = Object.freeze({
         ...arranged,
         values: Object.freeze({
           ...arranged.values,
-          ...Object.fromEntries(
-            derived.map(({ fieldId }) => [fieldId, stored[fieldId] ?? null]),
-          ),
+          ...Object.fromEntries(computed.map((id) => [id, stored[id] ?? null])),
         }),
       });
       this.#createdRecords[registered] = base;
@@ -2630,7 +2670,8 @@ class SemanticVerificationExecutor {
             )
           : operands.has(field.fieldId)
             ? operands.get(field.fieldId)
-            : verificationFieldValue(field, token, storageEntity),
+            : (this.#resolverHeaderValues.get(field.fieldId) ??
+              verificationFieldValue(field, token, storageEntity)),
       ]),
     );
     const fieldOriginRelations = this.#relations.filter(
@@ -2694,6 +2735,67 @@ class SemanticVerificationExecutor {
         nextArrangementPath,
       );
       relations[relationInput.relationId] = target.recordId;
+    }
+    const references = new Map<string, string>();
+    for (const rule of operation.inputContract.resolvedValues ?? []) {
+      // Search exclusions need actual non-null table, source and actor values.
+      // Arrange a ranked hit through governed creates. The generated target
+      // price exercises override capture while the ranked row supplies evidence.
+      const sourceToken = arrangementPathToken(token, rule.fieldId);
+      const arrange = (
+        entity: string,
+        fields: Record<string, unknown>,
+        links: Record<string, string> = {},
+      ) =>
+        this.#create(
+          entity,
+          arrangementPathToken(sourceToken, entity),
+          fields,
+          links,
+          nextArrangementPath,
+        );
+      const header = this.#createdRecords.find(
+        (r) => r.recordId === relations[rule.parentRelationId],
+      );
+      if (!header)
+        throw failure(
+          'VERIFICATION_RESOLVED_VALUE_SOURCE_MISSING',
+          'Resolved value verification requires an arranged parent.',
+        );
+      if (!Object.hasOwn(inputOverrides, rule.referenceFieldId)) {
+        const reference =
+          references.get(rule.referenceFieldId) ??
+          (await arrange(rule.referenceEntityId, {})).recordId;
+        values[rule.referenceFieldId] = reference;
+        references.set(rule.referenceFieldId, reference);
+      }
+      const matches = Object.fromEntries(
+        rule.tables.match.map((match) => {
+          if ('value' in match) return [match.fieldId, match.value];
+          const value = header.values[match.headerFieldId];
+          return [
+            match.fieldId,
+            match.options
+              ? match.options.find((o) => o.label === value)?.optionId
+              : value,
+          ];
+        }),
+      );
+      const table = await arrange(rule.tables.entityId, matches);
+      const assignment = rule.tables.assignment;
+      await arrange(
+        assignment.entityId,
+        { [assignment.fieldId]: header.values[assignment.headerFieldId] },
+        { [assignment.relationId]: table.recordId },
+      );
+      await arrange(
+        rule.rows.entityId,
+        {
+          [rule.rows.referenceFieldId]: values[rule.referenceFieldId],
+          [rule.rows.minimumFieldId]: values[rule.rows.quantityFieldId],
+        },
+        { [rule.rows.relationId]: table.recordId },
+      );
     }
     const systemInput = operation.inputContract.systemInput;
     // ADR-0087 ruling 2026-11-21: on a shared record type a company-sourced

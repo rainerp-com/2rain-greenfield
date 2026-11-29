@@ -508,16 +508,45 @@ test(
       const price = quote(
         fulfillmentColumn(entry, 'price_list_entry_unit_price'),
       );
+      const draft = await header('CAD');
+      const untouched = await create(draft.recordId, '1');
       await fixture.pool.query(
         `UPDATE ${fulfillmentTable(entry)} SET ${price}='NaN'::numeric WHERE record_id=$1`,
         [entries.get('WHOLESALE1')],
       );
-      const draft = await header('CAD');
+      assert.deepEqual(
+        evidence(await update(untouched, { discount_percent: '2' })),
+        base,
+        'an unrelated patch must keep its saved price',
+      );
       await assert.rejects(
         create(draft.recordId, '1'),
         refused('MODULE_RESOLVED_VALUE_READ_FAILED'),
         'unreadable ranked price fell through to the item',
       );
+      // A failed statement also rolls back. Both failures must leave just the
+      // previously saved line on this draft.
+      await fixture.pool.query(
+        `ALTER TABLE ${fulfillmentTable(entry)} RENAME COLUMN ${price} TO g15_hidden_value`,
+      );
+      try {
+        await assert.rejects(
+          create(draft.recordId, '1'),
+          refused('MODULE_RESOLVED_VALUE_READ_FAILED'),
+        );
+      } finally {
+        await fixture.pool.query(
+          `ALTER TABLE ${fulfillmentTable(entry)} RENAME COLUMN g15_hidden_value TO ${price}`,
+        );
+      }
+      const link = storage.relations.find(
+        (r) => r.relationId === ns + ':relation.sales_order_line_order',
+      )!;
+      const held = await fixture.pool.query(
+        `SELECT record_id FROM ${fulfillmentTable(entity('sales_order_line'))} WHERE ${quote(link.relationColumn.physicalName)}=$1`,
+        [draft.recordId],
+      );
+      assert.deepEqual(held.rows, [{ record_id: untouched.recordId }]);
       const lines = await fixture.app.runtime.entry.run(
         { headers: {} },
         (view) => {
