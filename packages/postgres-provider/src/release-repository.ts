@@ -3,6 +3,7 @@ import {
   bindLineTotals,
   lineTotalsReaderFloors,
   readsRollups,
+  RESOLVED_VALUE_OPERATION_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
@@ -1390,6 +1391,7 @@ function verifyFormulaProjectionReference(
   const lineTotals =
     isRecord(normalized) &&
     [
+      'resolvedValues',
       'derivedDecimals',
       'rollups',
       'derivedTotals',
@@ -1400,6 +1402,7 @@ function verifyFormulaProjectionReference(
           parseNormalizedApplicationPackageJson(revision.desiredState),
         )
       : {
+          resolved: false,
           operation: false,
           query: false,
           chained: false,
@@ -1421,31 +1424,33 @@ function verifyFormulaProjectionReference(
     // posting reader, then the document-tax
     // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
     // document-posting reader (DOCUMENT-POSTING).
-    (lineTotals.chained
-      ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-      : hasOpenItemPostings(normalized)
-        ? operationFloor !== OPEN_ITEM_POSTING_READER
-        : hasDocumentTaxes(normalized)
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitionGuards(
-                parseNormalizedApplicationPackageJson(revision.desiredState),
-              ).size > 0
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : hasDocumentPosting(normalized)
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : openItems
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotals.operation
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : hasRecordTemplateBinding(normalized)
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : hasBookingOperations(normalized)
-                      ? operationFloor !== bookingReaderFloor(normalized)
-                      : rules.length
-                        ? operationFloor !==
-                          requiredFormulaValidationOperationReader(rules)
-                        : operationFloor >=
-                          LITERAL_VALIDATION_OPERATION_READER) ||
+    (lineTotals.resolved
+      ? operationFloor !== RESOLVED_VALUE_OPERATION_READER
+      : lineTotals.chained
+        ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+        : hasOpenItemPostings(normalized)
+          ? operationFloor !== OPEN_ITEM_POSTING_READER
+          : hasDocumentTaxes(normalized)
+            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+            : lineTransitionGuards(
+                  parseNormalizedApplicationPackageJson(revision.desiredState),
+                ).size > 0
+              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+              : hasDocumentPosting(normalized)
+                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                : openItems
+                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                  : lineTotals.operation
+                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                    : hasRecordTemplateBinding(normalized)
+                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                      : hasBookingOperations(normalized)
+                        ? operationFloor !== bookingReaderFloor(normalized)
+                        : rules.length
+                          ? operationFloor !==
+                            requiredFormulaValidationOperationReader(rules)
+                          : operationFloor >=
+                            LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     // X12: the derived-total reader tops it.
     (lineTotals.derivedTotals
@@ -2055,6 +2060,7 @@ function integrity(
 function lineTotalsFloors(
   definition: ReturnType<typeof parseNormalizedApplicationPackageJson>,
 ): {
+  readonly resolved: boolean;
   readonly operation: boolean;
   readonly query: boolean;
   readonly chained: boolean;
@@ -2144,13 +2150,21 @@ export function derivedPinsMismatch(
       : undefined;
     const contract = operations.get(operation.operationId)?.inputContract;
     const actual = isRecord(contract) ? contract.derivedFields : undefined;
+    if (
+      differs(
+        writes ? binding?.resolved.get(effect.entity!.targetId) : undefined,
+        isRecord(contract) ? contract.resolvedValues : undefined,
+      )
+    )
+      return operation.operationId;
     if (differs(expected, actual)) return operation.operationId;
   }
   for (const [operationId, operation] of operations)
     if (
       !declaredOperations.has(operationId) &&
       isRecord(operation.inputContract) &&
-      Object.hasOwn(operation.inputContract, 'derivedFields')
+      (Object.hasOwn(operation.inputContract, 'derivedFields') ||
+        Object.hasOwn(operation.inputContract, 'resolvedValues'))
     )
       return operationId;
   const declaredQueries = new Set<string>();

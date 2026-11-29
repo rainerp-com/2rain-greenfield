@@ -409,6 +409,12 @@ export function normalizeApplicationPackage(
       }),
     // ADR-0094: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
+      authored.resolvedValues && {
+        resolvedValues: [...authored.resolvedValues].sort((a, b) =>
+          compareCodeUnits(a.fieldId, b.fieldId),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.derivedDecimals && {
         derivedDecimals: [...authored.derivedDecimals].sort((left, right) =>
           compareCodeUnits(left.fieldId, right.fieldId),

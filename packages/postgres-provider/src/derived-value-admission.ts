@@ -41,7 +41,12 @@ export function changedStoredComputations(
       ]),
     );
   const entities = new Set<string>();
-  for (const key of ['derivedDecimals', 'rollups', 'createOnlyFields']) {
+  for (const key of [
+    'derivedDecimals',
+    'resolvedValues',
+    'rollups',
+    'createOnlyFields',
+  ]) {
     const before = read(parentDefinition, key);
     const after = read(candidateDefinition, key);
     for (const fieldId of new Set([...before.keys(), ...after.keys()])) {

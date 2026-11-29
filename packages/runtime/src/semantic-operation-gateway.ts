@@ -1,4 +1,6 @@
 import {
+  compiledResolvedValuesSchema,
+  type CompiledResolvedValue,
   parseCompiledDerivedFields,
   parseCompiledTotalledRelations,
   parseCreateOnlyFieldIds,
@@ -235,6 +237,7 @@ export interface RegisteredOperationInputContract {
   /** Fields a create assigns on the server; none of them is an input. */
   readonly assignedFields?: readonly RegisteredOperationAssignedField[];
   /** ADR-0094: derived targets the server computes on create and update. */
+  readonly resolvedValues?: readonly CompiledResolvedValue[];
   readonly derivedFields?: readonly CompiledDerivedField[];
   /** ADR-0094: fields an update refuses, named for the editor (update only). */
   readonly createOnlyFieldIds?: readonly string[];
@@ -2025,7 +2028,12 @@ function assertOperationInputContract(
   const hasSystemInput = Object.hasOwn(value, 'systemInput');
   const hasAssignedFields = Object.hasOwn(value, 'assignedFields');
   const lineTotalKeys = (
-    ['createOnlyFieldIds', 'derivedFields', 'totalledRelations'] as const
+    [
+      'createOnlyFieldIds',
+      'derivedFields',
+      'resolvedValues',
+      'totalledRelations',
+    ] as const
   ).filter((key) => Object.hasOwn(value, key));
   assertExactKeys(
     value,
@@ -2080,6 +2088,8 @@ function assertOperationInputContract(
   }
   // ADR-0094 keys, each read exactly by the one shared reader.
   if (
+    (Object.hasOwn(value, 'resolvedValues') &&
+      !compiledResolvedValuesSchema.safeParse(value.resolvedValues).success) ||
     (Object.hasOwn(value, 'derivedFields') &&
       parseCompiledDerivedFields(value.derivedFields) === null) ||
     (Object.hasOwn(value, 'createOnlyFieldIds') &&

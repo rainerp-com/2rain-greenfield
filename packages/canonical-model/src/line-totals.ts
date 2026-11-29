@@ -39,6 +39,7 @@ export const ROLLUP_QUERY_READER = 7;
 // value of its row, so the pinned order is the evaluation order. An older
 // reader would evaluate a dependent against its operand's PRIOR value.
 export const DERIVED_CHAIN_OPERATION_READER = 16;
+export const RESOLVED_VALUE_OPERATION_READER = 17;
 // Query catalog reader 9 (X12): a get's derived totals, computed on read from
 // its totals, stored decimals and other derived totals.
 export const DERIVED_TOTAL_QUERY_READER = 9;
@@ -50,6 +51,8 @@ export const MAXIMUM_ROLLUP_PRECISION = 38;
 
 export {
   lineTotalsSchemas,
+  compiledResolvedValuesSchema,
+  type CompiledResolvedValue,
   type CreateOnlyFieldDeclaration,
   type DerivedDecimalDeclaration,
   type DerivedTerm,
@@ -57,6 +60,7 @@ export {
   type RollupDeclaration,
 } from './line-totals-schema.js';
 import type {
+  CompiledResolvedValue,
   CreateOnlyFieldDeclaration,
   DerivedDecimalDeclaration,
   DerivedTerm,
@@ -590,6 +594,7 @@ type PackageV6 = Extract<
 type Field = PackageV6['fields'][number];
 
 export interface BoundLineTotals {
+  readonly resolved: ReadonlyMap<string, readonly CompiledResolvedValue[]>;
   /** Derived targets by entity, as the create and update contracts carry them. */
   readonly derived: ReadonlyMap<string, readonly CompiledDerivedField[]>;
   /** Totalled relations by line entity. */
@@ -693,7 +698,13 @@ export function declaresLineTotals(
   const { derived, rollups, createOnly, derivedTotals } =
     declarationsOf(revision);
   return (
-    derived.length + rollups.length + createOnly.length + derivedTotals.length >
+    (revision.languageVersion === 'v6'
+      ? (revision.resolvedValues?.length ?? 0)
+      : 0) +
+      derived.length +
+      rollups.length +
+      createOnly.length +
+      derivedTotals.length >
     0
   );
 }
@@ -839,6 +850,7 @@ export function bindLineTotals(
   revision: VersionedNormalizedApplicationPackage,
 ): LineTotalsBinding {
   const empty: BoundLineTotals = {
+    resolved: new Map(),
     derived: new Map(),
     totalled: new Map(),
     rollups: new Map(),
@@ -968,6 +980,231 @@ export function bindLineTotals(
       );
     return null;
   };
+
+  const resolved = new Map<string, CompiledResolvedValue[]>();
+  const owned = new Set([
+    ...derivedTargets,
+    ...createOnlyIds,
+    ...coreWritten.keys(),
+  ]);
+  const resolvedReads = new Set<string>();
+  for (const declaration of v6.resolvedValues ?? []) {
+    const {
+      entityId,
+      schemaVersion: _version,
+      tiers,
+      referenceQueryId,
+      ...binding
+    } = declaration;
+    const invalid = (message: string) =>
+      refuse('$.resolvedValues', binding.fieldId, message);
+    const source = (id: string, kind: 'list' | 'get') =>
+      v6.queries.find(
+        (q) =>
+          q.queryId === id &&
+          q.lifecycle === 'active' &&
+          q.queryType === kind &&
+          q.filter.kind === 'booleanPredicate' &&
+          q.filter.value &&
+          !('readModel' in q && q.readModel),
+      );
+    const table = source(tiers.tables.queryId, 'list');
+    const assignment = source(tiers.tables.assignment.queryId, 'list');
+    const row = source(tiers.rows.queryId, 'list');
+    const reference = source(referenceQueryId, 'get');
+    const relation = (id: string) =>
+      v6.relations.find(
+        (r) =>
+          r.relationId === id &&
+          r.lifecycle === 'active' &&
+          r.ownership === 'parentScopedChild',
+      );
+    const parent = relation(binding.parentRelationId);
+    if (
+      !parent ||
+      !parent.required ||
+      parent.sourceEntity.targetId !== entityId ||
+      !table ||
+      !assignment ||
+      !row ||
+      !reference ||
+      tiers.pick
+    )
+      return invalid(
+        'A resolved value requires a parent and stored row queries for its ranked sources.',
+      );
+    const tableId = table.sourceEntity.targetId;
+    const assignmentId = assignment.sourceEntity.targetId;
+    const rowId = row.sourceEntity.targetId;
+    const referenceId = reference.sourceEntity.targetId;
+    const headerId = parent.targetEntity.targetId;
+    const links = (id: string, from: string) => {
+      const r = relation(id);
+      return (
+        r?.sourceEntity.targetId === from && r.targetEntity.targetId === tableId
+      );
+    };
+    if (
+      !links(tiers.tables.assignment.relationId, assignmentId) ||
+      !links(tiers.rows.relationId, rowId)
+    )
+      return invalid(
+        'The assignment and ranked row must belong to their declared table.',
+      );
+    const targets = [
+      binding.fieldId,
+      binding.basisFieldId,
+      binding.actorFieldId,
+      binding.sourceRowFieldId,
+      binding.referenceValueFieldId,
+      binding.tableFieldId,
+    ];
+    const basisValues = Object.values(binding.basis);
+    if (
+      new Set(basisValues).size !== 3 ||
+      new Set(targets).size !== targets.length ||
+      targets.some(
+        (id) =>
+          owned.has(id) ||
+          !fieldOf(entityId, id) ||
+          numbered(fieldOf(entityId, id)!),
+      )
+    )
+      return invalid(
+        'Declare distinct basis values and distinct stored outputs, each with one writer.',
+      );
+    for (const id of targets) owned.add(id);
+    const isText = (entity: string, id: string) =>
+      fieldOf(entity, id)?.fieldType.kind === 'textFieldType';
+    const amount = fieldOf(entityId, binding.fieldId)?.fieldType;
+    const fits = (entity: string, id: string) => {
+      const type = fieldOf(entity, id)?.fieldType;
+      return (
+        amount?.kind === 'exactDecimalFieldType' &&
+        type?.kind === amount.kind &&
+        type.scale <= amount.scale &&
+        type.precision - type.scale <= amount.precision - amount.scale
+      );
+    };
+    const refAmount = fieldOf(
+      entityId,
+      binding.referenceValueFieldId,
+    )?.fieldType;
+    const rank = fieldOf(tableId, tiers.tables.rankFieldId);
+    const minimum = fieldOf(rowId, tiers.rows.minimumFieldId);
+    if (
+      amount?.kind !== 'exactDecimalFieldType' ||
+      refAmount?.kind !== amount.kind ||
+      refAmount.precision !== amount.precision ||
+      refAmount.scale !== amount.scale ||
+      ![
+        binding.basisFieldId,
+        binding.actorFieldId,
+        binding.sourceRowFieldId,
+        binding.tableFieldId,
+        binding.referenceFieldId,
+      ].every((id) => isText(entityId, id)) ||
+      !isText(headerId, binding.sourceByHeader.headerFieldId) ||
+      !isText(headerId, tiers.tables.assignment.headerFieldId) ||
+      !isText(assignmentId, tiers.tables.assignment.fieldId) ||
+      !isText(rowId, tiers.rows.referenceFieldId) ||
+      fieldOf(entityId, tiers.rows.quantityFieldId)?.fieldType.kind !==
+        'exactDecimalFieldType' ||
+      minimum?.fieldType.kind !== 'exactDecimalFieldType' ||
+      minimum.presence !== 'required' ||
+      !rank ||
+      !['integerFieldType', 'exactDecimalFieldType'].includes(
+        rank.fieldType.kind,
+      ) ||
+      rank.presence !== 'required' ||
+      !fits(rowId, tiers.rows.valueFieldId) ||
+      fieldOf(rowId, tiers.rows.valueFieldId)?.presence !== 'required' ||
+      !binding.sourceByHeader.cases.every((c) =>
+        fits(referenceId, c.sourceFieldId),
+      ) ||
+      new Set(binding.sourceByHeader.cases.map((c) => c.value)).size !==
+        binding.sourceByHeader.cases.length
+    )
+      return invalid(
+        'Resolved value inputs, evidence and source fields must have compatible stored types.',
+      );
+    const match: CompiledResolvedValue['tables']['match'] = [];
+    for (const m of tiers.tables.match) {
+      const type = fieldOf(tableId, m.fieldId)?.fieldType;
+      if (
+        !type ||
+        (type.kind !== 'textFieldType' && type.kind !== 'enumFieldType')
+      )
+        return invalid('Match a stored text or enumeration field.');
+      if ('headerFieldId' in m && !isText(headerId, m.headerFieldId))
+        return invalid(
+          'A header match requires a stored text field on the parent.',
+        );
+      if (
+        'value' in m &&
+        type.kind === 'enumFieldType' &&
+        !type.options.some((o) => o.optionId === m.value)
+      )
+        return invalid('A fixed match must name an option of its enumeration.');
+      match.push(
+        'headerFieldId' in m && type.kind === 'enumFieldType'
+          ? {
+              ...m,
+              options: type.options.map(({ label, optionId }) => ({
+                label,
+                optionId,
+              })),
+            }
+          : m,
+      );
+    }
+    const selected = (query: typeof table, ids: string[]) =>
+      'selections' in query &&
+      ids.every((id) => query.selections.some((s) => s.field.targetId === id));
+    if (
+      !selected(table, [
+        tiers.tables.rankFieldId,
+        ...match.map((m) => m.fieldId),
+      ]) ||
+      !selected(assignment, [tiers.tables.assignment.fieldId]) ||
+      !selected(row, [
+        tiers.rows.referenceFieldId,
+        tiers.rows.minimumFieldId,
+        tiers.rows.valueFieldId,
+      ]) ||
+      !selected(
+        reference,
+        binding.sourceByHeader.cases.map((c) => c.sourceFieldId),
+      )
+    )
+      return invalid(
+        'Each source field must be selected by the declared query.',
+      );
+    resolvedReads.add(binding.referenceFieldId);
+    resolvedReads.add(tiers.rows.quantityFieldId);
+    const { queryId: _rowQuery, ...rows } = tiers.rows;
+    const { queryId: _assignmentQuery, ...assigned } = tiers.tables.assignment;
+    const entries = resolved.get(entityId) ?? [];
+    entries.push({
+      ...binding,
+      referenceEntityId: referenceId,
+      tables: {
+        entityId: tableId,
+        rankFieldId: tiers.tables.rankFieldId,
+        match,
+        assignment: { ...assigned, entityId: assignmentId },
+      },
+      rows: { ...rows, entityId: rowId },
+    });
+    resolved.set(entityId, entries);
+  }
+  for (const id of resolvedReads)
+    if (owned.has(id))
+      return refuse(
+        '$.resolvedValues',
+        id,
+        'A resolver input must be independent of stored computations.',
+      );
 
   // Derived decimals.
   let derived = new Map<string, CompiledDerivedField[]>();
@@ -1560,6 +1797,7 @@ export function bindLineTotals(
     status: 'bound',
     binding: {
       // X12: in evaluation order (field-ID order when nothing chains).
+      resolved,
       derived: new Map(
         [...derived].map(([key, list]) => [key, Object.freeze([...list])]),
       ),
@@ -1602,6 +1840,7 @@ export function bindLineTotals(
 export function lineTotalsReaderFloors(
   definition: VersionedNormalizedApplicationPackage,
 ): {
+  readonly resolved: boolean;
   readonly operation: boolean;
   readonly query: boolean;
   readonly chained: boolean;
@@ -1611,9 +1850,11 @@ export function lineTotalsReaderFloors(
   if (bound.status !== 'bound') return null;
   const { binding } = bound;
   return {
+    resolved: binding.resolved.size > 0,
     chained: binding.chained,
     derivedTotals: binding.derivedTotals.size > 0,
     operation:
+      binding.resolved.size > 0 ||
       binding.derived.size > 0 ||
       binding.createOnly.size > 0 ||
       binding.totalled.size > 0 ||
