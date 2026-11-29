@@ -1026,7 +1026,9 @@ test(
                 [],
                 'a value its own transaction superseded fired',
               );
-              assert.deepEqual(await gaps(lift), []);
+              // The undocumented step did not commit separately. Its untouched
+              // operands and archive status are still unproved at the final write.
+              assert.deepEqual(await gaps(lift), ['gap.unrevisioned 4-4']);
               assert.deepEqual(await cursorOf(lift, COMPANY), ['4 false']);
             },
           );
@@ -1051,7 +1053,10 @@ test(
                 [],
                 'a backfilled value fired as an unrelated write',
               );
-              assert.deepEqual(await gaps(lift), ['gap.unrevisioned 2-2']);
+              assert.deepEqual(await gaps(lift), [
+                'gap.unrevisioned 1-1',
+                'gap.unrevisioned 2-2',
+              ]);
               assert.deepEqual(await cursorOf(lift, COMPANY), ['2 true']);
             },
           );
@@ -1066,28 +1071,33 @@ test(
                 [reading]: '600',
                 [nextService]: '550',
               });
+              // r3 establishes both operands, but says nothing about archive
+              // status after r2. The archive and restore then establish it.
+              await lifecycle(lift, 'archive');
+              await lifecycle(lift, 'restore');
               await readMeter(lift, 100);
               await engineBumps(lift);
               await poll();
               assert.deepEqual(
                 await edges(lift),
-                ['0@3'],
+                ['0@5'],
                 'a provable rise inside a gap was dropped',
               );
               assert.deepEqual(await gaps(lift), [
                 'gap.unobservable 2-2',
-                'gap.unobservable 5-5',
+                'gap.unrevisioned 3-3',
+                'gap.unobservable 7-7',
               ]);
               const writer = (
                 await pool.query<{ domain_event_id: string }>(
                   `SELECT domain_event_id FROM platform.trust_business_change_documents
-                    WHERE tenant_id = $1 AND record_type = $2 AND record_id = $3 AND revision = 3`,
+                    WHERE tenant_id = $1 AND record_type = $2 AND record_id = $3 AND revision = 5`,
                   [tenantId, machine, lift],
                 )
               ).rows[0]!.domain_event_id;
               assert.deepEqual(
                 (await instancesOf(lift)).map((i) => [i.edge, i.event_id]),
-                [['0@3', writer]],
+                [['0@5', writer]],
                 'the edge was not attributed to its own write',
               );
             },
@@ -1154,6 +1164,81 @@ test(
                 'a run started for an archived record',
               );
               assert.deepEqual(await skips(gone), ['0 record-archived']);
+            },
+          );
+
+          await t.test(
+            'R3: rearchiving a capacity-deferred restore closes it with a visible skip',
+            async () => {
+              const lift = await meterAt(COMPANY, 'Lift deferred restore', 600);
+              await poll();
+              await lifecycle(lift, 'archive');
+              await poll();
+              const admissions = async () =>
+                (
+                  await pool.query<{
+                    instance_id: string;
+                    disposition: string;
+                    has_run: boolean;
+                  }>(
+                    `SELECT q.instance_id, q.disposition, r.run_id IS NOT NULL AS has_run
+                   FROM platform.workflow_deferred_starts q
+                   JOIN platform.workflow_instances i USING (tenant_id, environment_id, instance_id, workflow_id)
+                   LEFT JOIN platform.workflow_runs r USING (tenant_id, environment_id, instance_id)
+                  WHERE (q.tenant_id, q.environment_id, q.workflow_id, i.legal_entity_id, i.trigger_record_id)
+                      = ($1, $2, $3, $4, $5)`,
+                    [tenantId, environmentId, METER, COMPANY, lift],
+                  )
+                ).rows;
+              await pool.query(
+                'UPDATE north_star_internal.workflow_start_limits SET starts_per_hour = 1',
+              );
+              try {
+                await lifecycle(lift, 'restore');
+                await poll();
+                const waiting = await admissions();
+                assert.equal(
+                  waiting.length,
+                  1,
+                  'the restore did not reach capacity admission',
+                );
+                const instance = waiting[0]!.instance_id;
+                assert.deepEqual(waiting, [
+                  {
+                    instance_id: instance,
+                    disposition: 'deferred',
+                    has_run: false,
+                  },
+                ]);
+                await lifecycle(lift, 'archive');
+                await pool.query(
+                  'UPDATE north_star_internal.workflow_start_limits SET starts_per_hour = DEFAULT',
+                );
+                // Release the exact waiting start through the operator entry point.
+                await pool.query(
+                  "SELECT north_star_internal.workflow_manage_start($1,$2,$3,'release')",
+                  [tenantId, environmentId, instance],
+                );
+                await poll();
+                await poll();
+                assert.deepEqual(
+                  await admissions(),
+                  [
+                    {
+                      instance_id: instance,
+                      disposition: 'record-archived',
+                      has_run: false,
+                    },
+                  ],
+                  'a deferred restore started on a rearchived record',
+                );
+                assert.deepEqual(await skips(lift), ['1 record-archived']);
+                assert.deepEqual(await edges(lift), ['0@1', '1@3']);
+              } finally {
+                await pool.query(
+                  'UPDATE north_star_internal.workflow_start_limits SET starts_per_hour = DEFAULT',
+                );
+              }
             },
           );
 

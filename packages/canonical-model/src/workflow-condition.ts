@@ -458,7 +458,7 @@ export interface ConditionReplay {
   readonly edges: readonly ConditionEdge[];
   readonly gaps: readonly ConditionGap[];
   /** The condition's truth at the stored revision (archived: not true). */
-  readonly truth: boolean;
+  readonly truth: boolean | null;
   /** The stored value could not be read as its kind (counted not true). */
   readonly refused: boolean;
   readonly nextGeneration: number;
@@ -609,7 +609,10 @@ export function replayCondition(input: ConditionReplayInput): ConditionReplay {
       end: true,
     });
     for (const [index, a] of observations.entries()) {
-      set(a.at, a.value);
+      // A later old value describes the input to its own write. It cannot
+      // establish a missing output of an earlier document (a backfill may
+      // have intervened). Likewise the stored row anchors the next replay.
+      if ((!a.end && a.side !== 'old') || !documented(a.at)) set(a.at, a.value);
       const b = observations[index + 1];
       if (!b) continue;
       if (a.document === b.document && a.side === 'old' && b.side === 'new')
@@ -624,16 +627,15 @@ export function replayCondition(input: ConditionReplayInput): ConditionReplay {
         }
         continue;
       }
-      // Undocumented revisions between (bumps inside one writer transaction
-      // excepted): one cannot both change a value and restore it, two can.
-      // The archive flag is carried between equal observations (an archive
-      // and its restore both hidden in undocumented writes is named owed).
-      let hidden = 0;
-      for (let revision = a.at + 1; revision <= b.at; revision += 1)
-        if (!documented(revision) && finality(revision) !== 'no') hidden += 1;
-      if (same && (hidden <= 1 || key === CONDITION_ARCHIVE_KEY)) {
-        for (let at = a.at; at <= b.at; at += 1) set(at, a.value);
-      } else if (!same) {
+      if (same) {
+        // Carry the observation forward only through consecutive documents.
+        // Even one missing revision can clear a field that a backfill later
+        // restores without a revision. This also applies to archive status.
+        for (let at = a.at + 1; at <= b.at; at += 1) {
+          if (!documented(at)) break;
+          set(at, a.value);
+        }
+      } else {
         // Changed where no document records it (F2, F3).
         for (let revision = a.at + 1; revision <= b.at; revision += 1)
           if (documented(revision)) unexplained.add(revision);
@@ -646,20 +648,22 @@ export function replayCondition(input: ConditionReplayInput): ConditionReplay {
   const truthAt = (revision: number): Truth => {
     if (created && revision === 0) return 'false'; // not yet created
     const archived = cells.get(CONDITION_ARCHIVE_KEY)![revision - low];
-    if (archived === true) return 'false';
+    if (typeof archived !== 'boolean') return 'unknown';
     const values: Record<string, unknown> = {};
     for (const key of Object.keys(kinds)) {
       const value = cells.get(key)![revision - low];
       if (value === UNKNOWN) return 'unknown';
       values[key] = value;
     }
-    if (evaluateCondition(predicate, kinds, values) !== 'true') return 'false';
-    return archived === false ? 'true' : 'unknown';
+    if (archived) return 'false';
+    const truth = evaluateCondition(predicate, kinds, values);
+    return truth === 'refused' ? 'unknown' : truth;
   };
   const currentResult = current.archived
     ? 'false'
     : evaluateCondition(predicate, kinds, current.values);
-  const currentTruth = currentResult === 'true';
+  const currentTruth =
+    currentResult === 'true' ? true : currentResult === 'false' ? false : null;
 
   // (4) The anchor (A7): the cursor, or on a baseline the newest write at or
   // before activation (the creation itself when it came after).
@@ -712,12 +716,22 @@ export function replayCondition(input: ConditionReplayInput): ConditionReplay {
       });
     run = null;
   };
+  const truth = Array.from({ length: high - from + 1 }, (_, i) =>
+    truthAt(from + i),
+  );
+  if (!cursor && from > 0 && (!created || truth[0] === 'unknown'))
+    addGap({
+      reason: 'gap.activation-unproven',
+      fromRevision: created ? from : 1,
+      toRevision: from,
+    });
   for (let revision = from + 1; revision <= high; revision += 1) {
+    const unknown =
+      final.get(revision) !== 'no' && truth[revision - from] === 'unknown';
     const hidden = !documented(revision) && final.get(revision) !== 'no';
-    if (hidden || unexplained.has(revision)) {
-      if (run && run.to === revision - 1) {
+    if (hidden || unexplained.has(revision) || unknown) {
+      if (run && run.to === revision - 1 && run.hidden === hidden) {
         run.to = revision;
-        run.hidden ||= hidden;
       } else {
         closeRun();
         run = { from: revision, to: revision, hidden };
@@ -725,7 +739,10 @@ export function replayCondition(input: ConditionReplayInput): ConditionReplay {
     }
   }
   closeRun();
-  if (drift)
+  if (
+    drift ||
+    (currentTruth === null && !gaps.some((gap) => gap.toRevision === high))
+  )
     addGap({
       reason: 'gap.unrevisioned',
       fromRevision: high,
@@ -739,7 +756,7 @@ export function replayCondition(input: ConditionReplayInput): ConditionReplay {
   type Candidate = { revision: number; truth: Truth; explained: boolean };
   const found: { revision: number; changeDocumentId: string }[] = [];
   let candidates: Candidate[] = [
-    { revision: from, truth: truthAt(from), explained: false },
+    { revision: from, truth: truth[0]!, explained: false },
   ];
   let previous = from;
   const rise = (state: Candidate) => {
@@ -776,7 +793,7 @@ export function replayCondition(input: ConditionReplayInput): ConditionReplay {
     for (let step = previous + 1; step <= revision; step += 1)
       if (unexplained.has(step)) explained = false;
     previous = revision;
-    const state = { revision, truth: truthAt(revision), explained };
+    const state = { revision, truth: truth[revision - from]!, explained };
     if (finalState === 'unknown') {
       candidates.push(state);
       continue;

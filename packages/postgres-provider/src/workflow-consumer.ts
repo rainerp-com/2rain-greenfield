@@ -1376,7 +1376,7 @@ async function commitConditionRow(
     outcome = {
       edges: [],
       gaps: [],
-      truth: false,
+      truth: null,
       status: 'invalid',
       reason: refusal,
     };

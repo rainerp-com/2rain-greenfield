@@ -47,7 +47,7 @@ const values = (meter: number | null, due = 500) => ({
   [nextService]: String(due),
 });
 const ARCHIVED = CONDITION_ARCHIVE_KEY;
-type Raw = number | boolean | null;
+type Raw = string | number | boolean | null;
 let documentNumber = 0;
 const doc = (
   revision: number,
@@ -183,7 +183,7 @@ test('F1: an undocumented bump inside one writer transaction is part of it; only
   });
   assert.deepEqual(
     [result.edges, result.gaps],
-    [[], []],
+    [[], [gap('gap.unrevisioned', 13)]],
     'a value the transaction never committed fired',
   );
 });
@@ -226,7 +226,11 @@ test('A4: what no document explains is a visible gap, and a gap never fires', ()
 
 test('F4: a documented crossing between two undocumented writes still fires', () => {
   const documents = [
-    doc(12, { [reading]: [400, 600], [nextService]: [500, 550] }),
+    doc(12, {
+      [reading]: [400, 600],
+      [nextService]: [500, 550],
+      [ARCHIVED]: [false, false],
+    }),
     doc(13, { [reading]: [600, 100] }),
   ];
   const result = replay({ documents, current: at(14, 100, 550) });
@@ -243,6 +247,70 @@ test('F4: a documented crossing between two undocumented writes still fires', ()
     gap('gap.unobservable', 11),
     gap('gap.unobservable', 14),
   ]);
+});
+
+test('R1: a later backfill cannot prove both required fields were present at Alice’s write', () => {
+  const required = (fieldId: string) =>
+    ({ kind: 'required', schemaVersion: v6, operand: field(fieldId) }) as const;
+  const a = reading;
+  const b = nextService;
+  const result = replay({
+    predicate: {
+      kind: 'all',
+      schemaVersion: v6,
+      terms: [required(a), required(b)],
+    },
+    kinds: { [a]: { kind: 'text' }, [b]: { kind: 'text' } },
+    cursor: { revision: 1, archived: false, values: { [a]: 'x', [b]: null } },
+    documents: [
+      // r2 cleared A without a document. Alice then filled and cleared B.
+      doc(3, { [b]: [null, 'y'] }),
+      doc(4, { [b]: ['y', null] }),
+      // An unrevisioned backfill restored x before the r5 edit.
+      doc(5, { [a]: ['x', 'z'] }),
+    ],
+    current: { revision: 6, archived: false, values: { [a]: 'z', [b]: null } },
+  });
+  assert.deepEqual(result.edges, [], 'replay attributed a backfill to Alice');
+  assert.ok(
+    result.gaps.some((gap) => gap.fromRevision <= 3 && gap.toRevision >= 3),
+  );
+  assert.equal(result.truth, false);
+});
+
+test('R2: an engine creation without archive history exposes the unprovable rise after activation', () => {
+  const result = replay({
+    predicate: { kind: 'required', schemaVersion: v6, operand: field(reading) },
+    kinds: { [reading]: { kind: 'text' } },
+    cursor: null,
+    documents: [
+      // The engine created a live row at r1. A label edit committed before activation.
+      doc(2, {}, { at: '2026-11-28T12:00:00Z' }),
+      doc(3, { [reading]: [null, 'x'] }),
+      doc(4, { [reading]: ['x', null] }),
+    ],
+    current: { revision: 4, archived: false, values: { [reading]: null } },
+  });
+  assert.deepEqual(result.edges, []);
+  assert.deepEqual(
+    result.gaps,
+    [gap('gap.activation-unproven', 1, 2), gap('gap.unrevisioned', 3, 4)],
+    'an unknown historical archive status silently consumed the rise',
+  );
+  assert.equal(result.truth, false);
+});
+
+test('a comparison with a known NULL has unknown truth and cannot arm the next rise', () => {
+  const initial = replay({ cursor: at(10, null), current: at(10, null) });
+  assert.equal(initial.truth, null);
+  assert.deepEqual(initial.gaps, [gap('gap.unrevisioned', 10)]);
+  const filled = replay({
+    cursor: at(10, null),
+    current: at(11, 600),
+    documents: [doc(11, { [reading]: [null, 600] })],
+  });
+  assert.deepEqual(filled.edges, []);
+  assert.deepEqual(filled.gaps, [gap('gap.unobservable', 11)]);
 });
 
 test('A3/F3: a value that changed with no document recording it is a gap, never an edge at an unrelated write', () => {
@@ -294,14 +362,17 @@ test('F2: an executor change its document does not record is a visible gap, neve
       nextGeneration: 0,
     });
   // Posted before the first poll (a baseline) and after one (a cursor).
-  for (const result of [
-    bill(null),
-    bill({ revision: 1, values: { [currency]: null }, archived: false }),
+  for (const cursor of [
+    null,
+    { revision: 1, values: { [currency]: null }, archived: false },
   ]) {
+    const result = bill(cursor);
     assert.deepEqual(result.edges, [], 'an unrecorded change fired');
     assert.deepEqual(
       result.gaps,
-      [gap('gap.unrevisioned', 2)],
+      cursor
+        ? [gap('gap.unrevisioned', 2)]
+        : [gap('gap.activation-unproven', 1), gap('gap.unrevisioned', 2)],
       'an unrecorded executor change was carried silently',
     );
     assert.equal(result.truth, true);

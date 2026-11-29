@@ -141,7 +141,7 @@ CREATE TABLE platform.workflow_condition_states (
   cursor_revision bigint NOT NULL CHECK (cursor_revision >= 0),
   cursor_operands jsonb NOT NULL CHECK (jsonb_typeof(cursor_operands) = 'object'),
   cursor_archived boolean NOT NULL,
-  cursor_truth boolean NOT NULL,
+  cursor_truth boolean, -- NULL when the stored predicate is unknown
   edge_revision bigint,
   next_generation integer NOT NULL DEFAULT 0 CHECK (next_generation >= 0),
   release_id uuid NOT NULL,
@@ -377,6 +377,48 @@ DECLARE d platform.workflow_definitions; spec jsonb; column_spec jsonb; field te
     encode(sha256(convert_to(jsonb_build_array(d.record_type, d.condition)::text, 'UTF8')), 'hex'),
     d.condition->>'rearm', types, first_fence, first_at; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.workflow_condition_source(uuid, uuid, text) FROM PUBLIC;
+
+-- A capacity-deferred condition instance outlives the lock taken by
+-- workflow_condition_commit. The capacity trigger (workflow_limit_start)
+-- runs first: only an admitted retry reaches this trigger as 'started'.
+ALTER TABLE platform.workflow_deferred_starts
+  DROP CONSTRAINT workflow_deferred_starts_disposition_check,
+  ADD CONSTRAINT workflow_deferred_starts_disposition_check CHECK (disposition IN
+    ('deferred', 'rate-limit-overflow', 'started', 'dismissed', 'activation-discarded', 'record-archived'));
+
+CREATE FUNCTION north_star_internal.workflow_recheck_condition_start() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE occurrence platform.record_creation_occurrences; source record; live boolean; BEGIN
+  SELECT c.* INTO occurrence
+    FROM platform.workflow_deferred_starts AS q
+    JOIN platform.workflow_instances AS i USING (tenant_id, environment_id, instance_id, workflow_id)
+    JOIN platform.record_creation_occurrences AS c
+      ON (c.tenant_id, c.environment_id, c.occurrence_id, c.company_id, c.record_type, c.record_id) =
+         (i.tenant_id, i.environment_id, i.creation_occurrence_id, i.legal_entity_id, i.record_type, i.trigger_record_id)
+   WHERE (q.tenant_id, q.environment_id, q.instance_id, q.workflow_id, q.pointer_id, q.fence) =
+         (NEW.tenant_id, NEW.environment_id, NEW.instance_id, NEW.workflow_id, NEW.pointer_id, NEW.initial_fence)
+     AND q.disposition = 'started' AND c.kind = 'condition'
+     AND NOT EXISTS (SELECT FROM platform.workflow_runs AS r
+                      WHERE (r.tenant_id, r.environment_id, r.instance_id) =
+                            (q.tenant_id, q.environment_id, q.instance_id));
+  IF NOT FOUND THEN RETURN NEW; END IF;
+  SELECT * INTO STRICT source FROM north_star_internal.workflow_condition_source(
+    NEW.tenant_id, NEW.environment_id, NEW.workflow_id)
+    WHERE record_type = occurrence.record_type AND release_id = NEW.release_id;
+  EXECUTE format(
+    'SELECT r.archived_at IS NULL FROM north_star_module.%I AS r
+      WHERE (r.tenant_id, r.environment_id, r.legal_entity_id, r.%I) = ($1, $2, $3, $4)
+      FOR SHARE OF r', source.physical_table, source.identity_column)
+    INTO STRICT live USING NEW.tenant_id, NEW.environment_id, occurrence.company_id, occurrence.record_id;
+  IF live THEN RETURN NEW; END IF;
+  INSERT INTO platform.workflow_record_start_skips (tenant_id, environment_id, occurrence_id, workflow_id, reason)
+    VALUES (NEW.tenant_id, NEW.environment_id, occurrence.occurrence_id, NEW.workflow_id, 'record-archived');
+  UPDATE platform.workflow_deferred_starts SET disposition = 'record-archived'
+    WHERE (tenant_id, environment_id, instance_id) = (NEW.tenant_id, NEW.environment_id, NEW.instance_id);
+  RETURN NULL; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.workflow_recheck_condition_start() FROM PUBLIC;
+CREATE TRIGGER workflow_recheck_condition_start BEFORE INSERT ON platform.workflow_runs
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.workflow_recheck_condition_start();
 
 -- The records of one active condition workflow whose revision, stored
 -- operands or archive state differ from their state's cursor, or that have

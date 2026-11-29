@@ -146,6 +146,11 @@
           "file": "test/postgres/workflow-condition.test.ts",
           "name": "F8: a company twin is a visible gap, never a row deferred on every poll",
           "expected": "Expected values to be strictly deep-equal:"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F1: only a writer transaction’s final committed value counts, its undocumented bumps included",
+          "expected": "Expected values to be strictly deep-equal:"
         }
       ]
     },
@@ -265,7 +270,7 @@
       "claim": "F2/F3: a value that changed where no document records it (a backfill under an unrelated write, an executor's unrecorded side-change) is a visible gap, never an edge at the unrelated write and never a silent carry.",
       "file": "packages/canonical-model/src/workflow-condition.ts",
       "original": "          if (documented(revision)) unexplained.add(revision);",
-      "replacement": "          if (documented(revision)) void revision;",
+      "replacement": "          if (documented(revision)) set(revision, b.value);",
       "test": {
         "files": [
           "test/postgres/workflow-condition.test.ts",
@@ -276,12 +281,12 @@
         {
           "file": "test/postgres/workflow-condition.test.ts",
           "name": "F3: a backfill under an unrelated write is a visible gap, never an edge at that write",
-          "expected": "a backfilled value fired as an unrelated write"
+          "expected": "Expected values to be strictly deep-equal:"
         },
         {
           "file": "test/unit/workflow-condition-replay.test.ts",
           "name": "A3/F3: a value that changed with no document recording it is a gap, never an edge at an unrelated write",
-          "expected": "a backfilled value fired as an unrelated write"
+          "expected": "Expected values to be strictly deep-equal:"
         },
         {
           "file": "test/unit/workflow-condition-replay.test.ts",
@@ -307,11 +312,6 @@
           "file": "test/postgres/workflow-condition.test.ts",
           "name": "the commit locks the state, then the record, and declines a record that moved after the page",
           "expected": "the next poll replays from the cursor"
-        },
-        {
-          "file": "test/postgres/workflow-condition.test.ts",
-          "name": "F4: a documented crossing between two undocumented writes fires, attributed to its writer",
-          "expected": "a provable rise inside a gap was dropped"
         },
         {
           "file": "test/unit/workflow-condition-replay.test.ts",
@@ -356,6 +356,11 @@
           "file": "test/postgres/workflow-condition.test.ts",
           "name": "F6: the archive state is replayed, and an archived record starts nothing",
           "expected": "a restore of a true record was not an edge"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "R3: rearchiving a capacity-deferred restore closes it with a visible skip",
+          "expected": "the restore did not reach capacity admission"
         }
       ]
     },
@@ -446,6 +451,59 @@
           "file": "test/postgres/workflow-condition.test.ts",
           "name": "F10: a crossing while the trigger was gone never fires after it comes back",
           "expected": "a crossing while the trigger was gone fired"
+        }
+      ]
+    },
+    {
+      "name": "x4c-no-interpolation-across-missing-revision",
+      "claim": "R1: a missing revision cuts off carried operands and archive status even when later observations agree.",
+      "file": "packages/canonical-model/src/workflow-condition.ts",
+      "original": "          if (!documented(at)) break;",
+      "replacement": "          if (!documented(at)) void at;",
+      "test": {
+        "files": ["test/unit/workflow-condition-replay.test.ts"],
+        "namePattern": "R1"
+      },
+      "kills": [
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "R1: a later backfill cannot prove both required fields were present at Alice’s write",
+          "expected": "replay attributed a backfill to Alice"
+        }
+      ]
+    },
+    {
+      "name": "x4c-unknown-history-visible",
+      "claim": "R2: committed documents with unknown historical truth leave a visible gap covering the unprovable write.",
+      "file": "packages/canonical-model/src/workflow-condition.ts",
+      "original": "    if (hidden || unexplained.has(revision) || unknown) {",
+      "replacement": "    if (hidden || unexplained.has(revision)) {",
+      "test": {
+        "files": ["test/unit/workflow-condition-replay.test.ts"],
+        "namePattern": "R2"
+      },
+      "kills": [
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "R2: an engine creation without archive history exposes the unprovable rise after activation",
+          "expected": "an unknown historical archive status silently consumed the rise"
+        }
+      ]
+    },
+    {
+      "name": "x4c-deferred-start-live-record",
+      "claim": "R3: the actual capacity admission rechecks the locked company record and records a terminal skip if it has been archived.",
+      "file": "db/migrations/0088_condition_trigger_states.sql",
+      "original": "  IF live THEN RETURN NEW; END IF;",
+      "replacement": "  IF live IS NOT NULL THEN RETURN NEW; END IF;",
+      "test": {
+        "files": ["test/postgres/workflow-condition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "R3: rearchiving a capacity-deferred restore closes it with a visible skip",
+          "expected": "a deferred restore started on a rearchived record"
         }
       ]
     }

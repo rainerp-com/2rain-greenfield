@@ -16,7 +16,7 @@ the branch, renumbered at merge; reader rung = workflow-trigger family top + 1 (
   operand whose truth can change without a row revision (the binder's context dependencies, by name).
 - the definition stores `{condition, rearm, operands}` (operands = each watched field's id, type and column) in one
   `condition jsonb` column, appended to the digest and approval binding only when present (as X4-date's `schedule`).
-- Truth is three-valued; `unknown` counts as not-true. An edge is a committed not-true -> true step.
+- Truth is three-valued. Only a proven false → true transition can fire (§4).
 
 ## 2. Committed values only (A1)
 - Evaluation is in the READ COMMITTED scoped worker, on stored rows and SUCCEEDED change documents only. A rolled-back
@@ -50,16 +50,20 @@ page; the replay never sees a truncated window):
 - Observations: the cursor's stored values (operands and archive state), each document's old and new values, the stored
   row. The archive state is replayed beside the operands (F6: documents record an archive or restore as
   `archiveStatus`).
-- Between two observations of a field the value is carried only when both agree and at most one undocumented revision
-  lies between (one write cannot both change a value and restore it; bumps inside one writer transaction do not count).
-  Two or more undocumented revisions leave it unknown in between. The archive flag is carried between equal
-  observations (an archive and its restore both hidden in undocumented writes is owed).
+- Replay uses three values (X4C-check R1/R2). Each operand and the archive flag must be established by the cursor
+  or a SUCCEEDED document and carried only through an unbroken sequence of documents. An undocumented revision
+  ends that evidence for every field. A later edit's old value describes the input to that edit alone. Matching
+  endpoints cannot fill intervening holes. Without a creation document the initial archive status is unknown.
+- An unknown input makes the historical condition UNKNOWN. UNKNOWN never fires or counts as false. Every possibly
+  committed UNKNOWN after activation leaves a visible gap, including a rise followed by a fall before the first poll.
+  The commit re-baselines from the locked stored row. A stored predicate that still evaluates to unknown has NULL
+  cursor truth. Known absence follows the predicate language (`required` is false for NULL, a comparison is unknown).
 - A field that differs between two observations with no document recording the change is unexplained across the
   revisions between: a backfill under Alice's label edit (F3), a posting executor that sets a currency its document does
   not record (F2). Those revisions are a visible `gap.unrevisioned`; the stored value is baselined; nothing fires at the
   unrelated write.
 - An edge is a committed (final), documented, explained write whose truth is true while every possibly-committed state
-  since the last committed one is known false. A documented crossing between undocumented writes still fires (F4); a
+  since the last committed one is known false. A documented crossing between undocumented writes can fire once all inputs, including archive status, are established (F4). A
   documented rise followed only by known-true states is the first true write's (its transaction's final value is true
   whichever of those states it committed at). `eachTimeTurnsTrue` owes one generation per edge; `once` only generation 0.
 - Everything else that could rise is a visible gap row (company, record, revision range), and a gap NEVER fires: every
@@ -95,7 +99,9 @@ the same transaction. If anything moved, nothing is written and the next poll re
 - An executor side-write with no document is a gap and never fires, so it cannot loop. (The earlier `untraceable-repeat`
   skip is gone with the undocumented edge.) Provenance through executor side-writes is owed.
 - F6: an edge owed to a record that is archived at the commit is named and its start is a visible `record-archived`
-  skip (the commit holds the record `FOR SHARE` at the archive state it re-checked).
+  skip (the commit holds the record `FOR SHARE` at the archive state it re-checked). On a capacity retry, admission
+  locks the occurrence’s company-scoped record again before inserting the run. A rearchived record closes the
+  deferred start with the same visible skip in that transaction (R3).
 
 ## 7. Activation baseline (A7, F10)
 - A row with no state (or a new condition digest, a closed state, or a cursor from before the trigger's unbroken
