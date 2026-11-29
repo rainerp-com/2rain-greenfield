@@ -142,7 +142,7 @@
         {
           "file": "test/architecture/test-reachability.test.ts",
           "name": "no general PostgreSQL shard is estimated over its time budget",
-          "expected": "an estimated file (a // postgres-suite: tag) names a suite no shard producer runs"
+          "expected": "an estimated file \\(a // postgres-suite: tag\\) names a suite no shard producer runs"
         }
       ]
     }
