@@ -42,7 +42,7 @@ Until the build proves the migration case, PRs carrying a migration use the trai
 Branch ruleset on `main` (Settings > Rules > Rulesets, target `main`, enforcement active):
 - Require a pull request before merging: yes; required approvals 0 (lanes and orchestrator are the reviewers; Fable results are recorded in the PR).
 - Require status checks to pass: `CI gate` (from workflow CI); "require branches to be up to date": off (the queue does this).
-- Require merge queue: merge method MERGE (merge commit), build concurrency 5, minimum group size 1, maximum group size 5 (build mode; the train cap is already lifted), wait time 5 minutes, status check timeout 60 minutes, "only merge non-failing pull requests" (ALLGREEN).
+- Require merge queue: merge method MERGE (merge commit), build concurrency 2, minimum group size 1, maximum group size 2 for the pilot, then at most 3 (section 10), wait time 5 minutes, status check timeout 60 minutes, "only merge non-failing pull requests" (ALLGREEN).
 - Block force pushes and deletions on main.
 - Bypass list: the orchestrator's account (repository admin role), so the train fallback can still fast-forward main after `check-merge-window`. Nobody else bypasses.
 
@@ -62,3 +62,19 @@ Pilot on two non-Critical packets that are ready at the time (no migration, no r
 Q1. Is forcing full on every merge group right, or should a docs-only group run quick (the queue cannot merge on a quick-only required check unless `CI gate` accepts quick for docs-only ranges)? Recommended: full always in the pilot; revisit after measuring.
 Q2. Admin bypass for the train fallback vs. removing direct pushes entirely. Recommended: keep bypass until the pilot passes.
 Q3. Group size 5 vs 3 (a red group re-tests the PRs ahead; larger groups waste more on a red). Recommended: 5 in build mode.
+
+## 10. Design read (Fable, PROCEED WITH AMENDMENTS; /home/rvham/2rain-missions/MERGE-QUEUE-1-design-read.result.txt) — rulings
+
+All adopted as written (lead, area M, safest option):
+- A1. Full is forced, and `CI gate` requires tier full, whenever `GITHUB_REF` starts with `refs/heads/gh-readonly-queue/`, whatever the event (a quick dispatch on a queue ref must not green the gate). Control 5.
+- A2. `CI gate` needs `[select, promote, reachability]`; passes only on (promote=false and reachability success) or (pull_request event, not a queue ref, promote=true, promote success, reachability skipped). Control 2 mutates both the result check and the `if: always()`.
+- A3. `decideReuse` for a merge_group run also requires the job `Executed-file reachability (full <sha>)` to have succeeded (as `exactFull` does); controls cover a failed merge_group run named `CI full` and a merge_group run at another head_sha.
+- A4. Pilot success adds: main's tip equals the merge_group head_sha, each merged commit has two parents with main first; otherwise stop and report.
+- A5. The bypass does not separate lanes from the orchestrator (one GitHub account). The lane rules text says a lane never pushes main, never uses `--admin` or the bypass, and check-merge-window stays mandatory before any direct push.
+- A6. Section 3 also lists check-merge-window's red-main rule; it is kept because every merge group is full (Q1).
+- A7. check-merge-window refuses a train candidate when a commit in base..candidate is reachable from a live `refs/heads/gh-readonly-queue/main/*` ref (via `git ls-remote`), replacing the section 3 line.
+- A8. PRs that touch `.github/` or a Critical gate pathspec are queued only by the orchestrator after their Critical read.
+- A9. Migration and rung PRs go by train until control 4 is green and HOT-FILES-1 is on main. Control 4 declares loadMigrations' "migration stream must be contiguous" message.
+- A10. Records carry the PR run URL before queueing (no `CI tier: pending`); ledger and review-log rows go in one orchestrator batch, landed by train fallback (bypass push after check-merge-window). quality's whitespace check uses `github.event.merge_group.base_sha` for merge_group.
+- Correction to section 1: each queued PR gets its own cumulative full run (N PRs = N full runs); the gain is no integrator and no serial waiting, not fewer runs.
+- Q1 full on every merge group, kept after the pilot. Q2 keep the bypass until the pilot passes (A5). Q3 build concurrency 2 and maximum group size 2 for the pilot, then at most 3.
