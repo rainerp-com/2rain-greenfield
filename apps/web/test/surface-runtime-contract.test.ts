@@ -15,6 +15,7 @@ import {
 } from '../src/surface-client.js';
 
 import {
+  CanonicalIdSchema,
   STATUS_ROLES,
   baseLayout,
   layoutDigest,
@@ -2466,7 +2467,7 @@ test('the task rows, alert and progression lay out at phone width without a side
     '.composition-alert{grid-column:1/-1;',
     '.composition-progression{grid-column:1/-1;',
     '.composition-progression-next>div{flex:1 1 16rem;min-width:0}',
-    '.data-table-wrap tr[data-compact-card=true] td{display:grid;',
+    '.data-table-wrap:not([data-compact=scrollTable]) tr[data-compact-card=true]{display:flex;',
   ])
     assert.ok(source.includes(rule), rule);
   const composition = readFileSync(
@@ -3289,7 +3290,37 @@ test('a field-scoped section renders its rows, asks for a company it lacks and r
   assert.match(ready, /<strong>CAL-WH<\/strong>/u);
   assert.match(
     ready,
-    /data-column-label="Available" data-column-priority="20" data-cell-role="quantity">12<\/td>/u,
+    /data-column-label="Available" data-column-priority="20" data-cell-role="quantity" data-card-slot="fact-1">12<\/td>/u,
+  );
+  // A tenant may rank later columns ahead of earlier ones on the card.
+  const extra = [15, 5, 25].map((priority, index) => ({
+    ...composition.children[0]!.columns[1]!,
+    columnId: CanonicalIdSchema.parse(id('column', `reading_${index}`)),
+    label: `Reading ${index}`,
+    orderKey: 30 + index,
+    presentation: { role: 'quantity' as const, priority },
+  }));
+  const rankedData = data({ rows: [row], status: 'ready' });
+  const child = rankedData.children[0]!;
+  child.definition = {
+    ...child.definition,
+    columns: [...child.definition.columns, ...extra],
+  };
+  // The plain table keeps declaration order, even where card rank differs.
+  const card = renderCompositionChildren(rankedData);
+  const facts = [
+    ...card.matchAll(
+      /<td data-column-label="([^"]+)"[^>]*data-card-slot="([^"]+)"/gu,
+    ),
+  ];
+  assert.deepEqual(
+    facts.map(([, label, slot]) => [label, slot]),
+    [
+      ['Available', 'fact-3'],
+      ['Reading 0', 'fact-2'],
+      ['Reading 1', 'fact-1'],
+      ['Reading 2', 'rest'],
+    ],
   );
   assert.match(ready, /About these quantities/u);
   // No selection column: the section is read-only.
