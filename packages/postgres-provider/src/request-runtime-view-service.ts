@@ -3,6 +3,10 @@ import {
   hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
 import {
+  hasTransitionGuards,
+  TRANSITION_GUARD_OPERATION_READER,
+} from '../../canonical-model/src/formula-validation-bindings.js';
+import {
   DOCUMENT_TAX_OPERATION_READER,
   hasDocumentTaxes,
 } from '../../canonical-model/src/document-tax.js';
@@ -1118,29 +1122,34 @@ function definitionFromSnapshotRows(
     throw malformedProjection(
       'Open item posting disagrees with its declaration.',
     );
+  // X3: the transition-guard reader tops the ladder (A11).
+  const transitionGuards = hasTransitionGuards(declarations.definition);
   if (
-    hasOpenItemPostings(declarations.definition)
-      ? operationFloor !== OPEN_ITEM_POSTING_READER
-      : documentTaxes
-        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-        : lineTransitions
-          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-          : documentPosting
-            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-            : openItems
-              ? operationFloor !== OPEN_ITEM_OPERATION_READER
-              : lineTotals.operation
-                ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                : templates
-                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                  : booking
-                    ? operationFloor !== expectedBookingFloor
-                    : operationFloor >= BOOKING_OPERATION_READER
+    transitionGuards
+      ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
+      : hasOpenItemPostings(declarations.definition)
+        ? operationFloor !== OPEN_ITEM_POSTING_READER
+        : documentTaxes
+          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+          : lineTransitions
+            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+            : documentPosting
+              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+              : openItems
+                ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                : lineTotals.operation
+                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                  : templates
+                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                    : booking
+                      ? operationFloor !== expectedBookingFloor
+                      : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
     );
   const consumesRules = operationConsumesRules({
+    transitionGuards,
     lineTransitions,
     otherFeature:
       documentPosting ||
@@ -1294,10 +1303,14 @@ function definitionFromSnapshotRows(
  * higher feature (a line transition, or any other feature) accounts for it.
  */
 export function operationConsumesRules(features: {
+  /** X3: a guarded release consumes its rules whatever else rides along. */
+  readonly transitionGuards?: boolean;
   readonly lineTransitions: boolean;
   readonly otherFeature: boolean;
   readonly operationFloor: number;
 }): boolean {
+  if (features.transitionGuards)
+    return features.operationFloor === TRANSITION_GUARD_OPERATION_READER;
   return (
     !features.lineTransitions &&
     !features.otherFeature &&

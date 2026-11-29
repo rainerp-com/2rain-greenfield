@@ -123,7 +123,11 @@ import {
   parseCalculatedDisplayProjection,
   projectCalculatedDisplay,
 } from '../../canonical-model/src/calculated-display-projection.js';
-import { bindLiteralValidation } from '../../canonical-model/src/formula-validation-bindings.js';
+import {
+  bindLiteralValidation,
+  hasTransitionGuards,
+  TRANSITION_GUARD_OPERATION_READER,
+} from '../../canonical-model/src/formula-validation-bindings.js';
 import { parseFormulaValidationBindings } from '../../canonical-model/src/formula-validation-projection.js';
 import {
   LITERAL_VALIDATION_OPERATION_READER,
@@ -1375,29 +1379,32 @@ function verifyFormulaProjectionReference(
     // G12: the open-item posting reader tops the ladder, then the document-tax
     // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
     // document-posting reader (DOCUMENT-POSTING).
-    (hasOpenItemPostings(normalized)
-      ? operationFloor !== OPEN_ITEM_POSTING_READER
-      : hasDocumentTaxes(normalized)
-        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-        : lineTransitionGuards(
-              parseNormalizedApplicationPackageJson(revision.desiredState),
-            ).size > 0
-          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-          : hasDocumentPosting(normalized)
-            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-            : openItems
-              ? operationFloor !== OPEN_ITEM_OPERATION_READER
-              : lineTotals.operation
-                ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                : hasRecordTemplateBinding(normalized)
-                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                  : hasBookingOperations(normalized)
-                    ? operationFloor !== bookingReaderFloor(normalized)
-                    : rules.length
-                      ? operationFloor !==
-                        requiredFormulaValidationOperationReader(rules)
-                      : operationFloor >=
-                        LITERAL_VALIDATION_OPERATION_READER) ||
+    // X3: the transition-guard reader tops the ladder (A11).
+    (hasTransitionGuards(normalized)
+      ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
+      : hasOpenItemPostings(normalized)
+        ? operationFloor !== OPEN_ITEM_POSTING_READER
+        : hasDocumentTaxes(normalized)
+          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+          : lineTransitionGuards(
+                parseNormalizedApplicationPackageJson(revision.desiredState),
+              ).size > 0
+            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+            : hasDocumentPosting(normalized)
+              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+              : openItems
+                ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                : lineTotals.operation
+                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                  : hasRecordTemplateBinding(normalized)
+                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                    : hasBookingOperations(normalized)
+                      ? operationFloor !== bookingReaderFloor(normalized)
+                      : rules.length
+                        ? operationFloor !==
+                          requiredFormulaValidationOperationReader(rules)
+                        : operationFloor >=
+                          LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     (hasBookingAvailability(normalized)
       ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
