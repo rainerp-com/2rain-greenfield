@@ -379,9 +379,30 @@ export function normalizeApplicationPackage(
         ),
       }),
     ...(authored.languageVersion === 'v6' &&
+      authored.openItemPostings && {
+        openItemPostings: authored.openItemPostings
+          .map((rule) => ({
+            ...rule,
+            counterRole: {
+              ...rule.counterRole,
+              allowedRoleIds: [...rule.counterRole.allowedRoleIds].sort(
+                compareCodeUnits,
+              ),
+            },
+          }))
+          .sort((a, b) => compareCodeUnits(a.id, b.id)),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.openItemApplications && {
         openItemApplications: [...authored.openItemApplications].sort(
           (left, right) => compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
+    // TAX-2: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.documentTaxes && {
+        documentTaxes: [...authored.documentTaxes].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
     ...(roleNarrowings && {

@@ -3,6 +3,10 @@ import {
   hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
 import {
+  DOCUMENT_TAX_OPERATION_READER,
+  hasDocumentTaxes,
+} from '../../canonical-model/src/document-tax.js';
+import {
   lineTotalsReaderFloors,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
@@ -12,8 +16,15 @@ import {
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
   declaresOpenItems,
+  hasOpenItemPostings,
+  openItemPostingCatalogMatches,
+  OPEN_ITEM_POSTING_READER,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
+import {
+  LINE_TRANSITION_OPERATION_READER,
+  lineTransitionGuards,
+} from '../../canonical-model/src/line-rows.js';
 import {
   hasRecordTemplateBinding,
   RECORD_TEMPLATE_OPERATION_READER,
@@ -40,6 +51,8 @@ import {
   CONNECTOR_PAYLOAD,
   BOOKING_OPERATION_READER,
   BOOKING_USAGE_QUERY_READER,
+  BOOKING_AVAILABILITY_QUERY_READER,
+  hasBookingAvailability,
   hasBookingUsage,
   bookingReaderFloor,
 } from '@north-star/canonical-model';
@@ -1091,32 +1104,57 @@ function definitionFromSnapshotRows(
   // DOCUMENT-POSTING: the document-posting reader tops the ladder, then the
   // open-item reader (OPEN-ITEM-1).
   const documentPosting = hasDocumentPosting(operation.payload);
+  // TAX-2: the document-tax reader tops it, then the line-transition reader
+  // (LINE-ROWS-1).
+  const documentTaxes = hasDocumentTaxes(declarations.definition);
+  const lineTransitions =
+    lineTransitionGuards(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+    ).size > 0;
+  if (
+    !openItemPostingCatalogMatches(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+    )
+  )
+    throw malformedProjection(
+      'Open item posting disagrees with its declaration.',
+    );
   if (
     // X12: a derived chain's reader tops the ladder.
     lineTotals.chained
       ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-      : documentPosting
-        ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-        : openItems
-          ? operationFloor !== OPEN_ITEM_OPERATION_READER
-          : lineTotals.operation
-            ? operationFloor !== LINE_TOTALS_OPERATION_READER
-            : templates
-              ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-              : booking
-                ? operationFloor !== expectedBookingFloor
-                : operationFloor >= BOOKING_OPERATION_READER
+      : hasOpenItemPostings(declarations.definition)
+        ? operationFloor !== OPEN_ITEM_POSTING_READER
+        : documentTaxes
+          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+          : lineTransitions
+            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+            : documentPosting
+              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+              : openItems
+                ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                : lineTotals.operation
+                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                  : templates
+                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                    : booking
+                      ? operationFloor !== expectedBookingFloor
+                      : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
     );
-  const consumesRules =
-    !documentPosting &&
-    !openItems &&
-    !lineTotals.operation &&
-    !booking &&
-    !templates &&
-    operationFloor >= LITERAL_VALIDATION_OPERATION_READER;
+  const consumesRules = operationConsumesRules({
+    lineTransitions,
+    otherFeature:
+      documentPosting ||
+      openItems ||
+      lineTotals.operation ||
+      booking ||
+      templates,
+    operationFloor,
+  });
   const queryFloor = query.requiredRuntimeCapability?.minimumVersion ?? 0;
   // The query floor is the HIGHEST catalog feature present: optional
   // read-model dependencies, then booking owner usage, both read from the
@@ -1126,15 +1164,18 @@ function definitionFromSnapshotRows(
   const optionalDependencies = declaresOptionalReadModelDependency(
     isRecord(query.payload) ? query.payload.queries : undefined,
   );
+  // X12: the derived-total reader tops the query ladder.
   const featureFloor = lineTotals.derivedTotals
     ? DERIVED_TOTAL_QUERY_READER
-    : lineTotals.query
-      ? ROLLUP_QUERY_READER
-      : optionalDependencies
-        ? OPTIONAL_DEPENDENCY_QUERY_READER
-        : usage
-          ? BOOKING_USAGE_QUERY_READER
-          : 0;
+    : hasBookingAvailability(query.payload)
+      ? BOOKING_AVAILABILITY_QUERY_READER
+      : lineTotals.query
+        ? ROLLUP_QUERY_READER
+        : optionalDependencies
+          ? OPTIONAL_DEPENDENCY_QUERY_READER
+          : usage
+            ? BOOKING_USAGE_QUERY_READER
+            : 0;
   if (
     featureFloor
       ? queryFloor !== featureFloor
@@ -1157,7 +1198,8 @@ function definitionFromSnapshotRows(
   const consumesFormula =
     consumesRules ||
     consumesDisplays ||
-    ((documentPosting ||
+    ((lineTransitions ||
+      documentPosting ||
       templates ||
       booking ||
       usage ||
@@ -1181,7 +1223,8 @@ function definitionFromSnapshotRows(
         ({ rule }) => rule,
       );
       if (
-        (!documentPosting &&
+        (!lineTransitions &&
+          !documentPosting &&
           !templates &&
           !booking &&
           !lineTotals.operation &&
@@ -1252,6 +1295,22 @@ function definitionFromSnapshotRows(
     }),
     tenantId: context.tenantId,
   });
+}
+
+/**
+ * Whether the operation catalog's floor is carried by rule operands alone: no
+ * higher feature (a line transition, or any other feature) accounts for it.
+ */
+export function operationConsumesRules(features: {
+  readonly lineTransitions: boolean;
+  readonly otherFeature: boolean;
+  readonly operationFloor: number;
+}): boolean {
+  return (
+    !features.lineTransitions &&
+    !features.otherFeature &&
+    features.operationFloor >= LITERAL_VALIDATION_OPERATION_READER
+  );
 }
 
 function validateReleaseManifest(

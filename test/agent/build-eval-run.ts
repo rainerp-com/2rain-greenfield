@@ -1,7 +1,7 @@
 /**
  * AI-BUILD-1: the live module-building eval. LOCAL ONLY, against a fresh copy
  * of the local demo database per request; CI runs the same core with scripted
- * models (`test/postgres/build-eval.test.ts`).
+ * models (`test/postgres/build-eval-*.test.ts`).
  *
  *   NORTH_STAR_AGENT_KEY_FILE=/path/.env node --import tsx test/agent/build-eval-run.ts --cap 15
  *

@@ -286,7 +286,7 @@ test('added fields reuse one unit spelling and name a stored currency by ID', as
   assert.match(JSON.stringify(tare), /already written .{0,2}kg/u);
 });
 
-test('built-in record types, line tables and a missing currency field are named gaps', () => {
+test('built-in record types and a missing currency field are named gaps; a line table takes them later', () => {
   const refused = (chain: unknown[]) => {
     const result = customization.applyCustomizationPatches(
       base,
@@ -305,10 +305,11 @@ test('built-in record types, line tables and a missing currency field are named 
     ]),
     /built-in record types/u,
   );
-  // Slice 2: a line table declares these kinds when it is created; adding
-  // one to an existing line table stays a named gap.
-  assert.match(
-    refused([
+  // LINE-ROWS-1: a field added to an existing line table, of any kind, is
+  // entered in its header's editor like a field declared with the table.
+  const added = customization.applyCustomizationPatches(
+    base,
+    [
       shipmentType,
       {
         kind: 'addLineTable',
@@ -321,8 +322,26 @@ test('built-in record types, line tables and a missing currency field are named 
         entity: `${NS}:entity.custom_shipment_lines`,
         field: { label: 'Mass', type: 'quantity', scale: 1, unit: 'kg' },
       },
-    ]),
-    /added to an existing line table/u,
+    ].map(patch),
+  );
+  assert.equal(added.status, 'applied', JSON.stringify(added));
+  assert.ok(
+    (
+      added as unknown as {
+        authored: {
+          surfaces: {
+            surfaceId: string;
+            documentEditor?: { lineFields: { fieldId: string }[] };
+          }[];
+        };
+      }
+    ).authored.surfaces
+      .find(
+        (surface) => surface.surfaceId === `${NS}:surface.custom_shipment_form`,
+      )!
+      .documentEditor!.lineFields.some(
+        (field) => field.fieldId === `${NS}:field.custom_shipment_lines_mass`,
+      ),
   );
   assert.match(
     refused([

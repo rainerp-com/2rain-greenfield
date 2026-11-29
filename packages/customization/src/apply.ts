@@ -1,4 +1,6 @@
 import {
+  MAXIMUM_LINE_RELATIONS,
+  MAXIMUM_LIFECYCLE_STATES,
   RecordTemplateBindingSchema,
   templateBindingDigest,
   templateBindingConflict,
@@ -49,7 +51,11 @@ import type {
   SingleCustomizationPatch,
   UnsupportedCustomization,
 } from './patch.js';
-import { STORED_MONEY_CURRENCIES, unsupported } from './patch.js';
+import {
+  MAXIMUM_LIFECYCLE_TRANSITIONS,
+  STORED_MONEY_CURRENCIES,
+  unsupported,
+} from './patch.js';
 import type { DerivedValueTerm } from './derived-value.js';
 import {
   DEFAULT_MAXIMUM_LINES,
@@ -241,18 +247,33 @@ export function recordTypeEntityId(namespace: string, label: string): string {
   return `${namespace}:entity.${TENANT_LOCAL_PREFIX}${slug(label)}`;
 }
 
+/** The record type `addLineTable` creates for a header's lines. */
+export function lineTableEntityId(headerEntityId: string): string {
+  return `${headerEntityId}_lines`;
+}
+
+/**
+ * A link starts from a record type created in the same change: a new record
+ * type, or a new line table (LINE-ROWS-1). Links stay create-time only, so a
+ * published table never gains a relation column.
+ */
 export function checkCreateTimeLinks(
   change: CustomizationPatch,
 ): UnsupportedCustomization | null {
   const members = change.kind === 'changeSet' ? change.patches : [change];
   const newTypes: string[] = [];
   for (const member of members) {
-    if (member.kind === 'addRecordType') newTypes.push(member.label);
+    if (member.kind === 'addRecordType') newTypes.push(`label:${member.label}`);
+    if (member.kind === 'addLineTable')
+      newTypes.push(`entity:${lineTableEntityId(member.entity)}`);
     if (member.kind === 'addLink') {
       const namespace = member.entity.split(':', 1)[0]!;
       if (
-        !newTypes.some(
-          (label) => recordTypeEntityId(namespace, label) === member.entity,
+        !newTypes.some((created) =>
+          created.startsWith('entity:')
+            ? created.slice('entity:'.length) === member.entity
+            : recordTypeEntityId(namespace, created.slice('label:'.length)) ===
+              member.entity,
         )
       )
         return addLinkLaterRefusal();
@@ -330,6 +351,10 @@ export function applyOne(
       return addLineTable(authored, patch);
     case 'declareLifecycle':
       return declareLifecycle(authored, patch);
+    case 'extendLifecycle':
+      return extendLifecycle(authored, patch);
+    case 'declareDocumentTax':
+      return declareDocumentTax(authored, patch, previous);
     case 'addRecordTemplateBindingRevision': {
       const source = authored as unknown as TemplateSource;
       const form = list(authored, 'surfaces').find(
@@ -730,6 +755,8 @@ function addLink(
     );
   const namespace = namespaceOf(authored);
   const local = localOf(patch.entity);
+  if (isTenantId(patch.entity) && isLineEntity(authored, patch.entity))
+    return addLineLink(authored, patch);
   const surfaces = list(authored, 'surfaces');
   const surface = (role: string) =>
     surfaces.find(
@@ -851,6 +878,465 @@ function addLink(
   return null;
 }
 
+/**
+ * LINE-ROWS-1 (G3): a to-one link from a line row to any record type with a
+ * list and record page -- an invoice line's item, a rental line's unit, a
+ * receipt line's lot. The relation is the same reference relation a header
+ * link declares, so the compiler classifies its company semantics and the
+ * provider's foreign key keeps a company-owned line on targets of its own
+ * company. The line has no list or record page of its own: the link is
+ * chosen in the header's editor when the line is added (create-only, like a
+ * header link) and shown in the header page's line table through the
+ * target's List.
+ */
+function addLineLink(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'addLink' }>,
+): Outcome | null {
+  const namespace = namespaceOf(authored);
+  const lineLocal = localOf(patch.entity);
+  const relations = list(authored, 'relations');
+  const parentRelation = relations.find(
+    (relation) =>
+      relation.ownership === 'parentScopedChild' &&
+      (relation.sourceEntity as Json).targetId === patch.entity,
+  )!;
+  const parentRelationId = String(parentRelation.relationId);
+  const headerLocal = localOf(
+    String((parentRelation.targetEntity as Json).targetId),
+  );
+  const surfaces = list(authored, 'surfaces');
+  const form = surfaces.find(
+    (surface) =>
+      surface.surfaceId === `${namespace}:surface.${headerLocal}_form`,
+  );
+  const detail = surfaces.find(
+    (surface) =>
+      surface.surfaceId === `${namespace}:surface.${headerLocal}_detail`,
+  );
+  const editor = form?.documentEditor as Json | undefined;
+  const dataset = (
+    (detail?.composition as Json | undefined)?.children as Json[] | undefined
+  )?.find(
+    (child) =>
+      (child.parent as Json | undefined)?.relationId === parentRelationId,
+  );
+  if (!editor || !dataset)
+    return unsupported(
+      'links on this source record type',
+      'Choose a tenant record type with its own list and record page.',
+    );
+  if (patch.required && patch.entity === patch.target)
+    return unsupported(
+      'required links to the same record type',
+      'Make a link to the same record type optional so the first record can be created.',
+    );
+  const targetLabel = linkTarget(authored, patch.target);
+  if (!targetLabel)
+    return unsupported(
+      'link target without a readable list and record page',
+      'Choose a record type with a list and record page.',
+    );
+  const relationId = `${namespace}:relation.${lineLocal}_${slug(patch.label)}`;
+  if (relations.some((relation) => relation.relationId === relationId))
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      'These lines already have a link with that name.',
+    );
+  const existing = relations.filter(
+    (relation) =>
+      relation.ownership === 'reference' &&
+      (relation.sourceEntity as Json).targetId === patch.entity,
+  );
+  if (existing.length >= MAXIMUM_LINE_RELATIONS)
+    return unsupported(
+      'additional links on these lines',
+      `A line can carry ${String(MAXIMUM_LINE_RELATIONS)} links.`,
+    );
+  push(authored, 'relations', {
+    archiveBehavior: 'restrict',
+    cardinality: 'manyToOne',
+    joinEligibility: 'query',
+    kind: 'relationDefinition',
+    orderKey: nextOrder([parentRelation, ...existing]),
+    ownership: 'reference',
+    relationId,
+    required: patch.required ?? false,
+    schemaVersion: version,
+    sourceEntity: {
+      kind: 'entityReference',
+      schemaVersion: version,
+      targetId: patch.entity,
+    },
+    targetEntity: {
+      kind: 'entityReference',
+      schemaVersion: version,
+      targetId: patch.target,
+    },
+  });
+  editor.lineRelations = [
+    ...((editor.lineRelations as Json[] | undefined) ?? []),
+    {
+      fieldId: relationId,
+      label: patch.label,
+      reference: {
+        queryId: targetLabel.queryId,
+        getQueryId: targetLabel.getQueryId,
+        labelFieldIds: [targetLabel.fieldId],
+      },
+    },
+  ];
+  const columns = dataset.columns as Json[];
+  columns.push({
+    columnId: `${namespace}:column.${lineLocal}_link_${slug(patch.label)}`,
+    field: relationId,
+    label: patch.label,
+    orderKey: nextOrder(columns),
+    reference: {
+      query: {
+        kind: 'queryReference',
+        schemaVersion: version,
+        targetId: targetLabel.queryId,
+      },
+      labelField: {
+        kind: 'fieldReference',
+        schemaVersion: version,
+        targetId: targetLabel.fieldId,
+      },
+    },
+  });
+  return null;
+}
+
+/**
+ * LINE-ROWS-1 (G6c): a published lifecycle grows add-only. Existing states,
+ * actions, their ids, labels, order and the initial state are never touched;
+ * new states append after the last (orderKey = the highest + 10, read from
+ * the machine, so a replay cannot renumber), and the stored state field only
+ * widens, which storage admits as an additive enum change.
+ */
+function extendLifecycle(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'extendLifecycle' }>,
+): Outcome | null {
+  const entity = list(authored, 'entities').find(
+    (candidate) => candidate.entityId === patch.entity,
+  );
+  const machine = list(authored, 'stateMachines').find(
+    (candidate) => (candidate.entity as Json).targetId === patch.entity,
+  );
+  if (!entity || !isTenantId(patch.entity))
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      `There is no tenant record type ${patch.entity}.`,
+    );
+  if (!machine)
+    return unsupported(
+      'extending a lifecycle that does not exist',
+      'Declare a lifecycle on this record type first.',
+    );
+  const namespace = namespaceOf(authored);
+  const local = localOf(patch.entity);
+  const id = (kind: string, suffix = '') =>
+    `${namespace}:${kind}.${local}${suffix}`;
+  const reference = (kind: string, targetId: string) => ({
+    kind,
+    schemaVersion: version,
+    targetId,
+  });
+  const states = machine.states as Json[];
+  const transitions = machine.transitions as Json[];
+  const stateIdOf = new Map<string, string>(
+    states.map((state) => [slug(String(state.label)), String(state.stateId)]),
+  );
+  const newSlugs = patch.states.map((state) => slug(state.label));
+  const newTransitionSlugs = patch.transitions.map((transition) =>
+    slug(transition.label),
+  );
+  if (
+    firstDuplicate([...stateIdOf.keys(), ...newSlugs]) ||
+    firstDuplicate([
+      ...transitions.map((transition) => slug(String(transition.label))),
+      ...newTransitionSlugs,
+    ])
+  )
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      'Use names for the new states and actions that this lifecycle does not have yet.',
+    );
+  if (states.length + patch.states.length > MAXIMUM_LIFECYCLE_STATES)
+    return unsupported(
+      'lifecycles over twelve states',
+      `A lifecycle has at most ${String(MAXIMUM_LIFECYCLE_STATES)} states.`,
+    );
+  if (
+    transitions.length + patch.transitions.length >
+    MAXIMUM_LIFECYCLE_TRANSITIONS
+  )
+    return unsupported(
+      'lifecycles over twenty-four actions',
+      `A lifecycle has at most ${String(MAXIMUM_LIFECYCLE_TRANSITIONS)} actions.`,
+    );
+  for (const name of newSlugs) stateIdOf.set(name, id('state', `_${name}`));
+  if (
+    patch.transitions.some(
+      (transition) =>
+        !stateIdOf.has(slug(transition.from)) ||
+        !stateIdOf.has(slug(transition.to)) ||
+        slug(transition.from) === slug(transition.to),
+    )
+  )
+    return unsupported(
+      'invalid lifecycle state',
+      'Both ends of every new action must be a state of this lifecycle, and an action moves to a different state.',
+    );
+  const collision = lifecycleIdCollision(authored, [
+    ...newSlugs.map((name) => stateIdOf.get(name)!),
+    ...newTransitionSlugs.flatMap((name) => [
+      id('transition', `_${name}`),
+      id('permission', `_action_${name}`),
+      id('operation', `_action_${name}`),
+    ]),
+  ]);
+  if (collision)
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      `The name of a state or action is already used here (${collision}); choose another.`,
+    );
+  const lineHeader = lineTableHeader(authored, patch.entity);
+  const surfaces = list(authored, 'surfaces');
+  const detail = surfaces.find(
+    (surface) => surface.surfaceId === id('surface', '_detail'),
+  );
+  const composition = detail?.composition as Json | undefined;
+  const progression = (composition?.presentation as Json | undefined)
+    ?.progression as Json | undefined;
+  const stateFieldId = `${namespace}:derived_state_field.${String(machine.machineId).split(':')[1]}`;
+  let stateOrder = Math.max(
+    0,
+    ...states.map((state) => Number(state.orderKey)),
+  );
+  for (const [index, state] of patch.states.entries())
+    states.push({
+      kind: 'stateDefinition',
+      label: state.label,
+      orderKey: (stateOrder += 10),
+      schemaVersion: version,
+      stateId: stateIdOf.get(newSlugs[index]!)!,
+      terminal: true,
+    });
+  let transitionOrder = Math.max(
+    0,
+    ...transitions.map((transition) => Number(transition.orderKey)),
+  );
+  for (const [index, transition] of patch.transitions.entries()) {
+    const name = newTransitionSlugs[index]!;
+    const permissionId = id('permission', `_action_${name}`);
+    transitions.push({
+      fromState: reference(
+        'stateReference',
+        stateIdOf.get(slug(transition.from))!,
+      ),
+      kind: 'transitionDefinition',
+      label: transition.label,
+      orderKey: (transitionOrder += 10),
+      permission: reference('permissionReference', permissionId),
+      schemaVersion: version,
+      toState: reference('stateReference', stateIdOf.get(slug(transition.to))!),
+      transitionId: id('transition', `_${name}`),
+    });
+    push(authored, 'permissions', {
+      action: 'transition',
+      kind: 'permissionDefinition',
+      label: transition.label,
+      permissionId,
+      resource: reference('entityReference', patch.entity),
+      schemaVersion: version,
+    });
+    push(authored, 'operations', {
+      confirmation: 'humanRequired',
+      effect: {
+        kind: 'transitionStateEffect',
+        schemaVersion: version,
+        transition: reference(
+          'transitionReference',
+          id('transition', `_${name}`),
+        ),
+      },
+      kind: 'operationDefinition',
+      label: transition.label,
+      module: entity.module,
+      operationId: id('operation', `_action_${name}`),
+      permission: reference('permissionReference', permissionId),
+      precondition: statePrecondition(
+        stateFieldId,
+        stateIdOf.get(slug(transition.from))!,
+      ),
+      readBack: reference('queryReference', id('query', '_get')),
+      schemaVersion: version,
+      tier: 'o0',
+    });
+  }
+  // A state with an outgoing action is not terminal; a new action from an
+  // existing terminal state makes it non-terminal (nothing reads the flag
+  // but the schema and normalization).
+  for (const state of states)
+    state.terminal = !transitions.some(
+      (transition) => (transition.fromState as Json).targetId === state.stateId,
+    );
+  if (lineHeader) {
+    lineLifecycleSurface(
+      authored,
+      lineHeader.dataset!,
+      patch.entity,
+      stateFieldId,
+      patch.transitions.map((transition, index) => ({
+        label: transition.label,
+        slug: newTransitionSlugs[index]!,
+        from: stateIdOf.get(slug(transition.from))!,
+      })),
+    );
+    return null;
+  }
+  const listing = surfaces.find(
+    (surface) => surface.surfaceId === id('surface', '_list'),
+  )?.list as Json | undefined;
+  const status = (listing?.columns as Json[] | undefined)?.find(
+    (column) => column.field === stateFieldId,
+  );
+  if (status)
+    status.statusRoles = [
+      ...((status.statusRoles as Json[] | undefined) ?? []),
+      ...patch.states.flatMap((state, index) =>
+        state.role
+          ? [{ value: stateIdOf.get(newSlugs[index]!)!, role: state.role }]
+          : [],
+      ),
+    ];
+  if (progression) {
+    // Each new state is a step: a record in it is never shown on no step.
+    (progression.steps as Json[]).push(
+      ...patch.states.map((state, index) => ({
+        label: state.label,
+        current: [
+          {
+            value: { source: 'record', field: stateFieldId },
+            operator: 'equals',
+            compare: stateIdOf.get(newSlugs[index]!)!,
+          },
+        ],
+        complete: [],
+      })),
+    );
+  }
+  return null;
+}
+
+/** The first id among `ids` the definition already declares anywhere. */
+function lifecycleIdCollision(
+  authored: Json,
+  ids: readonly string[],
+): string | null {
+  const taken = new Set<string>();
+  for (const machine of list(authored, 'stateMachines')) {
+    taken.add(String(machine.machineId));
+    for (const state of machine.states as Json[])
+      taken.add(String(state.stateId));
+    for (const transition of machine.transitions as Json[])
+      taken.add(String(transition.transitionId));
+  }
+  for (const permission of list(authored, 'permissions'))
+    taken.add(String(permission.permissionId));
+  for (const operation of list(authored, 'operations'))
+    taken.add(String(operation.operationId));
+  return (
+    firstDuplicate([...ids]) ?? ids.find((value) => taken.has(value)) ?? null
+  );
+}
+
+/**
+ * LINE-ROWS-1 (G6): a line row's status as a column of its header page's
+ * line table, and each move as an action on the selected line, offered only
+ * from its from-state. The move's operation is the generic transition.
+ */
+function lineLifecycleSurface(
+  authored: Json,
+  dataset: Json,
+  lineEntityId: string,
+  stateFieldId: string,
+  moves: readonly { label: string; slug: string; from: string }[],
+): void {
+  const namespace = namespaceOf(authored);
+  const local = localOf(lineEntityId);
+  const columns = dataset.columns as Json[];
+  if (!columns.some((column) => column.field === stateFieldId))
+    columns.push({
+      columnId: `${namespace}:column.${local}-status`,
+      field: stateFieldId,
+      label: 'Status',
+      orderKey: nextOrder(columns),
+    });
+  dataset.presentation = {
+    ...((dataset.presentation as Json | undefined) ?? {}),
+    selection: 'explicit',
+  };
+  const headerDetail = list(authored, 'surfaces').find((surface) =>
+    (
+      (surface.composition as Json | undefined)?.children as Json[] | undefined
+    )?.includes(dataset),
+  )!;
+  const actions = (headerDetail.composition as Json).actions as Json[];
+  for (const move of moves)
+    actions.push({
+      actionId: `${namespace}:action.${local}_${move.slug}`,
+      conditions: [
+        {
+          value: { source: 'selected', field: stateFieldId },
+          operator: 'equals',
+          compare: move.from,
+        },
+      ],
+      datasetId: dataset.datasetId,
+      description: `${move.label} the selected line.`,
+      inputs: [],
+      label: move.label,
+      orderKey: nextOrder(actions),
+      presentation: { placement: 'selection' },
+      steps: [
+        {
+          stepId: `${namespace}:step.${local}_${move.slug}`,
+          operation: {
+            kind: 'operationReference',
+            schemaVersion: version,
+            targetId: `${namespace}:operation.${local}_action_${move.slug}`,
+          },
+          bindings: [
+            {
+              path: ['recordId'],
+              value: { source: 'selected', field: 'recordId' },
+            },
+            {
+              path: ['expectedRevision'],
+              value: { source: 'selected', field: 'revision' },
+            },
+          ],
+        },
+      ],
+    });
+}
+
+/** A record type whose rows belong to a parent record: a line table. */
+export function isLineEntity(
+  authored: Readonly<Json>,
+  entityId: string,
+): boolean {
+  return list(authored, 'relations').some(
+    (relation) =>
+      relation.ownership === 'parentScopedChild' &&
+      (relation.sourceEntity as Json).targetId === entityId,
+  );
+}
+
 export function linkTarget(authored: Readonly<Json>, entityId: string) {
   const namespace = entityId.split(':')[0];
   const local = localOf(entityId);
@@ -942,6 +1428,14 @@ function declareLifecycle(
       'first-party lifecycle changes',
       'Choose a tenant record type for this lifecycle.',
     );
+  // LINE-ROWS-1 (G6): a line row has no list or record page of its own, so
+  // its status and moves live in its header page's line table.
+  const lineHeader = lineTableHeader(authored, patch.entity);
+  if (lineHeader && (!lineHeader.dataset || !lineHeader.editor))
+    return unsupported(
+      'lifecycles on line tables',
+      'This line table has no line table on its header page to move lines from.',
+    );
   if (
     list(authored, 'stateMachines').some(
       (machine) => (machine.entity as Json).targetId === patch.entity,
@@ -991,6 +1485,23 @@ function declareLifecycle(
   const machineId = id('machine');
   const stateFieldId = `${namespace}:derived_state_field.${machineId.split(':')[1]}`;
   const entityRef = reference('entityReference', patch.entity);
+  // Ids are slugs of labels, and a line's ids extend its header's: "Lines
+  // out" on a header and "Out" on its lines would share one id. Any id this
+  // lifecycle would mint that already exists is refused, never re-pointed.
+  const collision = lifecycleIdCollision(authored, [
+    machineId,
+    ...stateSlugs.map((name) => stateRef(name).targetId),
+    ...transitionSlugs.flatMap((name) => [
+      id('transition', `_${name}`),
+      id('permission', `_action_${name}`),
+      id('operation', `_action_${name}`),
+    ]),
+  ]);
+  if (collision)
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      `The name of a state or action is already used here (${collision}); choose another.`,
+    );
   push(authored, 'stateMachines', {
     entity: entityRef,
     initialState: stateRef(initial),
@@ -1066,6 +1577,20 @@ function declareLifecycle(
       schemaVersion: version,
       selectionId: id('selection', `_${String(query.queryType)}_state`),
     });
+  }
+  if (lineHeader) {
+    lineLifecycleSurface(
+      authored,
+      lineHeader.dataset!,
+      patch.entity,
+      stateFieldId,
+      patch.transitions.map((transition, index) => ({
+        label: transition.label,
+        slug: transitionSlugs[index]!,
+        from: stateRef(slug(transition.from)).targetId,
+      })),
+    );
+    return null;
   }
   const surfaces = list(authored, 'surfaces');
   const detail = surfaces.find(
@@ -2121,18 +2646,22 @@ function addField(
         'decimal, money, quantity, currency and long-text fields on built-in record types',
         'Add these fields to your own record types for now.',
       );
-    if (
-      list(authored, 'relations').some(
-        (r) =>
-          r.ownership === 'parentScopedChild' &&
-          (r.sourceEntity as Json).targetId === entityId,
-      )
-    )
-      return unsupported(
-        'decimal, money, quantity, currency and long-text fields added to an existing line table',
-        'Declare these line fields when the line table is created; adding a field to an existing line table follows the line-table work.',
-      );
   }
+  const lineHeader = lineTableHeader(authored, entityId);
+  if (lineHeader && !lineHeader.editor)
+    return unsupported(
+      'fields on this line table',
+      'This line table has no document editor to enter the field in.',
+    );
+  if (
+    lineHeader &&
+    ((lineHeader.editor!.lineFields as Json[]).length >= 15 ||
+      (lineHeader.dataset?.columns as Json[] | undefined)?.length === 30)
+  )
+    return unsupported(
+      'additional fields on these lines',
+      'A line table holds fifteen entered fields.',
+    );
   const entityLocal = localOf(entityId);
   const fieldLocal = dateTime
     ? localOf(dateTime.fieldId)
@@ -2146,18 +2675,6 @@ function addField(
     return refusal(
       'CUSTOMIZE_DUPLICATE_LABEL',
       'A tenant date-time field ID starts with field.custom_.',
-    );
-  if (
-    dateTime &&
-    list(authored, 'relations').some(
-      (r) =>
-        r.ownership === 'parentScopedChild' &&
-        (r.sourceEntity as Json).targetId === entityId,
-    )
-  )
-    return refusal(
-      'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET',
-      'Lines cannot have date-time fields yet.',
     );
   if (
     address &&
@@ -2357,9 +2874,29 @@ function addField(
           .filter((selection) => (selection.field as Json).targetId !== fieldId)
           .map((selection, index) => {
             const id = (selection.field as Json).targetId;
-            const sibling = siblings.find((f) => f.fieldId === id)!;
+            const sibling = siblings.find((f) => f.fieldId === id);
+            // LINE-ROWS-1: a line table's list selects its lifecycle's
+            // derived state field, which is no stored field: its status.
+            if (
+              !sibling &&
+              id ===
+                `${namespace}:derived_state_field.machine.${entityLocal}` &&
+              list(authored, 'stateMachines').some(
+                (machine) => (machine.entity as Json).targetId === entityId,
+              )
+            )
+              return {
+                columnId: `${namespace}:column.${entityLocal}-status`,
+                field: id,
+                label: 'Status',
+                orderKey: (index + 1) * 10,
+                priority: index,
+                role: 'status',
+                sortable: true,
+                statusRoles: [],
+              };
             return {
-              ...listColumn(namespace, entityLocal, sibling, index),
+              ...listColumn(namespace, entityLocal, sibling!, index),
               role: index === 0 ? 'title' : 'value',
             };
           });
@@ -2409,7 +2946,231 @@ function addField(
       selectionId: `${namespace}:selection.${fieldLocal}_${plain ? String(query.queryType) : localOf(String(query.queryId))}`,
     });
   }
+  // LINE-ROWS-1: a field added to a line table is entered in its header's
+  // editor and shown in its header page's line table, as a field declared
+  // with the table is.
+  if (lineHeader && !bindExisting) {
+    const added = list(authored, 'fields').find(
+      (candidate) => candidate.fieldId === fieldId,
+    )!;
+    (lineHeader.editor!.lineFields as Json[]).push(
+      editorField(added, longTextFields(authored)),
+    );
+    if (lineHeader.dataset) {
+      const columns = lineHeader.dataset.columns as Json[];
+      columns.push({
+        columnId: `${namespace}:column.${fieldLocal}`,
+        field: fieldId,
+        label: field.label.trim(),
+        orderKey: nextOrder(columns),
+      });
+    }
+  }
   placeAddedLayoutField(authored as unknown as LayoutDefinition, fieldId);
+  return null;
+}
+
+/** A line table's header editor and the header page's dataset of its lines. */
+function lineTableHeader(
+  authored: Json,
+  entityId: string,
+): { editor: Json | undefined; dataset: Json | undefined } | null {
+  const parent = list(authored, 'relations').find(
+    (relation) =>
+      relation.ownership === 'parentScopedChild' &&
+      (relation.sourceEntity as Json).targetId === entityId,
+  );
+  if (!parent || !isTenantId(entityId)) return null;
+  const namespace = namespaceOf(authored);
+  const headerLocal = localOf(String((parent.targetEntity as Json).targetId));
+  const surfaces = list(authored, 'surfaces');
+  const surface = (role: string) =>
+    surfaces.find(
+      (candidate) =>
+        candidate.surfaceId === `${namespace}:surface.${headerLocal}_${role}`,
+    );
+  return {
+    editor: surface('form')?.documentEditor as Json | undefined,
+    dataset: (
+      (surface('detail')?.composition as Json | undefined)?.children as
+        Json[] | undefined
+    )?.find(
+      (child) =>
+        (child.parent as Json | undefined)?.relationId === parent.relationId,
+    ),
+  };
+}
+
+/** The `unsupported` capability a credit-side tax without its tax point names. */
+export const DOCUMENT_TAX_CREDIT_TAX_POINT_CAPABILITY =
+  'document tax on a credit without its tax point';
+
+/**
+ * TAX-2: declare tax on a document type that carries an issuing role with
+ * lines (an open item with lines and a document date). Adds a required "Tax
+ * code" text field on the line type, an optional "Tax" total on the document
+ * at the item's money scale and currency (the core writes it at issue, so no
+ * editor offers it), optionally a "Tax point" date and the line exemption
+ * pair, then appends the `documentTaxes` entry naming them. Field IDs are
+ * generated from the entity and these fixed labels, as every added field's.
+ */
+function declareDocumentTax(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'declareDocumentTax' }>,
+  previous: readonly SingleCustomizationPatch[],
+): Outcome | null {
+  const entityId = patch.entity;
+  const entity = list(authored, 'entities').find(
+    (candidate) => candidate.entityId === entityId,
+  );
+  const item = ((authored.openItems ?? []) as Json[]).find(
+    (candidate) => candidate.entityId === entityId,
+  );
+  const lines = item?.lines as Json | undefined;
+  const relation =
+    lines &&
+    list(authored, 'relations').find(
+      (candidate) => candidate.relationId === lines.relationId,
+    );
+  if (!entity || !item || !lines || !relation)
+    return unsupported(
+      'document tax on a document type without an issuing role with lines',
+      `${String(entity?.label ?? entityId)} is not an issued document with lines; tax is declared on one.`,
+    );
+  const label = String(entity.label);
+  if (
+    ((authored.documentTaxes ?? []) as Json[]).some(
+      (declared) => declared.entityId === entityId,
+    )
+  )
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      `${label} already declares tax.`,
+    );
+  if (item.documentDateFieldId === undefined)
+    return unsupported(
+      'document tax without a document date',
+      `${label} declares no document date, which the tax point falls back to.`,
+    );
+  if (item.side === 'credit' && patch.taxPoint !== true)
+    return unsupported(
+      DOCUMENT_TAX_CREDIT_TAX_POINT_CAPABILITY,
+      `${label} is a credit: set taxPoint so it carries the original document's date and reverses at the rate the original bore.`,
+    );
+  const lineEntityId = String((relation.sourceEntity as Json).targetId);
+  const total = list(authored, 'fields').find(
+    (field) => field.fieldId === item.totalFieldId,
+  );
+  const totalType = total?.fieldType as Json | undefined;
+  if (!total || totalType?.kind !== 'exactDecimalFieldType')
+    return unsupported(
+      'document tax on a document without an exact total',
+      `${label}'s total is not an exact amount, so its tax total has no scale to follow.`,
+    );
+  // The tax total follows the item's total: its currency when it is money,
+  // else its scale.
+  const amount = (
+    ((entity.reportSource as Json | undefined)?.amounts ?? []) as Json[]
+  ).find((candidate) => candidate.fieldId === item.totalFieldId);
+  const currency = amount?.currency as Json | undefined;
+  const taxTotal: CustomField =
+    currency?.kind === 'fixed'
+      ? {
+          label: 'Tax',
+          type: 'money',
+          currency: {
+            kind: 'fixed',
+            code: currency.currencyCode as keyof typeof CURRENCY_MINOR_UNITS_V0,
+          },
+        }
+      : currency?.kind === 'stored' && currency.via === undefined
+        ? {
+            label: 'Tax',
+            type: 'money',
+            currency: { kind: 'stored', fieldId: String(currency.fieldId) },
+          }
+        : { label: 'Tax', type: 'decimal', scale: Number(totalType.scale) };
+  const header: CustomField[] = [
+    taxTotal,
+    ...(patch.taxPoint === true
+      ? [{ label: 'Tax point', type: 'date' } as const]
+      : []),
+  ];
+  const lineFields: CustomField[] = [
+    { label: 'Tax code', type: 'text', required: true },
+    ...(patch.lineExemptions === true
+      ? [
+          { label: 'Exemption reason', type: 'text' } as const,
+          { label: 'Exempt components', type: 'text' } as const,
+        ]
+      : []),
+  ];
+  const added = (target: string, field: CustomField) => {
+    const outcome = addField(
+      authored,
+      { kind: 'addField', entity: target, field },
+      previous,
+    );
+    if (outcome) return outcome;
+    return list(authored, 'fields').find(
+      (candidate) =>
+        (candidate.entity as Json).targetId === target &&
+        candidate.label === field.label,
+    )!;
+  };
+  const headerIds: string[] = [];
+  for (const field of header) {
+    const result = added(entityId, field);
+    if (!('fieldId' in result)) return result as Outcome;
+    headerIds.push(String(result.fieldId));
+  }
+  const taxTotalFieldId = headerIds[0]!;
+  const taxTotalField = list(authored, 'fields').find(
+    (field) => field.fieldId === taxTotalFieldId,
+  )!;
+  if ((taxTotalField.fieldType as Json).scale !== totalType.scale)
+    return unsupported(
+      'document tax on a document whose total scale differs from its currency',
+      `${label}'s total is not at its currency's scale, so its tax total cannot follow it.`,
+    );
+  const lineDefinitions: Json[] = [];
+  for (const field of lineFields) {
+    const result = added(lineEntityId, field);
+    if (!('fieldId' in result)) return result as Outcome;
+    lineDefinitions.push(result);
+  }
+  for (const surface of list(authored, 'surfaces')) {
+    // The core writes the tax total at issue: it is nobody's input.
+    const editor = surface.documentEditor as Json | undefined;
+    if (editor && editor.parentRelationId === relation.relationId) {
+      for (const key of ['headerFields', 'createValues'])
+        if (Array.isArray(editor[key]))
+          editor[key] = (editor[key] as Json[]).filter(
+            (entry) => entry.fieldId !== taxTotalFieldId,
+          );
+    }
+    // LINE-ROWS-1: addField puts each line field in the header's editor and
+    // the record page's line table itself.
+  }
+  const [taxCode, reason, exempt] = lineDefinitions.map((field) =>
+    String(field.fieldId),
+  );
+  authored.documentTaxes = [
+    ...((authored.documentTaxes ?? []) as Json[]),
+    {
+      schemaVersion: version,
+      entityId,
+      lineTaxCodeFieldId: taxCode!,
+      ...(reason !== undefined && exempt !== undefined
+        ? {
+            lineExemptionReasonFieldId: reason,
+            lineExemptComponentsFieldId: exempt,
+          }
+        : {}),
+      ...(headerIds[1] !== undefined ? { taxPointFieldId: headerIds[1] } : {}),
+      taxTotalFieldId,
+    },
+  ];
   return null;
 }
 

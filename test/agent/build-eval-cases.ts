@@ -77,6 +77,8 @@ export const CAPABILITY_BUCKETS = {
   // UI-CUSTOM-1: what a declared tone cannot do (no motion, icons or styles).
   presentation:
     /\bflash|\bblink|\banimat|\bicons?\b|\bcss\b|\bcustom colou?r|\bstyles?\b/iu,
+  // TAX-2: tax on a type that is not an issued document with lines.
+  tax: /\btax(?:es|ed)?\b|\bgst\b|\bhst\b|\bvat\b/iu,
   // UI-CUSTOM-1 slice 1: a tone cannot compare with today yet.
   today:
     /\btoday\b|\bcurrent date\b|\bdate context|\boverdue|\brelative date/iu,
@@ -179,6 +181,16 @@ export type Expectation =
       /** The list surface local the map view is on starts with this. */
       readonly list: string;
       readonly label: readonly string[];
+    }
+  | {
+      /** TAX-2: document tax declared on an issued document type with lines. */
+      readonly outcome: 'documentTax';
+      /** The document type's entity local. */
+      readonly entity: string;
+      /** The request asks for a tax point date. */
+      readonly taxPoint: boolean;
+      /** The request asks for line exemptions. */
+      readonly lineExemptions: boolean;
     }
   | {
       /** REPORTS-1 slice 2: a grouped report, or a named measure. */
@@ -769,6 +781,50 @@ export const BUILD_CASES: readonly BuildCase[] = [
       outcome: 'board',
       list: 'custom_service_job',
       label: ['service job', 'board', 'status', 'jobs'],
+    },
+  },
+  {
+    // LINE-ROWS-1 (G6c, owner ruling 2026-11-28): a published status list
+    // grows add-only; the right draft adds the state and its moves.
+    id: 'F07',
+    split: 'dev',
+    category: 'follow-up',
+    base: [
+      {
+        kind: 'changeSet',
+        patches: [serviceJobBase, serviceJobLifecycleBase],
+      },
+    ],
+    request:
+      'Service jobs need an On hold status: a scheduled job can be put on hold and resumed.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['extendLifecycle'],
+      requiredKinds: ['extendLifecycle'],
+      types: [
+        { names: ['service job'], existing: 'custom_service_job', fields: [] },
+      ],
+    },
+  },
+  {
+    // LINE-ROWS-1 (G3, G6, G7): each line links to a record, has its own
+    // start and moves on its own.
+    id: 'M12',
+    split: 'dev',
+    category: 'multi-step',
+    request:
+      'Build rental contracts with contract lines; each line names the equipment unit it rents, has its own start date and time, and goes out and comes back on its own (Booked, Out, Returned).',
+    expect: {
+      outcome: 'module',
+      allowedKinds: [...MODULE, 'addDateTimeField'],
+      requiredKinds: ['addDateTimeField'],
+      types: [
+        {
+          names: ['rental contract', 'contract'],
+          fields: [],
+          lines: { fields: [] },
+        },
+      ],
     },
   },
   {
@@ -2186,6 +2242,70 @@ export const WORKFLOW_TRANSITION_CASES: readonly BuildCase[] = [
   },
 ];
 
+/**
+ * Dated follow-up (2026-11-28, TAX-2 slice 2, MIGRATION-RULE rule 12): the
+ * declareDocumentTax member on a fee note (debit-side, with lines) and a
+ * refusal for a line-less receipt. NEW, written before any run, NOT part of
+ * the 40. Their base is the open-item fixture (test/helpers/open-item-fixture
+ * .ts plus the fee note's document date): no Customize member declares the
+ * open-item role yet, so a base cannot be installed through the declarative
+ * editor and build-eval-run does not load them. They are scored offline with
+ * a scripted model (test/unit/document-tax-customize.test.ts) until that
+ * member exists. No live model spend in this slice.
+ */
+export const DOCUMENT_TAX_CASES: readonly BuildCase[] = [
+  {
+    id: 'DT01',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'We need to charge GST on our fee notes. Each line should say its tax code, and we want a separate tax point date on the note for when the service was supplied.',
+    expect: {
+      outcome: 'documentTax',
+      entity: 'custom_fee_note',
+      taxPoint: true,
+      lineExemptions: false,
+    },
+  },
+  {
+    id: 'DT02',
+    split: 'test',
+    category: 'unsupported',
+    request: 'Add sales tax to our receipts.',
+    expect: { outcome: 'unsupported', capabilities: ['tax'] },
+  },
+];
+
+/**
+ * Scores a documentTax expectation on the authored package after the draft:
+ * one `documentTaxes` entry on the expected type, with a tax point and line
+ * exemptions exactly when asked. Empty means it passed.
+ */
+export function documentTaxMisses(
+  expect: Extract<Expectation, { outcome: 'documentTax' }>,
+  authored: { readonly documentTaxes?: unknown },
+): string[] {
+  const taxes = (
+    Array.isArray(authored.documentTaxes) ? authored.documentTaxes : []
+  ) as {
+    entityId?: string;
+    taxPointFieldId?: string;
+    lineExemptionReasonFieldId?: string;
+  }[];
+  const tax = taxes.find(
+    (entry) => entry.entityId === `${NS}:entity.${expect.entity}`,
+  );
+  if (!tax) return [`no document tax on ${expect.entity}`];
+  const misses: string[] = [];
+  if ((tax.taxPointFieldId !== undefined) !== expect.taxPoint)
+    misses.push(expect.taxPoint ? 'no tax point' : 'an unasked tax point');
+  if ((tax.lineExemptionReasonFieldId !== undefined) !== expect.lineExemptions)
+    misses.push(
+      expect.lineExemptions ? 'no line exemptions' : 'unasked line exemptions',
+    );
+  return misses;
+}
+
 interface TemplateBindingView {
   readonly frame: { readonly formId: string };
   readonly previous?: {
@@ -2271,6 +2391,7 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   // B01-B06 score one activated rate-plan structure (build-eval: kinds[0]).
   if (e.outcome === 'ratePlan') return ['addRatePlanVersion'];
   if (e.outcome === 'presentation') return ['addPresentationRevision'];
+  if (e.outcome === 'documentTax') return ['declareDocumentTax'];
   if (e.outcome !== 'module') return [];
   const kinds = new Set<string>(e.requiredKinds ?? []);
   for (const type of e.types) {
@@ -2316,7 +2437,6 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
     addCalculatedDisplayField: noCase('No request adds a calculated field.'),
     addPopupActionRevision: noCase('No request adds a record-page button.'),
     addLayoutRevision: noCase('No request edits a record-page layout.'),
-    addDateTimeField: noCase('No request asks for a date-and-time field.'),
     addUploadCategory: noCase(
       'N05 allows an upload category but scores only the document field.',
     ),
@@ -2348,6 +2468,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       owner: 'X12-DERIVED-CHAINS',
       reason:
         'D01-D03 are written (DERIVED_CHAIN_CASES) but not yet in BUILD_CASES; they need a capped live run.',
+    },
+    declareDocumentTax: {
+      since: '2026-11-28',
+      owner: 'TAX-2 (open-item Customize member)',
+      reason:
+        'DT01-DT02 are written (DOCUMENT_TAX_CASES) and scored offline with a scripted model; their open-item base cannot be installed until a Customize member declares the open-item role.',
     },
     addRecordTemplateBindingRevision: {
       since: '2026-11-22',

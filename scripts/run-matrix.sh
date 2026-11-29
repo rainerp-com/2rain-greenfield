@@ -242,7 +242,19 @@ echo "PERFORMANCE_GATE_PASS_SHA=$SHA" | tee -a "$LOG"
   corepack pnpm test:postgres:38 &&
   corepack pnpm test:postgres:39 &&
   corepack pnpm test:postgres:40 &&
+  corepack pnpm test:postgres:41 &&
+  corepack pnpm test:postgres:42 &&
+  corepack pnpm test:postgres:43 &&
+  corepack pnpm test:postgres:44 &&
+  corepack pnpm test:postgres:45 &&
+  corepack pnpm test:postgres:46 &&
+  corepack pnpm test:postgres:47 &&
+  corepack pnpm test:postgres:48 &&
+  corepack pnpm test:postgres:49 &&
+  corepack pnpm test:postgres:50 &&
   corepack pnpm test:postgres:composed &&
+  corepack pnpm test:postgres:composed-relation-install &&
+  corepack pnpm test:postgres:composed-advancement &&
   corepack pnpm test:postgres:commercial &&
   corepack pnpm test:postgres:sales &&
   corepack pnpm test:postgres:inventory:balances &&
@@ -254,6 +266,8 @@ echo "PERFORMANCE_GATE_PASS_SHA=$SHA" | tee -a "$LOG"
   corepack pnpm test:browser:inventory &&
   corepack pnpm test:browser:composed &&
   corepack pnpm test:browser:customization &&
+  corepack pnpm test:browser:customization-fields &&
+  corepack pnpm test:browser:customization-orders &&
   corepack pnpm test:browser:rules
 } 2>&1 | tee -a "$LOG"
 RC="${PIPESTATUS[0]}"

@@ -406,3 +406,11 @@ removing one is not. The §3 list is ratified as written.
    the seed reads a fresh snapshot after the lock (under REPEATABLE READ the advisory-lock SELECT would freeze the
    snapshot before the LOCK and reopen the seed race). The trigger function is VOLATILE, so its post-lock statement
    takes a fresh snapshot.
+
+### 2026-11-28 amendment to §1 and §6 · Open-item issue and void
+
+An untaxed receivable with a declared posting rule posts in its issue transaction.
+Void reverses the stored lines on the later of the business day and the issue date.
+Both refuse closed books and record their posting disposition. Apply requires both ends
+to have the same issue-entry status. No additional posting rule may target that type.
+Billing-origin advance periods retain §1's deferral treatment and await the deferral slice.

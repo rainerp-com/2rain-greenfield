@@ -3720,7 +3720,8 @@ test('v6 composition renders two compiled presentation revisions and renamed non
         /<h1>Warehouse audit<\/h1>/,
       );
       const children = renderCompositionChildren(data, surface, view);
-      assert.match(children, /<strong>Supervisor<\/strong>/);
+      // LINE-ROWS-1: an enum value no option declares reads "Unknown choice (...)".
+      assert.match(children, /<strong>Unknown choice \(Supervisor\)<\/strong>/);
       assert.doesNotMatch(children, /Selected record actions/);
       assert.match(
         children,
