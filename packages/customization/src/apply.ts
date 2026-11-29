@@ -29,6 +29,10 @@ import { addLink } from './apply/link.js';
 import { arrangeLayout, saveListView } from './apply/list-view.js';
 import { addMapPlacement, addMapViewRevision } from './apply/map.js';
 import { addMetricCard } from './apply/metric-card.js';
+import {
+  declareOpenItem,
+  declareOpenItemApplication,
+} from './apply/open-item.js';
 import { narrowPermission } from './apply/permission.js';
 import { addPopupActionRevision } from './apply/popup.js';
 import { addPresentationRevision } from './apply/presentation.js';
@@ -259,6 +263,10 @@ export function applyOne(
       return saveListView(authored, patch);
     case 'addMetricCard':
       return addMetricCard(authored, patch);
+    case 'declareOpenItem':
+      return declareOpenItem(authored, patch);
+    case 'declareOpenItemApplication':
+      return declareOpenItemApplication(authored, patch);
     case 'addDocumentTemplateRevision':
     case 'retireDocumentTemplate':
       return applyDocumentTemplate(authored, patch);

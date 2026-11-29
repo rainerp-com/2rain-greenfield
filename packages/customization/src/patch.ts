@@ -27,6 +27,10 @@ import {
 import { z } from 'zod';
 import { DocumentTemplateRevisionSchema } from '../../canonical-model/src/document-template-schema.js';
 import {
+  DeclareOpenItemApplicationSchema,
+  DeclareOpenItemSchema,
+} from './open-item-role.js';
+import {
   DocumentCategoryDefinitionSchema,
   DocumentFieldDefinitionSchema,
   WorkflowDefinitionSchema,
@@ -394,6 +398,8 @@ const addRatePlanVersion = z.strictObject({
 
 const ChangeMemberSchema = z.discriminatedUnion('kind', [
   addRatePlanVersion,
+  DeclareOpenItemSchema,
+  DeclareOpenItemApplicationSchema,
   AddDateTimeFieldSchema,
   z.strictObject({
     kind: z.literal('addAddressField'),
@@ -581,6 +587,8 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addMetricCard',
   'addDocumentField',
   'addUploadCategory',
+  'declareOpenItem',
+  'declareOpenItemApplication',
   'addDocumentTemplateRevision',
   'retireDocumentTemplate',
   'narrowPermission',

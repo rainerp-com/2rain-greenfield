@@ -18,6 +18,7 @@ import {
 } from '../../packages/postgres-provider/src/customization-service.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import * as customization from '../../packages/customization/src/index.js';
+import * as openItemFixture from '../helpers/open-item-fixture.js';
 import {
   normalizeApplicationPackage,
   ReportChoicesSchema,
@@ -407,6 +408,24 @@ function derivedValueCase(): ReplayCase {
   };
 }
 
+/** A fee note and a receipt, then the receipt's application, declared. */
+function openItemCase(table: string, subject: string): ReplayCase {
+  const built = openItemFixture.patches;
+  const conflict = structuredClone(base);
+  conflict[table] = [{ schemaVersion: 'v6', entityId: subject }];
+  return {
+    prefix: [changeSet(...built.slice(0, 5))],
+    conflict,
+    change: changeSet(
+      ...built.slice(5, 11),
+      openItemFixture.rolePatches[0],
+      openItemFixture.rolePatches[1],
+      openItemFixture.rolePatches[3],
+    ),
+    code: 'ID_COLLISION',
+    subject,
+  };
+}
 const taxableFeeNotes = openItemAuthored().authored as Base;
 (taxableFeeNotes.openItems as Base[]).find(
   (entry) => entry.entityId === FEE_NOTE,
@@ -680,6 +699,14 @@ const cases = {
       grants: { queries: [id('query.item_list')], operations: [] },
     },
   }),
+  // OPEN-ITEM-1 s3: a destination that already declares the role of the
+  // type collides; the compatible replay compiles the tenant-declared role
+  // in the sandbox (the in-app path).
+  declareOpenItem: openItemCase('openItems', openItemFixture.NOTE),
+  declareOpenItemApplication: openItemCase(
+    'openItemApplications',
+    openItemFixture.APPLICATION,
+  ),
   changeSet: itemRetired(changeSet({ ...field, entity: item }, itemFiles)),
   // TAX-2: tax on the open-item fixture's fee note replays by its stable
   // entity; a destination that retired the type identifies it.

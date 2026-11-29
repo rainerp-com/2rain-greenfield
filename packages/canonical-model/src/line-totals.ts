@@ -792,7 +792,8 @@ export function derivedOperandIds(term: DerivedTerm): ReadonlySet<string> {
   return termFields(term);
 }
 
-function predicateFieldIds(
+/** Every field a predicate reads (validation-rule and floor checks). */
+export function predicateFieldIds(
   value: unknown,
   out = new Set<string>(),
 ): Set<string> {

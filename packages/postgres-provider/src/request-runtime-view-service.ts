@@ -1198,14 +1198,18 @@ function definitionFromSnapshotRows(
   const consumesFormula =
     consumesRules ||
     consumesDisplays ||
-    ((lineTransitions ||
-      documentPosting ||
-      templates ||
-      booking ||
-      usage ||
-      lineTotals.operation ||
-      lineTotals.query) &&
-      declaresRuleProjection);
+    formulaDeclaredAboveRuleRungs({
+      lineTransitions,
+      documentPosting,
+      openItems,
+      otherFeature:
+        templates ||
+        booking ||
+        usage ||
+        lineTotals.operation ||
+        lineTotals.query,
+      declaresRuleProjection,
+    });
   if (
     declaresRuleProjection !== consumesFormula ||
     hasRuleProjectionLink !== consumesFormula
@@ -1225,6 +1229,7 @@ function definitionFromSnapshotRows(
       if (
         (!lineTransitions &&
           !documentPosting &&
+          !openItems &&
           !templates &&
           !booking &&
           !lineTotals.operation &&
@@ -1310,6 +1315,30 @@ export function operationConsumesRules(features: {
     !features.lineTransitions &&
     !features.otherFeature &&
     features.operationFloor >= LITERAL_VALIDATION_OPERATION_READER
+  );
+}
+
+/**
+ * Above the rule rungs (line transitions, document posting, open items, line
+ * totals, templates, booking) the operation floor no longer says whether rules
+ * are declared, so the formula projection's own declaration does: a release
+ * with any of these features and a declared rule projection consumes it (an
+ * open-item release with a validation rule: OPEN-ITEM-1 s3; a line lifecycle:
+ * LINE-ROWS-1).
+ */
+export function formulaDeclaredAboveRuleRungs(features: {
+  readonly lineTransitions: boolean;
+  readonly documentPosting: boolean;
+  readonly openItems: boolean;
+  readonly otherFeature: boolean;
+  readonly declaresRuleProjection: boolean;
+}): boolean {
+  return (
+    (features.lineTransitions ||
+      features.documentPosting ||
+      features.openItems ||
+      features.otherFeature) &&
+    features.declaresRuleProjection
   );
 }
 

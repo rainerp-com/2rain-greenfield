@@ -72,6 +72,7 @@ export const reachabilityProducers = [
     'test/unit/merge-queue.test.ts',
     'test/unit/module-provider-error-mappings.test.ts',
     'test/unit/observability.test.ts',
+    'test/unit/open-item-customize.test.ts',
     'test/unit/openai-model.test.ts',
     'test/unit/party-definition.test.ts',
     'test/unit/production-start.test.ts',

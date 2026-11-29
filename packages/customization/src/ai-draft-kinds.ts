@@ -293,6 +293,16 @@ export const DRAFTER_KINDS = {
     guidance:
       'A new internal upload category on a listed files field (filesField: its ID).',
   },
+  declareOpenItem: {
+    input: member('declareOpenItem'),
+    guidance:
+      'Make a company-owned record type you built a document a counterparty owes or is owed: an invoice, bill or fee note (side debit), a payment, receipt or credit note (side credit); receivable for customers, payable for suppliers. It needs, earlier in the change set or already built: a required link to the counterparty (counterparty: its relation ID northstar.app:relation.custom_<record type local>_<link label local>), a currency field, a text number field, money fields Subtotal, Total, Applied and Balance on that currency, a lifecycle with Draft, Open, Partially settled, Settled and Void and the actions Issue (Draft to Open) and optionally Void (Open to Void), and either a line table with a money amount (lines: {relation: northstar.app:relation.custom_<record type local>_lines_parent, amountField}) or an entered money amount (amountField). Field IDs are northstar.app:field.custom_<record type local>_<label local>, line fields northstar.app:field.custom_<record type local>_lines_<label local>, states northstar.app:state.custom_<record type local>_<state label local>, actions northstar.app:transition.custom_<record type local>_<action label local>. numbering.prefix is the number prefix in capitals, such as INV. The number and figures are written only when issued and paid.',
+  },
+  declareOpenItemApplication: {
+    input: member('declareOpenItemApplication'),
+    guidance:
+      "A record type that moves an amount from a credit-side document (source: its required link to it) to a debit-side document of the same direction (target: its required link to it), such as a payment application or a credit applied to an invoice. Declare both documents with declareOpenItem earlier. amountField is a decimal field at the documents' scale. Only the platform writes these records.",
+  },
   narrowPermission: {
     input: member('narrowPermission'),
     guidance:
