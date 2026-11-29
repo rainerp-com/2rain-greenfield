@@ -12,6 +12,8 @@ import {
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
 import { releasePolicyBindings } from '../../packages/postgres-provider/src/serving-gateways.js';
+import { assertNoLiveRowsUnderSwap } from '../../packages/postgres-provider/src/derived-value-admission.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   cut,
@@ -125,6 +127,22 @@ test(
             'UNIT_CONVERSION_UNAVAILABLE',
             'zero hid a missing rule',
           );
+          const identity = await world.invoke(
+            'custom_cut_ticket_create',
+            command(cut, 'cut_ticket', '0', 'EA'),
+          );
+          assert.equal(
+            identity.readBack?.values[cut.evidence.direction],
+            'identity',
+          );
+          assert.equal(Number(identity.readBack?.values[cut.fieldId]), 0);
+          const countReceipts = async () =>
+            (
+              await pool.query(
+                'SELECT count(*)::int AS n FROM platform.semantic_operation_receipts WHERE tenant_id=$1 AND environment_id=$2',
+                [scope.runtime.tenantId, scope.runtime.environmentId],
+              )
+            ).rows[0].n;
           const rule = (
             n: string,
             d: string,
@@ -244,6 +262,39 @@ test(
             'UNIT_CODE_RESERVED',
             'an archived identity was reused',
           );
+          const third = await rule('1', '3', false, false);
+          const trial = command(cut, 'cut_ticket', '1', 'BOX');
+          const pre = await countReceipts();
+          await reject(
+            world.invoke('custom_cut_ticket_create', trial),
+            'UNIT_CONVERSION_NOT_EXACT',
+            'a recurring quantity was accepted',
+          );
+          assert.equal(
+            (
+              await pool.query(
+                'SELECT record_id FROM north_star_module."' +
+                  physicalNameFor('table', cut.entityId) +
+                  '" WHERE record_id=$1',
+                [trial.recordId],
+              )
+            ).rowCount,
+            0,
+          );
+          assert.equal(
+            await countReceipts(),
+            pre,
+            'a refused conversion emitted a receipt',
+          );
+          const exact = await world.invoke(
+            'custom_cut_ticket_create',
+            command(cut, 'cut_ticket', '3', 'BOX'),
+          );
+          assert.equal(Number(exact.readBack?.values[cut.fieldId]), 1);
+          await world.invoke('custom_ratio_archive', {
+            recordId: third.recordId,
+            expectedRevision: 1,
+          });
           await rule('12', '1', false, false);
           const preferred = await rule('1', '24', true, true);
           await reject(
@@ -290,6 +341,15 @@ test(
                 expectedRevision: 1,
                 patch: { [c.denominatorId]: '30' },
               });
+              const fresh = await world.invoke(
+                'custom_pump_visit_create',
+                command(visit, 'pump_visit', '2', 'BOX'),
+              );
+              assert.equal(Number(fresh.readBack?.values[visit.fieldId]), 60);
+              await world.invoke('custom_pump_visit_archive', {
+                recordId: fresh.readBack!.recordId,
+                expectedRevision: 1,
+              });
               await world.invoke('custom_ratio_archive', {
                 recordId: preferred.recordId,
                 expectedRevision: 2,
@@ -323,6 +383,64 @@ test(
               );
             }
           }
+          // Archive every converted business row before probing the previous release.
+          for (const [b, local] of [
+            [cut, 'cut_ticket'],
+            [visit, 'pump_visit'],
+          ] as const) {
+            const live = await pool.query(
+              'SELECT record_id,revision FROM north_star_module."' +
+                physicalNameFor('table', b.entityId) +
+                '" WHERE archived_at IS NULL AND tenant_id=$1 AND environment_id=$2',
+              [scope.runtime.tenantId, scope.runtime.environmentId],
+            );
+            for (const row of live.rows)
+              await world.invoke('custom_' + local + '_archive', {
+                recordId: row.record_id,
+                expectedRevision: Number(row.revision),
+              });
+          }
+          const swap = await pool.connect();
+          try {
+            await swap.query('BEGIN');
+            await swap.query(
+              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+              [
+                scope.runtime.tenantId,
+                scope.runtime.environmentId,
+                scope.runtime.principalId,
+              ],
+            );
+            const active = (
+              await swap.query(
+                'SELECT release_id FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2 FOR UPDATE',
+                [scope.runtime.tenantId, scope.runtime.environmentId],
+              )
+            ).rows[0].release_id;
+            const old = (
+              await swap.query(
+                'SELECT release_id FROM platform.tenant_releases WHERE tenant_id=$1 AND environment_id=$2 AND release_id<>$3 ORDER BY release_id LIMIT 1',
+                [scope.runtime.tenantId, scope.runtime.environmentId, active],
+              )
+            ).rows[0].release_id;
+            await reject(
+              assertNoLiveRowsUnderSwap(swap, scope.runtime, active, old),
+              'UNIT_ENTRY_ROLLBACK_REFUSED',
+              'rollback ignored archived measured entries',
+            );
+          } finally {
+            await swap.query('ROLLBACK');
+            swap.release();
+          }
+          const restored = await world.invoke('custom_cut_ticket_restore', {
+            recordId: exact.readBack!.recordId,
+            expectedRevision: 2,
+          });
+          assert.equal(Number(restored.readBack?.values[cut.fieldId]), 1);
+          assert.equal(
+            restored.readBack?.values[cut.evidence.denominator],
+            '3',
+          );
           await pool.query(
             'UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp() WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL',
             [
