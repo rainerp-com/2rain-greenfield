@@ -12,6 +12,7 @@ import {
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
 import { releasePolicyBindings } from '../../packages/postgres-provider/src/serving-gateways.js';
+import { releaseVerificationBinding } from '../../packages/postgres-provider/src/release-verification-service.js';
 import { assertNoLiveRowsUnderSwap } from '../../packages/postgres-provider/src/derived-value-admission.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
@@ -55,6 +56,30 @@ test(
         });
         try {
           const world = worldOver(runtime, String(connection.database));
+          const plan = releaseVerificationBinding(
+            parsed.application.compiled,
+          ).plan;
+          const rows = await pool.query<{ scenario_id: string }>(
+            'SELECT r.scenario_id FROM platform.release_verification_results r JOIN platform.release_verification_evidence e USING (tenant_id,environment_id,verification_evidence_id) WHERE e.tenant_id=$1 AND e.environment_id=$2 AND e.release_root=$3',
+            [
+              scope.runtime.tenantId,
+              scope.runtime.environmentId,
+              parsed.application.compiled.releaseRoot,
+            ],
+          );
+          const executed = new Set(rows.rows.map((r) => r.scenario_id));
+          for (const b of [cut, visit]) {
+            const planned = plan.scenarios.filter(
+              (scenario) => scenario.entityId === b.entityId,
+            );
+            assert.ok(
+              planned.some((scenario) => scenario.kind === 'coupledRecord'),
+            );
+            assert.ok(
+              planned.every((scenario) => executed.has(scenario.scenarioId)),
+              'a measured type was admitted on derived evidence',
+            );
+          }
           const save = async (
             local: string,
             values: Record<string, string>,
@@ -297,6 +322,31 @@ test(
           });
           await rule('12', '1', false, false);
           const preferred = await rule('1', '24', true, true);
+          const overflowing = command(
+            cut,
+            'cut_ticket',
+            '5000000000000000000',
+            'BOX',
+          );
+          const beforeOverflow = await countReceipts();
+          await reject(
+            world.invoke('custom_cut_ticket_create', overflowing),
+            'UNIT_QUANTITY_OUT_OF_RANGE',
+            'a stock overflow reached storage',
+          );
+          assert.equal(
+            (
+              await pool.query(
+                'SELECT record_id FROM north_star_module."' +
+                  physicalNameFor('table', cut.entityId) +
+                  '" WHERE record_id=$1',
+                [overflowing.recordId],
+              )
+            ).rowCount,
+            0,
+          );
+          assert.equal(await countReceipts(), beforeOverflow);
+
           await reject(
             rule('24', '1', false, true),
             'UNIT_CONVERSION_AMBIGUOUS',

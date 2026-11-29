@@ -134,6 +134,11 @@ export function measuredFixture() {
   );
   assert.ok(result.status === 'applied', JSON.stringify(result));
   const authored = result.authored as Authored;
+  for (const f of authored.fields)
+    if (f.fieldId === cut.fieldId || f.fieldId === cut.enteredFieldId) {
+      f.fieldType.precision = 38;
+      f.fieldType.scale = 18;
+    }
   const code = authored.fields.find(
     (f: { fieldId: string }) => f.fieldId === cut.unit.codeId,
   );
