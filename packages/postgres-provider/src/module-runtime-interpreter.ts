@@ -860,10 +860,10 @@ export class PostgresModuleRuntimeInterpreter
           request.view.projections.operation.payload,
         ).some(
           (op) =>
+            op.effect.kind === 'createRecordEffect' &&
+            op.effect.entity.targetId === lines &&
             'inputContract' in op &&
-            op.inputContract?.quantityEntries?.some(
-              (b) => b.entityId === lines,
-            ),
+            Boolean(op.inputContract?.quantityEntries?.length),
         ));
     const grant: QuantityGrant = async (queryId, company) => {
       const query = registeredQueryFromPinnedView(request.view, queryId);
