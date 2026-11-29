@@ -1,17 +1,12 @@
 # NUMBER-FREE-1
 
-Status: DESIGN (step 1 only; STOPPED for the Fable read before any build, as the packet's prompt requires).
-Branch: packet/NUMBER-FREE-1 from origin/main 1292f2e2. Tip: the commit that adds this record.
-Note: docs/design-notes/NUMBER-FREE-1.md.
-What it proposes:
-- (a) One `readerFloor(family, def)` = max of the registered rungs whose `present(def)` holds. It replaces the four
-  hand ladders (projections.ts:393, compiler.ts:2495, release-repository.ts:1424, request-runtime-view-service.ts:1125).
-  Admission becomes an exact `floor !== readerFloor` check, and an AST scan refuses nested rung ternaries.
-- (b) Keep numbered migrations plus renumber-migrations.mjs (timestamps still need a rename when merge order
-  differs from authoring order). Add a `-- replaces: <stem>` replace-chain check that refuses two unmerged
-  CREATE OR REPLACE statements of the same object.
-- (c) The rollout lands with no new numbers. In-flight packets drop their ladder hunks for one registry line each.
-Evidence: none (no code). Ladder monotonicity and the in-flight collisions were checked against the branches.
-Review focus (Critical): the stricter runtime-view bottom case; equivalence of per-rung booking/formula presence;
-which SQL the replace-chain check cannot see.
-Owed before first tenant: the slice-2 surface family and the presence-by-floor allowlist shrunk to zero.
+Status: BUILT (slice 1: operation + query families; Fable design read PROCEED WITH AMENDMENTS 1-6). Tip: the commit adding this line. Code: 7cb8c9021. No PR (Fable silent-harm review first).
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46298941063
+What it adds: each operation/query rung in `reader-rungs.ts` carries its declaration-only `present` predicate (a missing predicate is a type error); `readerFloor` (max declared rung, bottom rungs op 2 / query 2,3 kept as unnamed rules, never renumbered) is the one emitter (projections.ts; decorateV3's second query emitter folded in); compiler invariant, release registration and runtime view call `readerFloorRefused` on the same rules; the view's three feature lists are registry-derived; the view reads booking, document posting, usage, availability and optional dependencies from the declaration and refuses a disagreeing catalog (`readerFeaturesCatalogMatches`, new message "catalog reader features disagree with their declaration"); preflight step `rungs` = `renumber-rungs.mjs --check`. Five hand ladders deleted.
+Proof (amendment 2): (a) frozen ladders + each site's presence calls verbatim in test/helpers/reader-floor-oracles.ts; (b) 4,608 operation and 114 schema-admitted query combinations: readerFloor === frozen emitter; every checker at every floor (88,920 cases) === frozen checker; view lists over 4,320 binder-admitted combinations; (c) 13 committed fixtures (app.authored.json, 8 language-coverage apps, 4 open-item/posting/tax) per-site, per-rule equality + compiled floor; one-off over 180 compile sites captured from 119 unit/compiler/integration/agent files: 0 disagreements; (d) all 13 release roots byte-identical before/after; 351/352 distinct CompileResults byte-identical across those suites (the 352nd input carries a random UUID).
+Evidence (evidence.yml at 7cb8c9021): files https://github.com/rainerp-com/2rain-greenfield/actions/runs/46298918958 (equivalence, registry, renumber, request-runtime-view, release-activation: green), https://github.com/rainerp-com/2rain-greenfield/actions/runs/46298922829 (booking-commitments, document-posting, line-totals, derived-chains, releases: green), https://github.com/rainerp-com/2rain-greenfield/actions/runs/46298926354 (booking-serving, open-item-posting, line-rows, derived-chains pg, line-totals-maximum-and-template: green); controls https://github.com/rainerp-com/2rain-greenfield/actions/runs/46298929535 (line-totals-s1-zero-floor re-pointed to line-totals.ts: killed; template-operation-floor-beside-rules re-pointed to the compiler checker: booking kill dies, customization-upgrade kill survives, IDENTICALLY on origin/main since DOCUMENT-POSTING put floor 11 above templates; pre-existing rot, manifest kill not edited).
+What stays narrow: agent + surface families, the AST hand-ladder scan, `-- replaces:` migration headers (later slices).
+Review focus (Critical): the new view catalog-agrees refusal (fires only on a tampered catalog; registration already compares booking/document-posting terms); registry-derived view lists now include chained/open-item-posting/tax (binders make each imply open items or line totals); release registration now parses the definition once unconditionally.
+Owed before first tenant: exact bottom cases (op 1 vs 2, query 1/2/3: amendment 4, not added); stale TEMPLATE-1 customization-upgrade kill; surface/agent slices; presence-by-floor allowlist.
+Local: tsc, lint, prettier, preflight (14/15; lock-observability fails only as root in this container, untouched), touched unit files; architecture suite locally only to the Docker-bound leak tests (no Docker here); full CI green at 7cb8c9021 covers it.
+checklist: pass — 2: floors only via the registry, presence from declarations; 5: no SQL; 6: every floor writer/checker path uses readerFloor/readerFloorRefused; 7: no existing message changed (grep: only releases.test.ts pins the registration code, run green); 1/3/4/8: n/a.
