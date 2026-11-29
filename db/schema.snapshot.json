@@ -25486,6 +25486,222 @@
     },
     {
       "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "anchor",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "anchor_at",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "anchor_revision",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "archived",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "boundary_rule",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "calendar_id",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "calendar_version",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "cause_depth",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "cause_workflow_id",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "day_boundary",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "derived_at",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "due_at",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "entered_at",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "fence",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "fired_at",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "reason",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "record_revision",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "release_id",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "schedule_digest",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "source",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "source_change_document_id",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "status",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "time_zone",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_date_registrations",
+      "column_name": "tzdb_version",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
       "relation": "workflow_pending_approvals",
       "column_name": "cursor",
       "grantor": "postgres",
@@ -60205,14 +60421,6 @@
       "grantor": "postgres",
       "grantee": "north_star_workflow_worker",
       "privilege_type": "SELECT",
-      "is_grantable": false
-    },
-    {
-      "schema": "platform",
-      "relation": "workflow_date_registrations",
-      "grantor": "postgres",
-      "grantee": "north_star_workflow_worker",
-      "privilege_type": "UPDATE",
       "is_grantable": false
     },
     {
