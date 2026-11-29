@@ -502,6 +502,10 @@ export function dateTimeConsumerRefusal(
       if (!ids.has(value)) return;
       const path = keys.join('.');
       if (ADMITTED.has(path) || path.startsWith('surfaces.layouts.')) return;
+      // X7: a stored derived value reads a date-time through a duration or
+      // a shift, or is one; its binder types every position by logical type
+      // (bindLineTotals) and refuses a number position.
+      if (path.startsWith('derivedDecimals.')) return;
       if (path.startsWith('formulaRules.')) {
         const operand = ancestors.findLast(
           (node) => node.kind === 'field' || node.kind === 'path',
@@ -514,6 +518,20 @@ export function dateTimeConsumerRefusal(
           owner?.kind === 'required' &&
           operand?.kind === 'field' &&
           operand.select === 'value'
+        )
+          return;
+        // X7: one date-time field compared with another, by instant.
+        const side = (node: unknown) =>
+          node !== null &&
+          typeof node === 'object' &&
+          (node as Json).kind === 'field' &&
+          (node as Json).select === 'value' &&
+          ids.has(String((node as Json).fieldId));
+        if (
+          owner?.kind === 'comparison' &&
+          operand?.kind === 'field' &&
+          side(owner.left) &&
+          side(owner.right)
         )
           return;
         const position =

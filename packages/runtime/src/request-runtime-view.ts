@@ -1,4 +1,5 @@
 import {
+  DATE_MATHS_OPERATION_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
 } from '../../canonical-model/src/line-totals.js';
@@ -195,8 +196,10 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
     // (DOCUMENT-POSTING); 12 a line transition's compiled header states
     // (LINE-ROWS-1); 14 an issue binding's tax block (TAX-2); 15 an open
     // item's posting at issue and void (G12; 13 is another packet's number,
-    // gaps tolerated); 16 a derived value reading another (X12).
-    maximumSupportedVersion: DERIVED_CHAIN_OPERATION_READER,
+    // gaps tolerated); 16 a derived value reading another (X12); 17 date
+    // maths: a derived date, date-time or duration, or two date-times
+    // compared in a validation (X7).
+    maximumSupportedVersion: DATE_MATHS_OPERATION_READER,
   },
   [REQUEST_RUNTIME_FORMULA_RULE_FAMILY]: {
     capabilityId: 'northstar.runtime:capability.formula-rule',

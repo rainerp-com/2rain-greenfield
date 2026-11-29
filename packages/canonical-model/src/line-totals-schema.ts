@@ -11,7 +11,34 @@ export type DerivedTerm =
       readonly operator: DisplayArithmetic;
       readonly left: DerivedTerm;
       readonly right: DerivedTerm;
+    }
+  // X7: date-time maths. A duration from one date or date-time to another, a
+  // decimal in its declared unit, rounded ONCE to its declared scale; a
+  // date or date-time moved by a whole number of days, hours or minutes.
+  | {
+      readonly kind: 'duration';
+      readonly unit: DateMathsUnit;
+      readonly from: DerivedTerm;
+      readonly to: DerivedTerm;
+      readonly scale: number;
+      readonly rounding: DurationRounding;
+    }
+  | {
+      readonly kind: 'shift';
+      readonly unit: DateMathsUnit;
+      readonly from: DerivedTerm;
+      readonly amount: DerivedTerm;
     };
+export type DateMathsUnit = 'days' | 'hours' | 'minutes';
+export type DurationRounding = 'halfAwayFromZero' | 'ceiling' | 'floor';
+export const DATE_MATHS_UNITS = ['days', 'hours', 'minutes'] as const;
+export const DURATION_ROUNDINGS = [
+  'halfAwayFromZero',
+  'ceiling',
+  'floor',
+] as const;
+/** The largest scale a duration may declare. */
+export const MAXIMUM_DURATION_SCALE = 6;
 
 export interface DerivedDecimalDeclaration {
   readonly schemaVersion: 'v6';
@@ -81,6 +108,20 @@ export function lineTotalsSchemas(
         operator: z.enum(['add', 'subtract', 'multiply']),
         left: term,
         right: term,
+      }),
+      z.strictObject({
+        kind: z.literal('duration'),
+        unit: z.enum(DATE_MATHS_UNITS),
+        from: term,
+        to: term,
+        scale: z.int().min(0).max(MAXIMUM_DURATION_SCALE),
+        rounding: z.enum(DURATION_ROUNDINGS),
+      }),
+      z.strictObject({
+        kind: z.literal('shift'),
+        unit: z.enum(DATE_MATHS_UNITS),
+        from: term,
+        amount: term,
       }),
     ]),
   );

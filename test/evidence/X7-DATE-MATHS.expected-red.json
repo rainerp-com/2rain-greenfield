@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "X7-DATE-MATHS",
+  "entries": [
+    {
+      "name": "x7-absent-withheld",
+      "claim": "An absent date or date-time withholds every duration and charge that reads it; it is never counted as zero (a charge priced from no return).",
+      "file": "packages/canonical-model/src/date-maths.ts",
+      "original": "  if (from.kind === 'absent' || to.kind === 'absent') return { kind: 'absent' };",
+      "replacement": "  if (from.kind === 'absent' || to.kind === 'absent') return { kind: 'value', coefficient: 0n };",
+      "test": {
+        "files": ["test/unit/date-maths.test.ts"],
+        "namePattern": "^X7 evaluator: an absent date or date-time withholds every value that reads it, never zero$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/date-maths.test.ts",
+          "name": "X7 evaluator: an absent date or date-time withholds every value that reads it, never zero",
+          "expected": "an absent return was counted as zero"
+        }
+      ]
+    },
+    {
+      "name": "x7-dst-gap-after",
+      "claim": "A civil-day shift into a DST gap resolves to the first valid instant after it (ADR-0083 A1), not before.",
+      "file": "packages/canonical-model/src/date-maths.ts",
+      "original": "  return late;",
+      "replacement": "  return early;",
+      "test": {
+        "files": ["test/unit/date-maths.test.ts"],
+        "namePattern": "^X7 shift: a civil day into the DST gap resolves to the first valid instant after it; into a repeated hour, to the earlier one$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/date-maths.test.ts",
+          "name": "X7 shift: a civil day into the DST gap resolves to the first valid instant after it; into a repeated hour, to the earlier one",
+          "expected": "a wall time in the DST gap did not resolve to the first instant after it"
+        }
+      ]
+    },
+    {
+      "name": "x7-dst-repeat-earlier",
+      "claim": "A civil-day shift into a repeated hour resolves to the earlier instant (ADR-0083 A1).",
+      "file": "packages/canonical-model/src/date-maths.ts",
+      "original": "  if (candidates.length) return candidates[0]!.instantMs;",
+      "replacement": "  if (candidates.length) return candidates.at(-1)!.instantMs;",
+      "test": {
+        "files": ["test/unit/date-maths.test.ts"],
+        "namePattern": "^X7 shift: a civil day into the DST gap resolves to the first valid instant after it; into a repeated hour, to the earlier one$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/date-maths.test.ts",
+          "name": "X7 shift: a civil day into the DST gap resolves to the first valid instant after it; into a repeated hour, to the earlier one",
+          "expected": "a repeated wall time did not resolve to the earlier instant"
+        }
+      ]
+    },
+    {
+      "name": "x7-civil-days-on-the-clock",
+      "claim": "Civil days between date-times count the captured wall clock, so a 25-hour fall-back day is one day charged, not two.",
+      "file": "packages/canonical-model/src/date-maths.ts",
+      "original": "    elapsed = b - a;",
+      "replacement": "    elapsed = Date.parse(to.value.instant) - Date.parse(from.value.instant);",
+      "test": {
+        "files": ["test/unit/date-maths.test.ts"],
+        "namePattern": "^X7 evaluator: across the fall-back change a civil day is one day charged, not two$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/date-maths.test.ts",
+          "name": "X7 evaluator: across the fall-back change a civil day is one day charged, not two",
+          "expected": "civil days were counted from elapsed time (a 25-hour day charged as two)"
+        }
+      ]
+    },
+    {
+      "name": "x7-mixed-type-refused",
+      "claim": "A duration between a date and a date-time is refused at compile; nothing is converted implicitly.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "        if (from.kind !== to.kind) {",
+      "replacement": "        if (false) {",
+      "test": {
+        "files": ["test/unit/date-maths.test.ts"],
+        "namePattern": "^X7 binder: a date and a date-time are never converted$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/date-maths.test.ts",
+          "name": "X7 binder: a date and a date-time are never converted",
+          "expected": "a duration between a date and a date-time was admitted"
+        }
+      ]
+    },
+    {
+      "name": "x7-rounded-once",
+      "claim": "A duration is rounded once: a duration finer than the field it fills is refused at compile (no second rounding).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "    if (finer(declaration.expression))",
+      "replacement": "    if (false && finer(declaration.expression))",
+      "test": {
+        "files": ["test/unit/date-maths.test.ts"],
+        "namePattern": "^X7 binder: a duration is rounded once, no finer than the field it fills$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/date-maths.test.ts",
+          "name": "X7 binder: a duration is rounded once, no finer than the field it fills",
+          "expected": "a duration finer than its field was admitted (rounded twice)"
+        }
+      ]
+    }
+  ]
+}

@@ -51,13 +51,14 @@ function readField(
   const value = values[fieldId];
   if (value === null) return { status: 'absent' };
   if (type.kind === 'dateTime') {
-    // Presence on the whole logical value; its capture is never compared.
+    // Presence on the whole logical value, and (X7) its stored instant
+    // compared with another date-time's; its capture is never compared.
     const instant =
       value && typeof value === 'object' && 'instant' in value
         ? value.instant
         : null;
     return typeof instant === 'string'
-      ? { status: 'present', scalar: { kind: 'text', value: instant } }
+      ? { status: 'present', scalar: { kind: 'dateTime', value: instant } }
       : malformed;
   }
   if (type.kind === 'address') {

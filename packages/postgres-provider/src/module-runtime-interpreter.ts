@@ -6,7 +6,7 @@ import {
 import {
   derivedOperandIds,
   evaluateDerivedField,
-  sameDecimal,
+  sameDerivedValue,
   type CompiledDerivedTotal,
 } from '../../canonical-model/src/line-totals.js';
 import type { TemplateApplicationSelection } from '../../runtime/src/record-template-library.js';
@@ -1022,7 +1022,7 @@ export class PostgresModuleRuntimeInterpreter
               );
               // An overflow is raised only after validations pass, so a
               // validation's refusal is never masked by the same bad input.
-              refuseDerivedOverflow(derived.overflow);
+              refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
               const ids = {
                 changeDocumentId: randomUUID(),
                 correlationId: randomUUID(),
@@ -1111,12 +1111,16 @@ export class PostgresModuleRuntimeInterpreter
                     new Set(),
                     this.#boundWriteInvariants(currentStorage),
                   );
-                  refuseDerivedOverflow(derivedSeed.overflow);
+                  refuseDerivedOverflow(
+                    derivedSeed.overflow,
+                    derivedSeed.zoneMismatch,
+                  );
                   await insertRecord(
                     client,
                     currentStorage,
                     line,
-                    derivedSeed.input,
+                    // X7: a derived date-time is expanded into its columns.
+                    expandDateTimeInputs(line, derivedSeed.input),
                     request.parentGuards,
                   );
                   memberRows[member.key] = id;
@@ -1182,12 +1186,15 @@ export class PostgresModuleRuntimeInterpreter
                       new Set(),
                       this.#boundWriteInvariants(currentStorage),
                     );
-                    refuseDerivedOverflow(derivedSeed.overflow);
+                    refuseDerivedOverflow(
+                      derivedSeed.overflow,
+                      derivedSeed.zoneMismatch,
+                    );
                     await insertRecord(
                       client,
                       currentStorage,
                       line,
-                      derivedSeed.input,
+                      expandDateTimeInputs(line, derivedSeed.input),
                       request.parentGuards,
                     );
                   }
@@ -1569,17 +1576,18 @@ async function deriveStoredDecimals(
 ): Promise<{
   readonly input: MutationInput;
   readonly overflow: string | null;
+  readonly zoneMismatch: string | null;
 }> {
   const derived = definition.inputContract?.derivedFields;
-  if (!derived?.length) return { input, overflow: null };
+  if (!derived?.length) return { input, overflow: null, zoneMismatch: null };
   const update = definition.effect.kind === 'updateRecordEffect';
   if (!update && definition.effect.kind !== 'createRecordEffect')
-    return { input, overflow: null };
+    return { input, overflow: null, zoneMismatch: null };
   const prior = update
     ? await loadRawRecord(client, entity, input.recordId, false, [], true)
     : null;
   // A missing row is refused by name when the change is prepared.
-  if (update && !prior) return { input, overflow: null };
+  if (update && !prior) return { input, overflow: null, zoneMismatch: null };
   // X12: the pinned order is the evaluation order; each derived value reads
   // the values before it as this write leaves them, never their prior value.
   const values: Record<string, ImmutableJsonValue> = prior
@@ -1587,6 +1595,7 @@ async function deriveStoredDecimals(
     : { ...input.patch };
   const patch: Record<string, ImmutableJsonValue> = { ...input.patch };
   let overflow: string | null = null;
+  let zoneMismatch: string | null = null;
   for (const field of derived) {
     if (!entity.columns.some((c) => c.canonicalFieldId === field.fieldId))
       throw failure(
@@ -1605,25 +1614,43 @@ async function deriveStoredDecimals(
       );
     }
     if (outcome.kind === 'overflow') overflow ??= field.fieldId;
-    const value = outcome.kind === 'value' ? outcome.value : null;
+    // X7: a civil-day duration between date-times captured in two zones has
+    // no one clock to count on; it is refused by name, never guessed.
+    if (outcome.kind === 'zoneMismatch') zoneMismatch ??= field.fieldId;
+    // A derived date is civil text; a derived date-time is a whole logical
+    // value (its capture copied from its operand), expanded into its
+    // private columns with every entered date-time.
+    const value =
+      outcome.kind === 'value' ? (outcome.value as ImmutableJsonValue) : null;
     values[field.fieldId] = value;
     if (prior) {
-      if (sameDecimal(prior.values[field.fieldId] ?? null, value)) continue;
+      if (sameDerivedValue(field, prior.values[field.fieldId] ?? null, value))
+        continue;
     } else if (value === null) continue;
     patch[field.fieldId] = value;
   }
   return {
     input: Object.freeze({ ...input, patch: Object.freeze(patch) }),
     overflow,
+    zoneMismatch,
   };
 }
 
-function refuseDerivedOverflow(fieldId: string | null): void {
+function refuseDerivedOverflow(
+  fieldId: string | null,
+  zoneMismatch: string | null = null,
+): void {
   if (fieldId !== null)
     throw failure(
       'MODULE_DERIVED_VALUE_OVERFLOW',
       'the derived value does not fit its field',
       fieldId,
+    );
+  if (zoneMismatch !== null)
+    throw failure(
+      'MODULE_DERIVED_VALUE_ZONE_MISMATCH',
+      'a duration in civil days reads date-times captured in two different zones',
+      zoneMismatch,
     );
 }
 

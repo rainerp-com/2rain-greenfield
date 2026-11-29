@@ -41,7 +41,23 @@ export type DerivedValueTerm =
       readonly operator: 'add' | 'subtract' | 'multiply';
       readonly left: DerivedValueTerm;
       readonly right: DerivedValueTerm;
+    }
+  // X7: date maths, placed as the canonical terms (bindLineTotals types them).
+  | {
+      readonly kind: 'duration';
+      readonly unit: 'days' | 'hours' | 'minutes';
+      readonly from: DerivedValueTerm;
+      readonly to: DerivedValueTerm;
+      readonly scale: number;
+      readonly rounding: 'halfAwayFromZero' | 'ceiling' | 'floor';
+    }
+  | {
+      readonly kind: 'shift';
+      readonly unit: 'days' | 'hours' | 'minutes';
+      readonly from: DerivedValueTerm;
+      readonly amount: DerivedValueTerm;
     };
+const unit = z.enum(['days', 'hours', 'minutes']);
 
 export const DerivedValueTermSchema: z.ZodType<DerivedValueTerm> = z.lazy(() =>
   z.discriminatedUnion('kind', [
@@ -53,6 +69,20 @@ export const DerivedValueTermSchema: z.ZodType<DerivedValueTerm> = z.lazy(() =>
       operator: z.enum(['add', 'subtract', 'multiply']),
       left: DerivedValueTermSchema,
       right: DerivedValueTermSchema,
+    }),
+    z.strictObject({
+      kind: z.literal('duration'),
+      unit,
+      from: DerivedValueTermSchema,
+      to: DerivedValueTermSchema,
+      scale: z.int().min(0).max(6),
+      rounding: z.enum(['halfAwayFromZero', 'ceiling', 'floor']),
+    }),
+    z.strictObject({
+      kind: z.literal('shift'),
+      unit,
+      from: DerivedValueTermSchema,
+      amount: DerivedValueTermSchema,
     }),
   ]),
 );
@@ -95,4 +125,4 @@ export const AddDerivedValueSchema = z.strictObject({
 export type AddDerivedValuePatch = z.infer<typeof AddDerivedValueSchema>;
 
 export const DERIVED_VALUE_DRAFTER_GUIDANCE =
-  'Use for a value the system computes instead of a person typing it. "derived": an EXISTING number or money field of the record computed from other number fields of the same record and other derived values (line amount = quantity x price; discount amount = amount x discount % x 0.01; net = amount - discount amount); the field is then never typed in. "total": a new value on a record that sums one number or money field of its lines (relationId is the line table\'s parent link). "derivedTotal": a new value on a record computed from its totals and its own number fields (total = subtotal + freight); name a total or derived total by { kind: "value", label }. "createOnly": a field fixed once the record is created; a total over amounts whose currency is a stored field needs that currency field createOnly and required. Put a whole chain in one changeSet, each value after the values it reads. Never divide; use multiply by a literal such as 0.01.';
+  'Use for a value the system computes instead of a person typing it. "derived": an EXISTING number or money field of the record computed from other number fields of the same record and other derived values (line amount = quantity x price; discount amount = amount x discount % x 0.01; net = amount - discount amount); the field is then never typed in. "total": a new value on a record that sums one number or money field of its lines (relationId is the line table\'s parent link). "derivedTotal": a new value on a record computed from its totals and its own number fields (total = subtotal + freight); name a total or derived total by { kind: "value", label }. "createOnly": a field fixed once the record is created; a total over amounts whose currency is a stored field needs that currency field createOnly and required. Put a whole chain in one changeSet, each value after the values it reads. Never divide; use multiply by a literal such as 0.01. Dates: { kind: "duration", unit, from, to, scale, rounding } is a number from one date or date-time field to another (days for dates; hours, minutes or civil days for date-times; rounding "ceiling" counts a part day as a whole); { kind: "shift", unit, from, amount } moves one by a whole number and fills a date or date-time field (warranty end = sold + 365 days).';

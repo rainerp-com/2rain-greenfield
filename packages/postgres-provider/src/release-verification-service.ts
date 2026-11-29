@@ -3513,9 +3513,28 @@ function derivedOperandValues(
       return inner ? bound(inner.expression) : largest(term.fieldId);
     }
     if (term.kind === 'decimalLiteral') return Math.abs(Number(term.value));
+    // X7: every date gets one day and every date-time one time (and a
+    // witness moves them by a day or an hour or two), so a duration stays
+    // well inside this bound in any unit.
+    if (term.kind === 'duration') return 10_000;
+    if (term.kind === 'shift') return 0;
     const left = bound(term.left);
     const right = bound(term.right);
     return term.operator === 'multiply' ? left * right : left + right;
+  };
+  // X7: a date or date-time operand keeps its own probe value; only the
+  // numbers that move it (a shift's amount) are arranged.
+  const temporalOperandsOf = (
+    term: CompiledDerivedField['expression'],
+    into: Set<string>,
+  ): void => {
+    if (term.kind === 'field') {
+      const inner = derivedById.get(term.fieldId);
+      if (inner) operandsOf(inner.expression, into);
+    } else if (term.kind === 'shift') {
+      temporalOperandsOf(term.from, into);
+      operandsOf(term.amount, into);
+    }
   };
   const operandsOf = (
     term: CompiledDerivedField['expression'],
@@ -3523,18 +3542,32 @@ function derivedOperandValues(
   ): Set<string> => {
     if (term.kind === 'field') {
       const inner = derivedById.get(term.fieldId);
-      if (inner) operandsOf(inner.expression, into);
-      else into.add(term.fieldId);
+      if (inner) {
+        if (inner.valueType) temporalOperandsOf(inner.expression, into);
+        else operandsOf(inner.expression, into);
+      } else into.add(term.fieldId);
     } else if (term.kind === 'arithmetic') {
       operandsOf(term.left, into);
       operandsOf(term.right, into);
+    } else if (term.kind === 'duration') {
+      temporalOperandsOf(term.from, into);
+      temporalOperandsOf(term.to, into);
+    } else if (term.kind === 'shift') {
+      temporalOperandsOf(term, into);
     }
     return into;
   };
   const fallback = new Set<string>();
   for (const field of derived) {
-    const operands = operandsOf(field.expression, new Set());
+    const operands = field.valueType
+      ? (() => {
+          const into = new Set<string>();
+          temporalOperandsOf(field.expression, into);
+          return into;
+        })()
+      : operandsOf(field.expression, new Set());
     const fits =
+      field.valueType !== undefined ||
       bound(field.expression) < 10 ** (field.precision - field.scale);
     for (const fieldId of operands) {
       if (!fits) fallback.add(fieldId);
