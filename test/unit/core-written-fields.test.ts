@@ -88,6 +88,7 @@ test('HARDEN-F1: a stored derived value cannot read a stock-count or settlement 
     assert.equal(
       result.status === 'refused' && result.message,
       `A stored derived value cannot read the document's ${role}, which the server writes; compute it as a derived total of the record instead.`,
+      `${field} was read`,
     );
   }
 });
