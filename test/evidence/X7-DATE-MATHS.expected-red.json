@@ -70,7 +70,7 @@
         {
           "file": "test/unit/date-maths.test.ts",
           "name": "X7 evaluator: across the fall-back change a civil day is one day charged, not two",
-          "expected": "civil days were counted from elapsed time (a 25-hour day charged as two)"
+          "expected": "civil days were counted from elapsed time \\(a 25-hour day charged as two\\)"
         }
       ]
     },
@@ -106,7 +106,7 @@
         {
           "file": "test/unit/date-maths.test.ts",
           "name": "X7 binder: a duration is rounded once, no finer than the field it fills",
-          "expected": "a duration finer than its field was admitted (rounded twice)"
+          "expected": "a duration finer than its field was admitted \\(rounded twice\\)"
         }
       ]
     }
