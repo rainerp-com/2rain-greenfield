@@ -65,22 +65,62 @@ const weeklyPlan = {
   ],
 };
 
+/** BILLING-SUPPLY-SEAM: a damage waiver, 10 percent of the time line. */
+export const WAIVER = 'waiver';
+// A percentage is a calculation v5 key, which states timing on time; the
+// patch validates the plan alone, so time is advance only with its binding.
+const waiverPlan = {
+  ...weeklyPlan,
+  slots: [
+    ...weeklyPlan.slots,
+    { kind: 'percentage', id: 'waiver_rate', scale: 0 },
+  ],
+  components: [
+    { ...weeklyPlan.components[0]!, timing: { when: 'arrears' } },
+    {
+      id: WAIVER,
+      kind: 'percentage',
+      stage: 'afterCapBeforeTax',
+      taxClassification: 'standard',
+      rate: 'waiver_rate',
+      base: { componentId: 'time', stage: 'net' },
+    },
+  ],
+};
+
 /** The agreement patches (the account is the open-item fixture's own). */
-const agreementPatches = [
+const agreementPatches = (waiver: boolean) => [
   ...roleBindingPatches.filter(
     (patch) =>
       !(patch.kind === 'addRecordType' && patch.label === 'Account') &&
       patch.kind !== 'addRatePlanVersion',
   ),
-  { kind: 'addRatePlanVersion', schemaVersion: 'v6', ratePlan: weeklyPlan },
+  {
+    kind: 'addRatePlanVersion',
+    schemaVersion: 'v6',
+    ratePlan: waiver ? waiverPlan : weeklyPlan,
+  },
 ];
 
-export function billingDraftsAuthored(): {
+export interface BillingDraftsOptions {
+  /** The open-item fixture's document tax (fee note and credit note). */
+  readonly tax?: 'receivable';
+  /** The open-item fixture's posting (the fee note's line role is its item). */
+  readonly posting?: boolean;
+  /** A second component: the waiver, 10 percent of time. */
+  readonly waiver?: boolean;
+  /** The plan's `bindings.drafts.lines`, as declared. */
+  readonly lines?: readonly unknown[];
+}
+
+export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
   authored: Authored;
   bindings: { action: string; permissionId: string; resource: string }[];
 } {
   const { authored, bindings: given } = openItemAuthored({
-    extraPatches: agreementPatches,
+    extraPatches: agreementPatches(options.waiver ?? false),
+    ...(options.tax && { tax: options.tax }),
+    ...(options.posting && { posting: true }),
   });
   const bindings = [...given] as {
     action: string;
@@ -93,13 +133,15 @@ export function billingDraftsAuthored(): {
       entry.fieldType.maximumLength = 4000;
   bindPlan(authored, bindings, WEEKLY_PLAN, 'agreement', headerInterval);
   // The supplier writes the fee note's company, account, currency and state,
-  // and a line's parent and amount: every other field is optional.
+  // and a line's parent and amount (and its tax code, which stays required
+  // on a taxed type): every other field is optional.
   for (const entry of authored.fields as Authored[])
     if (
       [NOTE, NOTE_LINES].includes(entry.entity?.targetId) &&
       entry.presence === 'required' &&
       !String(entry.fieldId).endsWith('_currency') &&
-      !String(entry.fieldId).endsWith('_amount')
+      !String(entry.fieldId).endsWith('_amount') &&
+      !String(entry.fieldId).endsWith('_tax_code')
     )
       entry.presence = 'optional';
   // Generate: a dedicated create grant on the fee note, reading back the quote.
@@ -154,17 +196,21 @@ export function billingDraftsAuthored(): {
   plan.bindings = {
     ...plan.bindings,
     arrearsSource: { kind: 'agreedInterval' },
-    drafts: { generateOperationId: GENERATE, documentEntityId: NOTE },
+    drafts: {
+      generateOperationId: GENERATE,
+      documentEntityId: NOTE,
+      ...(options.lines && { lines: options.lines }),
+    },
   };
   return { authored, bindings };
 }
 
 /** The installable compiled application for the fixture package. */
-export function billingDraftsApplication() {
+export function billingDraftsApplication(options: BillingDraftsOptions = {}) {
   const { bootstrap } = parseCompiledApplication(
     JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
   );
-  const { authored, bindings } = billingDraftsAuthored();
+  const { authored, bindings } = billingDraftsAuthored(options);
   const compiled = compileOpenItems(authored, bindings);
   assert.ok(
     compiled.status === 'compiled',
