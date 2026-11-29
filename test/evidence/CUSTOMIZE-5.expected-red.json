@@ -77,12 +77,12 @@
       "original": "    ...all.slice(0, 6).map((column) => `${column} IS NOT NULL`),",
       "replacement": "    ...all.slice(0, 1).map((column) => `${column} IS NOT NULL`),",
       "test": {
-        "files": ["test/postgres/date-time-field.test.ts"],
+        "files": ["test/postgres/date-time-field-window-index.test.ts"],
         "namePattern": "populated record type"
       },
       "kills": [
         {
-          "file": "test/postgres/date-time-field.test.ts",
+          "file": "test/postgres/date-time-field-window-index.test.ts",
           "name": "a dateTime field added to a populated record type builds its window index in the attempt and enters, refuses, lists and reads in record zone",
           "expected": "partial capture"
         }
@@ -95,12 +95,14 @@
       "original": "  if (probe.rows[0]?.exceeds !== false) {",
       "replacement": "  if (probe.rows[0]?.exceeds === 'never') {",
       "test": {
-        "files": ["test/postgres/date-time-field.test.ts"],
+        "files": [
+          "test/postgres/date-time-field-preceding-and-ceiling.test.ts"
+        ],
         "namePattern": "window-index ceiling"
       },
       "kills": [
         {
-          "file": "test/postgres/date-time-field.test.ts",
+          "file": "test/postgres/date-time-field-preceding-and-ceiling.test.ts",
           "name": "one row over the window-index ceiling refuses the attempt by name while the source release keeps serving, and the build at the ceiling is measured",
           "expected": "Missing expected rejection"
         }
