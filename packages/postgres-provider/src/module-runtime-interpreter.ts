@@ -877,7 +877,10 @@ export class PostgresModuleRuntimeInterpreter
               request,
               this.#workflowRunId,
             );
-          else await assertBusinessWriteFence(client, request);
+          // Release verification arranges records for a candidate that is
+          // not live by design (its own interpreter, sentinel numbers; the
+          // verifier holds the pointer itself), so it is not fenced here.
+          else if (!verifier) await assertBusinessWriteFence(client, request);
           if (
             authorizedValidationReads.size &&
             this.#documentNumbers !== 'verificationSentinel' &&

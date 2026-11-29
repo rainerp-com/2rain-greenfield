@@ -20,6 +20,9 @@ commit; no row refuses by name. The swap already takes that row FOR UPDATE
 either commits before the swap's lock is granted (the check sees the row) or
 reaches its fence after the swap committed (refuses, stores nothing).
 Receipt replay returns before the fence (no fresh write), as today.
+Release verification is exempt: its own interpreter (sentinel numbers)
+arranges records for a candidate that is not live by design, under the
+verifier's own pointer lock (`lockPointerForVerification`). CI found this.
 
 ## Lock order — pointer before record, everywhere
 
@@ -70,9 +73,8 @@ waits only for the swap itself (probe + CAS + facts).
 `MODULE_WRITE_RELEASE_MOVED` — "The live release changed before this change
 was saved; retry it". Retryable: nothing was written (the transaction rolls
 back, no receipt), so re-entering with a fresh view, under the same
-idempotency key, recomputes under the new release. The gateway may retry once
-transparently (BUILD decides; a retry re-runs admission, so a now-invalid input
-refuses on its own terms). Workflow keeps `WORKFLOW_STALE_FENCE`
+idempotency key, recomputes under the new release (the gateway may retry once;
+BUILD decides). Workflow keeps `WORKFLOW_STALE_FENCE`
 (`stale-release-pin`) so its existing handling and tests are unchanged.
 
 ## Performance
