@@ -61,7 +61,8 @@ export class RecordImportRefusal extends Error {
   constructor(
     readonly code: string,
     readonly receiptId?: string,
+    cause?: unknown,
   ) {
-    super(code);
+    super(code, { cause });
   }
 }

@@ -147,21 +147,13 @@ export async function evaluateScalarRecordRows(
   )
     throw new ImportTargetUnavailableError();
   const systemInput = definition.inputContract.systemInput;
-  const readDefinition = registeredQueryFromPinnedView(
+  const readRecord = importRecordReader(
+    queries,
     view,
+    companyScope,
     definition.readBackQueryId,
+    Boolean(systemInput),
   );
-  if (readDefinition?.queryType !== 'get')
-    throw new ImportTargetUnavailableError();
-  const scopeOperand = readDefinition.legalEntityScope;
-  const readArguments = scopeOperand
-    ? {
-        [scopeOperand.operand.parameterId]:
-          scopeOperand.cardinality === 'exactlyOne' ? company : [company],
-      }
-    : {};
-  const executionContext =
-    systemInput && !scopeOperand ? { legalEntityReadScope: companyScope } : {};
   const invocation = mediation.issueInvocation(view, 'IMPORT');
   await verifyLegalEntityReadScope(policy, companyScope, view, job.operationId);
   const rows: RehearsalRow[] = [];
@@ -174,16 +166,7 @@ export async function evaluateScalarRecordRows(
   for (const [index, recordId] of job.recordIds.entries()) {
     const row = job.firstRow + index;
     await client.query('SAVEPOINT import_source_row');
-    const read = () =>
-      queries.invoke(
-        view,
-        {
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-          queryId: definition.readBackQueryId,
-          arguments: { recordId, ...readArguments },
-        },
-        executionContext,
-      );
+    const read = () => readRecord(recordId);
     try {
       // Exercise the target's current read permission before a uniqueness
       // or validation refusal can describe one of its fields.
@@ -325,4 +308,39 @@ export async function evaluateScalarRecordRows(
       }
     : null;
   return { rows, commitInput, links };
+}
+
+/** Resolve the same exact, currently authorized Get for row evaluation and receipt links. */
+export function importRecordReader(
+  queries: SemanticQueryGateway,
+  view: RequestRuntimeView,
+  companyScope: LegalEntityReadScope,
+  queryId: string,
+  owned: boolean,
+) {
+  const companies = legalEntityIdsFromIssuedReadScope(companyScope, view);
+  if (companies.length !== 1) throw new ImportTargetUnavailableError();
+  const company = companies[0]!;
+  const readDefinition = registeredQueryFromPinnedView(view, queryId);
+  if (readDefinition?.queryType !== 'get')
+    throw new ImportTargetUnavailableError();
+  const scopeOperand = readDefinition.legalEntityScope;
+  const readArguments = scopeOperand
+    ? {
+        [scopeOperand.operand.parameterId]:
+          scopeOperand.cardinality === 'exactlyOne' ? company : [company],
+      }
+    : {};
+  const executionContext =
+    owned && !scopeOperand ? { legalEntityReadScope: companyScope } : {};
+  return (recordId: string) =>
+    queries.invoke(
+      view,
+      {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId,
+        arguments: { recordId, ...readArguments },
+      },
+      executionContext,
+    );
 }

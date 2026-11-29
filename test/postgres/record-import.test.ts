@@ -99,6 +99,70 @@ test(
             ).rowCount,
             0,
           );
+          const confirmation = (terms: object) => ({
+            importAction: 'confirm',
+            ...Object.fromEntries(
+              Object.entries(terms).map(([k, v]) => [k, String(v)]),
+            ),
+          });
+          const correct = await submit({
+            importAction: 'upload',
+            artifact: Buffer.from(file.replace('c-001', 'C-002')).toString(
+              'base64',
+            ),
+          });
+          await submit({
+            importAction: 'rehearse',
+            ...correct,
+            revision: '1',
+            'column-1': field(customer, 'customer_code'),
+            'column-2': field(customer, 'trading_name'),
+          });
+          const ready = await read(correct.jobId);
+          assert.ok(ready.stage === 'review' && ready.terms);
+          const confirm = confirmation(ready.terms);
+          await assert.rejects(
+            submit({ ...confirm, jobId }),
+            /import.reviewChanged/,
+          );
+          await assert.rejects(
+            submit({ ...confirm, rowCount: '4' }),
+            /import.reviewChanged/,
+          );
+          await submit(confirm);
+          const receipt = await read(correct.jobId);
+          assert.ok(receipt.stage === 'committed');
+          assert.equal(receipt.records.length, 3);
+          // Lose the successful HTTP response and submit the original terms again.
+          assert.deepEqual(await submit(confirm), correct);
+          assert.deepEqual(await read(correct.jobId), receipt);
+          await assert.rejects(
+            submit({
+              importAction: 'rehearse',
+              ...correct,
+              revision: '1',
+              'column-1': field(customer, 'trading_name'),
+              'column-2': field(customer, 'customer_code'),
+            }),
+            /import.reviewChanged/,
+          );
+          assert.equal(
+            (
+              await pool.query(
+                "SELECT invocation_id FROM platform.trust_action_invocations WHERE channel='IMPORT' AND outcome='SUCCEEDED'",
+              )
+            ).rowCount,
+            3,
+          );
+          assert.equal(
+            (
+              await pool.query(
+                'SELECT receipt_id FROM platform.record_import_receipts WHERE job_id=$1',
+                [correct.jobId],
+              )
+            ).rowCount,
+            1,
+          );
         } finally {
           await app.close();
         }

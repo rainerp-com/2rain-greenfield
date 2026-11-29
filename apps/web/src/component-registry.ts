@@ -876,14 +876,31 @@ function renderDeclaredImport(context: SurfaceComponentContext): string {
       ? dataDiagnostic(context.data.code)
       : '';
   const task = context.data?.status === 'READY' && context.data.importTask;
-  return task
-    ? renderRecordImportSlot(
-        context.surface.recordImport!,
-        task.company,
-        task.state,
-        context.slot.slot,
-      )
-    : '';
+  if (!task || !context.surface.recordImport) return '';
+  let state = task.state;
+  if (state.stage === 'committed') {
+    const entityId = context.surface.recordImport.entityId;
+    const detail = context.surfaces?.find(
+      (s) =>
+        s.surfaceRole === 'record' &&
+        s.lifecycle === 'active' &&
+        surfaceSourceEntityId(context.view, s) === entityId,
+    );
+    if (detail)
+      state = {
+        ...state,
+        records: state.records.map((r) => ({
+          ...r,
+          href: surfaceHref(detail, r.recordId, false, context),
+        })),
+      };
+  }
+  return renderRecordImportSlot(
+    context.surface.recordImport,
+    task.company,
+    state,
+    context.slot.slot,
+  );
 }
 
 function renderTaskDecision(context: SurfaceComponentContext): string {

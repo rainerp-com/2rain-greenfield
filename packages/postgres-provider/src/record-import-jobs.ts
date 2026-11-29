@@ -1,6 +1,7 @@
 import {
   attestImportDecision,
   requireImportReview,
+  submittedImportTerms,
 } from './record-import-decision.js';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
@@ -43,9 +44,14 @@ import {
 } from './record-import-mapping.js';
 import {
   evaluateScalarRecordRows,
+  importRecordReader,
   type RehearsalRow,
 } from './record-import-rehearsal.js';
-import { rehearseRecordWrites } from './record-writer-transaction.js';
+import { requestDeadline } from '../../runtime/src/request-deadline.js';
+import {
+  commitRecordWrites,
+  rehearseRecordWrites,
+} from './record-writer-transaction.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
 const uuid =
@@ -58,6 +64,7 @@ interface Target {
   company: string;
   scope: LegalEntityReadScope;
   declaration: ReleasedRecordImport;
+  readBackQueryId: string;
 }
 interface Job {
   job_id: string;
@@ -145,7 +152,13 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
       const scope = await issueLegalEntityReadScope(this.policy, view, [
         company,
       ]);
-      return { id, company, scope, declaration: parsed.data };
+      return {
+        id,
+        company,
+        scope,
+        readBackQueryId: create.readBackQueryId,
+        declaration: parsed.data,
+      };
     } catch (error) {
       if (error instanceof LegalEntityReadScopePolicyDeniedError)
         throw missing();
@@ -230,15 +243,25 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     return this.scoped(view, target, async (c) => {
       if (jobId === null) return { stage: 'file' };
       const job = await this.job(c, view, target, jobId);
-      if (job.receipt_id)
-        return {
-          stage: 'committed',
-          receiptId: job.receipt_id,
-          records: (job.row_links ?? []).map(({ row, recordId }) => ({
-            row,
-            recordId,
-          })),
-        };
+      if (job.receipt_id) {
+        const get = importRecordReader(
+          this.queries,
+          view,
+          target.scope,
+          target.readBackQueryId,
+          target.declaration.ownership === 'entityOwned',
+        );
+        const records = [];
+        for (const { row, recordId } of job.row_links ?? []) {
+          const current = await get(recordId);
+          if (
+            current.outcome === 'exact' &&
+            current.records[0]?.recordId === recordId
+          )
+            records.push({ row, recordId });
+        }
+        return { stage: 'committed', receiptId: job.receipt_id, records };
+      }
       if (job.findings)
         return {
           stage: 'review',
@@ -280,6 +303,13 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
         return await this.upload(view, target, form.artifact);
       if (form.importAction === 'rehearse')
         return await this.rehearse(view, target, form);
+      if (form.importAction === 'confirm')
+        return await this.confirm(
+          view,
+          target,
+          invocation,
+          submittedImportTerms(form),
+        );
       throw new RecordImportRefusal('import.targetUnavailable');
     } catch (error) {
       if (error instanceof RecordImportInputError)
@@ -405,6 +435,76 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     });
   }
 
+  private async confirm(
+    view: View,
+    target: Target,
+    invocation: TrustedSemanticOperationInvocation,
+    terms: ImportReviewTerms,
+  ) {
+    const approval = await this.approve(view, target, invocation, terms);
+    const jobId = terms.jobId;
+    if (approval.committed) return { jobId };
+    const attempt = approval.attempt;
+    try {
+      await boundedImportAttempt(() =>
+        commitRecordWrites(
+          this.pool,
+          trustedContextForRequestRuntimeView(view),
+          attempt,
+          async (c) => {
+            const result = await this.reviewedWrites(
+              c,
+              view,
+              target,
+              terms,
+              attempt,
+            );
+            if (!result) return;
+            await c.query(
+              'SELECT platform.finish_record_import($1,$2,$3,$4,$5)',
+              [
+                jobId,
+                attempt,
+                attempt,
+                JSON.stringify(result.commitInput),
+                JSON.stringify(result.links),
+              ],
+            );
+          },
+        ),
+      );
+    } catch (error) {
+      // COMMIT may have succeeded before the connection disappeared. Serialize
+      // recovery with that writer before recording failure or attempting again.
+      const authorized = await this.target(view, target.id, target.company);
+      const recovered = await this.scoped(view, authorized, async (c) => {
+        const job = await this.lockedJob(c, view, authorized, jobId, attempt);
+        if (job.receipt_id) {
+          requireImportReview(terms, job.receipt_terms);
+          return true;
+        }
+        const refusal = publicImportFailure(error);
+        await c.query(
+          "UPDATE platform.record_import_attempts SET outcome='refused',findings=$2,review_terms=NULL WHERE attempt_id=$1 AND outcome='running'",
+          [
+            attempt,
+            JSON.stringify([
+              {
+                row: 0,
+                outcome: 'refused',
+                code: refusal.code,
+                message: refusal.message,
+              },
+            ]),
+          ],
+        );
+        return false;
+      });
+      if (!recovered) throw publicImportFailure(error);
+    }
+    return { jobId };
+  }
+
   private async reviewedWrites(
     c: PoolClient,
     view: View,
@@ -457,14 +557,16 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     });
     if (status !== 'running') throw new RecordImportRefusal(status);
     try {
-      const result = await rehearseRecordWrites(
-        this.pool,
-        trustedContextForRequestRuntimeView(view),
-        attempt,
-        async (c) => {
-          const job = await this.lockedJob(c, view, target, jobId, attempt);
-          return this.evaluate(c, 'rehearsal', view, target, job, attempt);
-        },
+      const result = await boundedImportAttempt(() =>
+        rehearseRecordWrites(
+          this.pool,
+          trustedContextForRequestRuntimeView(view),
+          attempt,
+          async (c) => {
+            const job = await this.lockedJob(c, view, target, jobId, attempt);
+            return this.evaluate(c, 'rehearsal', view, target, job, attempt);
+          },
+        ),
       );
       await this.scoped(view, target, async (c) => {
         await this.lockedJob(c, view, target, jobId, attempt);
@@ -498,7 +600,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
         ),
       );
       if (error instanceof RecordImportRefusal) throw error;
-      throw new RecordImportRefusal('import.jobRefused');
+      throw new RecordImportRefusal('import.jobRefused', undefined, error);
     }
     return { jobId };
   }
@@ -540,4 +642,43 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
       throw changed();
     return result;
   }
+}
+
+function publicImportFailure(error: unknown) {
+  if (error instanceof RecordImportRefusal) return error;
+  const failure = row(error);
+  if (
+    failure.code === 'P0001' &&
+    failure.message === 'import.alreadyCommitted' &&
+    typeof failure.detail === 'string' &&
+    uuid.test(failure.detail)
+  )
+    return new RecordImportRefusal('import.alreadyCommitted', failure.detail);
+  if (failure.code === 'P0001' && failure.message === 'import.reviewChanged')
+    return changed();
+  return new RecordImportRefusal('import.jobRefused', undefined, error);
+}
+
+async function boundedImportAttempt<T>(run: () => Promise<T>) {
+  const parent = requestDeadline.getStore();
+  const end = performance.now() + 30000;
+  const remaining = () => {
+    const ms = Math.min(
+      Math.ceil(end - performance.now()),
+      parent?.() ?? Infinity,
+    );
+    if (ms <= 0) throw new RecordImportRefusal('import.timeout');
+    return ms;
+  };
+  return requestDeadline.run(remaining, async () => {
+    try {
+      return await run();
+    } catch (error) {
+      const failure = row(error),
+        state = row(failure.providerMetadata).sqlstate ?? failure.code;
+      if (state !== '40P01' && state !== '40001') throw error;
+      remaining();
+      return run();
+    }
+  });
 }
