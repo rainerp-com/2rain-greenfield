@@ -92,6 +92,7 @@ import {
   RECORD_TEMPLATE_OPERATION_READER,
   RECORD_TEMPLATE_READER,
 } from './record-template.js';
+import { RECORD_IMPORT_SURFACE_READER } from './record-import.js';
 import { REVERSIBILITY_AGENT_READER } from './reversibility.js';
 import { PRESENTATION_READER } from './surface-presentation-schema.js';
 import { LINE_CREATE_VALUES_SURFACE_FLOOR } from './surface-workspace.js';
@@ -143,6 +144,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   POPUP_READER,
   PRESENTATION_READER,
   RECORD_CREATED_TRIGGER_READER,
+  RECORD_IMPORT_SURFACE_READER,
   RECORD_TEMPLATE_READER,
   RECORD_TRANSITIONED_TRIGGER_READER,
   REPLAYED_LAYOUT_READER,

@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { RECORD_IMPORT_SURFACE_READER } from '../../packages/canonical-model/src/record-import.js';
+import {
+  RECORD_IMPORT_COMPONENT,
+  ReleasedRecordImportSchema,
+} from '../../packages/canonical-model/src/schemas.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { renderRecordImportSlot } from '../../apps/web/src/record-import-task.js';
+import {
+  compilerInput,
+  mustCompile,
+  normalizedBytes,
+  projectionPayload,
+} from '../compiler/helpers.js';
+import { adoptedScopedModule } from '../compiler/v4-definition.js';
+
+const ns = 'northstar.modulefixture:';
+function example() {
+  const model = adoptedScopedModule();
+  const surfaces = model.surfaces as {
+    surfaceId: string;
+    slots: { content: unknown }[];
+    module: unknown;
+    dataSource: unknown;
+  }[];
+  const list = surfaces.find(
+    (s) => s.surfaceId === ns + 'surface.master_list',
+  )!;
+  const recordImport = {
+    component: RECORD_IMPORT_COMPONENT,
+    mode: 'create',
+    entityId: ns + 'entity.master',
+    operationId: ns + 'operation.master_create',
+    fields: [
+      { fieldId: ns + 'field.master_number' },
+      { fieldId: ns + 'field.master_name' },
+    ],
+  };
+  const task = {
+    kind: 'surfaceDefinition',
+    schemaVersion: 'v6',
+    archetype: 'task',
+    label: 'Import records',
+    surfaceId: ns + 'surface.master_import',
+    module: list.module,
+    dataSource: list.dataSource,
+    statusRoles: [],
+    slots: ['decision', 'scanInput', 'primaryAction'].map((slot, index) => ({
+      kind: 'surfaceSlot',
+      schemaVersion: 'v6',
+      orderKey: index + 1,
+      slot,
+      slotId: ns + 'slot.master_import_' + index,
+      content: list.slots[0]!.content,
+    })),
+    recordImport,
+  };
+  return { model: { ...model, surfaces: [...surfaces, task] }, task };
+}
+
+test('a released import Task binds the scalar Create and renders file, explicit mapping, findings and six-term confirmation', () => {
+  const { model, task } = example();
+  const compiled = mustCompile(compilerInput(normalizedBytes(model)));
+  const manifest = projectionPayload<{
+    surfaces: { surfaceId: string; recordImport?: unknown }[];
+  }>(compiled, PROJECTION_FAMILY_IDS.surfaceManifest);
+  const target = ReleasedRecordImportSchema.parse(
+    manifest.surfaces.find((s) => s.surfaceId === task.surfaceId)?.recordImport,
+  );
+  assert.equal(
+    compiled.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )?.requiredRuntimeCapability.minimumVersion,
+    RECORD_IMPORT_SURFACE_READER,
+  );
+  assert.deepEqual(
+    target.fields.map((f) => f.fieldId),
+    task.recordImport.fields.map((f) => f.fieldId),
+  );
+  assert.match(
+    renderRecordImportSlot(target, 'North', { stage: 'file' }, 'scanInput'),
+    /type="file"/,
+  );
+  assert.match(
+    renderRecordImportSlot(
+      target,
+      'North',
+      {
+        stage: 'map',
+        jobId: 'j',
+        revision: 1,
+        columns: [{ header: '<Code>', sample: '0.00' }],
+      },
+      'scanInput',
+    ),
+    /&lt;Code&gt;.*0\.00.*Choose field.*Ignore column/s,
+  );
+  const state = {
+    stage: 'review' as const,
+    jobId: 'j',
+    revision: 1,
+    rows: [{ row: 2, outcome: 'refused', code: 'MODULE_UNIQUE_VIOLATION' }],
+    terms: null,
+  };
+  assert.match(
+    renderRecordImportSlot(target, 'North', state, 'scanInput'),
+    />2<.*MODULE_UNIQUE_VIOLATION/s,
+  );
+  assert.equal(
+    renderRecordImportSlot(target, 'North', state, 'primaryAction'),
+    '',
+  );
+  const terms = {
+    jobId: 'j',
+    revision: 1,
+    artifactSha256: 'a',
+    mappingHash: 'b',
+    rowCount: 3,
+    rehearsalResultDigest: 'c',
+  };
+  const confirm = renderRecordImportSlot(
+    target,
+    'North',
+    { ...state, rows: [], terms },
+    'scanInput',
+  );
+  for (const name of Object.keys(terms))
+    assert.ok(confirm.includes('name="' + name + '"'));
+  assert.match(
+    renderRecordImportSlot(
+      target,
+      'North',
+      { ...state, rows: [], terms },
+      'primaryAction',
+    ),
+    /Confirm import/,
+  );
+});
+test('a declaration cannot bind a scalar from a different entity', () => {
+  const { model, task } = example();
+  task.recordImport.fields[0]!.fieldId = ns + 'field.master_role_kind';
+  assert.throws(
+    () => mustCompile(compilerInput(normalizedBytes(model))),
+    /distinct writable scalar/,
+  );
+});

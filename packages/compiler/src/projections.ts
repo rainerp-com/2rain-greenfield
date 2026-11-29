@@ -1,3 +1,7 @@
+import {
+  releaseRecordImports,
+  RECORD_IMPORT_SURFACE_READER,
+} from '../../canonical-model/src/record-import.js';
 import { lowerDeclaredReports } from './declared-reports.js';
 import {
   DOCUMENT_TAX_OPERATION_READER,
@@ -309,13 +313,6 @@ export function lowerBaseProjectionPayloads(
         materializedStateFields,
       )
     : null;
-  const surfaceManifest = surfaceManifestPayload(
-    packageRevision,
-    queryById,
-    compilerSemanticProfileVersion,
-    verificationPackageRevision,
-    calculatedFields,
-  );
   const confirmationRequiredFor = [
     ...verificationPackageRevision.entities
       .filter(
@@ -339,6 +336,17 @@ export function lowerBaseProjectionPayloads(
     verificationPackageRevision,
     lineTotalsOf(verificationPackageRevision),
     openItemsOf(verificationPackageRevision),
+  );
+  const surfaceManifest = surfaceManifestPayload(
+    packageRevision,
+    queryById,
+    compilerSemanticProfileVersion,
+    verificationPackageRevision,
+    calculatedFields,
+    releaseRecordImports(
+      verificationPackageRevision,
+      operationCatalog.operations,
+    ),
   );
   // The reversibility declaration (AI-UNDO-1) needs the compiled input
   // contracts, which only current-language releases carry. The dispatch
@@ -1146,7 +1154,7 @@ function operationCatalogPayload(
   original: VersionedNormalizedApplicationPackage,
   lineTotals: BoundLineTotals,
   openItems: BoundOpenItems,
-): unknown {
+) {
   // Only authored capability Task bindings introduce this envelope. Existing
   // record/revision-only commands retain their exact closed contracts and bytes.
   // The registered executor owns the closed scalar vocabulary inside it.
@@ -1392,6 +1400,7 @@ function surfaceManifestPayload(
   compilerSemanticProfileVersion: CompilerSemanticProfileVersion,
   original: VersionedNormalizedApplicationPackage,
   calculatedFields: readonly CalculatedDisplayProjectionEntry[],
+  imports: ReturnType<typeof releaseRecordImports>,
 ): {
   readonly payload: unknown;
   readonly payloadSchemaVersion:
@@ -1522,6 +1531,7 @@ function surfaceManifestPayload(
     return scope ? [{ fieldId: field.fieldId, label: field.label, scope }] : [];
   });
   const surfaceFloor = Math.max(
+    imports.size ? RECORD_IMPORT_SURFACE_READER : 0,
     uniqueFields.length ? UNIQUE_SCOPE_SURFACE_READER : 0,
     lineRelations ? LINE_RELATION_READER : 0,
     // LINE-ROWS-1 (G6): a progression of more than eight lifecycle steps.
@@ -1608,6 +1618,9 @@ function surfaceManifestPayload(
             .get(surface.dataSource.targetId)
             ?.selections.map((selection) => selection.field.targetId) ?? [];
         return {
+          ...(imports.has(surface.surfaceId)
+            ? { recordImport: imports.get(surface.surfaceId) }
+            : {}),
           ...(declared && 'workspace' in declared && declared.workspace
             ? { workspace: declared.workspace }
             : {}),
@@ -2896,7 +2909,7 @@ function operationInputContract(
     /** OPEN-ITEM-1: core-written role fields, out of every input. */
     readonly protectedIds?: ReadonlySet<string> | undefined;
   },
-): unknown {
+) {
   const effectKind = operation.effect.kind;
   const capabilityRecordScope = effectKind === 'registeredCapabilityEffect';
   // A server-assigned document number is nobody's input: it leaves every

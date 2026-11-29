@@ -160,6 +160,9 @@ export function createSurfaceRuntimeServer(
           } else if (request.method === 'POST') {
             if (
               !(request.headers['content-type'] ?? '').startsWith(
+                'multipart/form-data;',
+              ) &&
+              !(request.headers['content-type'] ?? '').startsWith(
                 'application/x-www-form-urlencoded',
               )
             )
@@ -816,6 +819,39 @@ async function readFormSubmission(
 ): Promise<Readonly<Record<string, string>>> {
   const prepared = staffForms.get(request);
   if (prepared) return prepared;
+  const contentType = String(request.headers['content-type'] ?? '');
+  if (contentType.startsWith('multipart/form-data;')) {
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    for await (const part of request) {
+      const chunk = Buffer.from(part);
+      bytes += chunk.length;
+      if (bytes > 1024 * 1024 + 8192)
+        throw new Error('Import upload exceeds the request limit.');
+      chunks.push(chunk);
+    }
+    const form = await new Response(Buffer.concat(chunks), {
+      headers: { 'content-type': contentType },
+    }).formData();
+    const file = form.get('artifact');
+    if (
+      typeof file !== 'object' ||
+      !file ||
+      file.size > 1024 * 1024 ||
+      form.get('importAction') !== 'upload' ||
+      [...form.keys()].some(
+        (key) =>
+          !['artifact', 'importAction', '_csrf'].includes(key) ||
+          form.getAll(key).length !== 1,
+      )
+    )
+      throw new Error('Invalid import upload.');
+    return {
+      importAction: 'upload',
+      artifact: Buffer.from(await file.arrayBuffer()).toString('base64'),
+      _csrf: String(form.get('_csrf') ?? ''),
+    };
+  }
   if (
     !String(request.headers['content-type'] ?? '').startsWith(
       'application/x-www-form-urlencoded',

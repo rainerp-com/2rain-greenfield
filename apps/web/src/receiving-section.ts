@@ -87,44 +87,46 @@ export function renderReceivingNavigation(
 /** Purchasing-specific selection, loading and refresh policy. The API
  * composition root installs this contribution explicitly; SurfaceRuntime stays
  * unaware of purchasing identities. */
-export const RECEIVING_SURFACE_RUNTIME_EXTENSION = Object.freeze({
-  async augmentRecordData({
-    binding,
-    data,
-    legalEntitySelection,
-    surface,
-    surfaces,
-    view,
-  }) {
-    if (
-      surface.surfaceRole !== 'record' ||
-      legalEntitySelection.length !== 1 ||
-      !surfaces.some((candidate) =>
-        candidate.surfaceId.endsWith(':surface.goods_receipt_detail'),
-      )
-    )
-      return data;
-    const legalEntityId = legalEntitySelection[0]!;
-    const navigation = receivingNavigation(
+export const RECEIVING_SURFACE_RUNTIME_EXTENSION: SurfaceRuntimeApplicationExtension =
+  Object.freeze({
+    async augmentRecordData({
+      binding,
+      data,
+      legalEntitySelection,
+      surface,
+      surfaces,
       view,
-      binding.query.sourceEntityId,
-      legalEntityId,
-    );
-    return {
-      ...data,
-      ...(navigation ? { receivingNavigation: navigation } : {}),
-    };
-  },
-  refreshAfterOperation({ binding, intent, surface, surfaces }) {
-    return (
-      intent === 'command' &&
-      surface.surfaceRole === 'record' &&
-      ['purchase_order', 'purchase_order_line', 'goods_receipt'].some(
-        (entity) => binding.query.sourceEntityId.endsWith(`:entity.${entity}`),
-      ) &&
-      surfaces.some((candidate) =>
-        candidate.surfaceId.endsWith(':surface.goods_receipt_detail'),
+    }) {
+      if (
+        surface.surfaceRole !== 'record' ||
+        legalEntitySelection.length !== 1 ||
+        !surfaces.some((candidate) =>
+          candidate.surfaceId.endsWith(':surface.goods_receipt_detail'),
+        )
       )
-    );
-  },
-} satisfies SurfaceRuntimeApplicationExtension);
+        return data;
+      const legalEntityId = legalEntitySelection[0]!;
+      const navigation = receivingNavigation(
+        view,
+        binding.query.sourceEntityId,
+        legalEntityId,
+      );
+      return {
+        ...data,
+        ...(navigation ? { receivingNavigation: navigation } : {}),
+      };
+    },
+    refreshAfterOperation({ binding, intent, surface, surfaces }) {
+      return (
+        intent === 'command' &&
+        surface.surfaceRole === 'record' &&
+        ['purchase_order', 'purchase_order_line', 'goods_receipt'].some(
+          (entity) =>
+            binding.query.sourceEntityId.endsWith(`:entity.${entity}`),
+        ) &&
+        surfaces.some((candidate) =>
+          candidate.surfaceId.endsWith(':surface.goods_receipt_detail'),
+        )
+      );
+    },
+  } satisfies SurfaceRuntimeApplicationExtension);

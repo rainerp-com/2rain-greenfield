@@ -1,3 +1,5 @@
+import type { ImportTaskState } from '../../../packages/runtime/src/record-import.js';
+import { renderRecordImportSlot } from './record-import-task.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
 import {
   effectiveMeasures,
@@ -212,6 +214,7 @@ export type SurfaceDataRenderState =
     }
   | {
       readonly records: readonly SemanticRecordDto[];
+      readonly importTask?: { company: string; state: ImportTaskState };
       readonly reportHtml?: string;
       readonly reportLinks?: readonly string[];
       readonly reportCompany?: string;
@@ -698,9 +701,26 @@ function renderListTitle(context: SurfaceComponentContext): string {
     );
   const form = relatedSurface(context, 'form');
   const archiveToggle = renderArchiveToggle(context);
+  const importLinks = (context.surfaces ?? [])
+    .filter(
+      (s) =>
+        s.lifecycle === 'active' &&
+        s.recordImport &&
+        s.dataSourceQueryId === context.surface.dataSourceQueryId,
+    )
+    .map(
+      (s) =>
+        '<a href="' +
+        escapeHtml(surfaceHref(s, undefined, false, context)) +
+        '">' +
+        escapeHtml(s.label) +
+        '</a>',
+    )
+    .join('');
+
   return slotPanel(
     context,
-    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${form ? `<a class="primary-action" href="${escapeHtml(surfaceHref(form, undefined, false, context))}">New</a>` : ''}</div></header>` +
+    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${form ? `<a class="primary-action" href="${escapeHtml(surfaceHref(form, undefined, false, context))}">New</a>` : ''}</div></header>` +
       collectionSwitcher(context),
     'surface-title-slot',
   );
@@ -850,7 +870,24 @@ function renderBulkActions(context: SurfaceComponentContext): string {
   );
 }
 
+function renderDeclaredImport(context: SurfaceComponentContext): string {
+  if (context.data?.status === 'DIAGNOSTIC')
+    return context.slot.slot === 'decision'
+      ? dataDiagnostic(context.data.code)
+      : '';
+  const task = context.data?.status === 'READY' && context.data.importTask;
+  return task
+    ? renderRecordImportSlot(
+        context.surface.recordImport!,
+        task.company,
+        task.state,
+        context.slot.slot,
+      )
+    : '';
+}
+
 function renderTaskDecision(context: SurfaceComponentContext): string {
+  if (context.surface.recordImport) return renderDeclaredImport(context);
   if (!taskUsesAggregateQuery(context)) {
     return renderReferencedComponent(context);
   }
@@ -889,6 +926,7 @@ function renderTaskDecision(context: SurfaceComponentContext): string {
 }
 
 function renderTaskScanInput(context: SurfaceComponentContext): string {
+  if (context.surface.recordImport) return renderDeclaredImport(context);
   if (!taskUsesAggregateQuery(context)) {
     return renderReferencedComponent(context);
   }
@@ -936,6 +974,7 @@ function renderTaskScanInput(context: SurfaceComponentContext): string {
 }
 
 function renderTaskPrimaryAction(context: SurfaceComponentContext): string {
+  if (context.surface.recordImport) return renderDeclaredImport(context);
   if (!taskUsesAggregateQuery(context)) {
     return renderReferencedComponent(context);
   }

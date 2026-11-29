@@ -649,21 +649,30 @@ function compileApplicationInternal(
         input.expectedActiveRelease.storageTargetCanonicalBytes,
       )
     : null;
-  const basePlans = decorateV3ProjectionPlans(
-    lowerBaseProjectionPayloads(
-      projectionDispatchRevision(packageRevision),
-      isStorageTargetV1(previousStorageTarget) ? previousStorageTarget : null,
+  let basePlans: ReturnType<typeof decorateV3ProjectionPlans>;
+  try {
+    basePlans = decorateV3ProjectionPlans(
+      lowerBaseProjectionPayloads(
+        projectionDispatchRevision(packageRevision),
+        isStorageTargetV1(previousStorageTarget) ? previousStorageTarget : null,
+        packageRevision,
+        input.profile.compilerSemanticProfileVersion,
+        formula.status === 'compiled' ? formula.payload : null,
+        displays.fields,
+        documents?.payload,
+        address?.payload,
+        dateTime?.payload,
+        logical?.payload,
+      ),
       packageRevision,
-      input.profile.compilerSemanticProfileVersion,
-      formula.status === 'compiled' ? formula.payload : null,
-      displays.fields,
-      documents?.payload,
-      address?.payload,
-      dateTime?.payload,
-      logical?.payload,
-    ),
-    packageRevision,
-  );
+    );
+  } catch (error) {
+    if (!(error instanceof CanonicalModelError)) throw error;
+    return failure(
+      error.diagnostics.map(mapCanonicalDiagnostic),
+      maximumDiagnostics,
+    );
+  }
   try {
     appendWorkflowProjection(basePlans, packageRevision);
   } catch (error) {

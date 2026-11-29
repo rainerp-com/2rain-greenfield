@@ -1,3 +1,7 @@
+import {
+  releaseRecordImports,
+  RECORD_IMPORT_SURFACE_READER,
+} from '../../canonical-model/src/record-import.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
   bindLineTotals,
@@ -663,7 +667,14 @@ function verifyCompiledRelease(
     revision,
     layoutDefinition,
   );
+  const hasImports =
+    isRecord(layoutDefinition) &&
+    Array.isArray(layoutDefinition.surfaces) &&
+    layoutDefinition.surfaces.some(
+      (s: unknown) => isRecord(s) && Object.hasOwn(s, 'recordImport'),
+    );
   const needsLayout =
+    hasImports ||
     hasMapDeclaration(layoutDefinition) ||
     (isRecord(layoutDefinition) &&
       Array.isArray(layoutDefinition.surfaces) &&
@@ -1049,6 +1060,19 @@ function verifyCompiledRelease(
         projectionPayloadBytes[0]!,
         'PROJECTION_CHUNK_NOT_CANONICAL',
       );
+      const imports =
+        Array.isArray(payload.surfaces) &&
+        payload.surfaces.some(
+          (s: unknown) => isRecord(s) && Object.hasOwn(s, 'recordImport'),
+        );
+      if (
+        imports !== hasImports ||
+        (imports && surfaceFloor < RECORD_IMPORT_SURFACE_READER)
+      )
+        throw integrity(
+          'IMPORT_DECLARATION_MISMATCH',
+          'The import Task and its release declaration disagree.',
+        );
       const logicalProblem = logicalFieldBindingsProblem(
         payload,
         reference.requiredRuntimeCapability.minimumVersion,
@@ -1304,6 +1328,29 @@ function verifyCompiledRelease(
         ? decodeCanonicalObject(bytes, 'PROJECTION_CHUNK_NOT_CANONICAL')
         : null;
     };
+    if (hasImports) {
+      const operations = payload(
+        PROJECTION_FAMILY_IDS.operationCatalog,
+      )?.operations;
+      const surfaces = payload(PROJECTION_FAMILY_IDS.surfaceManifest)?.surfaces;
+      if (!Array.isArray(operations) || !Array.isArray(surfaces))
+        throw integrity(
+          'IMPORT_DECLARATION_MISMATCH',
+          'Missing catalogs for the import Task.',
+        );
+      const expected = releaseRecordImports(
+        parseNormalizedApplicationPackageJson(revision.desiredState),
+        operations,
+      );
+      const actual = surfaces
+        .filter((s) => isRecord(s) && Object.hasOwn(s, 'recordImport'))
+        .map((s) => [s.surfaceId, s.recordImport]);
+      if (canonicalize(actual) !== canonicalize([...expected]))
+        throw integrity(
+          'IMPORT_DECLARATION_MISMATCH',
+          'The import Task differs from its released Create contract.',
+        );
+    }
     const popupProblem = popupBindingsProblem(
       payload(PROJECTION_FAMILY_IDS.surfaceManifest),
       surfaceReference!.requiredRuntimeCapability.minimumVersion,

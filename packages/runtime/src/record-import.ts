@@ -1,0 +1,65 @@
+import type { RequestRuntimeView } from './request-runtime-view.js';
+
+export interface ImportReviewTerms {
+  jobId: string;
+  revision: number;
+  artifactSha256: string;
+  mappingHash: string;
+  rowCount: number;
+  rehearsalResultDigest: string;
+}
+export type ImportTaskState =
+  | { stage: 'file' }
+  | {
+      stage: 'map';
+      jobId: string;
+      revision: number;
+      columns: readonly {
+        header: string;
+        sample: string;
+        choice?: string | null;
+      }[];
+    }
+  | {
+      stage: 'review';
+      jobId: string;
+      revision: number;
+      rows: readonly {
+        row: number;
+        outcome: string;
+        column?: number | null;
+        code?: string;
+        message?: string;
+        fieldAnchors?: readonly string[];
+      }[];
+      terms: ImportReviewTerms | null;
+    }
+  | {
+      stage: 'committed';
+      receiptId: string;
+      records: readonly { row: number; recordId: string; href?: string }[];
+    };
+
+export interface RecordImportGateway {
+  read(
+    view: RequestRuntimeView,
+    declarationId: string,
+    company: string,
+    jobId: string | null,
+  ): Promise<ImportTaskState>;
+  submit(
+    view: RequestRuntimeView,
+    declarationId: string,
+    company: string,
+    form: Readonly<Record<string, string>>,
+  ): Promise<{ jobId: string }>;
+}
+
+export class RecordImportRefusal extends Error {
+  constructor(
+    readonly code: string,
+    readonly receiptId?: string,
+  ) {
+    super(code);
+  }
+}

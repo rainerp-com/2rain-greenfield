@@ -1,11 +1,11 @@
 # ONBOARDING-IMPORT-1 · scalar record import
 
-A clerk can still use interactive Create. S1b has an internal CSV rehearsal. The clerk-facing Task and confirmed commit are pending.
-Executable tip `08ff6f4af70b405fc20fc45e4c20e5e2434b7976` · S1a `b5f2428c5` · base `eada00ce1` · migration `0087_record_writer_attempts.sql` · no new reader rung.
+A release can now declare a CSV import Task for a record type. Its List opens File, Map, Rehearsal and Confirm through the compiled Task. Public execution still requires the durable job service.
+Executable tip `08ff6f4af70b405fc20fc45e4c20e5e2434b7976` · S1a `b5f2428c5` · base `eada00ce1` · migration `0087_record_writer_attempts.sql` · surface reader 71 for a released import Task.
 Evidence at S1a: [77 tests passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307328849), [all five controls killed and restored](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307332638), [CI-9 generated both snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307336593). Only `db/schema.snapshot.json` differed. [Migration convergence and tenant census passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307967839).
 S1b: [CSV, mapping and digest unit evidence](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46310024698) passed. [Gateway and rehearsal checkpoint](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46310258539) and [six-term rehearsal evidence](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46310594222) each passed the PostgreSQL files and failed the gateway source-boundary assertion on the refusal wording. At the executable tip, [all 137 tests in five files passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311868363) and [all five controls killed and restored](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311897543). Local build typecheck, touched ESLint and Prettier, and both touched unit files passed.
 
-**Rule 17.** A bounded table maps to ordered Semantic Operations on a declared record type. Fabrication can load grades of steel, rental and repair can load suppliers, and distribution can load items through the same parser, mapper, writer and transaction. The current internal runner rehearses scalar creates. The server must still resolve the import declaration from the active release at the job entry.
+**Rule 17.** A bounded table maps to ordered Semantic Operations on a declared record type. Fabrication can load grades of steel, rental and repair can load suppliers, and distribution can load items through the same parser, mapper, writer and transaction. The current internal runner rehearses scalar creates. The compiler binds the Task to the active target Create, List and Get and the Create contract’s writable fields.
 
 ## Design read
 
@@ -13,9 +13,9 @@ S1b: [CSV, mapping and digest unit evidence](https://github.com/rainerp-com/2rai
 | --- | --- |
 | 1 | Pending. Store one committed receipt per job, prohibit forks after commit, and reserve (tenant, environment, company, declaration, mode, artifact SHA-256, mapping/parser hash, source range) with the receipt. A second job must name the earlier receipt in `import.alreadyCommitted`. |
 | 4 | 0087 binds each attempt grant to mode, attempt ID, scope and principal. Its deferred trigger refuses forced rehearsal COMMIT. Consumption checks the marker and mode in SQL. Rehearsal and commit request keys differ. |
-| 6 | A complete successful rehearsal produces job ID, revision, original SHA-256, mapping/parser hash, row count and ordered result digest. The digest covers both full typed envelopes, stable row IDs and order, with scalar provisional paths supplied by the host. A refusal produces no confirmation input. Pending: compile the provisional declarations, attest the six terms to a human decision, recompute under lock, compare, and commit. |
+| 6 | A complete successful rehearsal produces job ID, revision, original SHA-256, mapping/parser hash, row count and ordered result digest. The digest covers both full typed envelopes, stable row IDs and order, with scalar provisional paths supplied by the host. A refusal produces no confirmation input. The released declaration derives provisional trust identities and allocated field paths from Create. Pending: attest the six terms to a human decision, recompute under lock, compare, and commit. |
 | 10, S1a | READ COMMITTED, five-second lock timeout, request/pool-bound client, trust and press savepoints. The interactive create and replay test compares full wire output. |
-| 10, S1b | The import channel refuses a capability without a context-joining executor declaration before preparation. The internal scalar rehearsal invokes ordinary Create and governed Get under the issued view. Pending: job and immutable scanned artifact, public upload/rehearsal/commit/result operations, active release and policy locks, attempt fence, recovery, and compiled Task. |
+| 10, S1b | The import channel refuses a capability without a context-joining executor declaration before preparation. The internal scalar rehearsal invokes ordinary Create and governed Get under the issued view. Pending: job and immutable scanned artifact, public upload/rehearsal/commit/result operations, active release and policy locks, attempt fence, recovery, and public execution of the compiled Task. |
 | 13 | Pending: persist and rate-limit rehearsal attempts before making diagnostics available to callers. |
 | 14 | The SQL host forces deferred writer checks before rollback, excluding only the unconditional rehearsal COMMIT fence. A boundary failure propagates above the row loop. Durable job-level failure reporting remains pending. |
 | 15 | Literal text and strict UTF-8, bounded CSV, exact base-ten decimal and declared currency exponent. Only a declared signed field accepts a minus. Parentheses, currency signs and grouping refuse. `0.00` maps to the writer's canonical zero and an empty cell omits the input. |
@@ -36,7 +36,7 @@ S1a checklist: pass. S1b has no end-to-end sign-off.
 
 ## Test it yourself
 
-Run `node --import tsx --test test/unit/record-import-csv.test.ts`. The seven tests exercise parser limits, exact money, typed date-time, mapping and full result digests. Read the PostgreSQL test “three CSV creates rehearse through the press” in the files evidence for this sample.
+Run `node --import tsx --test test/unit/record-import-task.test.ts test/unit/record-import-csv.test.ts`. The Task test compiles a tenant declaration, renders its four stages and rejects a field from another entity. The seven tests exercise parser limits, exact money, typed date-time, mapping and full result digests. Read the PostgreSQL test “three CSV creates rehearse through the press” in the files evidence for this sample.
 
 ```csv
 Customer Code,Trading Name
