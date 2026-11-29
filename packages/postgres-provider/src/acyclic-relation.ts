@@ -23,8 +23,8 @@ export async function lockRelationGraphs(
   for (const id of [...new Set(relationIds)].sort()) {
     const key = JSON.stringify([
       'acyclicRelation',
-      scope.tenantId,
-      scope.environmentId,
+      scope.tenantId.toLowerCase(),
+      scope.environmentId.toLowerCase(),
       id,
     ]);
     await client.query(
@@ -156,12 +156,12 @@ export function subtreeMembershipSql(
   const { table, id, edge, archived } = columns;
   const scoped = (alias: string) =>
     `${alias}.tenant_id = north_star_internal.trusted_tenant_id() AND ${alias}.environment_id = north_star_internal.trusted_environment_id()`;
-  return `WITH RECURSIVE walk(id, visited, invalid) AS (
-    SELECT n.${id}, ARRAY[n.${id}], n.${archived} IS NOT NULL FROM ${table} n WHERE ${scoped('n')} AND n.${id} = ${rootParameter}::uuid
+  return `WITH RECURSIVE walk(id, visited, archived, invalid) AS (
+    SELECT n.${id}, ARRAY[n.${id}], n.${archived} IS NOT NULL, false FROM ${table} n WHERE ${scoped('n')} AND n.${id} = ${rootParameter}::uuid
     UNION
-    SELECT c.${id}, w.visited || c.${id},
-           c.${archived} IS NOT NULL OR c.${id} = ANY(w.visited) OR cardinality(w.visited) >= ${String(MAXIMUM_RELATION_DEPTH)}
+    SELECT c.${id}, w.visited || c.${id}, c.${archived} IS NOT NULL,
+           c.${id} = ANY(w.visited) OR cardinality(w.visited) >= ${String(MAXIMUM_RELATION_DEPTH)}
       FROM walk w JOIN ${table} c ON c.${edge} = w.id WHERE ${scoped('c')} AND NOT w.invalid
-  ), members AS (SELECT DISTINCT id FROM walk),
+  ), members AS (SELECT DISTINCT id, archived FROM walk),
      complete AS (SELECT count(*) > 0 AND NOT bool_or(invalid) AS valid FROM walk)`;
 }

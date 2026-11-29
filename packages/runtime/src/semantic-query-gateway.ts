@@ -1631,7 +1631,11 @@ async function authorizeSharedListProjection(
       )
         return null;
       for (const s of subtree.sources) {
-        use(s.queryId, [s.unitFieldId, s.nodeFieldId]);
+        use(s.queryId, [
+          s.unitFieldId,
+          s.nodeFieldId,
+          ...(s.related?.emptyWhen ? [s.related.emptyWhen.fieldId] : []),
+        ]);
         if (s.related) use(s.related.queryId, [s.related.unitFieldId]);
       }
     }

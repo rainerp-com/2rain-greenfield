@@ -1,6 +1,13 @@
 # X40-WAREHOUSE-D1
 
-- **Status** — D1a and D1b built on code tip `0cede884eb7dfbed8a6898303ea2661eaff58506`. Provisional operation rung 17 and query rung 10. No migration. [Eight PostgreSQL and architecture tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46310999272) and [all five expected-red controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311003262) passed.
+- Before review, D1a and D1b passed [PostgreSQL and architecture evidence](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46310999272) and [five expected-red controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311003262) at `0cede884eb7dfbed8a6898303ea2661eaff58506`. Provisional operation rung 17 and query rung 10. No migration.
+- Review of `e98a34e67` returned **FIX**. [D1 review](/home/rvham/2rain-missions/X40-D1-review.result.txt)
+- F1 — An empty archived bin leaves figures intact. A fact or hold on an archived member withholds its dependent figures for that item and company. The `retain-archived-contributor` control drops archived members and exposes the understated total.
+- F2 — The subtree declaration names the draft state that permits an empty related balance. A missing active balance withholds Reserved and Available.
+- F3 — The graph lock uses lowercase tenant and environment UUIDs across entry channels.
+- F4 — The company-directory SHARE lock held by a location writer can delay company writes in other tenants until commit.
+- F5 — A pre-D1 archive can race a move into its target and leave a live child under an archived parent.
+- F6 — A band with a withheld threshold can fall through to its `otherwise` value. The current declaration cannot reach that case.
 - A revision-checked move changes one declared acyclic self-reference under a graph lock for retail shelves, manufacturing assemblies and consulting departments.
 - A company-scoped read totals complete, unit-compatible facts and holds over a declared subtree for distribution stock, construction materials and service capacity.
 - Writers — `#post` checks stored company, item, place and unit for adjustments, paired transfers, counts, goods receipts, shipments and their compensations. `executeFulfillmentLifecycle` checks the stored reservation, revision and company for reserve and release.

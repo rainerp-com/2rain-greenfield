@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { PoolClient } from 'pg';
+import { lockRelationGraphs } from '../../packages/postgres-provider/src/acyclic-relation.js';
 import { type VersionedNormalizedApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   movableRecordTypes,
@@ -12,6 +14,32 @@ import {
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { validateSubtreeFigures } from '../../packages/canonical-model/src/subtree-figures.js';
 import { validateAcyclicRelations } from '../../packages/canonical-model/src/acyclic-relation.js';
+
+test('graph locks use the same key for either spelling of a scope UUID', async () => {
+  const keys: string[] = [];
+  const client = {
+    query: (sql: string, args?: string[]) => {
+      if (sql === 'SHOW transaction_isolation')
+        return { rows: [{ transaction_isolation: 'read committed' }] };
+      keys.push(args![0]!);
+      return { rows: [] };
+    },
+  } as unknown as PoolClient;
+  const tenantId = 'ab000000-0000-4000-8000-000000000001';
+  const environmentId = 'ef000000-0000-4000-8000-000000000002';
+  const edge = 'tenant.demo:relation.parent';
+  await lockRelationGraphs(client, { tenantId, environmentId }, [edge]);
+  await lockRelationGraphs(
+    client,
+    {
+      tenantId: tenantId.toUpperCase(),
+      environmentId: environmentId.toUpperCase(),
+    },
+    [edge],
+  );
+  assert.equal(keys.length, 2);
+  assert.equal(keys[0], keys[1]);
+});
 
 for (const [name, edge, display] of movableRecordTypes) {
   const ns = 'tenant.demo';

@@ -680,6 +680,10 @@ function withDeclaredLists<
                   related: {
                     queryId: `${APPLICATION_NAMESPACE}:query.reservation_balance_list`,
                     unitFieldId: `${APPLICATION_NAMESPACE}:field.reservation_balance_unit_id`,
+                    emptyWhen: {
+                      fieldId: `${APPLICATION_NAMESPACE}:field.reservation_state`,
+                      optionId: `${APPLICATION_NAMESPACE}:option.reservation_state_draft`,
+                    },
                   },
                 },
               ],

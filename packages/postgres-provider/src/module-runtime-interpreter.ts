@@ -5190,6 +5190,7 @@ interface SubtreeSumSource {
   node: string;
   unit: string;
   relatedUnit?: string;
+  emptyWhen?: { column: string; optionId: string };
 }
 
 interface ListFiguresPlan {
@@ -5502,9 +5503,23 @@ function listFiguresPlan(
           sum.figureId,
           'related facts must carry company ownership',
         );
+      const empty = bound.related?.emptyWhen;
       sources.set(sum.figureId, {
         node: text(rows, bound.nodeFieldId),
         unit: text(rows, bound.unitFieldId),
+        ...(empty
+          ? {
+              emptyWhen: {
+                column: column(
+                  rows,
+                  empty.fieldId,
+                  ['enumFieldType'],
+                  'an empty related set requires a declared row state',
+                ).physicalName,
+                optionId: empty.optionId,
+              },
+            }
+          : {}),
         ...(bound.related
           ? {
               relatedUnit: text(
@@ -5786,7 +5801,7 @@ function figureSumSql(
 }
 
 /** Aggregate only complete contributions in the listed row's frozen unit.
- * A missing related balance, a mixed unit or an unclassifiable row withholds. */
+ * Only a declared row state can account for an empty set of related balances. */
 function scopedFigureSum(
   sum: FigureSumPlan,
   source: SubtreeSumSource,
@@ -5802,26 +5817,33 @@ function scopedFigureSum(
     throw new Error('A subtree contribution requires one company');
   const owner = qualified(a, sum.rows.entity.legalEntity.column);
   const company = parameter(values, readScope.legalEntityIds[0]);
-  let quantity = sum.rows.quantityColumn
-    ? qualified(a, sum.rows.quantityColumn)
-    : 'NULL::numeric';
+  const within = sum.within;
+  const state =
+    within && qualified(aliases.parent, within.stateColumn.physicalName);
+  const statusCases =
+    within && state
+      ? `WHEN ${state} IS NULL THEN NULL WHEN ${state}::text <> ALL(${parameter(values, [...within.values])}::text[]) THEN 0`
+      : '';
+  const atMember = (quantity: string) =>
+    `CASE WHEN members.archived THEN NULL ${statusCases} ELSE ${quantity} END`;
+  let term = atMember(
+    sum.rows.quantityColumn
+      ? qualified(a, sum.rows.quantityColumn)
+      : 'NULL::numeric',
+  );
   const related = sum.related;
   if (related && source.relatedUnit) {
     const b = aliases.related;
     const q = qualified(b, related.quantityColumn);
-    quantity = `(SELECT CASE WHEN count(*) > 0 AND count(${q}) = count(*) AND bool_and(${qualified(b, source.relatedUnit)} IS NOT DISTINCT FROM ${unit})
-                    THEN sum(${q}) END FROM north_star_module.${quoted(related.entity.physicalTableName)} AS ${quoted(b)}
+    const empty = source.emptyWhen;
+    const emptyCase = empty
+      ? `WHEN count(*) = 0 AND ${qualified(a, empty.column)} = ${parameter(values, empty.optionId)} THEN 0`
+      : '';
+    term = `(SELECT CASE ${emptyCase} WHEN count(*) > 0 AND count(${q}) = count(*) AND bool_and(${qualified(b, source.relatedUnit)} IS NOT DISTINCT FROM ${unit})
+                    THEN ${atMember(`sum(${q})`)} END FROM north_star_module.${quoted(related.entity.physicalTableName)} AS ${quoted(b)}
                   WHERE ${qualified(b, 'tenant_id')}=${qualified(a, 'tenant_id')} AND ${qualified(b, 'environment_id')}=${qualified(a, 'environment_id')}
                     AND ${qualified(b, related.entity.archive.archivedAtColumn)} IS NULL AND ${qualified(b, related.relationColumn)}=${qualified(a, sum.rows.entity.recordIdentity.column)}
                     ${sameCompanySql(b, related.entity, a, sum.rows.entity)}${legalEntityReadScopeJoinConjunction(related.entity, readScope, values, b)})`;
-  }
-  // Membership and completeness do not depend on a status filter. A missing
-  // status is unknown, while an explicitly excluded status contributes zero.
-  let term = quantity;
-  if (sum.within) {
-    const w = sum.within;
-    const state = qualified(aliases.parent, w.stateColumn.physicalName);
-    term = `CASE WHEN ${state} IS NULL THEN NULL WHEN ${state}::text = ANY(${parameter(values, [...w.values])}::text[]) THEN ${quantity} ELSE 0 END`;
   }
   const join = sum.within
     ? ` LEFT JOIN north_star_module.${quoted(sum.within.parent.physicalTableName)} AS ${quoted(aliases.parent)} ON
@@ -5832,7 +5854,8 @@ function scopedFigureSum(
       THEN coalesce(sum(f.value),0) END FROM (
         SELECT CASE WHEN ${node} IS NULL OR ${qualified(a, source.unit)} IS DISTINCT FROM ${unit} THEN NULL ELSE ${term} END AS value
           FROM north_star_module.${quoted(sum.rows.entity.physicalTableName)} AS ${quoted(a)}${join}
-         WHERE ${match} AND ${owner} = ${company}::uuid AND (${node} IS NULL OR ${node} IN (SELECT id::text FROM members))
+          LEFT JOIN members ON members.id::text = ${node}
+         WHERE ${match} AND ${owner} = ${company}::uuid AND (${node} IS NULL OR members.id IS NOT NULL)
       ) f)`;
 }
 

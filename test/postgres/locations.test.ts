@@ -670,6 +670,146 @@ async function receive(
   });
   assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
 }
+
+async function stockRows(f: Fixture, root?: string, company = f.scope) {
+  const response = await read(
+    url(f, 'item_stock_list', {
+      [ns + ':parameter.item_stock_list_legal_entity_scope']: company,
+      ...(root ? { root } : {}),
+    }),
+  );
+  assert.equal(response.status, 200);
+  return rows(response.html);
+}
+
+test(
+  'archived bins withhold only matching subtree contributions',
+  { timeout: 300_000 },
+  async () => {
+    await withOrderEntryFixture(async (f) => {
+      const bin = (code: string) =>
+        f.create(
+          'location',
+          { code, name: code, type: option('location_type_storage') },
+          { parent: f.location },
+          false,
+        );
+      const empty = await bin('EMPTY-BIN');
+      const stocked = await bin('STOCKED-BIN');
+      const archive = async (place: typeof empty) => {
+        const result = await f.invoke('location_archive', {
+          recordId: place.recordId,
+          expectedRevision: place.revision,
+        });
+        assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+      };
+      const other = '71000000-0000-4000-8000-000000000013'; // Task lamp, EA
+      await receive({ ...f, item: other }, f.location, '2');
+      await receive(f, stocked.recordId, '3');
+      await archive(empty);
+      const figures = (
+        result: Awaited<ReturnType<typeof stockRows>>,
+        item: string,
+      ) => {
+        const row = result.get(item);
+        assert.ok(row);
+        return [row['On hand'], row.Usable, row.Reserved, row.Available];
+      };
+      assert.deepEqual(
+        figures(await stockRows(f, f.location), f.item),
+        ['13', '13', '0', '13'],
+        'an empty archived bin leaves the warehouse figures intact',
+      );
+      await archive(stocked);
+      const result = await stockRows(f, f.location);
+      assert.deepEqual(
+        figures(result, f.item),
+        ['—', '—', '0', '—'],
+        'an archived stocked bin cannot disappear from the reported total',
+      );
+      assert.deepEqual(figures(result, other), ['2', '2', '0', '2']);
+      const second = (await f.measure('second_company')).companyId as string;
+      assert.deepEqual(
+        figures(await stockRows(f, f.location, second), f.item),
+        ['0', '0', '0', '0'],
+      );
+    });
+  },
+);
+
+test(
+  'a draft leaves active holds counted and a missing active balance withholds availability',
+  { timeout: 300_000 },
+  async () => {
+    await withOrderEntryFixture(async (f) => {
+      const scenario = (await f.measure('locations')) as unknown as Scenario;
+      const draft = (number: string, place = f.location) =>
+        f.create(
+          'reservation',
+          {
+            number,
+            item_id: f.item,
+            location_id: place,
+            quantity: '2',
+            unit_id: 'EA',
+            state: option('reservation_state_draft'),
+            reason: 'Customer collection',
+          },
+          { order_line: scenario.line },
+        );
+      const active = await draft('RSV-ACTIVE');
+      const reserved = await f.invoke('reservation_reserve', {
+        recordId: active.recordId,
+        expectedRevision: active.revision,
+      });
+      assert.equal(reserved.outcome, 'succeeded', JSON.stringify(reserved));
+      const emptyBin = await f.create(
+        'location',
+        {
+          code: 'DRAFT-BIN',
+          name: 'Draft bin',
+          type: option('location_type_storage'),
+        },
+        { parent: f.location },
+        false,
+      );
+      await draft('RSV-DRAFT', emptyBin.recordId);
+      const holds = async (root?: string) => {
+        const row = (await stockRows(f, root)).get(f.item);
+        assert.ok(row);
+        return [row.Reserved, row.Available];
+      };
+      assert.deepEqual(await holds(), ['2', '4']);
+      assert.deepEqual(await holds(f.location), ['2', '4']);
+      const archived = await f.invoke('location_archive', {
+        recordId: emptyBin.recordId,
+        expectedRevision: emptyBin.revision,
+      });
+      assert.equal(archived.outcome, 'succeeded', JSON.stringify(archived));
+      assert.deepEqual(
+        await holds(f.location),
+        ['2', '4'],
+        'a draft had no stock to withhold at the retired bin',
+      );
+      // Simulate an incomplete projection for the active reservation.
+      const storage = await governedStorageTarget();
+      const balances = storage.entities.find(
+        (e) => e.entityId === ns + ':entity.reservation_balance',
+      )!;
+      const relation = storage.relations.find(
+        (r) =>
+          r.relationId === ns + ':relation.reservation_balance_reservation',
+      )!;
+      const missing = await f.pool.query(
+        `UPDATE ${fulfillmentTable(balances)} SET archived_at=transaction_timestamp() WHERE "${relation.relationColumn.physicalName}"=$1`,
+        [active.recordId],
+      );
+      assert.equal(missing.rowCount, 1);
+      assert.deepEqual(await holds(f.location), ['—', '—']);
+    });
+  },
+);
+
 test(
   'rooted stock reconciles after a move and isolates companies on the same shelf',
   { timeout: 300_000 },
@@ -775,14 +915,8 @@ test(
         'succeeded',
       );
       const figures = async (root?: string, company = f.scope) => {
-        const response = await read(
-          url(f, 'item_stock_list', {
-            [ns + ':parameter.item_stock_list_legal_entity_scope']: company,
-            ...(root ? { root } : {}),
-          }),
-        );
-        const row = rows(response.html).get(f.item);
-        assert.ok(row, 'expected a stock row: ' + response.html.slice(-1600));
+        const row = (await stockRows(f, root, company)).get(f.item);
+        assert.ok(row, 'expected the fixture item in Stock by item');
         return row;
       };
       const amount = async (root?: string, company = f.scope) =>

@@ -17,7 +17,15 @@ export function subtreeFiguresSchema(id: z.ZodType<string>) {
           queryId: id,
           nodeFieldId: id,
           unitFieldId: id,
-          related: z.strictObject({ queryId: id, unitFieldId: id }).optional(),
+          related: z
+            .strictObject({
+              queryId: id,
+              unitFieldId: id,
+              emptyWhen: z
+                .strictObject({ fieldId: id, optionId: id })
+                .optional(),
+            })
+            .optional(),
         }),
       )
       .min(1)
@@ -81,7 +89,8 @@ export function validateSubtreeFigures(
             ),
         )
       )
-        refuse(id);
+        return refuse(id);
+      return dep;
     };
     requireScopedList(q.queryId, [tree.unitFieldId]);
     requireScopedList(tree.queryId, [tree.labelFieldId]);
@@ -94,9 +103,26 @@ export function validateSubtreeFigures(
     )
       refuse(q.queryId);
     for (const s of tree.sources) {
-      requireScopedList(s.queryId, [s.nodeFieldId, s.unitFieldId]);
-      if (s.related)
+      const rows = requireScopedList(s.queryId, [s.nodeFieldId, s.unitFieldId]);
+      if (s.related) {
         requireScopedList(s.related.queryId, [s.related.unitFieldId]);
+        const empty = s.related.emptyWhen;
+        if (empty) {
+          const field = model.fields.find(
+            (f) =>
+              f.fieldId === empty.fieldId &&
+              f.entity.targetId === rows.sourceEntity.targetId,
+          );
+          if (
+            !rows.selections.some(
+              (selection) => selection.field.targetId === empty.fieldId,
+            ) ||
+            field?.fieldType.kind !== 'enumFieldType' ||
+            !field.fieldType.options.some((o) => o.optionId === empty.optionId)
+          )
+            refuse(empty.fieldId);
+        }
+      }
     }
   }
 }
