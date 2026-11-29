@@ -4,6 +4,7 @@ import type { SemanticQueryGateway } from '../../../packages/runtime/src/semanti
 import { workspaceList } from './workspace-entry.js';
 
 import { renderCompanyAddressSettings } from './customize-screen.js';
+import { SURFACE_STYLESHEET } from './surface-runtime.js';
 
 export async function addressSettings(
   view: RequestRuntimeView,
@@ -69,5 +70,9 @@ export async function addressSettings(
       label: typeof label === 'string' ? label : c.recordId,
     };
   });
-  return renderCompanyAddressSettings(choices, accounts);
+  return renderCompanyAddressSettings(
+    choices,
+    accounts,
+    SURFACE_STYLESHEET.href,
+  );
 }
