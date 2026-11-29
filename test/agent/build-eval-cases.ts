@@ -772,6 +772,50 @@ export const BUILD_CASES: readonly BuildCase[] = [
     },
   },
   {
+    // LINE-ROWS-1 (G6c, owner ruling 2026-11-28): a published status list
+    // grows add-only; the right draft adds the state and its moves.
+    id: 'F07',
+    split: 'dev',
+    category: 'follow-up',
+    base: [
+      {
+        kind: 'changeSet',
+        patches: [serviceJobBase, serviceJobLifecycleBase],
+      },
+    ],
+    request:
+      'Service jobs need an On hold status: a scheduled job can be put on hold and resumed.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['extendLifecycle'],
+      requiredKinds: ['extendLifecycle'],
+      types: [
+        { names: ['service job'], existing: 'custom_service_job', fields: [] },
+      ],
+    },
+  },
+  {
+    // LINE-ROWS-1 (G3, G6, G7): each line links to a record, has its own
+    // start and moves on its own.
+    id: 'M12',
+    split: 'dev',
+    category: 'multi-step',
+    request:
+      'Build rental contracts with contract lines; each line names the equipment unit it rents, has its own start date and time, and goes out and comes back on its own (Booked, Out, Returned).',
+    expect: {
+      outcome: 'module',
+      allowedKinds: [...MODULE, 'addDateTimeField'],
+      requiredKinds: ['addDateTimeField'],
+      types: [
+        {
+          names: ['rental contract', 'contract'],
+          fields: [],
+          lines: { fields: [] },
+        },
+      ],
+    },
+  },
+  {
     id: 'U01',
     split: 'dev',
     category: 'unsupported',
@@ -2212,7 +2256,6 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
     addCalculatedDisplayField: noCase('No request adds a calculated field.'),
     addPopupActionRevision: noCase('No request adds a record-page button.'),
     addLayoutRevision: noCase('No request edits a record-page layout.'),
-    addDateTimeField: noCase('No request asks for a date-and-time field.'),
     addUploadCategory: noCase(
       'N05 allows an upload category but scores only the document field.',
     ),

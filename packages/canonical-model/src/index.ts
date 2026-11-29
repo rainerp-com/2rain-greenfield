@@ -216,6 +216,7 @@ export * from './grouped-aggregate-v2.js';
 export * from './date-time-field.js';
 export * from './logical-field.js';
 export * from './logical-field-bindings.js';
+export * from './line-rows.js';
 export * from './map-view.js';
 export * from './map-viewport.js';
 export {

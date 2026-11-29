@@ -34,6 +34,12 @@ export async function workspaceList(
     fieldId: string;
     direction: 'ascending' | 'descending';
   }[] = [],
+  /** Labels each row's to-one links through the target's List (LINE-ROWS-1). */
+  relationLabels: readonly {
+    relationId: string;
+    fieldId: string;
+    queryId: string;
+  }[] = [],
 ) {
   const definition = registeredSemanticQueryFromPinnedView(view, queryId);
   if (!definition || definition.queryType !== 'list')
@@ -59,7 +65,7 @@ export async function workspaceList(
             search: '',
             matchMode: 'substring',
             sort: [...sort],
-            relationLabels: [],
+            relationLabels: relationLabels.map((label) => ({ ...label })),
             ...(restriction ? { parentScope: restriction } : {}),
           },
         },
