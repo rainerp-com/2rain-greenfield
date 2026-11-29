@@ -6,7 +6,7 @@ import {
   ReleasedRecordImportSchema,
 } from '../../packages/canonical-model/src/schemas.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
-import { renderRecordImportSlot } from '../../apps/web/src/record-import-task.js';
+import { renderRecordImportSlot } from '../../apps/web/src/component-registry.js';
 import {
   compilerInput,
   mustCompile,

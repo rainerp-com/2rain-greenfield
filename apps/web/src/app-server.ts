@@ -538,7 +538,10 @@ async function handleRequest(
   try {
     const submission =
       request.method === 'POST' ? await readFormSubmission(request) : null;
-    if (submission?.templateAction && !sameOriginRequest(request)) {
+    if (
+      (submission?.templateAction || submission?.importAction) &&
+      !sameOriginRequest(request)
+    ) {
       writeHtml(response, { statusCode: 403, html: '' });
       return;
     }
