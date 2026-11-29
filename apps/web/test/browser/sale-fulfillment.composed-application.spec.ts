@@ -94,7 +94,12 @@ async function journey(page: Page, baseUrl: string, pool: pg.Pool) {
     const secondary = page.locator(
       '.composition-record-actions:not([open]) > summary',
     );
-    const button = page.getByRole('button', { name: label, exact: true });
+    const button = page.getByRole('button', { name: label, exact: true }).or(
+      page.getByRole('button', {
+        name: `Next action: ${label}`,
+        exact: true,
+      }),
+    );
     if (!(await button.isVisible()) && (await secondary.count()))
       await secondary.click();
     const task = await button.evaluate((element) =>

@@ -47,8 +47,9 @@ test('a customer on credit hold or over its limit has no order confirmed; both p
       );
     };
     const confirmOrder = async () => {
-      await page.locator('.composition-record-actions > summary').click();
-      await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+      await page
+        .getByRole('button', { name: 'Next action: Confirm', exact: true })
+        .click();
     };
 
     // No limit yet: the customer's page says so.

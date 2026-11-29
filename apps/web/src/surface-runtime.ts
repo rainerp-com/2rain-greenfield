@@ -516,6 +516,7 @@ async function renderSurfaceRuntimeWithDataInContext(
   const offeredOperations = await offeredSurfaceOperations(
     view,
     binding.operations,
+    selection.selected,
     gateways.operationGateway,
     legalEntitySelection,
   );
@@ -1186,19 +1187,27 @@ async function renderSurfaceRuntimeWithDataInContext(
   );
 }
 
-async function offeredSurfaceOperations(
+export async function offeredSurfaceOperations(
   view: RuntimeViewContract.RequestRuntimeView,
   operations: CompiledSurfaceDataBinding['operations'],
-  gateway: SemanticOperationGateway,
+  surface: CompiledSurfaceDefinition,
+  gateway: Pick<SemanticOperationGateway, 'previewTaskEligibility'>,
   legalEntitySelection: readonly string[],
 ): Promise<CompiledSurfaceDataBinding['operations']> {
-  if (!operations.some((operation) => operation.roleRestricted))
-    return operations;
+  const presentation = surface.composition?.presentation;
+  const previewTransitions =
+    surface.surfaceRole === 'record' &&
+    (presentation?.progression ||
+      presentation?.recordActions === 'progressive');
+  const needsPreview = (
+    operation: CompiledSurfaceDataBinding['operations'][number],
+  ) => operation.roleRestricted || (previewTransitions && operation.transition);
+  if (!operations.some(needsPreview)) return operations;
   const company =
     legalEntitySelection.length === 1 ? legalEntitySelection[0]! : null;
   const decisions = await Promise.all(
     operations.map(async (operation) => {
-      if (!operation.roleRestricted) return operation;
+      if (!needsPreview(operation)) return operation;
       try {
         return (await gateway.previewTaskEligibility(
           view,
@@ -1780,6 +1789,7 @@ async function submitSurfaceRuntimeIntentInContext(
   const offeredOperations = await offeredSurfaceOperations(
     view,
     binding.operations,
+    selection.selected,
     gateways.operationGateway,
     legalEntitySelectionForSurface(
       binding,
