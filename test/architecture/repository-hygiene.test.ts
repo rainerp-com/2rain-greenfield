@@ -300,6 +300,7 @@ const suiteDefinitions = [
       'test/postgres/module-index-conformance.test.ts',
       'test/postgres/module-runtime.test.ts',
       'test/postgres/module-storage-transition.test.ts',
+      'test/postgres/multi-line-tables.test.ts',
       'test/postgres/observability-health.test.ts',
       'test/postgres/party-runtime.test.ts',
       'test/postgres/personal-inbox.test.ts',

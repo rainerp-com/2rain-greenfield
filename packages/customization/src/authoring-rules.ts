@@ -72,7 +72,7 @@ export const AUTHORING_RULES: Readonly<
 export const COMPILER_AUTHORING_RULES: readonly string[] = Object.freeze([
   "A record type's first field is its name and is a text field.",
   'A lifecycle declares 2 to 12 states and 1 to 24 transitions. Its initial state is one of its states; every action goes from a declared state to a different declared state.',
-  'Lifecycles and line tables go only on tenant record types (ones created by customization); a line table may have its own lifecycle. A record type has at most one line table and one lifecycle; a declared lifecycle only grows, with extendLifecycle adding states and actions, never renaming or removing one.',
+  'Lifecycles and line tables go only on tenant record types (ones created by customization); a line table may have its own lifecycle. A record type can have several distinctly named line tables. Its single lifecycle grows through extendLifecycle.',
   'A link from a line table is added in the change set that creates the line table; a line carries at most four links, and its date-time fields are added with addDateTimeField on the line record type.',
   'A line table includes a text field that names a row.',
   'A link to the same record type must be optional. A record type holds any number of links; a list shows its first 16 columns, a record page its first 48 entries and four related records by default; the rest stay stored and are reached through Arrange and the form.',
