@@ -1,5 +1,4 @@
 # WRITE-FENCE-1 — no business write commits under a release that is no longer live
-
 Status: SKELETON (design read owed). Owed from X12-check B1. Critical.
 
 ## The race (B1)
@@ -89,9 +88,8 @@ meters, revisit (FOR KEY SHARE would not conflict with the swap's UPDATE).
 
 ## Skeleton (this push)
 
-- `assertBusinessWriteFence` in `module-runtime-interpreter.ts`, run first in
-  the generic create/update callback for every non-workflow channel;
-  `assertWorkflowWriteFence` now calls it with its own code.
+- `assertBusinessWriteFence` (`module-runtime-interpreter.ts`), first in the
+  generic write callback; `assertWorkflowWriteFence` calls it with its code.
 - `test/postgres/write-fence.test.ts`, interleavings forced by a blocker session:
   (B) paused before its fence while the swap commits -> refuses by name, stores
   nothing; (A) paused after it -> swap waits, then refuses over the committed row.
