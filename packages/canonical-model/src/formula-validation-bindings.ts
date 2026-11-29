@@ -432,7 +432,7 @@ function sameType(
 
 type AggregateRevision = Pick<
   Revision,
-  'entities' | 'fields' | 'operations' | 'relations' | 'queries'
+  'entities' | 'fields' | 'operations' | 'permissions' | 'relations' | 'queries'
 >;
 
 /**
@@ -606,7 +606,12 @@ export function bindLiteralValidation(
   rule: FormulaValidationRule,
   revision: Pick<
     Revision,
-    'entities' | 'fields' | 'operations' | 'relations' | 'queries'
+    | 'entities'
+    | 'fields'
+    | 'operations'
+    | 'permissions'
+    | 'relations'
+    | 'queries'
   >,
 ): FormulaValidationBinding {
   if (

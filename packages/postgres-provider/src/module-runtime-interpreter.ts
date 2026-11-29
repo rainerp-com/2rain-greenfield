@@ -353,7 +353,13 @@ export class PostgresModuleRuntimeInterpreter
         releaseId: string,
       ) => CurrentPolicyGateway | Promise<CurrentPolicyGateway>)
     | undefined;
-  readonly #queryPolicyNarrowing: QueryPolicyNarrowingGateway | undefined;
+  /**
+   * G13 fix round 2 (B3): set by every query gateway built over this
+   * interpreter with a policy narrowing (the get's own source, never a
+   * separate option). Under it a rule's read of a total is unreadable, as the
+   * get withholds the total.
+   */
+  #queryPolicyNarrowed = false;
 
   constructor(
     private readonly pool: Pool,
@@ -374,12 +380,6 @@ export class PostgresModuleRuntimeInterpreter
         releaseId: string,
       ) => CurrentPolicyGateway | Promise<CurrentPolicyGateway>;
       /**
-       * G13 fix round (B3): the query policy narrowing the read ingress
-       * applies, when one is configured. A get withholds its totals under
-       * any narrowing, so a rule reading a total finds it unreadable too.
-       */
-      readonly queryPolicyNarrowing?: QueryPolicyNarrowingGateway;
-      /**
        * Capability-declared write invariants, supplied by product assembly.
        * Every production construction site passes them; an architecture test
        * (module-write-invariants) refuses one that does not.
@@ -399,7 +399,6 @@ export class PostgresModuleRuntimeInterpreter
     this.#documentNumbers = options.documentNumbers ?? 'sequence';
     this.#workflowRunId = options.workflowRunId;
     this.#validationReadPolicy = options.validationReadPolicy;
-    this.#queryPolicyNarrowing = options.queryPolicyNarrowing;
     this.#pinnedStorageTargets = new ValidatedPinnedStorageTargetCache(
       observePinnedStorageTargetCache,
     );
@@ -1509,6 +1508,16 @@ export class PostgresModuleRuntimeInterpreter
   }
 
   /**
+   * G13 fix round 2 (B3): a query gateway built over this interpreter with a
+   * policy narrowing hands it here, so the rule read below and the get decide
+   * from one narrowing source.
+   */
+  observeQueryPolicyNarrowing(narrowing: QueryPolicyNarrowingGateway): void {
+    void narrowing;
+    this.#queryPolicyNarrowed = true;
+  }
+
+  /**
    * G13: whether the writer may read the children a rule's total counts, in
    * the record's own company (a company-scoped grant there suffices; a grant
    * in another company does not). Unauthorized reads leave the total
@@ -1522,9 +1531,10 @@ export class PostgresModuleRuntimeInterpreter
   ): Promise<boolean> {
     if (this.#documentNumbers === 'verificationSentinel') return true;
     if (!this.#validationReadPolicy) return false;
-    // G13 fix round (B3): the get withholds a total whenever a query policy
-    // narrowing applies to its reader; the rule's read does the same.
-    if (this.#queryPolicyNarrowing) return false;
+    // G13 fix round 2 (B3): the get withholds a total whenever its query
+    // gateway carries a policy narrowing; the rule's read consults that same
+    // narrowing (handed over by the gateway) and is unreadable under it.
+    if (this.#queryPolicyNarrowed) return false;
     const { view } = request;
     try {
       const policy = await this.#validationReadPolicy(view.release.releaseId);
@@ -8088,16 +8098,23 @@ function aggregateFilterSql(
 }
 
 /**
- * G13 fix round (B5): the stored integers a filter compares, which the
+ * G13 fix round (B5): the stored integers a filter reads, which the
  * validation evaluator bounds (at most 40 characters). A child holding one
  * outside that bound is malformed: the aggregate is refused, never counted.
- * `null` when the filter compares no stored integer.
+ * Fix round 2: every filter operand, `required` included (SQL reads it as IS
+ * NOT NULL, the evaluator would refuse the value). `null` when the filter
+ * reads no stored integer.
  */
 function aggregateFilterMalformedSql(
   filter: NonNullable<RollupReadPlan['filter']>,
   alias: string,
 ): string | null {
   const columns = new Set<string>();
+  const bounded = (operand: ValidationOperand): void => {
+    if (operand.kind !== 'field' || operand.select !== 'value') return;
+    const entry = filter.columns.get(operand.fieldId);
+    if (entry?.kind === 'integer') columns.add(entry.column);
+  };
   const visit = (term: ValidationPredicate): void => {
     switch (term.kind) {
       case 'not':
@@ -8108,13 +8125,11 @@ function aggregateFilterMalformedSql(
         term.terms.forEach(visit);
         return;
       case 'required':
+        bounded(term.operand);
         return;
       case 'comparison':
-        for (const operand of [term.left, term.right]) {
-          if (operand.kind !== 'field' || operand.select !== 'value') continue;
-          const entry = filter.columns.get(operand.fieldId);
-          if (entry?.kind === 'integer') columns.add(entry.column);
-        }
+        bounded(term.left);
+        bounded(term.right);
     }
   };
   visit(filter.predicate);

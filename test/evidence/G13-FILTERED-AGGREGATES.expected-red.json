@@ -253,6 +253,60 @@
           "expected": "the posting writer inserts movements without holding the line maximum"
         }
       ]
+    },
+    {
+      "name": "g13-rule-read-same-narrowing",
+      "claim": "Fix round 2 B3: a rule reads a total only when the read ingress's own query policy narrowing does not apply; the query gateway hands that narrowing to the interpreter, so under it the rule's read is unreadable at any limit, as the get withholds the total.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "    if (policyNarrowing)\n      executor?.observeQueryPolicyNarrowing?.(policyNarrowing);",
+      "replacement": "    void policyNarrowing;",
+      "test": {
+        "files": ["test/postgres/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/filtered-aggregates.test.ts",
+          "name": "G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order",
+          "expected": "the rule decided on a total the get withholds under the read ingress's narrowing"
+        }
+      ]
+    },
+    {
+      "name": "g13-required-operand-bounded",
+      "claim": "Fix round 2 B5: the evaluator's bound on stored whole numbers applies to every filter operand, a present-only (required) filter included; a 41-digit value is never counted.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        bounded(term.operand);",
+      "replacement": "        void term.operand;",
+      "test": {
+        "files": ["test/postgres/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 fix round 2 B5: a stored whole number outside the evaluator bound is never counted, even by a present-only filter; the rule refuses as malformed and the get refuses the total$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/filtered-aggregates.test.ts",
+          "name": "G13 fix round 2 B5: a stored whole number outside the evaluator bound is never counted, even by a present-only filter; the rule refuses as malformed and the get refuses the total",
+          "expected": "a present-only filter counted a stored whole number outside the evaluator bound"
+        }
+      ]
+    },
+    {
+      "name": "g13-direct-writer-from-write-targets",
+      "claim": "Fix round 2 B6: the record types a server writer inserts are decided from the registered capabilities' declared write targets, never from the module declaring the operation; moving the operations to another module leaves a movement count refused.",
+      "file": "packages/canonical-model/src/filtered-aggregates.ts",
+      "original": "    const resource = permissions.get(operation.permission.targetId)?.resource;\n    if (resource) targets.add(resource.targetId);\n    const readBack = queries.get(operation.readBack.targetId);\n    if (readBack && 'sourceEntity' in readBack)\n      targets.add(readBack.sourceEntity.targetId);",
+      "replacement": "    void permissions;\n    void queries;\n    for (const entity of revision.entities)\n      if (entity.module.targetId === operation.module.targetId)\n        targets.add(entity.entityId);",
+      "test": {
+        "files": ["test/postgres/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 fix round 2 B6: the six Inventory capability operations moved to Sales \\(same capability and write targets\\) still leave a movement count refused at compile$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/filtered-aggregates.test.ts",
+          "name": "G13 fix round 2 B6: the six Inventory capability operations moved to Sales (same capability and write targets) still leave a movement count refused at compile",
+          "expected": "moving the capability operations to another module let a movement count compile"
+        }
+      ]
     }
   ]
 }

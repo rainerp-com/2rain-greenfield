@@ -156,11 +156,31 @@ const base = () =>
 
 /** The base with the patches applied, as a tenant builds it. */
 export function workOrderAuthored(
-  options: { aggregates?: boolean; rule?: boolean } = {},
+  options: {
+    aggregates?: boolean;
+    rule?: boolean;
+    /** Fix round 2 (B5): a whole-number "Units" field on the visit. */
+    units?: boolean;
+    patches?: readonly unknown[];
+  } = {},
 ): Authored {
+  const declared = options.units
+    ? basePatches.map((patch, index) =>
+        index === 1
+          ? {
+              ...patch,
+              fields: [
+                ...(patch as { fields: unknown[] }).fields,
+                { label: 'Units', type: 'number' },
+              ],
+            }
+          : patch,
+      )
+    : basePatches;
   const patches = [
-    ...basePatches,
+    ...declared,
     ...(options.aggregates === false ? [] : aggregatePatches),
+    ...(options.patches ?? []),
   ];
   const result = customization.applyCustomizationPatches(
     base(),

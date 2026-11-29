@@ -18,7 +18,24 @@ import test from 'node:test';
 import { escapeIdentifier } from 'pg';
 
 import { registeredSemanticQueryFromPinnedView } from '../../packages/runtime/src/semantic-query-gateway.js';
-import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import {
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  type QueryPolicyNarrowingGateway,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { lowerQueryPredicate } from '../../packages/compiler/src/predicate-lowering.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { ObservabilityMetrics } from '../../packages/observability/src/metrics.js';
+import {
+  rolePool,
+  trustedContext,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  composeServingGateways,
+  loadServingRelease,
+} from '../../packages/postgres-provider/src/serving-gateways.js';
 import {
   LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
   trustedContextForRequestRuntimeView,
@@ -32,12 +49,18 @@ import {
   NS,
   o,
   OPEN_VISITS,
+  ORDER,
+  ORDER_CREATE,
+  ORDER_GET,
+  ORDER_UPDATE,
   RECENT_HOURS,
   v,
+  VISIT,
   VISIT_LIST,
   compileWorkOrders,
   workOrderApplication,
   workOrderAuthored,
+  type Authored,
 } from '../helpers/filtered-aggregates-fixture.js';
 import {
   canonical,
@@ -411,6 +434,323 @@ test(
           );
           const scoped = await update(current, { [o('hour_limit')]: '10' });
           assert.equal(scoped.outcome, 'succeeded', JSON.stringify(scoped));
+
+          // Fix round 2, B3 narrowing (the check's scenario): the writer
+          // holds North's read scope and the visits' list; the read ingress's
+          // query policy narrowing hides a 5-hour visit. Unnarrowed, 5 h are
+          // in the window, so a limit of 4 is refused and 6 would pass.
+          const hidden = await order(COMPANY, 'Narrowed job');
+          await created(COMPANY, hidden.recordId, 'Hidden', '5', '2026-03-05');
+          assert.match(
+            await outcome(update(hidden, { [o('hour_limit')]: '4' })),
+            /MODULE_VALIDATION_REFUSED/u,
+            'the unnarrowed rule did not read the 5-hour visit',
+          );
+          const narrowedPool = rolePool(databaseUrl, 'north_star_runtime', 2);
+          try {
+            const context = await trustedContext(world.runtime.identity);
+            const narrowed = composeServingGateways(
+              narrowedPool,
+              narrowedPool,
+              context,
+              await loadServingRelease(
+                narrowedPool,
+                context,
+                world.runtime.activeReleaseId,
+              ),
+              new ObservabilityMetrics(),
+              {
+                providerErrorMappings: [],
+                writeInvariants: [],
+                localDemoIdentity: true,
+                queryPolicyNarrowing: narrowingHiding(
+                  workOrderAuthored({ rule: true }),
+                  'Hidden',
+                ),
+              },
+            );
+            const listed = await world.runtime.entry.run(manager, (view) =>
+              narrowed.queryGateway.invoke(view, {
+                schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                queryId: VISIT_LIST,
+                arguments: {
+                  includeArchived: false,
+                  [`${NS}:parameter.custom_visit_list_legal_entity_scope`]:
+                    COMPANY,
+                  list: {
+                    cursor: null,
+                    matchMode: 'substring',
+                    pageSize: 100,
+                    relationLabels: [],
+                    schemaVersion: SHARED_LIST_QUERY_VERSION,
+                    search: '',
+                    sort: [],
+                  },
+                },
+              }),
+            );
+            assert.ok(listed.records.length > 0, JSON.stringify(listed));
+            assert.ok(
+              listed.records.every(
+                (record) => record.values[v('status')] !== 'Hidden',
+              ),
+              `the narrowing did not hide the 5-hour visit: ${JSON.stringify(listed.records)}`,
+            );
+            const page = await world.runtime.entry.run(manager, (view) =>
+              narrowed.queryGateway.invoke(view, {
+                schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                queryId: ORDER_GET,
+                arguments: {
+                  recordId: hidden.recordId,
+                  [`${NS}:parameter.custom_work_order_get_legal_entity_scope`]:
+                    COMPANY,
+                },
+              }),
+            );
+            assert.ok(
+              page.records[0]!.withheldFieldIds?.includes(RECENT_HOURS),
+              `the narrowed get showed the total: ${JSON.stringify(page.records[0])}`,
+            );
+            const narrowedUpdate = (limit: string) =>
+              world.runtime.entry.run(manager, (view) =>
+                narrowed.operationGateway.invoke(
+                  view,
+                  {
+                    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                    operationId: ORDER_UPDATE,
+                    input: {
+                      recordId: hidden.recordId,
+                      expectedRevision: hidden.revision,
+                      patch: { [o('hour_limit')]: limit },
+                    },
+                    idempotencyKey: randomUUID(),
+                    confirmationGrant: null,
+                  },
+                  narrowed.operationMediation.issueInvocation(view, 'UI'),
+                ),
+              );
+            // A limit that covers the visible hours but not the hidden visit,
+            // and one that covers both: neither may decide on a narrowed read.
+            assert.match(
+              await outcome(narrowedUpdate('6')),
+              /MODULE_VALIDATION_OPERAND_UNREADABLE/u,
+              "the rule decided on a total the get withholds under the read ingress's narrowing",
+            );
+            assert.match(
+              await outcome(narrowedUpdate('4')),
+              /MODULE_VALIDATION_OPERAND_UNREADABLE/u,
+              'a narrowed rule read refused as a decision, not as unreadable',
+            );
+          } finally {
+            await narrowedPool.end();
+          }
+        } finally {
+          await runtime.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
+
+/**
+ * Fix round 2 (B3): a read-ingress query policy narrowing that hides the
+ * visits with one status and narrows nothing else (every other query keeps
+ * all its rows).
+ */
+function narrowingHiding(
+  authored: Authored,
+  status: string,
+): QueryPolicyNarrowingGateway {
+  const revision = normalizeApplicationPackage({
+    ...authored,
+    package: { ...authored.package, provenance: 'firstParty' },
+  });
+  const contribution = (
+    entityId: string,
+    filter: Record<string, unknown>,
+    columns: readonly string[],
+  ) => ({
+    filter,
+    filterPlan: lowerQueryPredicate(filter as never, entityId, revision, {
+      entities: [
+        {
+          entityId,
+          columns: columns.map((fieldId) => ({
+            canonicalFieldId: fieldId,
+            physicalName: physicalNameFor('column', fieldId),
+          })),
+          indexes: [],
+        },
+      ],
+    } as never),
+  });
+  const node = { schemaVersion: 'v6' } as const;
+  return {
+    async narrow({ definition }) {
+      return definition.queryId === VISIT_LIST
+        ? contribution(
+            VISIT,
+            {
+              ...node,
+              kind: 'fieldComparisonPredicate',
+              field: {
+                ...node,
+                kind: 'fieldReference',
+                targetId: v('status'),
+              },
+              operator: 'notEquals',
+              value: { ...node, kind: 'textValue', value: status },
+            },
+            [v('status')],
+          )
+        : contribution(
+            definition.sourceEntityId,
+            { ...node, kind: 'booleanPredicate', value: true },
+            [],
+          );
+    },
+  };
+}
+
+/** Fix round 2 (B5): a count of the visits whose units are present. */
+const COUNTED_UNITS = o('counted_units');
+function unitsAuthored(): Authored {
+  const authored = workOrderAuthored({
+    units: true,
+    patches: [
+      {
+        kind: 'addField',
+        entity: ORDER,
+        field: { label: 'Visit allowance', type: 'number' },
+      },
+      {
+        kind: 'addDerivedValue',
+        schemaVersion: 'v6',
+        entity: ORDER,
+        value: {
+          kind: 'total',
+          label: 'Counted units',
+          relationId: LINK,
+          operator: 'count',
+          where: [{ fieldId: v('units'), operator: 'present' }],
+        },
+      },
+    ],
+  });
+  const node = { schemaVersion: 'v6' } as const;
+  const field = (fieldId: string) => ({
+    ...node,
+    kind: 'field',
+    fieldId,
+    select: 'value',
+  });
+  authored.formulaRules = [
+    ...((authored.formulaRules as unknown[] | undefined) ?? []),
+    {
+      kind: 'validationRule',
+      ...node,
+      ruleId: `${NS}:rule.custom_work_order_allowance_covers_units`,
+      targetId: ORDER,
+      boundOperationIds: [ORDER_CREATE, ORDER_UPDATE],
+      trigger: { kind: 'afterDefaultsOrChangedFields', ...node },
+      absence: { kind: 'validationThreeValued', ...node },
+      effect: 'refuse',
+      existingRecords: 'grandfather',
+      message: 'The visit allowance is below the visits with units.',
+      fieldAnchors: [o('visit_allowance')],
+      predicate: {
+        ...node,
+        kind: 'comparison',
+        operator: 'greaterThanOrEqual',
+        left: field(o('visit_allowance')),
+        right: field(COUNTED_UNITS),
+      },
+    },
+  ];
+  return authored;
+}
+
+test(
+  'G13 fix round 2 B5: a stored whole number outside the evaluator bound is never counted, even by a present-only filter; the rule refuses as malformed and the get refuses the total',
+  { timeout: 900_000 },
+  async () => {
+    await withEphemeralPostgres(
+      'filtered-aggregates-bound',
+      async ({ connection, pool }) => {
+        const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+        const runtime = await startRuntime(
+          databaseUrl,
+          'filtered-aggregates-bound',
+          { compiledApplication: workOrderApplication(unitsAuthored()) },
+        );
+        try {
+          const world = worldOver(runtime, String(connection.database));
+          const created = await world.invoke('custom_work_order_create', {
+            recordId: randomUUID(),
+            legalEntityId: COMPANY,
+            values: {
+              [o('name')]: 'Bounded job',
+              [o('start')]: '2026-03-10',
+              [o('hour_limit')]: '100',
+              [o('visit_allowance')]: '5',
+            },
+          });
+          assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
+          const job = created.readBack!;
+          const visited = await world.invoke('custom_visit_create', {
+            recordId: randomUUID(),
+            legalEntityId: COMPANY,
+            values: {
+              [v('status')]: 'Open',
+              [v('hours')]: '1',
+              [v('visit_date')]: '2026-03-05',
+              [v('units')]: '7',
+            },
+            relations: { [LINK]: job.recordId },
+          });
+          assert.equal(visited.outcome, 'succeeded', JSON.stringify(visited));
+          const update = (allowance: string) =>
+            world.invoke('custom_work_order_update', {
+              recordId: job.recordId,
+              expectedRevision: job.revision,
+              patch: { [o('visit_allowance')]: allowance },
+            });
+          // The rule reads the count: one visit with units is over 0.
+          assert.match(
+            await outcome(update('0')),
+            /MODULE_VALIDATION_REFUSED/u,
+            'the rule did not read the count of visits with units',
+          );
+          // The visit's units become a 41-digit whole number, outside the
+          // evaluator's 40-character bound.
+          await pool.query(
+            `UPDATE north_star_module.${escapeIdentifier(physicalNameFor('table', VISIT))}
+                SET ${escapeIdentifier(physicalNameFor('column', v('units')))} = $2::numeric
+              WHERE record_id = $1`,
+            [visited.readBack!.recordId, `1${'0'.repeat(40)}`],
+          );
+          assert.match(
+            await outcome(update('1')),
+            /MODULE_VALIDATION_OPERAND_MALFORMED/u,
+            'a present-only filter counted a stored whole number outside the evaluator bound',
+          );
+          await assert.rejects(
+            world.runtime.entry.run(manager, (view) =>
+              world.runtime.queryGateway.invoke(view, {
+                schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                queryId: ORDER_GET,
+                arguments: {
+                  recordId: job.recordId,
+                  [`${NS}:parameter.custom_work_order_get_legal_entity_scope`]:
+                    COMPANY,
+                },
+              }),
+            ),
+            (error: Error & { code?: string }) =>
+              error.code === 'MODULE_ROLLUP_VALUE_MALFORMED',
+            'the get counted a stored whole number outside the evaluator bound',
+          );
         } finally {
           await runtime.close();
         }
@@ -552,6 +892,45 @@ test('G13 fix round B6: a count of inventory movements (which the posting writer
   });
   const compiled = compileWorkOrders(authored);
   assert.ok(compiled.status === 'failed', 'a movement count compiled');
+  assert.match(
+    JSON.stringify(compiled.diagnostics),
+    /records the server writes itself/u,
+  );
+});
+
+test('G13 fix round 2 B6: the six Inventory capability operations moved to Sales (same capability and write targets) still leave a movement count refused at compile', () => {
+  const authored = workOrderAuthored();
+  type Operation = {
+    effect?: { kind?: string };
+    module: { targetId: string };
+  };
+  const moved = (authored.operations as Operation[]).filter(
+    (operation) =>
+      operation.effect?.kind === 'registeredCapabilityEffect' &&
+      operation.module.targetId === `${NS}:module.inventory`,
+  );
+  assert.equal(
+    moved.length,
+    6,
+    'the Inventory module declares six capability operations',
+  );
+  for (const operation of moved)
+    operation.module = { ...operation.module, targetId: `${NS}:module.sales` };
+  (authored.rollups as Record<string, unknown>[]).push({
+    schemaVersion: 'v6',
+    fieldId: `${NS}:field.inventory_transaction_line_movement_count`,
+    entityId: `${NS}:entity.inventory_transaction_line`,
+    label: 'Movements',
+    relationId: `${NS}:relation.inventory_movement_transaction_line`,
+    operator: 'count',
+    maximumLines: 1,
+    materialize: 'onRead',
+  });
+  const compiled = compileWorkOrders(authored);
+  assert.ok(
+    compiled.status === 'failed',
+    'moving the capability operations to another module let a movement count compile',
+  );
   assert.match(
     JSON.stringify(compiled.diagnostics),
     /records the server writes itself/u,

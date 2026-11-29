@@ -110,7 +110,10 @@ export function aggregateDeclaration(
  * point at the record through one active declared link.
  */
 export function aggregateShape(
-  revision: Pick<PackageV6, 'relations' | 'entities' | 'operations'>,
+  revision: Pick<
+    PackageV6,
+    'relations' | 'entities' | 'operations' | 'permissions' | 'queries'
+  >,
   declaration: RollupDeclaration,
 ): AggregateShape | Refusal {
   const relation = revision.relations.find(
@@ -154,27 +157,67 @@ export function aggregateShape(
 /**
  * G13 fix round (B6): the record types a server writer inserts into directly,
  * bypassing the generic child create that holds a total's line maximum, as
- * the revision declares them: every record type of a module that declares a
- * registered capability operation (its capability's code may write the
- * module's records: postings, receipts, fulfilment, counts, approvals,
- * settlements, books), and every declared open item, open-item line and
- * open-item application (the core inserts them, OPEN-ITEM-1).
+ * the revision declares them. Fix round 2: decided from the declared WRITE
+ * TARGETS of the registered capabilities, never from which module declares
+ * the operation (moving an operation between modules changes nothing). A
+ * capability's write targets are the record types its operations act on
+ * (their permission's resource and read-back's source); a server writer may
+ * insert every record type of the module declaring a write target (its
+ * postings, receipts, balances and settings) and every record owned by a
+ * write target through parent-scoped lines, at any depth. Every declared open
+ * item, open-item line and open-item application too (the core inserts them,
+ * OPEN-ITEM-1).
  */
 export function directlyWrittenEntityIds(
-  revision: Pick<PackageV6, 'relations' | 'entities' | 'operations'>,
+  revision: Pick<
+    PackageV6,
+    'relations' | 'entities' | 'operations' | 'permissions' | 'queries'
+  >,
 ): ReadonlySet<string> {
-  const capabilityModules = new Set(
-    revision.operations
-      .filter(
-        (operation) => operation.effect.kind === 'registeredCapabilityEffect',
-      )
-      .map((operation) => operation.module.targetId),
+  const entities = new Map<string, PackageV6['entities'][number]>(
+    revision.entities.map((entity) => [entity.entityId, entity] as const),
+  );
+  const permissions = new Map<string, PackageV6['permissions'][number]>(
+    revision.permissions.map(
+      (permission) => [permission.permissionId, permission] as const,
+    ),
+  );
+  const queries = new Map<string, PackageV6['queries'][number]>(
+    revision.queries.map((query) => [query.queryId, query] as const),
+  );
+  const targets = new Set<string>();
+  for (const operation of revision.operations) {
+    if (operation.effect.kind !== 'registeredCapabilityEffect') continue;
+    const resource = permissions.get(operation.permission.targetId)?.resource;
+    if (resource) targets.add(resource.targetId);
+    const readBack = queries.get(operation.readBack.targetId);
+    if (readBack && 'sourceEntity' in readBack)
+      targets.add(readBack.sourceEntity.targetId);
+  }
+  const targetModules = new Set(
+    [...targets].flatMap((entityId) => {
+      const entity = entities.get(entityId);
+      return entity ? [entity.module.targetId] : [];
+    }),
   );
   const out = new Set<string>(
     revision.entities
-      .filter((entity) => capabilityModules.has(entity.module.targetId))
+      .filter((entity) => targetModules.has(entity.module.targetId))
       .map((entity) => entity.entityId),
   );
+  for (const target of targets) if (entities.has(target)) out.add(target);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const relation of revision.relations)
+      if (
+        relation.ownership === 'parentScopedChild' &&
+        out.has(relation.targetEntity.targetId) &&
+        !out.has(relation.sourceEntity.targetId)
+      ) {
+        out.add(relation.sourceEntity.targetId);
+        grew = true;
+      }
+  }
   const roles = revision as {
     openItems?: readonly {
       readonly entityId: string;

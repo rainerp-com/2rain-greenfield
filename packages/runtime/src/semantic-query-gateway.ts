@@ -344,6 +344,13 @@ export interface SemanticQueryExecutor {
   executeAggregate?(
     request: SemanticAggregateQueryExecutionRequest,
   ): Promise<SemanticAggregateResultEnvelope>;
+  /**
+   * G13 fix round 2 (B3): the gateway hands its query policy narrowing to its
+   * executor when it is built, so a write's rule read of a total consults the
+   * SAME narrowing source the get withholds its totals under; no separate
+   * setting can stay unset.
+   */
+  observeQueryPolicyNarrowing?(narrowing: QueryPolicyNarrowingGateway): void;
 }
 
 export interface SemanticQueryDenialRecorder {
@@ -459,7 +466,12 @@ export class SemanticQueryGateway {
     private readonly readModels: Readonly<
       Record<string, SemanticQueryReadModelExecutor>
     > = {},
-  ) {}
+  ) {
+    // G13 fix round 2 (B3): the get withholds its totals under this
+    // narrowing; the executor's write-side rule read sees the same one.
+    if (policyNarrowing)
+      executor?.observeQueryPolicyNarrowing?.(policyNarrowing);
+  }
 
   /**
    * Whether current policy would let this principal run the named query, asked

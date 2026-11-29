@@ -52,6 +52,7 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   SemanticQueryGateway,
+  type QueryPolicyNarrowingGateway,
   type RegisteredQueryLatencyInstrumentation,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
@@ -110,6 +111,12 @@ export function composeServingGateways(
     readonly monotonicMilliseconds?: () => number;
     readonly reportLimits?: Partial<Omit<ReportLimits, 'deadlineMs'>>;
     readonly reportClock?: () => Date;
+    /**
+     * G13 fix round 2 (B3): the read ingress's query policy narrowing. The
+     * query gateway hands it to the interpreter, so a rule's read of a total
+     * and the get's withholding decide from this one source.
+     */
+    readonly queryPolicyNarrowing?: QueryPolicyNarrowingGateway;
   },
   documentOptions?: {
     scanner?: DocumentScanner | undefined;
@@ -195,7 +202,7 @@ export function composeServingGateways(
       policy,
       interpreter,
       undefined,
-      undefined,
+      options.queryPolicyNarrowing,
       latency,
       denialRecorder,
       readModels,
