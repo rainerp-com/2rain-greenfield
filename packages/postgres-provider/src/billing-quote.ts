@@ -47,6 +47,7 @@ import { serviceUseFence } from './service-use-fence.js';
 import {
   dueArrearsCycle,
   reviewArrearsCharges,
+  reviewPeriodStart,
 } from '../../domain/src/billing/arrears.js';
 import {
   withTrustedRequestRead,
@@ -358,6 +359,9 @@ export async function billingServiceReview(
           ),
         },
       };
+      // With prior coverage, periodStart is a checkpoint (s3b fix 1), and
+      // a service-use review names the owner cursor it read (fix 2).
+      const side: ReviewSide = { checkpoint: prior !== undefined };
       const review = await readArrearsCycle(
         pool,
         { view, gateway },
@@ -365,12 +369,14 @@ export async function billingServiceReview(
         evidence,
         meterRow,
         arrears,
+        side,
       );
       return {
         kind: 'review' as const,
         plan: p,
         review,
         evidence,
+        use: side.use,
         source: {
           entityId: row.entityId,
           recordId: row.recordId,
@@ -438,6 +444,19 @@ export async function billingServiceReview(
   }
 }
 
+/** A service-use owner a review read, at the cursor it read (s3b fix 2). */
+export interface BillingUseFence {
+  readonly binding: string;
+  readonly queryId: string;
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly cursor: string;
+}
+interface ReviewSide {
+  readonly checkpoint: boolean;
+  use?: BillingUseFence;
+}
+
 async function readArrearsCycle(
   pool: Pool,
   {
@@ -448,6 +467,7 @@ async function readArrearsCycle(
   evidence: BillingQuoteEvidence,
   row: SemanticRecordDto,
   arrears: NonNullable<NonNullable<BillingPlan['bindings']>['arrearsSource']>,
+  side: ReviewSide = { checkpoint: false },
 ) {
   const evidenceQuery = billingEvidenceQuery(arrears);
   if (evidenceQuery)
@@ -458,7 +478,11 @@ async function readArrearsCycle(
       evidence,
       row,
       evidenceQuery,
+      side,
     );
+  // A checkpoint is moved before the cycle is chosen (the agreed end is
+  // already current here).
+  if (side.checkpoint) evidence.periodStart = reviewPeriodStart(plan, evidence);
   // An agreed interval reviews its closed cycle and, for an advance fee, its
   // opened cycles (reviewArrearsCharges decides which are due).
   if (arrears.kind === 'periodMeter') {
@@ -494,7 +518,9 @@ async function readArrearsCycle(
       },
     };
   }
-  return reviewArrearsCharges(plan, evidence);
+  return reviewArrearsCharges(plan, evidence, undefined, {
+    checkpoint: side.checkpoint,
+  });
 }
 
 async function readServiceUseArrearsCycle(
@@ -507,6 +533,7 @@ async function readServiceUseArrearsCycle(
   evidence: BillingQuoteEvidence,
   row: SemanticRecordDto,
   source: BillingEvidenceQuery,
+  side: ReviewSide = { checkpoint: false },
 ) {
   if (Date.parse(evidence.asOf) <= Date.parse(evidence.anchor))
     return { status: 'notDue' as const };
@@ -546,16 +573,28 @@ async function readServiceUseArrearsCycle(
   )
     throw new Error('Incomplete or stale service-use owner');
   const snapshot = provider.decode(owner.values[field]);
-  const review = reviewArrearsCharges(plan, evidence, {
-    snapshot,
-    subjectId: source.subjectId,
-    ...(source.earlyReturn && { earlyReturn: source.earlyReturn }),
-    owner: {
-      entityId: owner.entityId,
-      recordId: owner.recordId,
-      companyId: evidence.companyId,
+  const review = reviewArrearsCharges(
+    plan,
+    evidence,
+    {
+      snapshot,
+      subjectId: source.subjectId,
+      ...(source.earlyReturn && { earlyReturn: source.earlyReturn }),
+      owner: {
+        entityId: owner.entityId,
+        recordId: owner.recordId,
+        companyId: evidence.companyId,
+      },
     },
-  });
+    { checkpoint: side.checkpoint },
+  );
+  side.use = {
+    binding: provider.binding,
+    queryId: usage.queryId,
+    entityId: owner.entityId,
+    recordId: owner.recordId,
+    cursor: snapshot.cursor,
+  };
   if (review.status !== 'due') return review;
   await withTrustedRequestTransaction(
     pool,

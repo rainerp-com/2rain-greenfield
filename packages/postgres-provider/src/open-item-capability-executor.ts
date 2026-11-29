@@ -1560,7 +1560,7 @@ export async function writeSuppliedDraft(
   client: PoolClient,
   supply: SuppliedDraft,
 ): Promise<{
-  readonly documentId: string;
+  readonly documentId: string | null;
   readonly created: boolean;
   readonly lines: readonly {
     readonly lineId: string;
@@ -1578,10 +1578,14 @@ export async function writeSuppliedDraft(
   const currencyColumn = item.column(binding.currencyFieldId);
   const stateColumn = item.column(binding.stateFieldId);
   return withModuleRuntimeRole(client, async () => {
+    if (!supply.lines.length) {
+      // Only withdrawn lines: no draft is created or locked.
+      await withdrawLines(client, lines.table, scope, supply.withdraw);
+      return { documentId: null, created: false, lines: [] };
+    }
     let documentId = supply.documentId;
     const created = documentId === undefined;
     if (documentId === undefined) {
-      if (!supply.lines.length) return refused('openItem.supplyUnbound');
       documentId = randomUUID();
       await client.query(
         `INSERT INTO ${item.table}
@@ -1615,13 +1619,7 @@ export async function writeSuppliedDraft(
       )
         return refused('openItem.supplyTargetChanged');
     }
-    if (supply.withdraw.length)
-      await client.query(
-        `UPDATE ${lines.table} SET archived_at=clock_timestamp(), revision=revision+1
-          WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
-            AND archived_at IS NULL`,
-        [...scope, [...supply.withdraw]],
-      );
+    await withdrawLines(client, lines.table, scope, supply.withdraw);
     const factor = 10n ** BigInt(binding.scale - 2);
     for (const line of supply.lines)
       await client.query(
@@ -1649,6 +1647,22 @@ export async function writeSuppliedDraft(
       lines: supply.lines.map((line) => ({ lineId: line.lineId, revision: 1 })),
     };
   });
+}
+
+/** Withdrawn supplied lines are archived (kept, never deleted). */
+async function withdrawLines(
+  client: PoolClient,
+  table: string,
+  scope: readonly string[],
+  withdraw: readonly string[],
+) {
+  if (withdraw.length)
+    await client.query(
+      `UPDATE ${table} SET archived_at=clock_timestamp(), revision=revision+1
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
+          AND archived_at IS NULL`,
+      [...scope, [...withdraw]],
+    );
 }
 
 export async function recordSuppliedLines(
