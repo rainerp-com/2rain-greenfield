@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   canonicalize,
+  CanonicalIdSchema,
   normalizeApplicationPackage,
   VersionedAuthoredApplicationPackageSchema,
 } from '../../packages/canonical-model/src/index.js';
@@ -133,6 +134,62 @@ test('overlapping declarations cannot count a typed line twice', () => {
     JSON.stringify(result.status === 'failed' ? result.diagnostics : []),
     /Overlapping stock declarations/u,
     'overlapping declarations were admitted',
+  );
+});
+test('demand refuses a line targeted by a declared hold relation', () => {
+  const def = stockFixture(false);
+  const holds = stockEngineRoles(ns).holds.entity;
+  const link = def.relations.find((r) => r.sourceEntity.targetId === holds)!;
+  const parent = def.relations.find(
+    (r) => r.relationId === ref('relation.custom_ticket_lines_parent'),
+  )!;
+  def.relations.push({
+    ...link,
+    orderKey: 999,
+    relationId: CanonicalIdSchema.parse(ref('relation.fixture_allocation')),
+    required: false,
+    targetEntity: parent.sourceEntity,
+  });
+  assert.match(
+    bindStockProjection(normalizeApplicationPackage(def)).problem ?? '',
+    /require own-hold netting/u,
+    'hold-owning demand was admitted',
+  );
+  def.stockSupplies = def.stockDemands;
+  delete def.stockDemands;
+  assert.ok(bindStockProjection(normalizeApplicationPackage(def)).plan);
+
+  // The installed engine already points to this line family. Binding rejects
+  // it before resolving the demand's quantity and location roles.
+  const installed = stockFixture(false);
+  installed.stockDemands = [
+    {
+      ...installed.stockDemands![0]!,
+      lineRelation: ref('relation.sales_order_line_order'),
+      openStates: [ref('state.sales_order_released')],
+    },
+  ];
+  const result = compileStock(installed);
+  assert.ok(result.status === 'failed');
+  assert.match(JSON.stringify(result.diagnostics), /require own-hold netting/u);
+});
+test('a declared source list filter cannot be ignored by a stock read', () => {
+  const def = stockFixture(false);
+  const source = def.queries.find(
+    (q) =>
+      q.queryType === 'list' &&
+      q.sourceEntity.targetId === ref('entity.custom_ticket_lines'),
+  )!;
+  source.filter = {
+    kind: 'booleanPredicate',
+    schemaVersion: 'v6',
+    value: false,
+  };
+  const result = compileStock(def);
+  assert.ok(result.status === 'failed', 'a filtered stock source was admitted');
+  assert.match(
+    JSON.stringify(result.diagnostics),
+    /unfiltered company-scoped direct list/u,
   );
 });
 test('stock declarations refuse wrong role classes, missing roles, lifecycle states and target families', () => {

@@ -91,6 +91,78 @@
           "expected": "the net position or remaining engine holds are wrong"
         }
       ]
+    },
+    {
+      "name": "x29-stock-unusable",
+      "claim": "Demand at an unusable location remains visible and short even when stock and receipts exist there.",
+      "file": "packages/postgres-provider/src/stock-projection.ts",
+      "original": "if (unusable && kind !== 'demand') return;",
+      "replacement": "if (unusable) return;",
+      "test": {
+        "files": ["test/postgres/stock-projection.test.ts"],
+        "namePattern": "^stock projection nets engine balances and holds in the authorized company and withholds incomplete reads$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-projection.test.ts",
+          "name": "stock projection nets engine balances and holds in the authorized company and withholds incomplete reads",
+          "expected": "demand at an unusable location disappeared"
+        }
+      ]
+    },
+    {
+      "name": "x29-stock-hold-owner",
+      "claim": "A demand line capable of owning engine holds cannot double-count them in the projection.",
+      "file": "packages/canonical-model/src/stock-projection.ts",
+      "original": "kind === 'demand' &&\n        def.relations.some(",
+      "replacement": "false &&\n        def.relations.some(",
+      "test": {
+        "files": ["test/unit/stock-projection.test.ts"],
+        "namePattern": "^demand refuses a line targeted by a declared hold relation$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/stock-projection.test.ts",
+          "name": "demand refuses a line targeted by a declared hold relation",
+          "expected": "hold-owning demand was admitted"
+        }
+      ]
+    },
+    {
+      "name": "x29-stock-filter",
+      "claim": "The projection cannot expose detail outside a declared source filter.",
+      "file": "packages/canonical-model/src/stock-projection.ts",
+      "original": "        unfilteredList(q.filter) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/stock-projection.test.ts"],
+        "namePattern": "^a declared source list filter cannot be ignored by a stock read$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/stock-projection.test.ts",
+          "name": "a declared source list filter cannot be ignored by a stock read",
+          "expected": "a filtered stock source was admitted"
+        }
+      ]
+    },
+    {
+      "name": "x29-stock-truncation",
+      "claim": "A caller without shared paging can distinguish a partial stock read from a complete one.",
+      "file": "packages/postgres-provider/src/stock-projection.ts",
+      "original": "      hasMore: more,\n      withheldFieldIds: fields(global),",
+      "replacement": "      hasMore: false,\n      withheldFieldIds: fields(global),",
+      "test": {
+        "files": ["test/postgres/stock-projection.test.ts"],
+        "namePattern": "^stock projection labels absent quantities and reports truncated positions$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-projection.test.ts",
+          "name": "stock projection labels absent quantities and reports truncated positions",
+          "expected": "a truncated stock read had no more-rows signal"
+        }
+      ]
     }
   ]
 }

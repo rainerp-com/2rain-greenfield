@@ -9,12 +9,16 @@ import {
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import {
+  declareStockQuery,
   stockEngineRoles,
   stockField,
   stockQueryId,
 } from '../../packages/canonical-model/src/stock-projection.js';
 import { serializeRelease } from '../../packages/customization/src/index.js';
-import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import {
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  type SemanticRecordDto,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
 import {
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
@@ -41,14 +45,35 @@ const item = '71000000-0000-4000-8000-000000000011',
 const metric = (role: string) => stockField(ns, role);
 const registry = stockEngineRoles(ns);
 
+function assertAbsent(row: SemanticRecordDto, role: string, label: string) {
+  const field = CanonicalIdSchema.parse(metric(role));
+  const column: DeclaredListColumn = {
+    columnId: CanonicalIdSchema.parse(ref('list_column.' + role.toLowerCase())),
+    label: role,
+    field,
+    role: 'value',
+    orderKey: 10,
+    priority: 1,
+    sortable: false,
+  };
+  assert.equal(row.values[field], null);
+  assert.equal(declaredCellText(column, row), label);
+}
+
 for (const supply of [true, false]) {
   test(
     supply
       ? 'stock projection nets engine balances and holds in the authorized company and withholds incomplete reads'
-      : 'stock projection labels undeclared incoming absent',
+      : 'stock projection labels absent quantities and reports truncated positions',
     { timeout: 900_000 },
     async () => {
       const def = stockFixture(supply);
+      if (!supply) {
+        declareStockQuery(def);
+        def.queries.find(
+          (q) => q.queryId === stockQueryId(ns),
+        )!.maximumResultCount = 2;
+      }
       const compiled = compileStock(def);
       assert.ok(
         compiled.status === 'compiled',
@@ -86,7 +111,12 @@ for (const supply of [true, false]) {
           });
           try {
             const world = worldOver(app.runtime, String(connection.database));
-            const query = (company: string = COMPANY, sharedList = false) =>
+            const query = (
+              company: string = COMPANY,
+              sharedList = false,
+              limit?: number,
+              cursor: string | null = null,
+            ) =>
               app.runtime.entry.run(
                 { headers: { cookie: 'northstar-demo-actor=manager' } },
                 (view) =>
@@ -96,13 +126,14 @@ for (const supply of [true, false]) {
                     arguments: {
                       [ref('parameter.stock_projection_legal_entity_scope')]:
                         company,
+                      ...(limit !== undefined && !sharedList ? { limit } : {}),
                       ...(sharedList
                         ? {
                             includeArchived: false,
                             list: {
-                              cursor: null,
+                              cursor,
                               matchMode: 'substring',
-                              pageSize: 50,
+                              pageSize: limit ?? 50,
                               relationLabels: [],
                               schemaVersion: SHARED_LIST_QUERY_VERSION,
                               search: '',
@@ -155,12 +186,15 @@ for (const supply of [true, false]) {
               assert.ok(result.readBack, JSON.stringify(result));
               return result.readBack;
             };
-            const ticket = (company: string = COMPANY) =>
+            const ticket = (
+              company: string = COMPANY,
+              depot: string | null = location,
+            ) =>
               scopedCreate(
                 'custom_ticket',
                 company,
                 { name: 'Open ticket' },
-                { depot: location },
+                depot ? { depot } : {},
               );
             const part = (
               header: string,
@@ -168,12 +202,13 @@ for (const supply of [true, false]) {
               open: string,
               unit = 'EA',
               company: string = COMPANY,
+              partId = item,
             ) =>
               scopedCreate(
                 'custom_ticket_lines',
                 company,
                 { line_number: number, open, unit, due: '2026-11-29' },
-                { parent: header, part: item },
+                { parent: header, part: partId },
               );
             const move = async (
               local: string,
@@ -189,26 +224,73 @@ for (const supply of [true, false]) {
             const line = await part(demand.recordId, '1', '15');
             if (!supply) {
               const p = await position();
-              const column: DeclaredListColumn = {
-                columnId: CanonicalIdSchema.parse(ref('list_column.incoming')),
-                label: 'Incoming',
-                field: CanonicalIdSchema.parse(metric('incoming')),
-                role: 'value',
-                orderKey: 10,
-                priority: 1,
-                sortable: false,
-              };
-              assert.equal(p.values[metric('incoming')], null);
-              assert.equal(declaredCellText(column, p), 'not included');
-              assert.equal(
-                p.displayValues?.[metric('incoming')],
-                'not included',
-              );
+              assertAbsent(p, 'incoming', 'not included');
               assert.equal(p.values[metric('shortage')], '15');
+              const unassigned = await part(
+                (await ticket(COMPANY, null)).recordId,
+                '1',
+                '7',
+              );
+              const complete = await query();
+              assert.equal(complete.stockCoverage?.hasMore, false);
+              const row = complete.records.find(
+                (r) => r.values[registry.balances.location] === null,
+              );
+              assert.ok(row);
+              assert.equal(row.values[metric('demand')], '7');
+              assert.match(
+                JSON.stringify(row.values[metric('lines')]),
+                new RegExp(unassigned.recordId),
+              );
+              for (const role of [
+                'onHand',
+                'reserved',
+                'projected',
+                'shortage',
+              ])
+                assertAbsent(row, role, 'location not assigned');
+              const limited = await query(COMPANY, false, 1);
+              assert.equal(limited.records.length, 1);
+              assert.equal(
+                limited.stockCoverage?.hasMore,
+                true,
+                'a truncated stock read had no more-rows signal',
+              );
+
+              const secondDepot = '71000000-0000-4000-8000-000000000022';
+              await part(
+                (await ticket(COMPANY, secondDepot)).recordId,
+                '1',
+                '3',
+              );
+              const capped = await query();
+              assert.equal(capped.records.length, 2);
+              assert.equal(
+                capped.stockCoverage?.hasMore,
+                true,
+                'the default result cap hid a position without a signal',
+              );
+              const firstPage = await query(COMPANY, true);
+              assert.equal(firstPage.stockCoverage?.hasMore, true);
+              const first = requireSharedListResult(firstPage);
+              assert.ok(first.listCoverage.nextCursor);
+              const last = await query(
+                COMPANY,
+                true,
+                50,
+                first.listCoverage.nextCursor,
+              );
+              assert.equal(last.stockCoverage?.hasMore, false);
+              assert.equal(
+                new Set(
+                  [...first.records, ...last.records].map((r) => r.recordId),
+                ).size,
+                3,
+              );
               return;
             }
             const inbound = await ticket();
-            await part(inbound.recordId, '1', '4');
+            const incomingLine = await part(inbound.recordId, '1', '4');
             await move('custom_ticket_action_receive', inbound);
             // Arrange a real posting and two independent live engine holds. None
             // of the declared ticket lines owns either hold.
@@ -308,7 +390,13 @@ for (const supply of [true, false]) {
               return created.readBack;
             }
             const other = (await createCompany('SOUTH')).recordId;
-            await part((await ticket(other)).recordId, '1', '99', 'EA', other);
+            const foreignLine = await part(
+              (await ticket(other)).recordId,
+              '1',
+              '99',
+              'EA',
+              other,
+            );
             const p = await position();
             assert.equal(
               p.values[metric('demand')],
@@ -326,6 +414,34 @@ for (const supply of [true, false]) {
               JSON.stringify(p.values[metric('lines')]),
               new RegExp(line.recordId),
             );
+            const setStatus = async (status: string, revision: number) => {
+              const result = await world.invoke('location_update', {
+                recordId: location,
+                expectedRevision: revision,
+                patch: {
+                  [registry.locations.status]: ref(
+                    'option.location_status_' + status,
+                  ),
+                },
+              });
+              assert.ok(result.readBack, JSON.stringify(result));
+              return result.readBack.revision;
+            };
+            const quarantined = await setStatus('quarantine', 1);
+            const excluded = (await query()).records.find(
+              (r) => r.recordId === p.recordId,
+            );
+            assert.ok(excluded, 'demand at an unusable location disappeared');
+            assert.equal(excluded.values[metric('demand')], '15');
+            assert.deepEqual(
+              excluded.values[metric('lines')],
+              p.values[metric('lines')],
+            );
+            for (const role of ['onHand', 'reserved', 'incoming'])
+              assertAbsent(excluded, role, 'location not usable');
+            assert.equal(excluded.values[metric('projected')], '-15');
+            assert.equal(excluded.values[metric('shortage')], '15');
+            await setStatus('usable', quarantined);
             const bad = await part(demand.recordId, '2', '2', 'box of 12');
             const mismatch = await position();
             assert.ok(
@@ -393,7 +509,7 @@ for (const supply of [true, false]) {
               );
             }
             const denied = await pool.query(
-              'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL',
+              'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL RETURNING role_id',
               [
                 tenantId,
                 environmentId,
@@ -417,6 +533,33 @@ for (const supply of [true, false]) {
               await query(),
               hidden,
               'hidden demand changed the public answer',
+            );
+            await pool.query(
+              'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND role_id=ANY($4::uuid[])',
+              [
+                tenantId,
+                environmentId,
+                ref('permission.custom_ticket_lines_read'),
+                denied.rows.map((r) => r.role_id),
+              ],
+            );
+            await move('custom_ticket_lines_archive', incomingLine);
+            await move('custom_ticket_lines_archive', foreignLine);
+            const activeItem = '71000000-0000-4000-8000-000000000013';
+            await part(demand.recordId, '10', '8', 'EA', COMPANY, activeItem);
+            const beforeArchive = await query();
+            const active = beforeArchive.records.find(
+              (r) => r.values[registry.balances.item] === activeItem,
+            );
+            assert.ok(active);
+            assert.equal(active.values[metric('shortage')], '8');
+            await move('item_archive', { recordId: item, revision: 1 });
+            const afterArchive = await query();
+            assert.deepEqual(afterArchive.stockCoverage?.withheldFieldIds, []);
+            assert.deepEqual(
+              afterArchive.records,
+              [active],
+              'archived stock withheld an unrelated position',
             );
             const archived = await createCompany('CLOSED');
             await move('legal_entity_archive', archived);

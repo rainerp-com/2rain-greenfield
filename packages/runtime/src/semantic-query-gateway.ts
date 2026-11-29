@@ -155,6 +155,7 @@ export interface SemanticQueryResultEnvelope {
   readonly schemaVersion: typeof SEMANTIC_QUERY_RESULT_VERSION;
   readonly stockCoverage?: {
     readonly incoming: 'included' | 'not included';
+    readonly hasMore: boolean;
     readonly withheldFieldIds: readonly string[];
     readonly description: string;
   };

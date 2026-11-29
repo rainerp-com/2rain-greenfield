@@ -29,6 +29,7 @@ type Rows = Map<string, Row>;
 type Position = {
   item: string;
   location: string | null;
+  unusable: boolean;
   totals: Record<Measure, bigint>;
   withheld: Set<Measure>;
   detail: ImmutableJsonValue[];
@@ -188,24 +189,27 @@ export async function readStockProjection(
     unit: string | null | undefined,
     detail?: ImmutableJsonValue,
   ) {
-    if (!item || !rows.get(items.entity)?.has(item)) {
+    if (!item) {
       global.add(kind);
       return;
     }
+    const master = rows.get(items.entity)?.get(item);
     const place = location ? rows.get(locations.entity)?.get(location) : null;
-    if (location && !place) {
+    if (!master || (location && !place)) {
       const incomplete = byItem.get(item) ?? new Set<Measure>();
       incomplete.add(kind);
       byItem.set(item, incomplete);
       return;
     }
-    if (place && place[locations.status] !== locations.usable) return;
+    const unusable = !!place && place[locations.status] !== locations.usable;
+    if (unusable && kind !== 'demand') return;
     const key = JSON.stringify([item, location ?? null]);
     let pos = positions.get(key);
     if (!pos) {
       pos = {
         item,
         location: location ?? null,
+        unusable,
         totals: { onHand: 0n, reserved: 0n, incoming: 0n, demand: 0n },
         withheld: new Set(),
         detail: [],
@@ -213,13 +217,12 @@ export async function readStockProjection(
       positions.set(key, pos);
     }
     if (detail !== undefined) pos.detail.push(detail);
-    const amount = quantity(raw),
-      base = rows.get(items.entity)!.get(item)![items.unit];
+    const amount = quantity(raw);
     if (
       amount === null ||
       (kind !== 'onHand' && amount < 0n) ||
       !unit ||
-      unit !== base
+      unit !== master[items.unit]
     )
       pos.withheld.add(kind);
     else pos.totals[kind] += amount;
@@ -320,6 +323,23 @@ export async function readStockProjection(
       ...(byItem.get(p.item) ?? []),
       ...p.withheld,
     ]);
+    const absent: Partial<Record<(typeof stockMeasures)[number], string>> = {};
+    if (p.unusable) {
+      // No supply at this location can cover demand, even if its quantity is hidden.
+      for (const measure of ['onHand', 'reserved', 'incoming'] as const) {
+        absent[measure] = 'location not usable';
+        hidden.delete(measure);
+      }
+    } else if (p.location === null) {
+      for (const measure of ['onHand', 'reserved'] as const) {
+        absent[measure] = 'location not assigned';
+        hidden.delete(measure);
+      }
+      absent.projected = absent.shortage = 'location not assigned';
+    }
+    if (!supplyDeclared) absent.incoming = 'not included';
+    const withheldFieldIds = fields(hidden);
+    const displayValues: Record<string, string> = {};
     const t = p.totals;
     const projected = t.onHand - t.reserved + t.incoming - t.demand;
     const values: Record<string, ImmutableJsonValue> = {
@@ -328,18 +348,16 @@ export async function readStockProjection(
       [stockField(ns, 'lines')]: p.detail,
     };
     for (const field of stockMeasures) {
-      if (field === 'projected' || field === 'shortage') {
-        if (!hidden.size)
-          values[stockField(ns, field)] = decimal(
-            field === 'projected'
-              ? projected
-              : projected < 0n
-                ? -projected
-                : 0n,
-          );
-      } else if (!hidden.has(field))
-        values[stockField(ns, field)] =
-          field === 'incoming' && !supplyDeclared ? null : decimal(t[field]);
+      const fieldId = stockField(ns, field);
+      if (withheldFieldIds.includes(fieldId)) continue;
+      const label = absent[field];
+      if (label) {
+        values[fieldId] = null;
+        displayValues[fieldId] = label;
+      } else if (field === 'projected') values[fieldId] = decimal(projected);
+      else if (field === 'shortage')
+        values[fieldId] = decimal(projected < 0n ? -projected : 0n);
+      else values[fieldId] = decimal(t[field]);
     }
     const digest = createHash('sha256')
       .update(JSON.stringify([company, key]))
@@ -357,10 +375,8 @@ export async function readStockProjection(
       archived: false,
       revision: 1,
       values,
-      ...(!supplyDeclared
-        ? { displayValues: { [stockField(ns, 'incoming')]: 'not included' } }
-        : {}),
-      ...(hidden.size ? { withheldFieldIds: fields(hidden) } : {}),
+      ...(Object.keys(displayValues).length ? { displayValues } : {}),
+      ...(withheldFieldIds.length ? { withheldFieldIds } : {}),
     });
   }
   const query = request.list?.query,
@@ -447,6 +463,7 @@ export async function readStockProjection(
     unsupportedReason: null,
     stockCoverage: {
       incoming: supplyDeclared ? 'included' : 'not included',
+      hasMore: more,
       withheldFieldIds: fields(global),
       description: plan.description,
     },

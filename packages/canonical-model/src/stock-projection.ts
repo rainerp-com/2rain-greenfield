@@ -71,6 +71,10 @@ export function stockOutputIds(
     ? [...stockMeasures, 'lines'].map((key) => stockField(namespace, key))
     : [];
 }
+// Normalization supplies literal true for an omitted authored filter.
+function unfilteredList(filter: unknown) {
+  return inspectPredicateForExecution(filter).reason === 'literal-true';
+}
 /** Materialize a normal list query, so views can reference its ID during normalization. */
 export function declareStockQuery(def: V6AuthoredApplicationPackage) {
   const ns = def.package.namespace;
@@ -84,6 +88,7 @@ export function declareStockQuery(def: V6AuthoredApplicationPackage) {
       (q.lifecycle === undefined || q.lifecycle === 'active') &&
       q.sourceEntity.targetId === registry.balances.entity &&
       q.queryType === 'list' &&
+      (q.filter === undefined || unfilteredList(q.filter)) &&
       [registry.balances.item, registry.balances.location].every((id) =>
         q.selections.some((s) => s.field.targetId === id),
       ) &&
@@ -96,6 +101,7 @@ export function declareStockQuery(def: V6AuthoredApplicationPackage) {
       (q.lifecycle === undefined || q.lifecycle === 'active') &&
       q.sourceEntity.targetId === registry.items.entity &&
       q.queryType === 'list' &&
+      (q.filter === undefined || unfilteredList(q.filter)) &&
       !q.legalEntityScope &&
       q.tier === 'q0' &&
       !q.readModel,
@@ -226,7 +232,7 @@ export function bindStockProjection(
         (company
           ? q.legalEntityScope?.cardinality === 'exactlyOne'
           : !q.legalEntityScope) &&
-        inspectPredicateForExecution(q.filter).outcome === 'accepted' &&
+        unfilteredList(q.filter) &&
         fieldIds.every((f) => q.selections.some((s) => s.field.targetId === f)),
     );
     if (!query) return false;
@@ -272,7 +278,7 @@ export function bindStockProjection(
     )
   )
     return {
-      problem: 'The engine stock roles require readable direct source lists.',
+      problem: 'The engine stock roles require unfiltered direct source lists.',
     };
   const relation = (rid: string) =>
     def.relations.find(
@@ -296,6 +302,18 @@ export function bindStockProjection(
       )
         return { problem: 'Choose a required parent-scoped line relation.' };
       const line = 'entity' in d ? d.entity : parent!.sourceEntity.targetId;
+      if (
+        kind === 'demand' &&
+        def.relations.some(
+          (r) =>
+            r.lifecycle === 'active' &&
+            r.sourceEntity.targetId === holds.entity &&
+            r.targetEntity.targetId === line,
+        )
+      )
+        return {
+          problem: 'Demand lines that can own holds require own-hold netting.',
+        };
       const header = parent?.targetEntity.targetId ?? line;
       const machine = def.stateMachines.find(
         (m) => m.entity.targetId === header && m.lifecycle === 'active',
@@ -388,7 +406,7 @@ export function bindStockProjection(
       )
         return {
           problem:
-            'Each stock source requires a company-scoped direct list selecting its roles.',
+            'Each stock source requires an unfiltered company-scoped direct list selecting its roles.',
         };
       lines.push({
         kind,
