@@ -36,13 +36,14 @@ RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
 -- Consumers and downstream writers must bind the effect to proof.outcome.
 -- Opposite outcomes can have identical targetDigest values.
 CREATE FUNCTION north_star_internal.staff_consume_release(proof platform.staff_decision_proofs,facts jsonb)
-RETURNS text LANGUAGE sql SET search_path=pg_catalog,pg_temp AS $$
-  SELECT 'record-release-approvals'::text
-$$;
+RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  IF proof.outcome IS DISTINCT FROM 'approve' THEN RAISE EXCEPTION 'decision scope refused'; END IF;
+  RETURN 'record-release-approvals'; END $$;
 
 CREATE FUNCTION north_star_internal.staff_consume_retry(proof platform.staff_decision_proofs,facts jsonb)
 RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 DECLARE target jsonb; journal_count integer; BEGIN
+  IF proof.outcome IS DISTINCT FROM 'retry' THEN RAISE EXCEPTION 'decision scope refused'; END IF;
   PERFORM set_config('north_star.principal_id',proof.principal_id::text,true);
   FOR target IN SELECT value FROM jsonb_array_elements(facts->'targets') LOOP
     SELECT count(*)::integer INTO journal_count FROM jsonb_array_elements(target->'journal') AS entry(value)

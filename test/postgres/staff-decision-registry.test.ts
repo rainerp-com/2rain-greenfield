@@ -326,6 +326,28 @@ test('staff decision registry', async (t) => {
         await assert.rejects(issue(binding, 'accept'), {
           message: 'reviewed decision changed',
         });
+        await t.test(
+          'release and Retry consumers refuse a decline proof',
+          async () => {
+            const declined = await issue(binding, 'decline');
+            const setConsumer = (name: string) =>
+              pool.query(
+                "UPDATE platform.staff_decision_kinds SET consume_function=$1 WHERE kind='fixture'",
+                [name],
+              );
+            try {
+              for (const name of [
+                'staff_consume_release',
+                'staff_consume_retry',
+              ]) {
+                await setConsumer(name);
+                await assert.rejects(apply(declined, selection.kind), refused);
+              }
+            } finally {
+              await setConsumer('fixture_consume');
+            }
+          },
+        );
         const proof = await issue(binding, selection.outcome);
         await t.test(
           'an unregistered kind cannot consume a pending proof',
