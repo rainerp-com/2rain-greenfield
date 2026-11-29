@@ -307,3 +307,9 @@ Each needs its own ADR and confirmation-class effects under the framework rule.
 | Stripe | Bind the merchant account and payment/refund occurrence. Use hosted payment references, scoped idempotency, signed events and settlement reconciliation. Money changes enter their own confirmed Semantic Operations. |
 | QuickBooks | Bind the OAuth grant to one company and realm. Serialize token refresh and rotate scoped references atomically. Version account/tax mappings, persist backfill and incremental cursors, reconcile remote IDs and revisions, and surface conflicts before posting. |
 | SMS | Bind a verified company number, consent and opt-outs per recipient. Enforce throughput limits, correlate signed inbound messages and delivery receipts, and recheck suppression before a queued send. |
+
+## Amendment of 2026-11-29 · Address fields on tenant lines
+
+In addition to the layout-based eligibility rule, a company-owned `custom_` line may bind an Address when its own company-scoped q0 get selects the field and its active o0 create and update operations write the line. The header guards typed addresses and user pins. Suggestions, geocoding and static maps use the stored header company. Entry and save also work without scripts.
+
+Each changed address revision may request one enrichment for its company, installation, line and field. Workers share an unexpired provider result by source digest within that installation and company, preserving its original expiry. Only an actual provider call consumes quota. At the limit the address still saves and the editor reports “Address saved - map unavailable”. Provider coordinates stay in enrichment. Lists, print and exports show only user text and components. Line addresses require their own surface reader rung. Layouts, map placements and route stops retain their existing eligibility.

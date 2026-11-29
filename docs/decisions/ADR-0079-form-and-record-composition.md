@@ -229,3 +229,7 @@ pointer rollback. [ADR-0047 §7](ADR-0047-the-compiler-semantic-profile-is-the-p
    Ship eligible targets while workflow start awaits WORKFLOW-1.
 4. **Document branding** lands with DOCS-1 templates. Check print and greyscale, generate
    under two brand revisions, and verify the first document’s original bytes.
+
+## Amendment of 2026-11-29 · Address fields on tenant lines
+
+A company-owned tenant line may expose an Address through its own company-scoped exact read and active create and update operations. Its header owns the line and guards edits to its text, components and user pin. Line fields use the header editor and child table. Layout revisions and map placements still require an eligible record layout. This second route applies only to tenant line types whose local entity ID starts with `custom_`.
