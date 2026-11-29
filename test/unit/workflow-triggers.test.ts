@@ -1488,3 +1488,77 @@ test('a per-record-zone date-time moves by elapsed time only in v1', () => {
     'a changed offset re-derives every registration',
   );
 });
+
+test('a stored value with no representable instant is invalid by name, never a thrown claim (X4 fix round F2)', () => {
+  const derive = (
+    anchor: string,
+    offset: {
+      direction: 'before' | 'at' | 'after';
+      amount: number;
+      unit: 'civilDays' | 'hours' | 'minutes';
+    },
+    contract: typeof dateContract | typeof instantContract = dateContract,
+    zone = 'Etc/UTC',
+  ) => {
+    const derived = deriveScheduleRegistration({
+      anchor,
+      archived: false,
+      fieldContract: contract,
+      offset,
+      zone,
+      dayBoundary: '00:00:00',
+      enteredAt: new Date('2027-03-02T00:00:00.000Z'),
+      activatedAt: new Date('2027-03-01T00:00:00.000Z'),
+    });
+    return 'reason' in derived
+      ? `${derived.status}/${derived.reason}`
+      : derived.status;
+  };
+  const before = { direction: 'before', amount: 3, unit: 'civilDays' } as const;
+  const after = { direction: 'after', amount: 3, unit: 'civilDays' } as const;
+  // An import's 0001-01-01 "empty" moved before lands in year 0000.
+  assert.equal(derive('0001-01-01', before), 'invalid/anchor.out-of-range');
+  assert.equal(
+    derive('0001-01-01T00:00:00.000Z', before, instantContract),
+    'invalid/anchor.out-of-range',
+  );
+  assert.equal(
+    derive(
+      '0001-01-01T00:00:00.000Z',
+      { direction: 'before', amount: 1, unit: 'minutes' },
+      instantContract,
+    ),
+    'invalid/anchor.out-of-range',
+  );
+  // 9999-12-31 "never" moved after lands in year 10000.
+  assert.equal(derive('9999-12-31', after), 'invalid/anchor.out-of-range');
+  assert.equal(
+    derive('9999-12-31T23:00:00.000Z', after, instantContract),
+    'invalid/anchor.out-of-range',
+  );
+  // Years below 100 are their own years, not 19xx (Date.UTC's mapping): an
+  // in-range early date resolves exactly, and is already past.
+  assert.deepEqual(
+    resolveScheduleInstant({
+      anchor: '0050-06-10',
+      fieldContract: dateContract,
+      offset: before,
+      zone: 'Etc/UTC',
+      dayBoundary: '00:00:00',
+    }),
+    {
+      status: 'resolved',
+      anchorAt: '0050-06-10T00:00:00.000Z',
+      dueAt: '0050-06-07T00:00:00.000Z',
+    },
+  );
+  assert.equal(derive('0001-01-10', before), 'past/already-past');
+  // A zone the runtime cannot convert is the value's refusal, by name.
+  assert.equal(
+    derive('2027-03-10', before, dateContract, 'Not/AZone'),
+    'invalid/anchor.unconvertible',
+  );
+  // The bounds themselves still resolve.
+  assert.equal(derive('9999-12-28', after), 'armed');
+  assert.equal(derive('0001-01-04', before), 'past/already-past');
+});

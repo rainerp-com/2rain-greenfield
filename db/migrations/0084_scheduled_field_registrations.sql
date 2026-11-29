@@ -8,8 +8,9 @@
 -- 1. Registration. One platform-owned row per (tenant, environment, company,
 --    workflow, record, field, anchor generation 0): the occurrence key. It is
 --    derived by the scoped worker from the STORED value, through the definer
---    page below, so every writer (form, API, assistant, import, workflow) is
---    seen and nothing is added to a record writer. A changed value, an archive,
+--    page below, so a value arms whoever stored it (form, API, assistant,
+--    import, workflow, or a capability executor that writes the row with no
+--    change document of its own) and nothing is added to a record writer. A changed value, an archive,
 --    a changed offset or a trigger that comes back re-derives it; a skip never
 --    consumes the key; once fired it never changes again.
 -- 2. Firing. The definer below locks the registration, then the record (the
@@ -19,9 +20,14 @@
 --    key, trigger scope, approval worklist and staff Retry unchanged: one
 --    occurrence per registration, so exactly one run per record per field.
 --
--- The source event of a scheduled occurrence is the committed write that set
--- the stored value (its change document at the record's current revision): its
--- principal is the trigger principal and its causation bounds loops.
+-- Attribution (fix round F1/N1): the source of a scheduled occurrence is the
+-- latest SUCCEEDED change document of the record at or below its current
+-- revision, in the record's own company (change documents carry no company, so
+-- a document is attributed only while no other company stores a record with
+-- that id). Its principal is the trigger principal and its causation bounds
+-- loops. A record no such document names (written by an engine) still arms:
+-- the run is attributed to the workflow's own automation principal, with
+-- source 'engine write' and no source event.
 
 -- The activation capture time, against which "pre-activation" is judged.
 ALTER TABLE platform.workflow_activation_watermarks
@@ -119,7 +125,10 @@ CREATE TABLE platform.workflow_date_registrations (
   -- ADR-0073 A1: the stored cycle of a genuinely recurring source; 0 in v1, so
   -- a record fires once per field even if its date is edited after it fired.
   anchor_generation integer NOT NULL DEFAULT 0 CHECK (anchor_generation = 0),
-  status text NOT NULL CHECK (status IN ('armed', 'past', 'unarmed', 'closed', 'fired')),
+  -- 'invalid' (fix round F2): the stored value has no representable instant
+  -- (out of range, a zone the runtime cannot convert, or a row the database
+  -- refused); the reason names which. It re-derives when the value moves.
+  status text NOT NULL CHECK (status IN ('armed', 'past', 'unarmed', 'invalid', 'closed', 'fired')),
   reason text,
   anchor text,
   archived boolean NOT NULL,
@@ -135,6 +144,7 @@ CREATE TABLE platform.workflow_date_registrations (
   boundary_rule text NOT NULL,
   entered_at timestamptz NOT NULL,
   source_change_document_id uuid,
+  source text NOT NULL CHECK (source IN ('change document', 'engine write')),
   cause_workflow_id text,
   cause_depth integer,
   release_id uuid NOT NULL,
@@ -151,7 +161,9 @@ CREATE TABLE platform.workflow_date_registrations (
     (tenant_id, environment_id, registration_id, company_id, record_type, record_id),
   CONSTRAINT workflow_date_registrations_armed CHECK (
     status NOT IN ('armed', 'fired')
-    OR (anchor IS NOT NULL AND due_at IS NOT NULL AND source_change_document_id IS NOT NULL AND NOT archived)),
+    OR (anchor IS NOT NULL AND due_at IS NOT NULL AND NOT archived)),
+  CONSTRAINT workflow_date_registrations_source CHECK (
+    (source = 'change document') = (source_change_document_id IS NOT NULL)),
   CONSTRAINT workflow_date_registrations_fired CHECK ((status = 'fired') = (fired_at IS NOT NULL)),
   CONSTRAINT workflow_date_registrations_reason CHECK ((status = 'armed') = (reason IS NULL)),
   FOREIGN KEY (tenant_id, environment_id, release_id)
@@ -224,6 +236,13 @@ ALTER TABLE platform.record_creation_occurrences
     REFERENCES platform.workflow_date_registrations
       (tenant_id, environment_id, registration_id, company_id, record_type, record_id);
 
+-- A scheduled instance whose anchor an engine wrote has no source event: it
+-- names its occurrence instead (fix round F1). Every other instance keeps one.
+ALTER TABLE platform.workflow_instances
+  ALTER COLUMN event_id DROP NOT NULL,
+  ADD CONSTRAINT workflow_instances_event_or_occurrence CHECK (
+    event_id IS NOT NULL OR creation_occurrence_id IS NOT NULL);
+
 -- The active, verified scheduledOnField definition of one workflow, and the
 -- stored column its anchor is read from. NULL when the active release does
 -- not declare it (removed, never approved, or another member).
@@ -265,10 +284,11 @@ REVOKE ALL ON FUNCTION north_star_internal.workflow_date_source(uuid, uuid, text
 
 -- Phase 1: the records of one active scheduledOnField workflow whose stored
 -- value, archive state or schedule differs from their registration, or that
--- have none, in record order, bounded. For each: the stored anchor, the write
--- that set it (its change document at the record's current revision, and the
--- workflow run that caused it, if any) and the owning company's business
--- calendar now. Tenant and environment come only from the worker's scope.
+-- have none, in record order, bounded. For each: the stored anchor, the
+-- attributed write (the latest SUCCEEDED change document of the record at or
+-- below its current revision, in its company; its entry time only when it is
+-- at the current revision; the workflow run that caused it, if any) and the
+-- owning company's business calendar now. Tenant and environment come only from the worker's scope.
 CREATE FUNCTION platform.workflow_date_anchor_page(workflow text, schedule_digest text, page_size integer)
 RETURNS TABLE (record_id uuid, company_id uuid, anchor text, archived boolean, record_revision bigint,
   entered_at timestamptz, source_change_document_id uuid, cause_workflow_id text, cause_depth integer,
@@ -285,7 +305,8 @@ DECLARE
   IF NOT FOUND OR source.anchor_sql IS NULL THEN RETURN; END IF;
   RETURN QUERY EXECUTE format(
     'SELECT r.%1$I, r.legal_entity_id, a.anchor, r.archived_at IS NOT NULL, r.revision,
-            change.recorded_at, change.change_document_id, cause.workflow_id, cause.causation_depth,
+            CASE WHEN change.revision = r.revision THEN change.recorded_at END,
+            change.change_document_id, cause.workflow_id, cause.causation_depth,
             cal.time_zone, cal.business_day_boundary, cal.calendar_id, cal.version, g.registration_id
        FROM north_star_module.%2$I AS r
        CROSS JOIN LATERAL (SELECT %3$s AS anchor) AS a
@@ -293,12 +314,18 @@ DECLARE
          ON (g.tenant_id, g.environment_id, g.company_id, g.workflow_id, g.record_id, g.field_id, g.anchor_generation) =
             (r.tenant_id, r.environment_id, r.legal_entity_id, $3, r.%1$I, $4, 0)
        LEFT JOIN LATERAL (
-         SELECT c.change_document_id, c.recorded_at, c.invocation_id
+         SELECT c.change_document_id, c.recorded_at, c.invocation_id, c.revision
            FROM platform.trust_business_change_documents AS c
-          WHERE (c.tenant_id, c.environment_id, c.record_type, c.record_id, c.revision) =
-                (r.tenant_id, r.environment_id, $5, r.%1$I::text, r.revision)
+          WHERE (c.tenant_id, c.environment_id, c.record_type, c.record_id) =
+                (r.tenant_id, r.environment_id, $5, r.%1$I::text)
+            AND c.revision <= r.revision
             AND c.invocation_outcome = ''SUCCEEDED''
-          ORDER BY c.recorded_at DESC, c.change_document_id LIMIT 1) AS change ON true
+            -- The company predicate: no other company stores this record id.
+            AND NOT EXISTS (SELECT 1 FROM north_star_module.%2$I AS twin
+                             WHERE (twin.tenant_id, twin.environment_id, twin.%1$I) =
+                                   (r.tenant_id, r.environment_id, r.%1$I)
+                               AND twin.legal_entity_id <> r.legal_entity_id)
+          ORDER BY c.revision DESC, c.recorded_at DESC, c.change_document_id LIMIT 1) AS change ON true
        LEFT JOIN platform.trust_action_invocations AS invocation
          ON (invocation.tenant_id, invocation.environment_id, invocation.invocation_id) =
             (r.tenant_id, r.environment_id, change.invocation_id)
@@ -317,7 +344,7 @@ DECLARE
              OR g.schedule_digest <> $6
              OR (g.status = ''closed'' AND g.reason = ''trigger-removed'')
              OR (g.status = ''unarmed'' AND g.reason = ''calendar.undeclared'' AND cal.calendar_id IS NOT NULL)
-             OR (g.status = ''unarmed'' AND g.reason = ''no-source-write'' AND change.change_document_id IS NOT NULL))))
+             OR (g.status = ''invalid'' AND g.calendar_version IS DISTINCT FROM cal.version))))
       ORDER BY r.%1$I
       LIMIT least(greatest($7, 1), 256)',
     source.identity_column, source.physical_table, source.anchor_sql)
@@ -329,8 +356,9 @@ GRANT EXECUTE ON FUNCTION platform.workflow_date_anchor_page(text, text, integer
 -- stored record (registration before record), re-reads the value and names
 -- the one occurrence only when the value is unchanged, the record is live in
 -- the registration's company and the active release still declares the
--- trigger on that field. Returns the occurrence, the write that set the value
--- (its domain event) and that write's principal; no row otherwise.
+-- trigger on that field. Returns the occurrence, the attributed write (its
+-- domain event) and that write's principal, or, for an engine-written value,
+-- no event and the workflow's own automation principal; no row otherwise.
 CREATE FUNCTION platform.workflow_date_occurrence(registration uuid)
 RETURNS TABLE (occurrence_id uuid, event_id uuid, trigger_principal_id uuid)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -356,15 +384,22 @@ DECLARE
     USING t, e, g.company_id, g.record_id;
   IF stored_found IS DISTINCT FROM true OR stored_archived OR stored_anchor IS DISTINCT FROM g.anchor THEN
     RETURN; END IF;
-  SELECT change.domain_event_id, change.execution_principal_id INTO write_event, write_principal
-    FROM platform.trust_business_change_documents AS change
-    JOIN platform.trust_action_invocations AS invocation
-      ON (invocation.tenant_id, invocation.environment_id, invocation.invocation_id) =
-         (change.tenant_id, change.environment_id, change.invocation_id)
-     AND invocation.outcome = 'SUCCEEDED'
-   WHERE (change.tenant_id, change.environment_id, change.change_document_id, change.record_type, change.record_id) =
-         (t, e, g.source_change_document_id, g.record_type, g.record_id::text);
-  IF write_event IS NULL THEN RETURN; END IF;
+  IF g.source = 'engine write' THEN
+    SELECT definition.automation_principal_id INTO write_principal
+      FROM platform.workflow_definitions AS definition
+     WHERE (definition.tenant_id, definition.environment_id, definition.release_id, definition.workflow_id) =
+           (t, e, source.release_id, g.workflow_id);
+  ELSE
+    SELECT change.domain_event_id, change.execution_principal_id INTO write_event, write_principal
+      FROM platform.trust_business_change_documents AS change
+      JOIN platform.trust_action_invocations AS invocation
+        ON (invocation.tenant_id, invocation.environment_id, invocation.invocation_id) =
+           (change.tenant_id, change.environment_id, change.invocation_id)
+       AND invocation.outcome = 'SUCCEEDED'
+     WHERE (change.tenant_id, change.environment_id, change.change_document_id, change.record_type, change.record_id) =
+           (t, e, g.source_change_document_id, g.record_type, g.record_id::text);
+    IF write_event IS NULL THEN RETURN; END IF; END IF;
+  IF write_principal IS NULL THEN RETURN; END IF;
   INSERT INTO platform.record_creation_occurrences
     (tenant_id, environment_id, kind, record_type, record_id, company_id, registration_id)
   VALUES (t, e, 'scheduled', g.record_type, g.record_id, g.company_id, g.registration_id)
@@ -375,7 +410,9 @@ GRANT EXECUTE ON FUNCTION platform.workflow_date_occurrence(uuid) TO north_star_
 
 -- The trigger scope loadRun, the approval worklist and staff Retry re-derive
 -- through gains the scheduled arm: the fired registration of the instance's
--- own workflow, its occurrence, and the committed write that set the value.
+-- own workflow, its occurrence, and the attributed committed write, or, for an
+-- engine-written value, no write: the event is then the occurrence itself and
+-- the principal the definition's automation principal.
 -- The release is the run's own (the write may predate the trigger), checked
 -- against a definition of that release on the registration's field.
 DROP FUNCTION platform.workflow_record_trigger_scope(uuid);
@@ -430,8 +467,8 @@ AS $$
      AND i.environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid
      AND i.instance_id = instance
   UNION ALL
-  SELECT c.company_id, c.record_id, c.record_type, event.domain_event_id,
-         change.execution_principal_id, run.release_id, run.release_root,
+  SELECT c.company_id, c.record_id, c.record_type, COALESCE(event.domain_event_id, c.occurrence_id),
+         COALESCE(change.execution_principal_id, d.automation_principal_id), run.release_id, run.release_root,
          c.kind, NULL::text, NULL::text, NULL::text, NULL::uuid,
          g.field_id, g.anchor, g.due_at
     FROM platform.workflow_instances AS i
@@ -443,16 +480,16 @@ AS $$
       ON (g.tenant_id, g.environment_id, g.registration_id, g.company_id, g.record_type, g.record_id, g.workflow_id) =
          (c.tenant_id, c.environment_id, c.registration_id, c.company_id, c.record_type, c.record_id, i.workflow_id)
      AND g.status = 'fired'
-    JOIN platform.trust_business_change_documents AS change
+    LEFT JOIN platform.trust_business_change_documents AS change
       ON (change.tenant_id, change.environment_id, change.change_document_id, change.domain_event_id,
           change.record_type, change.record_id) =
          (g.tenant_id, g.environment_id, g.source_change_document_id, i.event_id, g.record_type, g.record_id::text)
-    JOIN platform.trust_domain_events AS event
+    LEFT JOIN platform.trust_domain_events AS event
       ON (event.tenant_id, event.environment_id, event.domain_event_id, event.change_document_id,
           event.invocation_id, event.outbox_id) =
          (change.tenant_id, change.environment_id, change.domain_event_id, change.change_document_id,
           change.invocation_id, change.outbox_id)
-    JOIN platform.trust_action_invocations AS invocation
+    LEFT JOIN platform.trust_action_invocations AS invocation
       ON (invocation.tenant_id, invocation.environment_id, invocation.invocation_id) =
          (event.tenant_id, event.environment_id, event.invocation_id)
      AND invocation.outcome = 'SUCCEEDED'
@@ -466,6 +503,11 @@ AS $$
    WHERE i.tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid
      AND i.environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid
      AND i.instance_id = instance
+     -- Either the full committed chain of the attributed write, or an engine
+     -- write with no source event at all: never a partial chain.
+     AND CASE g.source
+           WHEN 'change document' THEN invocation.invocation_id IS NOT NULL
+           ELSE g.source_change_document_id IS NULL AND i.event_id IS NULL END
 $$;
 REVOKE ALL ON FUNCTION platform.workflow_record_trigger_scope(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.workflow_record_trigger_scope(uuid) TO north_star_workflow_worker;

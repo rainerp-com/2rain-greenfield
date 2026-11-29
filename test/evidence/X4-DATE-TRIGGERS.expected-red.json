@@ -86,6 +86,40 @@
           "expected": "activation never fires a burst for a date already past"
         }
       ]
+    },
+    {
+      "name": "x4-engine-write-arms",
+      "claim": "A stored date arms and fires whichever writer stored it: a row an engine wrote with no change document is attributed to the workflow's own automation principal, never left unarmed (fix round F1).",
+      "file": "db/migrations/0084_scheduled_field_registrations.sql",
+      "original": "    SELECT definition.automation_principal_id INTO write_principal",
+      "replacement": "    SELECT NULL::uuid INTO write_principal",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "an engine-written value arms and fires, attributed to the workflow principal when no change document names it",
+          "expected": "an engine-written value never fired"
+        }
+      ]
+    },
+    {
+      "name": "x4-bad-value-never-stalls",
+      "claim": "A stored value the database refuses to register rolls back to its own savepoint: it never aborts the claim, so every other registration and workflow still runs (fix round F2).",
+      "file": "packages/postgres-provider/src/workflow-consumer.ts",
+      "original": "      } catch {\n        await client.query('ROLLBACK TO SAVEPOINT date_registration');",
+      "replacement": "      } catch (cause) {\n        throw cause;",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "one bad stored value never stalls the claim: it is invalid by name and the rest still fire",
+          "expected": "one bad stored value stalled every workflow in the tenant"
+        }
+      ]
     }
   ]
 }

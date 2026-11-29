@@ -13,6 +13,7 @@ import {
   SCHEDULE_BOUNDARY_RULE,
   scheduleDigest,
   type ScheduleDerivation,
+  type ScheduledOnFieldTrigger,
 } from '../../canonical-model/src/workflow-schedule.js';
 import {
   ENGINE_FACT_CHANGED_EVENT_TYPE,
@@ -637,32 +638,110 @@ async function claimDateRegistrations(
       [workflowId, digest, WORKFLOW_POLL_BATCH_SIZE],
     );
     for (const row of page.rows) {
-      let derived: ScheduleDerivation = deriveScheduleRegistration({
-        anchor: row.anchor,
-        archived: row.archived,
-        fieldContract: trigger.fieldContract,
-        offset: trigger.offset,
-        zone: row.time_zone,
-        dayBoundary: row.day_boundary,
-        enteredAt: row.entered_at ?? now,
-        activatedAt: watermark.captured_at,
-      });
-      // No committed write names the value: nothing could be its source event.
-      if (derived.status === 'armed' && !row.source_change_document_id)
-        derived = { status: 'unarmed', reason: 'no-source-write' };
-      const instants =
-        derived.status === 'armed' || derived.status === 'past'
-          ? derived
-          : { anchorAt: null, dueAt: null };
-      await client.query(
-        `INSERT INTO platform.workflow_date_registrations (
+      // Fix round F2: one row's failure never aborts the claim transaction.
+      // The row is validated in derivation (an out-of-range or unconvertible
+      // instant is 'invalid' by name), and anything the database still
+      // refuses rolls back to this row's savepoint and is recorded 'invalid'.
+      await client.query('SAVEPOINT date_registration');
+      try {
+        await upsertDateRegistration(
+          client,
+          scope,
+          pointer,
+          watermark,
+          now,
+          workflowId,
+          trigger,
+          digest,
+          tzdb,
+          row,
+          null,
+        );
+      } catch {
+        await client.query('ROLLBACK TO SAVEPOINT date_registration');
+        try {
+          await upsertDateRegistration(
+            client,
+            scope,
+            pointer,
+            watermark,
+            now,
+            workflowId,
+            trigger,
+            digest,
+            tzdb,
+            row,
+            'derive.refused',
+          );
+        } catch {
+          // Not even the refusal could be stored: the next poll retries
+          // this row; every other row and workflow goes on.
+          await client.query('ROLLBACK TO SAVEPOINT date_registration');
+        }
+      }
+      await client.query('RELEASE SAVEPOINT date_registration');
+    }
+  }
+  return fireDateRegistrations(
+    client,
+    scope,
+    pointer,
+    watermark,
+    now,
+    definitions,
+  );
+}
+
+/**
+ * One registration from one stored row. `refusal` records the row 'invalid'
+ * with that reason and no instants (a value the database refused to store).
+ * Attribution (fix round F1): the page's change document when one names the
+ * record in its company; otherwise the value is an engine write, which still
+ * arms, attributed to the workflow's own automation principal at firing.
+ */
+async function upsertDateRegistration(
+  client: PoolClient,
+  scope: WorkflowScope,
+  pointer: WorkflowPointer,
+  watermark: Watermark,
+  now: Date,
+  workflowId: string,
+  trigger: ScheduledOnFieldTrigger,
+  digest: string,
+  tzdb: string,
+  row: DateAnchorRow,
+  refusal: string | null,
+): Promise<void> {
+  const scopeKeys = [scope.tenant_id, scope.environment_id];
+  const derived: ScheduleDerivation =
+    refusal === null
+      ? deriveScheduleRegistration({
+          anchor: row.anchor,
+          archived: row.archived,
+          fieldContract: trigger.fieldContract,
+          offset: trigger.offset,
+          zone: row.time_zone,
+          dayBoundary: row.day_boundary,
+          enteredAt: row.entered_at ?? now,
+          activatedAt: watermark.captured_at,
+        })
+      : { status: 'invalid', reason: refusal };
+  const source = row.source_change_document_id
+    ? 'change document'
+    : 'engine write';
+  const instants =
+    derived.status === 'armed' || derived.status === 'past'
+      ? derived
+      : { anchorAt: null, dueAt: null };
+  await client.query(
+    `INSERT INTO platform.workflow_date_registrations (
            tenant_id, environment_id, company_id, workflow_id, record_type, record_id, field_id,
            status, reason, anchor, archived, record_revision, schedule_digest, anchor_at, due_at,
            time_zone, day_boundary, calendar_id, calendar_version, tzdb_version, boundary_rule,
-           entered_at, source_change_document_id, cause_workflow_id, cause_depth,
+           entered_at, source_change_document_id, source, cause_workflow_id, cause_depth,
            release_id, fence, derived_at
          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-                   $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
+                   $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
          ON CONFLICT (tenant_id, environment_id, company_id, workflow_id, record_id, field_id, anchor_generation)
          DO UPDATE SET status = EXCLUDED.status, reason = EXCLUDED.reason, anchor = EXCLUDED.anchor,
            archived = EXCLUDED.archived, record_revision = EXCLUDED.record_revision,
@@ -671,41 +750,61 @@ async function claimDateRegistrations(
            calendar_id = EXCLUDED.calendar_id, calendar_version = EXCLUDED.calendar_version,
            tzdb_version = EXCLUDED.tzdb_version, boundary_rule = EXCLUDED.boundary_rule,
            entered_at = EXCLUDED.entered_at, source_change_document_id = EXCLUDED.source_change_document_id,
+           source = EXCLUDED.source,
            cause_workflow_id = EXCLUDED.cause_workflow_id, cause_depth = EXCLUDED.cause_depth,
            release_id = EXCLUDED.release_id, fence = EXCLUDED.fence, derived_at = EXCLUDED.derived_at
          WHERE workflow_date_registrations.status <> 'fired'`,
-        [
-          ...scopeKeys,
-          row.company_id,
-          workflowId,
-          trigger.recordTypeId,
-          row.record_id,
-          trigger.fieldId,
-          derived.status,
-          derived.status === 'armed' ? null : derived.reason,
-          row.anchor,
-          row.archived,
-          row.record_revision,
-          digest,
-          instants.anchorAt,
-          instants.dueAt,
-          row.time_zone,
-          row.day_boundary,
-          row.calendar_id,
-          row.calendar_version,
-          tzdb,
-          SCHEDULE_BOUNDARY_RULE,
-          row.entered_at ?? now,
-          row.source_change_document_id,
-          row.cause_workflow_id,
-          row.cause_depth,
-          pointer.release_id,
-          pointer.fence,
-          now,
-        ],
-      );
-    }
-  }
+    [
+      ...scopeKeys,
+      row.company_id,
+      workflowId,
+      trigger.recordTypeId,
+      row.record_id,
+      trigger.fieldId,
+      derived.status,
+      derived.status === 'armed' ? null : derived.reason,
+      row.anchor,
+      row.archived,
+      row.record_revision,
+      digest,
+      instants.anchorAt,
+      instants.dueAt,
+      row.time_zone,
+      row.day_boundary,
+      row.calendar_id,
+      row.calendar_version,
+      tzdb,
+      SCHEDULE_BOUNDARY_RULE,
+      row.entered_at ?? now,
+      row.source_change_document_id,
+      source,
+      row.cause_workflow_id,
+      row.cause_depth,
+      pointer.release_id,
+      pointer.fence,
+      now,
+    ],
+  );
+}
+
+/**
+ * Each armed registration whose instant has arrived fires through the definer.
+ * A registration whose firing the database refuses rolls back to its own
+ * savepoint and is recorded 'invalid' (fix round F2): it never stops the rest.
+ */
+async function fireDateRegistrations(
+  client: PoolClient,
+  scope: WorkflowScope,
+  pointer: WorkflowPointer,
+  watermark: Watermark,
+  now: Date,
+  definitions: readonly {
+    readonly workflowId: string;
+    readonly trigger: ScheduledOnFieldTrigger;
+    readonly digest: string;
+  }[],
+): Promise<number> {
+  const scopeKeys = [scope.tenant_id, scope.environment_id];
   const due = await client.query<{
     registration_id: string;
     workflow_id: string;
@@ -734,69 +833,110 @@ async function claimDateRegistrations(
   );
   let count = 0;
   for (const registration of due.rows) {
-    const named = (
-      await client.query<{
-        occurrence_id: string;
-        event_id: string;
-        trigger_principal_id: string;
-      }>('SELECT * FROM platform.workflow_date_occurrence($1)', [
-        registration.registration_id,
-      ])
-    ).rows[0];
-    // The stored value moved or the record left: the next page re-derives it.
-    if (!named) continue;
-    await client.query(
-      `INSERT INTO platform.workflow_record_dispositions (
+    await client.query('SAVEPOINT date_firing');
+    try {
+      count += await fireDateRegistration(
+        client,
+        scope,
+        pointer,
+        watermark,
+        now,
+        registration,
+      );
+    } catch {
+      await client.query('ROLLBACK TO SAVEPOINT date_firing');
+      await client.query(
+        `UPDATE platform.workflow_date_registrations
+            SET status = 'invalid', reason = 'fire.refused', derived_at = $4
+          WHERE tenant_id = $1 AND environment_id = $2 AND registration_id = $3
+            AND status = 'armed'`,
+        [...scopeKeys, registration.registration_id, now],
+      );
+    }
+    await client.query('RELEASE SAVEPOINT date_firing');
+  }
+  return count;
+}
+
+async function fireDateRegistration(
+  client: PoolClient,
+  scope: WorkflowScope,
+  pointer: WorkflowPointer,
+  watermark: Watermark,
+  now: Date,
+  registration: {
+    readonly registration_id: string;
+    readonly workflow_id: string;
+    readonly record_type: string;
+    readonly record_id: string;
+    readonly company_id: string;
+    readonly cause_workflow_id: string | null;
+    readonly cause_depth: number | null;
+  },
+): Promise<number> {
+  const scopeKeys = [scope.tenant_id, scope.environment_id];
+  const named = (
+    await client.query<{
+      occurrence_id: string;
+      /** NULL for an engine-written value (fix round F1). */
+      event_id: string | null;
+      trigger_principal_id: string;
+    }>('SELECT * FROM platform.workflow_date_occurrence($1)', [
+      registration.registration_id,
+    ])
+  ).rows[0];
+  // The stored value moved or the record left: the next page re-derives it.
+  if (!named) return 0;
+  await client.query(
+    `INSERT INTO platform.workflow_record_dispositions (
          tenant_id, environment_id, occurrence_id, pointer_id, fence, disposition
        ) VALUES ($1, $2, $3, $4, $5, 'CLAIMED')`,
-      [...scopeKeys, named.occurrence_id, pointer.pointer_id, pointer.fence],
-    );
-    const skip = recordStartSkip(registration, registration.workflow_id);
-    await client.query(
-      `UPDATE platform.workflow_date_registrations
+    [...scopeKeys, named.occurrence_id, pointer.pointer_id, pointer.fence],
+  );
+  const skip = recordStartSkip(registration, registration.workflow_id);
+  await client.query(
+    `UPDATE platform.workflow_date_registrations
           SET status = 'fired', reason = $4, fired_at = $5
         WHERE tenant_id = $1 AND environment_id = $2 AND registration_id = $3`,
-      [...scopeKeys, registration.registration_id, skip ?? 'started', now],
-    );
-    if (skip) {
-      await client.query(
-        `INSERT INTO platform.workflow_record_start_skips (
+    [...scopeKeys, registration.registration_id, skip ?? 'started', now],
+  );
+  if (skip) {
+    await client.query(
+      `INSERT INTO platform.workflow_record_start_skips (
            tenant_id, environment_id, occurrence_id, workflow_id, reason
          ) VALUES ($1, $2, $3, $4, $5)`,
-        [...scopeKeys, named.occurrence_id, registration.workflow_id, skip],
-      );
-      continue;
-    }
-    const instance = await client.query<{ instance_id: string }>(
-      `INSERT INTO platform.workflow_instances (
+      [...scopeKeys, named.occurrence_id, registration.workflow_id, skip],
+    );
+    return 0;
+  }
+  const instance = await client.query<{ instance_id: string }>(
+    `INSERT INTO platform.workflow_instances (
          tenant_id, environment_id, instance_id, event_id, workflow_id,
          legal_entity_id, trigger_principal_id, trigger_record_id, record_type,
          creation_occurrence_id, causation_depth
        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        RETURNING instance_id`,
-      [
-        ...scopeKeys,
-        randomUUID(),
-        named.event_id,
-        registration.workflow_id,
-        registration.company_id,
-        named.trigger_principal_id,
-        registration.record_id,
-        registration.record_type,
-        named.occurrence_id,
-        registration.cause_depth === null ? 0 : registration.cause_depth + 1,
-      ],
-    );
-    count += await startRun(
-      client,
-      scope,
-      pointer,
-      watermark,
-      instance.rows[0]!.instance_id,
+    [
+      ...scopeKeys,
+      randomUUID(),
+      named.event_id,
       registration.workflow_id,
-    );
-  }
-  return count;
+      registration.company_id,
+      named.trigger_principal_id,
+      registration.record_id,
+      registration.record_type,
+      named.occurrence_id,
+      registration.cause_depth === null ? 0 : registration.cause_depth + 1,
+    ],
+  );
+  return startRun(
+    client,
+    scope,
+    pointer,
+    watermark,
+    instance.rows[0]!.instance_id,
+    registration.workflow_id,
+  );
 }
 
 /**

@@ -562,6 +562,246 @@ test(
             'each prep task is created in its job’s own company',
           );
 
+          // ---- Fix round: engine writes (F1, N1) and a bad value (F2) ----
+          // A capability executor writes rows with no change document of its
+          // own: the same shape as a direct row write here. The stored date
+          // is the only source a registration reads.
+          const store = (
+            await pool.query<{
+              physical_table: string;
+              identity_column: string;
+            }>(
+              'SELECT physical_table, identity_column FROM north_star_internal.workflow_date_source($1, $2, $3)',
+              [tenantId, environmentId, WORKFLOW],
+            )
+          ).rows[0]!;
+          const dateColumn = (
+            await pool.query<{ column_name: string }>(
+              `SELECT column_name FROM information_schema.columns
+                WHERE table_schema = 'north_star_module' AND table_name = $1 AND data_type = 'date'`,
+              [store.physical_table],
+            )
+          ).rows.map((r) => r.column_name);
+          assert.equal(dateColumn.length, 1, 'the job stores one date');
+          // Every stored column but the generated ones, as an engine writes.
+          const storedColumns = (
+            await pool.query<{ column_name: string }>(
+              `SELECT column_name FROM information_schema.columns
+                WHERE table_schema = 'north_star_module' AND table_name = $1
+                  AND is_generated = 'NEVER' AND identity_generation IS DISTINCT FROM 'ALWAYS'
+                ORDER BY ordinal_position`,
+              [store.physical_table],
+            )
+          ).rows
+            .map((r) => quote(r.column_name))
+            .join(', ');
+          const table = `north_star_module.${quote(store.physical_table)}`;
+          const engineCopy = async (
+            from: string,
+            recordId: string,
+            company: string,
+            on: string,
+          ) =>
+            pool.query(
+              `INSERT INTO ${table} (${storedColumns})
+               SELECT ${storedColumns} FROM jsonb_populate_record(NULL::${table},
+                 (SELECT to_jsonb(r) || jsonb_build_object($2::text, $3::uuid, 'legal_entity_id', $4::uuid,
+                   'revision', 1, 'archived_at', NULL, $5::text, $6::date)
+                    FROM ${table} AS r
+                   WHERE r.tenant_id = $7 AND r.${quote(store.identity_column)} = $1))`,
+              [
+                from,
+                store.identity_column,
+                recordId,
+                company,
+                dateColumn[0],
+                on,
+                tenantId,
+              ],
+            );
+          const sources = async (records: readonly string[]) =>
+            Object.fromEntries(
+              (
+                await pool.query<{
+                  record_id: string;
+                  company_id: string;
+                  status: string;
+                  reason: string | null;
+                  source: string;
+                  source_change_document_id: string | null;
+                }>(
+                  `SELECT record_id, company_id, status, reason, source, source_change_document_id
+                     FROM platform.workflow_date_registrations
+                    WHERE tenant_id = $1 AND workflow_id = $2 AND record_id = ANY($3::uuid[])`,
+                  [tenantId, WORKFLOW, records],
+                )
+              ).rows.map((r) => [
+                `${r.record_id} ${r.company_id}`,
+                `${r.reason ? `${r.status}/${r.reason}` : r.status} ${r.source}${r.source_change_document_id ? ' +doc' : ''}`,
+              ]),
+            );
+          await t.test(
+            'an engine-written value arms and fires, attributed to the workflow principal when no change document names it',
+            async () => {
+              // Created by a clerk without a date; an engine then sets the
+              // date and bumps the revision with no document of its own.
+              const bumped = randomUUID();
+              const created = await world.invoke('custom_job_create', {
+                recordId: bumped,
+                legalEntityId: COMPANY,
+                values: { [jobName]: 'Bumped' },
+              });
+              assert.equal(created.outcome, 'succeeded');
+              await pool.query(
+                `UPDATE north_star_module.${quote(store.physical_table)}
+                    SET ${quote(dateColumn[0]!)} = $3::date, revision = revision + 1
+                  WHERE tenant_id = $1 AND ${quote(store.identity_column)} = $2`,
+                [tenantId, bumped, day(45)],
+              );
+              // Written by an engine alone: no document names the record.
+              const engine = randomUUID();
+              await engineCopy(standing, engine, COMPANY, day(45));
+              // N1: one record id in two companies. The id's documents are
+              // the first company's, so the twin is an engine write.
+              await engineCopy(home, home, otherCompany, day(45));
+              assert.equal(await consumer.claim(scope), 0);
+              assert.deepEqual(
+                await sources([bumped, engine, home]),
+                {
+                  [`${bumped} ${COMPANY}`]: 'armed change document +doc',
+                  [`${engine} ${COMPANY}`]: 'armed engine write',
+                  [`${home} ${COMPANY}`]: 'fired/started change document +doc',
+                  [`${home} ${otherCompany}`]: 'armed engine write',
+                },
+                'an engine-written value never armed',
+              );
+              clock = new Date(Date.now() + 50 * DAY);
+              assert.equal(
+                await consumer.claim(scope),
+                3,
+                'an engine-written value never fired',
+              );
+              const automation = (
+                await pool.query<{ automation_principal_id: string }>(
+                  `SELECT d.automation_principal_id FROM platform.workflow_definitions AS d
+                     JOIN platform.active_release_pointers AS p USING (tenant_id, environment_id, release_id)
+                    WHERE d.tenant_id = $1 AND d.environment_id = $2 AND d.workflow_id = $3`,
+                  [tenantId, environmentId, WORKFLOW],
+                )
+              ).rows[0]!.automation_principal_id;
+              const started = (
+                await pool.query<{
+                  trigger_record_id: string;
+                  legal_entity_id: string;
+                  event_id: string | null;
+                  trigger_principal_id: string;
+                  run_id: string;
+                }>(
+                  `SELECT i.trigger_record_id, i.legal_entity_id, i.event_id, i.trigger_principal_id, r.run_id
+                     FROM platform.workflow_instances AS i
+                     JOIN platform.workflow_runs AS r USING (tenant_id, environment_id, instance_id, workflow_id)
+                    WHERE i.tenant_id = $1 AND i.trigger_record_id = ANY($2::uuid[])
+                      AND (i.trigger_record_id <> $3 OR i.legal_entity_id = $4)`,
+                  [tenantId, [bumped, engine, home], home, otherCompany],
+                )
+              ).rows;
+              const by = new Map(
+                started.map((i) => [
+                  `${i.trigger_record_id} ${i.legal_entity_id}`,
+                  i,
+                ]),
+              );
+              assert.notEqual(by.get(`${bumped} ${COMPANY}`)!.event_id, null);
+              assert.notEqual(
+                by.get(`${bumped} ${COMPANY}`)!.trigger_principal_id,
+                automation,
+                'the clerk’s document is the source of the bumped job',
+              );
+              for (const key of [
+                `${engine} ${COMPANY}`,
+                `${home} ${otherCompany}`,
+              ]) {
+                assert.equal(by.get(key)!.event_id, null, key);
+                assert.equal(
+                  by.get(key)!.trigger_principal_id,
+                  automation,
+                  key,
+                );
+              }
+              for (const { run_id } of started) {
+                for (let step = 0; step < 4; step += 1) {
+                  await execution.step(scope, run_id);
+                  const status = (
+                    await pool.query<{ status: string }>(
+                      'SELECT status FROM platform.workflow_runs WHERE run_id = $1',
+                      [run_id],
+                    )
+                  ).rows[0]!.status;
+                  if (status !== 'RUNNABLE') break;
+                }
+              }
+              assert.deepEqual(
+                (
+                  await pool.query<{ status: string }>(
+                    'SELECT status FROM platform.workflow_runs WHERE run_id = ANY($1::uuid[])',
+                    [started.map((i) => i.run_id)],
+                  )
+                ).rows.map((r) => r.status),
+                ['COMPLETED', 'COMPLETED', 'COMPLETED'],
+                'an engine-written run re-derives its scope and completes in its record’s company',
+              );
+            },
+          );
+          await t.test(
+            'one bad stored value never stalls the claim: it is invalid by name and the rest still fire',
+            async () => {
+              // Validated per row: 0001-01-01 three days before is year 0000.
+              const sentinel = await schedule(COMPANY, 'Sentinel', day(70));
+              await pool.query(
+                `UPDATE north_star_module.${quote(store.physical_table)}
+                    SET ${quote(dateColumn[0]!)} = '0001-01-01'::date, revision = revision + 1
+                  WHERE tenant_id = $1 AND ${quote(store.identity_column)} = $2`,
+                [tenantId, sentinel],
+              );
+              // And a row the database itself refuses (any refusal at all):
+              // it rolls back to its own savepoint instead of the claim.
+              const refused = await schedule(COMPANY, 'Refused', day(52));
+              const healthy = await schedule(COMPANY, 'Healthy', day(52));
+              await pool.query(
+                `ALTER TABLE platform.workflow_date_registrations
+                   ADD CONSTRAINT x4_probe_refuses_one_row CHECK (record_id <> '${refused}'::uuid)`,
+              );
+              let stalled: unknown = null;
+              let fired = -1;
+              try {
+                clock = new Date(Date.now() + 51 * DAY);
+                fired = await consumer.claim(scope);
+              } catch (cause) {
+                stalled = cause;
+              } finally {
+                await pool.query(
+                  'ALTER TABLE platform.workflow_date_registrations DROP CONSTRAINT x4_probe_refuses_one_row',
+                );
+              }
+              assert.equal(
+                stalled,
+                null,
+                'one bad stored value stalled every workflow in the tenant',
+              );
+              assert.equal(fired, 1, 'the healthy job still fires');
+              assert.deepEqual(await sources([sentinel, healthy, refused]), {
+                [`${sentinel} ${COMPANY}`]:
+                  'invalid/anchor.out-of-range change document +doc',
+                [`${healthy} ${COMPANY}`]: 'fired/started change document +doc',
+              });
+              // Once the database accepts the row again, it derives normally.
+              assert.equal(await consumer.claim(scope), 1);
+              assert.deepEqual(await sources([refused]), {
+                [`${refused} ${COMPANY}`]: 'fired/started change document +doc',
+              });
+            },
+          );
+
           // ---- The firing guards, one check per subtest ----
           const probe = await schedule(COMPANY, 'Probe', day(60));
           assert.equal(await consumer.claim(scope), 0);
@@ -625,12 +865,12 @@ test(
                  tenant_id, environment_id, company_id, workflow_id, record_type, record_id, field_id,
                  status, reason, anchor, archived, record_revision, schedule_digest, anchor_at, due_at,
                  time_zone, day_boundary, calendar_id, calendar_version, tzdb_version, boundary_rule,
-                 entered_at, source_change_document_id, cause_workflow_id, cause_depth,
+                 entered_at, source_change_document_id, source, cause_workflow_id, cause_depth,
                  release_id, fence, derived_at)
                SELECT tenant_id, environment_id, $2, workflow_id, record_type, record_id, field_id,
                  status, reason, anchor, archived, record_revision, schedule_digest, anchor_at, due_at,
                  time_zone, day_boundary, calendar_id, calendar_version, tzdb_version, boundary_rule,
-                 entered_at, source_change_document_id, cause_workflow_id, cause_depth,
+                 entered_at, source_change_document_id, source, cause_workflow_id, cause_depth,
                  release_id, fence, derived_at
                  FROM platform.workflow_date_registrations WHERE registration_id = $1`,
                 [probeRegistration, otherCompany],
@@ -693,6 +933,10 @@ test(
     );
   },
 );
+
+function quote(identifier: string): string {
+  return `"${identifier.replaceAll('"', '""')}"`;
+}
 
 async function withScopedWorker<T>(
   workerPool: pg.Pool,

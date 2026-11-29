@@ -248,6 +248,47 @@ export function resolveScheduleInstant(input: {
   readonly zone: string | null;
   readonly dayBoundary: string | null;
 }): ScheduleResolution {
+  let resolved: ScheduleResolution;
+  try {
+    resolved = resolveUnbounded(input);
+  } catch {
+    // Intl refuses a zone the database accepted, or an instant it cannot
+    // format: this value has no instant here. That is this registration's
+    // fault, never a reason to stop the tenant's other workflows.
+    return { status: 'refused', reason: 'anchor.unconvertible' };
+  }
+  if (
+    resolved.status === 'resolved' &&
+    !(inStoredRange(resolved.anchorAt) && inStoredRange(resolved.dueAt))
+  )
+    return { status: 'refused', reason: 'anchor.out-of-range' };
+  return resolved;
+}
+
+/**
+ * Fix round F2: an instant is stored as a PostgreSQL timestamptz from its ISO
+ * text. Years 0000 and below, and 10000 and above (an import's 0001-01-01
+ * "empty" moved before, or 9999-12-31 "never" moved after), have no such text
+ * and would refuse the whole claim, so they are refused here by name.
+ */
+function inStoredRange(iso: string): boolean {
+  return /^\d{4}-/u.test(iso) && !iso.startsWith('0000-');
+}
+
+/** The UTC midnight of a civil date, for every year (Date.UTC maps 0-99 to 19xx). */
+function civilDayMs(year: number, month: number, dayOfMonth: number): number {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, dayOfMonth);
+  return date.getTime();
+}
+
+function resolveUnbounded(input: {
+  readonly anchor: string;
+  readonly fieldContract: ScheduleFieldContract;
+  readonly offset: ScheduleOffset;
+  readonly zone: string | null;
+  readonly dayBoundary: string | null;
+}): ScheduleResolution {
   const { anchor, fieldContract, offset } = input;
   const sign =
     offset.direction === 'before' ? -1 : offset.direction === 'after' ? 1 : 0;
@@ -262,9 +303,9 @@ export function resolveScheduleInstant(input: {
     const boundary = boundaryMs(input.dayBoundary ?? '');
     if (!match || boundary === null)
       return { status: 'refused', reason: 'anchor.malformed' };
-    const day = Date.UTC(
+    const day = civilDayMs(
       Number(match[1]),
-      Number(match[2]) - 1,
+      Number(match[2]),
       Number(match[3]),
     );
     if (new Date(day).toISOString().slice(0, 10) !== anchor)
@@ -283,6 +324,8 @@ export function resolveScheduleInstant(input: {
   const instant = Date.parse(anchor);
   if (!Number.isFinite(instant) || !/Z$/u.test(anchor))
     return { status: 'refused', reason: 'anchor.malformed' };
+  if (!inStoredRange(new Date(instant).toISOString()))
+    return { status: 'refused', reason: 'anchor.out-of-range' };
   let due: number;
   if (offset.unit === 'civilDays') {
     const wall = instant + zoneOffsetSeconds(zone, instant) * 1000;
@@ -315,6 +358,8 @@ export type ScheduleDerivation =
       readonly dueAt: string;
     }
   | { readonly status: 'unarmed'; readonly reason: string }
+  /** Fix round F2: the value has no representable instant; reason names why. */
+  | { readonly status: 'invalid'; readonly reason: string }
   | {
       readonly status: 'closed';
       readonly reason: 'archived' | 'no-value';
@@ -328,6 +373,12 @@ export type ScheduleDerivation =
  * still ahead, which fires once at once. A skip never consumes the occurrence
  * key: the next edit re-derives it.
  */
+/** Refusals of the value itself (fix round F2), recorded as 'invalid'. */
+const INVALID_REASONS: ReadonlySet<string> = new Set([
+  'anchor.out-of-range',
+  'anchor.unconvertible',
+]);
+
 export function deriveScheduleRegistration(input: {
   readonly anchor: string | null;
   readonly archived: boolean;
@@ -350,7 +401,9 @@ export function deriveScheduleRegistration(input: {
     dayBoundary: input.dayBoundary,
   });
   if (resolved.status === 'refused')
-    return { status: 'unarmed', reason: resolved.reason };
+    return INVALID_REASONS.has(resolved.reason)
+      ? { status: 'invalid', reason: resolved.reason }
+      : { status: 'unarmed', reason: resolved.reason };
   const due = Date.parse(resolved.dueAt);
   const anchorAt = Date.parse(resolved.anchorAt);
   const entered = input.enteredAt.getTime();
