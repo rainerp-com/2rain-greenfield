@@ -207,6 +207,28 @@ test(
             "a line date-time lost its company's zone",
           );
 
+          const page = async (surface: string) => {
+            const url = new URL('/', app.baseUrl);
+            url.searchParams.set('surface', `${ns}:surface.${surface}`);
+            url.searchParams.set('record', job);
+            url.searchParams.set(
+              `${ns}:parameter.custom_job_get_legal_entity_scope`,
+              COMPANY,
+            );
+            const response = await fetch(url, {
+              headers: { cookie: 'northstar-demo-actor=manager' },
+            });
+            return { status: response.status, html: await response.text() };
+          };
+          // The editor shows the saved line's asset as text, with no picker
+          // a save would ignore. Read while the job is still Planned (its
+          // editable state): a closed job's editor is locked by design.
+          const editor = await page('custom_job_form');
+          assert.equal(editor.status, 200, editor.html.slice(0, 600));
+          assert.match(
+            editor.html,
+            /class="draft-line__fixed"[^>]*>North crane<\/span>/u,
+          );
           // G6: each line moves on its own while its job is in a state with
           // an action -- also after the job left its editable state -- and
           // never once the job is Closed.
@@ -256,32 +278,11 @@ test(
           );
           assert.match(late, /^MODULE_OPERATION_PRECONDITION_REFUSED /u, late);
 
-          const page = async (surface: string) => {
-            const url = new URL('/', app.baseUrl);
-            url.searchParams.set('surface', `${ns}:surface.${surface}`);
-            url.searchParams.set('record', job);
-            url.searchParams.set(
-              `${ns}:parameter.custom_job_get_legal_entity_scope`,
-              COMPANY,
-            );
-            const response = await fetch(url, {
-              headers: { cookie: 'northstar-demo-actor=manager' },
-            });
-            return { status: response.status, html: await response.text() };
-          };
           // The job's page labels the line's asset through the asset List.
           const detail = await page('custom_job_detail');
           assert.equal(detail.status, 200, detail.html.slice(0, 600));
           assert.match(detail.html, /North crane/u);
           assert.doesNotMatch(detail.html, /South crane/u);
-          // The editor shows the saved line's asset as text, with no picker
-          // a save would ignore.
-          const editor = await page('custom_job_form');
-          assert.equal(editor.status, 200, editor.html.slice(0, 600));
-          assert.match(
-            editor.html,
-            /class="draft-line__fixed"[^>]*>North crane<\/span>/u,
-          );
         } finally {
           await opened.close();
           await app.close();
