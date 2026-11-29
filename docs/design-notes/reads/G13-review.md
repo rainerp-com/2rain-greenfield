@@ -1,0 +1,23 @@
+# G13-FILTERED-AGGREGATES silent-harm review (Codex gpt-6.2-astra, read-only, tip 09a563baa)
+
+FIX
+
+- **B1** `packages/canonical-model/src/formula-validation-bindings.ts:680` — In the work-order fixture, keep the hour limit at 5 and change only `Start` to `2026-03-04`. The save succeeds and the next get shows 9 hours. Add each aggregate window’s header dates to `watchedFields` so changing either end runs the rule.
+- **B2** `packages/postgres-provider/src/module-runtime-interpreter.ts:2194` — Create a templated header with `allowedLines = 1`, a rule `allowedLines >= lineCount`, one template member and one entered line. The rule sees 0, the transaction commits, and the get shows 2. Evaluate the header’s aggregate rules after both line-insertion paths finish, before commit.
+- **B3** `packages/postgres-provider/src/module-runtime-interpreter.ts:1499` — Grant the North order update and visit-list permissions, but deny North’s `legal-entity-read-scope` permission. With 5 recent hours, changing the limit to 6 succeeds even though the writer cannot read those visits. The same bypass occurs when a configured query policy narrows the child list. Apply the get’s scope and narrowing checks to the rule’s child read and return `MODULE_VALIDATION_OPERAND_UNREADABLE` on either failure.
+- **B4** `packages/canonical-model/src/filtered-aggregates.ts:307` — Filter a count with `hours < 1.001`, with the literal declared at scale 2. A child at `1.00` yields count 1 and a `limit >= count` gate passes at limit 1. The validation language refuses that literal as malformed. Validate each literal with `sameValidationValue(scalar, scalar)` when binding the filter.
+- **B5** `packages/postgres-provider/src/module-runtime-interpreter.ts:7946` — A stored 41-digit positive integer passes the ordinary field write contract. A count filtered by `value > 0` includes it, while the validation evaluator refuses integers longer than 40 characters. Apply the evaluator’s operand bound to stored integers used by filters and refuse the aggregate on malformed input.
+- **B6** `packages/canonical-model/src/filtered-aggregates.ts:115` — Declare a movement count over `inventory_movement_transaction_line` with `maximumLines = 1`. Posting one funded transfer line succeeds and its get counts 2. The posting writer inserts both movements directly. Refuse this aggregate binding until that writer enforces the cap. `packages/postgres-provider/src/inventory-posting-service.ts:1535`
+N1. For well-typed operands, SQL’s three-valued logic and all four window-end operators match the declarations. The get excludes archived and foreign-company children on same-company links. A counted null amount makes the sum absent, and derived totals propagate withheld inputs. SQL sums every qualifying row at the stored decimal scale, including when a writer exceeds the cap.
+N2. Existing-child writes lock the child before its parents. Two updates with reverse links targeting `(A, B)` and `(B, A)` can deadlock because locks follow relation ID order. PostgreSQL reports the failed transaction. `packages/postgres-provider/src/module-runtime-interpreter.ts:1778`
+N3. Query floor 10 and operation floor 18 are present in emission, compiler checks, registration, runtime-view loading and the rung registry. **PRE-EXISTING** — X7 already allowed an in-flight old-release write to commit after activation. This was a read-only source and diff review.
+
+## LEAD-C rulings (2026-11-29), one fix round
+- B1 IN: each aggregate window's record-side end fields join the rule's watchedFields, so changing an end runs the rule.
+- B2 IN: header aggregate rules are evaluated after every line-insertion path in the write (entered lines and template members), before commit.
+- B3 IN: a rule's child read applies the same company-read-scope and query-policy narrowing checks as the get does. Failing either check refuses with MODULE_VALIDATION_OPERAND_UNREADABLE, the same as X3 A4.
+- B4 IN: each filter literal is validated against its operand's declared type and scale at binding, using the validation language's own check (sameValidationValue).
+- B5 IN: stored values used by filters are subject to the evaluator's operand bound; malformed input refuses the aggregate and never counts it.
+- B6 IN: an aggregate over a line table that any first-party direct writer inserts into (e.g. inventory posting movements) is refused at binding, until that writer enforces the cap.
+- N2 (a relation-order deadlock that PostgreSQL reports) is OWED.
+- Also check the floor-equality class: never test feature presence with `floor === X_READER`. Ladders must stay in numeric order after renumbering (see the orchestrator's FLOOR-EQUALITY audit).
