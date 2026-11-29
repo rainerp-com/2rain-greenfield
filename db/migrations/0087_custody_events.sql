@@ -88,8 +88,7 @@ CREATE INDEX custody_position_history ON platform.custody_events
 
 CREATE FUNCTION north_star_internal.custody_immutable() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  RAISE EXCEPTION 'custody.immutable';
-END $$;
+  RAISE EXCEPTION 'custody.immutable'; END $$;
 
 CREATE FUNCTION platform.custody_attest(
   grant_key uuid, tenant uuid, environment uuid, company uuid, principal uuid, human_id uuid,
@@ -114,8 +113,7 @@ DECLARE
   g platform.custody_grants;
   party uuid; BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN
-    RAISE EXCEPTION 'custody.isolationUnsupported';
-  END IF;
+    RAISE EXCEPTION 'custody.isolationUnsupported'; END IF;
   SELECT * INTO g FROM platform.custody_grants a
     WHERE (a.tenant_id,a.environment_id,a.legal_entity_id,a.grant_id) = (t,e,company,grant_key)
       AND a.principal_id = nullif(current_setting('north_star.principal_id', true),'')::uuid
@@ -132,9 +130,7 @@ DECLARE
   LOOP
     IF party IS NULL THEN RAISE EXCEPTION 'custody.unavailable'; END IF;
     PERFORM pg_advisory_xact_lock(hashtextextended(
-      'northstar.openitem:counterparty:' || t::text || ':' || e::text || ':' || company::text || ':' || party::text, 0));
-  END LOOP;
-END $$;
+      'northstar.openitem:counterparty:' || t::text || ':' || e::text || ':' || company::text || ':' || party::text, 0)); END LOOP; END $$;
 
 CREATE FUNCTION platform.custody_append(grant_key uuid, company uuid, request_key uuid,
   digest text, effect jsonb) RETURNS TABLE(event_id uuid, position_id uuid, invocation_id uuid)
@@ -155,8 +151,7 @@ DECLARE
   remaining bigint; BEGIN
   PERFORM platform.custody_lock(grant_key,company,request_key,digest,effect);
   IF units IS NULL OR units <= 0 OR line_cap IS NULL OR line_cap NOT BETWEEN 2 AND 100000 THEN
-    RAISE EXCEPTION 'custody.invalidQuantity';
-  END IF;
+    RAISE EXCEPTION 'custody.invalidQuantity'; END IF;
   event_id := gen_random_uuid();
   invocation_id := gen_random_uuid();
   INSERT INTO platform.custody_grant_uses (grant_id,invocation_id) VALUES (grant_key,invocation_id);
@@ -171,15 +166,13 @@ DECLARE
     IF FOUND THEN
       SELECT count(*) + sum(CASE WHEN v.action = 'issue' THEN v.quantity ELSE -v.quantity END)
         INTO occupancy FROM platform.custody_events v WHERE
-        (v.tenant_id,v.environment_id,v.legal_entity_id,v.position_id) = (t,e,company,position.position_id);
-    END IF;
+        (v.tenant_id,v.environment_id,v.legal_entity_id,v.position_id) = (t,e,company,position.position_id); END IF;
     IF position.position_id IS NULL OR position.maximum_lines <> line_cap OR occupancy + units + 1 > line_cap THEN
       INSERT INTO platform.custody_positions (tenant_id,environment_id,legal_entity_id,position_type,
         party_type,holder_id,kind_type,kind_id,direction,count_unit,page,maximum_lines)
       VALUES (t,e,company,effect->>'positionType',effect->>'partyType',holder,effect->>'kindType',kind,
         effect->>'direction',effect->>'countUnit',coalesce(position.page,0)+1,line_cap)
-      RETURNING * INTO position;
-    END IF;
+      RETURNING * INTO position; END IF;
     lot.event_id := event_id;
   ELSE
     SELECT v.* INTO lot FROM platform.custody_events v JOIN platform.custody_positions p
@@ -191,22 +184,19 @@ DECLARE
              effect->>'direction',effect->>'countUnit') FOR NO KEY UPDATE OF p;
     IF NOT FOUND THEN RAISE EXCEPTION 'custody.unavailable'; END IF;
     IF (effect->'effectiveAt'->>'instant')::timestamptz < (lot.effective_at->>'instant')::timestamptz THEN
-      RAISE EXCEPTION 'custody.beforeIssue';
-    END IF;
+      RAISE EXCEPTION 'custody.beforeIssue'; END IF;
     SELECT sum(CASE WHEN v.action = 'issue' THEN v.quantity ELSE -v.quantity END)
       INTO remaining FROM platform.custody_events v
       WHERE (v.tenant_id,v.environment_id,v.legal_entity_id,v.lot_id) = (t,e,company,lot.event_id);
     IF remaining IS NULL OR units > remaining THEN RAISE EXCEPTION 'custody.exceedsIssue'; END IF;
-    position.position_id := lot.position_id;
-  END IF;
+    position.position_id := lot.position_id; END IF;
   position_id := position.position_id;
   INSERT INTO platform.custody_events (tenant_id,environment_id,legal_entity_id,event_id,position_id,lot_id,
     obligor_id,grant_id,invocation_id,principal_id,source_type,source_id,line_type,line_id,action,quantity,effective_at,reason)
   VALUES (t,e,company,event_id,position_id,lot.event_id,obligor,grant_key,invocation_id,who,
     effect->>'sourceType',(effect->>'sourceId')::uuid,effect->>'lineType',(effect->>'lineId')::uuid,
     action_name,units,effect->'effectiveAt',effect->>'reason');
-  RETURN NEXT;
-END $$;
+  RETURN NEXT; END $$;
 
 -- Every inserted event, including a row inserted outside the writer, must be
 -- the exact consumption of a confirmed grant and have its successful receipt.
@@ -238,8 +228,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BE
       AND g.effect->>'reason' IS NOT DISTINCT FROM NEW.reason
       AND g.effect->>'lotId' IS NOT DISTINCT FROM CASE WHEN NEW.action <> 'issue' THEN NEW.lot_id::text END
   ) THEN RAISE EXCEPTION 'custody.unverified'; END IF;
-  RETURN NULL;
-END $$;
+  RETURN NULL; END $$;
 CREATE CONSTRAINT TRIGGER custody_event_confirmed AFTER INSERT ON platform.custody_events
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.custody_verify_event();
 
@@ -249,9 +238,7 @@ DO $access$ DECLARE target text; BEGIN
     EXECUTE format('ALTER TABLE platform.%I ENABLE ROW LEVEL SECURITY',target);
     EXECUTE format('ALTER TABLE platform.%I FORCE ROW LEVEL SECURITY',target);
     EXECUTE format('CREATE TRIGGER custody_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.%I
-      FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.custody_immutable()',target);
-  END LOOP;
-END $access$;
+      FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.custody_immutable()',target); END LOOP; END $access$;
 REVOKE ALL ON FUNCTION north_star_internal.custody_immutable(), north_star_internal.custody_verify_event(),
   platform.custody_lock(uuid,uuid,uuid,text,jsonb), platform.custody_append(uuid,uuid,uuid,text,jsonb),
   platform.custody_attest(uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,text,uuid,text,text,jsonb) FROM PUBLIC;
