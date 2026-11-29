@@ -24,7 +24,7 @@
       "name": "billing-meter-swap-pending",
       "claim": "A segment that meets two possession pieces (a swap) is never billed as one counter's use.",
       "file": "packages/domain/src/billing/meter-readings.ts",
-      "original": "      met[0]!.end < to ||",
+      "original": "      met.length !== 1 ||",
       "replacement": "      false ||",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
