@@ -203,9 +203,10 @@ test(
             'the window ends were not inclusive and exclusive as declared',
           );
           assert.equal(open, '3', 'the filter was not applied to the count');
+          // South's own visit is inside South's window too.
           assert.deepEqual(await totals(southern.recordId, south), [
             '1',
-            '0',
+            '17',
             '17',
           ]);
 
