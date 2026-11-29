@@ -207,6 +207,13 @@ export function custodyFixture() {
         o.effect.entity?.targetId,
       ),
   );
+  for (const name of ['holding', 'handback']) {
+    const assertion = a.assertions.find(
+      (item: Authored) => item.invocation.query?.targetId === query(name),
+    );
+    assertion.invocation.query.targetId = id('query', name + '_list');
+    assertion.evidenceKinds = ['provider'];
+  }
   const protectedOps = new Set(
     ['holding', 'handback'].flatMap((n) =>
       ['create', 'update', 'archive', 'restore'].map((v) =>

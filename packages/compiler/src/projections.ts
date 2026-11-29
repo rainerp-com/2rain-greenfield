@@ -1,5 +1,6 @@
 import {
   CUSTODY_OPERATION_READER,
+  confirmedFactEntities,
   declaresCustody,
 } from '../../canonical-model/src/custody.js';
 import { lowerDeclaredReports } from './declared-reports.js';
@@ -2776,6 +2777,7 @@ function verificationPlanPayload(
   const coreWrittenFieldIds = new Set(
     [...openItems.protectedFields.values()].flatMap((fields) => [...fields]),
   );
+  const confirmedFacts = confirmedFactEntities(packageRevision);
   const coreWrittenEntityIds = new Set(
     [...openItems.operations.values()].flatMap((binding) =>
       binding.bindingVersion === 'openItem.apply/v1' ||
@@ -2784,6 +2786,7 @@ function verificationPlanPayload(
         : [],
     ),
   );
+  for (const entityId of confirmedFacts) coreWrittenEntityIds.add(entityId);
   for (const field of packageRevision.fields.filter(
     (entry) =>
       entry.lifecycle === 'active' &&
@@ -2843,6 +2846,7 @@ function verificationPlanPayload(
     (entry) =>
       entry.lifecycle === 'active' &&
       entry.archiveBehavior === 'restrict' &&
+      !confirmedFacts.has(entry.targetEntity.targetId) &&
       !coreWrittenEntityIds.has(entry.sourceEntity.targetId),
   )) {
     addScenario({
