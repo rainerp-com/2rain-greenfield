@@ -354,7 +354,8 @@ test('X3 A1: a guard admits only TRUE; a write rule still admits unknown', () =>
   assert.equal(decide({ [link]: null }), 1, 'an empty link refuses (unknown)');
   assert.equal(decide({ [link]: { [qcState]: null } }), 1);
   assert.equal(decide({}), 1, 'an unreadable link refuses');
-  const { resultPolicy: _policy, ...threeValued } = guard.binding;
+  const threeValued = { ...guard.binding };
+  delete (threeValued as { resultPolicy?: string }).resultPolicy;
   assert.equal(
     decide({ [link]: null }, threeValued),
     0,

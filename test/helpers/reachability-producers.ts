@@ -83,6 +83,7 @@ export const reachabilityProducers = [
     'test/unit/surface-presentation.test.ts',
     'test/unit/workflow-triggers.test.ts',
     'test/unit/tax-catalog-bindings.test.ts',
+    'test/unit/x3-guarded-moves.test.ts',
   ]),
   nodeProducer('compiler', 'quality', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
