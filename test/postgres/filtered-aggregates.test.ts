@@ -383,14 +383,11 @@ test(
           // scope denied: the rule cannot read the visits a get could not
           // show, so a limit that covers them (10 >= 9) is still refused as
           // unreadable; with the scope granted again it is accepted.
-          const scopeGrants = await pool.query<{
-            role_id: string;
-            resource_id: string;
-          }>(
+          const scopeGrants = await pool.query<{ role_id: string }>(
             `UPDATE platform.current_policy_permission_grants SET revoked_at = clock_timestamp()
               WHERE tenant_id = $1 AND environment_id = $2 AND permission_id = $3
                 AND revoked_at IS NULL
-            RETURNING role_id, resource_id`,
+            RETURNING role_id`,
             [tenantId, environmentId, LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID],
           );
           assert.ok(scopeGrants.rowCount);
@@ -399,19 +396,18 @@ test(
             /MODULE_VALIDATION_OPERAND_UNREADABLE/u,
             "a rule read visits outside the writer's company read scope",
           );
-          for (const grant of scopeGrants.rows)
-            await pool.query(
-              `INSERT INTO platform.current_policy_permission_grants
-                 (tenant_id, environment_id, role_id, permission_id, resource_id)
-               VALUES ($1, $2, $3, $4, $5)`,
-              [
-                tenantId,
-                environmentId,
-                grant.role_id,
-                LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
-                grant.resource_id,
-              ],
-            );
+          // The grant key is (role, permission): the revoked rows return.
+          await pool.query(
+            `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
+              WHERE tenant_id = $1 AND environment_id = $2 AND permission_id = $3
+                AND role_id = ANY($4::uuid[])`,
+            [
+              tenantId,
+              environmentId,
+              LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
+              scopeGrants.rows.map((grant) => grant.role_id),
+            ],
+          );
           const scoped = await update(current, { [o('hour_limit')]: '10' });
           assert.equal(scoped.outcome, 'succeeded', JSON.stringify(scoped));
         } finally {
@@ -516,23 +512,20 @@ test(
           );
           return {
             input,
-            result: await world.invoke('custom_rental_contract_create', input, {
+            result: world.invoke('custom_rental_contract_create', input, {
               idempotencyKey: key,
             }),
           };
         };
         const over = await create('1');
         assert.match(
-          JSON.stringify(over.result),
-          /MODULE_VALIDATION_REFUSED/u,
+          await outcome(over.result),
+          /^MODULE_VALIDATION_REFUSED /u,
           'a create with two lines committed under one allowed line',
         );
         const within = await create('2');
-        assert.equal(
-          within.result.outcome,
-          'succeeded',
-          JSON.stringify(within.result),
-        );
+        const committed = await within.result;
+        assert.equal(committed.outcome, 'succeeded', JSON.stringify(committed));
         const page = await arrange(world).header(within.input.recordId);
         assert.equal(
           canonical(page.values[LINE_COUNT]),
