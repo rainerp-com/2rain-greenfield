@@ -1315,7 +1315,22 @@ test(
                     executable: compileWorkflowBody(reminderBody, reminderSdk)
                       .executable,
                     authoredBy: operator.principalId,
-                    fixtures: [],
+                    // The body makes no call: one fixture, no effects.
+                    fixtures: [
+                      {
+                        event: {
+                          type: 'scheduledOnField',
+                          eventId: randomUUID(),
+                          recordTypeId: callout,
+                          recordId: randomUUID(),
+                          fieldId: calloutAt,
+                          anchor: '2027-03-10T09:00:00.000Z',
+                          dueAt: '2027-03-10T08:00:00.000Z',
+                          legalEntityId: COMPANY,
+                        },
+                        effects: [],
+                      } as never,
+                    ],
                   }),
               );
               await activate(
