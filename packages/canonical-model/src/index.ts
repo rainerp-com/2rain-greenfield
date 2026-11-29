@@ -1,4 +1,5 @@
 export * from './acyclic-relation.js';
+export * from './subtree-figures.js';
 export * from './board.js';
 export * from './unique-scope.js';
 export * from './record-template.js';
@@ -51,6 +52,7 @@ export {
 } from './diagnostics.js';
 export {
   QueryReadModelSchema,
+  SubtreeFiguresSchema,
   type QueryReadModel,
   SurfaceCompositionSchema,
   type SurfaceComposition,

@@ -1,5 +1,6 @@
 import {
   activeWriteCompanies,
+  subtreeMembershipSql,
   currentEdge,
   graphColumns,
   completeAncestorChain,
@@ -41,7 +42,10 @@ import {
   reportIndexReady,
 } from './grouped-report.js';
 import { readGroupedSnapshotV2 } from './grouped-report-v2.js';
-import { withReadSnapshot } from './request-context.js';
+import {
+  withReadSnapshot,
+  withRequiredReadSnapshot,
+} from './request-context.js';
 import {
   mapPageBinding,
   finishMapPage,
@@ -413,7 +417,12 @@ export class PostgresModuleRuntimeInterpreter
     request: SemanticQueryExecutionRequest | SemanticOperationExecutionRequest,
   ): Promise<SemanticOperationResultEnvelope | SemanticQueryResultEnvelope> {
     return 'arguments' in request
-      ? this.#executeQuery(request).then((result) => {
+      ? (request.list?.query.rootRecordId
+          ? withRequiredReadSnapshot(this.pool, () =>
+              this.#executeQuery(request),
+            )
+          : this.#executeQuery(request)
+        ).then((result) => {
           if (result.kind !== 'semanticQueryResult') {
             throw failure(
               'MODULE_QUERY_RESULT_INVALID',
@@ -3380,6 +3389,19 @@ async function executeQueryOnClient(
   snapshot: ReadSnapshotHandle | null = null,
 ): Promise<SemanticAggregateResultEnvelope | SemanticQueryResultEnvelope> {
   const { arguments: argumentValue, definition, filterPlans, list } = request;
+  if (
+    list?.query.rootRecordId &&
+    (!snapshot ||
+      (isCurrentPolicyVersion(request.view.entryPolicyVersion) &&
+        currentPolicyVersionOf(snapshot.policyVersion) !==
+          request.view.entryPolicyVersion))
+  )
+    return queryResult(
+      definition.queryId,
+      'unsupported',
+      [],
+      'query-filter-unsupported',
+    );
   const entity = requiredEntity(storage, definition.sourceEntityId);
   const relationPlans =
     definition.queryType === 'list' && list
@@ -3403,7 +3425,7 @@ async function executeQueryOnClient(
       : null;
   const figuresPlan =
     definition.queryType === 'list' && list
-      ? listFiguresPlan(storage, entity, list)
+      ? listFiguresPlan(storage, entity, list, definition.subtreeFigures)
       : null;
   const searchChildPlans =
     definition.queryType === 'list' && list
@@ -5164,7 +5186,19 @@ type FigureChoiceValuePlan =
   | FigureOperandPlan
   | { readonly of: FigureOperandPlan; readonly company: number };
 
+interface SubtreeSumSource {
+  node: string;
+  unit: string;
+  relatedUnit?: string;
+}
+
 interface ListFiguresPlan {
+  readonly subtree?: {
+    columns: ReturnType<typeof graphColumns>;
+    root: string;
+    unit: string;
+    sources: ReadonlyMap<string, SubtreeSumSource>;
+  };
   readonly sums: readonly (FigureSumPlan & { readonly figureId: string })[];
   /** The legal-entity master columns choices read for the List's company. */
   readonly companyValues: readonly {
@@ -5412,6 +5446,7 @@ function listFiguresPlan(
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,
   list: AuthorizedSharedListRequest,
+  declaration?: RegisteredQueryDefinition['subtreeFigures'],
 ): ListFiguresPlan | null {
   const requested = list.query.figures;
   if (!requested) return null;
@@ -5430,6 +5465,63 @@ function listFiguresPlan(
     );
   const { entities, entityOf, column, rowsPlan, withinPlan, sumPlan } =
     figurePartsPlanner(storage, authorized.entityIds, refuse);
+  let subtree: ListFiguresPlan['subtree'];
+  if (list.query.rootRecordId) {
+    if (!declaration)
+      return refuse(entity.entityId, 'a root needs a declared subtree');
+    const node = entityOf(declaration.queryId);
+    const sources = new Map<string, SubtreeSumSource>();
+    const text = (e: StorageEntity, id: string) =>
+      column(e, id, ['textFieldType'], 'a dimension is a stored identifier')
+        .physicalName;
+    for (const sum of requested.sums) {
+      const bound = declaration.sources.find(
+        (source) => source.queryId === sum.rows.queryId,
+      );
+      if (!bound) continue;
+      const rows = entityOf(bound.queryId);
+      if (
+        !legalEntityReadScopeRequirement(rows) ||
+        !sum.rows.matchFieldId ||
+        (sum.within &&
+          (sum.within.queryId !== declaration.queryId ||
+            sum.within.referenceFieldId !== bound.nodeFieldId)) ||
+        sum.sum === 'remaining' ||
+        (sum.sum === 'related') !== Boolean(bound.related) ||
+        bound.related?.queryId !== sum.related?.queryId
+      )
+        return refuse(
+          sum.figureId,
+          'a subtree sum must bind scoped facts and their unit',
+        );
+      if (
+        bound.related &&
+        !legalEntityReadScopeRequirement(entityOf(bound.related.queryId))
+      )
+        return refuse(
+          sum.figureId,
+          'related facts must carry company ownership',
+        );
+      sources.set(sum.figureId, {
+        node: text(rows, bound.nodeFieldId),
+        unit: text(rows, bound.unitFieldId),
+        ...(bound.related
+          ? {
+              relatedUnit: text(
+                entityOf(bound.related.queryId),
+                bound.related.unitFieldId,
+              ),
+            }
+          : {}),
+      });
+    }
+    subtree = {
+      columns: graphColumns(storage, node, declaration.relationId),
+      root: list.query.rootRecordId,
+      unit: text(entity, declaration.unitFieldId),
+      sources,
+    };
+  }
   const listedDecimal = (fieldId: string) =>
     column(
       entity,
@@ -5574,6 +5666,7 @@ function listFiguresPlan(
     });
   });
   return Object.freeze({
+    ...(subtree ? { subtree } : {}),
     sums,
     companyValues: Object.freeze(companyValues),
     choices,
@@ -5692,6 +5785,57 @@ function figureSumSql(
         WHERE ${match(aliases.rows)})`;
 }
 
+/** Aggregate only complete contributions in the listed row's frozen unit.
+ * A missing related balance, a mixed unit or an unclassifiable row withholds. */
+function scopedFigureSum(
+  sum: FigureSumPlan,
+  source: SubtreeSumSource,
+  aliases: { rows: string; parent: string; related: string },
+  match: string,
+  unit: string,
+  readScope: VerifiedLegalEntityReadScope | null,
+  values: unknown[],
+): string {
+  const a = aliases.rows;
+  const node = qualified(a, source.node);
+  if (!sum.rows.entity.legalEntity || readScope?.legalEntityIds.length !== 1)
+    throw new Error('A subtree contribution requires one company');
+  const owner = qualified(a, sum.rows.entity.legalEntity.column);
+  const company = parameter(values, readScope.legalEntityIds[0]);
+  let quantity = sum.rows.quantityColumn
+    ? qualified(a, sum.rows.quantityColumn)
+    : 'NULL::numeric';
+  const related = sum.related;
+  if (related && source.relatedUnit) {
+    const b = aliases.related;
+    const q = qualified(b, related.quantityColumn);
+    quantity = `(SELECT CASE WHEN count(*) > 0 AND count(${q}) = count(*) AND bool_and(${qualified(b, source.relatedUnit)} IS NOT DISTINCT FROM ${unit})
+                    THEN sum(${q}) END FROM north_star_module.${quoted(related.entity.physicalTableName)} AS ${quoted(b)}
+                  WHERE ${qualified(b, 'tenant_id')}=${qualified(a, 'tenant_id')} AND ${qualified(b, 'environment_id')}=${qualified(a, 'environment_id')}
+                    AND ${qualified(b, related.entity.archive.archivedAtColumn)} IS NULL AND ${qualified(b, related.relationColumn)}=${qualified(a, sum.rows.entity.recordIdentity.column)}
+                    ${sameCompanySql(b, related.entity, a, sum.rows.entity)}${legalEntityReadScopeJoinConjunction(related.entity, readScope, values, b)})`;
+  }
+  // Membership and completeness do not depend on a status filter. A missing
+  // status is unknown, while an explicitly excluded status contributes zero.
+  let term = quantity;
+  if (sum.within) {
+    const w = sum.within;
+    const state = qualified(aliases.parent, w.stateColumn.physicalName);
+    term = `CASE WHEN ${state} IS NULL THEN NULL WHEN ${state}::text = ANY(${parameter(values, [...w.values])}::text[]) THEN ${quantity} ELSE 0 END`;
+  }
+  const join = sum.within
+    ? ` LEFT JOIN north_star_module.${quoted(sum.within.parent.physicalTableName)} AS ${quoted(aliases.parent)} ON
+      ${qualified(aliases.parent, 'tenant_id')}=${qualified(a, 'tenant_id')} AND ${qualified(aliases.parent, 'environment_id')}=${qualified(a, 'environment_id')}
+      AND ${qualified(aliases.parent, sum.within.parent.recordIdentity.column)}::text=${node}`
+    : '';
+  return `(SELECT CASE WHEN (SELECT valid FROM complete) AND ${unit} IS NOT NULL AND count(f.value)=count(*)
+      THEN coalesce(sum(f.value),0) END FROM (
+        SELECT CASE WHEN ${node} IS NULL OR ${qualified(a, source.unit)} IS DISTINCT FROM ${unit} THEN NULL ELSE ${term} END AS value
+          FROM north_star_module.${quoted(sum.rows.entity.physicalTableName)} AS ${quoted(a)}${join}
+         WHERE ${match} AND ${owner} = ${company}::uuid AND (${node} IS NULL OR ${node} IN (SELECT id::text FROM members))
+      ) f)`;
+}
+
 /**
  * Per listed row, two lateral answers in FROM: every sum and latest value in
  * one, then every total, band and label over them, so the count and the page
@@ -5708,31 +5852,46 @@ function listFiguresFromSql(
   readScope: VerifiedLegalEntityReadScope | null,
   values: unknown[],
 ): string {
-  const matching = (rows: FigureRowsPlan, alias: string) =>
+  const matching = (rows: FigureRowsPlan, alias: string, scoped = true) =>
     `${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
           AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
           AND ${qualified(alias, rows.matchColumn)}::text = ${qualified(sourceAlias, entity.recordIdentity.column)}::text
-          AND ${qualified(alias, rows.entity.archive.archivedAtColumn)} IS NULL${legalEntityReadScopeJoinConjunction(rows.entity, readScope, values, alias)}`;
+          AND ${qualified(alias, rows.entity.archive.archivedAtColumn)} IS NULL${scoped ? legalEntityReadScopeJoinConjunction(rows.entity, readScope, values, alias) : ''}`;
   const parentJoin = (
     within: FigureWithinPlan,
     rows: FigureRowsPlan,
     rowsAlias: string,
     alias: string,
   ) => figureParentJoinSql(within, rows, rowsAlias, alias, readScope, values);
-  const sumColumns = plan.sums.map(
-    (sum, index) =>
-      `${figureSumSql(
-        sum,
-        {
-          rows: `table_figure_${String(index)}_rows`,
-          parent: `table_figure_${String(index)}_parent`,
-          related: `table_figure_${String(index)}_related`,
-        },
-        (alias) => matching(sum.rows, alias),
-        readScope,
-        values,
-      )} AS ${quoted(`sum_${String(index)}`)}`,
-  );
+  const sumColumns = plan.sums.map((sum, index) => {
+    const aliases = {
+      rows: `table_figure_${String(index)}_rows`,
+      parent: `table_figure_${String(index)}_parent`,
+      related: `table_figure_${String(index)}_related`,
+    };
+    const tree = plan.subtree;
+    const source = tree?.sources.get(sum.figureId);
+    const expression = !tree
+      ? figureSumSql(
+          sum,
+          aliases,
+          (alias) => matching(sum.rows, alias),
+          readScope,
+          values,
+        )
+      : source
+        ? scopedFigureSum(
+            sum,
+            source,
+            aliases,
+            matching(sum.rows, aliases.rows, false),
+            qualified(sourceAlias, tree.unit),
+            readScope,
+            values,
+          )
+        : 'NULL::numeric';
+    return `${expression} AS ${quoted(`sum_${String(index)}`)}`;
+  });
   const latestColumns = plan.latest.map((figure, index) => {
     const rowsAlias = `table_latest_${String(index)}_rows`;
     const parentAlias = `table_latest_${String(index)}_parent`;
@@ -5829,7 +5988,7 @@ function listFiguresFromSql(
       })
       .join(' ');
     figureColumns.push(
-      `(CASE ${cases} ELSE ${parameter(values, band.otherwise)}::text END) AS ${quoted(`band_${String(index)}`)}`,
+      `(CASE ${plan.subtree ? `WHEN ${of} IS NULL THEN NULL` : ''} ${cases} ELSE ${parameter(values, band.otherwise)}::text END) AS ${quoted(`band_${String(index)}`)}`,
     );
   });
   plan.latest.forEach((figure, index) => {
@@ -6089,6 +6248,30 @@ async function listSharedRecords(
     return column;
   });
   const values: unknown[] = [];
+  const tree = figures?.subtree;
+  let withTree = '';
+  if (tree) {
+    if (readScope?.legalEntityIds.length !== 1)
+      throw failure(
+        'MODULE_LEGAL_ENTITY_READ_SCOPE_REQUIRED',
+        'A subtree requires one company',
+      );
+    const { table, id, archived } = tree.columns;
+    const root = await client.query(
+      `SELECT 1 FROM ${table} WHERE tenant_id=north_star_internal.trusted_tenant_id() AND environment_id=north_star_internal.trusted_environment_id()
+      AND ${id}=$1 AND ${archived} IS NULL`,
+      [tree.root],
+    );
+    if (!root.rowCount)
+      return queryResult(
+        definition.queryId,
+        'unsupported',
+        [],
+        'query-filter-unsupported',
+      );
+    withTree =
+      subtreeMembershipSql(tree.columns, parameter(values, tree.root)) + ' ';
+  }
   const fromSql = [
     listFromSql(entity, sourceAlias, relationPlans, readScope, values),
     ...(progress
@@ -6268,7 +6451,7 @@ async function listSharedRecords(
   const limitSql = parameter(pageValues, list.query.effectivePageSize + 1);
   const offsetSql = parameter(pageValues, list.query.pageOffset);
   const rows = await client.query<QueryResultRow>(
-    `SELECT ${listSelectList(entity, sourceAlias, selectedColumns, relationPlans, progress !== null, figureColumns, Boolean(progress?.supply))}
+    `${withTree}SELECT ${listSelectList(entity, sourceAlias, selectedColumns, relationPlans, progress !== null, figureColumns, Boolean(progress?.supply))}
        ${fromSql}
       WHERE ${whereSql}
       ORDER BY ${listOrderBy(
@@ -6314,7 +6497,7 @@ async function listSharedRecords(
     !shortFirstPage || viewCounts || sumColumn
       ? (
           await client.query<Record<string, string>>(
-            `SELECT ${[
+            `${withTree}SELECT ${[
               'count(*)::text AS total_count',
               ...countColumns,
               ...(sumColumn

@@ -9,6 +9,7 @@ import {
 import { validateSurfaceLists } from './surface-list.js';
 import { validateSurfaceLaunchers } from './surface-launcher.js';
 import { validateAcyclicRelations } from './acyclic-relation.js';
+import { validateSubtreeFigures } from './subtree-figures.js';
 import { validateUniqueScopes } from './unique-scope.js';
 import { validateFieldNumbering } from './field-numbering.js';
 import { validateSurfaceWorkspaces } from './surface-workspace.js';
@@ -230,6 +231,7 @@ function parseNormalizedApplicationPackageJsonUncached(
   validateSurfaceLaunchers(normalized);
   validateUniqueScopes(normalized);
   validateAcyclicRelations(normalized);
+  validateSubtreeFigures(normalized);
   validateFieldNumbering(normalized);
   enforceValueBounds(normalized);
   validateNormalizedDerivation(normalized);
@@ -806,6 +808,7 @@ export function normalizeApplicationPackage(
   validateSurfaceLaunchers(normalized);
   validateUniqueScopes(normalized);
   validateAcyclicRelations(normalized);
+  validateSubtreeFigures(normalized);
   validateFieldNumbering(normalized);
   enforceValueBounds(normalized);
   const normalizedBytes = new TextEncoder().encode(canonicalize(normalized));

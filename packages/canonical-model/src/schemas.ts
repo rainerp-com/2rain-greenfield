@@ -1,3 +1,4 @@
+import { subtreeFiguresSchema } from './subtree-figures.js';
 import { UniqueScopeSchema } from './unique-scope.js';
 import { PopupRevisionSchema } from './popup-actions.js';
 import {
@@ -3133,12 +3134,14 @@ const authoredV6EntityDefinition = authoredEntityDefinition
 // query property, not a screen one, because the agent path reads the query.
 const exportMaximumResultCount = z.int().min(1).max(10_000).optional();
 const listSumFields = z.array(CanonicalIdSchema).min(1).max(8).optional();
+export const SubtreeFiguresSchema = subtreeFiguresSchema(CanonicalIdSchema);
 const normalizedV6QueryDefinition = z.union([
   normalizedV4RowQueryDefinition.extend({
     tier: z.enum(['q0', 'q1', 'q2']),
     readModel: QueryReadModelSchema.optional(),
     exportMaximumResultCount,
     listSumFields,
+    subtreeFigures: SubtreeFiguresSchema.optional(),
   }),
   normalizedV4AggregateQueryDefinition,
 ]);
@@ -3148,6 +3151,7 @@ const authoredV6QueryDefinition = z.union([
     readModel: QueryReadModelSchema.optional(),
     exportMaximumResultCount,
     listSumFields,
+    subtreeFigures: SubtreeFiguresSchema.optional(),
   }),
   authoredV4AggregateQueryDefinition,
 ]);

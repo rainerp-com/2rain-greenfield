@@ -1,4 +1,6 @@
 // postgres-suite: postgres-3 (estimate 44 s)
+import { randomUUID } from 'node:crypto';
+import { lockWaiters } from '../helpers/line-totals-suite.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -552,6 +554,190 @@ test(
           ),
         'succeeded',
       );
+    });
+  },
+);
+
+async function shelf(f: Fixture, code: string) {
+  return f.create(
+    'location',
+    { code, name: code, type: option('location_type_storage') },
+    {},
+    false,
+  );
+}
+test('opposing moves commit a single edge', { timeout: 300_000 }, async () => {
+  await withOrderEntryFixture(async (f) => {
+    const a = await shelf(f, 'OPPOSE-A');
+    const b = await shelf(f, 'OPPOSE-B');
+    const entity = (await governedStorageTarget()).entities.find(
+      (e) => e.entityId === ns + ':entity.location',
+    )!;
+    const blocker = await f.pool.connect();
+    const move = (from: typeof a, to: typeof b) =>
+      f.invoke('location_move', {
+        recordId: from.recordId,
+        expectedRevision: from.revision,
+        targetId: to.recordId,
+      });
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query(
+        'SELECT record_id FROM ' +
+          fulfillmentTable(entity) +
+          ' WHERE record_id=ANY($1::uuid[]) FOR NO KEY UPDATE',
+        [[a.recordId, b.recordId]],
+      );
+      const racing = Promise.allSettled([move(a, b), move(b, a)]);
+      try {
+        await lockWaiters(f.pool, 2);
+      } finally {
+        await blocker.query('COMMIT');
+      }
+      const outcomes = await racing;
+      assert.equal(
+        outcomes.filter(
+          (r) => r.status === 'fulfilled' && r.value.outcome === 'succeeded',
+        ).length,
+        1,
+        'opposing moves commit a single edge: ' + JSON.stringify(outcomes),
+      );
+      const edges = (
+        await stored(f, 'location', { edge: 'relation.location_parent' })
+      ).filter((r) => [a.recordId, b.recordId].includes(r.record_id!));
+      assert.equal(edges.filter((r) => r.edge !== null).length, 1);
+    } finally {
+      await blocker.query('ROLLBACK');
+      blocker.release();
+    }
+  });
+});
+
+async function receive(
+  f: Fixture,
+  place: string,
+  quantity: string,
+  company = f.scope,
+) {
+  const recordId = randomUUID();
+  const instant = new Date().toISOString();
+  const doc = await f.create(
+    'inventory_transaction',
+    {
+      effective_at: instant,
+      actor_id: 'receipt',
+      recorded_at: instant,
+      source_id: recordId,
+      source_type: 'inventoryTransaction',
+      state: option('inventory_transaction_state_draft'),
+      type: option('inventory_transaction_type_adjustment'),
+      reason_code: 'OPEN',
+      reason_narrative: 'Opening balance',
+    },
+    {},
+    true,
+    recordId,
+    company,
+  );
+  await f.create(
+    'inventory_transaction_line',
+    {
+      from_location_id: null,
+      to_location_id: place,
+      item_id: f.item,
+      line_number: '1',
+      quantity,
+      unit_id: 'EA',
+    },
+    { transaction: recordId },
+    true,
+    randomUUID(),
+    company,
+  );
+  const result = await f.invoke('inventory_transaction_post', {
+    recordId,
+    expectedRevision: doc.revision,
+  });
+  assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+}
+test(
+  'rooted stock reconciles after a move and isolates companies on the same shelf',
+  { timeout: 300_000 },
+  async () => {
+    await withOrderEntryFixture(async (f) => {
+      const east = await shelf(f, 'EAST'),
+        west = await shelf(f, 'WEST'),
+        a = await shelf(f, 'SHELF-A'),
+        b = await shelf(f, 'SHELF-B');
+      const move = async (child: typeof a, parent: typeof east) => {
+        const result = await f.invoke('location_move', {
+          recordId: child.recordId,
+          expectedRevision: child.revision,
+          targetId: parent.recordId,
+        });
+        assert.ok(result.readBack, JSON.stringify(result));
+        return result.readBack;
+      };
+      const moved = await move(a, east);
+      await move(b, east);
+      await receive(f, east.recordId, '2');
+      await receive(f, a.recordId, '7');
+      await receive(f, b.recordId, '3');
+      const figures = async (root?: string, company = f.scope) => {
+        const response = await read(
+          url(f, 'item_stock_list', {
+            [ns + ':parameter.item_stock_list_legal_entity_scope']: company,
+            ...(root ? { root } : {}),
+          }),
+        );
+        const row = rows(response.html).get(f.item);
+        assert.ok(row, 'expected a stock row: ' + response.html.slice(-1600));
+        return row;
+      };
+      const amount = async (root?: string, company = f.scope) =>
+        (await figures(root, company))['On hand'];
+      assert.equal(
+        await amount(east.recordId),
+        '12',
+        'the subtree includes its root exactly once',
+      );
+      assert.equal(await amount(west.recordId), '0');
+      assert.equal(await amount(), '22');
+      const movement = async () =>
+        (
+          await stored(f, 'inventory_movement', {
+            quantity: 'inventory_movement_quantity_delta',
+          })
+        ).sort((x, y) => x.record_id!.localeCompare(y.record_id!));
+      const original = await movement();
+      await move(moved, west);
+      assert.deepEqual(await movement(), original);
+      assert.equal(await amount(east.recordId), '5');
+      assert.equal(await amount(west.recordId), '7');
+      assert.equal(
+        units(await amount()),
+        units(await amount(east.recordId)) +
+          units(await amount(west.recordId)) +
+          units(await amount(f.location)),
+      );
+      const secondary = (await f.measure('second_company')).companyId as string;
+      await receive(f, a.recordId, '11', secondary);
+      assert.equal(
+        await amount(west.recordId),
+        '7',
+        'a second company on the same shelf is isolated',
+      );
+      assert.equal(await amount(west.recordId, secondary), '11');
+      const denied = async (root: string) => {
+        const r = await read(
+          url(f, 'item_stock_list', { ...scoped(f, 'item_stock_list'), root }),
+        );
+        return [r.status, rows(r.html).size];
+      };
+      const unknown = await denied(randomUUID());
+      assert.equal(unknown[1], 0);
+      await f.measure('deny', undefined, undefined, 'location_read');
+      assert.deepEqual(await denied(west.recordId), unknown);
     });
   },
 );

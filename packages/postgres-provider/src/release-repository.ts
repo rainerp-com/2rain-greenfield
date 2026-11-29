@@ -1,4 +1,8 @@
 import {
+  SUBTREE_FIGURES_QUERY_READER,
+  declaresSubtreeFigures,
+} from '@north-star/canonical-model';
+import {
   ACYCLIC_RELATION_OPERATION_READER,
   declaresRelationMove,
 } from '@north-star/canonical-model';
@@ -1454,21 +1458,23 @@ function verifyFormulaProjectionReference(
                             LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     // X12: the derived-total reader tops it.
-    (lineTotals.derivedTotals
-      ? queryFloor !== DERIVED_TOTAL_QUERY_READER
-      : hasBookingAvailability(normalized)
-        ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
-        : lineTotals.query
-          ? queryFloor !== ROLLUP_QUERY_READER
-          : declaresOptionalReadModelDependency(
-                isRecord(normalized) ? normalized.queries : undefined,
-              )
-            ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
-            : hasBookingUsage(normalized)
-              ? queryFloor !== BOOKING_USAGE_QUERY_READER
-              : displays.length
-                ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
-                : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
+    (declaresSubtreeFigures(normalized)
+      ? queryFloor !== SUBTREE_FIGURES_QUERY_READER
+      : lineTotals.derivedTotals
+        ? queryFloor !== DERIVED_TOTAL_QUERY_READER
+        : hasBookingAvailability(normalized)
+          ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
+          : lineTotals.query
+            ? queryFloor !== ROLLUP_QUERY_READER
+            : declaresOptionalReadModelDependency(
+                  isRecord(normalized) ? normalized.queries : undefined,
+                )
+              ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
+              : hasBookingUsage(normalized)
+                ? queryFloor !== BOOKING_USAGE_QUERY_READER
+                : displays.length
+                  ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
+                  : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
     (declaring &&
       (reference?.instanceId !==
         `${declaring.package.namespace}:projection.formula-rule` ||

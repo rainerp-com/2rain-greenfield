@@ -188,6 +188,11 @@ export interface SurfaceComponentRenderResult {
  * instant the request's "before today" views were counted at.
  */
 export interface DeclaredListRenderData {
+  readonly rootSelector?: {
+    readonly label: string;
+    readonly options: readonly { id: string; label: string }[];
+  };
+
   readonly counts: Readonly<Record<string, number>>;
   readonly now: Date;
   /**
@@ -763,6 +768,9 @@ function renderDataGrid(context: SurfaceComponentContext): string {
       context,
       `${feedbackHtml(context.feedback)}${renderDeclaredList({
         base: declaredListBase(context),
+        ...(data.declaredList.rootSelector
+          ? { rootSelector: data.declaredList.rootSelector }
+          : {}),
         coverage: data.result.listCoverage,
         detailHref,
         exportLimit:
@@ -3033,6 +3041,7 @@ function declaredStatusRole(
 }
 
 export interface DeclaredListRenderInput {
+  readonly rootSelector?: DeclaredListRenderData['rootSelector'];
   readonly base: URLSearchParams;
   /** UI-CUSTOM-1: the surface's declared tones and sizing. */
   readonly presentation?: CompiledPresentation;
@@ -3205,6 +3214,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   ]
     .filter(
       ([name]) =>
+        name !== 'root' &&
         name !== 'q' &&
         name !== 'page' &&
         name !== 'sort' &&
@@ -3245,7 +3255,11 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           )}</select></div><div class="form-field"><label for="${controlId('dir')}">Order</label><select id="${controlId('dir')}" name="dir"><option value="asc"${current?.direction === 'descending' ? '' : ' selected'}>Ascending</option><option value="desc"${current?.direction === 'descending' ? ' selected' : ''}>Descending</option></select></div>`
       : '';
   const clearHref = `/?${declaredListParameters(state, base, { filterValues: {}, referenceScope: undefined, page: 1, search: '' }).toString()}`;
-  const controls = `<form class="list-controls" data-list-search method="get" action="/">${formHidden}<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>${pinnedFilters}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form>`;
+  const root = input.rootSelector;
+  const roots = root
+    ? `<div class="form-field"><label>${escapeHtml(root.label)}<select name="root"><option value="">All</option>${root.options.map((option) => `<option value="${escapeHtml(option.id)}"${state.rootRecordId === option.id ? ' selected' : ''}>${escapeHtml(option.label)}</option>`).join('')}</select></label></div>`
+    : '';
+  const controls = `<form class="list-controls" data-list-search method="get" action="/">${formHidden}<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>${roots}${pinnedFilters}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );

@@ -182,6 +182,8 @@ export type SharedListViewCount = {
 };
 
 export interface SharedListQueryRequest {
+  readonly rootRecordId?: string;
+  readonly subtreeAccess?: readonly string[];
   readonly sumField?: string;
   readonly cursor: string | null;
   readonly effectivePageSize: number;
@@ -311,6 +313,7 @@ export interface SharedListResultLike<RecordValue = unknown> {
 export function parseSharedListArguments(
   argumentsValue: ImmutableJsonValue,
   input: {
+    readonly subtreeAccess?: readonly string[];
     readonly declaredParameterIds: readonly string[];
     readonly exportMaximumResultCount?: number;
     readonly maximumResultCount: number;
@@ -338,6 +341,7 @@ export function parseSharedListArguments(
   // still be present and any unknown key is still refused. Widening
   // `assertExactKeys` to tolerate absence would have relaxed the whole object.
   const {
+    rootRecordId,
     parentScope: parentScopeValue,
     fieldFilters: fieldFiltersValue,
     referenceScope: referenceScopeValue,
@@ -361,6 +365,19 @@ export function parseSharedListArguments(
     'search',
     'sort',
   ]);
+  if (
+    rootRecordId !== undefined &&
+    (typeof rootRecordId !== 'string' ||
+      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(rootRecordId) ||
+      !input.subtreeAccess)
+  )
+    throw malformed(
+      'a subtree needs a record identity and an authorized scope',
+    );
+  const subtree =
+    typeof rootRecordId === 'string' && input.subtreeAccess
+      ? { rootRecordId, subtreeAccess: input.subtreeAccess }
+      : {};
   const parentScope = parseParentScope(parentScopeValue);
   const referenceScope = parseParentScope(referenceScopeValue);
   const fieldFilters =
@@ -479,6 +496,7 @@ export function parseSharedListArguments(
       : input.maximumResultCount,
   );
   const bindingDigest = sharedListBindingDigest(input.queryId, {
+    ...subtree,
     includeArchived,
     matchMode: list.matchMode,
     parentScope,
@@ -496,6 +514,7 @@ export function parseSharedListArguments(
   });
   const pageOffset = cursor ? decodeSharedListCursor(cursor, bindingDigest) : 0;
   return Object.freeze({
+    ...subtree,
     cursor,
     effectivePageSize,
     includeArchived,

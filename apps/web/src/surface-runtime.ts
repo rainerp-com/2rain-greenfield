@@ -840,7 +840,24 @@ async function renderSurfaceRuntimeWithDataInContext(
           // One instant for the whole request: the page, each tab count, the
           // export and every overdue date agree on what "today" is.
           now: gateways.clock?.() ?? new Date(),
-          state: readDeclaredListState(selection.selected.list, url),
+          state: {
+            ...readDeclaredListState(selection.selected.list, url),
+            ...(binding.query.subtreeFigures && url.searchParams.get('root')
+              ? {
+                  rootRecordId: url.searchParams.get('root')!,
+                  subtreeAccess: [
+                    view.tenantId,
+                    view.environmentId,
+                    view.principalId,
+                    view.release.contentHash,
+                    view.entryPolicyVersion,
+                    ...Object.values(legalEntityScopeArguments(binding, url))
+                      .flat()
+                      .map(String),
+                  ],
+                }
+              : {}),
+          },
         }
       : null;
   if (declaredList && url.searchParams.get('export') === 'csv') {
@@ -1333,6 +1350,7 @@ async function declaredListData(
       ? countedQueueTileIds(launcher)
       : new Set<string>();
     const unfiltered =
+      !state.rootRecordId &&
       !state.search &&
       !state.includeArchived &&
       Object.keys(state.filterValues).length === 0;
@@ -1440,11 +1458,37 @@ async function declaredListData(
   }
   const counts = await viewCounts(withheld);
   const data = dataState(result);
+  const tree =
+    binding.query.queryType === 'list' && binding.query.subtreeFigures;
+  let rootSelector;
+  if (tree && data.status === 'READY') {
+    const query = registeredSemanticQueryFromPinnedView(view, tree.queryId);
+    if (query?.queryType === 'list') {
+      try {
+        const choices = await queryGateway.invoke(view, {
+          queryId: query.queryId,
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          arguments: { limit: query.maximumResultCount },
+        });
+        if (choices.outcome === 'exact')
+          rootSelector = {
+            label: tree.label,
+            options: choices.records.map((row) => ({
+              id: row.recordId,
+              label: String(row.values[tree.labelFieldId] ?? row.recordId),
+            })),
+          };
+      } catch (error) {
+        if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
+      }
+    }
+  }
   return data.status === 'READY'
     ? {
         ...data,
         declaredList: {
           counts,
+          ...(rootSelector ? { rootSelector } : {}),
           now,
           ...withheldRenderData(withheld),
           state,

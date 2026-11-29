@@ -94,6 +94,8 @@ export function sharedListBindingDigest(
     | 'includeArchived'
     | 'matchMode'
     | 'parentScope'
+    | 'rootRecordId'
+    | 'subtreeAccess'
     | 'referenceScope'
     | 'fieldFilters'
     | 'relatedFilter'
@@ -108,6 +110,9 @@ export function sharedListBindingDigest(
   >,
 ): string {
   return digestCanonical({
+    ...(query.rootRecordId
+      ? { rootRecordId: query.rootRecordId, subtreeAccess: query.subtreeAccess }
+      : {}),
     includeArchived: query.includeArchived,
     matchMode: query.matchMode,
     // The parent belongs to cursor identity: a page window for parent A is

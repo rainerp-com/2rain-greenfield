@@ -1,4 +1,8 @@
 import {
+  SubtreeFiguresSchema,
+  type SubtreeFigures,
+} from '@north-star/canonical-model';
+import {
   parseCompiledDerivedTotals,
   parseCompiledRollups,
   type CompiledDerivedTotal,
@@ -242,6 +246,7 @@ export interface RegisteredQueryDefinition extends RegisteredQueryDefinitionBase
   /** The most rows one declared export statement returns; absent = no export. */
   readonly exportMaximumResultCount?: number;
   readonly listSumFields?: readonly string[];
+  readonly subtreeFigures?: SubtreeFigures;
   /** ADR-0094: the get's on-read totals (query catalog reader 7). */
   readonly rollups?: readonly CompiledRollup[];
   /** X12: the get's derived totals, in evaluation order (reader 9). */
@@ -923,6 +928,14 @@ export class SemanticQueryGateway {
       filterPlans.push(parsePolicyNarrowing(contributed, definition));
     }
     const listQuery = parseSharedListArguments(request.arguments, {
+      subtreeAccess: [
+        view.tenantId,
+        view.environmentId,
+        view.principalId,
+        view.release.contentHash,
+        view.entryPolicyVersion,
+        ...(scopeSelection ?? []),
+      ],
       declaredParameterIds:
         definition.parameters?.map((parameter) => parameter.parameterId) ?? [],
       ...('exportMaximumResultCount' in definition &&
@@ -939,6 +952,18 @@ export class SemanticQueryGateway {
         definition.queryId,
       );
     }
+    if (
+      listQuery?.rootRecordId &&
+      (definition.queryType !== 'list' ||
+        !definition.subtreeFigures ||
+        scopeSelection?.length !== 1 ||
+        this.policyNarrowing ||
+        !listQuery.figures)
+    )
+      return unsupportedQueryResult(
+        request.queryId,
+        'query-filter-unsupported',
+      );
     const list =
       listQuery && definition.queryType === 'list'
         ? await authorizeSharedListProjection(
@@ -1069,6 +1094,15 @@ export class SemanticQueryGateway {
           definition.queryId,
         );
       }
+      if (
+        list.query.rootRecordId &&
+        result.outcome === 'unsupported' &&
+        result.unsupportedReason === 'query-filter-unsupported'
+      )
+        return unsupportedQueryResult(
+          request.queryId,
+          'query-filter-unsupported',
+        );
       requireSharedListEcho(
         list.query,
         requireSharedListResult(result).listCoverage,
@@ -1248,6 +1282,7 @@ export async function authorizeDependentRead(
   scope: {
     readonly members: readonly string[];
     readonly parameterId: string;
+    readonly scopeShared?: boolean;
   } | null,
   kind:
     | 'registeredSemanticListFiguresPolicyInput'
@@ -1288,7 +1323,8 @@ export async function authorizeDependentRead(
       arguments: Object.freeze({
         fieldIds: Object.freeze([...read.fieldIds].sort()),
         relationIds: Object.freeze([...read.relationIds].sort()),
-        ...(scope && dependent.legalEntityScope !== undefined
+        ...(scope &&
+        (scope.scopeShared || dependent.legalEntityScope !== undefined)
           ? { [scope.parameterId]: Object.freeze([...scope.members]) }
           : {}),
       }),
@@ -1579,6 +1615,22 @@ async function authorizeSharedListProjection(
     // the rows hold: the rows' query must select the field that holds it.
     const referenced = (within: { readonly referenceFieldId?: string }) =>
       within.referenceFieldId === undefined ? [] : [within.referenceFieldId];
+    const subtree = query.rootRecordId
+      ? sourceDefinition.subtreeFigures
+      : undefined;
+    if (subtree) {
+      use(subtree.queryId, [subtree.labelFieldId], subtree.relationId);
+      if (
+        !sourceDefinition.selections.some(
+          (s) => s.fieldId === subtree.unitFieldId,
+        )
+      )
+        return null;
+      for (const s of subtree.sources) {
+        use(s.queryId, [s.unitFieldId, s.nodeFieldId]);
+        if (s.related) use(s.related.queryId, [s.related.unitFieldId]);
+      }
+    }
     for (const sum of query.figures.sums) {
       use(sum.rows.queryId, [
         sum.rows.matchFieldId,
@@ -1623,15 +1675,20 @@ async function authorizeSharedListProjection(
         view,
         queryId,
         read,
-        scope,
+        subtree && scope ? { ...scope, scopeShared: true } : scope,
         'registeredSemanticListFiguresPolicyInput',
         observePredicateReceipt,
       );
       if (authorized.decision === 'DENY') {
         await recordDenied(queryId, authorized.policyVersion);
+        if (subtree) return null;
         throw new SemanticQueryPolicyDeniedError(queryId, view);
       }
-      if (!authorized.predicateAccepted) return null;
+      if (
+        !authorized.predicateAccepted ||
+        (subtree && authorized.policyVersion !== view.entryPolicyVersion)
+      )
+        return null;
       entityIds[queryId] = authorized.sourceEntityId;
     }
     figures = Object.freeze({
@@ -2121,6 +2178,14 @@ function parseQueryDefinition(
   const hasExportMaximum =
     !aggregate && Object.hasOwn(value, 'exportMaximumResultCount');
   const hasSumFields = !aggregate && Object.hasOwn(value, 'listSumFields');
+  const subtree = Object.hasOwn(value, 'subtreeFigures');
+  if (
+    subtree &&
+    (value.queryType !== 'list' ||
+      !hasLegalEntityScope ||
+      !SubtreeFiguresSchema.safeParse(value.subtreeFigures).success)
+  )
+    throw invalid('a scoped list requires a bound subtree measure');
   const hasRollups = !aggregate && Object.hasOwn(value, 'rollups');
   const hasDerivedTotals = !aggregate && Object.hasOwn(value, 'derivedTotals');
   assertExactKeys(
@@ -2128,6 +2193,7 @@ function parseQueryDefinition(
     [
       ...expectedKeys,
       ...(hasRollups ? ['rollups'] : []),
+      ...(subtree ? ['subtreeFigures'] : []),
       ...(hasDerivedTotals ? ['derivedTotals'] : []),
       ...(hasExportMaximum ? ['exportMaximumResultCount'] : []),
       ...(hasSumFields ? ['listSumFields'] : []),

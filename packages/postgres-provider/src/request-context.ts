@@ -348,6 +348,13 @@ const heldSnapshots = new AsyncLocalStorage<ReadSnapshot>();
 /** Set while a joined read runs, so a nested read reuses its turn. */
 const joinedReads = new AsyncLocalStorage<ReadSnapshot>();
 
+export function withRequiredReadSnapshot<T>(
+  pool: Pool,
+  read: () => Promise<T>,
+): Promise<T> {
+  return currentReadSnapshot(pool) ? read() : withReadSnapshot(pool, read);
+}
+
 function currentReadSnapshot(pool: Pool): ReadSnapshot | undefined {
   const snapshot = heldSnapshots.getStore();
   return snapshot?.pool === pool ? snapshot : undefined;

@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "X40-WAREHOUSE-D1",
+  "entries": [
+    {
+      "name": "serialize-opposing-edges",
+      "claim": "Opposing moves commit a single edge.",
+      "file": "packages/postgres-provider/src/acyclic-relation.ts",
+      "original": "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+      "replacement": "SELECT hashtextextended($1, 0)",
+      "test": {
+        "files": ["test/postgres/locations.test.ts"],
+        "namePattern": "^opposing moves commit a single edge$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/locations.test.ts",
+          "name": "opposing moves commit a single edge",
+          "expected": "opposing moves commit a single edge"
+        }
+      ]
+    },
+    {
+      "name": "include-root-contribution",
+      "claim": "The root and each descendant contribute once.",
+      "file": "packages/postgres-provider/src/acyclic-relation.ts",
+      "original": "members AS (SELECT DISTINCT id FROM walk)",
+      "replacement": "members AS (SELECT DISTINCT id FROM walk WHERE cardinality(visited) > 1)",
+      "test": {
+        "files": ["test/postgres/locations.test.ts"],
+        "namePattern": "^rooted stock reconciles after a move and isolates companies on the same shelf$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/locations.test.ts",
+          "name": "rooted stock reconciles after a move and isolates companies on the same shelf",
+          "expected": "the subtree includes its root exactly once"
+        }
+      ]
+    },
+    {
+      "name": "isolate-fact-company",
+      "claim": "Shared dimensions keep company facts separate.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "WHERE ${match} AND ${owner} = ${company}::uuid AND",
+      "replacement": "WHERE ${match} AND ${company}::uuid IS NOT NULL AND",
+      "test": {
+        "files": ["test/postgres/locations.test.ts"],
+        "namePattern": "^rooted stock reconciles after a move and isolates companies on the same shelf$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/locations.test.ts",
+          "name": "rooted stock reconciles after a move and isolates companies on the same shelf",
+          "expected": "a second company on the same shelf is isolated"
+        }
+      ]
+    }
+  ]
+}

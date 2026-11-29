@@ -30,6 +30,8 @@ import {
  * the browser or over a fetched page.
  */
 export interface DeclaredListState {
+  readonly rootRecordId?: string;
+  readonly subtreeAccess?: readonly string[];
   readonly filterValues: Readonly<Record<string, string>>;
   readonly referenceScope?: SharedListQueryRequest['referenceScope'];
   readonly includeArchived: boolean;
@@ -146,6 +148,7 @@ export function declaredListParameters(
 ): URLSearchParams {
   const next = { ...state, ...change };
   const parameters = new URLSearchParams(base);
+  if (next.rootRecordId) parameters.set('root', next.rootRecordId);
   if (next.viewId) parameters.set('view', next.viewId);
   for (const [filterId, value] of Object.entries(next.filterValues))
     parameters.set(filterId, value);
@@ -634,7 +637,10 @@ export function declaredListArguments(
         ),
       )
     : undefined;
+  const tree = state.rootRecordId ? { rootRecordId: state.rootRecordId } : {};
   const digestInput: SharedListQueryRequest = {
+    ...tree,
+    ...(state.subtreeAccess ? { subtreeAccess: state.subtreeAccess } : {}),
     cursor: null,
     effectivePageSize: pageSize,
     includeArchived: state.includeArchived,
@@ -659,6 +665,7 @@ export function declaredListArguments(
   return Object.freeze({
     includeArchived: state.includeArchived,
     list: Object.freeze({
+      ...tree,
       cursor:
         options.mode === 'page' && offset > 0
           ? encodeSharedListCursor(options.queryId, digestInput, offset)

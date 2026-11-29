@@ -19,6 +19,7 @@
  * A rung number with no constant here either predates constants (recorded
  * where it was introduced) or was never taken.
  */
+import { SUBTREE_FIGURES_QUERY_READER } from './subtree-figures.js';
 import { ACYCLIC_RELATION_OPERATION_READER } from './acyclic-relation.js';
 import { ADDRESS_FIELD_READER, ADDRESS_MAP_READER } from './address.js';
 import {
@@ -173,6 +174,7 @@ export const OPERATION_READER_RUNGS = rungTable({
 
 /** query-catalog reader rungs. */
 export const QUERY_READER_RUNGS = rungTable({
+  SUBTREE_FIGURES_QUERY_READER,
   BOOKING_AVAILABILITY_QUERY_READER,
   BOOKING_USAGE_QUERY_READER,
   CALCULATED_DISPLAY_QUERY_READER,

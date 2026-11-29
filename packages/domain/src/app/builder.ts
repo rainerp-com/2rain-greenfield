@@ -612,15 +612,42 @@ function withDeclaredLists<
       APPLICATION_NAMESPACE,
       application.queries,
     ).map((query) =>
-      query.queryId === `${APPLICATION_NAMESPACE}:query.item_list`
+      query.queryId === `${APPLICATION_NAMESPACE}:query.item_stock_list`
         ? {
             ...query,
-            listSumFields: ['cad', 'usd', 'eur'].map(
-              (currency) =>
-                `${APPLICATION_NAMESPACE}:field.item_price_${currency}`,
-            ),
+            subtreeFigures: {
+              label: 'Warehouse or location',
+              queryId: `${APPLICATION_NAMESPACE}:query.location_list`,
+              labelFieldId: `${APPLICATION_NAMESPACE}:field.location_name`,
+              relationId: `${APPLICATION_NAMESPACE}:relation.location_parent`,
+              unitFieldId: `${APPLICATION_NAMESPACE}:field.item_base_unit`,
+              sources: [
+                {
+                  queryId: `${APPLICATION_NAMESPACE}:query.posted_stock_balance_list`,
+                  nodeFieldId: `${APPLICATION_NAMESPACE}:field.posted_stock_balance_location_id`,
+                  unitFieldId: `${APPLICATION_NAMESPACE}:field.posted_stock_balance_unit_id`,
+                },
+                {
+                  queryId: `${APPLICATION_NAMESPACE}:query.workspace_stock_reservations`,
+                  nodeFieldId: `${APPLICATION_NAMESPACE}:field.reservation_location_id`,
+                  unitFieldId: `${APPLICATION_NAMESPACE}:field.reservation_unit_id`,
+                  related: {
+                    queryId: `${APPLICATION_NAMESPACE}:query.reservation_balance_list`,
+                    unitFieldId: `${APPLICATION_NAMESPACE}:field.reservation_balance_unit_id`,
+                  },
+                },
+              ],
+            },
           }
-        : query,
+        : query.queryId === `${APPLICATION_NAMESPACE}:query.item_list`
+          ? {
+              ...query,
+              listSumFields: ['cad', 'usd', 'eur'].map(
+                (currency) =>
+                  `${APPLICATION_NAMESPACE}:field.item_price_${currency}`,
+              ),
+            }
+          : query,
     ),
     surfaces: declareLists(
       APPLICATION_NAMESPACE,
