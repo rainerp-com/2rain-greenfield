@@ -871,15 +871,16 @@ function renderBulkActions(context: SurfaceComponentContext): string {
 }
 
 function renderDeclaredImport(context: SurfaceComponentContext): string {
+  const { surface } = context;
   if (context.data?.status === 'DIAGNOSTIC')
     return context.slot.slot === 'decision'
       ? dataDiagnostic(context.data.code)
       : '';
   const task = context.data?.status === 'READY' && context.data.importTask;
-  if (!task || !context.surface.recordImport) return '';
+  if (!task || !surface.recordImport) return '';
   let state = task.state;
   if (state.stage === 'committed') {
-    const entityId = context.surface.recordImport.entityId;
+    const entityId = surface.recordImport.entityId;
     const detail = context.surfaces?.find(
       (s) =>
         s.surfaceRole === 'record' &&
@@ -895,7 +896,7 @@ function renderDeclaredImport(context: SurfaceComponentContext): string {
         })),
       };
   }
-  const base = surfaceHref(context.surface, undefined, false, context);
+  const base = surfaceHref(surface, undefined, false, context);
   const actions =
     state.stage === 'review' && context.slot.slot === 'scanInput'
       ? '<p><a href="' +
@@ -912,7 +913,7 @@ function renderDeclaredImport(context: SurfaceComponentContext): string {
   return (
     actions +
     renderRecordImportSlot(
-      context.surface.recordImport,
+      surface.recordImport,
       task.company,
       state,
       context.slot.slot,
