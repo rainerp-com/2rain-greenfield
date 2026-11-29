@@ -286,10 +286,12 @@ export function invalidQuantityEntry(
       return b.fieldId;
     const protectedEntities = new Set([b.entityId, c.entityId, u.entityId]);
     const namesGroup = (value: unknown) =>
-      group.some((id) =>
+      [...group, ...quantities].some((id) =>
         JSON.stringify(value ?? null).includes(JSON.stringify(id)),
       );
     if (
+      namesGroup(revision.billingPlans) ||
+      namesGroup(revision.documentTaxes) ||
       namesGroup(revision.openItems) ||
       namesGroup(revision.openItemApplications) ||
       revision.operations.some((op) => namesGroup(op.documentPosting)) ||
