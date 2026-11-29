@@ -460,11 +460,18 @@ async function journey(
   );
 
   async function command(label: string) {
+    const button = page.getByRole('button', { name: label, exact: true }).or(
+      page.getByRole('button', {
+        name: `Next action: ${label}`,
+        exact: true,
+      }),
+    );
     const secondary = page.locator(
       '.composition-record-actions:not([open]) > summary',
     );
-    if (await secondary.count()) await secondary.click();
-    await page.getByRole('button', { name: label, exact: true }).click();
+    if (!(await button.isVisible()) && (await secondary.count()))
+      await secondary.click();
+    await button.click();
     await page
       .getByRole('button', { name: `Confirm ${label}`, exact: true })
       .click();
