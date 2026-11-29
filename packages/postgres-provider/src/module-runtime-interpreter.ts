@@ -1767,7 +1767,8 @@ async function resolveStoredValues(
   const prior = update
     ? await loadRawRecord(client, entity, input.recordId, false, [], true)
     : null;
-  if (update && !prior) return input;
+  if (update && !prior)
+    throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
   const patch = { ...input.patch };
   const values = { ...prior?.values, ...patch };
   const company =
@@ -1784,33 +1785,25 @@ async function resolveStoredValues(
     const supplied = patch[rule.fieldId];
     const changedPrice =
       supplied != null && !sameDecimal(supplied, old?.[rule.fieldId]);
+    const changedReference =
+      !old || values[rule.referenceFieldId] !== old[rule.referenceFieldId];
     const changedInput =
-      !old ||
-      values[rule.referenceFieldId] !== old[rule.referenceFieldId] ||
+      changedReference ||
       !sameDecimal(
         values[rule.rows.quantityFieldId],
-        old[rule.rows.quantityFieldId],
+        old?.[rule.rows.quantityFieldId],
       );
-    if (
-      old &&
-      (old[rule.basisFieldId] === rule.basis.override ||
-        (!changedInput && old[rule.basisFieldId] != null))
-    ) {
-      if (!changedPrice) {
-        if (Object.hasOwn(patch, rule.fieldId))
-          patch[rule.fieldId] = old[rule.fieldId] ?? null;
-      } else if (
-        old[rule.basisFieldId] === rule.basis.override ||
-        !sameDecimal(supplied, old[rule.referenceValueFieldId])
-      ) {
+    const wasOverride = old?.[rule.basisFieldId] === rule.basis.override;
+    if (old && !changedInput && (wasOverride || !changedPrice)) {
+      if (changedPrice) {
         patch[rule.basisFieldId] = rule.basis.override;
         patch[rule.actorFieldId] = actor;
+      } else if (old[rule.basisFieldId] == null) {
+        // Legacy rows have no authoritative evidence. Leave an unrelated patch alone.
+        delete patch[rule.fieldId];
+      } else if (Object.hasOwn(patch, rule.fieldId)) {
+        patch[rule.fieldId] = old[rule.fieldId] ?? null;
       }
-      continue;
-    }
-    // Legacy rows have no authoritative evidence. Leave an unrelated patch alone.
-    if (old && !changedInput && !changedPrice) {
-      delete patch[rule.fieldId];
       continue;
     }
     const result = await readResolvedValue(
@@ -1822,13 +1815,21 @@ async function resolveStoredValues(
       values,
       company,
     );
+    patch[rule.tableFieldId] = result.table;
+    patch[rule.sourceRowFieldId] = result.source;
+    patch[rule.referenceValueFieldId] = result.value;
+    if (old && wasOverride && !changedReference) {
+      // A new quantity changes the reference evidence for the existing override.
+      patch[rule.fieldId] = changedPrice
+        ? supplied
+        : (old[rule.fieldId] ?? null);
+      if (changedPrice) patch[rule.actorFieldId] = actor;
+      continue;
+    }
     const override = changedPrice && !sameDecimal(supplied, result.value);
     patch[rule.fieldId] = override ? supplied : result.value;
     patch[rule.basisFieldId] = override ? rule.basis.override : result.basis;
     patch[rule.actorFieldId] = override ? actor : null;
-    patch[rule.tableFieldId] = result.table;
-    patch[rule.sourceRowFieldId] = result.source;
-    patch[rule.referenceValueFieldId] = result.value;
   }
   return { ...input, patch };
 }

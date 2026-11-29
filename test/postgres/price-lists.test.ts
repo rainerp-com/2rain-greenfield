@@ -294,16 +294,22 @@ test(
           { order: parent },
         );
       const update = async (
-        record: SemanticRecordDto,
+        record: Pick<SemanticRecordDto, 'recordId' | 'revision'>,
         patch: Record<string, ImmutableJsonValue>,
+        actor: 'buyer' | 'manager' = 'buyer',
       ) => {
-        const result = await fixture.invoke('sales_order_line_update', {
-          recordId: record.recordId,
-          expectedRevision: record.revision,
-          patch: Object.fromEntries(
-            Object.entries(patch).map(([key, value]) => [field(key), value]),
-          ),
-        });
+        const result = await fixture.invoke(
+          'sales_order_line_update',
+          {
+            recordId: record.recordId,
+            expectedRevision: record.revision,
+            patch: Object.fromEntries(
+              Object.entries(patch).map(([key, value]) => [field(key), value]),
+            ),
+          },
+          undefined,
+          actor,
+        );
         assert.ok(result.readBack);
         return result.readBack;
       };
@@ -421,12 +427,65 @@ test(
         ),
         bulk,
       );
-      const frozen = await update(override, { ordered_quantity: '12' });
+      // The editor saves the changed header before the line carrying its fresh preview.
+      const cadPreview = await renderEditor(fixture, undefined, {
+        currency: 'CAD',
+        quantity: '4',
+      });
+      const headerChange = await fixture.invoke('sales_order_update', {
+        recordId: otherCurrency.recordId,
+        expectedRevision: otherCurrency.revision,
+        patch: { [ns + ':field.sales_order_currency']: 'CAD' },
+      });
+      assert.equal(headerChange.outcome, 'succeeded');
+      const echoed = await update(exportLine, { unit_price: cadPreview });
+      assert.deepEqual(
+        evidence(echoed),
+        base,
+        'fresh header preview was stored as an override',
+      );
+      const repriced = await update(echoed, { ordered_quantity: '12' });
+      assert.deepEqual(evidence(repriced), bulk);
+
+      const volume = await list(
+        'VOLUME',
+        'cad',
+        'active',
+        '20',
+        [['20', '6']],
+        [fixture.customer],
+      );
+      const frozen = await update(
+        override,
+        { ordered_quantity: '20' },
+        'manager',
+      );
       assert.deepEqual(
         evidence(frozen),
-        manual,
+        ['8', 'override', '6', volume, entries.get('VOLUME20'), identity],
         'quantity change repriced an override',
       );
+      const replacement = await tenant('item', {
+        sku: 'G15-REPLACEMENT',
+        name: 'Replacement item',
+        base_unit: 'EA',
+        price_cad: '25',
+      });
+      for (const price of [undefined, '8.00', '25.0000', '21']) {
+        const original = await create(otherCurrency.recordId, '4', {
+          unit_price: '8',
+        });
+        const swapped = await update(original, {
+          item_id: replacement.recordId,
+          ...(price === undefined ? {} : { unit_price: price }),
+        });
+        assert.deepEqual(
+          evidence(swapped),
+          price === '21'
+            ? ['21', 'override', '25', null, replacement.recordId, identity]
+            : ['25', 'item', '25', null, replacement.recordId, null],
+        );
+      }
       assert.match(
         await renderEditor(fixture, order.recordId),
         /data-saved-basis>Saved basis: override</u,
@@ -450,6 +509,40 @@ test(
       const storage = await governedStorageTarget();
       const entity = (local: string) =>
         storage.entities.find((e) => e.entityId === ns + ':entity.' + local)!;
+      const archived = await fixture.invoke('sales_order_line_archive', {
+        recordId: repriced.recordId,
+        expectedRevision: repriced.revision,
+      });
+      assert.equal(archived.outcome, 'succeeded');
+      const unknownId = randomUUID();
+      const storedLines = async () =>
+        (
+          await fixture.pool.query(
+            `SELECT * FROM ${fulfillmentTable(entity('sales_order_line'))} WHERE record_id IN ($1, $2)`,
+            [repriced.recordId, unknownId],
+          )
+        ).rows;
+      const before = await storedLines();
+      assert.equal(before.length, 1);
+      const updateErrors: string[] = [];
+      for (const recordId of [unknownId, repriced.recordId]) {
+        await assert.rejects(
+          update({ recordId, revision: repriced.revision + 1 }, forged),
+          (err: unknown) => {
+            assert.ok(err instanceof ModuleRuntimeInterpreterError);
+            assert.equal(err.code, 'MODULE_RECORD_NOT_FOUND');
+            assert.equal(err.message, 'module record was not found');
+            updateErrors.push(JSON.stringify([err.message, err]));
+            return true;
+          },
+        );
+      }
+      assert.equal(updateErrors[0], updateErrors[1]);
+      assert.deepEqual(
+        await storedLines(),
+        before,
+        'missing-row update stored forged evidence',
+      );
       const company = storage.entities.find((e) => e.legalEntityMaster)!;
       const foreignCompany = randomUUID();
       const foreignOrder = randomUUID();
