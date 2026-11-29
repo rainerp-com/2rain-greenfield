@@ -4,7 +4,8 @@ export type BuildModeSwitchName =
   | 'recordChecksReportOnly'
   | 'languageCoverageDigestRegeneration'
   | 'nameGuardReportOnly'
-  | 'trainCapLifted';
+  | 'trainCapLifted'
+  | 'mergeTimeRenumbering';
 export declare const BUILD_MODE_SWITCHES: readonly BuildModeSwitchName[];
 export declare function buildModeSwitch(
   name: BuildModeSwitchName,
