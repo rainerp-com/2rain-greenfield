@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 
 import {
   CanonicalIdSchema,
+  SubtreeFiguresSchema,
   DATE_TIME_COMPONENTS,
   dateTimeComponentId,
   type DateTimeComponent,
@@ -1207,7 +1208,7 @@ export function lowerStorageTargetV1(
   }
   for (const query of packageRevision.queries) {
     if (!('subtreeFigures' in query) || !query.subtreeFigures) continue;
-    const declared = query.subtreeFigures;
+    const declared = SubtreeFiguresSchema.parse(query.subtreeFigures);
     const queryEntity = (id: string) =>
       entityById.get(
         packageRevision.queries.find((q) => q.queryId === id)?.sourceEntity
