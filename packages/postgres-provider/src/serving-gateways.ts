@@ -114,9 +114,12 @@ export function composeServingGateways(
     /**
      * G13 fix round 2 (B3): the read ingress's query policy narrowing. The
      * query gateway hands it to the interpreter, so a rule's read of a total
-     * and the get's withholding decide from this one source.
+     * and the get's withholding decide from this one source. Fix round 4:
+     * left out, the narrowing stays UNSTATED and a rule's read of a total is
+     * unreadable (fail closed); `'none'` is stated only by a deployment whose
+     * configuration says it narrows nothing.
      */
-    readonly queryPolicyNarrowing?: QueryPolicyNarrowingGateway;
+    readonly queryPolicyNarrowing?: QueryPolicyNarrowingGateway | 'none';
   },
   documentOptions?: {
     scanner?: DocumentScanner | undefined;
@@ -139,10 +142,16 @@ export function composeServingGateways(
         writeInvariants: options.writeInvariants,
       },
     );
-  // G13 fix round 3 (B3): this composition is the interpreter's read ingress;
-  // it states its narrowing (none when unconfigured), so a rule's read of a
-  // total decides only here. An interpreter never told stays fail-closed.
-  interpreter.observeQueryPolicyNarrowing(options.queryPolicyNarrowing ?? null);
+  // G13 fix round 4 (B3): this composition is the interpreter's read ingress.
+  // It states only the narrowing its configuration gives: never "none" by
+  // default, so a composition given none (the terminal agent beside a server
+  // that narrows) leaves it unstated and a rule's read of a total fails closed.
+  const narrowing =
+    options.queryPolicyNarrowing === 'none'
+      ? undefined
+      : options.queryPolicyNarrowing;
+  if (options.queryPolicyNarrowing !== undefined)
+    interpreter.observeQueryPolicyNarrowing(narrowing ?? null);
   const operationMediation = capabilityMediationAuthority(
     options.capabilityOperationExecutorFactories ?? [],
   );
@@ -206,7 +215,7 @@ export function composeServingGateways(
       policy,
       interpreter,
       undefined,
-      options.queryPolicyNarrowing,
+      narrowing,
       latency,
       denialRecorder,
       readModels,

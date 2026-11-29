@@ -343,6 +343,42 @@
           "expected": "an amendment count over a reference into a server-written order line compiled"
         }
       ]
+    },
+    {
+      "name": "g13-narrowing-default-unstated",
+      "claim": "Fix round 4 B3: a composition given no narrowing configuration (the terminal agent beside a server that narrows) leaves the narrowing unstated, so a rule's read of a total fails closed; it never states \"none\" by default.",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "original": "  if (options.queryPolicyNarrowing !== undefined)\n    interpreter.observeQueryPolicyNarrowing(narrowing ?? null);",
+      "replacement": "  interpreter.observeQueryPolicyNarrowing(narrowing ?? null);",
+      "test": {
+        "files": ["test/postgres/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/filtered-aggregates.test.ts",
+          "name": "G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order",
+          "expected": "a composition given no narrowing configuration stated \"none\""
+        }
+      ]
+    },
+    {
+      "name": "g13-workflow-run-reaches-rule",
+      "claim": "Fix round 4 B3 test validity: a real RUNNABLE workflow run reaches the rule; a workflow worker never told the narrowing refuses exactly MODULE_VALIDATION_OPERAND_UNREADABLE, so a worker that states \"none\" by default is caught.",
+      "file": "packages/postgres-provider/src/workflow-gateway.ts",
+      "original": "    if (this.queryPolicyNarrowing !== undefined)\n      interpreter.observeQueryPolicyNarrowing(this.queryPolicyNarrowing);",
+      "replacement": "    interpreter.observeQueryPolicyNarrowing(this.queryPolicyNarrowing ?? null);",
+      "test": {
+        "files": ["test/postgres/filtered-aggregates.test.ts"],
+        "namePattern": "^G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/filtered-aggregates.test.ts",
+          "name": "G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order",
+          "expected": "a workflow worker never told the narrowing read the total as unnarrowed"
+        }
+      ]
     }
   ]
 }

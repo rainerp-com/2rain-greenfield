@@ -22,19 +22,24 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   type QueryPolicyNarrowingGateway,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
-import {
-  SEMANTIC_OPERATION_REQUEST_VERSION,
-  SemanticOperationGateway,
-  SemanticOperationMediationAuthority,
-} from '../../packages/runtime/src/semantic-operation-gateway.js';
-import { PostgresModuleRuntimeInterpreter } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
-import { TrustedActorEnvelopeIssuer } from '../../packages/postgres-provider/src/trust/trusted-actor-envelope.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { RecordCreatedTriggerSchema } from '../../packages/canonical-model/src/schemas.js';
+import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { workflowAutomationPrincipal } from '../../packages/postgres-provider/src/workflow-admission.js';
+import { storeWorkflowBundle } from '../../packages/postgres-provider/src/workflow-bundle.js';
+import { compileWorkflowBody } from '../../packages/postgres-provider/src/workflow-compile.js';
+import { PostgresWorkflowConsumer } from '../../packages/postgres-provider/src/workflow-consumer.js';
+import { PostgresWorkflowExecution } from '../../packages/postgres-provider/src/workflow-execution.js';
+import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/workflow-gateway.js';
+import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workflow-sdk.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { lowerQueryPredicate } from '../../packages/compiler/src/predicate-lowering.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { ObservabilityMetrics } from '../../packages/observability/src/metrics.js';
 import {
+  provisionLocalDemoAuthorization,
   rolePool,
   trustedContext,
 } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -83,7 +88,10 @@ import {
   LINE_COUNT,
   TEMPLATE_FORM,
 } from '../helpers/line-totals-fixture.js';
-import { openCustomizeService } from '../../apps/api/src/composition-root.js';
+import {
+  openComposedApplicationRuntime,
+  openCustomizeService,
+} from '../../apps/api/src/composition-root.js';
 import { draftTemplateBinding } from '../../packages/customization/src/record-template-binding.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -94,17 +102,18 @@ const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
 
 test(
   'G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order',
-  { timeout: 900_000 },
+  { timeout: 1_500_000 },
   async () => {
     await withEphemeralPostgres(
       'filtered-aggregates',
       async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
         // Installing runs release verification on the declaring release.
+        const compiledApplication = workOrderApplication(
+          workOrderAuthored({ rule: true }),
+        );
         const runtime = await startRuntime(databaseUrl, 'filtered-aggregates', {
-          compiledApplication: workOrderApplication(
-            workOrderAuthored({ rule: true }),
-          ),
+          compiledApplication,
         }).catch((error: unknown) =>
           assert.fail(
             `the declaring release failed to install: ${String(
@@ -548,75 +557,323 @@ test(
               'a narrowed rule read refused as a decision, not as unreadable',
             );
 
-            // Fix round 3, B3 fail-closed (G13-check2's case): a fresh
-            // interpreter built as a workflow dispatch builds one (a
-            // validation read policy, no query gateway, no narrowing hook)
-            // under this narrowed deployment. A create with an hour limit of
-            // 0 would pass on zero recent hours; never told the narrowing, it
-            // refuses UNREADABLE. Told "none" (the hook wired), it decides.
-            const dispatched = (stated: boolean) => {
-              const interpreter = new PostgresModuleRuntimeInterpreter(
-                narrowedPool,
-                new TrustedActorEnvelopeIssuer({
-                  async resolve(context) {
-                    return {
-                      approvingHumanId: null,
-                      delegation: null,
-                      executionPrincipal: {
-                        kind: 'HUMAN',
-                        principalId: context.principalId,
-                      },
-                      initiatingHumanId: context.principalId,
-                      subject: null,
-                    };
-                  },
-                }),
-                [],
-                undefined,
-                undefined,
-                {
-                  writeInvariants: [],
-                  validationReadPolicy: async () => narrowed.policy,
+            // Fix round 4, narrowing default (G13-check3): the terminal
+            // agent's composition is given no narrowing configuration, so it
+            // leaves the narrowing unstated and never states "none" beside a
+            // server that narrows. Its create with an hour limit of 0 (which
+            // would pass on zero recent hours) refuses with exactly
+            // UNREADABLE; this fixture deployment, configured "none", decides.
+            const unattended = (recordId: string) => ({
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId: ORDER_CREATE,
+              input: {
+                recordId,
+                legalEntityId: COMPANY,
+                values: {
+                  [o('name')]: 'Terminal job',
+                  [o('start')]: '2026-03-10',
+                  [o('hour_limit')]: '0',
                 },
+              },
+              idempotencyKey: randomUUID(),
+              confirmationGrant: null,
+            });
+            const terminal = await openComposedApplicationRuntime({
+              compiledApplication: compiledApplication as never,
+              databaseUrl,
+              tenantSlug: 'filtered-aggregates',
+            });
+            try {
+              const refused = await terminal.entry
+                .run(manager, (view) =>
+                  terminal.operationGateway.invoke(
+                    view,
+                    unattended(randomUUID()),
+                    terminal.operationMediation.issueInvocation(view, 'AGENT'),
+                  ),
+                )
+                .then(
+                  (result) => JSON.stringify(result),
+                  (error: Error & { code?: string }) => String(error.code),
+                );
+              assert.equal(
+                refused,
+                'MODULE_VALIDATION_OPERAND_UNREADABLE',
+                'a composition given no narrowing configuration stated "none"',
               );
-              if (stated) interpreter.observeQueryPolicyNarrowing(null);
-              const mediation = new SemanticOperationMediationAuthority();
-              const gateway = new SemanticOperationGateway(
-                narrowed.policy,
-                interpreter,
-                mediation,
-              );
-              return world.runtime.entry.run(manager, (view) =>
-                gateway.invoke(
-                  view,
-                  {
-                    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                    operationId: ORDER_CREATE,
-                    input: {
-                      recordId: randomUUID(),
-                      legalEntityId: COMPANY,
-                      values: {
-                        [o('name')]: 'Unattended job',
-                        [o('start')]: '2026-03-10',
-                        [o('hour_limit')]: '0',
-                      },
-                    },
-                    idempotencyKey: randomUUID(),
-                    confirmationGrant: null,
-                  },
-                  // UI: no workflow run row exists; the construction is the
-                  // workflow dispatch's, the channel is not under test.
-                  mediation.issueInvocation(view, 'UI'),
-                ),
-              );
-            };
-            assert.match(
-              await outcome(dispatched(false)),
-              /MODULE_VALIDATION_OPERAND_UNREADABLE/u,
-              'an interpreter never told the narrowing read the total as unnarrowed',
+            } finally {
+              await terminal.close();
+            }
+            const configured = await world.runtime.entry.run(manager, (view) =>
+              world.runtime.operationGateway.invoke(
+                view,
+                unattended(randomUUID()),
+                world.runtime.operationMediation.issueInvocation(view, 'AGENT'),
+              ),
             );
-            const decided = await dispatched(true);
-            assert.equal(decided.outcome, 'succeeded', JSON.stringify(decided));
+            assert.equal(
+              configured.outcome,
+              'succeeded',
+              JSON.stringify(configured),
+            );
+
+            // Fix round 4, B3 through a real workflow run (G13-check3): a
+            // recordCreated workflow on visits creates a work order with an
+            // hour limit of 0, which passes on zero recent hours. Its runs go
+            // through the production dispatch path (the fence finds each run
+            // RUNNABLE), so each outcome is the rule's. A worker never told
+            // the narrowing and one told the read ingress's narrowing refuse
+            // UNREADABLE; a worker told "none" decides and the run completes.
+            const { tenantId, environmentId } = world.runtime.identity;
+            const scope = {
+              tenant_id: tenantId,
+              environment_id: environmentId,
+            };
+            const workerPool = rolePool(
+              databaseUrl,
+              'north_star_workflow_worker',
+              2,
+            );
+            const customization = await openCustomizeService({
+              databaseUrl,
+              tenantSlug: 'filtered-aggregates',
+              compiledApplication: compiledApplication as never,
+            });
+            try {
+              const service = customization.service;
+              const activate = async (patch: unknown, reviewed: boolean) => {
+                const draft = await service.draft(
+                  patch as never,
+                  reviewed ? 'conversationalAi' : 'declarativeEditor',
+                );
+                assert.ok(draft.status === 'drafted', JSON.stringify(draft));
+                const approval = await service.approve(
+                  draft.patchId,
+                  ...(reviewed ? [draft.workflowReviewDigest] : []),
+                );
+                await service.activate(draft.patchId);
+                return approval;
+              };
+              // The activation approver, whose grants a run intersects with.
+              const approval = await activate(
+                {
+                  kind: 'addField',
+                  entity: VISIT,
+                  field: { label: 'Note', type: 'text' },
+                },
+                false,
+              );
+              const approver = (
+                await pool.query<{ approving_human_id: string }>(
+                  `SELECT approving_human_id FROM platform.release_approvals
+                    WHERE tenant_id = $1 AND environment_id = $2 AND activation_attempt_id = $3`,
+                  [tenantId, environmentId, approval.activationAttemptId],
+                )
+              ).rows[0]!.approving_human_id;
+              const operator = await trustedContext({
+                tenantId,
+                environmentId,
+                principalId: approver,
+              });
+              const workflowId = 'unattended-order';
+              const bindings = [
+                ['custom_work_order', 'create'],
+                ['custom_work_order', 'read'],
+                ['custom_visit', 'read'],
+              ].map(([type, action]) => ({
+                action: action!,
+                permissionId: `${NS}:permission.${type}_${action}`,
+                resourceId: `${NS}:entity.${type}`,
+              }));
+              await provisionLocalDemoAuthorization(
+                pool,
+                {
+                  tenantId,
+                  environmentId,
+                  principalId: workflowAutomationPrincipal(
+                    tenantId,
+                    environmentId,
+                    workflowId,
+                  ),
+                },
+                bindings,
+                `g13-workflow-${workflowId}`,
+              );
+              await provisionLocalDemoAuthorization(
+                pool,
+                operator,
+                bindings,
+                'g13-workflow-approver',
+              );
+              const trigger = RecordCreatedTriggerSchema.parse({
+                kind: 'recordCreated',
+                triggerVersion: 'v1',
+                recordTypeId: VISIT,
+              });
+              const grants = { queries: [], operations: [ORDER_CREATE] };
+              const view = await new PostgresWorkflowGateway(
+                narrowedPool,
+                INVENTORY_WRITE_INVARIANTS,
+              ).loadView(operator);
+              const fixtureEvent = {
+                type: 'recordCreated' as const,
+                eventId: randomUUID(),
+                recordTypeId: VISIT,
+                recordId: randomUUID(),
+                legalEntityId: COMPANY,
+              };
+              const values = {
+                [o('name')]: 'Unattended job',
+                [o('start')]: '2026-03-10',
+                [o('hour_limit')]: '0',
+              };
+              const body = `sdk.operation(${JSON.stringify(ORDER_CREATE)}, { recordId: event.eventId, legalEntityId: event.legalEntityId, values: ${JSON.stringify(values)} });`;
+              const bodyDigest = await withTrustedRequestTransaction(
+                narrowedPool,
+                operator,
+                (client) =>
+                  storeWorkflowBundle(client, operator, {
+                    body,
+                    executable: compileWorkflowBody(
+                      body,
+                      generateWorkflowSdk(
+                        view,
+                        grants,
+                        undefined,
+                        undefined,
+                        trigger,
+                      ),
+                    ).executable,
+                    authoredBy: operator.principalId,
+                    fixtures: [
+                      {
+                        event: fixtureEvent,
+                        effects: [
+                          {
+                            call: {
+                              kind: 'operation',
+                              id: ORDER_CREATE,
+                              input: {
+                                recordId: fixtureEvent.eventId,
+                                legalEntityId: COMPANY,
+                                values,
+                              },
+                            },
+                            result: {
+                              outcome: 'succeeded',
+                              readBack: {
+                                recordId: fixtureEvent.eventId,
+                                revision: 1,
+                                values: {},
+                              },
+                            },
+                          },
+                        ],
+                      } as never,
+                    ],
+                  }),
+              );
+              await activate(
+                {
+                  kind: 'saveWorkflow',
+                  workflow: {
+                    schemaVersion: 'v6',
+                    workflowId,
+                    trigger,
+                    bodyDigest,
+                    grants,
+                  },
+                },
+                true,
+              );
+              // One visit (one run) per worker.
+              const triggering = await order(COMPANY, 'Triggering job');
+              const visits = {
+                unstated: await created(
+                  COMPANY,
+                  triggering.recordId,
+                  'Open',
+                  '1',
+                  '2026-03-20',
+                ),
+                narrowed: await created(
+                  COMPANY,
+                  triggering.recordId,
+                  'Open',
+                  '1',
+                  '2026-03-20',
+                ),
+                none: await created(
+                  COMPANY,
+                  triggering.recordId,
+                  'Open',
+                  '1',
+                  '2026-03-20',
+                ),
+              };
+              await new PostgresWorkflowConsumer(workerPool).claim(scope);
+              const settle = async (
+                visitId: string,
+                narrowing: QueryPolicyNarrowingGateway | null | undefined,
+              ) => {
+                const runId = (
+                  await pool.query<{ run_id: string }>(
+                    `SELECT r.run_id FROM platform.workflow_runs AS r
+                       JOIN platform.workflow_instances AS i USING (tenant_id, environment_id, instance_id, workflow_id)
+                      WHERE i.tenant_id = $1 AND i.workflow_id = $2 AND i.trigger_record_id = $3`,
+                    [tenantId, workflowId, visitId],
+                  )
+                ).rows[0]?.run_id;
+                assert.ok(runId, 'the visit started no workflow run');
+                const execution = new PostgresWorkflowExecution(
+                  workerPool,
+                  narrowedPool,
+                  new PostgresWorkflowGateway(
+                    narrowedPool,
+                    INVENTORY_WRITE_INVARIANTS,
+                    narrowing,
+                  ),
+                );
+                let row = { status: 'RUNNABLE', reason: null as string | null };
+                for (
+                  let step = 0;
+                  step < 4 && row.status === 'RUNNABLE';
+                  step += 1
+                ) {
+                  await execution.step(scope, runId);
+                  row = (
+                    await pool.query<{ status: string; reason: string | null }>(
+                      'SELECT status, reason FROM platform.workflow_runs WHERE run_id = $1',
+                      [runId],
+                    )
+                  ).rows[0]!;
+                }
+                return row.reason === null
+                  ? row.status
+                  : `${row.status}:${row.reason}`;
+              };
+              assert.equal(
+                await settle(visits.unstated.recordId, undefined),
+                'QUARANTINED:MODULE_VALIDATION_OPERAND_UNREADABLE',
+                'a workflow worker never told the narrowing read the total as unnarrowed',
+              );
+              assert.equal(
+                await settle(
+                  visits.narrowed.recordId,
+                  narrowingHiding(workOrderAuthored({ rule: true }), 'Hidden'),
+                ),
+                'QUARANTINED:MODULE_VALIDATION_OPERAND_UNREADABLE',
+                "a workflow rule decided on a total the read ingress's narrowing withholds",
+              );
+              assert.equal(
+                await settle(visits.none.recordId, null),
+                'COMPLETED',
+                'a workflow worker told "none" did not decide the rule',
+              );
+            } finally {
+              await customization.close();
+              await workerPool.end();
+            }
           } finally {
             await narrowedPool.end();
           }
