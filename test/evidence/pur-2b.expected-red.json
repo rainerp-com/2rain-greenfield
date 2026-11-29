@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "migration-does-not-admit-version-four",
-      "claim": "Migration 0023 is what admits input digest version 4 to platform.semantic_operation_receipts. Migration 0016's rule -- a receipt writer 'retains the v1 default until their own digest input changes under a versioned migration' -- is the rule PUR-2a broke and this migration pays. Without the widened CHECK a stock-count posting cannot store its receipt at all, so this closes the subject-absent vector for the migration half of the packet.",
-      "file": "db/migrations/0023_inventory_stock_count_companion_digest_version.sql",
-      "original": "  CHECK (input_digest_version IN (1, 2, 3, 4));",
-      "replacement": "  CHECK (input_digest_version IN (1, 2, 3));",
+      "claim": "The receipt CHECK on platform.semantic_operation_receipts must admit input digest version 4, or a stock-count posting cannot store its receipt at all. Migration 0023 first widened it to admit 4; 0027 and 0028 each drop and re-add the same named constraint, so the LIVE definition is 0028's (1..6), and that is the text mutated here. Migration 0016's rule -- a receipt writer 'retains the v1 default until their own digest input changes under a versioned migration' -- is the rule PUR-2a broke and this CHECK pays. Removing 4 from the live CHECK closes the subject-absent vector for the migration half of the packet (CONTROL-ROT-2 fix round 1 re-pointed it from 0023, whose mutation was dead on a fresh replay).",
+      "file": "db/migrations/0028_sale_fulfillment.sql",
+      "original": "  CHECK (input_digest_version IN (1, 2, 3, 4, 5, 6));",
+      "replacement": "  CHECK (input_digest_version IN (1, 2, 3, 5, 6));",
       "test": {
         "files": ["test/postgres/inventory-stock-count.test.ts"],
         "namePattern": "version-4 digest"
