@@ -16,6 +16,16 @@
           "file": "test/postgres/booking-class-reservation.test.ts",
           "name": "class places consume member capacity once, and a pinned unit is taken on its own diary",
           "expected": "direct and anonymous demand did not share capacity"
+        },
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "an outage records, releases the places on its unit and marks the unhomed one short",
+          "expected": "recordOutage: booking.classMemberRequired"
+        },
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "two dispatchers serialize on the class row; a due claim releases its places",
+          "expected": "hold: booking.noLongerAvailable"
         }
       ]
     },
@@ -33,6 +43,21 @@
           "file": "test/postgres/booking-class-reservation.test.ts",
           "name": "class places consume member capacity once, and a pinned unit is taken on its own diary",
           "expected": "unnamed class places were reported free"
+        },
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "company rule: a class picks and counts only members the owner may use",
+          "expected": "another company's member was counted as capacity"
+        },
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "an outage records, releases the places on its unit and marks the unhomed one short",
+          "expected": "an unhomed place was not marked short"
+        },
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "admission closes the component over places and reports rotating segments",
+          "expected": "a per-instant count promised a unit nobody can deliver"
         }
       ]
     },

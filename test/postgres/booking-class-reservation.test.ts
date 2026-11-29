@@ -59,7 +59,8 @@ interface Entry {
   freeUnits?: { start: string; end: string; free: string }[];
 }
 
-test('booking class reservation', async (t) => {
+// Each scenario runs alone on its own database, so a control's red names one test.
+const run = async (only: string): Promise<void> => {
   await withEphemeralPostgres('booking-class', async ({ pool }) => {
     const admin = await pool.connect(),
       left = await pool.connect(),
@@ -229,9 +230,11 @@ test('booking class reservation', async (t) => {
         ]);
       const MORNING = utc('09:00-11:00');
 
-      await t.test(
-        'class places consume member capacity once, and a pinned unit is taken on its own diary',
-        async () => {
+      if (
+        only ===
+        'class places consume member capacity once, and a pinned unit is taken on its own diary'
+      )
+        await (async () => {
           for (const unit of [71, 72, 73])
             assert.ok(!(await member('addMember', 70, unit)).refused);
           const fresh = await read([70], MORNING);
@@ -346,12 +349,13 @@ test('booking class reservation', async (t) => {
           await ok('cancel', { ...terms(2, confirmed), reason: 'done' });
           assert.equal((await places(claim.bookingId))[0]!.state, 'cancelled');
           assert.ok(!(await member('removeMember', 70, free)).refused);
-        },
-      );
+        })();
 
-      await t.test(
-        'company rule: a class picks and counts only members the owner may use',
-        async () => {
+      if (
+        only ===
+        'company rule: a class picks and counts only members the owner may use'
+      )
+        await (async () => {
           // A shared class with one member in each company of the same tenant.
           await admin.query(
             'UPDATE north_star_module.test_booking_resources SET legal_entity_id=$1 WHERE record_id=$2',
@@ -393,12 +397,13 @@ test('booking class reservation', async (t) => {
           assert.ok(
             !(await apply('hold', hold(11, 40, '09:00-11:00'))).refused,
           );
-        },
-      );
+        })();
 
-      await t.test(
-        'an outage records, releases the places on its unit and marks the unhomed one short',
-        async () => {
+      if (
+        only ===
+        'an outage records, releases the places on its unit and marks the unhomed one short'
+      )
+        await (async () => {
           for (const unit of [31, 32, 33])
             assert.ok(!(await member('addMember', 30, unit)).refused);
           const claims: Result[] = [];
@@ -419,7 +424,11 @@ test('booking class reservation', async (t) => {
             reason: 'hydraulic leak',
           });
           assert.equal(outage.state, 'confirmed');
-          assert.equal(outage.shortPlaces, 1);
+          assert.equal(
+            outage.shortPlaces,
+            1,
+            'an unhomed place was not marked short',
+          );
           assert.equal(
             (await places(claims[1]!.bookingId))[0]!.state,
             'cancelled',
@@ -443,12 +452,13 @@ test('booking class reservation', async (t) => {
           );
           assert.equal(readmitted.shortPlaces, 0);
           assert.equal((await one(30, MORNING)).conflict, false);
-        },
-      );
+        })();
 
-      await t.test(
-        'admission closes the component over places and reports rotating segments',
-        async () => {
+      if (
+        only ===
+        'admission closes the component over places and reports rotating segments'
+      )
+        await (async () => {
           for (const unit of [53, 54])
             assert.ok(!(await member('addMember', 50, unit)).refused);
           await ok('hold', hold(30, 53, '09:00-10:00'), 'unit');
@@ -474,12 +484,13 @@ test('booking class reservation', async (t) => {
             rotating.freeUnits!.map((s) => s.free),
             ['1'],
           );
-        },
-      );
+        })();
 
-      await t.test(
-        'two dispatchers serialize on the class row; a due claim releases its places',
-        async () => {
+      if (
+        only ===
+        'two dispatchers serialize on the class row; a due claim releases its places'
+      )
+        await (async () => {
           for (const unit of [61, 62])
             assert.ok(!(await member('addMember', 60, unit)).refused);
           const a = await ok('hold', hold(50, 60, '15:00-16:00'));
@@ -524,8 +535,7 @@ test('booking class reservation', async (t) => {
           await clock('2030-02-10T19:00Z');
           await ok('hold', hold(54, 61, '15:00-16:00'), 'unit');
           assert.equal((await places(a.bookingId))[0]!.state, 'cancelled');
-        },
-      );
+        })();
     } finally {
       issuer.release();
       right.release();
@@ -533,4 +543,13 @@ test('booking class reservation', async (t) => {
       admin.release();
     }
   });
-});
+};
+
+for (const name of [
+  'class places consume member capacity once, and a pinned unit is taken on its own diary',
+  'company rule: a class picks and counts only members the owner may use',
+  'an outage records, releases the places on its unit and marks the unhomed one short',
+  'admission closes the component over places and reports rotating segments',
+  'two dispatchers serialize on the class row; a due claim releases its places',
+])
+  test(name, () => run(name));
