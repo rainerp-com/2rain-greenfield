@@ -20,9 +20,11 @@ import { normalizeApplicationPackage } from '../../packages/canonical-model/src/
 import {
   bindLineTotals,
   DATE_MATHS_OPERATION_READER,
+  derivedOperandsChanged,
   evaluateDerivedChain,
   lineTotalsReaderFloors,
   parseCompiledDerivedFields,
+  sameStoredOperand,
   type CompiledDerivedField,
 } from '../../packages/canonical-model/src/line-totals.js';
 import { observeValidationRefusals } from '../../packages/runtime/src/formula-validation.js';
@@ -49,6 +51,7 @@ import {
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
 import {
   compileRental,
+  l,
   LINES,
   op as operation,
   type Authored,
@@ -202,6 +205,100 @@ test('X7 evaluator: across the fall-back change a civil day is one day charged, 
   assert.equal(crossed.outcomes.get(DAYS_CHARGED)?.kind, 'zoneMismatch');
 });
 
+test('X7 fix round F1: civil days count whole resolved-boundary days; an hour inside the repeated fall-back hour is one day charged, not zero', () => {
+  // Fall back: the first 01:30 (EDT) to the second 01:30 (EST) is one hour
+  // of a 25-hour civil day. Ceiling charges one day, never zero.
+  const first = at('2026-11-01T01:30', -14_400);
+  const second = at('2026-11-01T01:30', -18_000);
+  assert.ok(Date.parse(second.instant) > Date.parse(first.instant));
+  const repeated = derive({ [OUT]: first, [BACK]: second });
+  assert.equal(
+    repeated.values[DAYS_CHARGED],
+    '1',
+    'an hour inside a repeated wall time was charged as zero civil days',
+  );
+});
+
+test('X7 fix round F1: across the spring gap, a return at the next resolved boundary is one civil day, not two', () => {
+  // Spring forward: 02:30 to the next day's 02:30, which the clocks skip and
+  // which resolves to 03:00 EDT, is exactly one civil day, not two.
+  const gap = derive({
+    [OUT]: at('2026-03-07T02:30'),
+    [BACK]: at('2026-03-08T03:00'),
+  });
+  assert.equal(
+    gap.values[DAYS_CHARGED],
+    '1',
+    'a return at the gap-resolved boundary was charged as two civil days',
+  );
+  // The remainder is a fraction of its own day: 12 h of the 25-hour fall-back
+  // day is 0.48 day, and backwards is negative, rounded once by the mode.
+  const fraction = (from: SavedDateTime, to: SavedDateTime, scale: number) =>
+    evaluateDerivedChain(
+      [
+        {
+          ...lines.find(({ fieldId }) => fieldId === DAYS_CHARGED)!,
+          scale,
+          expression: duration(
+            'days',
+            f(OUT),
+            f(BACK),
+            scale,
+            'floor',
+          ) as never,
+        },
+      ],
+      { [OUT]: from, [BACK]: to },
+    ).values[DAYS_CHARGED];
+  assert.equal(
+    fraction(at('2026-11-01T00:00'), at('2026-11-01T11:00'), 2),
+    '0.48',
+  );
+  assert.equal(
+    fraction(at('2026-03-04T09:00'), at('2026-03-02T09:00'), 0),
+    '-2',
+  );
+  assert.equal(
+    fraction(at('2026-03-04T09:00'), at('2026-03-02T08:00'), 0),
+    '-3',
+  );
+});
+
+test('X7 fix round F2: a derived value reads a changed operand or keeps its stored value; a new tz database alone is no change', () => {
+  const out = at('2026-10-31T09:00');
+  assert.ok(sameStoredOperand(out, { ...out, tzdbVersion: '2026f' }));
+  assert.ok(!sameStoredOperand(out, at('2026-10-31T10:00')));
+  assert.ok(sameStoredOperand('12.50', '12.5'));
+  assert.ok(!sameStoredOperand(null, '0'));
+  const due = lines.find(({ fieldId }) => fieldId === DUE_BACK)!;
+  assert.equal(derivedOperandsChanged(due, new Set([l('item')])), false);
+  assert.equal(derivedOperandsChanged(due, new Set([OUT])), true);
+  const charge = lines.find(({ fieldId }) => fieldId === CHARGE)!;
+  assert.equal(derivedOperandsChanged(charge, new Set([HOURS])), true);
+});
+
+test('X7 fix round F3: a civil date in years 0001-0099 is rebuilt in its own century', () => {
+  assert.equal(
+    wallTimeInstant(Date.parse('0099-12-31T12:00:00.000Z'), 'UTC'),
+    Date.parse('0099-12-31T12:00:00.000Z'),
+    'a year 0-99 was rebuilt as 1900-1999',
+  );
+  const early = resolveTypedEntry('0100-01-01T12:00', 'UTC');
+  assert.ok(early.status === 'resolved', JSON.stringify(early));
+  assert.equal(early.instant, '0100-01-01T12:00:00.000Z');
+  const ninetyNine = resolveTypedEntry('0099-12-31T12:00', 'UTC');
+  assert.ok(ninetyNine.status === 'resolved', JSON.stringify(ninetyNine));
+  assert.equal(
+    ninetyNine.instant,
+    '0099-12-31T12:00:00.000Z',
+    'a year 0-99 was rebuilt as 1900-1999',
+  );
+  const before = derive({ [OUT]: at('0100-01-01T12:00', undefined, 'UTC') })
+    .values[DUE_BACK] as SavedDateTime;
+  // The due-back shift is two civil days forward from 0100-01-01.
+  assert.equal(before.instant, '0100-01-03T12:00:00.000Z');
+});
+
 test('X7 shift: a civil day into the DST gap resolves to the first valid instant after it; into a repeated hour, to the earlier one', () => {
   // 2026-03-06 02:30 + 2 days = 2026-03-08 02:30, which the clocks skip.
   const gap = derive({ [OUT]: at('2026-03-06T02:30') }).values[
@@ -329,6 +426,38 @@ test('X7 binder: per-record zones, number positions, fractions and absence defau
     defaulted,
     'An absence default is a number; an absent date or date-time stays absent.',
     'an absent date-time defaulted',
+  );
+});
+
+test('X7 fix round F4: a fractional absence default on a whole-number shift amount refuses at compile', () => {
+  const withDefault = (value: string): Authored => {
+    const authored = dateMathsAuthored({ validation: false });
+    authored.derivedDecimals = (authored.derivedDecimals as object[]).map(
+      (entry) =>
+        (entry as { fieldId: string }).fieldId === WARRANTY_END
+          ? { ...entry, absentAs: [{ fieldId: WARRANTY_DAYS, value }] }
+          : entry,
+    );
+    return authored;
+  };
+  const fractional = bind(withDefault('0.5'));
+  assert.equal(
+    fractional.status,
+    'refused',
+    'a fractional default on a whole-number shift amount compiled',
+  );
+  assert.match(
+    fractional.status === 'refused' ? fractional.message : '',
+    /^An absence default fits its operand: 0\.5 needs at most 0 decimal places/u,
+  );
+  // A whole default binds, and a row that omits the amount moves by it.
+  const whole = bind(withDefault('30'));
+  assert.ok(whole.status === 'bound', JSON.stringify(whole));
+  const chain = whole.binding.derived.get(LINES)!;
+  assert.equal(
+    evaluateDerivedChain(chain, { [SOLD]: '2026-03-01', [WARRANTY_DAYS]: null })
+      .values[WARRANTY_END],
+    '2026-03-31',
   );
 });
 

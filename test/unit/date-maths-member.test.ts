@@ -24,6 +24,7 @@ import {
   dateMathsPatchedAuthored,
   DRAFTED_DATE_MATHS,
 } from '../helpers/date-maths-fixture.js';
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import { LINES } from '../helpers/line-totals-fixture.js';
 
 function scripted(toolInput: unknown, seen: string[]): DraftingModel {
@@ -33,6 +34,9 @@ function scripted(toolInput: unknown, seen: string[]): DraftingModel {
     next(request) {
       // The whole tool list: the member's guidance is its description.
       seen.push(request.system + JSON.stringify(request.tools));
+      // DRAFT-BUDGET-1: the first stage chooses the kinds the draft uses.
+      if (choosesKinds(request))
+        return Promise.resolve(kindChoice([toolInput]) as never);
       index += 1;
       return Promise.resolve({
         text: '',
@@ -60,6 +64,14 @@ test('X7 drafter: the member offers durations and shifts, and plain English draf
     scripted(DRAFTED_DATE_MATHS, seen),
     'On rental lines, work out the hours between out and back, the days charged (a part day counts as a whole day), the charge as hours times the hourly rate, the warranty end as the sold date plus the warranty days, and the due-back time two days after out.',
     targets,
+  );
+  // DRAFT-BUDGET-1: the catalog stage's one line names the date maths, so a
+  // date-only request still chooses the member.
+  assert.ok(
+    seen[0]!.includes(
+      '- addDerivedValue: Use for a value the system computes instead of a person typing it: a number, a total, a date moved by days, or the time between two dates.',
+    ),
+    'the catalog line does not offer date maths',
   );
   // The guidance and the member's schema (a JSON string in the tool list).
   for (const phrase of [

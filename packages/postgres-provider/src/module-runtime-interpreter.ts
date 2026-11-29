@@ -5,8 +5,10 @@ import {
 } from './record-creation-occurrences.js';
 import {
   derivedOperandIds,
+  derivedOperandsChanged,
   evaluateDerivedField,
   sameDerivedValue,
+  sameStoredOperand,
   type CompiledDerivedTotal,
 } from '../../canonical-model/src/line-totals.js';
 import type { TemplateApplicationSelection } from '../../runtime/src/record-template-library.js';
@@ -1596,6 +1598,16 @@ async function deriveStoredDecimals(
   const patch: Record<string, ImmutableJsonValue> = { ...input.patch };
   let overflow: string | null = null;
   let zoneMismatch: string | null = null;
+  // X7 fix round (F2): the field IDs this update changes. A derived value
+  // none of whose operands changed keeps its stored value, so a tz database
+  // upgrade (or a rounding or formula change) never rewrites it on an
+  // unrelated edit; a recomputed value that changed joins the set, so its
+  // dependents recompute in order.
+  const changed = new Set<string>();
+  if (prior)
+    for (const [fieldId, value] of Object.entries(input.patch))
+      if (!sameStoredOperand(prior.values[fieldId] ?? null, value))
+        changed.add(fieldId);
   for (const field of derived) {
     if (!entity.columns.some((c) => c.canonicalFieldId === field.fieldId))
       throw failure(
@@ -1603,6 +1615,10 @@ async function deriveStoredDecimals(
         'a derived field has no storage column',
         field.fieldId,
       );
+    if (prior && !derivedOperandsChanged(field, changed)) {
+      values[field.fieldId] = prior.values[field.fieldId] ?? null;
+      continue;
+    }
     let outcome: ReturnType<typeof evaluateDerivedField>;
     try {
       outcome = evaluateDerivedField(field, values);
@@ -1626,7 +1642,11 @@ async function deriveStoredDecimals(
     if (prior) {
       if (sameDerivedValue(field, prior.values[field.fieldId] ?? null, value))
         continue;
-    } else if (value === null) continue;
+      changed.add(field.fieldId);
+    }
+    // N1 (X7 fix round): an absent derived value on a create is written as
+    // an explicit NULL, never left to the column's SQL default (an absent
+    // sale date must not store a default warranty end such as 1970-01-01).
     patch[field.fieldId] = value;
   }
   return {

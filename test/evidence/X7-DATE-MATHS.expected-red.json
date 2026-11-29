@@ -60,8 +60,8 @@
       "name": "x7-civil-days-on-the-clock",
       "claim": "Civil days between date-times count the captured wall clock, so a 25-hour fall-back day is one day charged, not two.",
       "file": "packages/canonical-model/src/date-maths.ts",
-      "original": "    elapsed = b - a;",
-      "replacement": "    elapsed = Date.parse(to.value.instant) - Date.parse(from.value.instant);",
+      "original": "      coefficient: civilDaysBetween(from.value, to.value, factor, rounding),",
+      "replacement": "      coefficient: roundQuotient(BigInt(Date.parse(to.value.instant) - Date.parse(from.value.instant)) * factor, BigInt(DAY_MS), rounding),",
       "test": {
         "files": ["test/unit/date-maths.test.ts"],
         "namePattern": "^X7 evaluator: across the fall-back change a civil day is one day charged, not two$"
@@ -107,6 +107,101 @@
           "file": "test/unit/date-maths.test.ts",
           "name": "X7 binder: a duration is rounded once, no finer than the field it fills",
           "expected": "a duration finer than its field was admitted \\(rounded twice\\)"
+        }
+      ]
+    },
+    {
+      "name": "x7-f1-resolved-civil-day-boundaries",
+      "claim": "Civil days between date-times count whole days between resolved civil-day boundaries and round the remaining fraction once: the fall-back first 01:30 to second 01:30 is 1 day charged (ceiling), not 0; the spring 02:30 to the next day's gap-resolved 03:00 is 1 day, not 2.",
+      "file": "packages/canonical-model/src/date-maths.ts",
+      "original": "      coefficient: civilDaysBetween(from.value, to.value, factor, rounding),",
+      "replacement": "      coefficient: roundQuotient(BigInt(civilWallMs(to.value.civil)! - civilWallMs(from.value.civil)!) * factor, BigInt(DAY_MS), rounding),",
+      "test": {
+        "files": ["test/unit/date-maths.test.ts"],
+        "namePattern": "^(X7\\ fix\\ round\\ F1:\\ civil\\ days\\ count\\ whole\\ resolved\\-boundary\\ days;\\ an\\ hour\\ inside\\ the\\ repeated\\ fall\\-back\\ hour\\ is\\ one\\ day\\ charged,\\ not\\ zero|X7\\ fix\\ round\\ F1:\\ across\\ the\\ spring\\ gap,\\ a\\ return\\ at\\ the\\ next\\ resolved\\ boundary\\ is\\ one\\ civil\\ day,\\ not\\ two)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/date-maths.test.ts",
+          "name": "X7 fix round F1: civil days count whole resolved-boundary days; an hour inside the repeated fall-back hour is one day charged, not zero",
+          "expected": "an hour inside a repeated wall time was charged as zero civil days"
+        },
+        {
+          "file": "test/unit/date-maths.test.ts",
+          "name": "X7 fix round F1: across the spring gap, a return at the next resolved boundary is one civil day, not two",
+          "expected": "a return at the gap-resolved boundary was charged as two civil days"
+        }
+      ]
+    },
+    {
+      "name": "x7-f2-unchanged-operands-keep-stored",
+      "claim": "On an update a stored derived value is recomputed only when one of its operands changed in the write, so a tz database upgrade never moves a stored deadline on an unrelated edit.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (prior && !derivedOperandsChanged(field, changed)) {",
+      "replacement": "    if (prior && derivedOperandsChanged(field, new Set<string>())) {",
+      "test": {
+        "files": ["test/postgres/date-maths.test.ts"],
+        "namePattern": "^X7\\ date\\ maths:\\ one\\ write\\ derives\\ hours,\\ civil\\ days,\\ a\\ charge,\\ a\\ warranty\\ end\\ and\\ a\\ due\\-back\\ time,\\ each\\ stored\\ at\\ its\\ scale;\\ an\\ update\\ recomputes\\ them;\\ an\\ absent\\ operand\\ withholds\\ them$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/date-maths.test.ts",
+          "name": "X7 date maths: one write derives hours, civil days, a charge, a warranty end and a due-back time, each stored at its scale; an update recomputes them; an absent operand withholds them",
+          "expected": "an edit of an unrelated field recomputed a stored derived value"
+        }
+      ]
+    },
+    {
+      "name": "x7-f3-year-safe-civil-rebuild",
+      "claim": "A civil date-time in years 0001-0099 is rebuilt in its own century (setUTCFullYear), never 1900-1999: 0100-01-01T12:00 minus one civil day is 0099-12-31.",
+      "file": "packages/canonical-model/src/date-time-field.ts",
+      "original": "  date.setUTCFullYear(year, monthIndex, day);",
+      "replacement": "  date.setTime(Date.UTC(year, monthIndex, day));",
+      "test": {
+        "files": ["test/unit/date-maths.test.ts"],
+        "namePattern": "^X7\\ fix\\ round\\ F3:\\ a\\ civil\\ date\\ in\\ years\\ 0001\\-0099\\ is\\ rebuilt\\ in\\ its\\ own\\ century$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/date-maths.test.ts",
+          "name": "X7 fix round F3: a civil date in years 0001-0099 is rebuilt in its own century",
+          "expected": "a year 0-99 was rebuilt as 1900-1999"
+        }
+      ]
+    },
+    {
+      "name": "x7-f4-absence-default-fits-operand",
+      "claim": "A number absence default is validated against its operand's declared scale at binding: a fractional default on a whole-number shift amount refuses at compile, not on the first row that omits it.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "        literal.scale > operandType.scale ||",
+      "replacement": "        literal.scale > operandType.scale + 36 ||",
+      "test": {
+        "files": ["test/unit/date-maths.test.ts"],
+        "namePattern": "^X7\\ fix\\ round\\ F4:\\ a\\ fractional\\ absence\\ default\\ on\\ a\\ whole\\-number\\ shift\\ amount\\ refuses\\ at\\ compile$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/date-maths.test.ts",
+          "name": "X7 fix round F4: a fractional absence default on a whole-number shift amount refuses at compile",
+          "expected": "a fractional default on a whole-number shift amount compiled"
+        }
+      ]
+    },
+    {
+      "name": "x7-n1-absent-derived-explicit-null",
+      "claim": "An absent derived value on a create is written as an explicit NULL, never left to the column's SQL default (an absent sale date never stores a default warranty end such as 1970-01-01).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      changed.add(field.fieldId);\n    }\n",
+      "replacement": "      changed.add(field.fieldId);\n    } else if (value === null) continue;\n",
+      "test": {
+        "files": ["test/postgres/date-maths.test.ts"],
+        "namePattern": "^X7\\ date\\ maths:\\ one\\ write\\ derives\\ hours,\\ civil\\ days,\\ a\\ charge,\\ a\\ warranty\\ end\\ and\\ a\\ due\\-back\\ time,\\ each\\ stored\\ at\\ its\\ scale;\\ an\\ update\\ recomputes\\ them;\\ an\\ absent\\ operand\\ withholds\\ them$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/date-maths.test.ts",
+          "name": "X7 date maths: one write derives hours, civil days, a charge, a warranty end and a due-back time, each stored at its scale; an update recomputes them; an absent operand withholds them",
+          "expected": "an absent derived date took the column default"
         }
       ]
     }

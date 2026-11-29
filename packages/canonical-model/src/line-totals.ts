@@ -679,6 +679,39 @@ export function sameDerivedValue(
   return field.valueType ? sameTemporal(left, right) : sameDecimal(left, right);
 }
 
+/**
+ * X7 fix round (F2): two stored operand values are the same value. A date or
+ * date-time compares as `sameTemporal` (a new tz database version alone is
+ * not a change), a decimal by its exact value at the finer scale, anything
+ * else by its JSON text.
+ */
+export function sameStoredOperand(left: unknown, right: unknown): boolean {
+  if ((left ?? null) === null || (right ?? null) === null)
+    return (left ?? null) === (right ?? null);
+  if (typeof left === 'object' || typeof right === 'object')
+    return typeof left === 'object' && typeof right === 'object'
+      ? sameTemporal(left, right) ||
+          JSON.stringify(left) === JSON.stringify(right)
+      : false;
+  return sameDecimal(left, right);
+}
+
+/**
+ * X7 fix round (F2): on an update, a stored derived value is recomputed only
+ * when one of the values it reads (its operands and absence-default keys)
+ * changed in this write; `changed` holds the field IDs this write changed,
+ * derived values recomputed before it included. Otherwise the stored value is
+ * kept, so a tz database upgrade never moves a deadline on an unrelated edit.
+ */
+export function derivedOperandsChanged(
+  field: Pick<CompiledDerivedField, 'expression' | 'absentAs'>,
+  changed: ReadonlySet<string>,
+): boolean {
+  for (const id of termFields(field.expression))
+    if (changed.has(id)) return true;
+  return Object.keys(field.absentAs ?? {}).some((id) => changed.has(id));
+}
+
 /** X7: the term reads or moves a date or date-time. */
 export function termHasDateMaths(term: DerivedTerm): boolean {
   switch (term.kind) {
@@ -1349,6 +1382,22 @@ export function bindLineTotals(
           path,
           id,
           'An absence default is a number; an absent date or date-time stays absent.',
+        );
+      // X7 fix round (F4): a number default fits its operand's declared type,
+      // so a fractional default on a whole-number operand (a shift amount)
+      // refuses here, at compile, not on the first row that omits it.
+      const operandType = operand && decimalTypeOf(v6, operand);
+      if (!operandType) continue;
+      const literal = literalType(entry.value);
+      if (
+        literal.scale > operandType.scale ||
+        literal.precision - literal.scale >
+          operandType.precision - operandType.scale
+      )
+        return refuse(
+          path,
+          id,
+          `An absence default fits its operand: ${String(entry.value)} needs at most ${String(operandType.scale)} decimal places and ${String(operandType.precision - operandType.scale)} whole digits.`,
         );
     }
     if (termHasDateMaths(declaration.expression)) dateMaths = true;

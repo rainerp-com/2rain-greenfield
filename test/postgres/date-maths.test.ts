@@ -30,9 +30,11 @@ import {
   WARRANTY_DAYS,
   WARRANTY_END,
 } from '../helpers/date-maths-fixture.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import {
   h,
   l,
+  LINES,
   NS,
   PARENT,
   rentalApplication,
@@ -160,6 +162,91 @@ test(
           assert.equal(
             (after[DUE_BACK] as { instant: string }).instant,
             '2026-11-02T14:00:00.000Z',
+          );
+
+          // F2 (X7 fix round): a stored derived value is recomputed only
+          // when one of its operands changes in the write. The stored warranty
+          // end and days charged are set as if derived under other rules (a
+          // tz database upgrade); an edit of only the item keeps them, and
+          // an edit of an operand recomputes them.
+          const table = physicalNameFor('table', LINES);
+          await pool.query(
+            `UPDATE north_star_module.${table}
+                SET ${physicalNameFor('column', WARRANTY_END)} = DATE '2030-01-01',
+                    ${physicalNameFor('column', DAYS_CHARGED)} = 7
+              WHERE ${physicalNameFor('column', l('item'))} = $1
+                AND ${physicalNameFor('column', SOLD)} = DATE '2026-03-01'`,
+            ['Excavator'],
+          );
+          const renamed = await world.invoke(
+            'custom_rental_contract_lines_update',
+            {
+              recordId: first.readBack!.recordId,
+              expectedRevision: updated.readBack!.revision,
+              patch: { [l('item')]: 'Excavator (blue)' },
+            },
+          );
+          assert.equal(renamed.outcome, 'succeeded', JSON.stringify(renamed));
+          const kept = await read(first.readBack!.recordId);
+          assert.deepEqual(
+            [kept[WARRANTY_END], kept[DAYS_CHARGED]],
+            ['2030-01-01', '7'],
+            `an edit of an unrelated field recomputed a stored derived value: ${JSON.stringify(kept)}`,
+          );
+          const resold = await world.invoke(
+            'custom_rental_contract_lines_update',
+            {
+              recordId: first.readBack!.recordId,
+              expectedRevision: renamed.readBack!.revision,
+              patch: { [SOLD]: '2026-03-02' },
+            },
+          );
+          assert.equal(resold.outcome, 'succeeded', JSON.stringify(resold));
+          // The sale date's own value recomputes; days charged reads no
+          // changed operand and keeps its stored value.
+          const moved = await read(first.readBack!.recordId);
+          assert.deepEqual(
+            [moved[WARRANTY_END], moved[DAYS_CHARGED]],
+            ['2027-03-02', '7'],
+            `an edit recomputed a value none of whose operands changed: ${JSON.stringify(moved)}`,
+          );
+          const reback = await world.invoke(
+            'custom_rental_contract_lines_update',
+            {
+              recordId: first.readBack!.recordId,
+              expectedRevision: resold.readBack!.revision,
+              patch: {
+                [SOLD]: '2026-04-01',
+                [BACK]: civil('2026-11-01T08:30'),
+              },
+            },
+          );
+          assert.equal(reback.outcome, 'succeeded', JSON.stringify(reback));
+          const recomputed = await read(first.readBack!.recordId);
+          assert.deepEqual(
+            [recomputed[WARRANTY_END], recomputed[DAYS_CHARGED]],
+            ['2027-04-01', '1'],
+            `an edit of an operand did not recompute: ${JSON.stringify(recomputed)}`,
+          );
+
+          // N1 (X7 fix round): an absent derived value on a create is an
+          // explicit NULL, never the column's SQL default.
+          await pool.query(
+            `ALTER TABLE north_star_module.${table}
+               ALTER COLUMN ${physicalNameFor('column', WARRANTY_END)}
+               SET DEFAULT DATE '1970-01-01'`,
+          );
+          const unsold = await line({ [OUT]: civil('2026-10-31T09:00') });
+          assert.equal(unsold.outcome, 'succeeded', JSON.stringify(unsold));
+          assert.equal(
+            (await read(unsold.readBack!.recordId))[WARRANTY_END],
+            null,
+            'an absent derived date took the column default',
+          );
+          await pool.query(
+            `ALTER TABLE north_star_module.${table}
+               ALTER COLUMN ${physicalNameFor('column', WARRANTY_END)}
+               DROP DEFAULT`,
           );
 
           // No return yet: every value reading it is withheld, never zero.

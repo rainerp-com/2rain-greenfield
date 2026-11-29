@@ -174,7 +174,7 @@ export function parseCivil(text: string): CivilDateTime | DateTimeEntryRefusal {
     millisecond: Number(fraction.padEnd(3, '0') || '0'),
   };
   const probe = new Date(
-    Date.UTC(
+    utcWallMs(
       civil.year,
       civil.month - 1,
       civil.day,
@@ -280,11 +280,31 @@ export function zoneOffsetSeconds(zone: string, instantMs: number): number {
 }
 
 /** Every instant whose civil time in the zone is exactly `civil`. */
+/**
+ * X7 fix round (F3): the milliseconds of a UTC wall clock, `Date.UTC`'s
+ * arguments (month 0-11), for EVERY year. `Date.UTC` reads a year 0-99 as
+ * 1900-1999, so year 0099 would rebuild as 1999; `setUTCFullYear` does not.
+ */
+export function utcWallMs(
+  year: number,
+  monthIndex: number,
+  day = 1,
+  hour = 0,
+  minute = 0,
+  second = 0,
+  millisecond = 0,
+): number {
+  const date = new Date(0);
+  date.setUTCFullYear(year, monthIndex, day);
+  date.setUTCHours(hour, minute, second, millisecond);
+  return date.getTime();
+}
+
 export function civilCandidates(
   civil: CivilDateTime,
   zone: string,
 ): { instantMs: number; offsetSeconds: number }[] {
-  const local = Date.UTC(
+  const local = utcWallMs(
     civil.year,
     civil.month - 1,
     civil.day,
