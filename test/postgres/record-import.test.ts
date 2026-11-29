@@ -1,6 +1,7 @@
 // postgres-suite: postgres-13 (estimate 60 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { PostgresModuleRuntimeInterpreter } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
@@ -17,7 +18,27 @@ import {
 test(
   'a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows',
   { timeout: 1_200_000 },
-  async () => {
+  async (t) => {
+    // A public Task refusal deliberately withholds provider internals. Record
+    // unexpected press faults in the isolated test's diagnostics.
+    const press = PostgresModuleRuntimeInterpreter.prototype;
+    const execute = press.execute;
+    t.mock.method(
+      press,
+      'execute',
+      async function (
+        this: PostgresModuleRuntimeInterpreter,
+        request: Parameters<typeof execute>[0],
+      ) {
+        try {
+          return await execute.call(this, request);
+        } catch (error) {
+          if (request.channel === 'IMPORT' && error instanceof Error)
+            t.diagnostic(error.stack ?? error.message);
+          throw error;
+        }
+      },
+    );
     await withEphemeralPostgres(
       'record-import',
       async ({ connection: c, pool }) => {
