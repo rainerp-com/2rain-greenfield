@@ -89,8 +89,8 @@ CREATE TABLE platform.booking_class_assignments (
   reason text,
   recorded_at timestamptz NOT NULL,
   PRIMARY KEY (tenant_id,environment_id,booking_id,booking_revision,place_id,change),
-  FOREIGN KEY (tenant_id,environment_id,booking_id,booking_revision)
-    REFERENCES platform.booking_history (tenant_id,environment_id,booking_id,revision) DEFERRABLE INITIALLY DEFERRED,
+  -- booking_revision names the claim revision whose history row recorded the change;
+  -- no foreign key to history, which stays truncation-guarded by its own trigger.
   FOREIGN KEY (tenant_id,environment_id,place_id)
     REFERENCES platform.booking_commitments (tenant_id,environment_id,booking_id)
 );
@@ -122,8 +122,9 @@ CREATE TRIGGER booking_class_mirror AFTER UPDATE ON platform.booking_commitments
 
 -- Backstop at commit: a live place mirrors its class claim, sits on a current member of
 -- the claim's class, and a claim never has more live places than its unshort quantity.
+-- Deferred to commit, where the session role (not the writer's definer) is current.
 CREATE FUNCTION north_star_internal.booking_check_places() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE claim platform.booking_commitments; BEGIN
   SELECT * INTO claim FROM platform.booking_commitments c
     WHERE (c.tenant_id,c.environment_id,c.booking_id)=(NEW.tenant_id,NEW.environment_id,coalesce(NEW.parent_id,NEW.booking_id));
