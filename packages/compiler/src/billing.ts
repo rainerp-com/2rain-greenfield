@@ -462,9 +462,9 @@ function draftLinesProblem(
   }
   const entryOf = (componentId: string) =>
     declared.find((entry) => entry.componentId === componentId);
-  const billed = def.queries.find(
+  const evidence = def.queries.find(
     (q) => q.queryId === p.bindings!.evidenceQueryId,
-  )?.sourceEntity.targetId;
+  );
   for (const component of p.components) {
     const entry = entryOf(component.id);
     if (roleFieldId !== undefined) {
@@ -487,7 +487,9 @@ function draftLinesProblem(
         return { message: 'a literal tax code is a catalog code' };
       if ('fieldId' in code) {
         const field = def.fields.find(
-          (f) => f.fieldId === code.fieldId && f.entity.targetId === billed,
+          (f) =>
+            f.fieldId === code.fieldId &&
+            f.entity.targetId === evidence?.sourceEntity.targetId,
         );
         if (
           !field ||
@@ -497,6 +499,14 @@ function draftLinesProblem(
           return {
             message:
               'a tax code field is an active text field of the billed record',
+          };
+        if (
+          evidence?.queryType !== 'get' ||
+          !evidence.selections.some((s) => s.field.targetId === code.fieldId)
+        )
+          return {
+            message:
+              'a tax code field is selected by the billing evidence query',
           };
       }
     } else if (code !== undefined)

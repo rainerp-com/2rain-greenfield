@@ -154,6 +154,32 @@ test('BILLING-SUPPLY-SEAM: the compiler refuses a drafted line that would leave 
       'the tax code would be read from outside the billed record (wrong source)',
     ],
     [
+      'a stored code the evidence query does not select',
+      {
+        ...taxed,
+        lines: [
+          taxed.lines[0],
+          {
+            componentId: WAIVER,
+            taxCode: { fieldId: field('agreement_private_code') },
+          },
+        ],
+      },
+      (authored) => {
+        const stored = authored.fields.find(
+          (f: Authored) => f.fieldId === CODE_FIELD,
+        )!;
+        authored.fields.push({
+          ...stored,
+          fieldId: field('agreement_private_code'),
+          presence: 'optional',
+          orderKey: stored.orderKey + 1,
+        });
+      },
+      'a tax code field is selected by the billing evidence query',
+      'the draft would disclose a stored field outside the authorized query',
+    ],
+    [
       'a code on an untaxed type',
       {
         lines: [{ componentId: 'time', taxCode: { code: 'TEST-GST' } }],
