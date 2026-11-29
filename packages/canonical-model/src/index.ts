@@ -216,6 +216,7 @@ export * from './grouped-aggregate-v2.js';
 export * from './date-time-field.js';
 export * from './logical-field.js';
 export * from './logical-field-bindings.js';
+export * from './line-rows.js';
 export * from './map-view.js';
 export * from './map-viewport.js';
 export {
@@ -238,6 +239,7 @@ export type {
 } from './formula-validation.js';
 export * from './line-totals.js';
 export * from './open-item.js';
+export * from './document-tax.js';
 export * from './document-posting.js';
 export * from './document-posting-engines.js';
 export * from './ledger-document-posting.js';

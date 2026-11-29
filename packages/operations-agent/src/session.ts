@@ -39,6 +39,7 @@ import {
 import {
   describePredicate,
   effectKind,
+  isAvailabilityQuery,
   isRecord,
   localName,
   matchId,
@@ -1125,6 +1126,9 @@ export class OperationsAgentSession {
                 args.recordId,
                 'arguments.recordId',
               ).toLowerCase(),
+              ...(isAvailabilityQuery(query)
+                ? { availability: requiredWindow(args.availability) }
+                : {}),
             }
           : query.queryType === 'search' || query.queryType === 'resolve'
             ? { text: requiredText(args.text, 'arguments.text') }
@@ -2968,6 +2972,16 @@ function derivedKey(planId: string, key: string, step: number): string {
     .update(`${planId}\u0000${key}\u0000${String(step)}`)
     .digest('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** The availability window is validated by its read model; here it must at
+ * least be an object, so a missing window fails as the model's input. */
+function requiredWindow(value: ImmutableJsonValue | undefined) {
+  if (!isRecord(value))
+    throw new ToolInputError(
+      'arguments.availability is required: {"from", "until", "quantity"?, "among"?}',
+    );
+  return value;
 }
 
 function requiredText(

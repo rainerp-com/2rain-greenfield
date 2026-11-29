@@ -75,8 +75,10 @@ export const RECORD_CREATION_WRITERS: Readonly<Record<string, Writer>> =
       records: 1,
     },
     'packages/postgres-provider/src/open-item-capability-executor.ts': {
-      inserts: 1,
-      records: 1,
+      // Application lines (apply), and the supply API's draft header and
+      // lines (BILLING-1 s3b); each records its creations.
+      inserts: 3,
+      records: 3,
     },
     'packages/postgres-provider/src/goods-receipt.ts': {
       inserts: 1,

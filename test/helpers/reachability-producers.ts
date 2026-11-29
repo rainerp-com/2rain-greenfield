@@ -50,6 +50,7 @@ export const reachabilityProducers = [
     'test/unit/customize-screen.test.ts',
     'test/unit/date-time-field.test.ts',
     'test/unit/dev-environment.test.ts',
+    'test/unit/document-tax-customize.test.ts',
     'test/unit/field-validation.test.ts',
     'test/unit/fixture-process.test.ts',
     'test/unit/formula-validation.test.ts',
@@ -59,6 +60,7 @@ export const reachabilityProducers = [
     'test/unit/language-conformance-ledger.test.ts',
     'test/unit/language-coverage-credit.test.ts',
     'test/unit/line-logical-field.test.ts',
+    'test/unit/line-rows.test.ts',
     'test/unit/line-totals.test.ts',
     'test/unit/location-definition.test.ts',
     'test/unit/logical-field.test.ts',
@@ -80,6 +82,7 @@ export const reachabilityProducers = [
     'test/unit/reminder-deadline.test.ts',
     'test/unit/surface-presentation.test.ts',
     'test/unit/workflow-triggers.test.ts',
+    'test/unit/tax-catalog-bindings.test.ts',
   ]),
   nodeProducer('compiler', 'quality', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
@@ -133,7 +136,7 @@ export const reachabilityProducers = [
     'test/postgres/billing-terms.test.ts',
   ]),
   nodeProducer('postgres-3', 'postgres', 'test:postgres:3', [
-    'test/postgres/{!(address-authority|address-connector|agent-dev-tasks|agent-tasks|billing-terms|board-policy|booking-serving|boot-capabilities|build-eval|build-eval-rate-plans|catalog-extras|commercial-totals|composed-application|counter-sale|customer-credit|customization|customization-display|customization-formulas|customization-governed-reads|customization-inspection|customization-live|customization-validation|customization-world|date-time-field|declared-list|document-attachments|document-numbering|document-templates|engine-role-binding|expected-receipts|fulfillment|g16-linked-reads|inventory-backdate-policy|inventory-backup-restore|inventory-dimension-set-replay|inventory-documents|inventory-onhand|inventory-posting|inventory-reconciliation|inventory-stock-count|inventory-stock-counts|inventory-storage|inventory-terminal-state|inventory-valuation|item-stock|ledger-document-post|line-logical-fields|line-totals|logical-fields|module-runtime|module-storage-transition|open-items|order-lists|order-lists-supply|order-pages|packing-retrieval|payables|period-lock-commands|planner-map|presentation-list|price-lists|purchase-approvals|purchase-order-ending|receivables|receiving-authorization|record-template-library|replenishment|report-analysis|report-analysis-reader|report-company-reader|request-runtime-view|speed-fixes|stock-serializer|workflow-consumer|workflow-engine-fact|workflow-record-created|workflow-record-transitioned),*/**/*}.test.ts',
+    'test/postgres/{!(address-authority|address-connector|agent-dev-tasks|agent-tasks|billing-drafts|billing-terms|board-policy|booking-serving|boot-capabilities|build-eval|build-eval-rate-plans|catalog-extras|commercial-totals|composed-application|counter-sale|customer-credit|customization|customization-display|customization-formulas|customization-governed-reads|customization-inspection|customization-live|customization-validation|customization-world|date-time-field|declared-list|document-attachments|document-numbering|document-tax-issue|document-templates|engine-role-binding|expected-receipts|fulfillment|g16-linked-reads|inventory-backdate-policy|inventory-backup-restore|inventory-dimension-set-replay|inventory-documents|inventory-onhand|inventory-posting|inventory-reconciliation|inventory-stock-count|inventory-stock-counts|inventory-storage|inventory-terminal-state|inventory-valuation|item-stock|ledger-document-post|line-logical-fields|line-rows|line-totals|logical-fields|module-runtime|module-storage-transition|open-item-posting|open-items|order-lists|order-lists-supply|order-pages|packing-retrieval|payables|period-lock-commands|planner-map|presentation-list|price-lists|purchase-approvals|purchase-order-ending|receivables|receiving-authorization|record-template-library|replenishment|report-analysis|report-analysis-reader|report-company-reader|request-runtime-view|speed-fixes|stock-serializer|workflow-consumer|workflow-engine-fact|workflow-record-created|workflow-record-transitioned),*/**/*}.test.ts',
   ]),
   nodeProducer('postgres-4', 'postgres', 'test:postgres:4', [
     'test/postgres/date-time-field.test.ts',
@@ -252,7 +255,10 @@ export const reachabilityProducers = [
     'postgres-composed',
     'postgres-composed',
     'test:postgres:composed',
-    ['test/postgres/composed-application.test.ts'],
+    [
+      'test/postgres/composed-application.test.ts',
+      'test/postgres/line-rows.test.ts',
+    ],
   ),
   nodeProducer(
     'postgres-commercial',
@@ -265,10 +271,13 @@ export const reachabilityProducers = [
       'test/postgres/purchase-approvals.test.ts',
       'test/postgres/purchase-order-ending.test.ts',
       'test/postgres/receiving-authorization.test.ts',
+      'test/postgres/open-item-posting.test.ts',
       'test/postgres/open-items.test.ts',
+      'test/postgres/document-tax-issue.test.ts',
       'test/postgres/workflow-engine-fact.test.ts',
       'test/postgres/engine-role-binding.test.ts',
       'test/postgres/g16-linked-reads.test.ts',
+      'test/postgres/billing-drafts.test.ts',
       // SPEED-1: the page budget serves the composed application too.
       'test/performance/page-budget.test.ts',
     ],
