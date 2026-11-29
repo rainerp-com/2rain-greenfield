@@ -18,9 +18,9 @@ import {
   hasBookingUsage,
   bookingReaderFloor,
   BOOKING_CLASS_OPERATION_READER,
-  BOOKING_RESOURCE_BLOCK_OPERATION_READER,
   hasBookingClasses,
   hasBookingResourceBlocks,
+  hasBookingEligibility,
   bookingDeclarationProblem,
   bookingCatalogTerms,
   bookingUsageCatalogTerms,
@@ -2484,8 +2484,9 @@ function verifyCompleteness(
     // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
     // document-posting reader (DOCUMENT-POSTING), then the open-item reader
     // (OPEN-ITEM-1).
-    (hasBookingResourceBlocks(packageRevision)
-      ? operationFloor !== BOOKING_RESOURCE_BLOCK_OPERATION_READER
+    (hasBookingEligibility(packageRevision) ||
+    hasBookingResourceBlocks(packageRevision)
+      ? operationFloor !== bookingReaderFloor(packageRevision)
       : hasBookingClasses(packageRevision)
         ? operationFloor !== BOOKING_CLASS_OPERATION_READER
         : hasOpenItemPostings(packageRevision)
@@ -2549,12 +2550,31 @@ function verifyCompleteness(
   const bookingProblem =
     bookingDeclarationProblem(packageRevision) ??
     packageRevision.operations.find((op) => {
-      if (
-        op.lifecycle !== 'active' ||
-        !('booking' in op) ||
-        !op.booking?.resourceBlocks
-      )
+      if (op.lifecycle !== 'active' || !('booking' in op) || !op.booking)
         return false;
+      const condition = op.booking.resourceEligibility;
+      if (condition) {
+        if (!isStorageTargetV1(emittedStorage)) return true;
+        const stored = (id: string) =>
+          emittedStorage.entities.some((entity) =>
+            entity.columns.some(
+              (c) =>
+                c.canonicalFieldId === id &&
+                ['enumFieldType', 'textFieldType'].includes(
+                  c.fieldContract.fieldKind,
+                ),
+            ),
+          );
+        if (
+          ![...condition.workFields, condition.fieldId].every(stored) ||
+          (condition.source === 'related' &&
+            !emittedStorage.relations.some(
+              (rel) => rel.relationId === condition.relationId,
+            ))
+        )
+          return true;
+      }
+      if (!op.booking.resourceBlocks) return false;
       const { resourceEntity, resourceBlocks } = op.booking;
       return (
         !isStorageTargetV1(emittedStorage) ||

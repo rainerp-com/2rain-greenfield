@@ -89,7 +89,7 @@
     {
       "name": "booking-class-company-eligibility",
       "claim": "F5: admission and the automatic pick use only members whose company is shared or the owner's, within one tenant.",
-      "file": "db/migrations/0085_booking_resource_blocks.sql",
+      "file": "db/migrations/0086_booking_resource_eligibility.sql",
       "original": "WHERE (x.company IS NULL OR x.company=e.company)",
       "replacement": "WHERE (true OR x.company=e.company)",
       "test": {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { selects } from './engine-role-source.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import {
   registerEngineFactProvider,
@@ -37,12 +38,38 @@ export const BOOKING_FULFILMENT_READER = 6;
 export const BOOKING_CLASS_OPERATION_READER = 16;
 export const BOOKING_RESOURCE_BLOCK_OPERATION_READER = 17;
 export const BOOKING_RESOURCE_BLOCK_QUERY_READER = 9;
+export const BOOKING_ELIGIBILITY_OPERATION_READER = 18;
+export const BOOKING_ELIGIBILITY_QUERY_READER = 10;
 const id = z
   .string()
   .max(180)
   .regex(
     /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u,
   );
+
+const eligibilityFields = {
+  workFields: z
+    .array(id)
+    .min(1)
+    .max(16)
+    .refine((ids) => new Set(ids).size === ids.length),
+  fieldId: id,
+};
+const resourceEligibility = z.discriminatedUnion('source', [
+  z.strictObject({
+    ...eligibilityFields,
+    source: z.literal('candidate'),
+    required: z.boolean(),
+  }),
+  z.strictObject({
+    ...eligibilityFields,
+    source: z.literal('related'),
+    required: z.literal(false),
+    relationId: id,
+    queryId: id,
+  }),
+]);
+type ResourceEligibility = z.infer<typeof resourceEligibility>;
 
 /** Resolved inputs to a single operation in a booking slot. The immutable
  * release supplies the slot, both endpoint types, permissions and pack dials. */
@@ -52,6 +79,7 @@ const commitment = z.strictObject({
   slotRevision: id,
   slotId: id,
   resourceEntity: id,
+  resourceEligibility: resourceEligibility.optional(),
   resourceBlocks: z
     .strictObject({
       fieldId: id,
@@ -160,7 +188,17 @@ export function hasBookingResourceBlocks(value: unknown): boolean {
   );
 }
 
+export function hasBookingEligibility(value: unknown): boolean {
+  // Even a retired operation is strict-parsed by a preceding binary.
+  return bookingCatalogTerms(value).some(
+    ([, binding]) =>
+      record(binding) && binding.resourceEligibility !== undefined,
+  );
+}
+
 export function bookingAvailabilityReaderFloor(operations: unknown): number {
+  if (hasBookingEligibility(operations))
+    return BOOKING_ELIGIBILITY_QUERY_READER;
   return hasBookingResourceBlocks(operations)
     ? BOOKING_RESOURCE_BLOCK_QUERY_READER
     : BOOKING_AVAILABILITY_QUERY_READER;
@@ -168,6 +206,7 @@ export function bookingAvailabilityReaderFloor(operations: unknown): number {
 
 export function bookingReaderFloor(value: unknown): number {
   const bindings = bookingCatalogTerms(value);
+  if (hasBookingEligibility(value)) return BOOKING_ELIGIBILITY_OPERATION_READER;
   if (hasBookingResourceBlocks(value))
     return BOOKING_RESOURCE_BLOCK_OPERATION_READER;
   if (!bindings.length) return 0;
@@ -247,12 +286,117 @@ export function hasBookingAvailability(value: unknown): boolean {
   return bookingReadCapability(value, BOOKING_AVAILABILITY_CAPABILITY);
 }
 
+function eligibilityIsReadable(
+  pkg: VersionedNormalizedApplicationPackage,
+  b: BookingOperationBinding,
+  condition: ResourceEligibility,
+  ownerQueryId: string,
+): boolean {
+  if (b.bindingVersion !== 'booking.commitment/v1' || b.operation !== 'hold')
+    return false;
+  const classCommands = pkg.operations.flatMap((op) =>
+    op.lifecycle === 'active' &&
+    'booking' in op &&
+    op.booking?.bindingVersion === 'booking.class/v1' &&
+    op.booking.resourceEntity === b.resourceEntity &&
+    op.booking.declarationRevision === b.declarationRevision
+      ? [op.booking]
+      : [],
+  );
+  const candidate =
+    b.kind === 'class' ? classCommands[0]?.memberEntity : b.resourceEntity;
+  const detailPermission =
+    b.kind === 'class'
+      ? classCommands[0]?.memberReadPermission
+      : b.resourceReadPermission;
+  const plain = (q: PackageQuery) =>
+    q.lifecycle === 'active' &&
+    q.tier === 'q0' &&
+    !('readModel' in q && q.readModel) &&
+    q.filter.kind === 'booleanPredicate' &&
+    q.filter.value;
+  const ownerRead = pkg.queries.find((q) => q.queryId === ownerQueryId);
+  if (
+    !candidate ||
+    ![b.resourceEntity, candidate].every((entity) =>
+      pkg.queries.some(
+        (q) =>
+          q.sourceEntity.targetId === entity &&
+          'readModel' in q &&
+          q.readModel?.capability.targetId === BOOKING_AVAILABILITY_CAPABILITY,
+      ),
+    ) ||
+    !ownerRead ||
+    !condition.workFields.every((f) => selects(ownerRead, f))
+  )
+    return false;
+  let holder = candidate;
+  if (condition.source === 'related') {
+    const relation = pkg.relations.find(
+      (r) => r.relationId === condition.relationId && r.lifecycle === 'active',
+    );
+    const query = pkg.queries.find((q) => q.queryId === condition.queryId);
+    if (
+      !relation ||
+      relation.joinEligibility !== 'query' ||
+      relation.cardinality !== 'manyToOne' ||
+      relation.targetEntity.targetId !== candidate ||
+      !query ||
+      !plain(query) ||
+      query.queryType !== 'list' ||
+      query.sourceEntity.targetId !== relation.sourceEntity.targetId ||
+      !selects(query, condition.fieldId)
+    )
+      return false;
+    // A reference row is scoped directly. An owned child inherits the candidate scope.
+    if (
+      pkg.relations.some(
+        (r) =>
+          r.lifecycle === 'active' &&
+          r.ownership === 'parentScopedChild' &&
+          r.sourceEntity.targetId === relation.sourceEntity.targetId &&
+          r.relationId !== relation.relationId,
+      )
+    )
+      return false;
+    holder = relation.sourceEntity.targetId;
+  } else if (
+    !pkg.queries.some(
+      (q) =>
+        plain(q) &&
+        q.queryType === 'get' &&
+        q.sourceEntity.targetId === candidate &&
+        q.permission.targetId === detailPermission &&
+        selects(q, condition.fieldId),
+    )
+  )
+    return false;
+  const field = (entity: string, id: string) =>
+    pkg.fields.find(
+      (f) =>
+        f.entity.targetId === entity &&
+        f.fieldId === id &&
+        f.lifecycle === 'active' &&
+        ['internal', 'public'].includes(f.classification),
+    );
+  const candidateType = field(holder, condition.fieldId)?.fieldType;
+  if (
+    !candidateType ||
+    !['textFieldType', 'enumFieldType'].includes(candidateType.kind)
+  )
+    return false;
+  return condition.workFields.every(
+    (id) => field(b.ownerEntity, id)?.fieldType.kind === candidateType.kind,
+  );
+}
+
 /** The provider may use only the released entities and the read permissions
  * that their exact queries require. Admission also catches a misbound yes. */
 export function bookingDeclarationProblem(
   pkg: VersionedNormalizedApplicationPackage,
 ): string | undefined {
   const configs = new Map<string, string>();
+  const holdConditions = new Map<string, string>();
   const resourcePredicates = new Map<string, string>();
   const memberTypes = new Map<string, string>();
   for (const query of pkg.queries) {
@@ -328,6 +472,32 @@ export function bookingDeclarationProblem(
     if (!isPack || !parsed.success || pkg.languageVersion !== 'v6')
       return operation.operationId;
     const b = parsed.data;
+    if (
+      b.resourceEligibility &&
+      !eligibilityIsReadable(
+        pkg,
+        b,
+        b.resourceEligibility,
+        operation.readBack.targetId,
+      )
+    )
+      return operation.operationId;
+    if (
+      operation.lifecycle === 'active' &&
+      b.bindingVersion === 'booking.commitment/v1' &&
+      b.operation === 'hold'
+    ) {
+      const key = JSON.stringify([
+        b.ownerEntity,
+        b.slotId,
+        b.resourceEntity,
+        b.kind,
+      ]);
+      const signature = JSON.stringify(b.resourceEligibility ?? null);
+      if (holdConditions.has(key) && holdConditions.get(key) !== signature)
+        return operation.operationId;
+      holdConditions.set(key, signature);
+    }
     if (b.resourceBlocks && operation.lifecycle === 'active') {
       const { fieldId, values } = b.resourceBlocks;
       const signature = JSON.stringify([fieldId, [...values].sort()]);

@@ -70,6 +70,14 @@ interface Entry {
   freeUnits?: { start: string; end: string; free: string }[];
 }
 
+const namedEligibility =
+  'eligibility rechecks a waiting hold against the committed candidate';
+const scopedEligibility =
+  'eligibility reads require the work grant in its own company';
+const relatedEligibility =
+  'eligibility offers use only live related records in the work company';
+const classEligibility =
+  'eligibility preserves a separate candidate set for each class promise';
 const statusRace = 'a hold waiting on a status write sees the committed block';
 const blockedMember = 'class admission and auto-pick exclude blocked members';
 
@@ -107,7 +115,30 @@ const run = async (only: string): Promise<void> => {
           "'memberEntity',CASE WHEN verb='assignUnit' THEN owner_entity ELSE target_entity END",
         );
       }
+      if (only.startsWith('eligibility ')) {
+        await admin.query(
+          await readFile('test/fixtures/booking-eligibility.sql', 'utf8'),
+        );
+        fixture = fixture
+          .replace(
+            '    chunk :=',
+            `    payload:=pg_temp.work_matching_payload(family,payload,${only === relatedEligibility ? 'true' : 'false'});\n    chunk :=`,
+          )
+          .replace("'minimumVersion',17", "'minimumVersion',18")
+          .replace(
+            "'north_star.operation_reader','17'",
+            "'north_star.operation_reader','18'",
+          );
+      }
       await admin.query(fixture);
+      if (only.startsWith('eligibility ')) {
+        await admin.query(`ALTER TABLE north_star_module.test_booking_owners ADD COLUMN required_value text DEFAULT 'east', ADD COLUMN alternate_value text;
+          ALTER TABLE north_star_module.test_booking_resources ADD COLUMN offered_value text DEFAULT 'east';
+          CREATE TABLE north_star_module.test_qualifications (tenant_id uuid,environment_id uuid,record_id uuid PRIMARY KEY,
+            legal_entity_id uuid,candidate_id uuid,offered_value text,archived_at timestamptz);
+          INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+            VALUES(md5('tenant')::uuid,md5('env')::uuid,md5('role')::uuid,'example.booking:permission.qualification','example.booking:entity.qualification')`);
+      }
       await seedBusinessCalendar(admin, {
         tenantId: tenant,
         timeZone: 'America/Denver',
@@ -337,6 +368,131 @@ const run = async (only: string): Promise<void> => {
         }
         assert.ok(waiting, 'the writer never reached the expected lock');
       };
+      const offer = async (n: number, kind: string, units: number[]) =>
+        (
+          await left.query<{ answer: { resources: Entry[] } }>(
+            'SELECT platform.booking_availability($1,1,$2,$3::uuid[],$4,$5,NULL,$6,$7) AS answer',
+            [
+              release,
+              'example.booking:query.availability',
+              units.map(resource),
+              ...MORNING,
+              'example.booking:operation.hold_' + kind,
+              owner(n),
+            ],
+          )
+        ).rows[0]!.answer.resources;
+      const offered = (unit: number, value: string) =>
+        admin.query(
+          'UPDATE north_star_module.test_booking_resources SET offered_value=$2 WHERE record_id=$1',
+          [resource(unit), value],
+        );
+      if (only === namedEligibility) {
+        const pid = (
+          await left.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+        ).rows[0]!.pid;
+        await admin.query('BEGIN');
+        let pending: Promise<Result> | undefined;
+        try {
+          await offered(52, 'west');
+          pending = apply(
+            'hold',
+            { ...hold(3, 52, '09:00-11:00'), offered_value: 'east' },
+            'unit',
+          );
+          void pending.catch(() => undefined);
+          await waitForBlock(pid);
+          await admin.query('COMMIT');
+        } finally {
+          await admin.query('ROLLBACK');
+        }
+        assert.equal(
+          (await pending).refused,
+          'booking.resourceIneligible',
+          'waiting writer admitted an ineligible resource',
+        );
+        assert.deepEqual(await offer(3, 'unit', [52]), []);
+        await admin.query(
+          'UPDATE north_star_module.test_booking_owners SET alternate_value=$2 WHERE record_id=$1',
+          [owner(3), 'west'],
+        );
+        assert.equal((await offer(3, 'unit', [52]))[0]?.fits, true);
+        await ok('hold', hold(3, 52, '09:00-11:00'), 'unit');
+        assert.equal((await offer(3, 'unit', [52]))[0]?.fits, false);
+        return;
+      }
+      if (only === scopedEligibility) {
+        // Give the principal both reads on the shared asset. Only the company of the owner differs.
+        await admin.query(
+          `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+          VALUES ($1,$2,$3,'example.booking:permission.availability','example.booking:entity.asset')`,
+          [tenant, environment, fixtureId('shared-reader')],
+        );
+        await as(left, fixtureId('ordinary'));
+        assert.equal((await offer(2, 'unit', [1]))[0]?.fits, true);
+        await assert.rejects(
+          offer(3, 'unit', [1]),
+          /booking\.endpointUnavailable/u,
+          'foreign work grant was bypassed',
+        );
+        await assert.rejects(
+          read([1], MORNING),
+          /booking\.eligibilityWorkRequired/u,
+        );
+        return;
+      }
+      if (only === relatedEligibility) {
+        await admin.query(
+          `INSERT INTO north_star_module.test_qualifications VALUES
+          ($1,$2,gen_random_uuid(),$3,$5,'east',NULL),($1,$2,gen_random_uuid(),$4,$6,'east',NULL),
+          ($1,$2,gen_random_uuid(),$3,$6,'east',now())`,
+          [tenant, environment, company0, company1, resource(1), resource(2)],
+        );
+        assert.deepEqual(
+          (await offer(2, 'unit', [1, 2])).map((x) => x.recordId),
+          [resource(1)],
+          'foreign qualification leaked into offers',
+        );
+        // Direct named holds admit an advisory mismatch.
+        await ok('hold', hold(2, 2, '09:00-11:00'), 'unit');
+        await enroll(20, 1, 2);
+        const claim = await ok('hold', hold(4, 20, '09:00-11:00'));
+        assert.equal(
+          (await ok('assignUnit', assign(4, claim))).unitId,
+          resource(1),
+        );
+        return;
+      }
+      if (only === classEligibility) {
+        await offered(2, 'west');
+        await admin.query(
+          'UPDATE north_star_module.test_booking_owners SET required_value=$2 WHERE record_id=$1',
+          [owner(4), 'west'],
+        );
+        await enroll(20, 1, 2, 3);
+        const first = await ok('hold', hold(4, 20, '09:00-11:00'));
+        assert.equal(
+          (await offer(2, 'class', [20]))[0]?.available,
+          '2',
+          'other work lost its own eligible candidates',
+        );
+        assert.equal(
+          (await offer(4, 'class', [20]))[0]?.freeUnits?.[0]?.free,
+          '0',
+          'class offer counted an ineligible member',
+        );
+        const east = await ok('hold', hold(2, 20, '09:00-11:00', '2'));
+        assert.equal(
+          (await apply('assignUnit', assign(2, east, 2))).refused,
+          'booking.resourceIneligible',
+        );
+        assert.equal(
+          (await ok('assignUnit', assign(4, first))).unitId,
+          resource(2),
+          'auto-pick used an ineligible witness',
+        );
+        return;
+      }
       if (only === statusRace) {
         // The fixture owner issues only the physical status UPDATE. In particular
         // it holds no booking diary or policy lock that could cause a false wait.
@@ -1515,6 +1671,10 @@ const run = async (only: string): Promise<void> => {
 };
 
 for (const name of [
+  namedEligibility,
+  scopedEligibility,
+  relatedEligibility,
+  classEligibility,
   statusRace,
   blockedMember,
   snapshotRace,

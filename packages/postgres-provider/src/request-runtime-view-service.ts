@@ -54,9 +54,9 @@ import {
   hasBookingUsage,
   bookingReaderFloor,
   BOOKING_CLASS_OPERATION_READER,
-  BOOKING_RESOURCE_BLOCK_OPERATION_READER,
   hasBookingClasses,
   hasBookingResourceBlocks,
+  hasBookingEligibility,
 } from '@north-star/canonical-model';
 import { layoutBindingsProblem } from './layout-admission.js';
 import { servingPointersSql } from './verified-release-generation.js';
@@ -1123,8 +1123,9 @@ function definitionFromSnapshotRows(
       'Open item posting disagrees with its declaration.',
     );
   if (
+    hasBookingEligibility(operation.payload) ||
     hasBookingResourceBlocks(operation.payload)
-      ? operationFloor !== BOOKING_RESOURCE_BLOCK_OPERATION_READER
+      ? operationFloor !== bookingReaderFloor(operation.payload)
       : hasBookingClasses(operation.payload)
         ? operationFloor !== BOOKING_CLASS_OPERATION_READER
         : hasOpenItemPostings(declarations.definition)

@@ -72,9 +72,9 @@ import {
   hasBookingUsage,
   bookingReaderFloor,
   BOOKING_CLASS_OPERATION_READER,
-  BOOKING_RESOURCE_BLOCK_OPERATION_READER,
   hasBookingClasses,
   hasBookingResourceBlocks,
+  hasBookingEligibility,
   bookingCatalogTerms,
   bookingUsageCatalogTerms,
   bookingDeclarationProblem,
@@ -1379,8 +1379,8 @@ function verifyFormulaProjectionReference(
     // G12: the open-item posting reader tops the ladder, then the document-tax
     // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
     // document-posting reader (DOCUMENT-POSTING).
-    (hasBookingResourceBlocks(normalized)
-      ? operationFloor !== BOOKING_RESOURCE_BLOCK_OPERATION_READER
+    (hasBookingEligibility(normalized) || hasBookingResourceBlocks(normalized)
+      ? operationFloor !== bookingReaderFloor(normalized)
       : hasBookingClasses(normalized)
         ? operationFloor !== BOOKING_CLASS_OPERATION_READER
         : hasOpenItemPostings(normalized)

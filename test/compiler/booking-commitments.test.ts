@@ -306,3 +306,9 @@ test('a record template binding compiles beside a booking operation at the templ
     'the booking operation is still in the catalog',
   );
 });
+
+test('eligibility compiles a readable work comparison and rejects an unavailable candidate operand', async () => {
+  const { bookingRelease } = await import('../helpers/booking-release.js');
+  bookingRelease('availability', false, undefined, undefined, 'candidate');
+  bookingRelease('availability', false, undefined, undefined, 'unknownField');
+});

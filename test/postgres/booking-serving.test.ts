@@ -145,6 +145,81 @@ test(
   },
 );
 
+test(
+  'the X20 serving binary answers a baseline query and refuses work matching at its declared reader floor',
+  { skip: !process.env.CI },
+  async () => {
+    await withArchivedCustomizationRuntime(
+      'ced1832c3ee4f1753af00acb0fda1c1372d48e32',
+      async (run) => {
+        for (const eligible of [false, true]) {
+          await withBookingApplication(
+            bookingRelease(
+              'availability',
+              false,
+              undefined,
+              undefined,
+              eligible ? 'candidate' : undefined,
+            ),
+            async (f) => {
+              const answer = (await run(archivedQuery, {
+                databaseUrl: f.databaseUrl,
+                identity: f.app.runtime.identity,
+                recordId: demoItem,
+              })) as {
+                outcome: string;
+                code?: string;
+                message?: string;
+              };
+              if (!eligible) {
+                assert.deepEqual(answer, { outcome: 'exact', id: demoItem });
+                return;
+              }
+              assert.equal(
+                answer.code,
+                'UNSUPPORTED_RUNTIME_CAPABILITY',
+                JSON.stringify(answer),
+              );
+              assert.match(
+                answer.message ?? '',
+                /operation-catalog requires version 18|query-catalog requires version 10/u,
+              );
+              const result = await f.app.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=buyer' } },
+                (view) =>
+                  f.app.runtime.queryGateway.invoke(view, {
+                    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                    queryId: availabilityQuery,
+                    arguments: {
+                      recordId: demoItem,
+                      availability: {
+                        from: '2030-02-10T00:00:00Z',
+                        until: '2030-02-11T00:00:00Z',
+                        work: {
+                          operationId: 'northstar.app:operation.hold_eligible',
+                          recordId: demoItem,
+                        },
+                      },
+                    },
+                  }),
+              );
+              assert.equal(result.outcome, 'exact');
+              assert.equal(
+                (
+                  result.records[0]!.values[availabilityField] as {
+                    resources: { fits: boolean }[];
+                  }
+                ).resources[0]?.fits,
+                true,
+              );
+            },
+          );
+        }
+      },
+    );
+  },
+);
+
 test('the serving booking queries read a saved owner at cursor zero and a free unit through their released permissions', async () => {
   await withBookingApplication(bookingRelease('availability'), async (f) => {
     const result = await f.app.runtime.entry.run(
