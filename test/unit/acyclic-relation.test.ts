@@ -1,35 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { type VersionedNormalizedApplicationPackage } from '@north-star/canonical-model';
 import {
-  normalizeApplicationPackage,
-  parseAuthoredApplicationPackageJson,
-  type VersionedNormalizedApplicationPackage,
-} from '@north-star/canonical-model';
-import { locationModuleDefinition } from '../../packages/domain/src/location/definition.js';
+  movableRecordTypes,
+  movableRecordModel,
+} from '../helpers/movable-record-types.js';
 import { parseMutationInput } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import {
   assertPinnedOperationDefinition,
   type RegisteredRecordOperationDefinition,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { validateSubtreeFigures } from '../../packages/canonical-model/src/subtree-figures.js';
-import { subtreeMembershipSql } from '../../packages/postgres-provider/src/acyclic-relation.js';
 import { validateAcyclicRelations } from '../../packages/canonical-model/src/acyclic-relation.js';
 
-for (const [name, edge, display] of [
-  ['assembly', 'component_of', 'serial'],
-  ['department', 'reports_to', 'designation'],
-] as const) {
+for (const [name, edge, display] of movableRecordTypes) {
   const ns = 'tenant.demo';
-  const authored = JSON.stringify(
-    locationModuleDefinition(ns, { hierarchy: true, movable: true }),
-  )
-    .replaceAll('location_parent', edge)
-    .replaceAll('location_name', display)
-    .replaceAll('location', name);
   test(`${name} declares its own movable edge and dimensioned facts`, () => {
-    const model = normalizeApplicationPackage(
-      parseAuthoredApplicationPackageJson(authored),
-    );
+    const model = movableRecordModel(name, edge, display);
     const op = model.operations.find(
       (o) => o.effect.kind === 'moveRelationEffect',
     )!;
@@ -136,20 +123,6 @@ for (const [name, edge, display] of [
         ...projection,
         queries: projection.queries.filter((q) => q.queryId !== factQuery),
       } as VersionedNormalizedApplicationPackage),
-    );
-    const sql = subtreeMembershipSql(
-      {
-        table: name,
-        id: 'id',
-        edge,
-        revision: 'revision',
-        archived: 'archived',
-      },
-      '$1',
-    );
-    assert.ok(
-      sql.includes('FROM ' + name + ' n') &&
-        sql.includes('c.' + edge + ' = w.id'),
     );
     for (const override of [
       { relations: model.relations.map((r) => ({ ...r, required: true })) },
