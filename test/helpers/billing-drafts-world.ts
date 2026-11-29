@@ -1,0 +1,356 @@
+/**
+ * BILLING-SUPPLY-SEAM: the billing-drafts fixture installed on PostgreSQL,
+ * with the reads and writes its scenarios share (an agreement billed weekly
+ * in advance, drafted onto a fee note by Generate charges, issued through
+ * the document core). The world is a test case only (rule 17).
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+
+import { escapeIdentifier, type Pool } from 'pg';
+
+import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
+import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
+import { BillingPlanSchema } from '../../packages/canonical-model/src/billing.js';
+import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
+import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
+import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
+import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { COMPANY, worldOver } from '../agent/agent-world.js';
+import {
+  billingDraftsApplication,
+  billingDraftsAuthored,
+  WEEKLY_PLAN,
+  type BillingDraftsOptions,
+} from './billing-drafts-fixture.js';
+import { migrationsDirectory } from './customization-fixture.js';
+import {
+  line,
+  note,
+  NOTE,
+  NOTE_ACCOUNT,
+  NOTE_LINES,
+  NOTE_LINES_PARENT,
+} from './open-item-fixture.js';
+import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
+import { CUSTOMER, STARTS, ZONE, field } from './role-binding-fixture.js';
+
+const NS = 'northstar.app:';
+export const DAY = 86_400_000;
+export const outcome = (promise: Promise<{ outcome: string }>) =>
+  promise.then(
+    (result) =>
+      result.outcome === 'succeeded' ? 'succeeded' : JSON.stringify(result),
+    (error: Error & { code?: string }) =>
+      `${String(error.code)} ${error.message}`,
+  );
+/** A logical date-time `days` from now, to the minute, in the plan's zone. */
+export function civil(days: number): ImmutableJsonValue {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: ZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(new Date(Date.now() + days * DAY))
+      .map((p) => [p.type, p.value]),
+  );
+  return {
+    schemaVersion: 'northstar.date-time-value/v1',
+    civil: `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`,
+    zone: ZONE,
+  };
+}
+/** The billed record's text field a `{fieldId}` tax code reads. */
+export const CODE_FIELD = field('agreement_customer_code');
+
+interface StoragePlan {
+  readonly entities: readonly {
+    readonly entityId: string;
+    readonly physicalTableName: string;
+    readonly legalEntity?: { readonly column: string };
+    readonly columns: readonly {
+      readonly canonicalFieldId: string;
+      readonly physicalName: string;
+    }[];
+  }[];
+  readonly relations: readonly {
+    readonly relationId: string;
+    readonly relationColumn: { readonly physicalName: string };
+  }[];
+}
+
+export interface DraftedLine {
+  readonly lineId: string;
+  readonly note: string;
+  readonly amount: string;
+  readonly role: string | null;
+  readonly code: string | null;
+}
+
+export interface BillingDraftsWorld {
+  readonly pool: Pool;
+  readonly tenant: string;
+  readonly environment: string;
+  readonly world: ReturnType<typeof worldOver>;
+  readonly physical: (entityId: string) => {
+    readonly table: string;
+    readonly column: (fieldId: string) => string;
+  };
+  /** One customer and one agreement whose tax code field holds `code`. */
+  readonly service: (
+    name: string,
+    code?: string,
+  ) => Promise<{
+    readonly customer: string;
+    readonly hire: { readonly recordId: string; readonly revision: number };
+    readonly lines: () => Promise<readonly DraftedLine[]>;
+  }>;
+  readonly generate: (recordId: string) => Promise<string>;
+  readonly updateAgreement: (
+    recordId: string,
+    patch: Record<string, ImmutableJsonValue>,
+  ) => Promise<void>;
+  /** The header's document date, which supply never writes (days ago). */
+  readonly dateNote: (noteId: string, daysAgo?: number) => Promise<void>;
+  readonly issue: (noteId: string, total: string) => Promise<string>;
+}
+
+/**
+ * Install the fixture (with `options`) on its own database and run `body`.
+ * `rates` are the published rate table's values (CAD 30 a day by default).
+ */
+export async function withBillingDraftsWorld(
+  slug: string,
+  options: BillingDraftsOptions,
+  rates: Record<string, string>,
+  body: (world: BillingDraftsWorld) => Promise<void>,
+): Promise<void> {
+  const plan = BillingPlanSchema.parse(
+    billingDraftsAuthored(options).authored.billingPlans.find(
+      (p: { id: string }) => p.id === WEEKLY_PLAN,
+    ),
+  );
+  await withEphemeralPostgres(
+    slug,
+    async ({ connection, pool }) => {
+      const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+      const runtime = await createComposedApplicationRuntime({
+        capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+        compiledApplication: billingDraftsApplication(options),
+        databaseUrl,
+        inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
+        localDemoIdentity: true,
+        migrationsDirectory,
+        providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+        writeInvariants: INVENTORY_WRITE_INVARIANTS,
+        tenantSlug: slug,
+      });
+      try {
+        const world = worldOver(
+          runtime,
+          String(connection.database),
+          databaseUrl,
+          slug,
+        );
+        const { tenant, environment } = (
+          await pool.query<{ tenant: string; environment: string }>(
+            `SELECT p.tenant_id AS tenant, p.environment_id AS environment
+               FROM platform.active_release_pointers p JOIN platform.tenants tn ON tn.id = p.tenant_id
+              WHERE tn.slug = $1`,
+            [slug],
+          )
+        ).rows[0]!;
+        const storage = (
+          await pool.query<{ plan: StoragePlan }>(
+            `SELECT convert_from(blob.canonical_bytes, 'UTF8')::jsonb AS plan
+               FROM platform.active_release_pointers p
+               JOIN platform.tenant_release_projection_links projection USING (tenant_id, environment_id, release_id)
+               JOIN platform.tenant_release_chunk_links chunk USING (tenant_id, environment_id, release_id, projection_instance_id)
+               JOIN platform.release_artifact_blobs blob ON blob.content_hash = chunk.chunk_hash
+                 AND blob.artifact_kind = 'projectionChunk'
+              WHERE (p.tenant_id, p.environment_id) = ($1,$2)
+                AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'`,
+            [tenant, environment],
+          )
+        ).rows[0]!.plan;
+        const physical = (entityId: string) => {
+          const entity = storage.entities.find((e) => e.entityId === entityId)!;
+          return {
+            table: `north_star_module.${escapeIdentifier(entity.physicalTableName)}`,
+            column: (fieldId: string) =>
+              escapeIdentifier(
+                entity.columns.find((c) => c.canonicalFieldId === fieldId)!
+                  .physicalName,
+              ),
+            relation: (relationId: string) =>
+              escapeIdentifier(
+                storage.relations.find((r) => r.relationId === relationId)!
+                  .relationColumn.physicalName,
+              ),
+          };
+        };
+        const notes = physical(NOTE),
+          lines = physical(NOTE_LINES);
+        const codeColumn = options.tax
+          ? `l.${lines.column(line('tax_code'))}`
+          : 'NULL';
+        const drafted = async (party: string) =>
+          (
+            await pool.query<DraftedLine>(
+              `SELECT l.record_id::text AS "lineId",
+                      l.${lines.relation(NOTE_LINES_PARENT)}::text AS note,
+                      l.${lines.column(line('amount'))}::text AS amount,
+                      l.${lines.column(line('item'))}::text AS role,
+                      ${codeColumn}::text AS code
+                 FROM ${lines.table} l JOIN ${notes.table} n
+                   ON (n.tenant_id, n.environment_id, n.record_id) = (l.tenant_id, l.environment_id, l.${lines.relation(NOTE_LINES_PARENT)})
+                WHERE (l.tenant_id, l.environment_id) = ($1,$2) AND l.archived_at IS NULL
+                  AND n.${notes.relation(NOTE_ACCOUNT)} = $3
+                ORDER BY l.${lines.column(line('amount'))}`,
+              [tenant, environment, party],
+            )
+          ).rows;
+        const revisionOf = async (table: string, recordId: string) =>
+          Number(
+            (
+              await pool.query<{ revision: string }>(
+                `SELECT revision::text FROM ${table} WHERE (tenant_id, environment_id, record_id) = ($1,$2,$3)`,
+                [tenant, environment, recordId],
+              )
+            ).rows[0]!.revision,
+          );
+        const liveLines = async (noteId: string) =>
+          (
+            await pool.query<{ recordId: string; revision: number }>(
+              `SELECT record_id::text AS "recordId", revision::int AS revision FROM ${lines.table}
+                WHERE (tenant_id, environment_id) = ($1,$2) AND ${lines.relation(NOTE_LINES_PARENT)} = $3
+                  AND archived_at IS NULL`,
+              [tenant, environment, noteId],
+            )
+          ).rows;
+        const succeeded = (result: {
+          outcome: string;
+          readBack?: { recordId: string; revision: number } | null;
+        }) => {
+          assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+          return result.readBack!;
+        };
+        const account = async (name: string) =>
+          succeeded(
+            await world.invoke('custom_account_create', {
+              recordId: randomUUID(),
+              relations: {},
+              values: { [`${NS}field.custom_account_name`]: name },
+            }),
+          ).recordId;
+        const agreements = physical(`${NS}entity.custom_agreement`).table;
+        const agreement = async (o: {
+          customer: string;
+          code?: string;
+          proposal?: unknown;
+        }) =>
+          succeeded(
+            await world.invoke('custom_agreement_create', {
+              recordId: randomUUID(),
+              legalEntityId: COMPANY,
+              values: {
+                [field('agreement_name')]: 'Hire',
+                [field('agreement_currency')]: 'CAD',
+                [CODE_FIELD]: o.code ?? 'UNUSED',
+                [STARTS]: civil(-3),
+                ...(o.proposal !== undefined && {
+                  [field('agreement_billing_proposal')]: JSON.stringify(
+                    o.proposal,
+                  ),
+                }),
+              },
+              relations: { [CUSTOMER]: o.customer },
+            }),
+          );
+        const publisher = await agreement({
+          customer: await account('Rate Holder'),
+          proposal: {
+            schemaVersion: 'northstar.billing-rate-table/v1',
+            version: 'a',
+            currency: 'CAD',
+            selector: { kind: 'base' },
+            planDigest: compileRatePlan(plan).digest,
+            effectiveFrom: '2020-01-01T00:00:00.000Z',
+            values: rates,
+          },
+        });
+        succeeded(
+          await world.invoke('custom_agreement_billing_publish', {
+            recordId: publisher.recordId,
+            expectedRevision: publisher.revision,
+          }),
+        );
+        await body({
+          pool,
+          tenant,
+          environment,
+          world,
+          physical,
+          service: async (name, code) => {
+            const customer = await account(name);
+            const hire = await agreement({
+              customer,
+              ...(code !== undefined && { code }),
+            });
+            return { customer, hire, lines: () => drafted(customer) };
+          },
+          generate: async (recordId) =>
+            outcome(
+              world.invoke('custom_agreement_billing_generate', {
+                recordId,
+                expectedRevision: await revisionOf(agreements, recordId),
+              }),
+            ),
+          updateAgreement: async (recordId, patch) => {
+            succeeded(
+              await world.invoke('custom_agreement_update', {
+                recordId,
+                expectedRevision: await revisionOf(agreements, recordId),
+                patch,
+              }),
+            );
+          },
+          dateNote: async (noteId, daysAgo = 1) => {
+            succeeded(
+              await world.invoke('custom_fee_note_update', {
+                recordId: noteId,
+                expectedRevision: await revisionOf(notes.table, noteId),
+                patch: {
+                  [note('document_date')]: new Date(Date.now() - daysAgo * DAY)
+                    .toISOString()
+                    .slice(0, 10),
+                },
+              }),
+            );
+          },
+          issue: async (noteId, total) =>
+            outcome(
+              world.invoke('custom_fee_note_action_issue', {
+                recordId: noteId,
+                expectedRevision: await revisionOf(notes.table, noteId),
+                arguments: {
+                  total,
+                  lineSetDigest: openItemLineSetDigest(await liveLines(noteId)),
+                },
+              }),
+            ),
+        });
+      } finally {
+        await runtime.close();
+      }
+    },
+    LINEAGE_INSTALL_VOLUME,
+  );
+}
