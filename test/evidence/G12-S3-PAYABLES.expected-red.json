@@ -89,8 +89,8 @@
       "name": "g12-s3-inventory-role",
       "claim": "Payable posting rules cannot select either inventory counter role.",
       "file": "packages/canonical-model/src/open-item.ts",
-      "original": "      if (inventoryRole)",
-      "replacement": "      if (inventoryRole && postingFloor < PAYABLE_POSTING_OPERATION_READER)",
+      "original": "    if (inventoryRole)",
+      "replacement": "    if (inventoryRole && item.direction !== 'payable')",
       "test": {
         "files": ["test/compiler/document-posting.test.ts"],
         "namePattern": "G12-S3 payable declarations refuse both inventory counter roles"
