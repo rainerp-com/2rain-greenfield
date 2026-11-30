@@ -4,6 +4,10 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { COMPANY } from '../agent/agent-world.js';
 import { composedApplicationSeed } from '../../packages/domain/src/app/seed.js';
+import {
+  requiresIssueReview,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 
 test(
@@ -12,7 +16,17 @@ test(
   async (t) => {
     await withStockDocuments(
       false,
-      async ({ pool, scope, world, ns, table, location, item }) => {
+      async ({
+        pool,
+        scope,
+        world,
+        runtime,
+        manager,
+        ns,
+        table,
+        location,
+        item,
+      }) => {
         const db = await pool.connect(),
           writer = await pool.connect();
         const asset = randomUUID(),
@@ -66,6 +80,40 @@ test(
           await db.query(
             'CREATE CONSTRAINT TRIGGER stock_movement_complete AFTER INSERT ON north_star_module.retained_movements DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.stock_movement_complete()',
           );
+          await db.query(
+            'CREATE TABLE north_star_module.retained_reservations(record_id uuid PRIMARY KEY)',
+          );
+          await db.query(`CREATE TRIGGER reserve_effect AFTER INSERT ON north_star_module.retained_movements
+            FOR EACH ROW EXECUTE FUNCTION north_star_internal.reserve_inventory_movement_effect('north_star_module.retained_reservations')`);
+          await t.test(
+            'cutover requires completeness on every retained movement table',
+            () =>
+              inTransaction(async () => {
+                await db.query(
+                  'DROP TRIGGER stock_movement_complete ON north_star_module.retained_movements',
+                );
+                await legacy(db);
+                await assert.rejects(
+                  enrol(),
+                  /stockAccounting\.unavailable/u,
+                  'a retained movement table escaped cutover',
+                );
+              }),
+          );
+          await t.test(
+            'cutover refuses a disabled retained completeness trigger',
+            () =>
+              inTransaction(async () => {
+                await db.query(
+                  'ALTER TABLE north_star_module.retained_movements DISABLE TRIGGER stock_movement_complete',
+                );
+                await assert.rejects(
+                  enrol(),
+                  /stockAccounting\.unavailable/u,
+                  'a disabled completeness trigger passed cutover',
+                );
+              }),
+          );
           await t.test('enrolment rejects existing movements', () =>
             inTransaction(async () => {
               await legacy(db);
@@ -76,24 +124,47 @@ test(
               );
             }),
           );
+          const writeDollar = (creditAsset: boolean) =>
+            db.query(
+              "SELECT north_star_internal.ledger_write_entry($1,$2,'manual',$3,'CAD',$4,$5,NULL)",
+              [
+                randomUUID(),
+                COMPANY,
+                { civil: '2026-01-01' },
+                JSON.stringify([
+                  {
+                    accountId: asset,
+                    roleId: 'northstar.ledger:role.inventory_asset',
+                    amount: 100,
+                    side: 'D',
+                  },
+                  {
+                    accountId: creditAsset ? asset : clearing,
+                    roleId:
+                      'northstar.ledger:role.' +
+                      (creditAsset ? 'inventory_asset' : 'accrued_liability'),
+                    amount: 100,
+                    side: 'C',
+                  },
+                ]),
+                { operationReceiptId: randomUUID(), entryOrdinal: 1 },
+              ],
+            );
+          await t.test(
+            'enrolment rejects a CAD 1 balance against clearing',
+            () =>
+              inTransaction(async () => {
+                await writeDollar(false);
+                await assert.rejects(
+                  enrol(),
+                  /stockAccounting\.nonEmpty/u,
+                  'a CAD 1 balance passed cutover',
+                );
+              }),
+          );
           await t.test('enrolment rejects live net-zero entries', () =>
             inTransaction(async () => {
-              const lines = ['D', 'C'].map((side) => ({
-                accountId: asset,
-                roleId: 'northstar.ledger:role.inventory_asset',
-                amount: 100,
-                side,
-              }));
-              await db.query(
-                "SELECT north_star_internal.ledger_write_entry($1,$2,'manual',$3,'CAD',$4,$5,NULL)",
-                [
-                  randomUUID(),
-                  COMPANY,
-                  { civil: '2026-01-01' },
-                  JSON.stringify(lines),
-                  { operationReceiptId: randomUUID(), entryOrdinal: 1 },
-                ],
-              );
+              await writeDollar(true);
               await assert.rejects(
                 enrol(),
                 /stockAccounting\.liveEntry/u,
@@ -159,6 +230,47 @@ test(
             },
           );
           const now = new Date().toISOString();
+          const op = ns + 'operation.inventory_transaction_post';
+          // Confirm through the released door, and keep its exact input and grant for retries.
+          const confirm = (recordId: string, company = COMPANY) =>
+            runtime.entry.run(manager, async (view) => {
+              const input = { recordId, expectedRevision: 1 };
+              if (requiresIssueReview(view, op)) {
+                const { review, grant } =
+                  await runtime.operationGateway.prepareIssueConfirmation(
+                    view,
+                    op,
+                    recordId,
+                    company,
+                  );
+                return { input: review.input, grant };
+              }
+              return {
+                input,
+                grant: runtime.operationMediation.issueOrdinaryGrant(
+                  view,
+                  op,
+                  input,
+                ),
+              };
+            });
+          const submit = (
+            reviewed: Awaited<ReturnType<typeof confirm>>,
+            key = randomUUID(),
+          ) =>
+            runtime.entry.run(manager, (view) =>
+              runtime.operationGateway.invoke(
+                view,
+                {
+                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                  operationId: op,
+                  input: reviewed.input,
+                  confirmationGrant: reviewed.grant,
+                  idempotencyKey: key,
+                },
+                runtime.operationMediation.issueInvocation(view, 'UI'),
+              ),
+            );
           const command = async (
             kind: 'adjustment' | 'transfer',
             to: string,
@@ -192,18 +304,16 @@ test(
               },
               { transaction: id },
             );
-            return () =>
-              world.invoke('inventory_transaction_post', {
-                recordId: id,
-                expectedRevision: 1,
-              });
+            return id;
           };
           await t.test(
             'an enrolled company refuses a valued adjustment before append',
             async () => {
-              const post = await command('adjustment', location);
+              const reviewed = await confirm(
+                await command('adjustment', location),
+              );
               await assert.rejects(
-                post(),
+                submit(reviewed),
                 /INVENTORY_STOCK_ACCOUNTING_REFUSED/u,
                 'a valued adjustment reached the write path',
               );
@@ -241,7 +351,9 @@ test(
           await t.test(
             'a transfer with two facts and no outcome rolls back',
             async () => {
-              const post = await command('transfer', second.recordId);
+              const reviewed = await confirm(
+                await command('transfer', second.recordId),
+              );
               await db.query(
                 'CREATE FUNCTION north_star_internal.test_skip_outcome() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$',
               );
@@ -250,7 +362,7 @@ test(
               );
               try {
                 await assert.rejects(
-                  post(),
+                  submit(reviewed),
                   { code: 'INVENTORY_STOCK_ACCOUNTING_INCOMPLETE' },
                   'a transfer committed without its outcome',
                 );
@@ -268,17 +380,157 @@ test(
             },
           );
           await t.test(
+            'confirmation refuses a transfer line added at the same header revision',
+            async () => {
+              const record = await command('transfer', second.recordId);
+              const reviewed = await confirm(record);
+              await world.create(
+                'inventory_transaction_line',
+                {
+                  item_id: item,
+                  from_location_id: location,
+                  to_location_id: second.recordId,
+                  line_number: '2',
+                  quantity: '9',
+                  unit_id: 'EA',
+                },
+                { transaction: record },
+              );
+              await assert.rejects(
+                submit(reviewed),
+                { code: 'INVENTORY_DOCUMENT_REVIEW_CHANGED' },
+                'an unreviewed transfer line posted',
+              );
+              assert.equal(
+                (
+                  await db.query(
+                    'SELECT FROM platform.inventory_movement_facts WHERE transaction_id=$1',
+                    [record],
+                  )
+                ).rowCount,
+                0,
+              );
+            },
+          );
+          await t.test(
+            'deferred completeness matches the signed quantity and stock identity of each fact',
+            async () => {
+              for (const change of [
+                'NEW.quantity_delta := NEW.quantity_delta * 10',
+                "NEW.item_id := '10000000-0000-4000-8000-000000000001'",
+                "NEW.base_unit_id := 'other'",
+                'NEW.location_id := gen_random_uuid()',
+              ]) {
+                const record = await command('transfer', second.recordId);
+                const reviewed = await confirm(record);
+                await db.query(
+                  `CREATE OR REPLACE FUNCTION north_star_internal.test_change_transfer_fact() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${change}; RETURN NEW; END $$`,
+                );
+                await db.query(
+                  'CREATE TRIGGER change_fact BEFORE INSERT ON platform.inventory_movement_facts FOR EACH ROW EXECUTE FUNCTION north_star_internal.test_change_transfer_fact()',
+                );
+                try {
+                  await assert.rejects(
+                    submit(reviewed),
+                    { code: 'INVENTORY_STOCK_ACCOUNTING_INCOMPLETE' },
+                    'a mismatched transfer fact committed',
+                  );
+                  assert.equal(
+                    (
+                      await db.query(
+                        'SELECT FROM platform.stock_accounting_outcomes WHERE transaction_id=$1',
+                        [record],
+                      )
+                    ).rowCount,
+                    0,
+                  );
+                } finally {
+                  await db.query(
+                    'DROP TRIGGER change_fact ON platform.inventory_movement_facts',
+                  );
+                }
+              }
+            },
+          );
+          await t.test(
+            'a transfer outside the permitted company and an unknown transfer are equally unavailable',
+            async () => {
+              const record = await command('transfer', second.recordId);
+              const allowed = randomUUID();
+              const principal = await runtime.entry.run(
+                manager,
+                async (view) => view.principalId,
+              );
+              const changed = await db.query<{ membership_id: string }>(
+                'UPDATE platform.current_policy_memberships SET legal_entity_id=$4 WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND legal_entity_id IS NULL RETURNING membership_id',
+                [scope.t, scope.e, principal, allowed],
+              );
+              assert.ok(changed.rowCount);
+              try {
+                for (const id of [record, randomUUID()]) {
+                  await assert.rejects(
+                    async () => submit(await confirm(id, allowed)),
+                    {
+                      code: 'INVENTORY_DOCUMENT_UNAVAILABLE',
+                      message: 'Unavailable',
+                    },
+                  );
+                }
+              } finally {
+                await db.query(
+                  'UPDATE platform.current_policy_memberships SET legal_entity_id=NULL WHERE membership_id=ANY($1::uuid[])',
+                  [changed.rows.map((r) => r.membership_id)],
+                );
+              }
+            },
+          );
+          await t.test(
+            'a same-key transfer retry survives a later policy epoch',
+            async () => {
+              const record = await command('transfer', second.recordId);
+              const reviewed = await confirm(record);
+              const key = randomUUID();
+              const posted = await submit(reviewed, key);
+              assert.equal(posted.outcome, 'succeeded');
+              const bumped = await db.query(
+                'UPDATE platform.current_policy_epochs SET policy_version=policy_version+1 WHERE (tenant_id,environment_id)=($1,$2)',
+                keys.slice(0, 2),
+              );
+              assert.equal(bumped.rowCount, 1);
+              const retry = await submit(reviewed, key);
+              assert.equal(retry.outcome, 'succeeded');
+              assert.deepEqual(retry.trust, posted.trust);
+            },
+          );
+          await t.test(
             'a confirmed internal transfer has two facts and one neutral outcome',
             async () => {
-              const post = await command('transfer', second.recordId);
-              assert.equal((await post()).outcome, 'succeeded');
-              assert.equal((await post()).outcome, 'succeeded');
+              const reviewed = await confirm(
+                await command('transfer', second.recordId),
+              );
+              const key = randomUUID();
+              const [first, competing] = await Promise.all([
+                submit(reviewed, key),
+                submit(reviewed),
+              ]);
+              const retried = await submit(reviewed, key);
+              assert.equal(first.outcome, 'succeeded');
+              assert.ok(
+                first.trust?.invocationId &&
+                  first.trust.changeDocumentId &&
+                  first.trust.domainEventId &&
+                  first.trust.outboxId,
+              );
+              for (const result of [competing, retried]) {
+                assert.equal(result.outcome, 'succeeded');
+                assert.deepEqual(result.trust, first.trust);
+              }
               const result = await db.query(
                 `SELECT o.disposition,array_agg(m.effect ORDER BY m.effect) AS effects,sum(m.quantity_delta)=0 AS neutral
           FROM platform.inventory_movement_facts m JOIN platform.stock_accounting_obligations b USING(tenant_id,environment_id,company_id,transaction_id)
           JOIN platform.stock_accounting_outcomes o USING(tenant_id,environment_id,company_id,transaction_id)
-          WHERE (m.tenant_id,m.environment_id,m.company_id)=($1,$2,$3) GROUP BY o.transaction_id,o.disposition`,
-                keys,
+          WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=($1,$2,$3,$4) GROUP BY o.transaction_id,o.disposition`,
+                [...keys, reviewed.input.recordId],
               );
               assert.deepEqual(result.rows, [
                 {
