@@ -87,6 +87,8 @@ import {
   bookingReaderFloor,
   BOOKING_CLASS_OPERATION_READER,
   hasBookingClasses,
+  hasBookingResourceBlocks,
+  hasBookingEligibility,
   LAYOUT_READER,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
@@ -402,20 +404,25 @@ export function lowerBaseProjectionPayloads(
     hasMetrics(verificationPackageRevision) ? 4 : 1,
   );
   const lineTotals = lineTotalsOf(verificationPackageRevision);
-  const concurrentFloor = hasLineFills(verificationPackageRevision)
-    ? LINE_FILL_OPERATION_READER
-    : lineTotals.filteredAggregates ||
-        validatesAggregates(verificationPackageRevision)
-      ? FILTERED_AGGREGATE_OPERATION_READER
-      : lineTotals.dateMaths || comparesDateTimes(verificationPackageRevision)
-        ? DATE_MATHS_OPERATION_READER
-        : hasBookingClasses(verificationPackageRevision)
-          ? BOOKING_CLASS_OPERATION_READER
-          : hasTransitionGuards(verificationPackageRevision)
-            ? TRANSITION_GUARD_OPERATION_READER
-            : lineTotals.chained
-              ? DERIVED_CHAIN_OPERATION_READER
-              : 0;
+  const concurrentFloor =
+    hasBookingEligibility(verificationPackageRevision) ||
+    hasBookingResourceBlocks(verificationPackageRevision)
+      ? bookingReaderFloor(verificationPackageRevision)
+      : hasLineFills(verificationPackageRevision)
+        ? LINE_FILL_OPERATION_READER
+        : lineTotals.filteredAggregates ||
+            validatesAggregates(verificationPackageRevision)
+          ? FILTERED_AGGREGATE_OPERATION_READER
+          : lineTotals.dateMaths ||
+              comparesDateTimes(verificationPackageRevision)
+            ? DATE_MATHS_OPERATION_READER
+            : hasBookingClasses(verificationPackageRevision)
+              ? BOOKING_CLASS_OPERATION_READER
+              : hasTransitionGuards(verificationPackageRevision)
+                ? TRANSITION_GUARD_OPERATION_READER
+                : lineTotals.chained
+                  ? DERIVED_CHAIN_OPERATION_READER
+                  : 0;
   const operationFloor =
     openItemPostingReaderFloors(
       verificationPackageRevision,

@@ -1,4 +1,7 @@
 import type { ReplayOrigin } from './upgrade-diagnostics.js';
+import { retiredBookingRules, isBookingRule } from './booking-rules.js';
+import { declareBookingRule } from './apply/booking-rule.js';
+import { retiredBookingClasses } from './booking-class.js';
 import { supersededReports } from './report-revision.js';
 import {
   type BoardApplyProblem,
@@ -13,6 +16,7 @@ import type {
   UnsupportedCustomization,
 } from './patch.js';
 import { addBoardViewRevision } from './apply/board.js';
+import { declareBookingClass } from './apply/booking-class.js';
 import { addCalculatedDisplayField } from './apply/calculated-display.js';
 import { addChoice } from './apply/choice.js';
 import {
@@ -130,6 +134,8 @@ export function applyCustomizationPatches(
     ),
   };
   const pastReports = supersededReports(patches);
+  const retiredRules = retiredBookingRules(patches);
+  const retiredClasses = retiredBookingClasses(patches);
   for (const [index, change] of patches.entries()) {
     const members = change.kind === 'changeSet' ? change.patches : [change];
     if (
@@ -175,9 +181,11 @@ export function applyCustomizationPatches(
         previous,
         layoutReplay,
         board,
-        (patch.kind === 'addReportRevision' ||
+        ((patch.kind === 'addReportRevision' ||
           patch.kind === 'addMeasureRevision') &&
-          pastReports.has(patch.revisionId),
+          pastReports.has(patch.revisionId)) ||
+          (isBookingRule(patch) && retiredRules.has(patch)) ||
+          (patch.kind === 'declareBookingClass' && retiredClasses.has(patch)),
       );
       if (outcome) return Object.freeze({ ...outcome, patchIndex: index });
       previous.push(patch);
@@ -224,8 +232,8 @@ export function applyOne(
     check: 'authoring',
   },
   /**
-   * Upgrade replay of a superseded Report or presentation revision: checked by
-   * identity only, as Board's superseded revisions are (rule 10).
+   * Replay a superseded report or presentation revision, or a retired booking
+   * class declaration, by identity only (rule 10).
    */
   identityOnly = false,
 ): Outcome | null {
@@ -254,6 +262,11 @@ export function applyOne(
       return extendLifecycle(authored, patch);
     case 'declareOpenItemPosting':
       return declareOpenItemPosting(authored, patch, previous);
+    case 'declareResourceBlock':
+    case 'declareResourceEligibility':
+      return declareBookingRule(authored, patch, previous, identityOnly);
+    case 'declareBookingClass':
+      return declareBookingClass(authored, patch, previous, identityOnly);
     case 'declareDocumentTax':
       return declareDocumentTax(authored, patch, previous);
     case 'addRecordTemplateBindingRevision':

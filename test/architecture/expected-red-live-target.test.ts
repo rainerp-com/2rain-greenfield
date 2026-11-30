@@ -21,8 +21,7 @@ import test from 'node:test';
  * REVOKE names, a later ALTER TABLE ... DROP / ADD CONSTRAINT of the same
  * constraint, a later DROP / CREATE INDEX of the same index name, or a DROP
  * TABLE of the table a trigger, policy, RLS switch, REVOKE, constraint or index
- * hangs on. A schema-qualified ALTER FUNCTION ... SET SCHEMA with explicit
- * argument types carries the function body to its new name.
+ * hangs on.
  *
  * A constraint is keyed only when `CONSTRAINT <name>` opens the SAME top-level
  * table element (CREATE TABLE) or the SAME ALTER TABLE action (ADD CONSTRAINT)
@@ -184,8 +183,7 @@ function topLevelSpans(masked: string, from: number, to: number): Span[] {
   return spans;
 }
 
-const IDENTIFIER = String.raw`(?:"[^"]+"|[a-z_][a-z0-9_$]*)`;
-const NAME = String.raw`(${IDENTIFIER}(?:\.${IDENTIFIER})?)`;
+const NAME = String.raw`((?:"[^"]+"|[a-z_][a-z0-9_$]*)(?:\.(?:"[^"]+"|[a-z_][a-z0-9_$]*))?)`;
 const unquote = (name: string): string => name.replaceAll('"', '');
 /** A capture group that the pattern guarantees matched. */
 const at = (match: RegExpExecArray, group: number): string =>
@@ -265,9 +263,9 @@ interface Effect {
   readonly defines: string[];
   /** Keys this statement overwrites when it comes later. */
   readonly supersedes: string[];
-  readonly functionSchemaMove?: { from: string; to: string };
   /** A short description of the statement's object, for messages. */
   readonly object?: string;
+  readonly movedFunction?: { from: string; to: string };
 }
 
 function privilegeKeys(
@@ -453,25 +451,24 @@ export function effect(text: string): Effect {
     const key = `function ${name}(${signature(balanced(sql, at(match, 0).length - 1).inner)})`;
     return { defines: [key], supersedes: [key], object: key };
   }
-  if (
-    (match = new RegExp(
-      `^alter function (${IDENTIFIER})\\.(${IDENTIFIER})\\s*\\(`,
-      'u',
-    ).exec(sql))
-  ) {
+  if ((match = new RegExp(`^alter function ${NAME}\\s*\\(`, 'u').exec(sql))) {
     const { inner, close } = balanced(sql, at(match, 0).length - 1);
-    const schema = new RegExp(`^ set schema (${IDENTIFIER});?$`, 'u').exec(
+    const move = new RegExp(`^ (rename to|set schema) ${NAME};?$`, 'u').exec(
       sql.slice(close + 1),
     );
-    if (schema !== null) {
-      const functionBody = `${unquote(at(match, 2))}(${signature(inner)})`;
+    if (move) {
+      const name = unquote(at(match, 1));
+      const target = unquote(at(move, 2));
+      const separator = name.lastIndexOf('.');
+      const nextName =
+        move[1] === 'rename to'
+          ? name.slice(0, separator + 1) + target
+          : target + '.' + name.slice(separator + 1);
+      const args = '(' + signature(inner) + ')';
       return {
         defines: [],
         supersedes: [],
-        functionSchemaMove: {
-          from: `function ${unquote(at(match, 1))}.${functionBody}`,
-          to: `function ${unquote(at(schema, 1))}.${functionBody}`,
-        },
+        movedFunction: { from: name + args, to: nextName + args },
       };
     }
   }
@@ -729,7 +726,7 @@ export function analyse(
       (statement) => at >= statement.start && at < statement.end,
     );
     const statement = migration.statements[statementIndex];
-    const defines =
+    let defines =
       statement === undefined
         ? []
         : (definesAt(
@@ -742,25 +739,32 @@ export function analyse(
       continue;
     }
     classified += 1;
-    let currentKeys = defines;
     let redefinedIn: string | undefined;
     let liveIn: string | undefined;
     for (const [file, laterMigration] of parsed.entries()) {
       if (file < fileIndex) continue;
       const from = file === fileIndex ? statementIndex + 1 : 0;
       for (const later of laterMigration.statements.slice(from)) {
-        const move = later.effect.functionSchemaMove;
-        if (move !== undefined && currentKeys.includes(move.from)) {
-          currentKeys = [move.to];
+        // PostgreSQL keeps the routine body and its ACL when it moves. A new
+        // routine under the old name cannot supersede either one.
+        const move = later.effect.movedFunction;
+        if (move) {
+          defines = defines.map((key) => {
+            if (key === `function ${move.from}`) return `function ${move.to}`;
+            const prefix = `revoke on-function ${move.from} `;
+            return key.startsWith(prefix)
+              ? `revoke on-function ${move.to} ${key.slice(prefix.length)}`
+              : key;
+          });
         }
         const hit = later.effect.supersedes.some((key) =>
-          currentKeys.some((defined) => covers(key, defined)),
+          defines.some((defined) => covers(key, defined)),
         );
         if (!hit) continue;
         redefinedIn ??= laterMigration.path;
         // The live definition is the last later statement that re-establishes
         // one of the keys; a final drop with nothing after it leaves none.
-        liveIn = later.effect.defines.some((key) => currentKeys.includes(key))
+        liveIn = later.effect.defines.some((key) => defines.includes(key))
           ? laterMigration.path
           : undefined;
       }
@@ -799,7 +803,7 @@ function repositoryEntries(): ManifestEntry[] {
 }
 
 /** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 353;
+const CLASSIFIED = 366;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -888,6 +892,24 @@ test('a later CREATE OR REPLACE of the same function is refused, naming the rede
   assert.deepEqual(refused(migrations, 'IF amount < 0'), [
     'db/migrations/0002_b.sql',
   ]);
+});
+
+test('a moved function keeps its body through reuse of its name until the moved overload is replaced', () => {
+  const created = base(
+    'CREATE FUNCTION a.f(x int) RETURNS int AS $$ SELECT 101 $$ LANGUAGE sql;',
+  );
+  const check = entry('SELECT 101');
+  const moves =
+    'ALTER FUNCTION a.f(int) SET SCHEMA b; ALTER FUNCTION b.f(int) RENAME TO g; CREATE FUNCTION a.f(x int) RETURNS int AS $$ SELECT 102 $$ LANGUAGE sql;';
+  assert.deepEqual(analyse([created, later(moves)], [check]).offenders, []);
+  const changed = later(
+    moves +
+      ' CREATE OR REPLACE FUNCTION b.g(x int) RETURNS int AS $$ SELECT 103 $$ LANGUAGE sql;',
+  );
+  assert.equal(
+    analyse([created, changed], [check]).offenders[0]?.liveIn,
+    changed.path,
+  );
 });
 
 test('a same-file later redefinition, a DROP FUNCTION and a DROP+CREATE are refused', () => {

@@ -1,3 +1,4 @@
+import { freshBuildWorld } from './booking-rule-eval.js';
 /**
  * AI-BUILD-1 slice 3: the drafting-model bake-off. LOCAL ONLY; CI never runs
  * it (CI uses scripted models only).
@@ -16,7 +17,6 @@
  * stratified 12; `--cases` runs any set. The run stops starting calls once
  * the shared meter reaches the cap.
  */
-import { issueEvalApplication } from './build-eval.js';
 import {
   appendFile,
   mkdir,
@@ -179,18 +179,7 @@ export function requestType(c: BuildCase): RequestType {
   const expect = c.expect;
   if (expect.outcome === 'unsupported') return 'refusal';
   if (expect.outcome === 'workflow') return 'workflow';
-  if (
-    expect.outcome === 'board' ||
-    expect.outcome === 'map' ||
-    expect.outcome === 'validation' ||
-    expect.outcome === 'ratePlan' ||
-    expect.outcome === 'presentation' ||
-    expect.outcome === 'templateBinding' ||
-    expect.outcome === 'report' ||
-    expect.outcome === 'documentTax' ||
-    expect.outcome === 'openItemPosting'
-  )
-    return 'single change';
+  if (expect.outcome !== 'module') return 'single change';
   if (expect.types.some((t) => t.board)) return 'module + lines + board';
   return expect.types.every((t) => t.existing)
     ? 'single change'
@@ -454,9 +443,10 @@ async function main(): Promise<void> {
             );
             lines = lines.then(() => appendFile(record, `${line}\n`));
           };
-          const world = await worlds.fresh(
+          const world = await freshBuildWorld(
+            worlds,
+            c,
             `bake-${candidate.name}-${c.id}`,
-            issueEvalApplication(c),
           );
           try {
             const result = await runBuildCase(world, c, {

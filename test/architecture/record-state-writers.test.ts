@@ -166,9 +166,9 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       machines: ['bookkeeping_draft_lifecycle'],
       names: true,
       reason:
-        'The effective definition of this writer is replaced by 0092, which records its guarded header move.',
+        'The effective definition of this writer is replaced by 0094, which records its guarded header move.',
     },
-    'db/migrations/0092_document_transition_occurrence.sql': {
+    'db/migrations/0094_document_transition_occurrence.sql': {
       updates: 1,
       machines: ['bookkeeping_draft_lifecycle'],
       names: true,
@@ -341,7 +341,7 @@ test('every SQL UPDATE of a run-time table is classified', () => {
     ),
   );
   assert.deepEqual(emitting, [
-    'db/migrations/0092_document_transition_occurrence.sql',
+    'db/migrations/0094_document_transition_occurrence.sql',
   ]);
   assert.deepEqual(
     found,

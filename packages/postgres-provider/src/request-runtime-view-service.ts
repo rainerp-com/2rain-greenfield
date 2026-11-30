@@ -65,12 +65,14 @@ import {
   CONNECTOR_PAYLOAD,
   BOOKING_OPERATION_READER,
   BOOKING_USAGE_QUERY_READER,
-  BOOKING_AVAILABILITY_QUERY_READER,
+  bookingAvailabilityReaderFloor,
   hasBookingAvailability,
   hasBookingUsage,
   bookingReaderFloor,
   BOOKING_CLASS_OPERATION_READER,
   hasBookingClasses,
+  hasBookingResourceBlocks,
+  hasBookingEligibility,
 } from '@north-star/canonical-model';
 import { layoutBindingsProblem } from './layout-admission.js';
 import { servingPointersSql } from './verified-release-generation.js';
@@ -1137,19 +1139,23 @@ function definitionFromSnapshotRows(
       'Open item posting disagrees with its declaration.',
     );
   const transitionGuards = hasTransitionGuards(declarations.definition);
-  const concurrentFloor = hasLineFills(declarations.definition)
-    ? LINE_FILL_OPERATION_READER
-    : lineTotals.aggregateGates
-      ? FILTERED_AGGREGATE_OPERATION_READER
-      : lineTotals.dateMaths
-        ? DATE_MATHS_OPERATION_READER
-        : hasBookingClasses(operation.payload)
-          ? BOOKING_CLASS_OPERATION_READER
-          : transitionGuards
-            ? TRANSITION_GUARD_OPERATION_READER
-            : lineTotals.chained
-              ? DERIVED_CHAIN_OPERATION_READER
-              : 0;
+  const concurrentFloor =
+    hasBookingEligibility(operation.payload) ||
+    hasBookingResourceBlocks(operation.payload)
+      ? expectedBookingFloor
+      : hasLineFills(declarations.definition)
+        ? LINE_FILL_OPERATION_READER
+        : lineTotals.aggregateGates
+          ? FILTERED_AGGREGATE_OPERATION_READER
+          : lineTotals.dateMaths
+            ? DATE_MATHS_OPERATION_READER
+            : hasBookingClasses(operation.payload)
+              ? BOOKING_CLASS_OPERATION_READER
+              : transitionGuards
+                ? TRANSITION_GUARD_OPERATION_READER
+                : lineTotals.chained
+                  ? DERIVED_CHAIN_OPERATION_READER
+                  : 0;
   const highFloors = openItemPostingReaderFloors(
     declarations.definition,
     concurrentFloor,
@@ -1197,21 +1203,23 @@ function definitionFromSnapshotRows(
   const optionalDependencies = declaresOptionalReadModelDependency(
     isRecord(query.payload) ? query.payload.queries : undefined,
   );
-  // X12: the derived-total reader tops the query ladder.
-  // G13: a widened aggregate tops it.
-  const featureFloor = lineTotals.filteredAggregates
-    ? FILTERED_AGGREGATE_QUERY_READER
-    : lineTotals.derivedTotals
-      ? DERIVED_TOTAL_QUERY_READER
-      : hasBookingAvailability(query.payload)
-        ? BOOKING_AVAILABILITY_QUERY_READER
-        : lineTotals.query
-          ? ROLLUP_QUERY_READER
-          : optionalDependencies
-            ? OPTIONAL_DEPENDENCY_QUERY_READER
-            : usage
-              ? BOOKING_USAGE_QUERY_READER
-              : 0;
+  // The query floor is the highest catalog feature present.
+  const catalogQueryFloor = Math.max(
+    lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
+    lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
+    hasBookingAvailability(query.payload)
+      ? bookingAvailabilityReaderFloor(operation.payload)
+      : 0,
+  );
+  const featureFloor =
+    catalogQueryFloor ||
+    (lineTotals.query
+      ? ROLLUP_QUERY_READER
+      : optionalDependencies
+        ? OPTIONAL_DEPENDENCY_QUERY_READER
+        : usage
+          ? BOOKING_USAGE_QUERY_READER
+          : 0);
   if (
     featureFloor
       ? queryFloor !== featureFloor

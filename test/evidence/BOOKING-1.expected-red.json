@@ -99,8 +99,8 @@
       "name": "booking-endpoint-lock-order",
       "claim": "A booking locks a child endpoint before its parent, the generic writer's order, even when the parent's entity id sorts first.",
       "file": "db/migrations/0059_booking_fulfilment.sql",
-      "original": "ORDER BY north_star_internal.booking_entity_height(storage,n.entity_id) DESC,n.entity_id,n.record_id",
-      "replacement": "ORDER BY n.entity_id,n.record_id",
+      "original": "ORDER BY north_star_internal.booking_entity_height(storage,entity_id) DESC,entity_id,record_id",
+      "replacement": "ORDER BY entity_id,record_id",
       "test": {
         "files": ["test/postgres/booking-commitments.test.ts"]
       },
@@ -159,7 +159,7 @@
     {
       "name": "booking-workflow-hold-grant",
       "claim": "A WORKFLOW-channel hold refuses without an attested human decision.",
-      "file": "db/migrations/0088_booking_class_reservation.sql",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
       "original": "IF op->>'confirmation'='humanRequired' OR actor->>'channel'='WORKFLOW' THEN",
       "replacement": "IF op->>'confirmation'='humanRequired' THEN",
       "test": {
@@ -283,7 +283,7 @@
     {
       "name": "steward",
       "claim": "A correction consumes a distinct steward grant in company scope.",
-      "file": "db/migrations/0088_booking_class_reservation.sql",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
       "original": "IF command IN ('correctActuals','recordExisting') THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -385,7 +385,7 @@
     {
       "name": "kit-member-revision",
       "claim": "A stale final kit member leaves all original revisions and cursors intact.",
-      "file": "db/migrations/0088_booking_class_reservation.sql",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
       "original": "(m->>'bookingRevision')::integer)\n            AND (c.state",
       "replacement": "c.revision)\n            AND (c.state",
       "test": {
@@ -572,7 +572,7 @@
     {
       "name": "swap-target-company",
       "claim": "A readable replacement unit must belong to the booking company or be shared.",
-      "file": "db/migrations/0088_booking_class_reservation.sql",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
       "original": "OR target_company IS DISTINCT FROM locked_diary.company_id OR (target_company IS NOT NULL AND target_company IS DISTINCT FROM owner_company)",
       "replacement": "OR target_company IS DISTINCT FROM locked_diary.company_id",
       "test": {
@@ -606,7 +606,7 @@
     {
       "name": "kit-company",
       "claim": "Every member of a kit must resolve to the same company.",
-      "file": "db/migrations/0088_booking_class_reservation.sql",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
       "original": "IF (company_set AND company IS DISTINCT FROM group_company) OR (d.company_id",
       "replacement": "IF (d.company_id",
       "test": {

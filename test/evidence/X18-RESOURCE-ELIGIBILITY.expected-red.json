@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "X18-RESOURCE-ELIGIBILITY",
+  "entries": [
+    {
+      "name": "booking-eligibility-named",
+      "claim": "A waiting booking must use the committed attribute of its locked resource.",
+      "file": "db/migrations/0091_booking_resource_eligibility.sql",
+      "original": "THEN RAISE EXCEPTION 'booking.resourceIneligible'; END IF;",
+      "replacement": "THEN RETURN NEW; END IF;",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^eligibility rechecks a waiting hold against the committed candidate$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "eligibility rechecks a waiting hold against the committed candidate",
+          "expected": "waiting writer admitted an ineligible resource"
+        }
+      ]
+    },
+    {
+      "name": "booking-eligibility-owner",
+      "claim": "A reader must see the work record in its actual company.",
+      "file": "db/migrations/0091_booking_resource_eligibility.sql",
+      "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,work_company,b->>'ownerReadPermission',b->>'ownerEntity');",
+      "replacement": "NULL;",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^eligibility reads require the work grant in its own company$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "eligibility reads require the work grant in its own company",
+          "expected": "foreign work grant was bypassed"
+        }
+      ]
+    },
+    {
+      "name": "booking-eligibility-link",
+      "claim": "A related row in another company cannot qualify a shared resource.",
+      "file": "db/migrations/0091_booking_resource_eligibility.sql",
+      "original": "ELSE 'legal_entity_id IS NOT DISTINCT FROM $5' END;",
+      "replacement": "ELSE 'true' END;",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^eligibility offers use only live related records in the work company$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "eligibility offers use only live related records in the work company",
+          "expected": "foreign qualification leaked into offers"
+        }
+      ]
+    },
+    {
+      "name": "booking-eligibility-class",
+      "claim": "Each anonymous place must have a witness eligible for its own work.",
+      "file": "db/migrations/0091_booking_resource_eligibility.sql",
+      "original": "AND (e.allowed IS NULL OR x.key=ANY(e.allowed))",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^eligibility preserves a separate candidate set for each class promise$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "eligibility preserves a separate candidate set for each class promise",
+          "expected": "class offer counted an ineligible member"
+        }
+      ]
+    },
+    {
+      "name": "booking-eligibility-class-lock",
+      "claim": "An anonymous class hold must see a qualifying member edit that already holds its row lock.",
+      "file": "db/migrations/0091_booking_resource_eligibility.sql",
+      "original": "RETURN plans||coalesce(extra,'[]'::jsonb);",
+      "replacement": "RETURN plans;",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^eligibility locks unnamed member attributes during class admission$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "eligibility locks unnamed member attributes during class admission",
+          "expected": "class admission bypassed the unnamed member lock"
+        }
+      ]
+    }
+  ]
+}

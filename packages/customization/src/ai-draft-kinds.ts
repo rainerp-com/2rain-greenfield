@@ -1,6 +1,11 @@
 import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
+import {
+  ResourceBlockDraft,
+  ResourceEligibilityDraft,
+} from './booking-rules.js';
+import { BookingClassDraft } from './booking-class.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
 import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
@@ -150,6 +155,21 @@ export const DRAFTER_SELECTION_SCHEMAS = {
 } as const;
 
 export const DRAFTER_KINDS = {
+  declareResourceBlock: {
+    input: ResourceBlockDraft,
+    guidance:
+      'Prevent new bookings of a bookable resource while its required choice field has any selected value. Use the offered resource, field and choice value IDs. Existing bookings keep their release and recovery commands.',
+  },
+  declareResourceEligibility: {
+    input: ResourceEligibilityDraft,
+    guidance:
+      'For an offered hold, compare one candidate field with any of the selected work fields. A required match on the candidate itself refuses new demand when all selected work values are blank: no candidate is eligible. A related child or link list can only guide offers and automatic picks (required false).',
+  },
+  declareBookingClass: {
+    input: BookingClassDraft,
+    guidance:
+      'Reserve a quantity of interchangeable records now and assign individual members later. Choose the class and member record types, and the record type that owns the reservation (defaults to the class). Each takes an entityId. Specify a listed queryId or writePermission when ambiguous. Use class commands after activation to enroll individual records.',
+  },
   addRatePlanVersion: {
     input: member('addRatePlanVersion'),
     guidance:

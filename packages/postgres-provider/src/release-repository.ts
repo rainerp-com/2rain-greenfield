@@ -79,12 +79,14 @@ import {
 } from './board-admission.js';
 import {
   BOOKING_USAGE_QUERY_READER,
-  BOOKING_AVAILABILITY_QUERY_READER,
+  bookingAvailabilityReaderFloor,
   hasBookingAvailability,
   hasBookingUsage,
   bookingReaderFloor,
   BOOKING_CLASS_OPERATION_READER,
   hasBookingClasses,
+  hasBookingResourceBlocks,
+  hasBookingEligibility,
   bookingCatalogTerms,
   bookingUsageCatalogTerms,
   bookingDeclarationProblem,
@@ -1451,6 +1453,13 @@ function verifyFormulaProjectionReference(
           filteredAggregates: false,
           aggregateGates: false,
         };
+  const catalogQueryFloor = Math.max(
+    lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
+    lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
+    hasBookingAvailability(normalized)
+      ? bookingAvailabilityReaderFloor(normalized)
+      : 0,
+  );
   // OPEN-ITEM-1: the open-item reader is the operation floor below the
   // document-posting reader.
   const openItems =
@@ -1461,19 +1470,22 @@ function verifyFormulaProjectionReference(
     declaresOpenItems(
       parseNormalizedApplicationPackageJson(revision.desiredState),
     );
-  const concurrentFloor = hasLineFills(normalized)
-    ? LINE_FILL_OPERATION_READER
-    : lineTotals.aggregateGates
-      ? FILTERED_AGGREGATE_OPERATION_READER
-      : lineTotals.dateMaths
-        ? DATE_MATHS_OPERATION_READER
-        : hasBookingClasses(normalized)
-          ? BOOKING_CLASS_OPERATION_READER
-          : hasTransitionGuards(normalized)
-            ? TRANSITION_GUARD_OPERATION_READER
-            : lineTotals.chained
-              ? DERIVED_CHAIN_OPERATION_READER
-              : 0;
+  const concurrentFloor =
+    hasBookingEligibility(normalized) || hasBookingResourceBlocks(normalized)
+      ? bookingReaderFloor(normalized)
+      : hasLineFills(normalized)
+        ? LINE_FILL_OPERATION_READER
+        : lineTotals.aggregateGates
+          ? FILTERED_AGGREGATE_OPERATION_READER
+          : lineTotals.dateMaths
+            ? DATE_MATHS_OPERATION_READER
+            : hasBookingClasses(normalized)
+              ? BOOKING_CLASS_OPERATION_READER
+              : hasTransitionGuards(normalized)
+                ? TRANSITION_GUARD_OPERATION_READER
+                : lineTotals.chained
+                  ? DERIVED_CHAIN_OPERATION_READER
+                  : 0;
   const highFloors = openItemPostingReaderFloors(normalized, concurrentFloor);
   if (
     references.length !== Number(Boolean(declaring)) ||
@@ -1501,25 +1513,19 @@ function verifyFormulaProjectionReference(
                       : operationFloor >=
                         LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
-    // X12: the derived-total reader tops it.
-    // G13: a widened aggregate tops it.
-    (lineTotals.filteredAggregates
-      ? queryFloor !== FILTERED_AGGREGATE_QUERY_READER
-      : lineTotals.derivedTotals
-        ? queryFloor !== DERIVED_TOTAL_QUERY_READER
-        : hasBookingAvailability(normalized)
-          ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
-          : lineTotals.query
-            ? queryFloor !== ROLLUP_QUERY_READER
-            : declaresOptionalReadModelDependency(
-                  isRecord(normalized) ? normalized.queries : undefined,
-                )
-              ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
-              : hasBookingUsage(normalized)
-                ? queryFloor !== BOOKING_USAGE_QUERY_READER
-                : displays.length
-                  ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
-                  : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
+    (catalogQueryFloor
+      ? queryFloor !== catalogQueryFloor
+      : lineTotals.query
+        ? queryFloor !== ROLLUP_QUERY_READER
+        : declaresOptionalReadModelDependency(
+              isRecord(normalized) ? normalized.queries : undefined,
+            )
+          ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
+          : hasBookingUsage(normalized)
+            ? queryFloor !== BOOKING_USAGE_QUERY_READER
+            : displays.length
+              ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
+              : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
     (declaring &&
       (reference?.instanceId !==
         `${declaring.package.namespace}:projection.formula-rule` ||
