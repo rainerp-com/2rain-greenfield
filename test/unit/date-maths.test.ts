@@ -56,6 +56,7 @@ import {
   op as operation,
   type Authored,
 } from '../helpers/line-totals-fixture.js';
+import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 
 const ZONE = 'America/Toronto';
 const bind = (authored: Authored) =>
@@ -499,7 +500,9 @@ test('X7 validation: two date-times compare by instant; a literal or the busines
 });
 
 test('X7 compiler: date maths compiles, raises the operation floor to 19, and pins the targets out of every input', () => {
-  const result = compileRental(dateMathsAuthored());
+  // The composed fixture also declares the commerce readers, which sit above
+  // date maths; isolate it so the floor measures date maths alone.
+  const result = compileRental(withoutCommerceReaders(dateMathsAuthored()));
   assert.ok(
     result.status === 'compiled',
     JSON.stringify(result.status === 'compiled' ? null : result.diagnostics),
