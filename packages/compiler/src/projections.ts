@@ -1,3 +1,16 @@
+import { coupledScenarios } from './coupled-record-witness.js';
+import {
+  QUANTITY_ENTRY_OPERATION_READER,
+  quantityEntries,
+  quantityEntriesFor,
+  quantityOutputs,
+  type QuantityEntry,
+} from '../../canonical-model/src/quantity-entry.js';
+import {
+  CUSTODY_OPERATION_READER,
+  confirmedFactEntities,
+  declaresCustody,
+} from '../../canonical-model/src/custody.js';
 import {
   releaseRecordImports,
   scalarCreateProvisional,
@@ -439,37 +452,42 @@ export function lowerBaseProjectionPayloads(
                 : lineTotals.chained
                   ? DERIVED_CHAIN_OPERATION_READER
                   : 0;
-  const operationFloor =
-    openItemPostingReaderFloors(
-      verificationPackageRevision,
-      concurrentFloor,
-    )[0] ??
-    (declaresDocumentTaxes(verificationPackageRevision)
-      ? DOCUMENT_TAX_OPERATION_READER
-      : lineTransitionGuards(verificationPackageRevision).size > 0
-        ? LINE_TRANSITION_OPERATION_READER
-        : hasDocumentPosting(verificationPackageRevision)
-          ? DOCUMENT_POSTING_OPERATION_READER
-          : declaresOpenItems(verificationPackageRevision)
-            ? OPEN_ITEM_OPERATION_READER
-            : lineTotals.derived.size ||
-                lineTotals.createOnly.size ||
-                lineTotals.totalled.size ||
-                zeroComparesStoredMoney(verificationPackageRevision)
-              ? LINE_TOTALS_OPERATION_READER
-              : hasRecordTemplateBinding(verificationPackageRevision)
-                ? RECORD_TEMPLATE_OPERATION_READER
-                : hasBookingOperations(verificationPackageRevision)
-                  ? bookingReaderFloor(verificationPackageRevision)
-                  : formulaRules
-                    ? requiredFormulaValidationOperationReader(
-                        formulaRules.bindings.map(({ rule }) => rule),
-                      )
-                    : 'operationRoleNarrowings' in
-                          verificationPackageRevision &&
-                        verificationPackageRevision.operationRoleNarrowings
-                      ? 2
-                      : 1);
+  // X41: the custody reader tops the ladder.
+  // X39: the measured-entry reader tops the ladder, then X41's custody reader.
+  const operationFloor = quantityEntries(verificationPackageRevision).length
+    ? QUANTITY_ENTRY_OPERATION_READER
+    : declaresCustody(verificationPackageRevision)
+      ? CUSTODY_OPERATION_READER
+      : (openItemPostingReaderFloors(
+          verificationPackageRevision,
+          concurrentFloor,
+        )[0] ??
+        (declaresDocumentTaxes(verificationPackageRevision)
+          ? DOCUMENT_TAX_OPERATION_READER
+          : lineTransitionGuards(verificationPackageRevision).size > 0
+            ? LINE_TRANSITION_OPERATION_READER
+            : hasDocumentPosting(verificationPackageRevision)
+              ? DOCUMENT_POSTING_OPERATION_READER
+              : declaresOpenItems(verificationPackageRevision)
+                ? OPEN_ITEM_OPERATION_READER
+                : lineTotals.derived.size ||
+                    lineTotals.createOnly.size ||
+                    lineTotals.totalled.size ||
+                    zeroComparesStoredMoney(verificationPackageRevision)
+                  ? LINE_TOTALS_OPERATION_READER
+                  : hasRecordTemplateBinding(verificationPackageRevision)
+                    ? RECORD_TEMPLATE_OPERATION_READER
+                    : hasBookingOperations(verificationPackageRevision)
+                      ? bookingReaderFloor(verificationPackageRevision)
+                      : formulaRules
+                        ? requiredFormulaValidationOperationReader(
+                            formulaRules.bindings.map(({ rule }) => rule),
+                          )
+                        : 'operationRoleNarrowings' in
+                              verificationPackageRevision &&
+                            verificationPackageRevision.operationRoleNarrowings
+                          ? 2
+                          : 1));
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
@@ -1307,6 +1325,9 @@ function operationCatalogPayload(
     kind: 'operationCatalogPayload',
     operations: packageRevision.operations.map((operation) => ({
       confirmation: operation.confirmation,
+      ...('custody' in operation && operation.custody
+        ? { custody: operation.custody }
+        : {}),
       ...('booking' in operation && operation.booking
         ? { booking: operation.booking }
         : {}),
@@ -1362,7 +1383,8 @@ function operationCatalogPayload(
                 ? storageByEntity.get(operation.effect.entity.targetId)
                 : undefined,
               compilerSemanticProfileVersion,
-              'booking' in operation ||
+              'custody' in operation ||
+                'booking' in operation ||
                 openItems.operations.has(operation.operationId) ||
                 (operation.effect.kind === 'registeredCapabilityEffect' &&
                   operation.effect.capability.targetId ===
@@ -1371,6 +1393,10 @@ function operationCatalogPayload(
               templateOperations.has(operation.operationId),
               'entity' in operation.effect
                 ? {
+                    quantityEntries: quantityEntriesFor(
+                      original,
+                      operation.effect.entity.targetId,
+                    ),
                     derived: lineTotals.derived.get(
                       operation.effect.entity.targetId,
                     ),
@@ -2829,6 +2855,8 @@ function verificationPlanPayload(
       schemaVersion: VERIFICATION_SCENARIO_VERSION,
     });
   };
+  for (const scenario of coupledScenarios(packageRevision))
+    addScenario(scenario);
   for (const witness of formulaRules?.witnesses ?? []) {
     const operationId = witness.satisfying.invocation.operationId;
     const binding = formulaRules?.bindings.find(({ rule }) =>
@@ -2906,6 +2934,7 @@ function verificationPlanPayload(
   const coreWrittenFieldIds = new Set(
     [...openItems.protectedFields.values()].flatMap((fields) => [...fields]),
   );
+  const confirmedFacts = confirmedFactEntities(packageRevision);
   const coreWrittenEntityIds = new Set(
     [...openItems.operations.values()].flatMap((binding) =>
       binding.bindingVersion === 'openItem.apply/v1' ||
@@ -2914,6 +2943,7 @@ function verificationPlanPayload(
         : [],
     ),
   );
+  for (const entityId of confirmedFacts) coreWrittenEntityIds.add(entityId);
   for (const field of packageRevision.fields.filter(
     (entry) =>
       entry.lifecycle === 'active' &&
@@ -2973,6 +3003,7 @@ function verificationPlanPayload(
     (entry) =>
       entry.lifecycle === 'active' &&
       entry.archiveBehavior === 'restrict' &&
+      !confirmedFacts.has(entry.targetEntity.targetId) &&
       !coreWrittenEntityIds.has(entry.sourceEntity.targetId),
   )) {
     addScenario({
@@ -3036,6 +3067,7 @@ function operationInputContract(
     /** G13: a child transition under a widened aggregate locks its parent. */
     readonly transitionLocked?: readonly CompiledTotalledRelation[] | undefined;
     /** OPEN-ITEM-1: core-written role fields, out of every input. */
+    readonly quantityEntries?: readonly QuantityEntry[];
     readonly protectedIds?: ReadonlySet<string> | undefined;
   },
 ) {
@@ -3060,6 +3092,11 @@ function operationInputContract(
   );
   const fields = allFields.filter(
     (field) =>
+      !lineTotals.quantityEntries?.some(
+        (b) =>
+          b.entityId === field.entity.targetId &&
+          quantityOutputs(b).includes(field.fieldId),
+      ) &&
       !numberingOf(field) &&
       !derivedIds.has(field.fieldId) &&
       !createOnlyIds.has(field.fieldId) &&
@@ -3128,6 +3165,10 @@ function operationInputContract(
           : ['expectedRevision', 'recordId'];
   return {
     closedArgumentKeys,
+    ...(lineTotals.quantityEntries?.length &&
+    (writesFields || effectKind === 'restoreRecordEffect')
+      ? { quantityEntries: lineTotals.quantityEntries }
+      : {}),
     fields: writesFields
       ? fields.map((field) => ({
           bounds: {

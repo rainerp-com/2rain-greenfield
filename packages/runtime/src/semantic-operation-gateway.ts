@@ -1,5 +1,13 @@
 import { scalarCreateProvisional } from '../../canonical-model/src/record-import.js';
 import {
+  CustodyBinding,
+  CUSTODY_CAPABILITY,
+} from '../../canonical-model/src/custody.js';
+import {
+  quantityEntryPins,
+  type QuantityEntry,
+} from '../../canonical-model/src/quantity-entry.js';
+import {
   LINE_FILL_CAPABILITY,
   LineFillBinding,
   LineFillRefusal,
@@ -132,6 +140,7 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   /** OPEN-ITEM-1: the compiled binding an issue or apply executes by. */
   readonly openItem?: OpenItemOperationBinding;
   /** DOCUMENT-POSTING: the released document-posting binding. */
+  readonly custody?: CustodyBinding;
   readonly documentPosting?: DocumentPostingBinding;
   readonly effect: {
     readonly capability: {
@@ -244,6 +253,7 @@ export interface RegisteredOperationInputContract {
   /** Fields a create assigns on the server; none of them is an input. */
   readonly assignedFields?: readonly RegisteredOperationAssignedField[];
   /** ADR-0094: derived targets the server computes on create and update. */
+  readonly quantityEntries?: readonly QuantityEntry[];
   readonly derivedFields?: readonly CompiledDerivedField[];
   /** ADR-0094: fields an update refuses, named for the editor (update only). */
   readonly createOnlyFieldIds?: readonly string[];
@@ -1894,6 +1904,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'openItem') ? ['openItem'] : []),
       ...(Object.hasOwn(value, 'lineFill') ? ['lineFill'] : []),
       ...(Object.hasOwn(value, 'parentStates') ? ['parentStates'] : []),
+      ...(Object.hasOwn(value, 'custody') ? ['custody'] : []),
       ...(Object.hasOwn(value, 'documentPosting') ? ['documentPosting'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
     ],
@@ -1971,6 +1982,21 @@ export function assertPinnedOperationDefinition(
     )
       throw invalid(
         'open-item operation requires its released binding and the declared approval',
+      );
+  }
+  const custodyCapability =
+    value.effect.kind === 'registeredCapabilityEffect' &&
+    isRecord(value.effect.capability) &&
+    value.effect.capability.targetId === CUSTODY_CAPABILITY;
+  if (Object.hasOwn(value, 'custody') || custodyCapability) {
+    if (
+      !custodyCapability ||
+      value.tier !== 'o1' ||
+      value.confirmation !== 'humanRequired' ||
+      !CustodyBinding.safeParse(value.custody).success
+    )
+      throw invalid(
+        'A custody operation requires its released binding and human confirmation.',
       );
   }
   if (Object.hasOwn(value, 'documentPosting')) {
@@ -2388,7 +2414,12 @@ function assertOperationInputContract(
   const hasSystemInput = Object.hasOwn(value, 'systemInput');
   const hasAssignedFields = Object.hasOwn(value, 'assignedFields');
   const lineTotalKeys = (
-    ['createOnlyFieldIds', 'derivedFields', 'totalledRelations'] as const
+    [
+      'createOnlyFieldIds',
+      'derivedFields',
+      'totalledRelations',
+      'quantityEntries',
+    ] as const
   ).filter((key) => Object.hasOwn(value, key));
   assertExactKeys(
     value,
@@ -2443,6 +2474,8 @@ function assertOperationInputContract(
   }
   // ADR-0094 keys, each read exactly by the one shared reader.
   if (
+    (Object.hasOwn(value, 'quantityEntries') &&
+      !quantityEntryPins.safeParse(value.quantityEntries).success) ||
     (Object.hasOwn(value, 'derivedFields') &&
       parseCompiledDerivedFields(value.derivedFields) === null) ||
     (Object.hasOwn(value, 'createOnlyFieldIds') &&

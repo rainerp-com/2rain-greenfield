@@ -1,3 +1,4 @@
+import { declaredAggregateWrite } from './custody.js';
 import type { FormulaValidationFieldType } from './formula-validation-bindings.js';
 import {
   sameValidationValue,
@@ -128,11 +129,12 @@ export function aggregateShape(
       message:
         'A total reads the lines of one parent-scoped relation of its record type, or the records that link to it through one declared link.',
     };
-  // G13 fix round (B6): the line maximum is enforced on the generic child
-  // writes only. A server writer that inserts children itself never checks
-  // it, so a total over children such a writer inserts is refused until that
-  // writer enforces the cap.
-  if (directlyWrittenEntityIds(revision).has(relation.sourceEntity.targetId))
+  // A direct writer must enforce the line maximum under the parent lock.
+  // The declared bound applies only to the parent-scoped relation it uses.
+  const bound =
+    relation.ownership === 'parentScopedChild' ? declaration : undefined;
+  const childEntityId = relation.sourceEntity.targetId;
+  if (directlyWrittenEntityIds(revision, bound).has(childEntityId))
     return {
       status: 'refused',
       message:
@@ -144,7 +146,7 @@ export function aggregateShape(
     declaration,
     relation,
     source,
-    childEntityId: relation.sourceEntity.targetId,
+    childEntityId,
     operator,
     widened:
       source === 'link' ||
@@ -176,6 +178,7 @@ export function directlyWrittenEntityIds(
     PackageV6,
     'relations' | 'entities' | 'operations' | 'permissions' | 'queries'
   >,
+  bound?: Pick<RollupDeclaration, 'entityId' | 'relationId' | 'maximumLines'>,
 ): ReadonlySet<string> {
   const entities = new Map<string, PackageV6['entities'][number]>(
     revision.entities.map((entity) => [entity.entityId, entity] as const),
@@ -189,8 +192,23 @@ export function directlyWrittenEntityIds(
     revision.queries.map((query) => [query.queryId, query] as const),
   );
   const targets = new Set<string>();
+  const declaredWrites = new Set<string>();
   for (const operation of revision.operations) {
     if (operation.effect.kind !== 'registeredCapabilityEffect') continue;
+    const write = declaredAggregateWrite(operation);
+    if (write) {
+      // This writer inserts the parent. It caps its child only on the stated
+      // parent relation, under the lock used for that exact aggregate.
+      declaredWrites.add(write.parentEntityId);
+      if (
+        !bound ||
+        write.parentEntityId !== bound.entityId ||
+        write.relationId !== bound.relationId ||
+        write.maximumLines !== bound.maximumLines
+      )
+        declaredWrites.add(write.childEntityId);
+      continue;
+    }
     const resource = permissions.get(operation.permission.targetId)?.resource;
     if (resource) targets.add(resource.targetId);
     const readBack = queries.get(operation.readBack.targetId);
@@ -238,6 +256,7 @@ export function directlyWrittenEntityIds(
   }
   for (const application of roles.openItemApplications ?? [])
     out.add(application.entityId);
+  for (const id of declaredWrites) out.add(id);
   return out;
 }
 

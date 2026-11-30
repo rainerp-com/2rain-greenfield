@@ -1,3 +1,5 @@
+import { CustodyBinding } from './custody-schema.js';
+import { quantityEntrySchema } from './quantity-entry-schema.js';
 import { UniqueScopeSchema } from './unique-scope.js';
 import { PopupRevisionSchema } from './popup-actions.js';
 import {
@@ -3104,12 +3106,14 @@ const operationLabel = LabelSchema.optional();
 const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   label: operationLabel,
   booking: BookingOperationBinding.optional(),
+  custody: CustodyBinding.optional(),
   // DOCUMENT-POSTING: the general document-posting binding (slice 1).
   documentPosting: DocumentPostingBinding.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   label: operationLabel,
   booking: BookingOperationBinding.optional(),
+  custody: CustodyBinding.optional(),
   documentPosting: DocumentPostingBinding.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.
@@ -3597,6 +3601,11 @@ const v6NormalizedShape = {
     .max(128)
     .optional(),
   ...lineTotals,
+  quantityEntries: z
+    .array(quantityEntrySchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...openItems,
   ...documentTaxes,
   operationRoleNarrowings,
@@ -3754,6 +3763,11 @@ const v6AuthoredShape = {
     .max(128)
     .optional(),
   ...lineTotals,
+  quantityEntries: z
+    .array(quantityEntrySchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...openItems,
   ...documentTaxes,
   operationRoleNarrowings,

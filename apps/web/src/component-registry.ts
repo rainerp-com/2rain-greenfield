@@ -1,3 +1,5 @@
+import type { RecordInquirySection } from './record-inquiries.js';
+import type { RecordInquiry } from '../../../packages/runtime/src/record-inquiry.js';
 import { calendarRecordDates } from '../../../packages/runtime/src/calendar-window.js';
 import type { ImportTaskState } from '../../../packages/runtime/src/record-import.js';
 import type { ReleasedRecordImport } from '../../../packages/canonical-model/src/schemas.js';
@@ -230,6 +232,7 @@ export type SurfaceDataRenderState =
       readonly addressLayout?: LayoutBody;
       readonly addressMaps?: Readonly<Record<string, string>>;
       readonly documentsSection?: string;
+      readonly inquirySection?: RecordInquirySection;
       readonly receivingNavigation?: ReceivingNavigation;
       readonly composition?: CompositionData;
       readonly popupButtons?: string;
@@ -1875,7 +1878,8 @@ function renderLayoutDetailSection(
 function renderSections(context: SurfaceComponentContext): string {
   const documents =
     context.data?.status === 'READY'
-      ? (context.data.documentsSection ?? '')
+      ? renderRecordInquirySection(context.data.inquirySection) +
+        (context.data.documentsSection ?? '')
       : '';
   const layout =
     context.surface.layouts?.find((l) => l.body.mode === 'detail')?.body ??
@@ -4355,5 +4359,95 @@ export function renderRecordImportSlot(
           .map(([k, v]) => hidden(k, v))
           .join('')}</form>`
       : '<p>Correct the file or mapping and rehearse again.</p>')
+  );
+}
+
+const inquiryPrefix = 'inquiry.';
+function inquiryUrl(
+  base: URL,
+  queryId: string,
+  parameters: Record<string, string>,
+) {
+  const url = new URL(base);
+  for (const key of [...url.searchParams.keys()])
+    if (key.startsWith(inquiryPrefix)) url.searchParams.delete(key);
+  url.searchParams.set('inquiry', queryId);
+  for (const [key, value] of Object.entries(parameters))
+    if (value) url.searchParams.set(inquiryPrefix + key, value);
+  return url;
+}
+function recordInquiryContent(
+  url: URL,
+  queryId: string,
+  report: RecordInquiry,
+  allowed: Set<string>,
+): string {
+  const hidden = (key: string, value: string) =>
+    `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`;
+  const current = Object.fromEntries(
+    [...url.searchParams]
+      .filter(([k]) => k.startsWith(inquiryPrefix))
+      .map(([k, v]) => [k.slice(inquiryPrefix.length), v]),
+  );
+  const form = inquiryUrl(url, queryId, {});
+  // Changing the window starts an ordinary inquiry. A link keeps its explicit basis until edited.
+  const inputs = report.inputs
+    .map(
+      (i) =>
+        `<label>${escapeHtml(i.label)} <input name="${escapeHtml(inquiryPrefix + i.name)}" type="${i.type}" value="${escapeHtml(i.type === 'checkbox' ? 'yes' : i.value)}"${i.type === 'checkbox' && i.value === 'yes' ? ' checked' : ''}></label>`,
+    )
+    .join(' ');
+  const tables = report.tables
+    .map(
+      (t) =>
+        `<table><caption>${escapeHtml(t.label)}</caption><thead><tr>${t.columns.map((c) => '<th scope="col">' + escapeHtml(c) + '</th>').join('')}</tr></thead><tbody>${t.rows
+          .map(
+            (r) =>
+              '<tr>' +
+              r.cells
+                .map((c, i) => {
+                  const link =
+                    r.drill &&
+                    i === r.drill.column &&
+                    allowed.has(r.drill.queryId)
+                      ? inquiryUrl(url, r.drill.queryId, r.drill.parameters)
+                      : null;
+                  return (
+                    '<td>' +
+                    (link
+                      ? `<a href="${escapeHtml(link.pathname + link.search)}">${escapeHtml(c)}</a>`
+                      : escapeHtml(c)) +
+                    '</td>'
+                  );
+                })
+                .join('') +
+              '</tr>',
+          )
+          .join('')}</tbody></table>`,
+    )
+    .join('');
+  const next = report.next
+    ? inquiryUrl(url, queryId, { ...current, cursor: report.next })
+    : null;
+  return `<section><h3>${escapeHtml(report.title)}</h3><form method="get">${[...form.searchParams].map(([k, v]) => hidden(k, v)).join('')}${inputs} <button>Run report</button></form>${report.notes.map((n) => '<p>' + escapeHtml(n) + '</p>').join('')}${tables}${next ? `<a href="${escapeHtml(next.pathname + next.search)}">Next page</a>` : ''}</section>`;
+}
+
+function renderRecordInquirySection(section?: RecordInquirySection): string {
+  if (!section || (!section.links.length && !section.status)) return '';
+  const { url, links, page, status, allowed } = section;
+  const navigation = links.map(({ title, queryId }) => {
+    const href = inquiryUrl(url, queryId, {});
+    return `<a href="${escapeHtml(href.pathname + href.search)}">${escapeHtml(title)}</a>`;
+  });
+  return (
+    '<section class="panel"><h2>Reports</h2><nav aria-label="Record reports">' +
+    navigation.join(' · ') +
+    '</nav>' +
+    (page
+      ? recordInquiryContent(url, page.queryId, page.report, allowed)
+      : status
+        ? `<p role="status">${escapeHtml(status)}</p>`
+        : '') +
+    '</section>'
   );
 }
