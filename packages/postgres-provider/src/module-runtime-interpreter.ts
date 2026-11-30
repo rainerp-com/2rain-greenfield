@@ -2011,7 +2011,7 @@ async function validateSelectionSources(
  * The ranked rows and the fallback share a statement snapshot. A failed read
  * aborts the write. Only an empty set of matching ranked rows admits fallback.
  */
-async function readResolvedValue(
+export async function readResolvedValue(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,

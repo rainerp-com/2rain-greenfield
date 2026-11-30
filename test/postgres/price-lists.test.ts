@@ -7,7 +7,10 @@ import { documentEditor } from '../../apps/web/src/document-editor.js';
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { compileWorkflowUnattendedOperations } from '../../packages/postgres-provider/src/workflow-verification.js';
-import { ModuleRuntimeInterpreterError } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
+import {
+  ModuleRuntimeInterpreterError,
+  readResolvedValue,
+} from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import {
   fulfillmentColumn,
   fulfillmentTable,
@@ -16,6 +19,7 @@ import {
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
 import { copyRelationFixtureRow } from '../helpers/composed-application-suite.js';
 
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { workspaceRestricted } from '../../apps/web/src/workspace-entry.js';
 import {
   type SemanticRecordDto,
@@ -737,6 +741,111 @@ test(
         errors[1],
         'foreign and unknown parents must be indistinguishable',
       );
+      // Catalog currently shares these entity families across the tenant. Exercise
+      // the identical compiled lookup with an owner on either source independently.
+      await fixture.app.runtime.entry.run({ headers: {} }, async (view) => {
+        const createLine = parsePinnedOperationCatalog(
+          view.projections.operation.payload,
+        ).find(
+          (op) => op.operationId === ns + ':operation.sales_order_line_create',
+        )!;
+        assert.ok('inputContract' in createLine);
+        const rule = createLine.inputContract!.resolvedValues![0]!;
+        const listSource = entity('price_list'),
+          assignmentSource = entity('price_list_assignment');
+        const owner = entity('sales_order').legalEntity!;
+        const scoped = {
+          ...storage,
+          entities: storage.entities.map((e) =>
+            e === listSource || e === assignmentSource
+              ? { ...e, legalEntity: owner }
+              : e,
+          ),
+        };
+        const client = await fixture.pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(
+            "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+            [
+              fixture.app.runtime.identity.tenantId,
+              fixture.app.runtime.identity.environmentId,
+            ],
+          );
+          for (const e of [listSource, assignmentSource]) {
+            await client.query(
+              `ALTER TABLE ${fulfillmentTable(e)} ADD COLUMN ${quote(owner.column)} uuid`,
+            );
+            await client.query(
+              `GRANT SELECT (${quote(owner.column)}) ON ${fulfillmentTable(e)} TO north_star_module_runtime`,
+            );
+            await client.query(
+              `UPDATE ${fulfillmentTable(e)} SET ${quote(owner.column)}=$1`,
+              [fixture.scope],
+            );
+          }
+          await client.query(
+            `UPDATE ${fulfillmentTable(company)} SET ${quote(fulfillmentColumn(company, 'legal_entity_lists_only'))}=true WHERE record_id=$1`,
+            [fixture.scope],
+          );
+          const lookup = async () => {
+            await client.query('SET LOCAL ROLE north_star_module_runtime');
+            try {
+              return await readResolvedValue(
+                client,
+                scoped,
+                entity('sales_order_line'),
+                rule,
+                {
+                  recordId: randomUUID(),
+                  expectedRevision: null,
+                  patch: {},
+                  systemInput: null,
+                  relations: { [rule.parentRelationId]: order.recordId },
+                },
+                {
+                  [rule.referenceFieldId]: fixture.item,
+                  [rule.rows.quantityFieldId]: '4',
+                },
+                fixture.scope,
+              );
+            } finally {
+              await client.query('RESET ROLE');
+            }
+          };
+          assert.equal((await lookup())?.table, wholesale);
+          const refusals: string[] = [];
+          for (const source of [listSource, assignmentSource]) {
+            for (const ownerId of [foreignCompany, randomUUID()]) {
+              await client.query(
+                `UPDATE ${fulfillmentTable(source)} SET ${quote(owner.column)}=$1`,
+                [ownerId],
+              );
+              await assert.rejects(lookup(), (error) => {
+                assert.ok(error instanceof ModuleRuntimeInterpreterError);
+                assert.equal(error.code, 'PRICE_UNRESOLVED');
+                refusals.push(JSON.stringify([error.message, error]));
+                return true;
+              });
+            }
+            await client.query(
+              `UPDATE ${fulfillmentTable(source)} SET ${quote(owner.column)}=$1`,
+              [fixture.scope],
+            );
+          }
+          assert.equal(
+            new Set(refusals).size,
+            1,
+            'foreign and unknown source owners must be indistinguishable',
+          );
+        } finally {
+          try {
+            await client.query('ROLLBACK');
+          } finally {
+            client.release();
+          }
+        }
+      });
       const release = await fixture.invoke('sales_order_release', {
         recordId: order.recordId,
         expectedRevision: order.revision,
