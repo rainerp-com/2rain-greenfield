@@ -16757,3 +16757,93 @@ test('SECTION-BLOCKS-s1: the purchase order, sales order and shipment pages and 
     'a change to these pages or to a command response from them must be deliberate: regenerate with SECTION_BLOCKS_GOLDEN_WRITE=1',
   );
 });
+
+test('UX-EMPTY-WORDING: New follows create eligibility on both list renderers and archived items remain reachable from Inventory value', async () => {
+  const f = await orderEntryWitness();
+  const id = (kind: string, local: string) => `${f.ns}:${kind}.${local}`;
+  const open = async (local: string, company?: string) =>
+    renderSurfaceRuntimeWithData(
+      f.view,
+      `/?${new URLSearchParams({ surface: id('surface', local), ...(company ? { collectionCompany: company } : {}) }).toString()}`,
+      f.gateways,
+    );
+  // A list whose record type can be created and archived keeps both controls.
+  const editable = await open('item_list');
+  assert.equal(editable.statusCode, 200);
+  assert.match(editable.html, /class="primary-action"[^>]*>New</u);
+  assert.match(editable.html, /data-archive-view="hidden"/u);
+  assert.doesNotMatch(editable.html, /data-empty-create/u);
+  // Archive every item: the default view is now empty.
+  for (const [recordId, row] of f.executor.rows)
+    if (row.entityId === id('entity', 'item'))
+      f.executor.rows.set(recordId, { ...row, archived: true });
+  // The empty state and the heading open the same form.
+  const empty = await open('item_list');
+  assert.equal(empty.statusCode, 200);
+  const heading = /<a class="primary-action" href="([^"]+)">New<\/a>/u.exec(
+    empty.html,
+  );
+  assert.ok(heading, 'the heading offers New');
+  const inEmpty =
+    /data-list-empty="view"[\s\S]*?<a class="primary-action" data-empty-create href="([^"]+)">New [^<]+<\/a>/u.exec(
+      empty.html,
+    );
+  assert.ok(inEmpty, 'the empty state offers its own New link');
+  assert.equal(inEmpty[1], heading[1]);
+  assert.doesNotMatch(empty.html, /Records appear here as soon as/u);
+  f.ineligibleOperationOffers.add(id('operation', 'item_create'));
+  const denied = await open('item_list');
+  assert.equal(denied.statusCode, 200);
+  assert.match(denied.html, /data-list-empty="view"/u);
+  assert.doesNotMatch(
+    denied.html,
+    /class="primary-action"[^>]*>New<|data-empty-create/u,
+  );
+
+  const tax = await open('tax_code_list');
+  assert.equal(tax.statusCode, 200);
+  const taxFormHref = /<a class="primary-action" href="([^"]+)">New<\/a>/u.exec(
+    tax.html,
+  )?.[1];
+  assert.ok(taxFormHref?.includes('tax_code_form'));
+  assert.match(tax.html, /data-list-zero-input="true"/u);
+  assert.equal(
+    /data-empty-create href="([^"]+)"/u.exec(tax.html)?.[1],
+    taxFormHref,
+  );
+  const searched = await renderSurfaceRuntimeWithData(
+    f.view,
+    `/?surface=${encodeURIComponent(id('surface', 'tax_code_list'))}&q=absent`,
+    f.gateways,
+  );
+  assert.match(searched.html, /No records match this view/u);
+  assert.doesNotMatch(searched.html, /data-empty-create|Start the first/u);
+
+  f.ineligibleOperationOffers.clear();
+  const valuation = new URLSearchParams({
+    surface: id('surface', 'inventory_value_list'),
+    [id('parameter', 'inventory_value_list_company')]: f.scopes[0]!,
+  });
+  const readOnly = await renderSurfaceRuntimeWithData(
+    f.view,
+    `/?${valuation}`,
+    f.gateways,
+  );
+  assert.equal(readOnly.statusCode, 200);
+  assert.match(readOnly.html, /data-platform-slot="list:title"/u);
+  assert.doesNotMatch(readOnly.html, /class="primary-action"[^>]*>New</u);
+  const archiveHref =
+    /data-archive-view="hidden" href="([^"]+)">Show archived<\/a>/u.exec(
+      readOnly.html,
+    )?.[1];
+  assert.ok(archiveHref);
+  const archived = await renderSurfaceRuntimeWithData(
+    f.view,
+    archiveHref.replaceAll('&amp;', '&'),
+    f.gateways,
+  );
+  assert.equal(archived.statusCode, 200);
+  assert.ok(archived.html.includes(`data-record-id="${f.item}"`));
+  assert.match(archived.html, /data-archive-view="shown"/u);
+  assert.doesNotMatch(readOnly.html, /data-empty-create/u);
+});

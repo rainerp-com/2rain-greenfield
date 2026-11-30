@@ -87,6 +87,7 @@ import {
 import {
   offeredSurfaceOperations,
   renderSurfaceRuntime,
+  taskRecoveryNotice,
 } from '../src/surface-runtime.js';
 import {
   INTENT_RENDERED_ARITY,
@@ -304,6 +305,18 @@ test('app-server runtime refusal boundary red: a provider loader import is refus
   );
 });
 
+test('the standalone task recovery page identifies an uncertain commit beside the retry action', () => {
+  const response = taskRecoveryNotice('/?surface=task', {
+    taskToken: 'retry-token',
+  });
+  assert.equal(response.statusCode, 409);
+  assert.match(
+    response.html,
+    /data-message-reference>Reference: COMPOSITION_UNCERTAIN<\/p>/u,
+  );
+  assert.match(response.html, /name="taskStage" value="retry"/u);
+});
+
 test('every typed runtime-view refusal crosses the HTTP boundary with its code', async () => {
   assert.deepEqual(PROVIDER_CODES_MISSING_FROM_RUNTIME, {});
   assert.deepEqual(RUNTIME_CODES_MISSING_FROM_PROVIDER, {});
@@ -360,12 +373,15 @@ test('every typed runtime-view refusal crosses the HTTP boundary with its code',
       assert.match(html, /data-status-role="blocked"/u, code);
       assert.match(
         html,
-        /<h1 data-message-sentence>Runtime view refused<\/h1>/u,
+        /<h1 data-message-sentence>Your app could not be opened<\/h1>/u,
         code,
       );
       assert.match(
         html,
-        new RegExp(`<code data-message-subject>${code}</code>`, 'u'),
+        new RegExp(
+          `data-message-reference>Reference: <code data-message-subject>${code}</code></p>`,
+          'u',
+        ),
         code,
       );
       assert.match(
@@ -2704,11 +2720,12 @@ test('WAREHOUSE-MODE: a launcher renders large tiles and one scan field that wor
   // a target far above 44px; the scan field and its action are as tall as a
   // thumb, and the action fills the width at phone size.
   for (const rule of [
-    '.launcher-tiles ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))',
+    '.launcher-tiles ul{display:flex;flex-wrap:wrap;gap:1px',
+    '.launcher-tiles li{display:flex;flex:1 1 calc(25% - 1px)',
     '.launcher-tile{position:relative;display:grid;align-content:start;gap:4px;width:100%;min-height:88px',
     '.launcher-scan__field input{min-height:44px',
     '.launcher-action button{min-height:44px}',
-    '.launcher-tiles ul{grid-template-columns:repeat(2,minmax(0,1fr))}',
+    '.launcher-tiles li{flex-basis:calc(50% - 1px)}',
     '.launcher-action button{width:100%}',
     // The action is a Task's primary action: at phone width it sticks to the
     // bottom of the screen, as every Task's does.
@@ -2789,6 +2806,26 @@ test('unknown surface and malformed projection fail as rendered diagnostics', as
     const unknown = renderSurfaceRuntime(view, '/?surface=not-in-release');
     assert.equal(unknown.statusCode, 404);
     assert.match(unknown.html, /UNKNOWN_SURFACE/);
+    // UX-EMPTY-WORDING: plain words, the code kept as a muted reference line
+    // (support needs it), no engineering vocabulary and no invented company.
+    assert.match(
+      unknown.html,
+      /<h1 data-message-sentence>Page not found<\/h1>/u,
+    );
+    assert.match(unknown.html, /Something went wrong/u);
+    assert.match(
+      unknown.html,
+      /<p class="message-reference" data-message-reference>Reference: UNKNOWN_SURFACE<\/p>/u,
+    );
+    const message = /<section class="diagnostic[\s\S]*?<\/section>/u.exec(
+      unknown.html,
+    )?.[0];
+    assert.ok(message, 'the page-level message renders');
+    assert.doesNotMatch(
+      message,
+      /Surface not found|pinned release|Release diagnostic/iu,
+    );
+    assert.doesNotMatch(unknown.html, /<strong>2rain<\/strong>/u);
   });
 
   const temporaryDirectory = mkdtempSync(join(tmpdir(), 'g1-p7-surface-'));
@@ -3284,7 +3321,7 @@ function assertRuntimeViewUnavailable(html: string, specimen: string): void {
   assert.match(html, /data-status-role="blocked"/u, specimen);
   assert.match(
     html,
-    /<h1 data-message-sentence>Application shell unavailable<\/h1>/u,
+    /<h1 data-message-sentence>Your app is not available<\/h1>/u,
     specimen,
   );
   assert.match(
