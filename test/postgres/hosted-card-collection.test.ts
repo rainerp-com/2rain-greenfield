@@ -233,12 +233,18 @@ test('hosted card collection settles a declared invoice', async () => {
             principal: actor,
           },
           async (account) => {
-            await pool.query(
-              `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
-          SELECT tenant_id,environment_id,role_id,x,'northstar.runtime:connector.hosted_card' FROM platform.current_policy_memberships
-          CROSS JOIN unnest(ARRAY['northstar.runtime:permission.card_collect','northstar.runtime:permission.card_merchant_enable']) x WHERE membership_id=$1`,
-              [account.membership],
+            const grant = async (permission: string) =>
+              pool.query(
+                "INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) SELECT tenant_id,environment_id,role_id,$2,'northstar.runtime:connector.hosted_card' FROM platform.current_policy_memberships WHERE membership_id=$1",
+                [account.membership, permission],
+              );
+            await grant('northstar.runtime:permission.card_collect');
+            await assert.rejects(
+              run((v) => gateway.proposeMerchant(v, COMPANY)),
+              /card.unavailable/u,
+              'collection authority enabled a merchant',
             );
+            await grant('northstar.runtime:permission.card_merchant_enable');
             const confirm = (
               kind: string,
               id: string,
@@ -431,10 +437,23 @@ test('hosted card collection settles a declared invoice', async () => {
             const first = await incoming(event);
             const again = await incoming(event);
             assert.equal(again, first);
-            const redelivery = await incoming({
-              ...event,
-              eventId: randomUUID(),
-            });
+            const rotated = {
+              ...route,
+              keyVersion: 'synthetic-2',
+              verificationKey: randomBytes(32),
+            };
+            const reSigned = provider.sign(
+              { ...event, eventId: randomUUID() },
+              rotated,
+            );
+            const redelivery = await acceptHostedCapture(
+              pools[2]!,
+              installation,
+              rotated,
+              reSigned.body,
+              reSigned.signature,
+              Date.now(),
+            );
             const outcomes = await Promise.all(
               [first, redelivery].map((id) =>
                 completeHostedCapture(pools[3]!, id),
@@ -997,11 +1016,13 @@ test('hosted card collection settles a declared invoice', async () => {
             );
             const second = await run((v) =>
               gateway.prepare(v, b, APPLY, another, 2, clientKey),
+            ).catch(() =>
+              assert.fail('company-scoped key was rejected or reused'),
             );
             assert.notEqual(
               second,
               occurrence,
-              'company request key returned another company occurrence',
+              'company-scoped key was rejected or reused',
             );
             assert.equal(
               await run((v) =>

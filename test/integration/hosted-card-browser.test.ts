@@ -25,12 +25,25 @@ test('a payer reviews one fixed synthetic checkout and redelivery retains the ca
     verificationKey: randomBytes(32),
   };
   const events: CardCapture[] = [];
-  const server = fakeHostedCheckout(provider, async (event) => {
-    const { body, signature } = provider.sign(event, route);
-    events.push(
-      verifyHostedCardCapture(route, body, signature, Date.now()).event,
-    );
-  });
+  const installation = randomUUID();
+  const deliveries: CardCapture[] = [];
+  const server = fakeHostedCheckout(
+    provider,
+    async (event) => {
+      const { body, signature } = provider.sign(event, route);
+      events.push(
+        verifyHostedCardCapture(route, body, signature, Date.now()).event,
+      );
+    },
+    {
+      installation,
+      accept: async (body, signature) => {
+        deliveries.push(
+          verifyHostedCardCapture(route, body, signature, Date.now()).event,
+        );
+      },
+    },
+  );
   try {
     assert.throws(
       () => hostedCardProvider('live', directory, Date.now),
@@ -86,6 +99,27 @@ test('a payer reviews one fixed synthetic checkout and redelivery retains the ca
       );
       assert.equal(events[0]!.capturedAt, events[1]!.capturedAt);
       assert.notEqual(events[0]!.eventId, events[1]!.eventId);
+      const event = events[0]!;
+      const endpoint = origin + '/capture/' + installation;
+      const send = (signed: ReturnType<typeof provider.sign>) =>
+        page.request.post(endpoint, {
+          data: signed.body,
+          headers: { 'x-fake-signature': signed.signature },
+        });
+      assert.equal(
+        (
+          await send(
+            provider.sign(event, {
+              ...route,
+              verificationKey: randomBytes(32),
+            }),
+          )
+        ).status(),
+        400,
+      );
+      assert.equal(deliveries.length, 0);
+      assert.equal((await send(provider.sign(event, route))).status(), 202);
+      assert.deepEqual(deliveries, [event]);
     } finally {
       await browser.close();
     }

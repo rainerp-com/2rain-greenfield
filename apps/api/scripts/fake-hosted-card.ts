@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { randomBytes } from 'node:crypto';
-import { open, readFile } from 'node:fs/promises';
+import { mkdir, open, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   fakeCardHost,
@@ -62,6 +62,7 @@ async function main() {
       await dispatchHostedLink(pool, scope, provider);
       return;
     }
+    await mkdir(directory, { recursive: true, mode: 0o700 });
     const keyPath = join(directory, 'synthetic-verification');
     // Installation-local fake key. Concurrent initializers never overwrite it.
     try {
@@ -82,17 +83,23 @@ async function main() {
       keyVersion: 'synthetic-1',
       verificationKey,
     };
-    const server = fakeHostedCheckout(provider, async (event) => {
-      const signed = provider.sign(event, route);
-      await acceptHostedCapture(
+    const accept = (body: Buffer, signature: string) =>
+      acceptHostedCapture(
         pool,
         scope.installation,
         route,
-        signed.body,
-        signed.signature,
+        body,
+        signature,
         Date.now(),
       );
-    });
+    const server = fakeHostedCheckout(
+      provider,
+      async (event) => {
+        const signed = provider.sign(event, route);
+        await accept(signed.body, signed.signature);
+      },
+      { installation: scope.installation, accept },
+    );
     server.listen(Number(new URL(origin).port), '127.0.0.1');
     server.once('close', () => {
       void pool.end();

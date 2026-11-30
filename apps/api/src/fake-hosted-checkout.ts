@@ -1,4 +1,8 @@
-import { createServer } from 'node:http';
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from 'node:http';
 import {
   hostedCardProvider,
   type FakeHostedCardProvider,
@@ -9,9 +13,21 @@ import {
 export function fakeHostedCheckout(
   provider: FakeHostedCardProvider,
   deliver: (event: CardCapture) => Promise<void>,
+  callback?: {
+    installation: string;
+    accept: (body: Buffer, signature: string) => Promise<unknown>;
+  },
 ) {
   return createServer((req, res) => {
     res.setHeader('cache-control', 'no-store');
+    if (
+      callback &&
+      req.url === '/capture/' + callback.installation &&
+      req.method === 'POST'
+    ) {
+      void receive(req, res, callback.accept);
+      return;
+    }
     res.setHeader('referrer-policy', 'same-origin');
     res.setHeader(
       'content-security-policy',
@@ -68,4 +84,39 @@ export function fakeCardHost(config: { directory: string; origin: string }) {
     origin: url.origin,
     provider: hostedCardProvider('fake', config.directory, Date.now),
   };
+}
+
+// The host selects exactly one registered installation. Preserve the original
+// bytes through verification and acknowledge only a committed inbox entry.
+async function receive(
+  req: IncomingMessage,
+  res: ServerResponse,
+  accept: (body: Buffer, signature: string) => Promise<unknown>,
+) {
+  const signature = req.headers['x-fake-signature'];
+  if (typeof signature !== 'string' || signature.length > 96) {
+    res.writeHead(400).end();
+    return;
+  }
+  try {
+    const parts: Buffer[] = [];
+    let size = 0;
+    for await (const part of req) {
+      const bytes = Buffer.isBuffer(part) ? part : Buffer.from(part);
+      size += bytes.length;
+      if (size > 8192) {
+        res.writeHead(413).end();
+        return;
+      }
+      parts.push(bytes);
+    }
+    await accept(Buffer.concat(parts, size), signature);
+    res.writeHead(202).end();
+  } catch (error) {
+    const invalid =
+      error instanceof SyntaxError ||
+      (error instanceof Error &&
+        (error.name === 'ZodError' || error.message.startsWith('card.')));
+    res.writeHead(invalid ? 400 : 503).end();
+  }
 }

@@ -1,0 +1,366 @@
+{
+  "version": 1,
+  "packet": "X15-CARD-PAYMENTS-S1",
+  "entries": [
+    {
+      "name": "hosted-card-signature",
+      "claim": "Only authenticated bytes can enter the capture inbox.",
+      "file": "packages/postgres-provider/src/hosted-card-provider.ts",
+      "original": "if (!timingSafeEqual(expected, Buffer.from(match[2]!, 'hex')))",
+      "replacement": "if (expected.length === 0 && !timingSafeEqual(expected, Buffer.from(match[2]!, 'hex')))",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "forged capture was accepted"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-amount",
+      "claim": "The settlement requires the reviewed amount.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "col.minor IS DISTINCT FROM gross THEN",
+      "replacement": "false AND col.minor IS DISTINCT FROM gross THEN",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "signed minor mismatch escaped quarantine"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-currency",
+      "claim": "The settlement requires the reviewed currency.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "col.currency IS DISTINCT FROM ccy THEN",
+      "replacement": "false AND col.currency IS DISTINCT FROM ccy THEN",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "signed currency mismatch escaped quarantine"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-merchant",
+      "claim": "Only the merchant enrolled on this installation can attest.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "installation=installation_id AND merchant=merchant_id AND enabled_by IS NOT NULL",
+      "replacement": "installation=installation_id AND enabled_by IS NOT NULL AND merchant_id IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "wrong merchant entered another installation inbox"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-company-status",
+      "claim": "A pooled status read must select the requested company.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "(col.tenant_id,col.environment_id,col.company_id,col.invoice)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,target)",
+      "replacement": "(col.tenant_id,col.environment_id,col.company_id,col.invoice)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),col.company_id,target)",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "another company exposed a payment status"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-request-scope",
+      "claim": "A reused client key creates a distinct occurrence per company.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "(tenant_id,environment_id,company_id,client_key)=(t,e,c,client_request)",
+      "replacement": "(tenant_id,environment_id,company_id,client_key)=(t,e,company_id,client_request)",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "company-scoped key was rejected or reused"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-live-authority",
+      "claim": "A revoked company membership cannot replay a stored request.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "IF NOT north_star_internal.card_authorized(t,e,p,c,'northstar.runtime:permission.card_collect') THEN",
+      "replacement": "IF false AND NOT north_star_internal.card_authorized(t,e,p,c,'northstar.runtime:permission.card_collect') THEN",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "revoked company returned a saved occurrence"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-confirmation",
+      "claim": "Only a committed clerk instruction can reach checkout.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "AND (status='confirmed' OR (status='sending' AND lease_until<=observed)) AND proof IS NOT NULL AND outbox_id IS NOT NULL",
+      "replacement": "AND (status IN ('draft','confirmed') OR (status='sending' AND lease_until<=observed))",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "a draft reached the provider"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-retry-key",
+      "claim": "A lost response retains the original provider idempotency key.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "'providerKey',col.occurrence",
+      "replacement": "'providerKey',gen_random_uuid()",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "retry created a second provider checkout"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-retry-window",
+      "claim": "An unknown expired delivery stays held.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "observed>=col.expires_at OR observed>=col.first_send+interval '23 hours'",
+      "replacement": "observed>=col.expires_at",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "expired provider retry reached checkout"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-atomic",
+      "claim": "A failure before the application rolls back issue, number and journal.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "PERFORM north_star_internal.card_apply_capture(col,ev,app_id,apply_inv,before_target,number);",
+      "replacement": "<<partial>> BEGIN PERFORM north_star_internal.card_apply_capture(col,ev,app_id,apply_inv,before_target,number); EXCEPTION WHEN raise_exception THEN NULL; END;",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "failed application left an orphan numbered receipt"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-revision",
+      "claim": "Capture checks the reviewed target revision under lock.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "OR (dst->>'revision')::bigint IS DISTINCT FROM col.invoice_revision",
+      "replacement": "OR (false AND (dst->>'revision')::bigint IS DISTINCT FROM col.invoice_revision)",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "changed target revision settled without fresh approval"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-posting-day",
+      "claim": "An overnight capture requires a new civil-date decision.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "IF north_star_internal.ledger_business_day(col.company_id,ev.captured_at) IS DISTINCT FROM col.posting_day THEN",
+      "replacement": "IF false AND north_star_internal.ledger_business_day(col.company_id,ev.captured_at) IS DISTINCT FROM col.posting_day THEN",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "next-day capture booked on the old civil date"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-books",
+      "claim": "A posted receipt cannot settle an unposted invoice.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "IF posted IS DISTINCT FROM (preview->>'disposition'='posted') THEN",
+      "replacement": "IF false AND posted IS DISTINCT FROM (preview->>'disposition'='posted') THEN",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "pre-books debt obtained a payable draft"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-funding",
+      "claim": "A captured, unapplied receipt still refuses generic Void.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "WHERE (col.tenant_id,col.environment_id,col.receipt)=(t,e,id)",
+      "replacement": "WHERE (col.tenant_id,col.environment_id,col.receipt)=(t,e,id) AND false",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "generic Void reversed captured funds"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-row-guard",
+      "claim": "The released funding guard still protects the draft after rollback.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "IF NOT FOUND THEN IF TG_OP='DELETE' THEN RETURN OLD; END IF; RETURN NEW; END IF;",
+      "replacement": "IF NOT FOUND OR TG_OP='UPDATE' THEN IF TG_OP='DELETE' THEN RETURN OLD; END IF; RETURN NEW; END IF;",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "raw update reached the funded draft after rollback"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-event-digest",
+      "claim": "A changed digest under one event identity goes to review.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "IF EXISTS(SELECT FROM platform.card_inbox WHERE installation=installation_id AND event_id=event_key) THEN",
+      "replacement": "IF false AND EXISTS(SELECT FROM platform.card_inbox WHERE installation=installation_id AND event_id=event_key) THEN",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "changed event escaped review"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-redelivery",
+      "claim": "Duplicate events return the committed result after Unapply.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "IF EXISTS(SELECT FROM platform.card_settlements WHERE (occurrence,merchant,payment_id)=(col.occurrence,ev.merchant,ev.payment_id)) THEN RETURN 'booked'; END IF;",
+      "replacement": "IF EXISTS(SELECT FROM platform.card_settlements WHERE (occurrence,merchant,payment_id)=(col.occurrence,ev.merchant,ev.payment_id)) THEN RETURN 'review'; END IF;",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "economic redelivery lost the committed receipt"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-rollback",
+      "claim": "A rolled-back release cannot redeem a pending capture.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "IF NOT FOUND THEN RAISE EXCEPTION 'card.releaseChanged'; END IF;",
+      "replacement": "IF NOT FOUND THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "rollback hid pending funds"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-merchant-authority",
+      "claim": "Collector authority alone cannot enable a merchant.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "IF NOT north_star_internal.card_authorized(t,e,north_star_internal.address_principal(),c,'northstar.runtime:permission.card_merchant_enable')",
+      "replacement": "IF NOT north_star_internal.card_authorized(t,e,north_star_internal.address_principal(),c,'northstar.runtime:permission.card_collect')",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "collection authority enabled a merchant"
+        }
+      ]
+    }
+  ]
+}
