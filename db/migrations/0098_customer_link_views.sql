@@ -91,9 +91,7 @@ DO $$ DECLARE tab text; BEGIN
     EXECUTE format('REVOKE ALL ON platform.%I FROM PUBLIC',tab);
     EXECUTE format('CREATE POLICY identity_scope ON platform.%I TO north_star_identity
       USING (tenant_id=nullif(current_setting(''north_star.tenant_id'',true),'''')::uuid
-        AND environment_id=nullif(current_setting(''north_star.environment_id'',true),'''')::uuid)',tab);
-  END LOOP;
-END $$;
+        AND environment_id=nullif(current_setting(''north_star.environment_id'',true),'''')::uuid)',tab); END LOOP; END $$;
 GRANT SELECT ON platform.contact_realms,platform.contact_accounts,platform.contact_credentials,
   platform.contact_enrollments,platform.contact_grants,platform.contact_ceremonies TO north_star_identity;
 GRANT INSERT ON platform.contact_credentials,platform.contact_ceremonies TO north_star_identity;
@@ -134,8 +132,7 @@ DECLARE storage jsonb; target jsonb; recipient jsonb; rel jsonb; BEGIN
     INTO contact_id USING t,e,co,record_key;
   IF contact_id IS NULL OR platform.document_record_revision(t,e,storage,contact_type,
     CASE WHEN recipient ? 'legalEntity' THEN co::text ELSE 'shared' END,contact_id,NULL,NULL,true) IS NULL THEN RETURN; END IF;
-  RETURN NEXT;
-END $$;
+  RETURN NEXT; END $$;
 
 CREATE FUNCTION platform.contact_version_allowed(g platform.contact_grants,link jsonb) RETURNS boolean
 LANGUAGE sql SET search_path=pg_catalog,pg_temp AS $$
@@ -182,8 +179,7 @@ DECLARE g platform.contact_grants; a platform.contact_accounts; binding record; 
     OR NOT platform.contact_version_allowed(g,binding.link) THEN RETURN NULL; END IF;
   observed:=platform.staff_observed_time();
   IF observed IS NULL OR observed<g.issued_at OR observed>=g.expires_at THEN RETURN NULL; END IF;
-  RETURN g;
-END $$;
+  RETURN g; END $$;
 
 CREATE FUNCTION platform.contact_redeem(t uuid,e uuid,co uuid,subject uuid,locator uuid,epoch uuid,
   issuer uuid,audience text,kid text,deadline timestamptz,handle bytea,auth uuid) RETURNS boolean
@@ -200,8 +196,7 @@ DECLARE g platform.contact_grants; observed timestamptz; BEGIN
     ON CONFLICT DO NOTHING;
   IF NOT FOUND THEN RETURN false; END IF;
   PERFORM platform.contact_grant_event(g,'redeem',subject,auth);
-  RETURN true;
-END $$;
+  RETURN true; END $$;
 
 CREATE FUNCTION platform.contact_read(handle bytea,epoch uuid)
 RETURNS TABLE(bytes bytea,label text,version uuid,receipt uuid)
@@ -213,8 +208,7 @@ DECLARE s platform.contact_sessions; g platform.contact_grants; observed timesta
   IF g.grant_id IS NULL THEN
     SELECT * INTO g FROM platform.contact_grants WHERE grant_id=s.grant_id;
     PERFORM platform.contact_grant_event(g,'refuse',g.account_id,s.authentication_id);
-    RETURN;
-  END IF;
+    RETURN; END IF;
   observed:=platform.staff_observed_time();
   IF observed IS NULL OR observed<s.authenticated_at OR observed>=s.expires_at THEN RETURN; END IF;
   SELECT b.bytes,v.file_name,v.version_id INTO STRICT bytes,label,version FROM platform.document_versions v
@@ -223,8 +217,7 @@ DECLARE s platform.contact_sessions; g platform.contact_grants; observed timesta
       (g.tenant_id,g.environment_id,g.company_id::text,g.record_id,g.entity_id,g.version_id,g.digest)
       AND b.content_type='application/pdf';
   receipt:=platform.contact_grant_event(g,'disclose',g.account_id,s.authentication_id);
-  RETURN NEXT;
-END $$;
+  RETURN NEXT; END $$;
 
 REVOKE ALL ON FUNCTION platform.contact_recipient(uuid,uuid,uuid,text,uuid,uuid),
   platform.contact_version_allowed(platform.contact_grants,jsonb),platform.contact_grant_event(platform.contact_grants,text,uuid,uuid),
@@ -274,14 +267,12 @@ DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.cont
     IF NOT FOUND THEN RETURN NULL; END IF;
     g.tenant_id:=t; g.environment_id:=e; g.company_id:=co; g.entity_id:=binding.entity; g.record_id:=record_key;
     g.version_id:=version_key; g.digest:=publication.digest; g.release_id:=binding.release_id;
-    IF NOT platform.contact_version_allowed(g,binding.link) THEN RETURN NULL; END IF;
-  END IF;
+    IF NOT platform.contact_version_allowed(g,binding.link) THEN RETURN NULL; END IF; END IF;
   RETURN jsonb_build_object('action',action,'issuer',actor,'company',co,'contactType',binding.contact_type,
     'recipient',binding.contact_id,'account',a.account_id,'generation',a.generation,'label',binding.link->>'label',
     'definition',definition,'entity',binding.entity,'record',record_key,'version',publication.version_id,'file',publication.file_name,
     'digest',publication.digest,'release',binding.release_id,'fence',binding.fence,'predecessor',prior,
-    'hours',(binding.link->>'maximumLifetimeHours')::integer,'restore',epoch);
-END $$;
+    'hours',(binding.link->>'maximumLifetimeHours')::integer,'restore',epoch); END $$;
 
 CREATE FUNCTION platform.contact_staff_commit(t uuid,e uuid,staff bytea,terms jsonb,enrollment bytea,kid text,deadline timestamptz)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -300,22 +291,19 @@ DECLARE co uuid:=(terms->>'company')::uuid; definition text:=terms->>'definition
     ELSE
       INSERT INTO platform.contact_accounts(tenant_id,environment_id,company_id,contact_type,contact_id,user_handle)
         VALUES(t,e,co,terms->>'contactType',(terms->>'recipient')::uuid,sha256(gen_random_uuid()::text::bytea))
-        RETURNING account_id,generation INTO account,gen;
-    END IF;
+        RETURNING account_id,generation INTO account,gen; END IF;
     INSERT INTO platform.contact_enrollments(tenant_id,environment_id,company_id,account_id,token_digest,generation,issuer_id,
       issued_at,expires_at,definition_id,record_id,release_id,fence,restore_generation)
       VALUES(t,e,co,account,enrollment,gen,actor,observed,observed+interval '15 minutes',definition,record_key,
         active_release,(terms->>'fence')::bigint,epoch);
     INSERT INTO platform.contact_access_events(tenant_id,environment_id,company_id,event_type,actor_id,account_id,issuer_id,
       entity_id,record_id,definition_id,release_id) VALUES(t,e,co,action,actor,account,actor,terms->>'entity',record_key,definition,active_release);
-    RETURN jsonb_build_object('enrollment',true);
-  END IF;
+    RETURN jsonb_build_object('enrollment',true); END IF;
   IF prior IS NOT NULL THEN
     UPDATE platform.contact_grants SET revoked_at=observed WHERE grant_id=prior AND revoked_at IS NULL
       RETURNING * INTO STRICT g;
     PERFORM platform.contact_grant_event(g,'revoke',actor);
-    IF action='revoke' THEN RETURN jsonb_build_object('revoked',true); END IF;
-  END IF;
+    IF action='revoke' THEN RETURN jsonb_build_object('revoked',true); END IF; END IF;
   IF deadline IS NULL OR deadline<=observed OR deadline>observed+make_interval(hours=>(terms->>'hours')::int) THEN
     RAISE EXCEPTION 'Expired customer link confirmation'; END IF;
   INSERT INTO platform.contact_grants(tenant_id,environment_id,company_id,account_id,generation,restore_generation,definition_id,entity_id,
@@ -325,8 +313,7 @@ DECLARE co uuid:=(terms->>'company')::uuid; definition text:=terms->>'definition
       WHERE (r.tenant_id,r.environment_id,r.restore_generation)=(t,e,epoch) RETURNING * INTO STRICT g;
   PERFORM platform.contact_grant_event(g,action,actor);
   RETURN jsonb_build_object('grant',g.grant_id,'issuer',actor,'aud',g.audience,'exp',floor(extract(epoch FROM deadline)),
-    'kid',kid);
-END $$;
+    'kid',kid); END $$;
 
 CREATE FUNCTION platform.contact_complete_enrollment(t uuid,e uuid,token bytea,epoch uuid,cred text,pub bytea,counter bigint,backup boolean)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -350,8 +337,7 @@ DECLARE i platform.contact_enrollments; a platform.contact_accounts; binding rec
   INSERT INTO platform.contact_access_events(tenant_id,environment_id,company_id,event_type,actor_id,account_id,issuer_id,
     entity_id,record_id,definition_id,release_id) VALUES(t,e,i.company_id,'enroll',a.account_id,a.account_id,i.issuer_id,
     binding.entity,i.record_id,i.definition_id,i.release_id);
-  RETURN true;
-END $$;
+  RETURN true; END $$;
 REVOKE INSERT ON platform.contact_credentials FROM north_star_identity;
 REVOKE ALL ON FUNCTION platform.contact_staff_terms(uuid,uuid,bytea,uuid,text,uuid,uuid,text,uuid,uuid),
   platform.contact_staff_commit(uuid,uuid,bytea,jsonb,bytea,text,timestamptz),
