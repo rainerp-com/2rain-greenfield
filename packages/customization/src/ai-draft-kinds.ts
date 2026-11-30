@@ -1,3 +1,4 @@
+import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
 
@@ -157,13 +158,13 @@ export const DRAFTER_KINDS = {
     input: member('addRecordType'),
     hidden: ['companyAccessIndex'],
     guidance:
-      'A new kind of record with its own list, page and form. The first field is its name and must be type "text". A choice field lists its options. Field types: number is a whole number; decimal is an exact number with a scale (digits after the point); money is an amount with a currency, either fixed (one code for every record, such as a CAD deposit) or stored (each record names its own: add a field of type currency and point the money field at it by fieldLabel); quantity is an exact amount in a unit with a scale (weight in kg, hours in h); longText is notes or a description in paragraphs. These kinds are for your own record types and their line tables, not built-in ones; a line field is declared with the line table or added later with entity = the header record type ID followed by _lines. Use companyOwnership "entityOwned" for company-scoped documents or for links to a company-owned target. A later member of the same change set refers to it as northstar.app:entity.custom_<label in lowercase, punctuation and spaces replaced by underscores>.',
+      'A new kind of record with its own list, page and form. The first field is its name and must be type "text". A choice field lists its options. Field types: number is a whole number; decimal is an exact number with a scale (digits after the point); money is an amount with a currency, either fixed (one code for every record, such as a CAD deposit) or stored (each record names its own: add a field of type currency and point the money field at it by fieldLabel); quantity is an exact amount in a unit with a scale (weight in kg, hours in h); longText is notes or a description in paragraphs. These kinds are for your own record types and their line tables, not built-in ones; a line field is declared with the table or added later using that table’s entity ID (see addLineTable). Use companyOwnership "entityOwned" for company-scoped documents or for links to a company-owned target. A later member of the same change set refers to it as northstar.app:entity.custom_<label in lowercase, punctuation and spaces replaced by underscores>.',
   },
   addField: {
     input: member('addField'),
     hidden: ['screens'],
     guidance:
-      'A new field on an existing record type, or on one created earlier in the change set. entity is a record type ID listed below. Field types: number is a whole number; decimal is an exact number with a scale (digits after the point); money is an amount with a currency, either fixed (one code for every record, such as a CAD deposit) or stored (each record names its own: add a field of type currency and point the money field at it by fieldLabel); quantity is an exact amount in a unit with a scale (weight in kg, hours in h); longText is notes or a description in paragraphs. These kinds are for your own record types and their line tables, not built-in ones; a line field is declared with the line table or added later with entity = the header record type ID followed by _lines.',
+      'A new field on an existing record type, or on one created earlier in the change set. entity is a record type ID listed below. Field types: number is a whole number; decimal is an exact number with a scale (digits after the point); money is an amount with a currency, either fixed (one code for every record, such as a CAD deposit) or stored (each record names its own: add a field of type currency and point the money field at it by fieldLabel); quantity is an exact amount in a unit with a scale (weight in kg, hours in h); longText is notes or a description in paragraphs. These kinds are for your own record types and their line tables, not built-in ones; a line field is declared with the table or added later using that table’s entity ID (see addLineTable).',
   },
   addChoice: {
     input: member('addChoice'),
@@ -171,18 +172,17 @@ export const DRAFTER_KINDS = {
   },
   addLineTable: {
     input: member('addLineTable'),
-    guidance:
-      'One child collection on a tenant record type, edited with the header. Include a text field naming a row. Line fields may be decimal, money, quantity, longText or currency, like record fields; a line money field in the header currency is stored with fieldLabel naming the record (header) currency field, so every line of one record shares its currency.',
+    guidance: `Add a named line table to a tenant record type. A header supports up to ${LINE_TABLE_LIMIT} distinct tables. The first table has entity ID <header ID>_lines and uses the document grid. Each further table uses <header ID>_<label slug> (lowercase words joined by underscores) and appears as a related list. Include a text field naming a row. Line fields may be decimal, money, quantity, longText or currency, like record fields; a line money field in the header currency is stored with fieldLabel naming the record (header) currency field, so every line of one record shares its currency.`,
   },
   addLink: {
     input: member('addLink'),
     guidance:
-      'A link from a record type created earlier in this same change set, or from the lines of a line table added earlier in this same change set (entity = the header record type ID followed by _lines; each line then links to one record, such as a unit or an item), to a listed linkable record type or to another record type of the change set. Optional unless required is true. A line carries at most four links.',
+      'A link from a record type created earlier in this same change set, or from the lines of a line table added earlier in this same change set (entity = the chosen line table ID from addLineTable; each line then links to one record, such as a unit or an item), to a listed linkable record type or to another record type of the change set. Optional unless required is true. A line carries at most four links.',
   },
   declareLifecycle: {
     input: member('declareLifecycle'),
     guidance:
-      "Named states and actions on a tenant record type, or on its lines (entity = the header record type ID followed by _lines) when each line moves on its own; actions change the record's own status only, and a line moves while its header is in a state with an action. Roles: success, attention, blocked, inProgress. from, to and initial are state labels.",
+      "Named states and actions on a tenant record type, or on its lines (entity = the chosen line table ID from addLineTable) when each line moves on its own; actions change the record's own status only, and a line moves while its header is in a state with an action. Roles: success, attention, blocked, inProgress. from, to and initial are state labels.",
   },
   extendLifecycle: {
     input: member('extendLifecycle'),
@@ -239,7 +239,7 @@ export const DRAFTER_KINDS = {
   addReportRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addReportRevision,
     guidance:
-      'Group a listed report source by its offered field IDs and count records or sum an offered measure. Enable CSV only when requested. Use a listed active report ID when editing or retiring it. A calendar dimension groups an offered date by day, week (Monday) or month; an age dimension puts the days from the business date back to an offered date into ordered, contiguous bands (first band open below, last open above) with an absentLabel such as "No due date". A field of a linked record is chosen by its offered fieldId and via (the relation IDs listed for it). On a line source (grain line), count lines, or count distinct parents with distinctTargets via the parent relation; never sum, average, min or max a field reached through via. min, max and average take an offered number or date of the source itself; distinctCount takes any offered field. Bind an approved named measure with kind approved, its measureId and contractDigest.',
+      'Group a listed report source by its offered field IDs and count records or sum an offered measure. Enable CSV only when requested. Use a listed active report ID when editing or retiring it. A calendar dimension groups an offered date by day, week (Monday) or month; an age dimension puts the days from the business date back to an offered date into ordered, contiguous bands (first band open below, last open above) with an absentLabel such as "No due date". A field of a linked record is chosen by its offered fieldId and via (the relation IDs listed for it). To group by the record itself, use a link dimension with its title fieldId and a single relation ID in via. On a line source (grain line), count lines, or count distinct parents with distinctTargets via the parent relation; never sum, average, min or max a field reached through via. min, max and average take an offered number or date of the source itself; distinctCount takes any offered field. Bind an approved named measure with kind approved, its measureId and contractDigest.',
   },
   addMeasureRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addMeasureRevision,
@@ -272,7 +272,7 @@ export const DRAFTER_KINDS = {
   addDateTimeField: {
     input: member('addDateTimeField'),
     guidance:
-      'A date-and-time field (an instant with its time zone) on a tenant record type or on its lines (each line its own start or end: recordTypeId = the header record type ID followed by _lines), including one created earlier in the change set. target is {kind: "tenantRecordType", recordTypeId: the entity ID}; fieldId is northstar.app:field.custom_<record type local>_<label in lowercase with underscores>.',
+      'A date-and-time field (an instant with its time zone) on a tenant record type or on its lines (each line its own start or end: recordTypeId = the chosen line table ID from addLineTable), including one created earlier in the change set. target is {kind: "tenantRecordType", recordTypeId: the entity ID}; fieldId is northstar.app:field.custom_<record type local>_<label in lowercase with underscores>.',
   },
   addAddressField: {
     input: DRAFTER_SELECTION_SCHEMAS.addAddressField,

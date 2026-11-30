@@ -34,7 +34,7 @@ tenant:** linked-record dependencies (a supplier's terms) are not in the image (
 
 ## The binding (X1, X2)
 
-`platform.record_move_approvals` (0087) stores `legal_entity_id` (the record's STORED company), the
+`platform.record_move_approvals` (0089) stores `legal_entity_id` (the record's STORED company), the
 `operation_id` (and transition), the reviewed `arguments_digest` (a move's input without record id
 and revision; a change's whole typed input), the `release_id` and `pointer_fence` it was requested
 under (verified active), the decider, and the image. Every lookup, decide UPDATE and consume UPDATE
@@ -109,9 +109,9 @@ F08-F10 (`test/agent/build-eval-cases.ts`).
 
 ## Reader rung, migration
 
-Operation rung 17 = top (16) + 1, renumbered at merge; tops all four ladders. Presence is
+Operation rung 20 = top (19) + 1, renumbered at merge; tops all four ladders. Presence is
 `declaresMoveApprovals(definition)` (a transition approval or a change approval), never a floor
-equality. Migration 0087; pre-tenant (ADR-0066), no backfill.
+equality. Migration 0089; pre-tenant (ADR-0066), no backfill.
 
 ## (f) The first-party purchase order (Stages 2 and 3)
 

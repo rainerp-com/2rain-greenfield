@@ -430,6 +430,12 @@ export interface CompiledNavigationTree {
 }
 
 export interface CompiledSurfaceOperationBinding {
+  /** The pinned effect identifies a lifecycle move and its status field. */
+  readonly transition?: {
+    readonly stateFieldId: string;
+    readonly fromStateId: string;
+    readonly toStateId: string;
+  };
   readonly capabilityId: string | null;
   readonly confirmation: RegisteredOperationDefinition['confirmation'];
   /**
@@ -717,6 +723,9 @@ function bindSurfaceData(
     byOperationId.set(
       operation.operationId,
       Object.freeze({
+        ...(value.effect.kind === 'transitionStateEffect'
+          ? { transition: value.effect }
+          : {}),
         capabilityId: operation.capabilityId,
         confirmation: operation.confirmation,
         inputFields: operation.inputFields,
@@ -1571,13 +1580,19 @@ function parseOperationBinding(value: RegisteredOperationDefinition): {
               ),
           ),
     // ADR-0094: a derived value is shown read-only at its target's scale.
+    // X7: a derived date or date-time is shown as one.
     ...(value.inputContract?.derivedFields?.length
       ? {
           derivedFields: Object.freeze(
             value.inputContract.derivedFields.map((field) =>
               Object.freeze({
                 fieldId: field.fieldId,
-                kind: 'exactDecimalFieldType' as const,
+                kind:
+                  field.valueType === 'date'
+                    ? ('dateFieldType' as const)
+                    : field.valueType === 'dateTime'
+                      ? ('dateTimeFieldType' as const)
+                      : ('exactDecimalFieldType' as const),
                 bounds: Object.freeze({
                   maximumLength: null,
                   precision: field.precision,

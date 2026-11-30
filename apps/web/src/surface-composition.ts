@@ -1,8 +1,4 @@
-import type { CompiledLogicalField } from './surface-contract.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
-import { SavedAddressSchema } from '@north-star/canonical-model';
-import { displayInstant, recordZoneText } from './date-time-field.js';
-import { readCivilDate } from '../../../packages/runtime/src/civil-date.js';
 import { randomUUID } from 'node:crypto';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
 import { calculatedDisplaysForQuery } from '../../../packages/runtime/src/calculated-display.js';
@@ -28,12 +24,15 @@ import type {
   RequestRuntimeView,
 } from '../../../packages/runtime/src/request-runtime-view.js';
 
-import {
-  readCompiledSurfaceManifest,
-  type CompiledSurfaceDefinition,
-  type CompiledSurfaceField,
-  type CompiledSurfaceInputField,
+import type {
+  CompiledSurfaceDefinition,
+  CompiledSurfaceInputField,
 } from './surface-contract.js';
+import {
+  displayFieldValue,
+  presentedField,
+  text,
+} from './field-value-format.js';
 import { compactCardFacts } from './compact-card.js';
 import { escapeHtml as h } from './html.js';
 import { moneyText } from './list-declaration.js';
@@ -48,6 +47,9 @@ import { operationMessageRef } from './gateway-error-codes.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
 import { messageAttributes, messageBody } from './message-render.js';
 import type { SurfaceMessageCode } from './message-catalog.js';
+
+export { displayFieldValue, logicalSuffix } from './field-value-format.js';
+
 const compositionMessage = (
   code: Extract<SurfaceMessageCode, `COMPOSITION_${string}`>,
   role: 'alert' | 'status' | null = null,
@@ -128,8 +130,6 @@ const recordValue = (
   if (relation) return relation.recordId;
   throw new Error('The declared record value is unavailable.');
 };
-const text = (value: ImmutableJsonValue): string =>
-  value === null ? '—' : String(value);
 /** A positive exact decimal, as a governed figure states one. */
 const POSITIVE_DECIMAL = /^(?:[1-9]\d*(?:\.\d+)?|0\.\d*[1-9]\d*)$/;
 
@@ -226,31 +226,6 @@ async function query(
   });
 }
 
-const presentedFields = new WeakMap<
-  RequestRuntimeView,
-  Map<string, CompiledSurfaceField>
->();
-function presentedField(
-  view: RequestRuntimeView,
-  fieldId: string,
-): CompiledSurfaceField | undefined {
-  let fields = presentedFields.get(view);
-  if (!fields) {
-    fields = new Map(
-      readCompiledSurfaceManifest(view).surfaces.flatMap((surface) =>
-        (surface.fields ?? []).map((field) => [field.fieldId, field] as const),
-      ),
-    );
-    presentedFields.set(view, fields);
-  }
-  return fields.get(fieldId);
-}
-
-/**
- * A referenced record's label: an enumeration by its option's label -- a
- * location's status reads "Quarantine", not its option id (LOCATIONS) --
- * and any other field as the text it holds, as before.
- */
 /** A dataset column naming its rows' to-one link, read through the target's List. */
 function isRowLinkColumn(
   view: RequestRuntimeView,
@@ -277,6 +252,11 @@ function rowLinkLabels(
     }));
 }
 
+/**
+ * A referenced record's label: an enumeration by its option's label -- a
+ * location's status reads "Quarantine", not its option id (LOCATIONS) --
+ * and any other field as the text it holds, as before.
+ */
 export function referenceLabel(
   view: RequestRuntimeView,
   fieldId: string,
@@ -287,103 +267,6 @@ export function referenceLabel(
     ? (field.options.find((option) => option.optionId === value)?.label ??
         text(value))
     : text(value);
-}
-
-/** Presents a stored value by its compiled field kind; shared with declared Lists. */
-/**
- * What follows a logical field's value: a money field's currency (its fixed
- * code, or the record's own currency field when one is read) and a
- * quantity's unit. Nothing for other kinds, or for a stored currency the
- * record does not carry.
- */
-export function logicalSuffix(
-  logical: CompiledLogicalField,
-  record?: { readonly values: Readonly<Record<string, unknown>> },
-  /**
-   * CUSTOMIZE-6 slice 2: the line's header, when the page holds it. A line
-   * amount whose currency the header stores reads it there; without the
-   * header it says so rather than guessing a code.
-   */
-  header?: { readonly values: Readonly<Record<string, unknown>> },
-): string | null {
-  if (logical.logicalType === 'quantity') return logical.unit?.label ?? null;
-  if (logical.logicalType !== 'money' || !logical.currency) return null;
-  if (logical.currency.kind === 'fixed') return logical.currency.currencyCode;
-  if (logical.currency.via && !header) return '(header currency)';
-  const stored = (logical.currency.via ? header : record)?.values[
-    logical.currency.fieldId
-  ];
-  if (stored === undefined || stored === null) return null;
-  // Only a listed code is shown as a currency: a report sums anything else
-  // as "No currency", and the list says the same.
-  return typeof stored === 'string' &&
-    (logical.currency.codes as readonly string[]).includes(stored)
-    ? stored
-    : '(no listed currency)';
-}
-
-export function displayFieldValue(
-  view: RequestRuntimeView,
-  record: SemanticRecordDto,
-  fieldId: string,
-  value: ImmutableJsonValue,
-  /** The line's header record, when a line is shown under it. */
-  header?: SemanticRecordDto,
-): string {
-  // A logical dateTime prints its capture in record zone (ADR-0087).
-  const recorded = recordZoneText(value);
-  if (recorded !== null) return recorded;
-  const field = presentedField(view, fieldId);
-  if (field?.kind === 'addressFieldType')
-    return SavedAddressSchema.safeParse(value).data?.text ?? '';
-  if (field?.kind === 'enumFieldType')
-    return (
-      field.options.find((option) => option.optionId === value)?.label ??
-      // LINE-ROWS-1: a state this release does not declare (a row moved
-      // under a later release, read after a rollback) says so, never the
-      // bare id.
-      (value === null
-        ? text(value)
-        : fieldId.includes(':derived_state_field.')
-          ? 'Unknown status'
-          : `Unknown choice (${text(value)})`)
-    );
-  // A flag reads as a word, such as a counter sale's.
-  if (field?.kind === 'booleanFieldType' && typeof value === 'boolean')
-    return value ? 'Yes' : 'No';
-  // CUSTOMIZE-6: money reads with its currency, a quantity with its unit.
-  const logical = field?.logical;
-  if (
-    logical &&
-    typeof value === 'string' &&
-    (logical.logicalType === 'money' || logical.logicalType === 'quantity')
-  ) {
-    const suffix = logicalSuffix(logical, record, header);
-    const shown =
-      logical.logicalType === 'money'
-        ? moneyText(value)
-        : value.replace(/(\.\d*?[1-9])0+$|\.0+$/u, '$1');
-    return suffix ? `${shown} ${suffix}` : shown;
-  }
-  const result = record.displayValues?.[fieldId] ?? text(value);
-  if (
-    field &&
-    ['exactDecimalFieldType', 'quantityFieldType'].includes(field.kind) &&
-    /^-?\d+\.\d+$/.test(result)
-  )
-    return result.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
-  const civil = readCivilDate(field?.kind, result);
-  if (civil)
-    return new Intl.DateTimeFormat('en', {
-      dateStyle: 'medium',
-      timeZone: 'UTC',
-    }).format(civil);
-  if (
-    field?.kind === 'dateTimeFieldType' &&
-    Number.isFinite(Date.parse(result))
-  )
-    return displayInstant(result, 'UTC') + ' UTC';
-  return result;
 }
 
 async function present(
@@ -930,15 +813,6 @@ const PROGRESSION_STATE_LABELS: Readonly<Record<ProgressionStepState, string>> =
   });
 
 /**
- * The record's progression (`presentation.progression`): its steps in order,
- * each with its state from the record's own values and its connected
- * documents, and the first next entry offered now -- an action of this page
- * by its own conditions, or an operation the record page offers now (the
- * caller renders that, as its command bar does). Each next control carries
- * its own accessible name, so it never doubles a control elsewhere on the
- * page; none is offered while a Task is open.
- */
-/**
  * The progression's states with one current step (LOOK-1 round 2): a later
  * step whose conditions also hold reads as upcoming until the earlier one
  * is complete.
@@ -980,12 +854,46 @@ function badgeStep(
     : null;
 }
 
+type NextStep =
+  | { readonly action: Action }
+  | { readonly operationId: string; readonly control: () => string };
+
+export function compositionNextStep(
+  surface: CompiledSurfaceDefinition,
+  data: CompositionData,
+  operationControl: (id: string) => (() => string) | undefined,
+  fallbackOperations: readonly string[],
+): NextStep | undefined {
+  const progression = surface.composition?.presentation?.progression;
+  if (
+    !progression ||
+    data.fieldsFailed ||
+    compositionProgressionStates(surface, data).includes('stopped')
+  )
+    return undefined;
+  const entries = progression.next.length
+    ? progression.next
+    : fallbackOperations.map((targetId) => ({ operation: { targetId } }));
+  for (const entry of entries) {
+    if ('action' in entry) {
+      const action = surface.composition!.actions.find(
+        (value) => value.actionId === entry.action,
+      );
+      if (action && applicable(action, data)) return { action };
+    } else {
+      const operationId = entry.operation.targetId;
+      const control = operationControl(operationId);
+      if (control) return { operationId, control };
+    }
+  }
+  return undefined;
+}
+
 export function renderCompositionProgression(
   surface: CompiledSurfaceDefinition,
   data: CompositionData,
   view: RequestRuntimeView,
-  operationControl: (operationId: string, name: string) => string | null,
-  offerNext = true,
+  nextStep?: NextStep,
 ): string {
   const progression = surface.composition?.presentation?.progression;
   if (!progression || data.fieldsFailed) return '';
@@ -1026,26 +934,12 @@ export function renderCompositionProgression(
       return `<li data-step-state="${state}"${state === 'current' || state === 'attention' ? ' aria-current="step"' : ''}><span class="composition-progression-marker" aria-hidden="true">${marker}</span><div><span class="composition-progression-state">${PROGRESSION_STATE_LABELS[state]}</span><strong>${h(step.label)}</strong>${step.documents ? documents(step.documents, step.label) : ''}</div></li>`;
     })
     .join('');
-  // A stopped record (a cancelled order) has no next step.
   let next = '';
-  const offered = offerNext && !states.includes('stopped');
-  for (const entry of offered ? progression.next : []) {
-    if ('action' in entry) {
-      const action = surface.composition!.actions.find(
-        (value) => value.actionId === entry.action,
-      );
-      if (action && applicable(action, data)) {
-        nextActions.set(data, action.actionId);
-        next = `<div class="composition-progression-next" data-next-action="${h(action.actionId)}"><div><p class="eyebrow">Next step</p><strong>${h(nextSentence(surface, action, data))}</strong></div>${actionLink(action, data, view, `Next action: ${action.label}`, nextButtonText(surface, action, data))}</div>`;
-        break;
-      }
-    } else {
-      const control = operationControl(entry.operation.targetId, 'Next action');
-      if (control) {
-        next = `<div class="composition-progression-next" data-next-operation="${h(entry.operation.targetId)}"><div><p class="eyebrow">Next step</p><strong>${h(recordSentence(surface, data))}</strong></div>${control}</div>`;
-        break;
-      }
-    }
+  if (nextStep && 'action' in nextStep) {
+    const { action } = nextStep;
+    next = `<div class="composition-progression-next" data-next-action="${h(action.actionId)}"><div><p class="eyebrow">Next step</p><strong>${h(nextSentence(surface, action, data))}</strong></div>${actionLink(action, data, view, `Next action: ${action.label}`, nextButtonText(surface, action, data))}</div>`;
+  } else if (nextStep) {
+    next = `<div class="composition-progression-next" data-next-operation="${h(nextStep.operationId)}"><div><p class="eyebrow">Next step</p><strong>${h(recordSentence(surface, data))}</strong></div>${nextStep.control()}</div>`;
   }
   // At phone width the stepper's labels give way to this one line.
   const currentIndex = states.findIndex(
@@ -1227,9 +1121,6 @@ function sumDecimals(values: readonly string[]): string {
   const decimals = scale ? text.slice(-scale).replace(/0+$/u, '') : '';
   return `${negative ? '-' : ''}${decimals ? `${integer}.${decimals}` : integer}`;
 }
-
-/** The action each rendered record offers as its next step, if any. */
-const nextActions = new WeakMap<CompositionData, string>();
 
 function selectionUrl(
   data: CompositionData,
@@ -1679,13 +1570,14 @@ export function renderCompositionChildren(
 function recordTasksOf(
   surface: CompiledSurfaceDefinition,
   data: CompositionData,
+  nextActionId?: string,
 ) {
   return ordered(surface.composition!.actions).filter(
     (value) =>
       !value.presentation &&
       !value.datasetId &&
       applicable(value, data) &&
-      nextActions.get(data) !== value.actionId,
+      nextActionId !== value.actionId,
   );
 }
 
@@ -1694,10 +1586,11 @@ export function renderCompositionMenu(
   surface: CompiledSurfaceDefinition,
   data: CompositionData,
   view: RequestRuntimeView,
+  nextActionId?: string,
 ): string {
   const presentation = surface.composition!.presentation;
   if (!presentation) return '';
-  const tasks = recordTasksOf(surface, data).filter(
+  const tasks = recordTasksOf(surface, data, nextActionId).filter(
     (action) =>
       presentation.progression ||
       (action.navigate &&
@@ -1714,6 +1607,7 @@ export function renderCompositionActions(
   surface: CompiledSurfaceDefinition,
   data: CompositionData,
   view: RequestRuntimeView,
+  nextActionId?: string,
 ): string {
   const presentation = surface.composition!.presentation;
   if (presentation) {
@@ -1750,7 +1644,7 @@ export function renderCompositionActions(
     // stay beside the context they change (a customer's order defaults).
     const recordTasks = presentation.progression
       ? []
-      : recordTasksOf(surface, data);
+      : recordTasksOf(surface, data, nextActionId);
     const controls = actions.length
       ? actionLink(actions[0]!, data, view) +
         (actions.length > 1

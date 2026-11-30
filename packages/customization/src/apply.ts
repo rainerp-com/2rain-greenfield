@@ -26,7 +26,7 @@ import { addLayoutRevision } from './apply/layout.js';
 import { declareLifecycle, extendLifecycle } from './apply/lifecycle.js';
 import { requireApproval } from './apply/approval.js';
 import { addLineTable } from './apply/line-table.js';
-import { addLink } from './apply/link.js';
+import { addLink, checkCreateTimeLinks } from './apply/link.js';
 import { arrangeLayout, saveListView } from './apply/list-view.js';
 import { addMapPlacement, addMapViewRevision } from './apply/map.js';
 import { addMetricCard } from './apply/metric-card.js';
@@ -117,6 +117,7 @@ export function applyCustomizationPatches(
   base: Readonly<Json>,
   patches: readonly CustomizationPatch[],
   origins?: readonly ReplayOrigin[],
+  checkLinksOnLastChange = false,
 ): CustomizationApplication {
   const authored = structuredClone(base) as Json;
   const previous: SingleCustomizationPatch[] = [];
@@ -131,6 +132,17 @@ export function applyCustomizationPatches(
   const pastReports = supersededReports(patches);
   for (const [index, change] of patches.entries()) {
     const members = change.kind === 'changeSet' ? change.patches : [change];
+    if (
+      checkLinksOnLastChange &&
+      index === patches.length - 1 &&
+      members.some((m) => m.kind === 'addLink')
+    ) {
+      const headers = list(authored, 'relations')
+        .filter((r) => r.ownership === 'parentScopedChild')
+        .map((r) => String((r.targetEntity as Json).targetId));
+      const problem = checkCreateTimeLinks(change, headers);
+      if (problem) return { ...problem, patchIndex: index };
+    }
     for (const patch of members) {
       let layoutReplay: LayoutReplay | undefined;
       const origin = origins?.[index];

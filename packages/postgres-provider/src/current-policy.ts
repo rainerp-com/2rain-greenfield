@@ -234,20 +234,23 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
     // computed from the principal's grants, read once per snapshot; any other
     // decision -- an invocation, a capability's, one outside a page -- reads
     // live grants. A record mutation uses its own write transaction so the
-    // owner stays locked while those grants are evaluated.
+    // owner stays locked while those grants are evaluated; a read decision
+    // made inside that write (G16: a rule's linked-record grant) is decided
+    // live on the same locked client, never on a second pool connection.
     const reusable = reusableReadDecision(request.decisionInput);
-    const transaction = reusable
-      ? withTrustedRequestRead
-      : <T>(
-          pool: Pool,
-          trusted: typeof context,
-          run: (client: PoolClient, held: null) => Promise<T>,
-        ) =>
-          lockedClient
-            ? run(lockedClient, null)
-            : withTrustedRequestTransaction(pool, trusted, (client) =>
-                run(client, null),
-              );
+    const transaction =
+      reusable && !lockedClient
+        ? withTrustedRequestRead
+        : <T>(
+            pool: Pool,
+            trusted: typeof context,
+            run: (client: PoolClient, held: null) => Promise<T>,
+          ) =>
+            lockedClient
+              ? run(lockedClient, null)
+              : withTrustedRequestTransaction(pool, trusted, (client) =>
+                  run(client, null),
+                );
     return transaction(this.pool, context, async (client, held) => {
       const result = held
         ? {

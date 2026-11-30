@@ -57,6 +57,8 @@ const suiteDefinitions = [
       'test/unit/customization-upgrade.test.ts',
       'test/unit/customization.test.ts',
       'test/unit/customize-screen.test.ts',
+      'test/unit/date-maths-member.test.ts',
+      'test/unit/date-maths.test.ts',
       'test/unit/date-time-field.test.ts',
       'test/unit/derived-chains.test.ts',
       'test/unit/derived-value-member.test.ts',
@@ -65,6 +67,7 @@ const suiteDefinitions = [
       'test/unit/field-validation.test.ts',
       'test/unit/fixture-process.test.ts',
       'test/unit/formula-validation.test.ts',
+      'test/unit/g16-linked-reads.test.ts',
       'test/unit/inventory-definition.test.ts',
       'test/unit/inventory-valuation.test.ts',
       'test/unit/language-conformance-ledger.test.ts',
@@ -95,6 +98,7 @@ const suiteDefinitions = [
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
       'test/unit/workflow-triggers.test.ts',
       'test/unit/workspace-contract.test.ts',
+      'test/unit/x3-guarded-moves.test.ts',
       'test/unit/x30-approval-block.test.ts',
     ],
     script: 'test:unit',
@@ -175,6 +179,7 @@ const suiteDefinitions = [
       'test/architecture/customization-sandbox-boundary.test.ts',
       'test/architecture/dependency-boundaries.test.ts',
       'test/architecture/evidence-on-demand.test.ts',
+      'test/architecture/expected-red-live-target.test.ts',
       'test/architecture/ledger-journal-core.test.ts',
       'test/architecture/main-push.test.ts',
       'test/architecture/module-conformance-runtime.test.ts',
@@ -833,6 +838,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:composed-relation-install',
     'corepack pnpm test:postgres:composed-advancement',
     'corepack pnpm test:postgres:commercial',
+    'corepack pnpm test:postgres:commercial-2',
     'corepack pnpm test:postgres:sales',
     'corepack pnpm test:postgres:inventory:balances',
     'corepack pnpm test:postgres:inventory:counts',
@@ -861,6 +867,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}postgres-composed-relation-install:$/mu);
   assert.match(workflow, /^ {2}postgres-composed-advancement:$/mu);
   assert.match(workflow, /^ {2}postgres-commercial:$/mu);
+  assert.match(workflow, /^ {2}postgres-commercial-2:$/mu);
   assert.match(workflow, /^ {2}postgres-sales:$/mu);
   assert.match(workflow, /^ {2}postgres-inventory:$/mu);
   assert.match(workflow, /^ {2}postgres-inventory-counts:$/mu);

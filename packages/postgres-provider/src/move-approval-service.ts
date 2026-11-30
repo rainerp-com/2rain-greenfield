@@ -6,7 +6,7 @@
  * pinned release: the compiled approval names the decider, so a caller can
  * never choose who decides. Images are computed from stored rows under the
  * header lock, never supplied (X4). Authority is the effective policy rule of
- * migration 0087, evaluated for the caller BEFORE anything else is said about
+ * migration 0089, evaluated for the caller BEFORE anything else is said about
  * the record (X3), so a foreign record and a missing one answer alike.
  *
  * Owed (named in the packet record): request and decide as pinned platform

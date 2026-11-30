@@ -9,11 +9,11 @@
  * header's lifecycle is in one of its states the change is applied only by a
  * decision on the staged, immutable operation.
  *
- * Operation-catalog floor 17 (family top + 1 on this branch; renumbered at
+ * Operation-catalog floor 20 (family top + 1 on this branch; renumbered at
  * merge): the compiled effect or operation carries the approval, so an older
  * reader that would run it unguarded refuses the release instead.
  */
-export const MOVE_APPROVAL_OPERATION_READER = 17;
+export const MOVE_APPROVAL_OPERATION_READER = 20;
 
 /** The one stable refusal of a move that has no valid decision. */
 export const MOVE_APPROVAL_REQUIRED = 'MODULE_MOVE_APPROVAL_REQUIRED';

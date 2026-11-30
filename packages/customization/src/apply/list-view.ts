@@ -4,7 +4,7 @@
  */
 import type { CustomizationPatch } from '../patch.js';
 import { unsupported } from '../patch.js';
-import { listColumn } from './editor.js';
+import { declareDefaultList, listColumn } from './editor.js';
 import {
   type Json,
   type Outcome,
@@ -112,30 +112,9 @@ export function arrangeLayout(
   );
   const boundary = tierBoundary(entityId);
   if (boundary) return boundary;
-  let declared = surface.list as Json | undefined;
-  if (!declared) {
-    const fields = new Map(
-      list(authored, 'fields').map((field) => [field.fieldId, field]),
-    );
-    declared = {
-      kind: 'surfaceList',
-      schemaVersion: version,
-      columns: (query!.selections as Json[]).map((selection, index) => ({
-        ...listColumn(
-          namespaceOf(authored),
-          localOf(entityId),
-          fields.get((selection.field as Json).targetId)!,
-          index,
-        ),
-        role: index === 0 ? 'title' : 'value',
-      })),
-      defaultSort: [],
-      filters: [],
-      views: [],
-      pageSize: Math.min(50, Number(query!.maximumResultCount)),
-    };
-    surface.list = declared;
-  }
+  const declared =
+    (surface.list as Json | undefined) ??
+    declareDefaultList(authored, surface, query!, entityId);
   const columns = declared.columns as Json[];
   const byField = new Map(
     columns.map((column) => [String(column.field), column]),

@@ -65,11 +65,72 @@ const callKeys = {
   cancel: ['bookingId', 'bookingRevision', 'reason'],
   changeInterval: ['bookingId', 'bookingRevision', 'interval'],
   setCapacity: ['resourceId', 'capacityRevision', 'quantity', 'reason'],
+  // G19: the class commands (booking.class/v1).
+  assignUnit: [
+    'bookingId',
+    'bookingRevision',
+    'resourceId',
+    'fromResourceId',
+    'reason',
+  ],
+  releaseUnit: ['bookingId', 'bookingRevision', 'resourceId', 'reason'],
+  addMember: ['resourceId', 'membershipRevision', 'reason'],
+  removeMember: ['resourceId', 'membershipRevision', 'reason'],
+  recordOutage: ['resourceId', 'interval', 'reason'],
 } as const;
 function refused(reason = 'booking.endpointUnavailable'): never {
   throw Object.assign(new Error(reason), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
   });
+}
+
+interface BookingDecision {
+  bookingId?: string;
+  groupId?: string;
+  placeId?: string;
+  unitId?: string;
+  placesNamed?: number;
+  shortPlaces?: number;
+  releasedPlaces?: number;
+  conflictPlaces?: number;
+  limit?: boolean;
+  unitKey?: string;
+  change?: string;
+  revision: number;
+  state: string;
+  deadline: string;
+  resourceKey?: string;
+}
+
+export function bookingDecision(result: BookingDecision) {
+  const decision: Record<string, string | number | boolean> = {
+    revision: result.revision,
+  };
+  for (const field of [
+    'placeId',
+    'unitId',
+    'placesNamed',
+    'shortPlaces',
+    'releasedPlaces',
+    'conflictPlaces',
+    'limit',
+    'unitKey',
+    'change',
+  ] as const) {
+    const value = result[field];
+    if (value !== undefined) decision[field] = value;
+  }
+  if (result.groupId) decision.groupId = result.groupId;
+  if (result.bookingId) {
+    Object.assign(decision, {
+      bookingId: result.bookingId,
+      state: result.state,
+      deadline: result.deadline,
+    });
+  } else if (result.resourceKey) {
+    decision.resourceKey = result.resourceKey;
+  }
+  return decision;
 }
 
 class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
@@ -172,7 +233,11 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       ...args,
       recordId: input.recordId,
       expectedOwnerRevision: input.expectedRevision,
-      expectedRevision: args.bookingRevision ?? args.capacityRevision ?? 0,
+      expectedRevision:
+        args.bookingRevision ??
+        args.capacityRevision ??
+        args.membershipRevision ??
+        0,
     };
     let verifiedGrantId: string | undefined;
     if (
@@ -214,14 +279,8 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       request.context,
       async (client) => {
         const response = await client.query<{
-          result: {
+          result: BookingDecision & {
             refused?: string;
-            bookingId?: string;
-            groupId?: string;
-            revision: number;
-            state: string;
-            deadline: string;
-            resourceKey: string;
             changeDocumentId: string;
             domainEventId: string;
             invocationId: string;
@@ -261,26 +320,13 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     } catch (error) {
       if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
     }
-    const decision: Record<string, string | number> = {
-      revision: result.revision,
-    };
-    if (result.groupId) decision.groupId = result.groupId;
-    if (result.bookingId) {
-      Object.assign(decision, {
-        bookingId: result.bookingId,
-        state: result.state,
-        deadline: result.deadline,
-      });
-    } else {
-      decision.resourceKey = result.resourceKey;
-    }
     return {
       kind: 'semanticOperationResult',
       schemaVersion: SEMANTIC_OPERATION_RESULT_VERSION,
       operationId: request.definition.operationId,
       outcome: 'succeeded',
       readBack: record,
-      ...(record ? { capabilityResult: decision } : {}),
+      ...(record ? { capabilityResult: bookingDecision(result) } : {}),
       trust: {
         changeDocumentId: result.changeDocumentId,
         domainEventId: result.domainEventId,

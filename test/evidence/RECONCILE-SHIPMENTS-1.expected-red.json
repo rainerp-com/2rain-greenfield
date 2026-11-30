@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "packet": "RECONCILE-SHIPMENTS-1",
+  "entries": [
+    {
+      "name": "shipment-expected-effect-removed",
+      "claim": "The source-document reconciler derives an expected effect for every posted shipment line, so a tenant that receives then ships reconciles consistent and a shipment movement rewritten to another quantity is named on its line rather than hidden behind SOURCE_DOCUMENT_TYPE_UNRECOGNIZED.",
+      "file": "packages/postgres-provider/src/inventory-reconciliation-service.ts",
+      "original": "    line.transactionType !== binding.transactionReceiptType &&\n    line.transactionType !== binding.transactionShipmentType\n",
+      "replacement": "    line.transactionType !== binding.transactionReceiptType\n",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "a company that receives then ships reconciles consistent with its shipment line examined on both axes",
+          "expected": "RECEIVE_THEN_SHIP_NOT_CONSISTENT"
+        },
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "a shipment movement tampered to the wrong quantity or sign reconciles discrepant on that line while the other company stays consistent",
+          "expected": "TAMPERED_SHIPMENT_NOT_NAMED"
+        }
+      ]
+    },
+    {
+      "name": "single-location-expected-sign-flipped",
+      "claim": "The expected effect is the document line's SIGNED quantity: an outbound shipment line of -3 expects -3 at its from-location, never the magnitude or the opposite sign.",
+      "file": "packages/postgres-provider/src/inventory-reconciliation-service.ts",
+      "original": "          quantity,\n          // A receipt or shipment movement",
+      "replacement": "          quantity: -quantity,\n          // A receipt or shipment movement",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "a company that receives then ships reconciles consistent with its shipment line examined on both axes",
+          "expected": "RECEIVE_THEN_SHIP_NOT_CONSISTENT"
+        },
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "a shipment movement tampered to the wrong quantity or sign reconciles discrepant on that line while the other company stays consistent",
+          "expected": "TAMPERED_SHIPMENT_DECLARED_WRONG"
+        }
+      ]
+    },
+    {
+      "name": "shipment-posting-role-misbound",
+      "claim": "The reconciler admits exactly the role the shipment family posts under (shipment) for a shipment line, so an honest shipment in either company reads consistent on the integrity axis.",
+      "file": "packages/postgres-provider/src/inventory-reconciliation-service.ts",
+      "original": "        ? new Set([binding.movementPostingRoleShipment])",
+      "replacement": "        ? new Set([binding.movementPostingRoleAdjustment])",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "a company that receives then ships reconciles consistent with its shipment line examined on both axes",
+          "expected": "RECEIVE_THEN_SHIP_NOT_CONSISTENT"
+        },
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "a shipment movement tampered to the wrong quantity or sign reconciles discrepant on that line while the other company stays consistent",
+          "expected": "OTHER_COMPANY_NOT_CONSISTENT"
+        }
+      ]
+    }
+  ]
+}

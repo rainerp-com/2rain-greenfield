@@ -1,4 +1,4 @@
-// postgres-suite: postgres-commercial
+// postgres-suite: postgres-commercial-2
 /**
  * BILLING-SUPPLY-SEAM on PostgreSQL, a taxed fee note: Generate drafts each
  * component's line with its own tax code (time from the plan's literal, the
