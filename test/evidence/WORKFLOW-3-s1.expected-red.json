@@ -373,8 +373,8 @@
       "kills": [
         {
           "file": "test/architecture/record-state-writers.test.ts",
-          "name": "every UPDATE of a managed table is classified by the machines it moves",
-          "expected": "a managed-table UPDATE was added or removed: classify it in RECORD_STATE_WRITERS"
+          "name": "every UPDATE or upsert of a managed table is classified by the machines it moves",
+          "expected": "a managed-table UPDATE or upsert was added or removed: classify it in RECORD_STATE_WRITERS"
         }
       ]
     }
