@@ -381,13 +381,15 @@ test('census: the plain edits the derivation alone would let act at once, per op
           local(field.fieldId),
         ]);
   const total = [...act.values()].reduce((sum, list) => sum + list.length, 0);
-  // G15 consumes 31 formerly record-only fields. X26 adds the draft supplier total.
-  assert.equal(total, 211);
+  // G15 consumes 17 formerly record-only fields. X26 adds the draft supplier total.
+  assert.equal(total, 225);
   assert.ok(
     act.get('vendor_bill_update')?.includes('vendor_bill_supplier_total'),
   );
-  // Nine of the eleven owner-declared edits still have record-only reach.
+  // All eleven owner-declared edits have record-only reach.
   for (const [operation, field] of [
+    ['item_update', 'item_description'],
+    ['item_update', 'item_name'],
     ['legal_entity_update', 'legal_entity_name'],
     ['location_update', 'location_name'],
     ['party_update', 'party_contact_summary'],
@@ -406,17 +408,18 @@ test('census: the plain edits the derivation alone would let act at once, per op
     'legal_entity_is_default',
   ])
     assert.ok(![...act.values()].some((list) => list.includes(field)), field);
-  // The item query named by G15 now exposes these fields to a release consumer.
+  // G15 uses the record ID to select the item and reads its price for the currency.
   const item = declaration.operations.find(
     (entry) => entry.operationId === `${NS}:operation.item_update`,
   )!;
-  for (const name of ['item_name', 'item_description', 'item_base_unit']) {
+  for (const name of ['item_price_cad', 'item_price_usd', 'item_price_eur']) {
     const field = item.fields!.find(
       (entry) => entry.fieldId === `${NS}:field.${name}`,
     )!;
     assert.equal(field.reach, 'internal', name);
     assert.ok(field.because.includes('readByConsumer'), name);
   }
-  // Party credit limit is still read by capability code alone (A2 in the record).
+  // These are still read by capability code alone (A2 in the record).
+  assert.ok(act.get('item_update')?.includes('item_base_unit'));
   assert.ok(act.get('party_update')?.includes('party_credit_limit'));
 });
