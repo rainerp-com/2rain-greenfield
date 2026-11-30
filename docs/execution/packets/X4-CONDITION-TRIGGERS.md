@@ -2,6 +2,7 @@
 
 Status: BUILT (pre-tenant). The `conditionOnRecord` trigger supports `once` and `eachTimeTurnsTrue` over a company record’s own stored fields. Reader rung 76 and migration 0098 apply.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46494129937
+PR: #177 https://github.com/rainerp-com/2rain-greenfield/pull/177
 
 | Packet item | Result |
 | --- | --- |
