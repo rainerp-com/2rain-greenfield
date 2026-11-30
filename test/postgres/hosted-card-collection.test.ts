@@ -150,7 +150,7 @@ test('hosted card collection settles a declared invoice', async (t) => {
               values: {
                 [line('line_number')]: '1',
                 [line('item')]: 'northstar.ledger:role.revenue',
-                [line('amount')]: '168.00',
+                [line('amount')]: '168',
               },
               relations: { [NOTE_LINES_PARENT]: id },
             }),
@@ -167,7 +167,7 @@ test('hosted card collection settles a declared invoice', async (t) => {
               recordId: id,
               expectedRevision: 1,
               arguments: {
-                total: '168.00',
+                total: '168',
                 lineSetDigest: openItemLineSetDigest([
                   { recordId: child, revision: 1 },
                 ]),
