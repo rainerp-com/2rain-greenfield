@@ -1797,6 +1797,36 @@ class SemanticVerificationExecutor {
     const queryId = 'query' in invocation ? invocation.query?.targetId : null;
     if (queryId) {
       const query = this.#requiredQuery(queryId);
+      if (
+        query.queryType === 'list' &&
+        this.#requiredStorageEntity(scenario.entityId).confirmedFact &&
+        scenario.evidenceKind === 'provider' &&
+        scenario.expectedOutcome === 'succeeds'
+      ) {
+        // An approved-only fact has no create to arrange. Execute its declared
+        // scoped List against an isolated company and observe the actual result.
+        const company = await this.#verificationWorkingCompany(token);
+        const response = await this.#dispatchQuery(
+          query,
+          verificationReadBackArguments(
+            query,
+            {},
+            company,
+            this.#arrangedLegalEntityIds,
+          ),
+        );
+        if (
+          !('records' in response) ||
+          response.outcome !== 'exact' ||
+          response.records.length !== 0
+        ) {
+          throw failure(
+            'VERIFICATION_CONFIRMED_FACT_LIST_INVALID',
+            'a new company must read its own empty fact list',
+          );
+        }
+        return { positiveProbe: response };
+      }
       if (query.queryType === 'aggregate') {
         return {
           positiveProbe: await executeAggregateVerificationProbe(query, () =>

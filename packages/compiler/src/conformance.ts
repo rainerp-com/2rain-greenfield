@@ -1,3 +1,4 @@
+import { confirmedFactEntities } from '../../canonical-model/src/custody.js';
 import {
   LANGUAGE_VERSION,
   canonicalizeAndHash,
@@ -2568,6 +2569,7 @@ export function validateModuleConformance(
       operation,
     ]),
   );
+  const confirmedFacts = confirmedFactEntities(packageRevision);
   const assertedEntities = new Set<string>();
   for (const assertion of packageRevision.assertions.filter(
     (entry) => entry.lifecycle === 'active',
@@ -2704,6 +2706,7 @@ export function validateModuleConformance(
         !periodLockStorage &&
         !providerWrittenReadModel &&
         !capabilityOwned &&
+        !confirmedFacts.has(entity.entityId) &&
         !operationEffects.has(effect)
       ) {
         missing(

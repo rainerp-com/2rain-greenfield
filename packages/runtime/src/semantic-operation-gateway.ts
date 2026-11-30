@@ -1,4 +1,8 @@
 import {
+  CustodyBinding,
+  CUSTODY_CAPABILITY,
+} from '../../canonical-model/src/custody.js';
+import {
   LINE_FILL_CAPABILITY,
   LineFillBinding,
   LineFillRefusal,
@@ -130,6 +134,7 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   /** OPEN-ITEM-1: the compiled binding an issue or apply executes by. */
   readonly openItem?: OpenItemOperationBinding;
   /** DOCUMENT-POSTING: the released document-posting binding. */
+  readonly custody?: CustodyBinding;
   readonly documentPosting?: DocumentPostingBinding;
   readonly effect: {
     readonly capability: {
@@ -1869,6 +1874,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'openItem') ? ['openItem'] : []),
       ...(Object.hasOwn(value, 'lineFill') ? ['lineFill'] : []),
       ...(Object.hasOwn(value, 'parentStates') ? ['parentStates'] : []),
+      ...(Object.hasOwn(value, 'custody') ? ['custody'] : []),
       ...(Object.hasOwn(value, 'documentPosting') ? ['documentPosting'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
     ],
@@ -1946,6 +1952,21 @@ export function assertPinnedOperationDefinition(
     )
       throw invalid(
         'open-item operation requires its released binding and the declared approval',
+      );
+  }
+  const custodyCapability =
+    value.effect.kind === 'registeredCapabilityEffect' &&
+    isRecord(value.effect.capability) &&
+    value.effect.capability.targetId === CUSTODY_CAPABILITY;
+  if (Object.hasOwn(value, 'custody') || custodyCapability) {
+    if (
+      !custodyCapability ||
+      value.tier !== 'o1' ||
+      value.confirmation !== 'humanRequired' ||
+      !CustodyBinding.safeParse(value.custody).success
+    )
+      throw invalid(
+        'A custody operation requires its released binding and human confirmation.',
       );
   }
   if (Object.hasOwn(value, 'documentPosting')) {

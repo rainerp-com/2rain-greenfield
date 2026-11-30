@@ -461,6 +461,8 @@ type Json = Record<string, unknown>;
 const ADMITTED = new Set([
   'fields.fieldId',
   'dateTimeFields.fieldId',
+  'operations.custody.effectiveFieldId',
+  'operations.custody.event.dateFieldId',
   'documentTemplateRevisions.layout.fieldId',
   'documentTemplateRevisions.layout.columns.fieldId',
   'queries.selections.field.targetId',
@@ -471,6 +473,7 @@ const ADMITTED = new Set([
   'surfaces.documentEditor.lineFields.fieldId',
   'surfaces.composition.fields.field',
   'surfaces.composition.children.columns.field',
+  'surfaces.composition.children.sort.fieldId',
   'surfaces.list.columns.field',
   'formulaRules.fieldAnchors',
   // G1: an engine role that reads an instant reads the logical value's stored

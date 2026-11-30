@@ -1,4 +1,10 @@
 import {
+  CUSTODY_OPERATION_READER,
+  declaresCustody,
+  custodyStorageMatches,
+  custodyCatalogMatches,
+} from '../../canonical-model/src/custody.js';
+import {
   hasLineFills,
   LINE_FILL_OPERATION_READER,
   lineFillCatalogMatches,
@@ -1191,6 +1197,20 @@ function verifyCompiledRelease(
       PROJECTION_FAMILY_IDS.operationCatalog,
     );
     if (
+      !custodyStorageMatches(
+        layoutDefinition,
+        documentPostingPayloads.get(PROJECTION_FAMILY_IDS.storageTarget),
+      ) ||
+      !custodyCatalogMatches(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        catalog,
+      )
+    )
+      throw integrity(
+        'FORMULA_PROJECTION_CONTRACT_MISMATCH',
+        'The custody operation disagrees with its declaration.',
+      );
+    if (
       !lineFillCatalogMatches(
         layoutDefinition as VersionedNormalizedApplicationPackage,
         catalog,
@@ -1494,29 +1514,32 @@ function verifyFormulaProjectionReference(
   const highFloors = openItemPostingReaderFloors(normalized, concurrentFloor);
   if (
     references.length !== Number(Boolean(declaring)) ||
-    (highFloors.length > 0
-      ? !highFloors.includes(operationFloor)
-      : hasDocumentTaxes(normalized)
-        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-        : lineTransitionGuards(
-              parseNormalizedApplicationPackageJson(revision.desiredState),
-            ).size > 0
-          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-          : hasDocumentPosting(normalized)
-            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-            : openItems
-              ? operationFloor !== OPEN_ITEM_OPERATION_READER
-              : lineTotals.operation
-                ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                : hasRecordTemplateBinding(normalized)
-                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                  : hasBookingOperations(normalized)
-                    ? operationFloor !== bookingReaderFloor(normalized)
-                    : rules.length
-                      ? operationFloor !==
-                        requiredFormulaValidationOperationReader(rules)
-                      : operationFloor >=
-                        LITERAL_VALIDATION_OPERATION_READER) ||
+    // X41: the custody reader tops the ladder.
+    (declaresCustody(normalized)
+      ? operationFloor !== CUSTODY_OPERATION_READER
+      : highFloors.length > 0
+        ? !highFloors.includes(operationFloor)
+        : hasDocumentTaxes(normalized)
+          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+          : lineTransitionGuards(
+                parseNormalizedApplicationPackageJson(revision.desiredState),
+              ).size > 0
+            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+            : hasDocumentPosting(normalized)
+              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+              : openItems
+                ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                : lineTotals.operation
+                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                  : hasRecordTemplateBinding(normalized)
+                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                    : hasBookingOperations(normalized)
+                      ? operationFloor !== bookingReaderFloor(normalized)
+                      : rules.length
+                        ? operationFloor !==
+                          requiredFormulaValidationOperationReader(rules)
+                        : operationFloor >=
+                          LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     (catalogQueryFloor
       ? queryFloor !== catalogQueryFloor

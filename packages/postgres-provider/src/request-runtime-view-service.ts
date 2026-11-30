@@ -1,5 +1,10 @@
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
+  CUSTODY_OPERATION_READER,
+  declaresCustody,
+  custodyCatalogMatches,
+} from '../../canonical-model/src/custody.js';
+import {
   hasLineFills,
   LINE_FILL_OPERATION_READER,
   lineFillCatalogMatches,
@@ -223,7 +228,10 @@ interface SnapshotRow {
   artifact_content_hash: string | null;
   artifact_domain_tag: string | null;
   artifact_kind:
-    'projectionChunk' | 'projectionManifest' | 'releaseManifest' | null;
+    | 'projectionChunk'
+    | 'projectionManifest'
+    | 'releaseManifest'
+    | null;
   artifact_media_type: string | null;
   chunk_id: string | null;
   chunk_projection_instance_id: string | null;
@@ -1124,6 +1132,16 @@ function definitionFromSnapshotRows(
   );
   // DOCUMENT-POSTING: the document-posting reader tops the ladder, then the
   // open-item reader (OPEN-ITEM-1).
+  const custody = declaresCustody(declarations.definition);
+  if (
+    !custodyCatalogMatches(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+    )
+  )
+    throw malformedProjection(
+      'The custody operation disagrees with its declaration.',
+    );
   const documentPosting = hasDocumentPosting(operation.payload);
   // TAX-2: the document-tax reader tops it, then the line-transition reader
   // (LINE-ROWS-1).
@@ -1165,23 +1183,26 @@ function definitionFromSnapshotRows(
     concurrentFloor,
   );
   if (
-    highFloors.length > 0
-      ? !highFloors.includes(operationFloor)
-      : documentTaxes
-        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-        : lineTransitions
-          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-          : documentPosting
-            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-            : openItems
-              ? operationFloor !== OPEN_ITEM_OPERATION_READER
-              : lineTotals.operation
-                ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                : templates
-                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                  : booking
-                    ? operationFloor !== expectedBookingFloor
-                    : operationFloor >= BOOKING_OPERATION_READER
+    // X41: the custody reader tops the ladder.
+    custody
+      ? operationFloor !== CUSTODY_OPERATION_READER
+      : highFloors.length > 0
+        ? !highFloors.includes(operationFloor)
+        : documentTaxes
+          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+          : lineTransitions
+            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+            : documentPosting
+              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+              : openItems
+                ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                : lineTotals.operation
+                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                  : templates
+                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                    : booking
+                      ? operationFloor !== expectedBookingFloor
+                      : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
@@ -1190,6 +1211,7 @@ function definitionFromSnapshotRows(
     transitionGuards,
     lineTransitions,
     otherFeature:
+      custody ||
       hasLineFills(declarations.definition) ||
       documentPosting ||
       openItems ||
@@ -1252,6 +1274,7 @@ function definitionFromSnapshotRows(
       documentPosting,
       openItems,
       otherFeature:
+        custody ||
         hasLineFills(declarations.definition) ||
         templates ||
         booking ||
@@ -1289,7 +1312,8 @@ function definitionFromSnapshotRows(
       )
         throw new Error('transition guards have no guard binding');
       if (
-        (!hasLineFills(declarations.definition) &&
+        (!custody &&
+          !hasLineFills(declarations.definition) &&
           !lineTransitions &&
           !documentPosting &&
           !openItems &&

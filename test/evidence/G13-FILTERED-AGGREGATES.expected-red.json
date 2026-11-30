@@ -240,7 +240,7 @@
       "name": "g13-direct-writer-refused",
       "claim": "Fix round B6: a total over records a server writer inserts itself (inventory movements, which the posting writer inserts without the line maximum) is refused at binding.",
       "file": "packages/canonical-model/src/filtered-aggregates.ts",
-      "original": "  if (directlyWrittenEntityIds(revision).has(relation.sourceEntity.targetId))",
+      "original": "  if (directlyWrittenEntityIds(revision, bound).has(childEntityId))",
       "replacement": "  if (false)",
       "test": {
         "files": ["test/unit/filtered-aggregates.test.ts"],

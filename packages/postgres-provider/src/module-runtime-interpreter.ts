@@ -4011,7 +4011,14 @@ async function requireRelationTarget(
       `${quoted(targetScope)} = ${parameter(values, sourceCompany)}::uuid`,
     );
   const result = await client.query<QueryResultRow>(
-    selectSql(target, predicates, 'LIMIT 1 FOR SHARE'),
+    selectSql(
+      target,
+      predicates,
+      // Confirmed facts cannot be updated, archived or removed. A plain read
+      // verifies the reference under the select policy. FOR SHARE would also
+      // require a write policy, which these tables intentionally do not have.
+      target.confirmedFact ? 'LIMIT 1' : 'LIMIT 1 FOR SHARE',
+    ),
     values,
   );
   const parent = result.rows[0] ? rawRecord(target, result.rows[0]) : null;

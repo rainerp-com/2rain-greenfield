@@ -1,4 +1,9 @@
 import {
+  CUSTODY_OPERATION_READER,
+  confirmedFactEntities,
+  declaresCustody,
+} from '../../canonical-model/src/custody.js';
+import {
   hasLineFills,
   lineFillOperations,
   LINE_FILL_OPERATION_READER,
@@ -423,37 +428,39 @@ export function lowerBaseProjectionPayloads(
                 : lineTotals.chained
                   ? DERIVED_CHAIN_OPERATION_READER
                   : 0;
-  const operationFloor =
-    openItemPostingReaderFloors(
-      verificationPackageRevision,
-      concurrentFloor,
-    )[0] ??
-    (declaresDocumentTaxes(verificationPackageRevision)
-      ? DOCUMENT_TAX_OPERATION_READER
-      : lineTransitionGuards(verificationPackageRevision).size > 0
-        ? LINE_TRANSITION_OPERATION_READER
-        : hasDocumentPosting(verificationPackageRevision)
-          ? DOCUMENT_POSTING_OPERATION_READER
-          : declaresOpenItems(verificationPackageRevision)
-            ? OPEN_ITEM_OPERATION_READER
-            : lineTotals.derived.size ||
-                lineTotals.createOnly.size ||
-                lineTotals.totalled.size ||
-                zeroComparesStoredMoney(verificationPackageRevision)
-              ? LINE_TOTALS_OPERATION_READER
-              : hasRecordTemplateBinding(verificationPackageRevision)
-                ? RECORD_TEMPLATE_OPERATION_READER
-                : hasBookingOperations(verificationPackageRevision)
-                  ? bookingReaderFloor(verificationPackageRevision)
-                  : formulaRules
-                    ? requiredFormulaValidationOperationReader(
-                        formulaRules.bindings.map(({ rule }) => rule),
-                      )
-                    : 'operationRoleNarrowings' in
-                          verificationPackageRevision &&
-                        verificationPackageRevision.operationRoleNarrowings
-                      ? 2
-                      : 1);
+  // X41: the custody reader tops the ladder.
+  const operationFloor = declaresCustody(verificationPackageRevision)
+    ? CUSTODY_OPERATION_READER
+    : (openItemPostingReaderFloors(
+        verificationPackageRevision,
+        concurrentFloor,
+      )[0] ??
+      (declaresDocumentTaxes(verificationPackageRevision)
+        ? DOCUMENT_TAX_OPERATION_READER
+        : lineTransitionGuards(verificationPackageRevision).size > 0
+          ? LINE_TRANSITION_OPERATION_READER
+          : hasDocumentPosting(verificationPackageRevision)
+            ? DOCUMENT_POSTING_OPERATION_READER
+            : declaresOpenItems(verificationPackageRevision)
+              ? OPEN_ITEM_OPERATION_READER
+              : lineTotals.derived.size ||
+                  lineTotals.createOnly.size ||
+                  lineTotals.totalled.size ||
+                  zeroComparesStoredMoney(verificationPackageRevision)
+                ? LINE_TOTALS_OPERATION_READER
+                : hasRecordTemplateBinding(verificationPackageRevision)
+                  ? RECORD_TEMPLATE_OPERATION_READER
+                  : hasBookingOperations(verificationPackageRevision)
+                    ? bookingReaderFloor(verificationPackageRevision)
+                    : formulaRules
+                      ? requiredFormulaValidationOperationReader(
+                          formulaRules.bindings.map(({ rule }) => rule),
+                        )
+                      : 'operationRoleNarrowings' in
+                            verificationPackageRevision &&
+                          verificationPackageRevision.operationRoleNarrowings
+                        ? 2
+                        : 1));
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
@@ -1250,6 +1257,9 @@ function operationCatalogPayload(
     kind: 'operationCatalogPayload',
     operations: packageRevision.operations.map((operation) => ({
       confirmation: operation.confirmation,
+      ...('custody' in operation && operation.custody
+        ? { custody: operation.custody }
+        : {}),
       ...('booking' in operation && operation.booking
         ? { booking: operation.booking }
         : {}),
@@ -1305,7 +1315,8 @@ function operationCatalogPayload(
                 ? storageByEntity.get(operation.effect.entity.targetId)
                 : undefined,
               compilerSemanticProfileVersion,
-              'booking' in operation ||
+              'custody' in operation ||
+                'booking' in operation ||
                 openItems.operations.has(operation.operationId) ||
                 (operation.effect.kind === 'registeredCapabilityEffect' &&
                   operation.effect.capability.targetId ===
@@ -1388,7 +1399,10 @@ function surfaceManifestField(field: NormalizedField): {
   readonly temporal?: {
     readonly precision: 'millisecond' | 'second' | null;
     readonly timezoneSemantics:
-      'calendarDate' | 'localWallTime' | 'offsetDateTime' | 'utcInstant';
+      | 'calendarDate'
+      | 'localWallTime'
+      | 'offsetDateTime'
+      | 'utcInstant';
   };
 } {
   return {
@@ -1931,7 +1945,8 @@ function surfaceManifestPayload(
                 const editor =
                   'documentEditor' in surface
                     ? (surface.documentEditor as
-                        SurfaceDocumentEditor | undefined)
+                        | SurfaceDocumentEditor
+                        | undefined)
                     : undefined;
                 return (
                   list?.searchChildren !== undefined ||
@@ -2004,7 +2019,8 @@ function surfaceManifestPayload(
                           'documentEditor' in surface &&
                           (
                             surface.documentEditor as
-                              SurfaceDocumentEditor | undefined
+                              | SurfaceDocumentEditor
+                              | undefined
                           )?.createValues !== undefined,
                       )
                     ? 16
@@ -2070,7 +2086,8 @@ function surfaceManifestPayload(
                                   const editor =
                                     'documentEditor' in surface
                                       ? (surface.documentEditor as
-                                          SurfaceDocumentEditor | undefined)
+                                          | SurfaceDocumentEditor
+                                          | undefined)
                                       : undefined;
                                   return (
                                     [
@@ -2103,7 +2120,8 @@ function surfaceManifestPayload(
                                       const editor =
                                         'documentEditor' in surface
                                           ? (surface.documentEditor as
-                                              SurfaceDocumentEditor | undefined)
+                                              | SurfaceDocumentEditor
+                                              | undefined)
                                           : undefined;
                                       const composition = compositions.get(
                                         surface.surfaceId,
@@ -2188,7 +2206,8 @@ interface SurfaceNavigationLeaf {
 
 interface SurfaceNavigationGroup {
   readonly children: readonly (
-    SurfaceNavigationGroup | SurfaceNavigationLeaf
+    | SurfaceNavigationGroup
+    | SurfaceNavigationLeaf
   )[];
   readonly icon?: string;
   readonly kind: 'navigationGroup';
@@ -2832,6 +2851,7 @@ function verificationPlanPayload(
   const coreWrittenFieldIds = new Set(
     [...openItems.protectedFields.values()].flatMap((fields) => [...fields]),
   );
+  const confirmedFacts = confirmedFactEntities(packageRevision);
   const coreWrittenEntityIds = new Set(
     [...openItems.operations.values()].flatMap((binding) =>
       binding.bindingVersion === 'openItem.apply/v1' ||
@@ -2840,6 +2860,7 @@ function verificationPlanPayload(
         : [],
     ),
   );
+  for (const entityId of confirmedFacts) coreWrittenEntityIds.add(entityId);
   for (const field of packageRevision.fields.filter(
     (entry) =>
       entry.lifecycle === 'active' &&
@@ -2899,6 +2920,7 @@ function verificationPlanPayload(
     (entry) =>
       entry.lifecycle === 'active' &&
       entry.archiveBehavior === 'restrict' &&
+      !confirmedFacts.has(entry.targetEntity.targetId) &&
       !coreWrittenEntityIds.has(entry.sourceEntity.targetId),
   )) {
     addScenario({
