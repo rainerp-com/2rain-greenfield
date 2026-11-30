@@ -1,4 +1,8 @@
 import {
+  timelineReader,
+  type SurfaceTimeline,
+} from '../../canonical-model/src/resource-timeline.js';
+import {
   hasLineFills,
   lineFillOperations,
   LINE_FILL_OPERATION_READER,
@@ -1576,6 +1580,11 @@ function surfaceManifestPayload(
     return scope ? [{ fieldId: field.fieldId, label: field.label, scope }] : [];
   });
   const surfaceFloor = Math.max(
+    ...original.surfaces.flatMap((s) =>
+      'timeline' in s && s.timeline
+        ? [timelineReader((s.timeline as SurfaceTimeline).body)]
+        : [],
+    ),
     original.surfaces.some((s) => s.archetype === 'calendar')
       ? CALENDAR_READER
       : 0,
@@ -1743,6 +1752,9 @@ function surfaceManifestPayload(
             : {}),
           ...(declared && 'measure' in declared && declared.measure
             ? { measure: declared.measure }
+            : {}),
+          ...(declared && 'timeline' in declared && declared.timeline
+            ? { timeline: declared.timeline }
             : {}),
           ...(declared && 'calendar' in declared && declared.calendar
             ? {

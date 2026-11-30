@@ -123,7 +123,11 @@ test.afterAll(async () => {
 // The opt-in Board and Map run their compact journeys on activated releases in
 // customize-journey-*.composed-application.spec.ts and planner-map.spec.ts.
 for (const archetype of SURFACE_ARCHETYPES.filter(
-  (a) => a !== 'calendar' && a !== 'board' && a !== 'map',
+  (a) =>
+    a !== 'resourceTimeline' &&
+    a !== 'calendar' &&
+    a !== 'board' &&
+    a !== 'map',
 )) {
   test(`compact ${archetype} journey renders the compiled definition through SurfaceRuntime`, async ({
     page,

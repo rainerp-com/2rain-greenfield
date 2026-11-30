@@ -27,8 +27,14 @@ export const BOOKING_AVAILABILITY_BINDING =
 export const BOOKING_AVAILABILITY_QUERY_READER = 8;
 /** Extra candidates one availability read may name beside its anchor record. */
 export const BOOKING_AVAILABILITY_MAX_AMONG = 15;
+export const BOOKING_WINDOW_CAPABILITY =
+  'northstar.booking:capability.resource_window';
+export const BOOKING_WINDOW_BINDING =
+  'northstar.booking:protocol.resource_window_v1';
+export const BOOKING_WINDOW_QUERY_READER = 13;
 const BOOKING_READ_CAPABILITIES: Readonly<Record<string, string>> = {
   [BOOKING_USAGE_CAPABILITY]: 'owner',
+  [BOOKING_WINDOW_CAPABILITY]: 'resource',
   [BOOKING_AVAILABILITY_CAPABILITY]: 'resource',
 };
 export const BOOKING_OPERATION_READER = 5;
@@ -264,6 +270,20 @@ export function bookingUsageCatalogTerms(value: unknown): unknown[] {
     const source = queries.find(
       (candidate) => candidate.queryId === dependency,
     );
+    if (capability === BOOKING_WINDOW_CAPABILITY && record(model.queries)) {
+      return [
+        [
+          terms(q),
+          model,
+          Object.values(model.queries).map((ref) => {
+            const dep =
+              record(ref) &&
+              queries.find((candidate) => candidate.queryId === ref.targetId);
+            return dep ? terms(dep) : null;
+          }),
+        ],
+      ];
+    }
     return [[terms(q), model, source ? terms(source) : null]];
   });
 }
@@ -276,6 +296,10 @@ function bookingReadCapability(value: unknown, capability: string) {
       record(entry[1].capability) &&
       entry[1].capability.targetId === capability,
   );
+}
+
+export function hasBookingWindow(value: unknown): boolean {
+  return bookingReadCapability(value, BOOKING_WINDOW_CAPABILITY);
 }
 
 export function hasBookingUsage(value: unknown): boolean {
@@ -405,6 +429,13 @@ export function bookingDeclarationProblem(
   const resourcePredicates = new Map<string, string>();
   const memberTypes = new Map<string, string>();
   for (const query of pkg.queries) {
+    if (
+      'readModel' in query &&
+      query.readModel?.capability.targetId === BOOKING_WINDOW_CAPABILITY
+    ) {
+      if (!validBookingWindow(pkg, query)) return query.queryId;
+      continue;
+    }
     if (
       'readModel' in query &&
       query.readModel?.capability.targetId === BOOKING_AVAILABILITY_CAPABILITY
@@ -696,6 +727,74 @@ type PackageQuery = VersionedNormalizedApplicationPackage['queries'][number];
 /** An availability read: a Q2 get on a record type that an active booking
  * operation binds as its resource, over a distinct Q0 get of that same type,
  * behind its own read permission and declared capability. */
+function validBookingWindow(
+  pkg: VersionedNormalizedApplicationPackage,
+  query: PackageQuery,
+) {
+  if (!('readModel' in query) || !query.readModel) return false;
+  const model = query.readModel;
+  const dep = (key: string) =>
+    pkg.queries.find((q) => q.queryId === model.queries[key]?.targetId);
+  const resource = dep('resource'),
+    get = dep('resourceGet'),
+    owner = dep('owner'),
+    detail = dep('detail');
+  const plain = (q: PackageQuery | undefined, kind: 'get' | 'list') =>
+    q?.lifecycle === 'active' &&
+    q.tier === 'q0' &&
+    q.queryType === kind &&
+    !('readModel' in q && q.readModel) &&
+    q.filter.kind === 'booleanPredicate' &&
+    q.filter.value;
+  return (
+    model.binding === BOOKING_WINDOW_BINDING &&
+    query.tier === 'q2' &&
+    query.queryType === 'list' &&
+    query.lifecycle === 'active' &&
+    query.filter.kind === 'booleanPredicate' &&
+    query.filter.value &&
+    Object.keys(model.queries).sort().join() ===
+      'detail,owner,resource,resourceGet' &&
+    Object.values(model.queries).every((ref) => ref.required !== false) &&
+    Object.keys(model.resultFields).join() === 'segments' &&
+    plain(resource, 'list') &&
+    plain(get, 'get') &&
+    plain(owner, 'get') &&
+    plain(detail, 'get') &&
+    resource?.sourceEntity.targetId === query.sourceEntity.targetId &&
+    get?.sourceEntity.targetId === query.sourceEntity.targetId &&
+    owner?.sourceEntity.targetId === detail?.sourceEntity.targetId &&
+    owner?.permission.targetId !== detail?.permission.targetId &&
+    pkg.capabilityRequirements.some(
+      (c) =>
+        c.capabilityId === BOOKING_WINDOW_CAPABILITY &&
+        c.capabilityVersion === 1 &&
+        c.lifecycle === 'active' &&
+        c.supportStatus === 'supported',
+    ) &&
+    pkg.queries.some(
+      (q) =>
+        'readModel' in q &&
+        q.lifecycle === 'active' &&
+        q.readModel?.binding === BOOKING_AVAILABILITY_BINDING &&
+        q.readModel.queries.resource?.targetId === get?.queryId &&
+        q.permission.targetId === query.permission.targetId,
+    ) &&
+    pkg.operations.some(
+      (op) =>
+        'booking' in op &&
+        op.lifecycle === 'active' &&
+        op.booking?.bindingVersion === 'booking.commitment/v1' &&
+        op.booking.operation === 'hold' &&
+        op.booking.kind === 'unit' &&
+        op.booking.resourceEntity === query.sourceEntity.targetId &&
+        op.booking.ownerEntity === owner?.sourceEntity.targetId &&
+        op.booking.resourceReadPermission === get?.permission.targetId &&
+        op.booking.ownerReadPermission === owner?.permission.targetId,
+    )
+  );
+}
+
 function bookingAvailabilityProblem(
   pkg: VersionedNormalizedApplicationPackage,
   query: PackageQuery,

@@ -1,3 +1,4 @@
+import { timelineBindingsProblem } from './timeline-admission.js';
 import { calendarBindingsProblem } from './calendar-admission.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
@@ -68,6 +69,8 @@ import {
   BOOKING_USAGE_QUERY_READER,
   bookingAvailabilityReaderFloor,
   hasBookingAvailability,
+  hasBookingWindow,
+  BOOKING_WINDOW_QUERY_READER,
   hasBookingUsage,
   bookingReaderFloor,
   BOOKING_CLASS_OPERATION_READER,
@@ -1208,6 +1211,7 @@ function definitionFromSnapshotRows(
   const catalogQueryFloor = Math.max(
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
+    hasBookingWindow(query.payload) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(query.payload)
       ? bookingAvailabilityReaderFloor(operation.payload)
       : 0,
@@ -1329,6 +1333,11 @@ function definitionFromSnapshotRows(
       surface.requiredRuntimeCapability?.minimumVersion ?? 0,
       query.payload,
       connector?.payload,
+    ) ??
+    timelineBindingsProblem(
+      surface.payload,
+      surface.requiredRuntimeCapability?.minimumVersion ?? 0,
+      query.payload,
     ) ??
     calendarBindingsProblem(
       surface.payload,

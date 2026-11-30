@@ -36,6 +36,7 @@ const paths = Object.freeze({
   componentRegistry: 'apps/web/src/component-registry.ts',
   board: 'apps/web/src/board.ts',
   calendar: 'apps/web/src/calendar.ts',
+  timeline: 'apps/web/src/resource-timeline.ts',
   mapView: 'apps/web/src/map-view.ts',
   controlSemantics: 'apps/web/src/control-semantics.ts',
   documentEditor: 'apps/web/src/document-editor.ts',
@@ -62,6 +63,7 @@ const planSlotAnchors = Object.freeze({
   breadcrumb: 'breadcrumb',
   bulkActions: 'bulk bar',
   calendarEntries: 'dated entries and continuation links',
+  resourceRows: 'resource rows with linked intervals',
   dateNavigator: 'date navigator',
   stageSelector: 'stage selector',
   mapCanvas: 'map canvas',
@@ -636,6 +638,7 @@ function scanForBypass(
     paths.mapView,
     paths.board,
     paths.calendar,
+    paths.timeline,
     paths.componentRegistry,
     paths.documentEditor,
     // The editor's own typed controls, consumed only by the generic editor.
@@ -666,6 +669,7 @@ function scanForBypass(
     paths.mapView,
     paths.board,
     paths.calendar,
+    paths.timeline,
     paths.componentRegistry,
     paths.documentEditor,
     paths.editorControls,
@@ -679,6 +683,7 @@ function scanForBypass(
     paths.mapView,
     paths.board,
     paths.calendar,
+    paths.timeline,
   ]);
   const structuralMarkup =
     /<\s*(?:html|body|head|header|footer|main|nav|aside|section|article|form|fieldset|legend|input|select|textarea|button|table|h[1-6])(?:\s|>)|createElement\(\s*['"](?:html|body|head|header|footer|main|nav|aside|section|article|form|fieldset|legend|input|select|textarea|button|table|h[1-6])['"]|(?:jsx|jsxs|jsxDEV)\(\s*['"](?:html|body|head|header|footer|main|nav|aside|section|article|form|fieldset|legend|input|select|textarea|button|table|h[1-6])['"]|data-surface-archetype\s*=|data-component\s*=/i;
@@ -720,7 +725,9 @@ function scanForBypass(
       );
     if (
       repoPath !== paths.surfaceRuntime &&
-      /from ['"][^'"]*\/(?:board|calendar|map-view)\.js['"]/u.test(source)
+      /from ['"][^'"]*\/(?:board|calendar|map-view|resource-timeline)\.js['"]/u.test(
+        source,
+      )
     )
       add(
         violations,
@@ -960,6 +967,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function capitalize(value: string): string {
+  if (value === 'resourceTimeline') return 'Resource timeline';
   return value.length === 0
     ? value
     : `${value[0]?.toUpperCase()}${value.slice(1)}`;

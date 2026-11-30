@@ -333,6 +333,23 @@ const surfaceSlotRegistry: Readonly<Record<string, SurfaceSlotRegistration>> =
       renderer: renderMapSlot,
       ownsDataResolution: true,
     },
+    'resourceTimeline:title': {
+      className: 'surface-title-slot',
+      renderer: renderCalendarSlot,
+    },
+    'resourceTimeline:savedViews': {
+      className: 'saved-views-slot',
+      renderer: renderCalendarSlot,
+    },
+    'resourceTimeline:dateNavigator': {
+      className: 'timeline-navigator',
+      renderer: renderCalendarSlot,
+    },
+    'resourceTimeline:resourceRows': {
+      className: 'timeline-rows',
+      renderer: renderCalendarSlot,
+      ownsDataResolution: true,
+    },
     'calendar:title': {
       className: 'surface-title-slot',
       renderer: renderCalendarSlot,
@@ -640,6 +657,7 @@ export function renderViewTabs(
 function collectionSwitcher(context: SurfaceComponentContext) {
   const owner =
     context.surface.map?.body.listSurfaceId ??
+    context.surface.timeline?.body.listSurfaceId ??
     context.surface.calendar?.body.listSurfaceId ??
     context.surface.board?.body.listSurfaceId ??
     context.surface.report?.body.source.listSurfaceId ??
@@ -647,7 +665,8 @@ function collectionSwitcher(context: SurfaceComponentContext) {
   const boards = (context.surfaces ?? []).filter(
     (s) =>
       s.lifecycle === 'active' &&
-      (s.calendar?.body.listSurfaceId === owner ||
+      (s.timeline?.body.listSurfaceId === owner ||
+        s.calendar?.body.listSurfaceId === owner ||
         s.board?.body.listSurfaceId === owner ||
         s.map?.body.listSurfaceId === owner ||
         (s.report?.body.source.listSurfaceId === owner &&
@@ -668,7 +687,7 @@ function collectionSwitcher(context: SurfaceComponentContext) {
         surfaceHref(s, undefined, false, context),
         'http://surface-runtime.local',
       ).searchParams;
-      if (s.board || s.calendar || s.map || s.report) {
+      if (s.board || s.timeline || s.calendar || s.map || s.report) {
         params.set('collection', owner);
         const company =
           context.legalEntitySelection?.[0] ??
@@ -711,7 +730,7 @@ function renderCalendarSlot(context: SurfaceComponentContext) {
   return slotPanel(
     context,
     (slot === 'savedViews' ? collectionSwitcher(context) : '') + content,
-    surfaceSlotRegistry['calendar:' + slot]!.className,
+    surfaceSlotRegistry[context.surface.archetype + ':' + slot]!.className,
   );
 }
 function renderMapSlot(context: SurfaceComponentContext) {

@@ -47,6 +47,7 @@ test('Task dialog presentation retains the Record archetype and explicit page fa
     'list',
     'map',
     'record',
+    'resourceTimeline',
     'task',
   ]);
   assert.deepEqual(checkUxGrammarPin(process.cwd()).violations, []);

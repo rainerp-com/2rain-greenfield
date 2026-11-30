@@ -7,6 +7,7 @@ import {
   templateBindingConflict,
   templateBindingDigest,
 } from './record-template.js';
+import { timelineDigest, timelineProblem } from './resource-timeline.js';
 import { mapBindingConflicts, mapDigest } from './map-view.js';
 import { compiledPopups } from './popup-actions.js';
 import { compilePresentation } from './surface-presentation.js';
@@ -112,6 +113,36 @@ export function validateSurfaceWorkspaces(
         compiledPopups(model, surface);
       } catch (error) {
         fail(surface.surfaceId, String(error));
+      }
+    }
+    const timeline = 'timeline' in surface ? surface.timeline : undefined;
+    if (surface.archetype === 'resourceTimeline' || timeline) {
+      if (
+        !timeline ||
+        surface.archetype !== 'resourceTimeline' ||
+        timeline.resultDigest !== timelineDigest(timeline.body) ||
+        timeline.revisionId === timeline.predecessor ||
+        surface.dataSource.targetId !== timeline.body.listQuery.queryId ||
+        surface.surfaceRole !== undefined ||
+        !('workspace' in surface) ||
+        surface.workspace?.membership !== 'contextual' ||
+        surface.workspace.ownerSurfaceId !== timeline.body.listSurfaceId ||
+        [...surface.slots]
+          .sort((a, b) => a.orderKey - b.orderKey)
+          .map((s) => s.slot)
+          .join() !== SURFACE_SLOTS.resourceTimeline.join()
+      )
+        return fail(
+          surface.surfaceId,
+          'Invalid resource timeline declaration, owner or slots.',
+        );
+      if (surface.lifecycle !== 'retired') {
+        const problem = timelineProblem(model, timeline.body);
+        if (problem)
+          return fail(
+            problem,
+            'The resource timeline binding changed or is unavailable.',
+          );
       }
     }
     const calendar = 'calendar' in surface ? surface.calendar : undefined;

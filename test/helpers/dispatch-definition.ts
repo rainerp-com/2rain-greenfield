@@ -1,0 +1,315 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  BOOKING_CAPABILITY,
+  BOOKING_AVAILABILITY_CAPABILITY,
+  BOOKING_AVAILABILITY_BINDING,
+  BOOKING_WINDOW_CAPABILITY,
+  BOOKING_WINDOW_BINDING,
+  SURFACE_SLOTS,
+  timelineDigest,
+  type TimelineBody,
+  type TimelineSource,
+} from '../../packages/canonical-model/src/index.js';
+import { applyCustomizationPatches } from '../../packages/customization/src/index.js';
+import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
+
+export const businesses = [
+  {
+    job: 'Repair',
+    resources: ['Test unit', 'Service truck', 'Technician'],
+    positions: [0, 0, 1, 2, 2],
+  },
+  {
+    job: 'Delivery',
+    resources: ['Forklift', 'Box truck', 'Picker driver'],
+    positions: [0, 1, 2],
+  },
+  {
+    job: 'Machining run',
+    resources: ['Mill', 'Fixture', 'Machinist'],
+    positions: [0, 1, 2],
+  },
+  {
+    job: 'Pickup',
+    resources: ['Tractor', 'Trailer', 'Driver'],
+    positions: [0, 1, 2],
+  },
+  {
+    job: 'Service visit',
+    resources: ['Van', 'Lift', 'Installer'],
+    positions: [0, 1, 2, 2],
+  },
+];
+export const local = (name: string) =>
+  'custom_' + name.toLowerCase().replaceAll(' ', '_');
+export const id = (kind: string, name: string) =>
+  'northstar.app:' + kind + '.' + name;
+const ref = (kind: string, targetId: string) => ({
+  kind,
+  schemaVersion: 'v6',
+  targetId,
+});
+const stableUuid = (key: string) =>
+  createHash('md5')
+    .update(key)
+    .digest('hex')
+    .replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12})$/u, '$1-$2-4$3-8$4-$5');
+export function dispatchDefinition(business = businesses[0]!) {
+  type Row = Record<string, unknown>;
+  const base = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Row;
+  const job = local(business.job),
+    types = business.resources.map(local);
+  const entity = (name: string) => id('entity', name),
+    query = (name: string) => id('query', name),
+    perm = (name: string) => id('permission', name);
+  const patches: Parameters<typeof applyCustomizationPatches>[1] = [
+    {
+      kind: 'addRecordType',
+      label: business.job,
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Start day', type: 'date' },
+        { label: 'End day', type: 'date' },
+      ],
+    },
+    ...business.resources.map((label) => ({
+      kind: 'addRecordType' as const,
+      label,
+      fields: [{ label: 'Name', type: 'text' as const, required: true }],
+    })),
+    {
+      kind: 'addLink',
+      label: 'Station',
+      entity: entity(job),
+      target: entity(types[0]!),
+    },
+  ];
+  const applied = applyCustomizationPatches(base, patches);
+  assert.equal(
+    applied.status,
+    'applied',
+    JSON.stringify(applied.status === 'applied' ? [] : applied),
+  );
+  const authored = applied.authored;
+  authored.package = base.package;
+  const list = (k: string) => authored[k] as Row[];
+  const by = (collection: string, key: string, value: string) => {
+    const row = list(collection).find((r) => r[key] === value);
+    assert.ok(row, value);
+    return row;
+  };
+  const field = (name: string, suffix = 'name') => ({
+    fieldId: id('field', name + '_' + suffix),
+    fieldType: 'textFieldType',
+  });
+  const permission = (key: string, copy: string) =>
+    list('permissions').push({
+      ...by('permissions', 'permissionId', perm(copy)),
+      permissionId: perm(key),
+    });
+  const copyQuery = (
+    baseId: string,
+    newId: string,
+    permissionId: string,
+    extra: Row = {},
+  ) => {
+    const original = by('queries', 'queryId', query(baseId));
+    list('queries').push({
+      ...original,
+      ...extra,
+      queryId: query(newId),
+      permission: ref('permissionReference', perm(permissionId)),
+      selections: (original.selections as Row[]).map((s, i) => ({
+        ...s,
+        selectionId: id('selection', newId + '_' + i),
+      })),
+    });
+  };
+  for (const c of [
+    BOOKING_CAPABILITY,
+    BOOKING_AVAILABILITY_CAPABILITY,
+    BOOKING_WINDOW_CAPABILITY,
+  ])
+    list('capabilityRequirements').push({
+      kind: 'capabilityRequirement',
+      schemaVersion: 'v6',
+      capabilityId: c,
+      capabilityVersion: 1,
+      supportStatus: 'supported',
+      declaredEffects: [c === BOOKING_CAPABILITY ? 'appendFact' : 'read'],
+      requiredProjections: ['operation', 'policy', 'query', 'storage'],
+    });
+  permission(job + '_booking_detail', job + '_read');
+  copyQuery(job + '_get', job + '_booking_detail', job + '_booking_detail');
+  const resources = types.map((name) => {
+    const resource = {
+      resourceEntityId: entity(name),
+      resourceListQueryId: query(name + '_list'),
+      resourceGetQueryId: query(name + '_get'),
+      resourceTitle: field(name),
+    };
+    permission(name + '_availability', name + '_read');
+    copyQuery(name + '_get', name + '_availability', name + '_availability', {
+      tier: 'q2',
+      readModel: {
+        capability: ref('capabilityReference', BOOKING_AVAILABILITY_CAPABILITY),
+        binding: BOOKING_AVAILABILITY_BINDING,
+        queries: {
+          resource: ref('queryReference', resource.resourceGetQueryId),
+        },
+        resultFields: { availability: id('metric', name + '_availability') },
+      },
+    });
+    copyQuery(name + '_list', name + '_diary', name + '_availability', {
+      tier: 'q2',
+      readModel: {
+        capability: ref('capabilityReference', BOOKING_WINDOW_CAPABILITY),
+        binding: BOOKING_WINDOW_BINDING,
+        queries: {
+          resource: ref('queryReference', resource.resourceListQueryId),
+          resourceGet: ref('queryReference', resource.resourceGetQueryId),
+          owner: ref('queryReference', query(job + '_get')),
+          detail: ref('queryReference', query(job + '_booking_detail')),
+        },
+        resultFields: { segments: id('metric', name + '_diary') },
+      },
+    });
+    return resource;
+  });
+  const sources = business.positions.map((index, i) => {
+    const name = types[index]!,
+      resource = resources[index]!,
+      slotId = id('slot', job + '_assignment_' + i);
+    for (const op of ['hold', 'confirm', 'cancel'])
+      list('operations').push({
+        kind: 'operationDefinition',
+        schemaVersion: 'v6',
+        tier: 'o1',
+        operationId: id('operation', job + '_' + op + '_' + i),
+        module: by('entities', 'entityId', entity(job)).module,
+        permission: ref('permissionReference', perm(job + '_update')),
+        readBack: ref('queryReference', query(job + '_get')),
+        confirmation: op === 'hold' ? 'none' : 'humanRequired',
+        effect: {
+          kind: 'registeredCapabilityEffect',
+          schemaVersion: 'v6',
+          capability: ref('capabilityReference', BOOKING_CAPABILITY),
+        },
+        booking: {
+          bindingVersion: 'booking.commitment/v1',
+          operation: op,
+          slotId,
+          slotRevision: id('revision', job + '_assignment_' + i),
+          declarationRevision: id('revision', name),
+          ownerEntity: entity(job),
+          resourceEntity: entity(name),
+          ownerReadPermission: perm(job + '_read'),
+          resourceReadPermission: perm(name + '_read'),
+          kind: 'unit',
+          fulfilmentMode: 'scheduled',
+          holdSeconds: 900,
+          maxBackdateDays: 0,
+          unit: 'each',
+          scale: 0,
+        },
+      });
+    return {
+      ...resource,
+      kind: 'bookingSlot' as const,
+      version: 1 as const,
+      slotId,
+      roleLabel: business.resources[index]!,
+      windowQueryId: query(name + '_diary'),
+    };
+  });
+  const owner = by('surfaces', 'surfaceId', id('surface', job + '_list'));
+  const collection = {
+    version: 1 as const,
+    entityId: entity(job),
+    recordSurfaceId: id('surface', job + '_detail'),
+    listSurfaceId: String(owner.surfaceId),
+    title: field(job),
+    facts: [],
+    listQuery: {
+      queryId: query(job + '_list'),
+      tier: 'q0' as const,
+      companyScope: 'exactlyOne' as const,
+    },
+    getQueryId: query(job + '_get'),
+    axis: { kind: 'companyBusinessCalendar' as const },
+  };
+  const make = (
+    suffix: string,
+    label: string,
+    sources: TimelineBody['sources'],
+  ) => {
+    const name = job + '_' + suffix,
+      surfaceId = id('surface', name),
+      body = { ...collection, sources };
+    const timeline = {
+      body,
+      revisionId: stableUuid(name),
+      predecessor: null,
+      resultDigest: timelineDigest(body),
+    };
+    list('surfaces').push({
+      kind: 'surfaceDefinition',
+      schemaVersion: 'v6',
+      archetype: 'resourceTimeline',
+      surfaceId,
+      label,
+      lifecycle: 'active',
+      module: owner.module,
+      dataSource: owner.dataSource,
+      workspace: {
+        membership: 'contextual',
+        ownerSurfaceId: owner.surfaceId,
+        entry: (owner.workspace as Row).entry,
+      },
+      slots: SURFACE_SLOTS.resourceTimeline.map((slot, i) => ({
+        kind: 'surfaceSlot',
+        schemaVersion: 'v6',
+        slot,
+        orderKey: 10 * (i + 1),
+        slotId: id('slot', name + '_' + slot.toLowerCase()),
+        content: (owner.slots as Row[])[0]!.content,
+      })),
+      statusRoles: [],
+      timeline,
+    });
+    return { surfaceId, timeline };
+  };
+  const desk = make('timeline', 'Dispatch day', sources);
+  const rel = list('relations').find(
+    (r) =>
+      (r.sourceEntity as Row).targetId === entity(job) &&
+      (r.targetEntity as Row).targetId === resources[0]!.resourceEntityId,
+  )!;
+  const s: TimelineSource = {
+    ...resources[0]!,
+    kind: 'relatedInterval',
+    version: 1,
+    relationId: String(rel.relationId),
+    interval: {
+      kind: 'pair',
+      start: { fieldId: field(job, 'start_day').fieldId, granularity: 'date' },
+      end: { fieldId: field(job, 'end_day').fieldId, granularity: 'date' },
+      endConvention: 'inclusiveCivil',
+      boundaryRule: 'ADR-0083-A1',
+    },
+  };
+  const ordinary = make('calendar_rows', 'Station schedule', [s]);
+  return { authored, job, types, sources, desk, ordinary };
+}
+export const dispatchRelease = (authored: Record<string, unknown>) =>
+  nextPlatformRelease(
+    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    authored,
+    customPermissionBindings(authored),
+  );

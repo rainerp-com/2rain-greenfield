@@ -21,6 +21,8 @@ import {
   BoardPresentationSchema,
   SurfaceBoardSchema,
   SurfaceCalendarSchema,
+  SurfaceTimelineSchema,
+  type SurfaceTimeline,
   type SurfaceCalendar,
   SurfaceMapSchema,
   type SurfaceMap,
@@ -79,6 +81,7 @@ type SurfaceManifestPayloadVersion =
 const archetypes = [
   'board',
   'calendar',
+  'resourceTimeline',
   'map',
   'builder',
   'home',
@@ -112,6 +115,12 @@ export const COMPILED_FIELD_KINDS = Object.freeze([
 ] as const);
 const slotsByArchetype = Object.freeze({
   map: Object.freeze(['title', 'savedViews', 'mapCanvas', 'stopList']),
+  resourceTimeline: Object.freeze([
+    'title',
+    'savedViews',
+    'dateNavigator',
+    'resourceRows',
+  ]),
   calendar: Object.freeze([
     'title',
     'savedViews',
@@ -386,6 +395,7 @@ export interface CompiledSurfaceDefinition {
   readonly report?: ReportRevision;
   readonly popupActions?: readonly CompiledPopup[];
   readonly calendar?: SurfaceCalendar;
+  readonly timeline?: SurfaceTimeline;
   readonly calendarFactLabels?: BoardPresentation['facts'];
   readonly board?: SurfaceBoard;
   /** The Board's labels and roles, compiled from this release beside `board`. */
@@ -914,6 +924,8 @@ function surfaceAcceptsQuery(
       queryType === 'list' &&
       surface.dataSourceQueryId === surface.report.body.source.queryId
     );
+  if (surface.archetype === 'resourceTimeline')
+    return !!surface.timeline && queryType === 'list';
   if (surface.archetype === 'calendar')
     return !!surface.calendar && queryType === 'list';
   if (surface.archetype === 'board')
@@ -1269,6 +1281,9 @@ function parseSurface(
             body: m.body,
           }))(MeasureRevisionSchema.parse(value.measure)),
         }
+      : {}),
+    ...(archetype === 'resourceTimeline'
+      ? { timeline: SurfaceTimelineSchema.parse(value.timeline) }
       : {}),
     ...(archetype === 'calendar'
       ? {

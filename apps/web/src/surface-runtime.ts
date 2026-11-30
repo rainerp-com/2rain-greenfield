@@ -1,3 +1,4 @@
+import { timelineSlots } from './resource-timeline.js';
 import { calendarSlots } from './calendar.js';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import {
@@ -436,7 +437,10 @@ async function renderSurfaceRuntimeWithDataInContext(
     if (selection.statusCode !== 404) return selection;
     const url = new URL(requestUrl, 'http://surface-runtime.local');
     const id = url.searchParams.get('surface');
-    if (!id || !/:surface\.custom_(?:report|board|calendar)_/u.test(id))
+    if (
+      !id ||
+      !/:surface\.custom_(?:report|board|calendar|timeline)_/u.test(id)
+    )
       return selection;
     const manifest = readCompiledSurfaceManifest(view);
     const retired = manifest.surfaces.find(
@@ -444,6 +448,7 @@ async function renderSurfaceRuntimeWithDataInContext(
     );
     const ownerId =
       retired?.report?.body.source.listSurfaceId ??
+      retired?.timeline?.body.listSurfaceId ??
       retired?.calendar?.body.listSurfaceId ??
       retired?.board?.body.listSurfaceId ??
       url.searchParams.get('collection');
@@ -843,9 +848,12 @@ async function renderSurfaceRuntimeWithDataInContext(
       workspaceContext,
     );
   }
-  if (selection.selected.calendar) {
+  if (selection.selected.calendar || selection.selected.timeline) {
     try {
-      const { listState, slots } = await calendarSlots(
+      const renderSlots = selection.selected.timeline
+        ? timelineSlots
+        : calendarSlots;
+      const { listState, slots } = await renderSlots(
         view,
         selection.selected,
         selection.surfaces,
@@ -2717,6 +2725,7 @@ function renderSelectedSurface(
     .join('');
   const pageHeading =
     selected.archetype === 'map' ||
+    selected.archetype === 'resourceTimeline' ||
     selected.archetype === 'calendar' ||
     selected.archetype === 'board' ||
     selected.archetype === 'list' ||
