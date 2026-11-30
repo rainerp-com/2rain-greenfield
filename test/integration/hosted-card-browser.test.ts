@@ -10,20 +10,31 @@ import { chromium } from '@playwright/test';
 import { fakeHostedCheckout } from '../../apps/api/src/fake-hosted-checkout.js';
 import {
   hostedCardProvider,
-  verifyHostedCardCapture,
+  verifyRegisteredHostedCapture,
+  fakeHostedVerificationRoute,
   type CardCapture,
 } from '../../packages/postgres-provider/src/hosted-card-provider.js';
 
 test('a payer reviews one fixed synthetic checkout and redelivery retains the captured payment', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'hosted-browser-'));
-  const provider = hostedCardProvider('fake', directory, Date.now);
+  const provider = hostedCardProvider(
+    'fake',
+    join(directory, 'acceptance'),
+    Date.now,
+  );
   const merchant = randomUUID(),
     occurrence = randomUUID();
-  const route = {
+  const verification = join(directory, 'verification');
+  const previous = await fakeHostedVerificationRoute(
+    verification,
     merchant,
-    keyVersion: 'synthetic-1',
-    verificationKey: randomBytes(32),
-  };
+    'synthetic-1',
+  );
+  const route = await fakeHostedVerificationRoute(
+    verification,
+    merchant,
+    'synthetic-2',
+  );
   const events: CardCapture[] = [];
   const installation = randomUUID();
   const deliveries: CardCapture[] = [];
@@ -32,14 +43,15 @@ test('a payer reviews one fixed synthetic checkout and redelivery retains the ca
     async (event) => {
       const { body, signature } = provider.sign(event, route);
       events.push(
-        verifyHostedCardCapture(route, body, signature, Date.now()).event,
+        verifyRegisteredHostedCapture(route, body, signature, Date.now()).event,
       );
     },
     {
       installation,
       accept: async (body, signature) => {
         deliveries.push(
-          verifyHostedCardCapture(route, body, signature, Date.now()).event,
+          verifyRegisteredHostedCapture(route, body, signature, Date.now())
+            .event,
         );
       },
     },
@@ -120,6 +132,24 @@ test('a payer reviews one fixed synthetic checkout and redelivery retains the ca
       assert.equal(deliveries.length, 0);
       assert.equal((await send(provider.sign(event, route))).status(), 202);
       assert.deepEqual(deliveries, [event]);
+      assert.equal((await send(provider.sign(event, previous))).status(), 202);
+      const expired = route.previous!.until;
+      const laterProvider = hostedCardProvider(
+        'fake',
+        join(directory, 'acceptance'),
+        () => expired,
+      );
+      const later = laterProvider.sign(event, previous);
+      assert.throws(
+        () =>
+          verifyRegisteredHostedCapture(
+            route,
+            later.body,
+            later.signature,
+            expired,
+          ),
+        /card.invalidSignature/u,
+      );
     } finally {
       await browser.close();
     }

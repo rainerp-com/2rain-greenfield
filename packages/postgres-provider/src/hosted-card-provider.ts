@@ -27,6 +27,11 @@ export interface CardRoute {
   readonly merchant: string;
   readonly keyVersion: string;
   readonly verificationKey: Uint8Array;
+  readonly previous?: {
+    keyVersion: string;
+    verificationKey: Uint8Array;
+    until: number;
+  };
 }
 
 export function verifyHostedCardCapture(
@@ -55,6 +60,33 @@ export function verifyHostedCardCapture(
     keyVersion: route.keyVersion,
     digest: createHash('sha256').update(body).digest('hex'),
   };
+}
+
+/** Only a previously registered key for this same merchant can attest during
+ * the host's rotation window. The signed delivery never selects the key. */
+export function verifyRegisteredHostedCapture(
+  route: CardRoute,
+  body: Buffer,
+  signature: string,
+  now: number,
+) {
+  try {
+    return verifyHostedCardCapture(route, body, signature, now);
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      error.message !== 'card.invalidSignature' ||
+      !route.previous ||
+      now >= route.previous.until
+    )
+      throw error;
+    return verifyHostedCardCapture(
+      { merchant: route.merchant, ...route.previous },
+      body,
+      signature,
+      now,
+    );
+  }
 }
 
 interface HostedRequest {
@@ -86,6 +118,56 @@ async function once<T>(directory: string, id: string, value: T): Promise<T> {
     return JSON.parse(await readFile(path, 'utf8')) as T;
   } finally {
     await unlink(temp);
+  }
+}
+
+// The verifier's directory is distinct from the acceptance ledger opened by
+// the dispatch worker and staff host. Only the fake signing process opens it.
+export async function fakeHostedVerificationRoute(
+  directory: string,
+  merchant: string,
+  version: string,
+  now: () => number = Date.now,
+): Promise<CardRoute> {
+  token.parse(merchant);
+  if (!/^synthetic-[1-9][0-9]{0,7}$/u.test(version))
+    throw new Error('card.fakeKeyVersion');
+  const storedKey = z.object({
+    hex: z.string().regex(/^[a-f0-9]{64}$/u),
+    activated: z.number().int().nonnegative(),
+  });
+  const saved = storedKey.parse(
+    await once(directory, merchant + '.' + version, {
+      hex: randomBytes(32).toString('hex'),
+      activated: now(),
+    }),
+  );
+  const route = {
+    merchant,
+    keyVersion: version,
+    verificationKey: Buffer.from(saved.hex, 'hex'),
+  };
+  const generation = Number(version.slice('synthetic-'.length));
+  const until = saved.activated + 24 * 3600_000;
+  if (generation === 1 || now() >= until) return route;
+  const keyVersion = 'synthetic-' + String(generation - 1);
+  try {
+    const prior = storedKey.parse(
+      JSON.parse(
+        await readFile(join(directory, merchant + '.' + keyVersion), 'utf8'),
+      ),
+    );
+    return {
+      ...route,
+      previous: {
+        keyVersion,
+        verificationKey: Buffer.from(prior.hex, 'hex'),
+        until,
+      },
+    };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return route;
   }
 }
 

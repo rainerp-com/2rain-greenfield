@@ -77,7 +77,7 @@ export function hostedCardGateway(
       if (!row) throw new Error('card.unavailable');
       return reveal(row.merchant, row.checkout_session);
     },
-    queue(view, company) {
+    queue(view, company, offset = 0) {
       return withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
@@ -89,7 +89,10 @@ export function hostedCardGateway(
               reason: string;
               minor: string;
               currency: string;
-            }>('SELECT * FROM platform.card_review_queue($1)', [company])
+            }>(
+              'SELECT * FROM platform.card_review_queue($1) ORDER BY reference,inbox,reason LIMIT 65 OFFSET $2',
+              [company, offset],
+            )
           ).rows,
       );
     },

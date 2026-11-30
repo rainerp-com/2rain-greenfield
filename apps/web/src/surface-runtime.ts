@@ -1,4 +1,8 @@
-import { hostedActions, hostedBindings } from './hosted-card.js';
+import {
+  hostedActions,
+  hostedBindings,
+  hostedReviewReason,
+} from './hosted-card.js';
 import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-card.js';
 import { calendarSlots } from './calendar.js';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
@@ -1893,6 +1897,10 @@ async function submitSurfaceRuntimeIntentInContext(
     if (!visible.records.some((r) => r.recordId === invoice && !r.archived))
       return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
     try {
+      const cardPage = (title: string, content: string) => ({
+        statusCode: 200,
+        html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card"><h1>${escapeHtml(title)}</h1>${content}${back}</main></body></html>`,
+      });
       const back =
         '<p><a href="' +
         escapeHtml(url.pathname + url.search) +
@@ -1904,52 +1912,55 @@ async function submitSurfaceRuntimeIntentInContext(
           invoice,
           submission.cardReveal,
         );
-        return {
-          statusCode: 200,
-          html:
-            '<main><h1>Hosted pay link</h1><p>Share this link with the payer.</p><a rel="noreferrer" href="' +
+        return cardPage(
+          'Hosted pay link',
+          '<p>Share this link with the payer.</p><a rel="noreferrer" href="' +
             escapeHtml(link) +
             '">' +
             escapeHtml(link) +
-            '</a>' +
-            back +
-            '</main>',
-        };
+            '</a>',
+        );
       }
       if (submission.cardQueue) {
-        const rows = await gateway.queue(view, company);
-        return {
-          statusCode: 200,
-          html:
-            '<main><h1>Payment review queue</h1>' +
-            (rows.length
-              ? '<ul>' +
-                rows
-                  .map(
-                    (r) =>
-                      '<li>' +
-                      escapeHtml(r.currency) +
-                      ' ' +
-                      escapeHtml((Number(r.minor) / 100).toFixed(2)) +
-                      ' · ' +
-                      escapeHtml(r.reason) +
-                      ' · ' +
-                      escapeHtml(r.reference) +
-                      (r.inbox
-                        ? '<form method="post"><input type="hidden" name="cardInvoice" value="' +
-                          escapeHtml(invoice) +
-                          '"><button name="cardRecover" value="' +
-                          escapeHtml(r.inbox) +
-                          '">Review this capture</button></form>'
-                        : '') +
-                      '</li>',
-                  )
-                  .join('') +
-                '</ul>'
-              : '<p>No payments need review.</p>') +
-            back +
-            '</main>',
-        };
+        const more = /^next-([0-9]{1,9})$/u.exec(submission.cardQueue);
+        const offset = more ? Number(more[1]) : 0;
+        const rows = await gateway.queue(view, company, offset);
+        return cardPage(
+          'Payment review queue',
+          (rows.length
+            ? '<ul>' +
+              rows
+                .slice(0, 64)
+                .map(
+                  (r) =>
+                    '<li>' +
+                    escapeHtml(r.currency) +
+                    ' ' +
+                    escapeHtml((Number(r.minor) / 100).toFixed(2)) +
+                    ' · ' +
+                    escapeHtml(hostedReviewReason(r.reason)) +
+                    ' · ' +
+                    escapeHtml(r.reference) +
+                    (r.inbox
+                      ? '<form method="post"><input type="hidden" name="cardInvoice" value="' +
+                        escapeHtml(invoice) +
+                        '"><button name="cardRecover" value="' +
+                        escapeHtml(r.inbox) +
+                        '">Review this capture</button></form>'
+                      : '') +
+                    '</li>',
+                )
+                .join('') +
+              '</ul>'
+            : '<p>No payments need review.</p>') +
+            (rows.length > 64
+              ? '<form method="post"><input type="hidden" name="cardInvoice" value="' +
+                escapeHtml(invoice) +
+                '"><button name="cardQueue" value="next-' +
+                String(offset + 64) +
+                '">Next payments</button></form>'
+              : ''),
+        );
       }
       if (
         !submission.cardMerchant &&
@@ -1971,21 +1982,15 @@ async function submitSurfaceRuntimeIntentInContext(
               Number(submission.cardRevision),
               submission.cardKey!,
             );
-      return {
-        statusCode: 200,
-        html:
-          '<main><h1>Review ' +
-          (submission.cardMerchant
-            ? 'merchant enablement'
-            : 'card collection') +
-          '</h1><p>Decision reference ' +
+      return cardPage(
+        'Review ' +
+          (submission.cardMerchant ? 'merchant enablement' : 'card collection'),
+        '<p>Decision reference ' +
           escapeHtml(reference) +
           '</p><a rel="noreferrer" href="' +
           escapeHtml(gateway.reviewOrigin + '/decisions') +
-          '">Review and confirm</a>' +
-          back +
-          '</main>',
-      };
+          '">Review and confirm</a>',
+      );
     } catch {
       return operationDiagnostic('OPERATION_UNSUPPORTED', 409);
     }

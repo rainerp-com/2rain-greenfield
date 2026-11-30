@@ -487,6 +487,16 @@ test('hosted card collection settles a declared invoice', async () => {
               'wrong merchant crossed the verifier route',
             );
             const first = await incoming(event);
+            assert.equal(
+              (await run((v) => gateway.statuses(v, COMPANY, target)))[0]
+                ?.status,
+              'captured',
+            );
+            await assert.rejects(
+              run((v) => gateway.reveal(v, COMPANY, target, occurrence)),
+              /card.unavailable/u,
+            );
+            assert.equal(await liveDue(), '168.00');
             const again = await incoming(event);
             assert.equal(again, first);
             const rotated = {

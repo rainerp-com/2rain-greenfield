@@ -2,7 +2,14 @@ import type { RequestRuntimeView } from './request-runtime-view.js';
 
 export interface HostedCardStatus {
   occurrence: string;
-  status: 'draft' | 'confirmed' | 'sending' | 'awaiting' | 'review' | 'booked';
+  status:
+    | 'draft'
+    | 'confirmed'
+    | 'sending'
+    | 'awaiting'
+    | 'captured'
+    | 'review'
+    | 'booked';
   reason: string | null;
   minor: string;
   currency: string;
@@ -41,6 +48,7 @@ export interface HostedCardGateway {
   queue(
     view: RequestRuntimeView,
     company: string,
+    offset?: number,
   ): Promise<
     {
       reference: string;

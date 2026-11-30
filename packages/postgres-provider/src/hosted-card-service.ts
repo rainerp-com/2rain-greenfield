@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from 'pg';
 import {
   type CardRoute,
   type FakeHostedCardProvider,
-  verifyHostedCardCapture,
+  verifyRegisteredHostedCapture,
 } from './hosted-card-provider.js';
 
 export interface CardInstallation {
@@ -130,7 +130,7 @@ export async function acceptHostedCapture(
   signature: string,
   now: number,
 ) {
-  const { event, digest, keyVersion } = verifyHostedCardCapture(
+  const { event, digest, keyVersion } = verifyRegisteredHostedCapture(
     route,
     body,
     signature,

@@ -546,10 +546,13 @@ DECLARE physical name; visible boolean; BEGIN
 CREATE FUNCTION platform.card_status(c uuid, target uuid) RETURNS TABLE(occurrence uuid,status text,reason text,minor bigint,currency text,
   receipt uuid,application uuid,checkout_session uuid,merchant uuid,number text,applied boolean,journal uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT col.occurrence,col.status,col.reason,col.minor,col.currency,s.receipt,s.application,
-    CASE WHEN col.status='awaiting' AND col.actor=north_star_internal.address_principal() AND clock_timestamp()<col.expires_at THEN col.session_id END,m.merchant,
+  SELECT col.occurrence,CASE WHEN col.status='awaiting' AND paid.present THEN 'captured' ELSE col.status END,col.reason,col.minor,col.currency,s.receipt,s.application,
+    CASE WHEN col.status='awaiting' AND NOT paid.present AND col.actor=north_star_internal.address_principal() AND clock_timestamp()<col.expires_at THEN col.session_id END,m.merchant,
     n.number,CASE WHEN s.application IS NOT NULL THEN north_star_internal.card_record_live(col.release_id,col.binding,'application',c,s.application) END,d.entry_id
     FROM platform.card_collections col JOIN platform.card_merchants m USING(tenant_id,environment_id,company_id,installation)
+    CROSS JOIN LATERAL (SELECT EXISTS(SELECT FROM platform.card_inbox ev
+      WHERE (ev.installation,ev.occurrence_ref,ev.merchant,ev.session_id,ev.payment_id,ev.minor,ev.currency)=
+        (col.installation,col.occurrence,m.merchant,col.session_id,col.payment_id,col.minor,col.currency)) AS present) paid
     LEFT JOIN platform.card_settlements s USING(tenant_id,environment_id,company_id,installation,occurrence)
     LEFT JOIN platform.open_item_issued_numbers n ON (n.tenant_id,n.environment_id,n.legal_entity_id,n.record_id,n.invocation_id)=
       (col.tenant_id,col.environment_id,col.company_id,s.receipt,s.invocation_id)
@@ -579,7 +582,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
    WHERE (col.occurrence IS NULL OR north_star_internal.card_readable(allowed.t,allowed.e,c,col.binding))
      AND (r.reason IN ('card.eventChanged','card.differentPayment','card.uncorrelated','card.amountMismatch','card.currencyMismatch') OR
        NOT EXISTS(SELECT FROM platform.card_settlements s WHERE (s.occurrence,s.merchant,s.payment_id)=(ev.occurrence_ref,ev.merchant,ev.payment_id)))
- ORDER BY 1,2 LIMIT 128
+ ORDER BY 1,2,3
 $$;
 
 -- Re-review changes only the local accounting decision. The original proof,

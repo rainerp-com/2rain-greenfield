@@ -1,7 +1,7 @@
 import pg from 'pg';
-import { randomBytes } from 'node:crypto';
-import { mkdir, open, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, realpath } from 'node:fs/promises';
+import { relative, isAbsolute } from 'node:path';
+import { fakeHostedVerificationRoute } from '../../../packages/postgres-provider/src/hosted-card-provider.js';
 import {
   fakeCardHost,
   fakeHostedCheckout,
@@ -74,26 +74,24 @@ async function main() {
       return;
     }
     await mkdir(directory, { recursive: true, mode: 0o700 });
-    const keyPath = join(directory, 'synthetic-verification');
-    // Installation-local fake key. Concurrent initializers never overwrite it.
-    try {
-      const file = await open(keyPath, 'wx', 0o600);
-      try {
-        await file.writeFile(randomBytes(32));
-      } finally {
-        await file.close();
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    }
-    const verificationKey = await readFile(keyPath);
-    if (verificationKey.length !== 32)
-      throw new Error('card.fakeKeyUnavailable');
-    const route = {
-      merchant: setting('FAKE_CARD_MERCHANT'),
-      keyVersion: 'synthetic-1',
-      verificationKey,
+    const verifierDirectory = setting('FAKE_CARD_VERIFIER_DIRECTORY');
+    await mkdir(verifierDirectory, { recursive: true, mode: 0o700 });
+    const ledger = await realpath(directory),
+      keys = await realpath(verifierDirectory);
+    const contains = (parent: string, child: string) => {
+      const path = relative(parent, child);
+      return (
+        path === '' ||
+        (path !== '..' && !path.startsWith('../') && !isAbsolute(path))
+      );
     };
+    if (contains(ledger, keys) || contains(keys, ledger))
+      throw new Error('card.fakeKeyDirectory');
+    const route = await fakeHostedVerificationRoute(
+      keys,
+      setting('FAKE_CARD_MERCHANT'),
+      process.env.FAKE_CARD_KEY_VERSION ?? 'synthetic-1',
+    );
     const accept = (body: Buffer, signature: string) =>
       acceptHostedCapture(
         pool,
