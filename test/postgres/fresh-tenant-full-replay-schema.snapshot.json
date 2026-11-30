@@ -676,6 +676,20 @@
       "schema": "north_star_module",
       "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
       "ordinal_position": 19,
+      "column_name": "nsm_c_7twjunt6qbjtlana7fwliwxawrqn3cmcer3gyfvnbnpalsbv44ea",
+      "data_type": "numeric",
+      "is_nullable": true,
+      "column_default": null,
+      "identity_kind": "",
+      "generated_kind": "",
+      "storage_kind": "m",
+      "compression": "",
+      "collation": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
+      "ordinal_position": 20,
       "column_name": "nsm_c_zod4b5nffk7ymgq7wghbscft3em5ipywch4itdvf2fwzmawjn7ta",
       "data_type": "character varying(240)",
       "is_nullable": true,
@@ -689,7 +703,7 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
-      "ordinal_position": 20,
+      "ordinal_position": 21,
       "column_name": "nsm_c_ft3m7lljsfeneuojmfxlkidq2e2viwkkvgei7jpqv2ciqaijkhda",
       "data_type": "text",
       "is_nullable": true,
@@ -703,7 +717,7 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
-      "ordinal_position": 21,
+      "ordinal_position": 22,
       "column_name": "nsm_c_hjvr256iequ2rc3ezf7kdt2rv6jcialcs5nq2cfy7flnue4ujlvq",
       "data_type": "text",
       "is_nullable": true,
@@ -717,7 +731,7 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
-      "ordinal_position": 22,
+      "ordinal_position": 23,
       "column_name": "nsm_c_imygbj2aj6bqskf4zjked3qn4xgstlbjs2i7fdhflaui6rk6hwbq",
       "data_type": "uuid",
       "is_nullable": false,
@@ -725,20 +739,6 @@
       "identity_kind": "",
       "generated_kind": "",
       "storage_kind": "p",
-      "compression": "",
-      "collation": null
-    },
-    {
-      "schema": "north_star_module",
-      "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
-      "ordinal_position": 23,
-      "column_name": "nsm_c_7twjunt6qbjtlana7fwliwxawrqn3cmcer3gyfvnbnpalsbv44ea",
-      "data_type": "numeric",
-      "is_nullable": true,
-      "column_default": null,
-      "identity_kind": "",
-      "generated_kind": "",
-      "storage_kind": "m",
       "compression": "",
       "collation": null
     },
