@@ -1,4 +1,9 @@
 import {
+  OPEN_ITEM_ACCOUNT_SURFACE_READER,
+  hasOpenItemAccounts,
+  OPEN_ITEM_DETAIL_QUERY_READER,
+} from '../../canonical-model/src/open-item-detail.js';
+import {
   calendarBindingsProblem,
   calendarDeclarationProblem,
   hasCalendarDeclaration,
@@ -709,6 +714,15 @@ function verifyCompiledRelease(
     );
   const surfaceFloor =
     surfaceReference?.requiredRuntimeCapability.minimumVersion ?? 0;
+  if (
+    hasOpenItemAccounts(layoutDefinition)
+      ? surfaceFloor < OPEN_ITEM_ACCOUNT_SURFACE_READER
+      : surfaceFloor === OPEN_ITEM_ACCOUNT_SURFACE_READER
+  )
+    throw integrity(
+      'OPEN_ITEM_ACCOUNT_READER_MISMATCH',
+      'The account declaration and surface reader disagree.',
+    );
   const hasScopedKey =
     isRecord(layoutDefinition) &&
     Array.isArray(layoutDefinition.fields) &&
@@ -1470,6 +1484,7 @@ function verifyFormulaProjectionReference(
           aggregateGates: false,
         };
   const catalogQueryFloor = Math.max(
+    hasOpenItemAccounts(normalized) ? OPEN_ITEM_DETAIL_QUERY_READER : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingAvailability(normalized)

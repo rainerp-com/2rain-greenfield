@@ -1,3 +1,7 @@
+import {
+  hasOpenItemAccounts,
+  OPEN_ITEM_DETAIL_QUERY_READER,
+} from '../../canonical-model/src/open-item-detail.js';
 import { calendarBindingsProblem } from './calendar-admission.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
@@ -1206,6 +1210,9 @@ function definitionFromSnapshotRows(
   );
   // The query floor is the highest catalog feature present.
   const catalogQueryFloor = Math.max(
+    hasOpenItemAccounts(declarations.definition)
+      ? OPEN_ITEM_DETAIL_QUERY_READER
+      : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingAvailability(query.payload)

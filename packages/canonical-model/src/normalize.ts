@@ -1,3 +1,4 @@
+import { bindOpenItemDetail } from './open-item-detail.js';
 import { reportBindingProblem } from './declared-report.js';
 import { normalizeBillingPlan } from './billing-normalization.js';
 import { dateTimeConsumerRefusal } from './date-time-field.js';
@@ -1459,6 +1460,33 @@ function validateSemantics(
     validateReportSources(packageRevision, diagnostics);
   if (packageRevision.languageVersion === 'v6')
     for (const surface of packageRevision.surfaces) {
+      if (surface.openItemAccount && surface.lifecycle === 'active') {
+        try {
+          if (
+            surface.archetype !== 'list' ||
+            surface.measure ||
+            surface.report ||
+            surface.dataSource?.targetId !==
+              surface.openItemAccount.partyQueryId
+          )
+            throw new Error(
+              'An account List reads its counterparty collection.',
+            );
+          bindOpenItemDetail(packageRevision, surface.openItemAccount);
+        } catch (error) {
+          diagnostics.push(
+            diagnostic(
+              'CANON_REPORT_BINDING_INVALID',
+              '$.surfaces.openItemAccount',
+              error instanceof Error
+                ? error.message
+                : 'Open-item detail unavailable.',
+              'Select all released receivable sources for this counterparty.',
+              surface.surfaceId,
+            ),
+          );
+        }
+      }
       if (!surface.report || surface.lifecycle === 'retired') continue;
       const { body, reportId } = surface.report;
       const problem =

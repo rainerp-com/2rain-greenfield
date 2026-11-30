@@ -1,3 +1,7 @@
+import type {
+  RegisteredOpenItemDetail,
+  OpenItemAccountsResult,
+} from '../../canonical-model/src/open-item-detail.js';
 import type { CalendarCoverage } from './calendar-window.js';
 import {
   parseCompiledDerivedTotals,
@@ -349,7 +353,18 @@ export interface GroupedExecution {
   scope: LegalEntityReadScope;
   remaining: () => number;
 }
+export interface OpenItemDetailExecution {
+  view: IssuedRequestRuntimeView;
+  scope: LegalEntityReadScope;
+  binding: RegisteredOpenItemDetail;
+  company: string;
+  maximumFacts: number;
+  remaining: () => number;
+}
 export interface SemanticQueryExecutor {
+  executeOpenItemDetail?(
+    request: OpenItemDetailExecution,
+  ): Promise<OpenItemAccountsResult>;
   executeGrouped?(request: GroupedExecution): Promise<ReportResult>;
   execute(
     request: SemanticQueryExecutionRequest,
@@ -802,6 +817,137 @@ export class SemanticQueryGateway {
       }
     }
     return { report, list, args, scope, linkLists };
+  }
+
+  /** A whole-population read refuses a filtered or narrowed collection. Even
+   * the existence or amount of a withheld credit cannot enter the answer. */
+  async invokeOpenItemDetail(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+    company: string,
+  ): Promise<OpenItemAccountsResult> {
+    assertRequestRuntimeView(view);
+    const deadline = performance.now() + REPORT_READER_POLICY.deadlineMs;
+    const remaining = () => {
+      const ms = Math.floor(deadline - performance.now());
+      if (ms <= 0) throw new Error('REPORT_DEADLINE');
+      return ms;
+    };
+    return requestDeadline.run(remaining, async () => {
+      try {
+        const catalog = view.projections.query.payload;
+        if (
+          !isRecord(catalog) ||
+          !Array.isArray(catalog.openItemDetails) ||
+          !this.executor?.executeOpenItemDetail
+        )
+          return { kind: 'unavailable' };
+        const binding = (
+          catalog.openItemDetails as unknown as RegisteredOpenItemDetail[]
+        ).find((r) => r.queryId === queryId);
+        if (!binding) return { kind: 'unavailable' };
+        const scope = await issueLegalEntityReadScope(
+          this.currentPolicy,
+          view,
+          [company],
+        );
+        const inputs = [
+          {
+            queryId: binding.population.partyQueryId,
+            entityId: binding.population.counterpartyEntityId,
+            fields: [binding.population.titleFieldId],
+            party: true,
+          },
+          ...binding.sources.map((s) => ({
+            queryId: s.queryId,
+            entityId: s.item.entityId,
+            fields: s.fieldIds,
+            party: false,
+          })),
+        ];
+        let maximumFacts: number = REPORT_READER_POLICY.facts;
+        for (const input of inputs) {
+          const list = registeredQueryFromPinnedView(view, input.queryId);
+          if (
+            !list ||
+            list.queryType !== 'list' ||
+            list.tier !== 'q0' ||
+            list.readModel ||
+            list.lifecycle !== 'active' ||
+            list.sourceEntityId !== input.entityId ||
+            list.filter.kind !== 'booleanPredicate' ||
+            !list.filter.value ||
+            (!input.party &&
+              list.legalEntityScope?.cardinality !== 'exactlyOne')
+          )
+            return { kind: 'unavailable' };
+          const args = {
+            legalEntityId: company,
+            ...(list.legalEntityScope && {
+              [list.legalEntityScope.operand.parameterId]: company,
+            }),
+          };
+          const permissions = [
+            list.permissionId,
+            ...input.fields.map(reportColumnPermission),
+            ...(input.party ? [QUERY_BOUNDARY_PERMISSION_ID, queryId] : []),
+          ];
+          for (const permissionId of permissions) {
+            const decision = await authorizeCurrentPolicy(
+              this.currentPolicy,
+              view,
+              permissionId,
+              {
+                arguments: args,
+                queryId: list.queryId,
+                requestId: view.requestId,
+                schemaVersion: QUERY_POLICY_INPUT_VERSION,
+                kind:
+                  permissionId === QUERY_BOUNDARY_PERMISSION_ID
+                    ? 'semanticQueryPolicyInput'
+                    : 'registeredSemanticQueryPolicyInput',
+              },
+            );
+            if (
+              decision.decision !== 'ALLOW' ||
+              decision.policyVersion !== view.entryPolicyVersion
+            )
+              return { kind: 'unavailable' };
+          }
+          if (this.policyNarrowing) {
+            const { root } = parsePolicyNarrowing(
+              await this.policyNarrowing.narrow({
+                view,
+                definition: list,
+                arguments: args,
+              }),
+              list,
+            );
+            if (root.kind !== 'booleanPredicate' || !root.value)
+              return { kind: 'unavailable' };
+          }
+          if (!input.party)
+            maximumFacts = Math.min(maximumFacts, list.maximumResultCount);
+        }
+        return await this.executor.executeOpenItemDetail({
+          binding,
+          view,
+          scope,
+          company,
+          maximumFacts,
+          remaining,
+        });
+      } catch (error) {
+        return {
+          kind:
+            error instanceof Error &&
+            (error.message === 'REPORT_DEADLINE' ||
+              ('code' in error && error.code === '57014'))
+              ? 'narrow'
+              : 'unavailable',
+        };
+      }
+    });
   }
 
   async previewReport(
@@ -2228,6 +2374,7 @@ export function registeredSemanticQueryFromPinnedView(
       'kind',
       'queries',
       'schemaVersion',
+      ...(Object.hasOwn(payload, 'openItemDetails') ? ['openItemDetails'] : []),
       ...(Object.hasOwn(payload, 'groupedReports') ? ['groupedReports'] : []),
       ...(Object.hasOwn(payload, 'addressBindings') ? ['addressBindings'] : []),
       ...(Object.hasOwn(payload, 'dateTimeBindings')

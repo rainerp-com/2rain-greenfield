@@ -1,3 +1,5 @@
+import { openItemAccountsHtml } from './open-item-accounts.js';
+import { openItemDetailQueryId } from '../../../packages/canonical-model/src/open-item-detail.js';
 import { calendarSlots } from './calendar.js';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import {
@@ -505,7 +507,7 @@ async function renderSurfaceRuntimeWithDataInContext(
   // A saved report link is authorized for its one named company by the grouped
   // gateway, including active company status. Opening it needs no directory-wide grant.
   const explicitReport =
-    selection.selected.report &&
+    (selection.selected.report || selection.selected.openItemAccount) &&
     (binding.query.legalEntityScope
       ? legalEntitySelection.length === 1
       : url.searchParams.getAll('collectionCompany').length === 1);
@@ -529,7 +531,9 @@ async function renderSurfaceRuntimeWithDataInContext(
     selection.selected,
     gateways.operationGateway,
     legalEntitySelection,
-    selection.selected.surfaceRole === 'list' && !selection.selected.report,
+    selection.selected.surfaceRole === 'list' &&
+      !selection.selected.report &&
+      !selection.selected.openItemAccount,
   );
   const queryParameterValues = queryParameterValuesForSurface(binding, url);
   const pageContext = await loadWorkspaceContextBar(
@@ -780,6 +784,46 @@ async function renderSurfaceRuntimeWithDataInContext(
           entry?.selected ??
           workspaceContext?.selectedRecordId)
         : null;
+  if (selection.selected.openItemAccount) {
+    await reads?.finishReads();
+    const result =
+      reportCompany &&
+      !url.searchParams.has('asOf') &&
+      !url.searchParams.has('export')
+        ? await gateways.queryGateway.invokeOpenItemDetail(
+            view,
+            openItemDetailQueryId(selection.selected.surfaceId),
+            reportCompany,
+          )
+        : ({ kind: 'unavailable' } as const);
+    return renderSelectedSurface(
+      view,
+      selection,
+      {
+        status: 'READY',
+        records: [],
+        reportHtml: openItemAccountsHtml(result, url, (entity, id) => {
+          const target = selection.surfaces.find(
+            (s) =>
+              s.surfaceRole === 'record' &&
+              s.lifecycle === 'active' &&
+              surfaceSourceEntityId(view, s) === entity,
+          );
+          return target && reportCompany
+            ? surfaceHref(target, id, false, {
+                view,
+                legalEntitySelection: [reportCompany],
+              })
+            : null;
+        }),
+      },
+      feedback,
+      [],
+      result.kind === 'accounts' ? 200 : result.kind === 'narrow' ? 422 : 404,
+      legalEntitySelection,
+      workspaceContext,
+    );
+  }
   if (selection.selected.report) {
     const report = selection.selected.report;
     const payload = view.projections.query.payload as unknown as {

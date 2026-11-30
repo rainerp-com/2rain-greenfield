@@ -1,4 +1,8 @@
 import {
+  bindOpenItemDetail,
+  openItemDetailQueryId,
+} from '../../canonical-model/src/open-item-detail.js';
+import {
   PostgresRecordTemplateLibrary,
   templatePermissionBindings,
 } from './record-template-library.js';
@@ -797,6 +801,29 @@ export function releasePolicyBindings(
             resourceId: fieldId,
           })),
         ]
+      : []),
+    ...(definition.languageVersion === 'v6'
+      ? definition.surfaces.flatMap((s) => {
+          if (!s.openItemAccount || s.lifecycle !== 'active') return [];
+          const binding = bindOpenItemDetail(definition, s.openItemAccount);
+          return [
+            {
+              action: 'aggregate',
+              resourceId: s.surfaceId,
+              permissionId: openItemDetailQueryId(s.surfaceId),
+            },
+            ...[
+              ...new Set([
+                s.openItemAccount.titleFieldId,
+                ...binding.sources.flatMap((source) => source.fieldIds),
+              ]),
+            ].map((fieldId) => ({
+              action: 'read',
+              resourceId: fieldId,
+              permissionId: reportColumnPermission(fieldId),
+            })),
+          ];
+        })
       : []),
     ...currentPolicyBindingsFromPermissions(definition.permissions),
     ...templatePermissionBindings(definition.surfaces),

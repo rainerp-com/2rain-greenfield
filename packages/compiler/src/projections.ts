@@ -3,6 +3,13 @@ import {
   lineFillOperations,
   LINE_FILL_OPERATION_READER,
 } from '../../canonical-model/src/line-fill.js';
+import {
+  bindOpenItemDetail,
+  openItemDetailQueryId,
+  hasOpenItemAccounts,
+  OPEN_ITEM_DETAIL_QUERY_READER,
+  OPEN_ITEM_ACCOUNT_SURFACE_READER,
+} from '../../canonical-model/src/open-item-detail.js';
 import { lowerDeclaredReports } from './declared-reports.js';
 import {
   DOCUMENT_TAX_OPERATION_READER,
@@ -627,6 +634,64 @@ export function lowerBaseProjectionPayloads(
             queryId: r.queryId,
             surfaceId: r.surfaceId,
           })),
+        };
+    }
+  }
+  if (
+    verificationPackageRevision.languageVersion === 'v6' &&
+    hasOpenItemAccounts(verificationPackageRevision)
+  ) {
+    const registrations = verificationPackageRevision.surfaces.flatMap((s) =>
+      s.lifecycle === 'active' && s.openItemAccount
+        ? [
+            {
+              surfaceId: s.surfaceId,
+              queryId: openItemDetailQueryId(s.surfaceId),
+              ...bindOpenItemDetail(
+                verificationPackageRevision,
+                s.openItemAccount,
+              ),
+            },
+          ]
+        : [],
+    );
+    for (const projection of plans) {
+      if (
+        projection.familyId === PROJECTION_FAMILY_IDS.surfaceManifest ||
+        projection.familyId === PROJECTION_FAMILY_IDS.queryCatalog
+      ) {
+        projection.requiredRuntimeCapability = {
+          ...projection.requiredRuntimeCapability,
+          minimumVersion: Math.max(
+            projection.requiredRuntimeCapability.minimumVersion,
+            projection.familyId === PROJECTION_FAMILY_IDS.surfaceManifest
+              ? OPEN_ITEM_ACCOUNT_SURFACE_READER
+              : OPEN_ITEM_DETAIL_QUERY_READER,
+          ),
+        };
+      }
+      if (projection.familyId === PROJECTION_FAMILY_IDS.queryCatalog)
+        projection.payload = {
+          ...(projection.payload as object),
+          openItemDetails: registrations,
+        };
+      else if (
+        [
+          PROJECTION_FAMILY_IDS.agentDiscovery,
+          PROJECTION_FAMILY_IDS.reporting,
+          PROJECTION_FAMILY_IDS.policyReferences,
+          PROJECTION_FAMILY_IDS.verificationPlan,
+        ].some((f) => f === projection.familyId)
+      )
+        projection.payload = {
+          ...(projection.payload as object),
+          openItemDetails: registrations.map(
+            ({ surfaceId, queryId, population }) => ({
+              surfaceId,
+              queryId,
+              population,
+            }),
+          ),
         };
     }
   }
@@ -1737,6 +1802,11 @@ function surfaceManifestPayload(
             : {}),
           ...(declared && 'map' in declared && declared.map
             ? { map: declared.map }
+            : {}),
+          ...(declared &&
+          'openItemAccount' in declared &&
+          declared.openItemAccount
+            ? { openItemAccount: declared.openItemAccount }
             : {}),
           ...(declared && 'report' in declared && declared.report
             ? { report: declared.report }

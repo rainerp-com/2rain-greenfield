@@ -1,4 +1,13 @@
 import {
+  readOpenItemDetail,
+  companyAccountHorizon,
+} from './open-item-detail.js';
+import {
+  summarizeOpenItems,
+  type OpenItemAccountsResult,
+} from '../../canonical-model/src/open-item-detail.js';
+import type { OpenItemDetailExecution } from '../../runtime/src/semantic-query-gateway.js';
+import {
   calendarBinding,
   calendarCursor,
   readCalendarCursor,
@@ -492,6 +501,88 @@ export class PostgresModuleRuntimeInterpreter
       : this.#executeOperation(request);
   }
 
+  async executeOpenItemDetail(
+    request: OpenItemDetailExecution,
+  ): Promise<OpenItemAccountsResult> {
+    const { view, binding, scope, company, remaining } = request;
+    const context = trustedContextForRequestRuntimeView(view);
+    const companies = legalEntityIdsFromIssuedReadScope(scope, view);
+    if (
+      companies.length !== 1 ||
+      companies[0] !== company ||
+      scope.policyVersion !== view.entryPolicyVersion
+    )
+      return { kind: 'unavailable' };
+    const limits = {
+      ...this.#reportLimits,
+      facts: Math.min(request.maximumFacts, this.#reportLimits.facts),
+    };
+    const result = await withReadSnapshot(
+      this.pool,
+      () =>
+        withTrustedRequestRead(
+          this.pool,
+          context,
+          async (client, held): Promise<OpenItemAccountsResult> => {
+            if (held?.policyVersion !== view.entryPolicyVersion)
+              return { kind: 'unavailable' };
+            await client.query(
+              "SELECT set_config('statement_timeout',$1,true)",
+              [String(Math.min(limits.statementMs, remaining()))],
+            );
+            const horizon = await companyAccountHorizon(client, company);
+            const storage = await this.#loadPinnedStorageTarget(client, {
+              view,
+              context,
+            });
+            return withModuleRuntimeRole(client, async () => {
+              if (
+                !(await activeReportCompany(
+                  client,
+                  storage.entities,
+                  view.tenantId,
+                  view.environmentId,
+                  company,
+                ))
+              )
+                return { kind: 'unavailable' };
+              const detail = await readOpenItemDetail(
+                client,
+                storage,
+                binding,
+                {
+                  tenantId: view.tenantId,
+                  environmentId: view.environmentId,
+                  company,
+                },
+                limits,
+              );
+              if (detail.kind !== 'detail') return detail;
+              const accounts = summarizeOpenItems(
+                detail.rows,
+                horizon.businessDate,
+              );
+              if (
+                accounts.length > limits.groups ||
+                Buffer.byteLength(JSON.stringify(accounts)) > limits.bytes
+              )
+                return { kind: 'narrow' };
+              return { kind: 'accounts', horizon, accounts };
+            });
+          },
+        ),
+      { retry: false },
+    );
+    if (result.kind === 'accounts')
+      await withTrustedRequestTransaction(
+        this.pool,
+        context,
+        (client) => verifyReportAuthority(client, view, remaining),
+        remaining,
+      );
+    return result;
+  }
+
   async executeGrouped(request: GroupedExecution): Promise<ReportResult> {
     const { view, input, report, remaining } = request;
     const context = trustedContextForRequestRuntimeView(view);
@@ -632,29 +723,8 @@ export class PostgresModuleRuntimeInterpreter
     if ('kind' in snapshot) return snapshot;
     const page = reportPage(view, report, input, snapshot, limits);
     if (page.kind !== 'page') return page;
-    const verifyAuthority = async (client: PoolClient) => {
-      const fenced = await client.query(
-        'SELECT 1 FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2 AND pointer_id=$3 AND release_id=$4 AND fence=$5 FOR SHARE',
-        [
-          view.tenantId,
-          view.environmentId,
-          view.pointer.pointerId,
-          view.release.releaseId,
-          view.pointer.fence,
-        ],
-      );
-      const epoch = await client.query<{ policy_version: string }>(
-        'SELECT platform.lock_current_policy_epoch($1,$2) AS policy_version',
-        [view.tenantId, view.environmentId],
-      );
-      if (
-        fenced.rowCount !== 1 ||
-        currentPolicyVersionOf(epoch.rows[0]?.policy_version) !==
-          view.entryPolicyVersion
-      )
-        throw new Error('Report authority changed');
-      remaining();
-    };
+    const verifyAuthority = (client: PoolClient) =>
+      verifyReportAuthority(client, view, remaining);
     if (!input.export) {
       await withTrustedRequestTransaction(
         this.pool,
@@ -11225,4 +11295,31 @@ function validatedProviderErrorMappings(
       });
     }),
   );
+}
+async function verifyReportAuthority(
+  client: PoolClient,
+  view: GroupedExecution['view'],
+  remaining: () => number,
+) {
+  const fenced = await client.query(
+    'SELECT 1 FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2 AND pointer_id=$3 AND release_id=$4 AND fence=$5 FOR SHARE',
+    [
+      view.tenantId,
+      view.environmentId,
+      view.pointer.pointerId,
+      view.release.releaseId,
+      view.pointer.fence,
+    ],
+  );
+  const epoch = await client.query<{ policy_version: string }>(
+    'SELECT platform.lock_current_policy_epoch($1,$2) AS policy_version',
+    [view.tenantId, view.environmentId],
+  );
+  if (
+    fenced.rowCount !== 1 ||
+    currentPolicyVersionOf(epoch.rows[0]?.policy_version) !==
+      view.entryPolicyVersion
+  )
+    throw new Error('Report authority changed');
+  remaining();
 }

@@ -1,4 +1,8 @@
 import {
+  hasOpenItemAccounts,
+  OPEN_ITEM_DETAIL_QUERY_READER,
+} from '../../canonical-model/src/open-item-detail.js';
+import {
   hasLineFills,
   LINE_FILL_OPERATION_READER,
   lineFillOperations,
@@ -2523,6 +2527,7 @@ function verifyCompleteness(
       .requiredRuntimeCapability.minimumVersion ?? 0;
   const operationFloor = floorFor(PROJECTION_FAMILY_IDS.operationCatalog);
   const catalogQueryFloor = Math.max(
+    hasOpenItemAccounts(packageRevision) ? OPEN_ITEM_DETAIL_QUERY_READER : 0,
     lineTotalsOf(packageRevision).filteredAggregates
       ? FILTERED_AGGREGATE_QUERY_READER
       : 0,
