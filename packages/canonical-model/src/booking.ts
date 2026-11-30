@@ -36,9 +36,9 @@ export const BOOKING_FULFILMENT_READER = 6;
 /** G19: a class kind or a class command in the operation catalog. It tops the
  * operation ladder, so a reader below it refuses a class binding by name. */
 export const BOOKING_CLASS_OPERATION_READER = 18;
-export const BOOKING_RESOURCE_BLOCK_OPERATION_READER = 21;
+export const BOOKING_RESOURCE_BLOCK_OPERATION_READER = 22;
 export const BOOKING_RESOURCE_BLOCK_QUERY_READER = 11;
-export const BOOKING_ELIGIBILITY_OPERATION_READER = 22;
+export const BOOKING_ELIGIBILITY_OPERATION_READER = 23;
 export const BOOKING_ELIGIBILITY_QUERY_READER = 12;
 const id = z
   .string()
