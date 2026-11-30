@@ -1,7 +1,7 @@
 // A release requiring a checked external total must refuse an older posting writer.
 export const STATED_TOTAL_CAPABILITY =
   'northstar.settlement:capability.stated_total';
-export const STATED_TOTAL_OPERATION_READER = 19;
+export const STATED_TOTAL_OPERATION_READER = 22;
 
 export function declaresStatedTotal(definition: unknown): boolean {
   return (

@@ -55,7 +55,7 @@ export const ROLLUP_QUERY_READER = 7;
 // value of its row, so the pinned order is the evaluation order. An older
 // reader would evaluate a dependent against its operand's PRIOR value.
 export const DERIVED_CHAIN_OPERATION_READER = 16;
-export const RESOLVED_VALUE_OPERATION_READER = 17;
+export const RESOLVED_VALUE_OPERATION_READER = 20;
 // Query catalog reader 9 (X12): a get's derived totals, computed on read from
 // its totals, stored decimals and other derived totals.
 export const DERIVED_TOTAL_QUERY_READER = 9;
