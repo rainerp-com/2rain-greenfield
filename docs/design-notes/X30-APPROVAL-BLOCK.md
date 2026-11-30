@@ -122,6 +122,17 @@ declared operation (X9); preserve X10's behaviours; X12: a stored `purchasing_se
 becomes the carried declaration. Stage 3: delete the named code; the migration refuses loudly while
 pending PO approval or amendment rows exist; lower `first-party-names.baseline.json`.
 
+Stage 2 state (2026-11-30): main merged (PR #150 in; 0089, rung 20). X13 holds: the move's X3 guard
+runs in the same `prepareMutation` as the consume, after it, so a guard that fails at consumption
+rolls the consumption back (the decision stays APPROVED and moves the record once the guard holds;
+PG case 13). Request-time guard evaluation is NOT built. **Open design fork (STOPPED):** X5 admits an
+approval only on a lifecycle every action of which is a generic move; the PO's Close, Reopen and Cancel
+are `receiving` capability moves (received-ledger checks under posting locks, billed refusal) that a
+generic move with an X3 guard cannot express, and X10 keeps those behaviours. Putting the PO on the
+block needs a ruling: (a) transition-level coverage (a capability declares the transitions it performs;
+the approved transition is generic-only), (b) a guard kind that reads the received ledger, so the three
+become generic moves, or (c) the PO stays off the block until one exists.
+
 ## Silent-harm claims and their controls (`test/evidence/X30-APPROVAL-BLOCK.expected-red.json`)
 
 Cross-company consume (X1, `x30-consume-company`); reuse after an edit or a new line

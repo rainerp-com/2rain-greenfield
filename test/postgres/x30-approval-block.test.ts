@@ -20,6 +20,7 @@ import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
+import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
 import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
@@ -1065,6 +1066,205 @@ test(
                 'decided',
               );
               assert.equal(await move(record), 'accepted:succeeded');
+            },
+          );
+
+          await t.test(
+            'a guarded move under approval re-decides its X3 guard when the decision is consumed (X13)',
+            async () => {
+              const claim = `${NS}:entity.custom_claim`;
+              const policy = `${NS}:entity.custom_policy`;
+              const claimAmount = `${NS}:field.custom_claim_amount`;
+              const policyLimit = `${NS}:field.custom_policy_limit`;
+              const settle = `${NS}:operation.custom_claim_action_settle`;
+              const settleDecider = `${NS}:permission.custom_claim_approve_settle`;
+              const claimState = `${NS}:derived_state_field.machine.custom_claim`;
+              await activate([
+                {
+                  kind: 'addRecordType',
+                  label: 'Policy',
+                  companyOwnership: 'entityOwned',
+                  fields: [
+                    { label: 'Name', type: 'text' },
+                    { label: 'Limit', type: 'number' },
+                  ],
+                },
+                {
+                  kind: 'addRecordType',
+                  label: 'Claim',
+                  companyOwnership: 'entityOwned',
+                  fields: [
+                    { label: 'Name', type: 'text' },
+                    { label: 'Amount', type: 'number' },
+                  ],
+                },
+                {
+                  kind: 'addLink',
+                  entity: claim,
+                  label: 'Policy',
+                  target: policy,
+                  required: false,
+                },
+                {
+                  kind: 'declareLifecycle',
+                  entity: claim,
+                  initial: 'Open',
+                  states: [{ label: 'Open' }, { label: 'Settled' }],
+                  transitions: [
+                    { label: 'Settle', from: 'Open', to: 'Settled' },
+                  ],
+                },
+                { kind: 'requireApproval', entity: claim, action: 'Settle' },
+              ]);
+              const target = (await service.targets()).validationTargets?.find(
+                (candidate) => candidate.entityId === claim,
+              );
+              const related = target?.relatedFields?.find(
+                ({ fieldId }) => fieldId === policyLimit,
+              );
+              assert.ok(target && related, JSON.stringify(target));
+              const node = (value: Record<string, unknown>) => ({
+                schemaVersion: VALIDATION_NODE_VERSION,
+                ...value,
+              });
+              const guardMessage =
+                'Settle a claim only within its policy limit.';
+              // The guard is its own activation (one validation per draft).
+              await activate([
+                {
+                  kind: 'addValidation',
+                  rule: node({
+                    kind: 'validationRule',
+                    ruleId: `${NS}:rule.custom_claim_settle_guard`,
+                    targetId: claim,
+                    boundOperationIds: [settle],
+                    trigger: node({ kind: 'afterDefaultsOrChangedFields' }),
+                    absence: node({ kind: 'validationThreeValued' }),
+                    effect: 'refuse',
+                    existingRecords: 'grandfather',
+                    message: guardMessage,
+                    fieldAnchors: [claimAmount],
+                    predicate: node({
+                      kind: 'comparison',
+                      operator: 'lessThanOrEqual',
+                      left: node({
+                        kind: 'field',
+                        fieldId: claimAmount,
+                        select: 'value',
+                      }),
+                      right: node({
+                        kind: 'path',
+                        relationIds: [related.relationId],
+                        fieldId: policyLimit,
+                      }),
+                    }),
+                  }),
+                },
+              ]);
+              const settleOperation = await managerView(async (view) =>
+                parsePinnedOperationCatalog(
+                  view.projections.operation.payload,
+                ).find((operation) => operation.operationId === settle),
+              );
+              assert.ok(
+                settleOperation?.effect.kind === 'transitionStateEffect' &&
+                  settleOperation.effect.approval,
+                'X13: the guarded move keeps its compiled approval',
+              );
+              const decider = (
+                await principal([[settleDecider, claim]], COMPANY)
+              ).principalId;
+              const policyId = randomUUID();
+              const created = await world.invoke('custom_policy_create', {
+                recordId: policyId,
+                legalEntityId: COMPANY,
+                values: {
+                  [`${NS}:field.custom_policy_name`]: 'Policy',
+                  [policyLimit]: '100',
+                },
+              });
+              assert.equal(
+                created.outcome,
+                'succeeded',
+                JSON.stringify(created),
+              );
+              const filed = await world.invoke('custom_claim_create', {
+                recordId: randomUUID(),
+                legalEntityId: COMPANY,
+                values: {
+                  [`${NS}:field.custom_claim_name`]: 'Claim',
+                  [claimAmount]: '50',
+                },
+                relations: { [related.relationId]: policyId },
+              });
+              assert.ok(filed.readBack, JSON.stringify(filed));
+              const record = filed.readBack;
+              const settleMove = () =>
+                move(record, 'custom_claim_action_settle');
+              const limit = async (value: string) => {
+                const current = await world.read('custom_policy', policyId);
+                const changed = await world.invoke('custom_policy_update', {
+                  recordId: policyId,
+                  expectedRevision: current.revision,
+                  patch: { [policyLimit]: value },
+                });
+                assert.equal(
+                  changed.outcome,
+                  'succeeded',
+                  JSON.stringify(changed),
+                );
+              };
+              const statusOf = async (approvalId: string) =>
+                (
+                  await pool.query<{ status: string }>(
+                    'SELECT status FROM platform.record_move_approvals WHERE approval_id = $1',
+                    [approvalId],
+                  )
+                ).rows[0]?.status;
+
+              // No decision: the approval answers before the guard is read.
+              assert.equal(await settleMove(), REQUIRED);
+              const approval = await submit(record, settle);
+              assert.equal(
+                await decide(
+                  decider,
+                  record.recordId,
+                  approval,
+                  'APPROVED',
+                  settle,
+                ),
+                'decided',
+              );
+              // The linked limit drops after the decision. The claim's own
+              // image is unchanged, so the decision still matches; the guard
+              // is decided again at consumption and refuses the move.
+              await limit('10');
+              assert.equal(
+                await settleMove(),
+                'MODULE_TRANSITION_GUARD_REFUSED',
+                'X13: a decision carried a move past its guard',
+              );
+              assert.equal(
+                await statusOf(approval),
+                'APPROVED',
+                'X13: a refused guard consumed the decision',
+              );
+              assert.equal(
+                (await world.read('custom_claim', record.recordId)).values[
+                  claimState
+                ],
+                `${NS}:state.custom_claim_open`,
+              );
+              // The guard holds again: the same decision moves it, once.
+              await limit('100');
+              assert.equal(await settleMove(), 'accepted:succeeded');
+              assert.equal(await statusOf(approval), 'CONSUMED');
+              assert.equal(
+                (await world.read('custom_claim', record.recordId)).values[
+                  claimState
+                ],
+                `${NS}:state.custom_claim_settled`,
+              );
             },
           );
         } finally {
