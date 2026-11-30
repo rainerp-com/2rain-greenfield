@@ -149,6 +149,7 @@ test('a payer reviews one fixed synthetic checkout and redelivery retains the ca
             expired,
           ),
         /card.invalidSignature/u,
+        'expired signing key authenticated a delivery',
       );
     } finally {
       await browser.close();

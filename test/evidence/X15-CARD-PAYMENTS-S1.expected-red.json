@@ -361,6 +361,42 @@
           "expected": "collection authority enabled a merchant"
         }
       ]
+    },
+    {
+      "name": "hosted-card-key-expiry",
+      "claim": "An expired verification key cannot authenticate redelivery.",
+      "file": "packages/postgres-provider/src/hosted-card-provider.ts",
+      "original": "now >= route.previous.until",
+      "replacement": "false && now >= route.previous.until",
+      "test": {
+        "files": ["test/integration/hosted-card-browser.test.ts"],
+        "namePattern": "^a payer reviews one fixed synthetic checkout and redelivery retains the captured payment$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/hosted-card-browser.test.ts",
+          "name": "a payer reviews one fixed synthetic checkout and redelivery retains the captured payment",
+          "expected": "expired signing key authenticated a delivery"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-service-grants",
+      "claim": "Staff runtime cannot attest a capture.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "TO north_star_card_verifier;",
+      "replacement": "TO north_star_card_verifier,north_star_runtime;",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "inbox or money authority escaped its service login"
+        }
+      ]
     }
   ]
 }

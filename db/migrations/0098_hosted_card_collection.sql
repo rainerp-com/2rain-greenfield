@@ -503,7 +503,7 @@ DECLARE b jsonb:=col.binding; l jsonb; source_cols jsonb;
     b#>>'{source,states,draft}',b#>>'{source,states,open}');
   PERFORM north_star_internal.card_evidence(col,issue_action,ev.inbox_id,issue_inv,service,'SERVICE',col.actor,b#>>'{source,entityId}',col.receipt,
     col.receipt_revision+1,jsonb_build_object('number',number,'decision',col.proof,'capture',ev.inbox_id,'minor',col.minor));
-  PERFORM north_star_internal.card_apply_capture(col,ev,app_id,apply_inv,before_target,number); 
+  PERFORM north_star_internal.card_apply_capture(col,ev,app_id,apply_inv,before_target,number);
   UPDATE platform.card_collections SET status='booked',reason=NULL WHERE occurrence=col.occurrence; END $$;
 
 CREATE FUNCTION platform.card_complete(id uuid) RETURNS text

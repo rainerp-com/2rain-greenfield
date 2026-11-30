@@ -1,4 +1,4 @@
-// postgres-suite: postgres-30 (estimate 220 s)
+// postgres-suite: postgres-30 (estimate 425 s)
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
