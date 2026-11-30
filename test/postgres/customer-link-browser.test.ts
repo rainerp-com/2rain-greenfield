@@ -35,7 +35,21 @@ const listen = async (server: Server) => {
 test(
   'contact passkeys enroll on their own origin and open only the addressed Task',
   { timeout: 600000 },
-  async () => {
+  async (t) => {
+    let phase = 'preparing the released fixture';
+    const checkpoint = (next: string) => {
+      phase = next;
+      process.stderr.write('customer-link browser · ' + phase + '\n');
+    };
+    t.signal.addEventListener(
+      'abort',
+      () => {
+        process.stderr.write(
+          'customer-link browser stopped during ' + phase + '\n',
+        );
+      },
+      { once: true },
+    );
     const dir = await mkdtemp(join(tmpdir(), 'contact-browser-'));
     const servers: Server[] = [];
     try {
@@ -68,10 +82,15 @@ test(
       await withCustomerLink(
         'contact-browser',
         async (f) => {
+          checkpoint('installing the preceding reader');
           await withArchivedCustomizationRuntime(
             'aee8e3f216b12cf2fe289d0fc78549f6dec518f8',
             async (run) => {
+              checkpoint('compiling the declaration-free envelope');
               await assertArchivedTenantEnvelope(run);
+              checkpoint(
+                'loading the released customer Task on the preceding reader',
+              );
               const result = await run(archivedServingQuery, {
                 databaseUrl: f.databaseUrl,
                 identity: f.app.runtime.identity,
@@ -92,6 +111,7 @@ test(
               );
             },
           );
+          checkpoint('starting the ERP and the passkey browser');
           const erp = createSurfaceRuntimeServer(f.app.runtime.entry, {
             contactStaffOrigin: staffOrigin,
             documents: f.app.runtime.documents!,
@@ -174,6 +194,7 @@ test(
               });
               return { ctx, page };
             };
+            checkpoint('registering the attending staff passkey');
             const attending = await passkeyBrowser();
             const register = secret();
             await f.pool.query(
@@ -217,6 +238,7 @@ test(
               previous?: string,
               definition = f.link.definitionId,
             ) => {
+              checkpoint('staff ' + action);
               const fragment = new URLSearchParams({
                 action,
                 company,
@@ -283,6 +305,7 @@ test(
               record: string,
               action = 'enroll-start',
             ) => {
+              checkpoint('attending contact enrollment');
               const { ctx, page } = await passkeyBrowser();
               const enrollment = await confirm(action, record);
               assert.ok(enrollment.contactEnrollment);
@@ -321,6 +344,7 @@ test(
                 origin,
               ),
             };
+            checkpoint('trying the forwarded invitation');
             await second.page.goto(invited.url);
             const refused = second.page.waitForResponse(
               (r) => r.url() === origin + '/finish',
@@ -473,6 +497,10 @@ test(
               );
               assert.equal(event.rows[0]?.version_id, publication.version);
             }
+          } catch (error) {
+            throw new Error('Browser journey failed during ' + phase, {
+              cause: error,
+            });
           } finally {
             await browser.close();
           }
