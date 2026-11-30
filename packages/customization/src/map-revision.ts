@@ -5,12 +5,13 @@ import {
   fieldTypeKindOf,
   mapBindingConflicts,
   mapDigest,
+  mapLinkGroups,
   selectedFieldIds,
   sortableMapTypes,
   SurfaceMapSchema,
   SURFACE_SLOTS,
   VIEWPORT_CONTRACT,
-  type BoardSource,
+  type MapSource,
   type MapBody,
   type SurfaceList,
   type SurfaceMap,
@@ -41,7 +42,7 @@ export const MapDraftSchema = z.strictObject({
   ),
   direction: z.enum(['asc', 'desc']),
   groupFieldId: CanonicalIdSchema.optional().describe(
-    'Choice field for route grouping',
+    'Choice field ID or to-one Link (relation) ID for grouping',
   ),
   dayFieldId: CanonicalIdSchema.optional(),
   timeZone: z.string().max(100).optional(),
@@ -51,8 +52,8 @@ export type MapDraft = z.input<typeof MapDraftSchema>;
 /** The drafter's one guidance sentence for this member; the rest of its
  * description is generated from MapDraftSchema (MIGRATION-RULE rule 12). */
 export const MAP_VIEW_DRAFTER_GUIDANCE =
-  'A map view of a listed map collection: name its list surface, its direct Address field, a sortable field and direction for route order, and optionally a choice field that groups routes, a date field that picks the day (with its time zone) and a saved view. Each choice is recorded by ID.';
-export function mapTargets(def: BoardSource) {
+  'A map view of a listed map collection: name its list surface, its direct Address field, a sortable field and direction for route order, and optionally a choice field or a to-one Link that groups records, a date field that picks the day (with its time zone) and a saved view. Each choice is recorded by ID.';
+export function mapTargets(def: MapSource) {
   return def.surfaces
     .filter((s) => s.archetype === 'list' && live(s))
     .flatMap((owner) => {
@@ -131,7 +132,14 @@ export function mapTargets(def: BoardSource) {
           listLabel: String(owner.label),
           addresses,
           orders,
-          groups: fields.filter((f) => f.fieldType === 'enumFieldType'),
+          groups: [
+            ...fields.flatMap((f) =>
+              f.fieldType === 'enumFieldType'
+                ? [{ ...f, fieldType: 'enumFieldType' as const }]
+                : [],
+            ),
+            ...mapLinkGroups(def, eid, list),
+          ],
           dates: fields.filter((f) => f.fieldType === 'dateFieldType'),
           savedViews: list.views
             .filter((v) => !v.open && !v.supply && !v.before && !v.band)
@@ -166,10 +174,25 @@ function bodyFor(t: MapTarget, draft: MapDraft): MapBody {
     Boolean(draft.dayFieldId) !== Boolean(draft.timeZone)
   )
     throw new Error('Choose an offered Map collection, view and day.');
+  const group = draft.groupFieldId
+    ? t.groups.find((f) => f.fieldId === draft.groupFieldId)
+    : undefined;
+  if (draft.groupFieldId && !group)
+    throw new Error('Unavailable Map field ' + draft.groupFieldId);
   return {
     ...t.frame,
     addressFieldId: choose(t.addresses, draft.addressFieldId).fieldId,
-    ...(draft.groupFieldId && { group: choose(t.groups, draft.groupFieldId) }),
+    ...(group && {
+      group:
+        group.fieldType === 'relation'
+          ? {
+              fieldType: group.fieldType,
+              fieldId: group.fieldId,
+              queryId: group.queryId,
+              titleFieldId: group.titleFieldId,
+            }
+          : { fieldType: group.fieldType, fieldId: group.fieldId },
+    }),
     order: {
       kind: 'byField',
       field: choose(t.orders, draft.orderFieldId),
@@ -209,7 +232,7 @@ export function draftMapRevision(
   });
 }
 export function applyMapRevision(
-  def: BoardSource & { surfaces: Row[] },
+  def: MapSource & { surfaces: Row[] },
   p: Revision,
   check: 'authoring' | 'structural' | 'identity',
 ) {

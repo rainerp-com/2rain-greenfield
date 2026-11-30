@@ -1,0 +1,7 @@
+{
+  "packet": "X24-MAP-GROUP-BY-LINK",
+  "rationale": {
+    "unobserved": "The Map grouping discriminator is outside the language observation corpus. The customization Map tests exercise enum and relation authoring, and the grouped-views PostgreSQL test exercises relation grouping through scoped reads."
+  },
+  "obligationKinds": ["authoredLanguage:$.surfaces[].map.body.group.fieldType"]
+}

@@ -1,3 +1,4 @@
+import { utcWallMs } from './date-time-field.js';
 import type { ReportAgeBand, ReportCurrencyBinding } from './schemas.js';
 import type {
   CurrencyPartition,
@@ -75,7 +76,7 @@ export function businessDateOf(
       .map((p) => [p.type, p.value]),
   );
   const [h, m, s] = calendar.boundary.split(':').map(Number);
-  const wall = Date.UTC(
+  const wall = utcWallMs(
     Number(parts.year),
     Number(parts.month) - 1,
     Number(parts.day),

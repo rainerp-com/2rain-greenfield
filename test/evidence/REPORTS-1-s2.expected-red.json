@@ -60,7 +60,7 @@
       "name": "reports-s2-link-grant",
       "claim": "A report that joins a record type the reader may not read is withheld in full.",
       "file": "packages/runtime/src/semantic-query-gateway.ts",
-      "original": "...linkLists.map((target) => target.permissionId),",
+      "original": "...linkLists.flatMap(({ target, dimension }) =>\n        dimension ? [] : [target.permissionId],\n      ),",
       "replacement": "",
       "test": {
         "files": ["test/postgres/report-analysis.test.ts"],

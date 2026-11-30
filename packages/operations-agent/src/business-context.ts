@@ -10,6 +10,7 @@
  * supplier's own default currency, when set, takes precedence and is read from
  * its record.
  */
+import { utcWallMs } from '../../canonical-model/src/date-time-field.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -56,7 +57,7 @@ export function businessDayAt(
   }).formatToParts(instant);
   const part = (type: string) =>
     Number(parts.find((entry) => entry.type === type)?.value);
-  const wallMs = Date.UTC(
+  const wallMs = utcWallMs(
     part('year'),
     part('month') - 1,
     part('day'),
@@ -65,7 +66,7 @@ export function businessDayAt(
     part('second'),
   );
   const day = new Date(wallMs - boundaryMs);
-  const midnight = Date.UTC(
+  const midnight = utcWallMs(
     day.getUTCFullYear(),
     day.getUTCMonth(),
     day.getUTCDate(),

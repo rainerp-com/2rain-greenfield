@@ -1,5 +1,6 @@
 import {
   canonicalize,
+  LINK_GROUP_SURFACE_READER,
   MAP_VIEW_READER,
   mapDigest,
   SurfaceMapSchema,
@@ -39,6 +40,8 @@ export function mapBindingsProblem(
   )
     return 'Map bindings and the reader floor disagree.';
   const expected: Row[] = [];
+  const catalog = rows(row(queries).queries);
+  let hasLinkGroup = false;
   for (const s of declarations) {
     const parsed = SurfaceMapSchema.safeParse(s.map);
     if (
@@ -52,19 +55,24 @@ export function mapBindingsProblem(
     )
       return 'Malformed Map declaration.';
     const b = parsed.data.body;
+    if (b.group?.fieldType === 'relation') {
+      hasLinkGroup = true;
+      if (floor < LINK_GROUP_SURFACE_READER)
+        return 'Map bindings and the reader floor disagree.';
+    }
     if (
       s.dataSourceQueryId !== b.listQueryId ||
       row(s.workspace).ownerSurfaceId !== b.listSurfaceId
     )
       return 'Map collection binding differs.';
     if (s.lifecycle === 'retired') continue;
-    const q = rows(row(queries).queries).find(
+    const q = catalog.find(
       (q) =>
         q.queryId === b.listQueryId &&
         q.queryType === 'list' &&
         q.sourceEntityId === b.entityId,
     );
-    const get = rows(row(queries).queries).find(
+    const get = catalog.find(
       (q) =>
         q.queryId === b.getQueryId &&
         q.queryType === 'get' &&
@@ -89,13 +97,27 @@ export function mapBindingsProblem(
       )
     )
       return 'Map query or Record binding differs.';
+    const link = b.group?.fieldType === 'relation' ? b.group : undefined;
+    if (
+      link &&
+      !catalog.some(
+        (target) =>
+          target.queryId === link.queryId &&
+          target.queryType === 'list' &&
+          target.lifecycle === 'active' &&
+          target.tier === 'q0' &&
+          !target.readModel &&
+          rows(target.selections).some((f) => f.fieldId === link.titleFieldId),
+      )
+    )
+      return 'Map field binding differs.';
     const selected = rows(q.selections).map((f) => f.fieldId);
     if (
       ![
         b.label.fieldId,
         b.addressFieldId,
         b.order.field.fieldId,
-        ...(b.group ? [b.group.fieldId] : []),
+        ...(b.group?.fieldType === 'enumFieldType' ? [b.group.fieldId] : []),
         ...(b.defaultScope.kind === 'day' ? [b.defaultScope.fieldId] : []),
       ].every((id) => selected.includes(id))
     )
@@ -106,6 +128,8 @@ export function mapBindingsProblem(
       contract: VIEWPORT_CONTRACT,
     });
   }
+  if (!hasLinkGroup && floor === LINK_GROUP_SURFACE_READER)
+    return 'Map bindings and the reader floor disagree.';
   const sort = (items: Row[]) =>
     [...items].sort((a, b) =>
       String(a.surfaceId).localeCompare(String(b.surfaceId), 'en'),
