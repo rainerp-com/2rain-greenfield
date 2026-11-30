@@ -2148,6 +2148,96 @@ export const DATE_MATHS_CASES: readonly BuildCase[] = [
   },
 ];
 
+// G13: a record and the records that link to it, for filtered and windowed
+// aggregates (count, sum, min, max over a reverse link).
+const linkedBase = (
+  parent: string,
+  parentFields: readonly { label: string; type: string; scale?: number }[],
+  child: string,
+  childFields: readonly {
+    label: string;
+    type: string;
+    scale?: number;
+    required?: boolean;
+  }[],
+) => ({
+  kind: 'changeSet',
+  patches: [
+    {
+      kind: 'addRecordType',
+      label: parent,
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        ...parentFields,
+      ],
+    },
+    {
+      kind: 'addRecordType',
+      label: child,
+      companyOwnership: 'entityOwned',
+      fields: childFields,
+    },
+    {
+      kind: 'addLink',
+      entity: entity('custom_' + child.toLowerCase().replaceAll(' ', '_')),
+      label: parent,
+      target: entity('custom_' + parent.toLowerCase().replaceAll(' ', '_')),
+    },
+  ],
+});
+
+export const FILTERED_AGGREGATE_CASES: readonly BuildCase[] = [
+  {
+    id: 'FA01',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      linkedBase('Job', [], 'Checklist item', [
+        { label: 'Task', type: 'text', required: true },
+        { label: 'Done', type: 'boolean', required: true },
+      ]),
+    ],
+    request:
+      'Each job has checklist items linked to it. Show on the job how many of its checklist items are not done yet.',
+    expect: chainExpect,
+  },
+  {
+    id: 'FA02',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      linkedBase(
+        'Driver',
+        [{ label: 'Week start', type: 'date' }],
+        'Duty log',
+        [
+          { label: 'Status', type: 'text', required: true },
+          { label: 'Hours', type: 'decimal', scale: 2, required: true },
+          { label: 'Log date', type: 'date', required: true },
+        ],
+      ),
+    ],
+    request:
+      'Duty logs link to a driver. On the driver, add up the hours of the logs whose status is Driving and whose log date is in the 7 days from the week start.',
+    expect: chainExpect,
+  },
+  {
+    id: 'FA03',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      linkedBase('Load', [], 'Shipment', [
+        { label: 'Reference', type: 'text', required: true },
+        { label: 'Weight', type: 'decimal', scale: 2, required: true },
+      ]),
+    ],
+    request:
+      'Shipments are linked to a load. Show the load weight as the total weight of its shipments, and also the heaviest shipment.',
+    expect: chainExpect,
+  },
+];
+
 export const RECORD_TEMPLATE_CASES: readonly BuildCase[] = [
   {
     id: 'R01',
@@ -2931,7 +3021,7 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       since: '2026-11-29',
       owner: 'X12-DERIVED-CHAINS',
       reason:
-        'D01-D03 (DERIVED_CHAIN_CASES) and DM01-DM03 (DATE_MATHS_CASES, X7) are written but not yet in BUILD_CASES; they need a capped live run.',
+        'D01-D03 (DERIVED_CHAIN_CASES), DM01-DM03 (DATE_MATHS_CASES, X7) and FA01-FA03 (FILTERED_AGGREGATE_CASES, G13) are written but not yet in BUILD_CASES; they need a capped live run.',
     },
     declareOpenItem: {
       since: '2026-11-29',

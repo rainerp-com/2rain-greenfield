@@ -38,6 +38,12 @@ export interface LiteralValidationTarget {
     readonly label: string;
     readonly valueType: FormulaValidationFieldType;
   }[];
+  /** G13: the record's totals, compared with a field (never anchored). */
+  readonly totals?: readonly {
+    readonly fieldId: string;
+    readonly label: string;
+    readonly valueType: FormulaValidationFieldType;
+  }[];
 }
 
 export function literalValidationDraft(
@@ -160,7 +166,9 @@ export function fieldComparisonValidationDraft(
           relationId === input.relationId && fieldId === input.otherFieldId,
       )
     : input.otherFieldId !== input.fieldId &&
-      target.fields.some(({ fieldId }) => fieldId === input.otherFieldId);
+      [...target.fields, ...(target.totals ?? [])].some(
+        ({ fieldId }) => fieldId === input.otherFieldId,
+      );
   if (!otherField) throw new Error('Choose another field to compare.');
   const [, relatedName = ''] = input.otherFieldId.split(':field.');
   const [, relationName = ''] = input.relationId?.split(':relation.') ?? [];
