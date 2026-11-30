@@ -209,9 +209,9 @@
     {
       "name": "ledger-internal-execute",
       "claim": "No role but the owner executes the internal writer and setters.",
-      "file": "db/migrations/0094_ledger_stock_gates.sql",
-      "original": "REVOKE ALL ON FUNCTION north_star_internal.ledger_write_entry(uuid,uuid,text,jsonb,text,jsonb,jsonb,uuid) FROM PUBLIC;",
-      "replacement": "REVOKE ALL ON FUNCTION north_star_internal.ledger_write_entry(uuid,uuid,text,jsonb,text,jsonb,jsonb,uuid) FROM PUBLIC;\nGRANT EXECUTE ON FUNCTION north_star_internal.ledger_write_entry(uuid,uuid,text,jsonb,text,jsonb,jsonb,uuid) TO north_star_runtime;",
+      "file": "db/migrations/0071_ledger_journal_core.sql",
+      "original": "  platform.ledger_read_balances(uuid,date,date) TO north_star_runtime;",
+      "replacement": "  platform.ledger_read_balances(uuid,date,date) TO north_star_runtime;\nGRANT EXECUTE ON FUNCTION north_star_internal.ledger_write_entry(uuid,text,jsonb,text,jsonb,jsonb) TO north_star_runtime;",
       "test": {
         "files": ["test/postgres/ledger-journal-core.test.ts"]
       },

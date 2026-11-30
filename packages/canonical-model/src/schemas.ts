@@ -1,10 +1,14 @@
+import { UniqueScopeSchema } from './unique-scope.js';
 import { PopupRevisionSchema } from './popup-actions.js';
 import {
   compiledPresentationSchema,
   surfacePresentationRevisionSchema,
 } from './surface-presentation-schema.js';
 import { AddressBindingSchema, MapPlacementSchema } from './address.js';
-import { DateTimeFieldDeclarationSchema } from './date-time-field.js';
+import {
+  DATE_TIME_ZONE_SOURCES,
+  DateTimeFieldDeclarationSchema,
+} from './date-time-field.js';
 import { LogicalFieldDeclarationSchema } from './logical-field.js';
 import {
   MAXIMUM_LIFECYCLE_STATES,
@@ -12,7 +16,7 @@ import {
 } from './line-rows.js';
 import { BillingPlansSchema } from './billing.js';
 import { RecordTemplateBindingSchema } from './record-template.js';
-import { SurfaceMapSchema } from './map-view.js';
+import { SurfaceMapSchema } from './map-schema.js';
 import { SurfaceBoardSchema } from './board.js';
 import { BookingOperationBinding } from './booking.js';
 import { StockAccountingBinding } from './stock-accounting.js';
@@ -42,6 +46,7 @@ import {
 } from './constants.js';
 import { calculatedDisplayFieldSchema } from './calculated-display-schema.js';
 import { formulaValidationRuleSchema } from './formula-validation-schema.js';
+import { lineFillSchema } from './line-fill-schema.js';
 import { lineTotalsSchemas } from './line-totals-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
@@ -623,10 +628,17 @@ const authoredEntityDefinition = normalizedEntityDefinition.extend({
   lifecycle: z.enum(['active', 'retired']).optional(),
 });
 
+const scopedBusinessKey = z
+  .union([
+    z.enum(['none', 'tenantEnvironmentCaseInsensitiveUnique']),
+    z.strictObject({ scope: UniqueScopeSchema }),
+  ])
+  .optional();
 const normalizedFieldDefinition = z.strictObject({
-  businessKey: z
-    .enum(['none', 'tenantEnvironmentCaseInsensitiveUnique'])
-    .optional(),
+  businessKey: scopedBusinessKey.refine(
+    (key): boolean => typeof key !== 'object',
+    'Scoped uniqueness requires v6.',
+  ),
   classification: z.enum(['public', 'internal', 'confidential', 'restricted']),
   collation: z.enum(['binary', 'unicodeCaseInsensitive']).optional(),
   defaultSemantics: z
@@ -2373,7 +2385,7 @@ export const ReportAgeBandSchema = z.strictObject({
   from: ageDay,
   through: ageDay,
 });
-export const ReportDimensionSchema = z.discriminatedUnion('kind', [
+const reportDimensionV2 = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('direct'), ...fieldPath }),
   z.strictObject({
     kind: z.literal('calendar'),
@@ -2386,6 +2398,15 @@ export const ReportDimensionSchema = z.discriminatedUnion('kind', [
     bands: z.array(ReportAgeBandSchema).min(2).max(12),
     absentLabel: LabelSchema,
   }),
+]);
+const reportLinkDimension = z.strictObject({
+  kind: z.literal('link'),
+  fieldId: CanonicalIdSchema,
+  via: z.tuple([CanonicalIdSchema]),
+});
+export const ReportDimensionSchema = z.discriminatedUnion('kind', [
+  ...reportDimensionV2.options,
+  reportLinkDimension,
 ]);
 export const ReportFilterV2Schema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('equals'), ...fieldPath }),
@@ -2448,7 +2469,7 @@ export const ReportBodyV2Schema = z.strictObject({
     parentRelationId: CanonicalIdSchema.optional(),
   }),
   // A named measure's body has no dimensions; a report has one to four.
-  dimensions: z.array(ReportDimensionSchema).max(4),
+  dimensions: z.array(reportDimensionV2).max(4),
   filters: z.array(ReportFilterV2Schema).max(16),
   measures: z.array(reportMeasureV2).min(1).max(8),
   outputs: reportOutputs,
@@ -2457,9 +2478,14 @@ export const ReportBodyV2Schema = z.strictObject({
     .array(reportField.extend({ via: ReportViaSchema.optional() }))
     .max(64),
 });
+export const ReportBodyV3Schema = ReportBodyV2Schema.extend({
+  version: z.literal('grouped-report/v3'),
+  dimensions: z.array(ReportDimensionSchema).min(1).max(4),
+});
 export const ReportBodySchema = z.discriminatedUnion('version', [
   ReportBodyV1Schema,
   ReportBodyV2Schema,
+  ReportBodyV3Schema,
 ]);
 export const ReportRevisionSchema = z.strictObject({
   reportId: CanonicalIdSchema,
@@ -2486,6 +2512,8 @@ export const MeasureRevisionSchema = z.strictObject({
 export type MeasureRevision = z.infer<typeof MeasureRevisionSchema>;
 export type ReportBodyV1 = z.infer<typeof ReportBodyV1Schema>;
 export type ReportBodyV2 = z.infer<typeof ReportBodyV2Schema>;
+export type ReportBodyV3 = z.infer<typeof ReportBodyV3Schema>;
+export type LinkedReportBody = ReportBodyV2 | ReportBodyV3;
 export type ReportDimension = z.infer<typeof ReportDimensionSchema>;
 export type ReportOperator = z.infer<typeof ReportOperatorSchema>;
 export type ReportLink = z.infer<typeof ReportLinkSchema>;
@@ -3057,11 +3085,13 @@ const assistantConfirmation = {
 const normalizedV6FieldDefinition = normalizedV3FieldDefinition.extend({
   fieldType: FieldTypeSchema,
   ...assistantConfirmation,
+  businessKey: scopedBusinessKey,
   numbering: FieldNumberingSchema.optional(),
 });
 const authoredV6FieldDefinition = authoredV3FieldDefinition.extend({
   fieldType: FieldTypeSchema,
   ...assistantConfirmation,
+  businessKey: scopedBusinessKey,
   numbering: FieldNumberingSchema.optional(),
 });
 const companyOwnership = z.enum(['entityOwned', 'tenantShared']).optional();
@@ -3196,6 +3226,8 @@ const lineTotals = lineTotalsSchemas(
   CanonicalIdSchema,
   LabelSchema,
   CanonicalSignedDecimalStringSchema,
+  // G13: an aggregate's filter is the validation language over the child.
+  FormulaValidationRuleDefinitionSchema.shape.predicate,
 );
 
 // OPEN-ITEM-1: the open-item role and its application type.
@@ -3351,17 +3383,63 @@ export const EngineFactChangedTriggerSchema = z.strictObject({
   toValueId: CanonicalIdSchema,
   fromValueId: CanonicalIdSchema.optional(),
 });
+/**
+ * ADR-0073 A1 schedule member (X4-DATE-TRIGGERS): the instant a record's date
+ * or date-time field, moved by `offset`, arrives. `fieldContract` pins the
+ * logical type and zone source the author saw; admission (compiler
+ * workflows.ts) requires the field's current contract to equal it. `at` is
+ * exactly amount 0, so "on the date" has one spelling. Whole civil days are
+ * 0-366; hours and minutes (date-time fields only) are 0-8,784. Working days
+ * and interval fields are named gaps.
+ */
+export const ScheduledOnFieldTriggerSchema = z
+  .strictObject({
+    kind: z.literal('scheduledOnField'),
+    triggerVersion: z.literal('v1'),
+    recordTypeId: CanonicalIdSchema,
+    fieldId: CanonicalIdSchema,
+    fieldContract: z.strictObject({
+      logicalType: z.enum(['date', 'dateTime']),
+      zoneSource: z.enum(DATE_TIME_ZONE_SOURCES),
+    }),
+    offset: z.strictObject({
+      direction: z.enum(['before', 'at', 'after']),
+      amount: z.int().min(0).max(8784),
+      unit: z.enum(['civilDays', 'hours', 'minutes']),
+    }),
+  })
+  .refine(
+    ({ offset }) => (offset.direction === 'at') === (offset.amount === 0),
+    'a schedule offset is "at" exactly when its amount is 0',
+  )
+  .refine(
+    ({ offset }) => offset.unit !== 'civilDays' || offset.amount <= 366,
+    'a civil-day offset is at most 366 days',
+  )
+  .refine(
+    ({ fieldContract, offset }) =>
+      fieldContract.logicalType === 'dateTime' || offset.unit === 'civilDays',
+    'a date field moves by whole civil days only',
+  )
+  .refine(
+    ({ fieldContract }) =>
+      fieldContract.logicalType === 'dateTime' ||
+      fieldContract.zoneSource === 'companyBusinessCalendar',
+    "a date field's day is the owning company's business day",
+  );
 export const WORKFLOW_TRIGGER_MEMBERS = Object.freeze({
   goodsReceiptPosted: z.literal('goodsReceiptPosted'),
   recordCreated: RecordCreatedTriggerSchema,
   recordTransitioned: RecordTransitionedTriggerSchema,
   engineFactChanged: EngineFactChangedTriggerSchema,
+  scheduledOnField: ScheduledOnFieldTriggerSchema,
 });
 export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.goodsReceiptPosted,
   WORKFLOW_TRIGGER_MEMBERS.recordCreated,
   WORKFLOW_TRIGGER_MEMBERS.recordTransitioned,
   WORKFLOW_TRIGGER_MEMBERS.engineFactChanged,
+  WORKFLOW_TRIGGER_MEMBERS.scheduledOnField,
 ]);
 export type WorkflowTrigger = z.infer<typeof WorkflowTriggerSchema>;
 export type WorkflowTriggerMember = keyof typeof WORKFLOW_TRIGGER_MEMBERS;
@@ -3428,6 +3506,11 @@ const v6NormalizedShape = {
   workflows,
   formulaRules,
   calculatedDisplayFields,
+  lineFills: z
+    .array(lineFillSchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...lineTotals,
   ...openItems,
   costObjects,
@@ -3581,6 +3664,11 @@ const v6AuthoredShape = {
   workflows,
   formulaRules,
   calculatedDisplayFields,
+  lineFills: z
+    .array(lineFillSchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...lineTotals,
   ...openItems,
   costObjects,

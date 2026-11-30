@@ -10,7 +10,8 @@ CREATE TABLE north_star_module.test_booking_owners (
 );
 CREATE TABLE north_star_module.test_booking_resources (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, record_id uuid PRIMARY KEY,
-  revision bigint NOT NULL DEFAULT 1, archived_at timestamptz, legal_entity_id uuid
+  revision bigint NOT NULL DEFAULT 1, archived_at timestamptz, legal_entity_id uuid,
+  service_state text DEFAULT 'ready'
 );
 ALTER TABLE north_star_module.test_booking_owners ADD COLUMN parent_id uuid;
 GRANT SELECT, UPDATE ON north_star_module.test_booking_owners TO north_star_module_runtime;
@@ -31,12 +32,14 @@ BEGIN
   INSERT INTO platform.app_package_revisions(tenant_id,revision_id,schema_version,language_version,normalization_profile_version,
     canonicalization_profile_version,hash_algorithm,content_hash,desired_state,provenance,created_by)
     VALUES(t,rev,'v6','v6','v1','v1','sha256',repeat('d',64),convert_to('{}','UTF8'),'firstParty',p);
+  payload:=jsonb_build_object('projections',jsonb_build_array(jsonb_build_object(
+    'familyId','northstar.compiler:projection-family.operation-catalog','requiredRuntimeCapability',jsonb_build_object(
+      'capabilityId','northstar.runtime:capability.operation-catalog','minimumVersion',22))));
   INSERT INTO platform.release_artifact_blobs VALUES(repeat('a',64),'releaseManifest','fixture',
-    'application/vnd.northstar.canonical+json',convert_to('{}','UTF8'),2);
+    'application/vnd.northstar.canonical+json',convert_to(payload::text,'UTF8'),octet_length(payload::text));
   INSERT INTO platform.tenant_releases(tenant_id,environment_id,release_id,app_package_revision_id,compiler_version,
     compiler_semantic_profile_version,output_protocol_version,content_hash,compiler_attestation_digest,verification_evidence_id,created_by)
     VALUES(t,e,r,rev,'compiler/v1','profile/v1','protocol/v1',repeat('a',64),repeat('b',64),gen_random_uuid(),p);
-  UPDATE platform.active_release_pointers SET release_id=r,fence=fence+1 WHERE tenant_id=t AND environment_id=e;
   INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES(t,e,role,'dispatcher');
   INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id) VALUES(t,e,gen_random_uuid(),p,role);
   INSERT INTO north_star_module.test_booking_owners(tenant_id,environment_id,record_id,legal_entity_id)
@@ -75,9 +78,9 @@ BEGIN
     INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
       VALUES(t,e,md5(permission||'-only')::uuid,'example.booking:permission.'||permission,owner_entity);
   END LOOP;
-  FOREACH kind IN ARRAY ARRAY['unit','pool'] LOOP
+  FOREACH kind IN ARRAY ARRAY['unit','pool','class'] LOOP
     FOREACH verb IN ARRAY ARRAY['hold','holdTracked','confirm','changeInterval','cancel','setCapacity','start','return','swap','pause','resume','noShow','changeQuantity','correctActuals','recordExisting'] LOOP
-      IF verb='setCapacity' AND kind='unit' THEN CONTINUE; END IF;
+      IF verb='setCapacity' AND kind IN ('unit','class') THEN CONTINUE; END IF;
       scope := CASE WHEN verb='setCapacity' THEN target_entity ELSE owner_entity END;
       permission := 'example.booking:permission.'||lower(verb)||'_'||kind;
       INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
@@ -89,13 +92,33 @@ BEGIN
         'slotRevision',CASE WHEN verb='setCapacity' THEN 'example.booking:revision.capacity' WHEN verb='holdTracked' THEN 'example.booking:revision.tracked' ELSE 'example.booking:revision.slot' END,'slotId','example.booking:slot.visit','kind',kind,'operation',CASE WHEN verb='holdTracked' THEN 'hold' ELSE verb END,
         'fulfilmentMode',CASE WHEN verb IN ('holdTracked','recordExisting') THEN 'tracked' ELSE 'scheduled' END,'ownerEntity',scope,'resourceEntity',target_entity,
         'ownerReadPermission',CASE WHEN verb='setCapacity' THEN 'example.booking:permission.asset' ELSE 'example.booking:permission.visit' END,
-        'resourceReadPermission','example.booking:permission.asset','unit','each','scale',CASE WHEN kind='unit' THEN 0 ELSE 2 END,
+        'resourceReadPermission','example.booking:permission.asset','unit','each','scale',CASE WHEN kind='pool' THEN 2 ELSE 0 END,
         'maxBackdateDays',1,'holdSeconds',900));
       IF verb IN ('start','return','swap','pause','resume','noShow','changeQuantity','correctActuals','recordExisting') THEN
         op:=jsonb_set(op,'{booking}',(op->'booking')||jsonb_build_object('bindingVersion','booking.fulfilment/v1',
           'stewardPermission','example.booking:permission.steward','maxCorrectionAgeDays',90)); END IF;
+      IF kind='unit' AND verb='hold' THEN
+        op:=jsonb_set(op,'{booking,resourceBlocks}',jsonb_build_object('fieldId','example.booking:field.service_state',
+          'values',jsonb_build_array('down','inspection'))); END IF;
       ops := ops||jsonb_build_array(op);
     END LOOP;
+  END LOOP;
+  -- G19: the class commands. A class and its members are both bookable assets here.
+  FOREACH verb IN ARRAY ARRAY['assignUnit','releaseUnit','addMember','removeMember','recordOutage'] LOOP
+    scope := CASE WHEN verb IN ('addMember','removeMember') THEN target_entity ELSE owner_entity END;
+    permission := 'example.booking:permission.'||lower(verb)||'_class';
+    INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+      VALUES(t,e,role,permission,scope);
+    ops := ops||jsonb_build_array(jsonb_build_object('operationId','example.booking:operation.'||lower(verb)||'_class',
+      'permissionId',permission,'lifecycle','active','confirmation','humanRequired',
+      'effect',jsonb_build_object('kind','registeredCapabilityEffect','capability',jsonb_build_object('targetId','northstar.booking:capability.commitments')),
+      'booking',jsonb_build_object('bindingVersion','booking.class/v1','declarationRevision','example.booking:revision.class',
+        'slotRevision',CASE WHEN verb IN ('addMember','removeMember') THEN 'example.booking:revision.capacity' ELSE 'example.booking:revision.slot' END,
+        'slotId','example.booking:slot.visit','kind','class','operation',verb,'fulfilmentMode','scheduled',
+        'ownerEntity',scope,'resourceEntity',target_entity,'memberEntity',target_entity,
+        'ownerReadPermission',CASE WHEN verb IN ('addMember','removeMember') THEN 'example.booking:permission.asset' ELSE 'example.booking:permission.visit' END,
+        'resourceReadPermission','example.booking:permission.asset','memberReadPermission','example.booking:permission.asset',
+        'unit','each','scale',0,'maxBackdateDays',1,'holdSeconds',900)));
   END LOOP;
   FOREACH verb IN ARRAY ARRAY['hold','confirm','cancel'] LOOP
     SELECT value INTO STRICT op FROM jsonb_array_elements(ops) WHERE value->>'operationId'='example.booking:operation.'||verb||'_unit';
@@ -129,7 +152,8 @@ BEGIN
       'entities',jsonb_build_array(
         jsonb_build_object('entityId','example.booking:entity.account','lifecycle','active','legalEntity',jsonb_build_object('column','legal_entity_id'),'physicalTableName','test_booking_parents'),
         jsonb_build_object('entityId',owner_entity,'lifecycle','active','legalEntity',jsonb_build_object('column','legal_entity_id'),'physicalTableName','test_booking_owners'),
-        jsonb_build_object('entityId',target_entity,'lifecycle','active','legalEntity',jsonb_build_object('column','legal_entity_id'),'physicalTableName','test_booking_resources'))) END;
+        jsonb_build_object('entityId',target_entity,'lifecycle','active','legalEntity',jsonb_build_object('column','legal_entity_id'),'physicalTableName','test_booking_resources',
+          'columns',jsonb_build_array(jsonb_build_object('canonicalFieldId','example.booking:field.service_state','physicalName','service_state','fieldContract',jsonb_build_object('enumOptionIds',jsonb_build_array('ready','down','inspection'))))))) END;
     IF family='query-catalog' THEN
       payload:=jsonb_set(payload,'{queries}',(payload->'queries')||jsonb_build_array(
         (payload#>'{queries,0}')||jsonb_build_object('queryId','example.booking:query.account_detail',
@@ -156,4 +180,6 @@ BEGIN
       VALUES (t,e,r,family,'northstar.compiler:projection-family.'||family,manifest);
     INSERT INTO platform.tenant_release_chunk_links(tenant_id,environment_id,release_id,projection_instance_id,chunk_id,chunk_hash) VALUES(t,e,r,family,'payload',chunk);
   END LOOP;
+  PERFORM set_config('north_star.operation_reader','22',true);
+  UPDATE platform.active_release_pointers SET release_id=r,fence=fence+1 WHERE tenant_id=t AND environment_id=e;
 END $fixture$;

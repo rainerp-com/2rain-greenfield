@@ -1,4 +1,6 @@
 import { postingRoleLabel } from './open-item-posting.js';
+import { canonicalize } from '@north-star/canonical-model';
+import type { BookingOperationBinding } from '@north-star/canonical-model';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import type {
   BillingPlan,
@@ -6,7 +8,7 @@ import type {
 } from '../../canonical-model/src/billing.js';
 import type {
   MeasureRevision,
-  ReportBodyV2,
+  LinkedReportBody,
   ReportRevision,
 } from '@north-star/canonical-model';
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
@@ -94,6 +96,11 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly fields: readonly Json[];
   readonly operations?: readonly Json[];
   readonly calculatedDisplayFields?: readonly CalculatedDisplayField[];
+  /** X12: computed values (ADR-0094 declarations). */
+  readonly derivedDecimals?: readonly Json[];
+  readonly rollups?: readonly Json[];
+  readonly derivedTotals?: readonly Json[];
+  readonly createOnlyFields?: readonly Json[];
   readonly formulaRules?: readonly {
     readonly ruleId: string;
     readonly targetId: string;
@@ -148,6 +155,35 @@ export function renderReleaseDiff(input: {
         ?.label ?? entityId,
     );
   const lines: string[] = [];
+  const classes = (d: DiffDefinition) =>
+    (d.operations ?? []).flatMap((op) => {
+      const b = op.booking as Json | undefined;
+      return b?.bindingVersion === 'booking.class/v1' &&
+        b.operation === 'assignUnit' &&
+        op.lifecycle !== 'retired'
+        ? [b]
+        : [];
+    });
+  const beforeClasses = classes(from),
+    afterClasses = classes(to);
+  for (const b of afterClasses)
+    if (
+      !beforeClasses.some(
+        (old) => old.declarationRevision === b.declarationRevision,
+      )
+    )
+      lines.push(
+        `Makes “${entityLabel(to, String(b.resourceEntity))}” a reservable class of “${entityLabel(to, String(b.memberEntity))}” records. “${entityLabel(to, String(b.ownerEntity))}” owns each reservation.`,
+      );
+  for (const b of beforeClasses)
+    if (
+      !afterClasses.some(
+        (next) => next.declarationRevision === b.declarationRevision,
+      )
+    )
+      lines.push(
+        `Retires the reservable class on “${entityLabel(from, String(b.resourceEntity))}”.`,
+      );
   const sameVersion = (a: BillingPlan, b: BillingPlan) =>
     a.id === b.id && a.version === b.version;
   for (const plan of to.billingPlans ?? []) {
@@ -264,6 +300,78 @@ export function renderReleaseDiff(input: {
       lines.push(
         `Retires the posting to ${postingRoleLabel(rule.counterRole.defaultRoleId)} for ${entityLabel(from, rule.openItemEntityId)}.`,
       );
+  const bookingRules = (definition: DiffDefinition) => {
+    const rules = new Map<
+      string,
+      { terms: string; added: string; removed: string }
+    >();
+    for (const op of definition.operations ?? []) {
+      if (op.lifecycle === 'retired') continue;
+      const b = op.booking as BookingOperationBinding | undefined;
+      if (!b) continue;
+      const resource = entityLabel(definition, b.resourceEntity);
+      if (b.resourceBlocks) {
+        const { fieldId, values } = b.resourceBlocks;
+        const field = definition.fields.find((f) => f.fieldId === fieldId);
+        const options = (
+          field?.fieldType as
+            { options?: { optionId: string; label: string }[] } | undefined
+        )?.options;
+        const labels = values
+          .map(
+            (v) =>
+              '“' + (options?.find((o) => o.optionId === v)?.label ?? v) + '”',
+          )
+          .join(' or ');
+        rules.set('block/' + b.resourceEntity, {
+          terms: canonicalize(b.resourceBlocks),
+          added: `Blocks new bookings of “${resource}” while “${fieldLabel(definition, fieldId)}” is ${labels}.`,
+          removed: `Removes the status block on “${resource}”. Existing bookings keep their commands.`,
+        });
+      }
+      if (b.resourceEligibility) {
+        const c = b.resourceEligibility;
+        const holder = definition.fields.find((f) => f.fieldId === c.fieldId)
+          ?.entity as Json | undefined;
+        const candidate = holder
+          ? 'a “' +
+            entityLabel(definition, String(holder.targetId)) +
+            '” record'
+          : 'the candidate';
+        const relation =
+          c.source === 'related'
+            ? definition.relations?.find((r) => r.relationId === c.relationId)
+            : undefined;
+        const path = relation
+          ? ' through “' + String(relation.label ?? relation.relationId) + '”'
+          : '';
+        const work = c.workFields
+          .map((f) => '“' + fieldLabel(definition, f) + '”')
+          .join(' or ');
+        const scope = `“${entityLabel(definition, b.ownerEntity)}” booking “${resource}” (${b.slotId})`;
+        rules.set(
+          'eligibility/' +
+            b.ownerEntity +
+            '/' +
+            b.resourceEntity +
+            '/' +
+            b.slotId,
+          {
+            terms: canonicalize(c),
+            added: `${c.required ? 'Requires' : 'Suggests'} a match for ${scope} when “${fieldLabel(definition, c.fieldId)}” on ${candidate}${path} equals ${work} on the work record. ${c.required ? 'When all selected work values are blank, no candidate is eligible.' : 'Named bookings remain available without a match.'}`,
+            removed: `Removes the eligibility condition for ${scope}. Existing bookings keep their commands.`,
+          },
+        );
+      }
+    }
+    return rules;
+  };
+  const oldRules = bookingRules(from),
+    newRules = bookingRules(to);
+  for (const [key, rule] of newRules)
+    if (oldRules.get(key)?.terms !== rule.terms) lines.push(rule.added);
+  for (const [key, rule] of oldRules)
+    if (!newRules.has(key)) lines.push(rule.removed);
   for (const tax of to.documentTaxes ?? []) {
     if (from.documentTaxes?.some((t) => t.entityId === tax.entityId)) continue;
     const name = (fieldId: string) => `“${fieldLabel(to, fieldId)}”`;
@@ -424,7 +532,7 @@ export function renderReleaseDiff(input: {
       )?.revisionId !== report.revisionId
     ) {
       const { body } = report;
-      if (body.version === 'grouped-report/v2') {
+      if (body.version !== 'grouped-report/v1') {
         lines.push(
           `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”. ${describeV2(to, body)}`,
         );
@@ -508,6 +616,160 @@ export function renderReleaseDiff(input: {
       lines.push(
         `Removes the calculated display field “${field.label}” from ${entityLabel(from, field.entityId)}.`,
       );
+  }
+  // X12: computed values, each named with the formula it is computed by.
+  const valueLabel = (fieldId: string) =>
+    String(
+      to.fields.find((field) => field.fieldId === fieldId)?.label ??
+        [...(to.rollups ?? []), ...(to.derivedTotals ?? [])].find(
+          (entry) => entry.fieldId === fieldId,
+        )?.label ??
+        fieldId,
+    );
+  // X7: a duration names its unit, ends and rounding; a shift its amount.
+  const rounded = (term: Json): string =>
+    `${
+      {
+        ceiling: 'rounded up',
+        floor: 'rounded down',
+        halfAwayFromZero: 'rounded half away from zero',
+      }[String(term.rounding) as 'ceiling']
+    } to ${String(term.scale)} decimal places`;
+  const formula = (term: Json): string =>
+    term.kind === 'field'
+      ? `“${valueLabel(String(term.fieldId))}”`
+      : term.kind === 'decimalLiteral'
+        ? String(term.value)
+        : term.kind === 'duration'
+          ? `(the ${String(term.unit)} from ${formula(term.from as Json)} to ${formula(term.to as Json)}, ${rounded(term)}${term.unit === 'days' ? ', counted on the calendar' : ''})`
+          : term.kind === 'shift'
+            ? `(${formula(term.from as Json)} + ${formula(term.amount as Json)} ${term.unit === 'days' ? 'calendar days' : String(term.unit)})`
+            : `(${formula(term.left as Json)} ${
+                { add: '+', subtract: '−', multiply: '×' }[
+                  String(term.operator) as 'add'
+                ]
+              } ${formula(term.right as Json)})`;
+  // G13: an aggregate names what it computes, over which records, and
+  // exactly which of them it counts (the filter and the window).
+  const relationOf = (relationId: string) =>
+    ((to as { relations?: readonly Json[] }).relations ?? []).find(
+      (relation) => relation.relationId === relationId,
+    );
+  const condition = (term: Json): string => {
+    const operand = (value: Json): string =>
+      value.kind === 'field'
+        ? `“${valueLabel(String(value.fieldId))}”${value.select === 'textLength' ? ' length' : ''}`
+        : value.kind === 'literal'
+          ? `“${String((value.scalar as Json).value)}”`
+          : 'a related value';
+    switch (term.kind) {
+      case 'required':
+        return `${operand(term.operand as Json)} is filled in`;
+      case 'not':
+        return `not (${condition(term.term as Json)})`;
+      case 'all':
+      case 'any':
+        return `(${((term.terms ?? []) as Json[])
+          .map(condition)
+          .join(term.kind === 'all' ? ' and ' : ' or ')})`;
+      default:
+        return `${operand(term.left as Json)} ${
+          {
+            equal: 'is',
+            notEqual: 'is not',
+            lessThan: 'is below',
+            lessThanOrEqual: 'is at most',
+            greaterThan: 'is above',
+            greaterThanOrEqual: 'is at least',
+          }[String(term.operator) as 'equal']
+        } ${operand(term.right as Json)}`;
+    }
+  };
+  const windowEnd = (end: Json) => {
+    const shift = end.shift as Json | undefined;
+    const amount = Number(shift?.amount ?? 0);
+    return `“${valueLabel(String(end.fieldId))}”${
+      shift
+        ? ` ${amount < 0 ? '−' : '+'} ${String(Math.abs(amount))} ${String(shift.unit)}`
+        : ''
+    } (${end.inclusive ? 'included' : 'not included'})`;
+  };
+  const aggregateLine = (entry: Json): string => {
+    const relation = relationOf(String(entry.relationId));
+    const over =
+      relation?.ownership === 'reference'
+        ? `the live ${entityLabel(to, String((relation.sourceEntity as Json).targetId))} records that link to it`
+        : 'its live lines';
+    const what =
+      entry.operator === 'count'
+        ? 'the count of'
+        : `the ${
+            { min: 'smallest', max: 'largest' }[
+              String(entry.operator) as 'min'
+            ] ?? 'sum of'
+          } “${valueLabel(String(entry.aggregandFieldId))}” over`;
+    const window = entry.window as Json | undefined;
+    return `${what} ${over}${
+      entry.filter
+        ? `, counting only those where ${condition(entry.filter as Json)}`
+        : ''
+    }${
+      window
+        ? `, counting only those whose “${valueLabel(String(window.fieldId))}” is${
+            window.from ? ` from ${windowEnd(window.from as Json)}` : ''
+          }${window.to ? ` to ${windowEnd(window.to as Json)}` : ''}`
+        : ''
+    }`;
+  };
+  // X12 fix round: every absence default is shown, so the approver reads
+  // the formula the server actually runs.
+  const defaults = (entry: Json): string =>
+    ((entry.absentAs ?? []) as readonly Json[])
+      .map(
+        (fallback) =>
+          ` A missing “${valueLabel(String(fallback.fieldId))}” counts as ${String(fallback.value)}.`,
+      )
+      .join('');
+  const computedLines: [keyof DiffDefinition, (entry: Json) => string][] = [
+    [
+      'derivedDecimals',
+      (entry) =>
+        `Computes “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)} on every save, ${
+          // X7: a moved date or date-time is not rounded.
+          (entry.expression as Json).kind === 'shift'
+            ? 'a missing date or time leaves it blank'
+            : 'rounded half away from zero to its decimal places'
+        }; nobody types it in.${defaults(entry)}`,
+    ],
+    [
+      'rollups',
+      (entry) =>
+        `Shows “${String(entry.label)}” on ${entityLabel(to, String(entry.entityId))} as ${aggregateLine(entry)}, computed when it is read.`,
+    ],
+    [
+      'derivedTotals',
+      (entry) =>
+        `Shows “${String(entry.label)}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)}, computed when it is read and rounded to ${String(entry.scale)} decimal places.${defaults(entry)}`,
+    ],
+    [
+      'createOnlyFields',
+      (entry) =>
+        `Fixes “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} when a record is created; it cannot be changed later.`,
+    ],
+  ];
+  for (const [key, describe] of computedLines) {
+    const before = (from[key] ?? []) as readonly Json[];
+    const after = (to[key] ?? []) as readonly Json[];
+    for (const entry of after) {
+      const prior = before.find((old) => old.fieldId === entry.fieldId);
+      if (!prior || JSON.stringify(prior) !== JSON.stringify(entry))
+        lines.push(describe(entry));
+    }
+    for (const entry of before)
+      if (!after.some((next) => next.fieldId === entry.fieldId))
+        lines.push(
+          `Stops computing “${String(entry.label ?? valueLabel(String(entry.fieldId)))}” on ${entityLabel(from, String(entry.entityId))}.`,
+        );
   }
   for (const rule of to.formulaRules ?? []) {
     if (!from.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
@@ -948,6 +1210,15 @@ export function renderedDiffDigest(text: string): string {
 function describeField(field: Json, to?: DiffDefinition): string {
   const fieldType = field.fieldType as Json;
   const required = field.presence === 'required' ? ', required' : '';
+  const scope = (field.businessKey as Json | undefined)?.scope;
+  const unique =
+    scope === 'everywhere'
+      ? ', unique across all companies'
+      : scope === 'company'
+        ? ', unique within each company'
+        : scope === 'parent'
+          ? ', unique within each parent record'
+          : '';
   const logical = to ? logicalBindingsOf(to).get(String(field.fieldId)) : null;
   if (logical) {
     const label = String(field.label);
@@ -996,9 +1267,9 @@ function describeField(field: Json, to?: DiffDefinition): string {
   }
   switch (fieldType.kind) {
     case 'textFieldType':
-      return `${String(field.label)} (text${required})`;
+      return `${String(field.label)} (text${required}${unique})`;
     case 'integerFieldType':
-      return `${String(field.label)} (whole number${required})`;
+      return `${String(field.label)} (whole number${required}${unique})`;
     case 'dateFieldType':
       return `${String(field.label)} (date${required})`;
     case 'booleanFieldType':
@@ -1122,7 +1393,7 @@ function describeCondition(
  * outputs and the grants and access path it needs. */
 function describeV2(
   definition: { entities: readonly Record<string, unknown>[] },
-  body: ReportBodyV2,
+  body: LinkedReportBody,
 ) {
   const label = (id: string) =>
     String(definition.entities.find((e) => e.entityId === id)?.label ?? id);

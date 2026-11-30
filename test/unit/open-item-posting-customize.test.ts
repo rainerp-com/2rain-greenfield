@@ -17,6 +17,7 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import { describeDrafterKind } from '../../packages/customization/src/ai-draft-kinds.js';
 import { patchFromForm } from '../../apps/web/src/customize-screen.js';
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
   NOTE,
   RECEIPT,
@@ -331,12 +332,16 @@ test('the posting drafter handles the seven AI-BUILD-1 requests on their issuing
     const drafted = await customization.draftPatchFromRequest(
       {
         modelId: 'scripted',
-        next: async () => ({
-          text: '',
-          toolCalls: [
-            { id: c.id, name: customization.DRAFT_CUSTOMIZATION_TOOL, input },
-          ],
-        }),
+        next: async (request) => {
+          if (choosesKinds(request))
+            return kindChoice([{ kind: 'declareOpenItemPosting' }]);
+          return {
+            text: '',
+            toolCalls: [
+              { id: c.id, name: customization.DRAFT_CUSTOMIZATION_TOOL, input },
+            ],
+          };
+        },
       },
       c.request,
       targets,
@@ -348,7 +353,7 @@ test('the posting drafter handles the seven AI-BUILD-1 requests on their issuing
     }
     assert.ok(
       c.expect.outcome === 'openItemPosting' && drafted.status === 'parsed',
-      JSON.stringify(drafted),
+      `${c.id}: ${JSON.stringify(drafted)}`,
     );
     const bound = bindOpenItems(
       normalizeApplicationPackage(accepted(authored, drafted.patch)),

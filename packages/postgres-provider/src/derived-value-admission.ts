@@ -1,0 +1,314 @@
+import type { Pool, PoolClient } from 'pg';
+
+import { PROJECTION_FAMILY_IDS } from '../../compiler/src/protocol.js';
+import type { ParsedRelease } from './composed-application-runtime.js';
+
+/**
+ * ADR-0094 gaps b and c, at the Customize admission site (X12 ships the
+ * member, so the check ships with it). A STORED computation -- a derived
+ * value, a total, a create-only field -- that a change adds, alters or
+ * removes is refused while the record type it governs already holds rows in
+ * this tenant environment: those rows were written under the old rule and
+ * nothing recomputes them (no derived backfill before s5). A derived total is
+ * computed on read, so it never needs this check.
+ *
+ * Returns the entity IDs whose stored rules change, sorted.
+ */
+export function changedStoredComputations(
+  parentDefinition: unknown,
+  candidateDefinition: unknown,
+): readonly string[] {
+  const read = (definition: unknown, key: string) => {
+    const entries = (definition as Record<string, unknown> | null)?.[key];
+    return new Map(
+      (Array.isArray(entries) ? entries : []).map((entry) => [
+        String((entry as { fieldId: unknown }).fieldId),
+        entry as Record<string, unknown>,
+      ]),
+    );
+  };
+  const relations = (definition: unknown) =>
+    new Map(
+      (
+        ((definition as Record<string, unknown> | null)?.relations as
+          readonly Record<string, unknown>[] | undefined) ?? []
+      ).map((relation) => [
+        String(relation.relationId),
+        String(
+          (relation.sourceEntity as { targetId?: unknown } | undefined)
+            ?.targetId,
+        ),
+      ]),
+    );
+  const entities = new Set<string>();
+  for (const key of ['derivedDecimals', 'rollups', 'createOnlyFields']) {
+    const before = read(parentDefinition, key);
+    const after = read(candidateDefinition, key);
+    for (const fieldId of new Set([...before.keys(), ...after.keys()])) {
+      const old = before.get(fieldId);
+      const next = after.get(fieldId);
+      if (old && next && JSON.stringify(old) === JSON.stringify(next)) continue;
+      for (const [entry, definition] of [
+        [old, parentDefinition],
+        [next, candidateDefinition],
+      ] as const) {
+        if (!entry) continue;
+        entities.add(String(entry.entityId));
+        // A total governs its lines too: their amounts are what it sums.
+        if (key === 'rollups') {
+          const lines = relations(definition).get(String(entry.relationId));
+          if (lines) entities.add(lines);
+        }
+      }
+    }
+  }
+  return [...entities].sort();
+}
+
+/**
+ * What the row check reads of a release: its stored definition and the
+ * artifacts its storage target is decoded from. A `ParsedRelease` and a
+ * release the activation kernel loads on its swap client both provide it.
+ */
+export interface ReleaseStorageView {
+  readonly normalizedDefinitionBytes: Uint8Array;
+  readonly releaseManifest: {
+    readonly projections: readonly {
+      readonly familyId: string;
+      readonly artifactRoot: string;
+    }[];
+  };
+  readonly artifacts: readonly {
+    readonly contentHash: string;
+    readonly canonicalBytes: Uint8Array;
+  }[];
+}
+
+export function releaseStorageView(release: ParsedRelease): ReleaseStorageView {
+  return {
+    normalizedDefinitionBytes: release.normalizedDefinitionBytes,
+    releaseManifest: release.compiled.bundle.releaseManifest,
+    artifacts: release.compiled.bundle.artifacts,
+  };
+}
+
+/** A release's physical table of each entity it stores. */
+function physicalTables(
+  release: ReleaseStorageView,
+): ReadonlyMap<string, { table: string; archivedAt: string }> {
+  const { releaseManifest, artifacts } = release;
+  const reference = releaseManifest.projections.find(
+    (entry) => entry.familyId === PROJECTION_FAMILY_IDS.storageTarget,
+  );
+  const decode = (hash: string) => {
+    const artifact = artifacts.find((a) => a.contentHash === hash);
+    return artifact
+      ? (JSON.parse(
+          new TextDecoder().decode(artifact.canonicalBytes),
+        ) as Record<string, unknown>)
+      : null;
+  };
+  const manifest = reference ? decode(reference.artifactRoot) : null;
+  const chunks =
+    (manifest?.chunks as { contentHash: string }[] | undefined) ?? [];
+  const payloads = chunks.length
+    ? chunks.map(({ contentHash }) => decode(contentHash))
+    : [manifest];
+  const tables = new Map<string, { table: string; archivedAt: string }>();
+  for (const payload of payloads)
+    for (const entity of (payload?.entities as
+      | readonly {
+          entityId: string;
+          physicalTableName: string;
+          archive?: { archivedAtColumn?: string };
+        }[]
+      | undefined) ?? [])
+      tables.set(entity.entityId, {
+        table: entity.physicalTableName,
+        archivedAt: entity.archive?.archivedAtColumn ?? 'archived_at',
+      });
+  return tables;
+}
+
+export class StoredComputationOnRowsRefusal extends Error {
+  /** The refusal's name at every site: Customize, rollback, the kernel. */
+  readonly code = 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS';
+  constructor(readonly entityId: string) {
+    super(
+      `A stored computed value cannot be added or changed on a record type that already has records (${entityId}).`,
+    );
+  }
+}
+
+/** A changed stored computation's table: what its rows are checked in. */
+export interface GovernedTable {
+  readonly entityId: string;
+  readonly table: string;
+  readonly archivedAt: string;
+}
+
+/** The stored definitions' entities whose stored rules differ, sorted. */
+export function changedStoredComputationEntities(
+  live: Pick<ReleaseStorageView, 'normalizedDefinitionBytes'>,
+  next: Pick<ReleaseStorageView, 'normalizedDefinitionBytes'>,
+): readonly string[] {
+  const definition = (release: typeof live) =>
+    JSON.parse(new TextDecoder().decode(release.normalizedDefinitionBytes));
+  return changedStoredComputations(definition(live), definition(next));
+}
+
+/**
+ * The tables whose rows a move from `live` to `next` would leave under a
+ * stale stored rule: the physical table EITHER release names for each
+ * entity whose stored rule changes (X12 fix round 2: a table a rolled-back
+ * release left behind can still hold rows, and the materializer reuses it).
+ * Whether a named table exists is the row check's question, not this one's.
+ * Empty when no stored computation changes.
+ */
+export function storedComputationTables(
+  live: ReleaseStorageView | ParsedRelease,
+  next: ReleaseStorageView | ParsedRelease,
+): readonly GovernedTable[] {
+  const view = (release: ReleaseStorageView | ParsedRelease) =>
+    'compiled' in release ? releaseStorageView(release) : release;
+  const changed = changedStoredComputationEntities(view(live), view(next));
+  if (!changed.length) return [];
+  const named = [physicalTables(view(live)), physicalTables(view(next))];
+  const governed: GovernedTable[] = [];
+  const seen = new Set<string>();
+  const name = /^[a-z_][a-z0-9_]{0,62}$/u;
+  for (const entityId of changed)
+    for (const tables of named) {
+      const stored = tables.get(entityId);
+      if (!stored) continue;
+      if (!name.test(stored.table) || !name.test(stored.archivedAt))
+        throw new TypeError(`unexpected physical names for ${entityId}`);
+      const key = `${stored.table}\u0000${stored.archivedAt}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      governed.push({ entityId, ...stored });
+    }
+  return governed;
+}
+
+/**
+ * Refuses (by name) when any governed table holds a LIVE row in this tenant
+ * environment; a named table that does not exist holds none (confirmed, not
+ * assumed). Release verification archives every probe record it creates,
+ * so archived rows include those (FIRST-TENANT-OWED: a restored row keeps the
+ * values stored before the rule until its next update). The approve-time
+ * check, on the admin connection.
+ */
+export async function assertNoLiveRows(
+  queryable: Pick<Pool, 'query'>,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  governed: readonly GovernedTable[],
+): Promise<void> {
+  for (const { entityId, table, archivedAt } of governed) {
+    const exists = await queryable.query<{ present: boolean }>(
+      `SELECT to_regclass($1) IS NOT NULL AS present`,
+      [`north_star_module."${table}"`],
+    );
+    if (!exists.rows[0]?.present) continue;
+    const held = await queryable.query(
+      `SELECT 1 FROM north_star_module."${table}"
+        WHERE tenant_id = $1 AND environment_id = $2
+          AND "${archivedAt}" IS NULL LIMIT 1`,
+      [scope.tenantId, scope.environmentId],
+    );
+    if (held.rowCount) throw new StoredComputationOnRowsRefusal(entityId);
+  }
+}
+
+/**
+ * Refuses (by name) when any changed stored computation governs a record
+ * type that holds a live row in this tenant environment (the approve-time
+ * check; the activation kernel checks again under the swap for every caller).
+ */
+export async function assertStoredComputationsOnEmptyTables(
+  pool: Pick<Pool, 'query'>,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  parent: ParsedRelease,
+  candidate: ParsedRelease,
+): Promise<void> {
+  await assertNoLiveRows(
+    pool,
+    scope,
+    storedComputationTables(parent, candidate),
+  );
+}
+
+/**
+ * X12 fix round 2: the kernel's check, on the swap transaction's own client
+ * after the live pointer row is locked FOR UPDATE, for every activate and
+ * rollback caller. It loads both releases through the trusted scope and asks
+ * `module_table_holds_live_rows` (NULL: no such table) about each governed
+ * table, so neither swap role reads a module table itself.
+ */
+export async function assertNoLiveRowsUnderSwap(
+  client: Pick<PoolClient, 'query'>,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  liveReleaseId: string,
+  targetReleaseId: string,
+): Promise<void> {
+  const definitions = await client.query<{
+    release_id: string;
+    content_hash: string;
+    desired_state: Buffer;
+  }>(
+    `SELECT release.release_id, release.content_hash, revision.desired_state
+       FROM platform.tenant_releases AS release
+       JOIN platform.app_package_revisions AS revision
+         ON revision.tenant_id = release.tenant_id
+        AND revision.revision_id = release.app_package_revision_id
+      WHERE release.tenant_id = $1 AND release.environment_id = $2
+        AND release.release_id = ANY($3::uuid[])`,
+    [scope.tenantId, scope.environmentId, [liveReleaseId, targetReleaseId]],
+  );
+  const row = (releaseId: string) => {
+    const found = definitions.rows.find((r) => r.release_id === releaseId);
+    if (!found)
+      throw new TypeError(`release ${releaseId} is not readable at the swap`);
+    return found;
+  };
+  const live = row(liveReleaseId);
+  const target = row(targetReleaseId);
+  const bytes = (r: typeof live) => ({
+    normalizedDefinitionBytes: new Uint8Array(r.desired_state),
+  });
+  if (!changedStoredComputationEntities(bytes(live), bytes(target)).length)
+    return;
+  const view = async (r: typeof live): Promise<ReleaseStorageView> => {
+    const artifacts = (
+      await client.query<{ content_hash: string; canonical_bytes: Buffer }>(
+        'SELECT content_hash, canonical_bytes FROM platform.read_tenant_release_artifacts($1)',
+        [r.release_id],
+      )
+    ).rows.map((artifact) => ({
+      contentHash: artifact.content_hash,
+      canonicalBytes: new Uint8Array(artifact.canonical_bytes),
+    }));
+    const manifest = artifacts.find((a) => a.contentHash === r.content_hash);
+    if (!manifest)
+      throw new TypeError(`release ${r.release_id} has no manifest`);
+    return {
+      ...bytes(r),
+      releaseManifest: JSON.parse(
+        new TextDecoder().decode(manifest.canonicalBytes),
+      ) as ReleaseStorageView['releaseManifest'],
+      artifacts,
+    };
+  };
+  const governed = storedComputationTables(
+    await view(live),
+    await view(target),
+  );
+  for (const { entityId, table, archivedAt } of governed) {
+    const held = await client.query<{ held: boolean | null }>(
+      'SELECT north_star_internal.module_table_holds_live_rows($1, $2) AS held',
+      [table, archivedAt],
+    );
+    if (held.rows[0]?.held === true)
+      throw new StoredComputationOnRowsRefusal(entityId);
+  }
+}

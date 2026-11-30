@@ -1,4 +1,12 @@
+import {
+  bookingRuleBase,
+  bookingRuleDrafts,
+  holdId,
+  statusId,
+  zoneId,
+} from '../helpers/booking-rule-fixture.js';
 import { DRAFTER_EXCEPTIONS } from '../../packages/customization/src/ai-draft-kinds.js';
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
   RECORD_TEMPLATE_CASES,
   templateBindingMisses,
@@ -17,6 +25,7 @@ import {
 } from '../../packages/postgres-provider/src/customization-service.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import * as customization from '../../packages/customization/src/index.js';
+import * as openItemFixture from '../helpers/open-item-fixture.js';
 import {
   normalizeApplicationPackage,
   ReportChoicesSchema,
@@ -67,6 +76,22 @@ const record = {
 };
 
 const extended = applied(base, [record]);
+const bookingOffers = (source: Base) =>
+  customization.customizationTargets(normalizeApplicationPackage(source))
+    .bookingClasses!;
+const bookingDraft = {
+  kind: 'declareBookingClass',
+  bookingClass: {
+    action: 'declare',
+    resource: { entityId: equipment },
+    member: { entityId: id('entity.item') },
+    owner: { entityId: id('entity.party') },
+  },
+};
+const booking = customization.draftBookingClass(
+  bookingOffers(extended),
+  bookingDraft,
+);
 const field = {
   kind: 'addField',
   entity: equipment,
@@ -369,6 +394,61 @@ const equipmentPresentation = customization.presentationMember(
     ],
   },
 );
+/** X12: a computed value over an operand the destination retired. */
+function derivedValueCase(): ReplayCase {
+  const meter = {
+    ...record,
+    label: 'Meter',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Hours', type: 'decimal', scale: 2 },
+      { label: 'Billed', type: 'decimal', scale: 2 },
+    ],
+  };
+  const source = applied(base, [meter]);
+  const hours = id('field.custom_meter_hours');
+  // The destination does not carry the Meter type the source built.
+  return {
+    source,
+    conflict: extended,
+    change: {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: id('entity.custom_meter'),
+      value: {
+        kind: 'derived',
+        fieldId: id('field.custom_meter_billed'),
+        expression: {
+          kind: 'arithmetic',
+          operator: 'multiply',
+          left: { kind: 'field', fieldId: hours },
+          right: { kind: 'decimalLiteral', value: '2' },
+        },
+      },
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_meter'),
+  };
+}
+
+/** A fee note and a receipt, then the receipt's application, declared. */
+function openItemCase(table: string, subject: string): ReplayCase {
+  const built = openItemFixture.patches;
+  const conflict = structuredClone(base);
+  conflict[table] = [{ schemaVersion: 'v6', entityId: subject }];
+  return {
+    prefix: [changeSet(...built.slice(0, 5))],
+    conflict,
+    change: changeSet(
+      ...built.slice(5, 11),
+      openItemFixture.rolePatches[0],
+      openItemFixture.rolePatches[1],
+      openItemFixture.rolePatches[3],
+    ),
+    code: 'ID_COLLISION',
+    subject,
+  };
+}
 const taxableFeeNotes = openItemAuthored().authored as Base;
 (taxableFeeNotes.openItems as Base[]).find(
   (entry) => entry.entityId === FEE_NOTE,
@@ -383,7 +463,36 @@ const flippedFeeNotes = structuredClone(taxableFeeNotes);
 const retiredEquipment = structuredClone(extended);
 declaration(retiredEquipment, 'entities', 'entityId', equipment).lifecycle =
   'retired';
+
+const rulesBase = bookingRuleBase(base);
+const ruleOffers = (b: Base) =>
+  customization.customizationTargets(normalizeApplicationPackage(b))
+    .bookingRules!;
+const block = customization.draftResourceBlock(
+  ruleOffers(rulesBase),
+  bookingRuleDrafts.RB02,
+);
+const eligibility = customization.draftResourceEligibility(
+  ruleOffers(rulesBase),
+  bookingRuleDrafts.RE01,
+);
+function retiredRuleField(
+  change: typeof block | typeof eligibility,
+  subject: string,
+): ReplayCase {
+  const conflict = structuredClone(rulesBase);
+  declaration(conflict, 'fields', 'fieldId', subject).lifecycle = 'retired';
+  return {
+    source: rulesBase,
+    change,
+    conflict,
+    subject,
+    code: 'RETIRED_TARGET',
+  };
+}
 const cases = {
+  declareResourceBlock: retiredRuleField(block, statusId),
+  declareResourceEligibility: retiredRuleField(eligibility, zoneId),
   addRecordTemplateBindingRevision: {
     source: collectionBase,
     conflict: changedCopies,
@@ -584,6 +693,8 @@ const cases = {
   }),
   addValidation: retirement('fields', 'fieldId', price, rule),
   addCalculatedDisplayField: retirement('fields', 'fieldId', price, calculated),
+  // X12: a computed value over a retired operand replays as RETIRED_TARGET.
+  addDerivedValue: derivedValueCase(),
   addMetricCard: listRetired({
     kind: 'addMetricCard',
     surface: itemList,
@@ -647,7 +758,20 @@ const cases = {
       grants: { queries: [id('query.item_list')], operations: [] },
     },
   }),
+  // OPEN-ITEM-1 s3: a destination that already declares the role of the
+  // type collides; the compatible replay compiles the tenant-declared role
+  // in the sandbox (the in-app path).
+  declareOpenItem: openItemCase('openItems', openItemFixture.NOTE),
+  declareOpenItemApplication: openItemCase(
+    'openItemApplications',
+    openItemFixture.APPLICATION,
+  ),
   changeSet: itemRetired(changeSet({ ...field, entity: item }, itemFiles)),
+  declareBookingClass: {
+    ...itemRetired(booking),
+    source: extended,
+    conflict: applied(itemRetired(booking).conflict, [record]),
+  },
   // TAX-2: tax on the open-item fixture's fee note replays by its stable
   // entity; a destination that retired the type identifies it.
   declareOpenItemPosting: {
@@ -691,6 +815,256 @@ const cases = {
     subject: FEE_NOTE,
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
+
+test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {
+  const live = applied(rulesBase, [block, eligibility]);
+  const offers = ruleOffers(live);
+  const retireBlock = customization.draftResourceBlock(offers, {
+    kind: block.kind,
+    resourceBlock: { action: 'retire', resourceEntity: equipment },
+  });
+  const retireEligibility = customization.draftResourceEligibility(offers, {
+    kind: eligibility.kind,
+    eligibility: { action: 'retire', holdOperationId: holdId },
+  });
+  const renamed = structuredClone(rulesBase);
+  declaration(renamed, 'entities', 'entityId', equipment).label = 'Machine';
+  declaration(renamed, 'fields', 'fieldId', zoneId).label = 'Service region';
+  const status = declaration(renamed, 'fields', 'fieldId', statusId);
+  ((status.fieldType as Base).options as Base[]).find(
+    (o) => o.optionId === bookingRuleDrafts.RB02.resourceBlock.values[0],
+  )!.label = 'Out of service';
+  declaration(
+    renamed,
+    'permissions',
+    'permissionId',
+    block.choices!.anchors[0]!.resourceReadPermission,
+  ).label = 'View machine';
+  assert.deepEqual(
+    customization.draftResourceBlock(
+      ruleOffers(renamed),
+      bookingRuleDrafts.RB02,
+    ),
+    block,
+  );
+  assert.deepEqual(
+    customization.draftResourceEligibility(
+      ruleOffers(renamed),
+      bookingRuleDrafts.RE01,
+    ),
+    eligibility,
+  );
+  const edits = changeSet(field, {
+    kind: 'arrangeLayout',
+    surface: id('surface.custom_equipment_list'),
+    relabel: [{ field: zoneId, label: 'Dispatch region' }],
+  });
+  for (const retired of [false, true]) {
+    const chain = [
+      block,
+      eligibility,
+      ...(retired ? [retireBlock, retireEligibility] : []),
+      edits,
+    ].map(patch);
+    const result = await customization.compileInSandbox({
+      acknowledgement,
+      base: renamed,
+      chain,
+      tip: customization.serializeRelease(tip),
+      upgradeBaseRoot: tip.compiled.releaseRoot,
+      origins: chain.map((_, i) => ({
+        patchId: String(i + 1),
+        differentBase: true,
+        ...(i === 0 && { parent: rulesBase }),
+      })),
+    });
+    assert.ok(
+      result.status === 'compiled',
+      JSON.stringify(result.status === 'compiled' ? null : result),
+    );
+    const last = result.steps.at(-1)!;
+    const definition = JSON.parse(
+      Buffer.from(
+        last.release.normalizedDefinitionBytesBase64,
+        'base64',
+      ).toString(),
+    ) as Base;
+    const ops = (definition.operations as Base[])
+      .filter((op) => op.booking)
+      .map((op) => op.booking as Base);
+    assert.equal(ops.length, 3);
+    assert.equal(
+      ops.some((b) => b.resourceBlocks),
+      !retired,
+    );
+    assert.equal(
+      ops.some((b) => b.resourceEligibility),
+      !retired,
+    );
+    if (!retired) assert.match(last.rendered.text, /no candidate is eligible/u);
+  }
+  for (const [declaration, retirement] of [
+    [block, retireBlock],
+    [eligibility, retireEligibility],
+  ] as const) {
+    const stale = { ...retirement, declarationRevision: id('revision.stale') };
+    const duplicate = customization.applyCustomizationPatches(rulesBase, [
+      declaration,
+      declaration,
+    ]);
+    assert.ok(
+      duplicate.status === 'refused' &&
+        duplicate.code === 'CUSTOMIZE_BOOKING_RULE_CONFLICT',
+    );
+    assert.equal(
+      customization.applyCustomizationPatches(rulesBase, [declaration, stale])
+        .status,
+      'refused',
+    );
+    assert.equal(
+      customization.applyCustomizationPatches(rulesBase, [
+        declaration,
+        retirement,
+        declaration,
+      ]).status,
+      'applied',
+    );
+    const missing = retiredRuleField(
+      declaration,
+      declaration.choices!.predicate.fieldId,
+    ).conflict;
+    assert.equal(
+      replayCustomizationPatches(missing, [declaration, retirement]).status,
+      'applied',
+    );
+  }
+  const rel = bookingRuleDrafts.RE02;
+  assert.throws(() =>
+    customization.draftResourceEligibility(ruleOffers(rulesBase), {
+      ...rel,
+      eligibility: {
+        ...rel.eligibility,
+        condition: { ...rel.eligibility.condition, required: true },
+      },
+    }),
+  );
+});
+test('a reservable class pins endpoint authority and survives field, list and label edits, active and retired', async () => {
+  const live = applied(extended, [booking]);
+  const retire = customization.draftBookingClass(bookingOffers(live), {
+    kind: booking.kind,
+    bookingClass: { action: 'retire', classEntity: equipment },
+  });
+  const renamed = structuredClone(extended);
+  declaration(renamed, 'entities', 'entityId', equipment).label =
+    'Equipment category';
+  declaration(
+    renamed,
+    'permissions',
+    'permissionId',
+    booking.choices!.member.readPermission,
+  ).label = 'View a unit';
+  assert.deepEqual(
+    customization.draftBookingClass(bookingOffers(renamed), bookingDraft),
+    booking,
+  );
+  const operations = (
+    live.operations as {
+      operationId: string;
+      permission: { targetId: string };
+      booking?: {
+        operation: string;
+        memberEntity?: string;
+        ownerEntity: string;
+      };
+    }[]
+  ).filter((o) => o.booking);
+  assert.equal(operations.length, 9);
+  for (const op of operations) {
+    const membership = ['addMember', 'removeMember'].includes(
+      op.booking!.operation,
+    );
+    assert.equal(
+      op.booking!.ownerEntity,
+      membership ? equipment : booking.choices!.owner.entityId,
+    );
+    assert.equal(
+      op.permission.targetId,
+      (membership ? booking.choices!.resource : booking.choices!.owner)
+        .writePermission,
+    );
+    assert.ok(
+      Object.values(booking.choices!.operationIds).includes(op.operationId),
+    );
+  }
+  const edits = changeSet(field, {
+    kind: 'arrangeLayout',
+    surface: id('surface.custom_equipment_list'),
+    relabel: [
+      { field: id('field.custom_equipment_name'), label: 'Class name' },
+    ],
+  });
+  for (const revisions of [[booking], [booking, retire]]) {
+    const chain = [...revisions, edits].map(patch);
+    const result = await customization.compileInSandbox({
+      acknowledgement,
+      base: renamed,
+      chain,
+      tip: customization.serializeRelease(tip),
+      upgradeBaseRoot: tip.compiled.releaseRoot,
+      origins: chain.map((_, i) => ({
+        patchId: String(i + 1),
+        differentBase: true,
+        ...(i === 0 && { parent: extended }),
+      })),
+    });
+    assert.ok(
+      result.status === 'compiled',
+      JSON.stringify(result.status === 'compiled' ? null : result),
+    );
+    const last = result.steps.at(-1)!;
+    const compiled = JSON.parse(
+      Buffer.from(
+        last.release.normalizedDefinitionBytesBase64,
+        'base64',
+      ).toString(),
+    );
+    assert.equal(
+      compiled.operations.filter((op: Base) => op.booking).length,
+      revisions.length === 1 ? 9 : 0,
+    );
+    if (revisions.length === 1)
+      assert.match(last.rendered.text, /Equipment category.*Item.*Party/iu);
+  }
+  const changed = structuredClone(extended);
+  declaration(
+    changed,
+    'permissions',
+    'permissionId',
+    booking.choices!.resource.writePermission,
+  ).action = 'read';
+  assert.equal(
+    replayCustomizationPatches(changed, [booking]).status,
+    'replayConflict',
+  );
+  assert.equal(
+    replayCustomizationPatches(changed, [booking, retire]).status,
+    'applied',
+  );
+  assert.equal(
+    customization.applyCustomizationPatches(extended, [
+      { ...booking, choices: { ...booking.choices!, holdSeconds: 1 } },
+    ]).status,
+    'refused',
+  );
+  assert.equal(
+    customization.applyCustomizationPatches(extended, [
+      booking,
+      { ...retire, declarationRevision: id('revision.stale') },
+    ]).status,
+    'refused',
+  );
+});
 
 test('active and retired reports allow further fields and list layout edits on their source', async () => {
   const retire = customization.draftReport(
@@ -809,30 +1183,33 @@ test('record template bindings reproduce their authoring root and survive indepe
       const proposal = await customization.draftPatchFromRequest(
         {
           modelId: 'template-builder-parity',
-          next: async ({ tools }) => ({
-            text: '',
-            toolCalls: [
-              {
-                id: 'binding',
-                name: tools[0]!.name,
-                input: {
-                  kind: active.kind,
-                  templateBinding: {
-                    formId: active.body.formId,
-                    contextId: null,
-                    required: true,
-                    lifecycle: 'active',
-                    fields: active.body.columns.map(
-                      ({ fieldId, copyEligible }) => ({
-                        fieldId,
-                        copyEligible,
-                      }),
-                    ),
-                  },
+          next: async ({ tools }) =>
+            choosesKinds({ tools })
+              ? kindChoice([{ kind: active.kind }])
+              : {
+                  text: '',
+                  toolCalls: [
+                    {
+                      id: 'binding',
+                      name: tools[0]!.name,
+                      input: {
+                        kind: active.kind,
+                        templateBinding: {
+                          formId: active.body.formId,
+                          contextId: null,
+                          required: true,
+                          lifecycle: 'active',
+                          fields: active.body.columns.map(
+                            ({ fieldId, copyEligible }) => ({
+                              fieldId,
+                              copyEligible,
+                            }),
+                          ),
+                        },
+                      },
+                    },
+                  ],
                 },
-              },
-            ],
-          }),
         },
         'Use reviewed templates for the steps in this collection.',
         customization.customizationTargets(
@@ -1776,19 +2153,22 @@ test('the record template eval cases score a drafted binding in three businesses
       const drafted = await customization.draftPatchFromRequest(
         {
           modelId: 'template-eval-scripted',
-          next: async ({ tools }) => ({
-            text: '',
-            toolCalls: [
-              {
-                id: 'binding',
-                name: tools[0]!.name,
-                input: {
-                  kind: 'addRecordTemplateBindingRevision',
-                  templateBinding: input,
+          next: async ({ tools }) =>
+            choosesKinds({ tools })
+              ? kindChoice([{ kind: 'addRecordTemplateBindingRevision' }])
+              : {
+                  text: '',
+                  toolCalls: [
+                    {
+                      id: 'binding',
+                      name: tools[0]!.name,
+                      input: {
+                        kind: 'addRecordTemplateBindingRevision',
+                        templateBinding: input,
+                      },
+                    },
+                  ],
                 },
-              },
-            ],
-          }),
         },
         c.request,
         before,

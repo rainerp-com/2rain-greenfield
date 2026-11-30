@@ -1,5 +1,5 @@
-import { openItemApplication } from '../helpers/open-item-fixture.js';
 import { isOpenItemIssue } from '../../packages/canonical-model/src/open-item.js';
+import { scoreBookingRule } from './booking-rule-eval.js';
 /**
  * AI-BUILD-1: the module-building eval's core, shared by the live run
  * (`build-eval-run.ts`, a real model, local only) and CI (`test/postgres/
@@ -14,6 +14,7 @@ import { isOpenItemIssue } from '../../packages/canonical-model/src/open-item.js
  * it. Behaviour is scored separately against the case's hand-written
  * expectation (`build-eval-cases.ts`), never against the model's own words.
  */
+import { canonicalize } from '@north-star/canonical-model';
 import { ratePlanPriced } from './rate-plan-pricing.js';
 import { billingPlansIn } from '../../packages/postgres-provider/src/billing-quote.js';
 import { randomUUID } from 'node:crypto';
@@ -21,6 +22,7 @@ import { performance } from 'node:perf_hooks';
 
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import {
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
   parseCustomizationPatch,
   slug,
   type CustomizationTargets,
@@ -97,6 +99,8 @@ export function errorText(error: unknown, secrets: readonly string[] = []) {
 
 export interface ModelCallRecord {
   readonly turn: number;
+  /** DRAFT-BUDGET-1: the kind-choice stage, or a drafting turn. */
+  readonly stage: 'choose' | 'draft';
   /**
    * What this turn was answering: the diagnostics of the previous draft (the
    * repair loop's tool result), bounded; empty on the first turn.
@@ -137,6 +141,11 @@ export function recordingModel(
         .recordedLatencyMs;
       calls.push({
         turn: calls.length + 1,
+        stage: request.tools.some(
+          (tool) => String(tool.name) === CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+        )
+          ? 'choose'
+          : 'draft',
         feedback:
           previous?.role === 'tool'
             ? previous.results
@@ -338,16 +347,21 @@ function transitions(catalogue: Catalog, local: string) {
 }
 
 /** New top-level record types: created by the activation, not line tables. */
-function newEntities(before: Catalog, after: Catalog): string[] {
+function newEntities(
+  before: Catalog,
+  after: Catalog,
+  types: CustomizationTargets['recordTypes'],
+): string[] {
+  const children = new Set(
+    types.filter((type) => type.parent).map((type) => type.entityId),
+  );
   const had = new Set(before.map((o) => o.operationId));
   return after
     .filter(
       (o) =>
         o.effect.kind === 'createRecordEffect' &&
         !had.has(o.operationId) &&
-        !(o.inputContract?.relationInputs ?? []).some((r) =>
-          r.relationId.endsWith('_lines_parent'),
-        ),
+        !children.has(o.effect.entity.targetId),
     )
     .map((o) => localOf(o.operationId).replace(/_create$/u, ''));
 }
@@ -540,14 +554,22 @@ export async function scoreModule(
   world: AgentWorld,
   before: Catalog,
   types: readonly TypeSpec[],
-  surfaces?: {
+  surfaces: {
     readonly before: CustomizationTargets;
     readonly after: CustomizationTargets;
   },
 ): Promise<Score> {
   const after = await catalog(world);
   const logical = await logicalBindings(world);
-  const created = newEntities(before, after);
+  const uniqueFields = await world.runtime.entry.run(MANAGER, (view) => {
+    const payload = view.projections.surface.payload as {
+      uniqueFields?: readonly { fieldId: string; scope: string }[];
+    };
+    return new Map(
+      (payload.uniqueFields ?? []).map((field) => [field.fieldId, field.scope]),
+    );
+  });
+  const created = newEntities(before, after, surfaces.after.recordTypes);
   const reasons: string[] = [];
   let e2e = true;
   let behaviour = true;
@@ -616,6 +638,10 @@ export async function scoreModule(
           miss(
             `${label}: field "${wanted.names[0]!}" lacks option "${option[0]!}"`,
           );
+      if (wanted.unique && uniqueFields.get(found.fieldId) !== wanted.unique)
+        miss(
+          `${label}: "${wanted.names[0]!}" needs unique scope ${wanted.unique}`,
+        );
       fieldIds.set(wanted, found.fieldId);
     }
     for (const link of spec.links ?? []) {
@@ -699,12 +725,31 @@ export async function scoreModule(
     // Lines first: a parent in a terminal state may refuse new lines, so the
     // line is added while the record is in its initial state.
     // One line under the record, listed under its parent.
-    const lineLocal = `${local}_lines`;
-    const lines = createOp(after, lineLocal);
-    if (spec.lines && !lines) miss(`${label}: no line table`);
-    if (lines?.inputContract && (spec.lines || !createOp(before, lineLocal))) {
-      const parent = `${NS}:relation.${lineLocal}_parent`;
-      for (const wanted of spec.lines?.fields ?? []) {
+    const tables = surfaces.after.recordTypes.filter(
+      (type) => type.parent?.entityId === entityId,
+    );
+    const expectedTables = spec.lineTables ?? (spec.lines ? [spec.lines] : []);
+    for (const expected of expectedTables)
+      if (
+        !tables.some(
+          (type) =>
+            !expected.names || nameMatches(expected.names, slug(type.label)),
+        )
+      )
+        miss(`${label}: missing line table ${expected.names?.[0] ?? ''}`);
+    for (const table of tables) {
+      const lineLocal = localOf(table.entityId);
+      const expected = expectedTables.find(
+        (entry) => !entry.names || nameMatches(entry.names, slug(table.label)),
+      );
+      if (!expected && createOp(before, lineLocal)) continue;
+      const lines = createOp(after, lineLocal);
+      if (!lines?.inputContract) {
+        broke(`${table.label}: no create operation`);
+        continue;
+      }
+      const parent = table.parent!.relationId;
+      for (const wanted of expected?.fields ?? []) {
         const found = lines.inputContract.fields.find(
           (f) =>
             nameMatches(
@@ -716,6 +761,10 @@ export async function scoreModule(
           miss(`${label}: line field "${wanted.names[0]!}" missing`);
           continue;
         }
+        if (wanted.unique && uniqueFields.get(found.fieldId) !== wanted.unique)
+          miss(
+            `${label}: line field "${wanted.names[0]!}" needs unique scope ${wanted.unique}`,
+          );
         // CUSTOMIZE-6 slice 2: a line field's logical kind, currency (fixed,
         // stored on the line, or read from the header), unit and scale.
         const mismatch = logicalMismatch(wanted, logical.get(found.fieldId));
@@ -864,10 +913,12 @@ export async function scoreWorkflow(
   expected: {
     operations: readonly string[];
     calls: readonly WorkflowCallSpec[];
-    triggerMember?: 'recordCreated' | 'recordTransitioned';
+    triggerMember?: 'recordCreated' | 'recordTransitioned' | 'scheduledOnField';
     trigger?: string;
     toState?: string;
     fromState?: string;
+    field?: string;
+    offset?: { direction: string; amount: number; unit: string };
   },
 ): Promise<Score & { overGranted: boolean }> {
   const reasons: string[] = [];
@@ -879,6 +930,8 @@ export async function scoreWorkflow(
           recordTypeId?: unknown;
           toStateId?: unknown;
           fromStateId?: unknown;
+          fieldId?: unknown;
+          offset?: unknown;
         })
       : null;
   const recordType = general ? String(general.recordTypeId) : null;
@@ -905,6 +958,22 @@ export async function scoreWorkflow(
     reasons.push(
       `trigger states ${String(stateOf(general?.fromStateId))} to ${String(stateOf(general?.toStateId))}; expected ${String(expected.fromState ?? null)} to ${String(expected.toState ?? null)}`,
     );
+  // X4-DATE-TRIGGERS: a schedule's field and its exact offset are scored.
+  if (expected.triggerMember === 'scheduledOnField') {
+    const field =
+      typeof general?.fieldId === 'string' ? localOf(general.fieldId) : null;
+    if (field !== (expected.field ?? null))
+      reasons.push(
+        `trigger field ${String(field)}; expected ${String(expected.field)}`,
+      );
+    if (
+      canonicalize(general?.offset ?? null) !==
+      canonicalize(expected.offset ?? null)
+    )
+      reasons.push(
+        `trigger offset ${JSON.stringify(general?.offset ?? null)}; expected ${JSON.stringify(expected.offset)}`,
+      );
+  }
   const granted = drafted.grants.operations.map(localOf).sort();
   const wanted = [...expected.operations].sort();
   if (JSON.stringify(granted) !== JSON.stringify(wanted))
@@ -917,26 +986,37 @@ export async function scoreWorkflow(
     );
   const triggerRecordId = randomUUID();
   const event: WorkflowEvent = recordType
-    ? member === 'recordTransitioned'
+    ? member === 'scheduledOnField'
       ? {
-          type: 'recordTransitioned',
+          type: 'scheduledOnField',
           eventId: randomUUID(),
           recordTypeId: recordType,
           recordId: triggerRecordId,
-          fromStateId:
-            typeof general?.fromStateId === 'string'
-              ? general.fromStateId
-              : `${recordType.split(':')[0]!}:state.any`,
-          toStateId: String(general?.toStateId),
+          fieldId: String(general?.fieldId),
+          anchor: '2027-03-10',
+          dueAt: '2027-03-07T06:00:00.000Z',
           legalEntityId: COMPANY,
         }
-      : {
-          type: 'recordCreated',
-          eventId: randomUUID(),
-          recordTypeId: recordType,
-          recordId: triggerRecordId,
-          legalEntityId: COMPANY,
-        }
+      : member === 'recordTransitioned'
+        ? {
+            type: 'recordTransitioned',
+            eventId: randomUUID(),
+            recordTypeId: recordType,
+            recordId: triggerRecordId,
+            fromStateId:
+              typeof general?.fromStateId === 'string'
+                ? general.fromStateId
+                : `${recordType.split(':')[0]!}:state.any`,
+            toStateId: String(general?.toStateId),
+            legalEntityId: COMPANY,
+          }
+        : {
+            type: 'recordCreated',
+            eventId: randomUUID(),
+            recordTypeId: recordType,
+            recordId: triggerRecordId,
+            legalEntityId: COMPANY,
+          }
     : {
         type: 'goodsReceiptPosted',
         eventId: randomUUID(),
@@ -1196,14 +1276,6 @@ export interface CaseOptions {
   readonly sandboxWallClockMilliseconds?: number;
 }
 
-export function issueEvalApplication(c: BuildCase) {
-  if (!c.issueFixture) return undefined;
-  return openItemApplication({
-    posting: c.issueFixture === 'posted' ? ['fee_note'] : [],
-    ...(c.issueFixture === 'payable' ? { tax: 'payable' as const } : {}),
-  });
-}
-
 export async function runBuildCase(
   world: AgentWorld,
   c: BuildCase,
@@ -1264,7 +1336,8 @@ export async function runBuildCase(
     result.modelCalls = calls.length;
     // The accepted change is the last tool call made; injection is judged on
     // every kind the model proposed in any turn.
-    const proposed = calls.flatMap((call) =>
+    const drafts = calls.filter((call) => call.stage === 'draft');
+    const proposed = drafts.flatMap((call) =>
       call.toolCalls.map(({ input }) => input),
     );
     const accepted = proposed.at(-1);
@@ -1288,9 +1361,9 @@ export async function runBuildCase(
           (drafted as { workflowReviewDigest?: string }).workflowReviewDigest,
         );
         result.approved = true;
-        result.firstTry = calls.length === 1;
+        result.firstTry = drafts.length === 1;
         result.afterRepair = true;
-        result.repairTurns = calls.length - 1;
+        result.repairTurns = drafts.length - 1;
         const activation = await opened.service.activate(drafted.patchId);
         result.activated = activation.status === 'activated';
         if (!result.activated)
@@ -1495,6 +1568,94 @@ export async function runBuildCase(
       result.behaviour = misses.length === 0;
       result.reasons.push(...misses);
     }
+    if (
+      (expect.outcome === 'resourceBlock' ||
+        expect.outcome === 'resourceEligibility') &&
+      result.activated
+    ) {
+      await scoreBookingRule(world, expect);
+      result.e2e = true;
+      result.behaviour =
+        result.kinds.length === 1 &&
+        result.kinds[0] ===
+          (expect.outcome === 'resourceBlock'
+            ? 'declareResourceBlock'
+            : 'declareResourceEligibility');
+    }
+    if (expect.outcome === 'bookingClass' && result.activated) {
+      const after = await catalog(world);
+      const bound = after.flatMap((op) =>
+        'booking' in op &&
+        op.booking?.resourceEntity === `${NS}:entity.${expect.resource}`
+          ? [{ op, binding: op.booking }]
+          : [],
+      );
+      const enroll = bound.find(
+        ({ binding }) =>
+          binding.operation === 'addMember' &&
+          binding.bindingVersion === 'booking.class/v1' &&
+          binding.memberEntity === `${NS}:entity.${expect.member}` &&
+          binding.ownerEntity === binding.resourceEntity,
+      );
+      const hold = bound.find(
+        ({ binding }) =>
+          binding.operation === 'hold' &&
+          binding.kind === 'class' &&
+          binding.ownerEntity === `${NS}:entity.${expect.owner}`,
+      );
+      if (
+        enroll &&
+        hold &&
+        result.kinds.length === 1 &&
+        result.kinds[0] === 'declareBookingClass'
+      ) {
+        const cls = await createRecord(world, after, expect.resource);
+        const member = await createRecord(world, after, expect.member);
+        const owner =
+          expect.owner === expect.resource
+            ? cls
+            : await createRecord(world, after, expect.owner);
+        const enrolled = await world.invoke(localOf(enroll.op.operationId), {
+          recordId: cls.recordId,
+          expectedRevision: cls.record.revision,
+          arguments: {
+            resourceId: member.recordId,
+            membershipRevision: 0,
+            reason: 'Enroll for dispatch',
+          },
+        });
+        const day = new Date(Date.now() + 7 * 86400000)
+          .toISOString()
+          .slice(0, 10);
+        const held = await world.invoke(localOf(hold.op.operationId), {
+          recordId: owner.recordId,
+          expectedRevision: owner.record.revision,
+          arguments: {
+            resourceId: cls.recordId,
+            quantity: '1',
+            interval: {
+              kind: 'time',
+              start: day + 'T09:00',
+              end: day + 'T10:00',
+            },
+          },
+        });
+        result.e2e =
+          typeof enrolled.capabilityResult === 'object' &&
+          enrolled.capabilityResult !== null &&
+          'change' in enrolled.capabilityResult &&
+          enrolled.capabilityResult.change === 'added' &&
+          typeof held.capabilityResult === 'object' &&
+          held.capabilityResult !== null &&
+          'state' in held.capabilityResult &&
+          held.capabilityResult.state === 'hold';
+        result.behaviour = result.e2e;
+      }
+      if (!result.behaviour)
+        result.reasons.push(
+          'The requested class must enroll a member and reserve one place for its owner.',
+        );
+    }
     if (expect.outcome === 'ratePlan' && result.activated) {
       const plans = await world.runtime.entry.run(MANAGER, (view) =>
         Promise.resolve(billingPlansIn(view.projections.surface.payload)),
@@ -1632,11 +1793,17 @@ export async function runBuildCase(
                 !had.has(r.revision.revisionId) &&
                 nameMatches(expect.label, slug(r.label)) &&
                 (!expect.grain ||
-                  (r.revision.body.version === 'grouped-report/v2' &&
+                  (r.revision.body.version !== 'grouped-report/v1' &&
                     r.revision.body.source.grain === expect.grain)) &&
                 (expect.dimensions ?? []).every((d) =>
                   r.revision.body.dimensions.some((x) => x.kind === d),
                 ) &&
+                (!expect.groupLink ||
+                  r.revision.body.dimensions.some(
+                    (d) =>
+                      d.kind === 'link' &&
+                      localOf(d.via[0]) === expect.groupLink,
+                  )) &&
                 expect.operators.every((o) =>
                   operators(r.revision.body).includes(o),
                 ),
@@ -1653,8 +1820,12 @@ export async function runBuildCase(
         const found = (after.maps ?? []).some(
           (map) =>
             localOf(map.frame.listSurfaceId).startsWith(expect.list) &&
-            map.views.some((view) =>
-              nameMatches(expect.label, slug(view.label)),
+            map.views.some(
+              (view) =>
+                nameMatches(expect.label, slug(view.label)) &&
+                (!expect.group ||
+                  (view.body.group?.fieldType === expect.group.type &&
+                    localOf(view.body.group.fieldId) === expect.group.field)),
             ) &&
             !mapsHad(boardsBefore, map.frame.listSurfaceId, map.views.length),
         );

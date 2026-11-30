@@ -162,6 +162,23 @@ test('the Ledger pages share their content edges and gutters on desktop and phon
                 });
               }
               if (screen === 'po') {
+                if (scheme === 'light') {
+                  const more = page.getByLabel('More record actions', {
+                    exact: true,
+                  });
+                  await more.click();
+                  const menu = page.locator(
+                    '.record-header-commands > details[open]',
+                  );
+                  const items = menu.locator('a, button');
+                  await expect(items.first()).toBeVisible();
+                  for (const item of await items.all())
+                    await item.click({ trial: true });
+                  await page
+                    .locator('.composition-progression-next :is(a,button)')
+                    .click({ trial: true });
+                  await more.click();
+                }
                 const panel = page.locator('[data-assistant-panel]');
                 await page
                   .getByRole('button', { name: 'Assistant', exact: true })
@@ -330,7 +347,11 @@ async function requireAlignment(page: Page, screen: Screen): Promise<void> {
       near(
         'search and first column',
         rect('.list-controls input[type=search]').left,
-        cards ? firstCell.getBoundingClientRect().left : ink(firstCell).left,
+        // A card's own edge lines up with the search box (UX-LIST-CARDS):
+        // its content sits inside the card's padding.
+        cards
+          ? firstCell.closest('tr')!.getBoundingClientRect().left
+          : ink(firstCell).left,
       );
     }
     if (['po', 'so', 'new-po', 'record', 'receive'].includes(screen)) {
@@ -423,8 +444,8 @@ async function requireAlignment(page: Page, screen: Screen): Promise<void> {
       );
       if (screen !== 'receive') {
         near(
-          'header menu at eyebrow',
-          rect('.composition-record-actions > summary').top,
+          'header commands at eyebrow',
+          rect('.record-header-commands').top,
           rect('.composition-title .eyebrow').top,
         );
         near(

@@ -6,8 +6,8 @@
       "name": "line-totals-s1-derive-on-create",
       "claim": "A line create derives its stored amount before the write, read back by a plain GET.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  if (!derived?.length) return { input, overflow: null };",
-      "replacement": "  if (true) return { input, overflow: null };",
+      "original": "  if (!derived?.length) return { input, overflow: null, zoneMismatch: null };",
+      "replacement": "  if (true) return { input, overflow: null, zoneMismatch: null };",
       "test": {
         "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only$"
@@ -273,37 +273,19 @@
       ]
     },
     {
-      "name": "line-totals-s1-no-chaining-derived",
-      "claim": "An operand that is another derived value refuses at compile.",
-      "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "      if (derivedTargets.has(operand) || rollupFields.has(operand))",
-      "replacement": "      if (rollupFields.has(operand))",
-      "test": {
-        "files": ["test/unit/line-totals.test.ts"],
-        "namePattern": "^LINE-TOTALS-s1 binder: an operand that is another derived value or a total refuses \\(no chaining\\)$"
-      },
-      "kills": [
-        {
-          "file": "test/unit/line-totals.test.ts",
-          "name": "LINE-TOTALS-s1 binder: an operand that is another derived value or a total refuses (no chaining)",
-          "expected": "a derived operand was admitted"
-        }
-      ]
-    },
-    {
       "name": "line-totals-s1-no-chaining-total",
       "claim": "An operand that is a total refuses at compile.",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "      if (derivedTargets.has(operand) || rollupFields.has(operand))",
-      "replacement": "      if (derivedTargets.has(operand))",
+      "original": "      if (rollupFields.has(operand) || derivedTotalIds.has(operand))",
+      "replacement": "      if (derivedTotalIds.has(operand))",
       "test": {
         "files": ["test/unit/line-totals.test.ts"],
-        "namePattern": "^LINE-TOTALS-s1 binder: an operand that is another derived value or a total refuses \\(no chaining\\)$"
+        "namePattern": "^LINE-TOTALS-s1 binder: an operand that is a total refuses \\(X12 admits another derived value of the row\\)$"
       },
       "kills": [
         {
           "file": "test/unit/line-totals.test.ts",
-          "name": "LINE-TOTALS-s1 binder: an operand that is another derived value or a total refuses (no chaining)",
+          "name": "LINE-TOTALS-s1 binder: an operand that is a total refuses (X12 admits another derived value of the row)",
           "expected": "a total operand was admitted"
         }
       ]
@@ -348,8 +330,8 @@
       "name": "line-totals-s1-total-currency-through-relation",
       "claim": "A total's amounts read their currency from the totalled record through the totalled relation.",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "      stored &&\n      (stored.via.length !== 1 ||",
-      "replacement": "      false &&\n      (stored.via.length !== 1 ||",
+      "original": "        stored &&\n        (stored.via.length !== 1 ||",
+      "replacement": "        false &&\n        (stored.via.length !== 1 ||",
       "test": {
         "files": ["test/unit/line-totals.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 binder: a total over amounts in a currency other than its header refuses$"
@@ -402,8 +384,8 @@
       "name": "line-totals-s1-validation-watching-derived",
       "claim": "A validation watching a derived value refuses at compile.",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "      if (derivedTargets.has(fieldId))",
-      "replacement": "      if (false)",
+      "original": "      if (derivedTargets.has(fieldId) || derivedTotalIds.has(fieldId))",
+      "replacement": "      if (derivedTotalIds.has(fieldId))",
       "test": {
         "files": ["test/unit/line-totals.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 binder: a validation watching a derived value refuses$"
@@ -546,8 +528,8 @@
       "name": "line-totals-s1-zero-floor",
       "claim": "A zero comparison alone raises the operation floor (the compiler invariant refuses a lower one).",
       "file": "packages/compiler/src/projections.ts",
-      "original": "    zeroComparesStoredMoney(verificationPackageRevision)",
-      "replacement": "    false",
+      "original": "zeroComparesStoredMoney(verificationPackageRevision)",
+      "replacement": "false",
       "test": {
         "files": ["test/unit/line-totals.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 compiler: money compared with zero alone raises the operation floor; a non-zero bound still refuses$"
@@ -672,8 +654,8 @@
       "name": "line-totals-s1-header-lock-serializes",
       "claim": "The header lock is FOR NO KEY UPDATE, so two creates at max-1 serialize and one is refused.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        FOR NO KEY UPDATE`,\n      [parentId],",
-      "replacement": "        FOR SHARE`,\n      [parentId],",
+      "original": "        FOR NO KEY UPDATE`,\n      headerScope ? [parentId, company] : [parentId],",
+      "replacement": "        FOR SHARE`,\n      headerScope ? [parentId, company] : [parentId],",
       "test": {
         "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N\\+1 on create and restore, and its concurrent line writes serialize without deadlock$"
@@ -834,8 +816,8 @@
       "name": "line-totals-s1-aggregand-required",
       "claim": "A total sums a derived value or a required stored decimal.",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "      (!derivedTargets.has(aggregand.fieldId) &&\n        aggregand.presence !== 'required')",
-      "replacement": "      false",
+      "original": "        (!derivedTargets.has(aggregand.fieldId) &&\n          aggregand.presence !== 'required')",
+      "replacement": "        false",
       "test": {
         "files": ["test/unit/line-totals.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 binder: a total sums a derived value or a required decimal, never an optional one$"
@@ -870,8 +852,8 @@
       "name": "line-totals-s1-lines-list-query",
       "claim": "A total is read under its lines' list query.",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "    if (!lineQueryId)",
-      "replacement": "    if (false)",
+      "original": "    if ('status' in lineQuery) return refuse(path, id, lineQuery.message);",
+      "replacement": "    if (false) return refuse(path, id, '');",
       "test": {
         "files": ["test/unit/line-totals.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 binder: a total needs the lines list query and a direct get to read it$"
@@ -959,9 +941,9 @@
     {
       "name": "line-totals-s1-rollup-unfiltered-line-query",
       "claim": "A total is authorized only by an unfiltered list query of its lines, never by a filtered one that hides lines it sums.",
-      "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "    const lineQuery = lineLists.find(\n      (query) =>\n        inspectPredicateForExecution(query.filter).outcome === 'accepted',\n    );",
-      "replacement": "    const lineQuery = lineLists[0];",
+      "file": "packages/canonical-model/src/filtered-aggregates.ts",
+      "original": "  const query = lists.find(\n    (candidate) =>\n      inspectPredicateForExecution(candidate.filter).outcome === 'accepted',\n  );",
+      "replacement": "  const query = lists[0];",
       "test": {
         "files": ["test/unit/line-totals.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 binder: a total is authorized only by an unfiltered lines list query$"
@@ -978,8 +960,8 @@
       "name": "line-totals-s1-template-member-derive",
       "claim": "A template member line stores its derived amount (the first template insert site writes the derived input).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                    derivedSeed.input,\n                    request.parentGuards,",
-      "replacement": "                    seed,\n                    request.parentGuards,",
+      "original": "                    expandDateTimeInputs(line, derivedSeed.input),\n                    request.parentGuards,",
+      "replacement": "                    expandDateTimeInputs(line, seed),\n                    request.parentGuards,",
       "test": {
         "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 template: a template member line and an entered line each store their derived amount, and the header total is their sum$"
@@ -996,8 +978,8 @@
       "name": "line-totals-s1-template-entered-derive",
       "claim": "An entered line of a template create stores its derived amount (the second template insert site writes the derived input).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                      derivedSeed.input,\n                      request.parentGuards,",
-      "replacement": "                      seed,\n                      request.parentGuards,",
+      "original": "                      expandDateTimeInputs(line, derivedSeed.input),\n                      request.parentGuards,",
+      "replacement": "                      expandDateTimeInputs(line, seed),\n                      request.parentGuards,",
       "test": {
         "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 template: a template member line and an entered line each store their derived amount, and the header total is their sum$"
@@ -1014,8 +996,8 @@
       "name": "line-totals-s1-header-lock-before-path-read",
       "claim": "A line create takes the header lock before prepareMutation's path read, so two creates queued on the header serialize instead of deadlocking.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "              await lockTotalledParents(\n                client,\n                currentStorage,\n                currentEntity,\n                request.definition,\n                entered,\n              );\n              const input = derived.input;\n              const preparation = await prepareMutation(\n                client,\n                request,\n                currentStorage,\n                currentEntity,\n                input,\n                this.#documentNumbers === 'verificationSentinel',\n                authorizedValidationReads,\n                this.#boundWriteInvariants(currentStorage),\n              );",
-      "replacement": "              const input = derived.input;\n              const preparation = await prepareMutation(\n                client,\n                request,\n                currentStorage,\n                currentEntity,\n                input,\n                this.#documentNumbers === 'verificationSentinel',\n                authorizedValidationReads,\n                this.#boundWriteInvariants(currentStorage),\n              );\n              await lockTotalledParents(\n                client,\n                currentStorage,\n                currentEntity,\n                request.definition,\n                entered,\n              );",
+      "original": "              await lockTotalledParents(\n                client,\n                currentStorage,\n                currentEntity,\n                request.definition,\n                entered,\n              );\n              const input = derived.input;\n              const preparation = await prepareMutation(\n                client,\n                request,\n                currentStorage,\n                currentEntity,\n                input,\n                this.#documentNumbers === 'verificationSentinel',\n                authorizedValidationReads,\n                this.#boundWriteInvariants(currentStorage),\n                authorizeAggregate,\n              );",
+      "replacement": "              const input = derived.input;\n              const preparation = await prepareMutation(\n                client,\n                request,\n                currentStorage,\n                currentEntity,\n                input,\n                this.#documentNumbers === 'verificationSentinel',\n                authorizedValidationReads,\n                this.#boundWriteInvariants(currentStorage),\n                authorizeAggregate,\n              );\n              await lockTotalledParents(\n                client,\n                currentStorage,\n                currentEntity,\n                request.definition,\n                entered,\n              );",
       "test": {
         "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N\\+1 on create and restore, and its concurrent line writes serialize without deadlock$"

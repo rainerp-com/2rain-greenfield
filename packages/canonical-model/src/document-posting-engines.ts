@@ -46,8 +46,9 @@ export const DOCUMENT_POSTING_ENGINES: readonly DocumentPostingEngine[] =
 /** Preserve historical open-item floors unless another declaration raises the catalog. */
 export function postingOperationReaderFloors(
   revision: unknown,
+  concurrentFloor = 0,
 ): readonly number[] {
-  const floors = openItemPostingReaderFloors(revision);
+  const floors = openItemPostingReaderFloors(revision, concurrentFloor);
   const declared = documentPostingCatalogTerms(revision).flatMap(([, block]) =>
     typeof block === 'object' && block && 'bindingVersion' in block
       ? block.bindingVersion === COST_OBJECT_BINDING_VERSION

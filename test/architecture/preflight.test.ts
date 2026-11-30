@@ -19,8 +19,8 @@ import {
 } from '../../scripts/preflight.mjs';
 import { buildModeSwitch } from '../../scripts/build-mode.mjs';
 import {
-  COVERAGE_DECISIONS_BASE_PATH,
   COVERAGE_DECISIONS_PACKET_DIRECTORY,
+  readReviewedCoverageDecisions,
 } from '../helpers/language-coverage-decisions.js';
 
 /**
@@ -192,14 +192,16 @@ test('a stale language-coverage digest, decision or observation snapshot is name
   // build mode preflight derives the digests and writes nothing, and in strict
   // mode coverage-digests.json must be current, each stale part named alone.
   const dir = mkdtempSync(join(tmpdir(), 'ci-8-coverage-'));
+  const basePath = join(dir, 'base.json');
   const digestsPath = join(dir, 'digests.json');
   const packets = join(dir, 'decisions');
   cpSync(COVERAGE_DECISIONS_PACKET_DIRECTORY, packets, { recursive: true });
   const run = (buildMode: 'off' | 'on', extra: Record<string, string> = {}) => {
     const env: Record<string, string | undefined> = {
       ...process.env,
-      PREFLIGHT_DIGESTS_PATH: digestsPath,
+      PREFLIGHT_DECISIONS_PATH: basePath,
       PREFLIGHT_DECISIONS_DIRECTORY: packets,
+      PREFLIGHT_DIGESTS_PATH: digestsPath,
       ...extra,
     };
     // BUILD-MODE-1: the strict behaviour is what most of this test pins.
@@ -217,6 +219,8 @@ test('a stale language-coverage digest, decision or observation snapshot is name
     observationSnapshot: Record<string, unknown>;
   };
   try {
+    const reviewedDecisions = readReviewedCoverageDecisions(process.cwd());
+    writeFileSync(basePath, JSON.stringify(reviewedDecisions));
     const missing = run('off');
     assert.equal(missing.status, 1);
     assert.match(missing.stderr, /strict mode needs .*digests\.json/u);
@@ -240,15 +244,15 @@ test('a stale language-coverage digest, decision or observation snapshot is name
       assert.equal(derived.status, 0, derived.stderr);
       assert.match(derived.stdout, /\(build mode\): digests derived/u);
       assert.match(readFileSync(digestsPath, 'utf8'), /sha256:stale/u);
-      const base = JSON.parse(
-        readFileSync(COVERAGE_DECISIONS_BASE_PATH, 'utf8'),
-      ) as { obligationKinds: string[] };
-      const removed = base.obligationKinds[0]!;
-      base.obligationKinds = base.obligationKinds.slice(1);
-      const basePath = join(dir, 'base.json');
-      writeFileSync(basePath, JSON.stringify(base));
+      const [removed, ...obligationKinds] = reviewedDecisions.obligationKinds;
+      assert.ok(removed);
+      const reducedBasePath = join(dir, 'base-missing-kind.json');
+      writeFileSync(
+        reducedBasePath,
+        JSON.stringify({ ...reviewedDecisions, obligationKinds }),
+      );
       const newKind = run('on', {
-        PREFLIGHT_DECISIONS_PATH: basePath,
+        PREFLIGHT_DECISIONS_PATH: reducedBasePath,
       });
       assert.equal(newKind.status, 1);
       assert.match(
@@ -266,7 +270,7 @@ test('a stale language-coverage digest, decision or observation snapshot is name
         JSON.stringify({ packet: 'SOME-PACKET', obligationKinds: [removed] }),
       );
       const reviewed = run('on', {
-        PREFLIGHT_DECISIONS_PATH: basePath,
+        PREFLIGHT_DECISIONS_PATH: reducedBasePath,
       });
       assert.equal(reviewed.status, 0, reviewed.stderr);
       rmSync(packetPath);

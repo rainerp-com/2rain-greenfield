@@ -4,6 +4,7 @@
  * now converts from choices (address, map, files, and a board on a record
  * type created in the same change set).
  */
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import assert from 'node:assert/strict';
 import { BillingPlanSchema } from '../../packages/canonical-model/src/billing.js';
 import { readFileSync } from 'node:fs';
@@ -53,6 +54,8 @@ function scripted(
   return {
     modelId: 'scripted',
     next(request) {
+      if (choosesKinds(request))
+        return Promise.resolve(kindChoice(inputs.slice(index)));
       seen.push({
         conversation: [...request.conversation],
         system: request.system,
@@ -119,6 +122,20 @@ test('the kind descriptions are generated from the patch schemas', () => {
     describeDrafterKind('saveWorkflow'),
     /workflowId: text matching \^\[a-z\]\[a-z0-9-\]\{0,63\}\$/u,
   );
+  const block = describeDrafterKind('declareResourceBlock');
+  for (const key of ['resourceEntity', 'fieldId', 'values', 'retire'])
+    assert.ok(block.includes(key), key);
+  const eligibility = describeDrafterKind('declareResourceEligibility');
+  for (const key of [
+    'holdOperationId',
+    'workFields',
+    'required',
+    'relationId',
+    'queryId',
+    'retire',
+  ])
+    assert.ok(eligibility.includes(key), key);
+  assert.match(eligibility, /blank.*no candidate is eligible/u);
   assert.doesNotMatch(describeDrafterKind('addField'), /screens/u);
 });
 

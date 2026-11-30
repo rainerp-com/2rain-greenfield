@@ -76,9 +76,16 @@ test('the order Lists show what is left to ship and receive, total each purchase
       testInfo.outputPath('order-lists-to-ship-phone.png'),
       async () => {
         await expect(fulfill).toBeVisible();
-        await expect(
-          row.locator('td[data-column-label="Actions"]'),
-        ).toBeVisible();
+        const actions = row.locator('td[data-column-label="Actions"]');
+        expect(
+          await actions.evaluate(
+            (cell) => getComputedStyle(cell, '::before').content,
+          ),
+        ).toBe('none');
+        const button = (await fulfill.boundingBox())!;
+        const footer = (await actions.boundingBox())!;
+        expect(button.width).toBeCloseTo(footer.width, 0);
+        expect(button.height).toBeGreaterThanOrEqual(44);
       },
     );
 
@@ -152,7 +159,18 @@ test('the order Lists show what is left to ship and receive, total each purchase
       testInfo.outputPath('order-lists-purchase-orders-phone.png'),
       async () => {
         await expect(receive).toBeVisible();
-        await expect(purchase(receiving.recordId, 'total')).toBeVisible();
+        // Total follows the supplier and dates in declared priority. The
+        // phone card retains it for readers and links to the visible total.
+        await expect(
+          purchase(receiving.recordId, 'counterparty'),
+        ).toBeVisible();
+        await expect(purchase(receiving.recordId, 'total')).toHaveText(
+          receiving.total!,
+        );
+        await expect(purchase(receiving.recordId, 'total')).toHaveCSS(
+          'clip-path',
+          'inset(50%)',
+        );
       },
     );
 

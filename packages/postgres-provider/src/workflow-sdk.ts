@@ -66,6 +66,16 @@ export type WorkflowEvent =
       readonly fromValueId: string;
       readonly toValueId: string;
       readonly legalEntityId: string;
+    }
+  | {
+      readonly type: 'scheduledOnField';
+      readonly eventId: string;
+      readonly recordTypeId: string;
+      readonly recordId: string;
+      readonly fieldId: string;
+      readonly anchor: string;
+      readonly dueAt: string;
+      readonly legalEntityId: string;
     };
 
 export type WorkflowCall =
@@ -179,7 +189,11 @@ export function generateWorkflowSdk(
             const operation = operations.get(id);
             if (!operation || operation.tier !== 'o0')
               throw new Error(`Workflow operation grant refused: ${id}`);
-            parseMutationInput(operation, argumentsValue);
+            parseMutationInput(
+              operation,
+              argumentsValue,
+              view.projections.surface.payload,
+            );
           }
           return { kind, id, input: argumentsValue };
         }
@@ -226,7 +240,11 @@ export function generateWorkflowSdk(
             if (!operation || operation.tier !== 'o0' || !isRecord(value.input))
               throw new Error('Workflow approval operation grant refused');
             const input = value.input as Record<string, ImmutableJsonValue>;
-            parseMutationInput(operation, input);
+            parseMutationInput(
+              operation,
+              input,
+              view.projections.surface.payload,
+            );
             return {
               kind: 'requestApproval',
               summary: value.summary,

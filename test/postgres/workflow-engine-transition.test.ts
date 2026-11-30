@@ -1,4 +1,4 @@
-// postgres-suite: postgres-37 (estimate 300 s)
+// postgres-suite: postgres-32 (estimate 300 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -10,6 +10,7 @@ import {
 } from '../../apps/api/src/composition-root.js';
 import { CanonicalIdSchema } from '../../packages/canonical-model/src/index.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
+import { CanonicalIdSchema } from '../../packages/canonical-model/src/schemas.js';
 import {
   rolePool,
   trustedContext,
@@ -96,9 +97,9 @@ test(
             const trigger = {
               kind: 'recordTransitioned',
               triggerVersion: 'v1',
-              recordTypeId,
-              fromStateId: state(from),
-              toStateId: state(to),
+              recordTypeId: CanonicalIdSchema.parse(recordTypeId),
+              fromStateId: CanonicalIdSchema.parse(state(from)),
+              toStateId: CanonicalIdSchema.parse(state(to)),
             } as const;
             const body = 'return;';
             const executable = await runtime.entry.run(
@@ -130,7 +131,7 @@ test(
                         eventId: randomUUID(),
                         recordId: randomUUID(),
                         legalEntityId: COMPANY,
-                        recordTypeId,
+                        recordTypeId: trigger.recordTypeId,
                         fromStateId: trigger.fromStateId,
                         toStateId: trigger.toStateId,
                       },

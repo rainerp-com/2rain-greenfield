@@ -1,10 +1,20 @@
 import { documentPostingReleaseProblem } from './document-posting-admission.js';
 import {
+  hasLineFills,
+  LINE_FILL_OPERATION_READER,
+  lineFillOperations,
+  LineFillRefusal,
+} from '../../canonical-model/src/line-fill.js';
+import {
   DATE_TIME_COMPONENTS,
   dateTimeComponentId,
   addressColumnId,
   addressComponents,
 } from '@north-star/canonical-model';
+import {
+  hasTransitionGuards,
+  TRANSITION_GUARD_OPERATION_READER,
+} from '../../canonical-model/src/formula-validation-bindings.js';
 import {
   DOCUMENT_TAX_OPERATION_READER,
   declaresDocumentTaxes,
@@ -14,10 +24,14 @@ import { compileDateTimeFields } from './date-time.js';
 import { compileLogicalFields } from './logical-fields.js';
 import {
   BOOKING_USAGE_QUERY_READER,
-  BOOKING_AVAILABILITY_QUERY_READER,
+  bookingAvailabilityReaderFloor,
   hasBookingAvailability,
   hasBookingUsage,
   bookingReaderFloor,
+  BOOKING_CLASS_OPERATION_READER,
+  hasBookingClasses,
+  hasBookingResourceBlocks,
+  hasBookingEligibility,
   bookingDeclarationProblem,
   bookingCatalogTerms,
   bookingUsageCatalogTerms,
@@ -72,6 +86,11 @@ import {
   bindLineTotals,
   lineTotalsReaderFloors,
   readsRollups,
+  DATE_MATHS_OPERATION_READER,
+  FILTERED_AGGREGATE_OPERATION_READER,
+  FILTERED_AGGREGATE_QUERY_READER,
+  DERIVED_CHAIN_OPERATION_READER,
+  DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
   ROLLUP_QUERY_READER,
 } from '../../canonical-model/src/line-totals.js';
@@ -586,6 +605,25 @@ function compileApplicationInternal(
   }
 
   // ADR-0094: derived stored decimals, rollups and create-only fields.
+  try {
+    lineFillOperations(packageRevision);
+  } catch (error) {
+    if (!(error instanceof LineFillRefusal)) throw error;
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.lineFills',
+            '$.lineFills',
+          ),
+          rule: error.code,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  }
   const lineTotals = bindLineTotals(packageRevision);
   if (lineTotals.status === 'refused') {
     const diagnostic = compilerDiagnostic(
@@ -1753,12 +1791,22 @@ function decorateV3ProjectionPlans(
       };
       // ADR-0094: each active get of a totalled record carries its on-read
       // totals; emitted only when declared.
-      const rollups = lineTotalsOf(packageRevision).rollups;
+      const { rollups, derivedTotals, filteredAggregates } =
+        lineTotalsOf(packageRevision);
       const rollupsOf = (query: (typeof packageRevision.queries)[number]) => {
         const declared = readsRollups(query)
           ? rollups.get(query.sourceEntity.targetId)
           : undefined;
-        return declared?.length ? { rollups: declared } : {};
+        // X12: a get's derived totals ride beside its totals, in order.
+        const totals = declared?.length
+          ? derivedTotals.get(query.sourceEntity.targetId)
+          : undefined;
+        return declared?.length
+          ? {
+              rollups: declared,
+              ...(totals?.length ? { derivedTotals: totals } : {}),
+            }
+          : {};
       };
       return {
         ...plan,
@@ -1774,12 +1822,14 @@ function decorateV3ProjectionPlans(
                     ? BOOKING_USAGE_QUERY_READER
                     : 0,
                   hasBookingAvailability(packageRevision)
-                    ? BOOKING_AVAILABILITY_QUERY_READER
+                    ? bookingAvailabilityReaderFloor(packageRevision)
                     : 0,
                   hasOptionalDependencies
                     ? OPTIONAL_DEPENDENCY_QUERY_READER
                     : 0,
                   rollups.size > 0 ? ROLLUP_QUERY_READER : 0,
+                  derivedTotals.size > 0 ? DERIVED_TOTAL_QUERY_READER : 0,
+                  filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
                 ),
               },
             }
@@ -1901,10 +1951,13 @@ function decorateV3ProjectionPlans(
         ...plan,
         payload: {
           ...payload,
-          operations: payload.operations.map((operation) => ({
-            ...operation,
-            precondition: preconditions.get(String(operation.operationId))!,
-          })),
+          operations: [
+            ...payload.operations.map((operation) => ({
+              ...operation,
+              precondition: preconditions.get(String(operation.operationId))!,
+            })),
+            ...lineFillOperations(packageRevision),
+          ],
         },
       };
     }
@@ -2474,19 +2527,46 @@ function verifyCompleteness(
     emitted.find(({ reference }) => reference.familyId === familyId)?.reference
       .requiredRuntimeCapability.minimumVersion ?? 0;
   const operationFloor = floorFor(PROJECTION_FAMILY_IDS.operationCatalog);
+  const catalogQueryFloor = Math.max(
+    ledgerCostObjectCatalog(packageRevision) ? COST_OBJECT_QUERY_READER : 0,
+    lineTotalsOf(packageRevision).filteredAggregates
+      ? FILTERED_AGGREGATE_QUERY_READER
+      : 0,
+    lineTotalsOf(packageRevision).derivedTotals.size > 0
+      ? DERIVED_TOTAL_QUERY_READER
+      : 0,
+    hasBookingAvailability(packageRevision)
+      ? bookingAvailabilityReaderFloor(packageRevision)
+      : 0,
+  );
   const queryFloor = floorFor(PROJECTION_FAMILY_IDS.queryCatalog);
-  const postingFloors = postingOperationReaderFloors(packageRevision);
+  const lineFloors = lineTotalsReaderFloors(packageRevision);
+  const concurrentFloor =
+    hasBookingEligibility(packageRevision) ||
+    hasBookingResourceBlocks(packageRevision)
+      ? bookingReaderFloor(packageRevision)
+      : hasLineFills(packageRevision)
+        ? LINE_FILL_OPERATION_READER
+        : lineFloors?.aggregateGates
+          ? FILTERED_AGGREGATE_OPERATION_READER
+          : lineFloors?.dateMaths
+            ? DATE_MATHS_OPERATION_READER
+            : hasBookingClasses(packageRevision)
+              ? BOOKING_CLASS_OPERATION_READER
+              : hasTransitionGuards(packageRevision)
+                ? TRANSITION_GUARD_OPERATION_READER
+                : lineFloors?.chained
+                  ? DERIVED_CHAIN_OPERATION_READER
+                  : 0;
+  const highFloors = postingOperationReaderFloors(
+    packageRevision,
+    concurrentFloor,
+  );
   if (
     ruleProjection.length !==
       Number(Boolean(declaredRules || declaredDisplays)) ||
-    // The line-totals reader (ADR-0094) is the highest operation floor, then
-    // the record template reader; each claims every reader below it.
-    // The open-item posting reader tops the ladder (G12), then the document-tax
-    // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
-    // document-posting reader (DOCUMENT-POSTING), then the open-item reader
-    // (OPEN-ITEM-1).
-    (postingFloors.length > 0
-      ? !postingFloors.includes(operationFloor)
+    (highFloors.length > 0
+      ? !highFloors.includes(operationFloor)
       : declaresDocumentTaxes(packageRevision)
         ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
         : lineTransitionGuards(packageRevision).size > 0
@@ -2508,20 +2588,18 @@ function verifyCompleteness(
                         )) ||
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
-    (ledgerCostObjectCatalog(packageRevision)
-      ? queryFloor !== COST_OBJECT_QUERY_READER
-      : hasBookingAvailability(packageRevision)
-        ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
-        : lineTotalsOf(packageRevision).rollups.size > 0
-          ? queryFloor !== ROLLUP_QUERY_READER
-          : hasBookingUsage(packageRevision) ||
-              declaresOptionalReadModelDependency(packageRevision.queries)
-            ? queryFloor !==
-              (declaresOptionalReadModelDependency(packageRevision.queries)
-                ? OPTIONAL_DEPENDENCY_QUERY_READER
-                : BOOKING_USAGE_QUERY_READER)
-            : declaredDisplays &&
-              queryFloor !== CALCULATED_DISPLAY_QUERY_READER) ||
+    (catalogQueryFloor
+      ? queryFloor !== catalogQueryFloor
+      : lineTotalsOf(packageRevision).rollups.size > 0
+        ? queryFloor !== ROLLUP_QUERY_READER
+        : hasBookingUsage(packageRevision) ||
+            declaresOptionalReadModelDependency(packageRevision.queries)
+          ? queryFloor !==
+            (declaresOptionalReadModelDependency(packageRevision.queries)
+              ? OPTIONAL_DEPENDENCY_QUERY_READER
+              : BOOKING_USAGE_QUERY_READER)
+          : declaredDisplays &&
+            queryFloor !== CALCULATED_DISPLAY_QUERY_READER) ||
     ((declaredRules || declaredDisplays) &&
       (ruleReference?.instanceId !==
         `${packageRevision.package.namespace}:projection.formula-rule` ||
@@ -2542,7 +2620,51 @@ function verifyCompleteness(
   const byFamily = new Map(
     emitted.map((entry) => [entry.reference.familyId, entry.payload] as const),
   );
-  const bookingProblem = bookingDeclarationProblem(packageRevision);
+  const emittedStorage = byFamily.get(
+    PROJECTION_FAMILY_IDS.storageTarget,
+  ) as StorageTargetPayload;
+  const bookingProblem =
+    bookingDeclarationProblem(packageRevision) ??
+    packageRevision.operations.find((op) => {
+      if (op.lifecycle !== 'active' || !('booking' in op) || !op.booking)
+        return false;
+      const condition = op.booking.resourceEligibility;
+      if (condition) {
+        if (!isStorageTargetV1(emittedStorage)) return true;
+        const stored = (id: string) =>
+          emittedStorage.entities.some((entity) =>
+            entity.columns.some(
+              (c) =>
+                c.canonicalFieldId === id &&
+                ['enumFieldType', 'textFieldType'].includes(
+                  c.fieldContract.fieldKind,
+                ),
+            ),
+          );
+        if (
+          ![...condition.workFields, condition.fieldId].every(stored) ||
+          (condition.source === 'related' &&
+            !emittedStorage.relations.some(
+              (rel) => rel.relationId === condition.relationId,
+            ))
+        )
+          return true;
+      }
+      if (!op.booking.resourceBlocks) return false;
+      const { resourceEntity, resourceBlocks } = op.booking;
+      return (
+        !isStorageTargetV1(emittedStorage) ||
+        !emittedStorage.entities.some(
+          (entity) =>
+            entity.entityId === resourceEntity &&
+            entity.columns.some(
+              (column) =>
+                column.canonicalFieldId === resourceBlocks.fieldId &&
+                column.fieldContract.fieldKind === 'enumFieldType',
+            ),
+        )
+      );
+    })?.operationId;
   if (
     bookingProblem ||
     canonicalize(bookingUsageCatalogTerms(packageRevision)) !==
@@ -2567,9 +2689,6 @@ function verifyCompleteness(
       ),
     );
   }
-  const emittedStorage = byFamily.get(
-    PROJECTION_FAMILY_IDS.storageTarget,
-  ) as StorageTargetPayload;
   // DOCUMENT-POSTING: every block checked against its registered engine, and
   // carried into the operation catalog byte-equal.
   const documentPostingProblem = documentPostingReleaseProblem(

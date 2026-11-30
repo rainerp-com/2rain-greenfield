@@ -14,6 +14,8 @@ import {
   type DateTimeComponent,
   type DateTimeFieldDeclaration,
   canonicalize,
+  foldsUniqueText,
+  uniqueScope,
   parseNormalizedApplicationPackageJson,
   ADDRESS_COMPONENTS,
   addressComponents,
@@ -542,6 +544,7 @@ export interface StorageIndexTarget {
   columnNames: string[];
   indexKind:
     | 'caseInsensitiveUnique'
+    | 'scopedUnique'
     | 'dateTimeWindow'
     | 'foldedAccess'
     | 'legalEntityDefaultUnique'
@@ -814,7 +817,7 @@ export function lowerStorageTargetV1(
           if (
             !field ||
             !isUnicodeFoldableField(field) ||
-            (field.businessKey !== 'tenantEnvironmentCaseInsensitiveUnique' &&
+            (!foldsUniqueText(field) &&
               !field.searchable &&
               !resolveMatchFieldIds.has(field.fieldId))
           ) {
@@ -1020,6 +1023,9 @@ export function lowerStorageTargetV1(
         }
         if (
           foldedColumn &&
+          (!uniqueScope(field?.businessKey) ||
+            field?.searchable ||
+            resolveMatchFieldIds.has(column.canonicalFieldId)) &&
           !uniqueKeys.some((unique) =>
             unique.columns.includes(column.physicalName),
           )
@@ -1453,6 +1459,58 @@ export function lowerStorageTargetV1(
           target?.recordIdentity.column ?? 'record_id',
       });
     }
+  }
+
+  // A line's parent identity is exactly the source tuple of its parent FK,
+  // including the company only when the header belongs to one.
+  for (const field of packageRevision.fields) {
+    const scope = uniqueScope(field.businessKey);
+    if (!scope) continue;
+    const entity = entityById.get(field.entity.targetId)!;
+    const parent =
+      scope === 'parent'
+        ? relations.find(
+            (r) =>
+              r.sourceEntityId === entity.entityId &&
+              r.ownership === 'parentScopedChild' &&
+              packageRevision.relations.some(
+                (declaration) =>
+                  declaration.relationId === r.relationId &&
+                  declaration.lifecycle === 'active',
+              ),
+          )
+        : undefined;
+    if (
+      (scope === 'parent' && !parent) ||
+      (scope === 'company' && !entity.legalEntity)
+    )
+      throw new Error(`Invalid unique scope for ${field.fieldId}`);
+    const prefix =
+      parent?.foreignKey.sourceColumns ??
+      (scope === 'company'
+        ? entity.businessKeyScopeColumns!
+        : entity.scopeKeyColumns);
+    const column = (
+      foldsUniqueText(field) ? entity.foldedColumns : entity.columns
+    ).find((c) => c.canonicalFieldId === field.fieldId)!;
+    const index: StorageIndexTarget = {
+      columnNames: [...prefix, column.physicalName],
+      indexKind: 'scopedUnique',
+      physicalName: physicalNameFor(
+        'index',
+        `${field.fieldId}/unique/${scope}`,
+      ),
+      predicate: 'archived_at IS NULL',
+    };
+    entity.indexes.push(index);
+    entity.indexes.sort((a, b) => compare(a.physicalName, b.physicalName));
+    addMapping(
+      mappings,
+      'index',
+      `${field.fieldId}#unique-${scope}`,
+      index.physicalName,
+      index,
+    );
   }
 
   return {
@@ -2366,6 +2424,43 @@ export function buildStorageTransitionEnvelope(
           check.canonicalFieldId,
           check.physicalName,
           [...columnElements, createWindow.elementId],
+          'existing',
+        ),
+      );
+    }
+    for (const index of entity.indexes.filter(
+      (i) => i.indexKind === 'scopedUnique',
+    )) {
+      if (oldEntity.indexes.some((i) => i.physicalName === index.physicalName))
+        continue;
+      const valueColumn = index.columnNames.at(-1)!;
+      const folded = entity.foldedColumns.find(
+        (c) => c.physicalName === valueColumn,
+      );
+      const field = entity.columns.find(
+        (c) => c.physicalName === (folded?.sourceColumn ?? valueColumn),
+      )!;
+      const added = addedColumnElementIds.get(field.canonicalFieldId);
+      if (!added || !field.nullable || field.defaultValue !== null)
+        return failureDiagnostic(
+          'COMPILER_STORAGE_TRANSITION_UNSUPPORTED',
+          '$.fields.businessKey',
+          field.canonicalFieldId,
+        );
+      const dependency = folded
+        ? deferredGeneratedColumnElement(
+            entity.entityId,
+            field.canonicalFieldId,
+            valueColumn,
+          ).elementId
+        : added;
+      elements.push(
+        element(
+          'createIndex',
+          entity.entityId,
+          field.canonicalFieldId,
+          index.physicalName,
+          [dependency],
           'existing',
         ),
       );
@@ -3322,10 +3417,9 @@ function fieldContract(field: Field): ModuleFieldContract {
         : [],
     fieldId: field.fieldId,
     fieldKind: field.fieldType.kind,
-    normalization:
-      field.businessKey === 'tenantEnvironmentCaseInsensitiveUnique'
-        ? 'unicodeCaseFoldNoCompatibilityNormalization'
-        : 'none',
+    normalization: foldsUniqueText(field)
+      ? 'unicodeCaseFoldNoCompatibilityNormalization'
+      : 'none',
     required: field.presence === 'required',
     schemaVersion: MODULE_FIELD_CONTRACT_VERSION,
     temporal: temporalContract(field.fieldType),

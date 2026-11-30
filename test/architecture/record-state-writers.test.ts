@@ -9,7 +9,11 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { workflowTransitionTargets } from '../../packages/compiler/src/workflows.js';
+import {
+  KERNEL_MOVED_MACHINES,
+  guardableMachineIds,
+  workflowTransitionTargets,
+} from '../../packages/compiler/src/workflows.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 
 const UPDATE = /UPDATE\s+(?:north_star_module\.|\$\{)/giu;
@@ -44,8 +48,9 @@ export const OTHER_UPSERTS: Readonly<
       'Attempt claims, backfill checkpoints and reference counts (internal tables), and the balance projection rebuild written through a %s table placeholder.',
   },
   'packages/postgres-provider/src/workflow-consumer.ts': {
-    count: 1,
-    reason: 'A receipt scan position (platform table).',
+    count: 2,
+    reason:
+      'A receipt scan position and a date registration re-derived from the stored value (platform tables).',
   },
   'apps/api/src/staff-identity.ts': {
     count: 1,
@@ -78,10 +83,10 @@ interface StateWriter {
 export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
   Object.freeze({
     'packages/postgres-provider/src/module-runtime-interpreter.ts': {
-      updates: 3,
+      updates: 4,
       names: true,
       reason:
-        'transitionRecordState is the generic transition writer and names each move (recordTransitions); updateRecord cannot reach a state field (its input contract excludes it, asserted below); archive and restore write the archive column.',
+        'transitionRecordState names each move (recordTransitions). The updateRecord input contract excludes state fields. Archive and restore write the archive column. After rechecking the preview and live claims, executeLineFill increments only the locked header revision for the trusted tenant, environment and authorized company.',
     },
     'packages/postgres-provider/src/purchasing-order-lifecycle.ts': {
       updates: 2,
@@ -167,9 +172,9 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       machines: ['bookkeeping_draft_lifecycle'],
       names: true,
       reason:
-        'The effective definition of this writer is replaced by 0088, which records its guarded header move.',
+        'The effective definition of this writer is replaced by 0094, which records its guarded header move.',
     },
-    'db/migrations/0088_document_transition_occurrence.sql': {
+    'db/migrations/0095_document_transition_occurrence.sql': {
       updates: 1,
       machines: ['bookkeeping_draft_lifecycle'],
       names: true,
@@ -349,7 +354,7 @@ test('every SQL UPDATE of a run-time table is classified', () => {
     ),
   );
   assert.deepEqual(emitting, [
-    'db/migrations/0088_document_transition_occurrence.sql',
+    'db/migrations/0095_document_transition_occurrence.sql',
     'db/migrations/0093_ledger_cost_objects.sql',
   ]);
   assert.deepEqual(
@@ -385,6 +390,25 @@ test('every machine another writer moves is refused by recordTransitioned admiss
       `${machineId} is moved outside the generic writer but admission admits it`,
     );
   }
+});
+
+// X3 A2: a transition guard binds only a machine no kernel writer moves; the
+// compiler's list is this census, exactly, so the two cannot drift.
+test('the compiler refuses a guard on exactly the machines the census lists as kernel-moved', () => {
+  const moved = new Set(
+    [
+      ...Object.values(RECORD_STATE_WRITERS),
+      ...Object.values(SQL_STATE_WRITERS),
+    ].flatMap((writer) => writer.machines ?? []),
+  );
+  assert.deepEqual([...KERNEL_MOVED_MACHINES].sort(), [...moved].sort());
+  const guardable = guardableMachineIds(authored);
+  for (const local of moved)
+    assert.equal(
+      guardable.has(`${authored.package.namespace}:machine.${local}`),
+      false,
+      `${local} is moved outside the generic writer but a guard may bind it`,
+    );
 });
 
 test('each admitted TypeScript writer names its moves at one call site', () => {

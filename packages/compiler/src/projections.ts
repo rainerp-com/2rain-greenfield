@@ -2,6 +2,11 @@ import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
+import {
+  hasLineFills,
+  lineFillOperations,
+  LINE_FILL_OPERATION_READER,
+} from '../../canonical-model/src/line-fill.js';
 import { lowerDeclaredReports } from './declared-reports.js';
 import {
   DOCUMENT_TAX_OPERATION_READER,
@@ -13,13 +18,24 @@ import {
 } from '../../canonical-model/src/document-posting.js';
 import {
   bindLineTotals,
+  DATE_MATHS_OPERATION_READER,
+  comparesDateTimes,
+  FILTERED_AGGREGATE_OPERATION_READER,
+  FILTERED_AGGREGATE_QUERY_READER,
+  validatesAggregates,
+  DERIVED_CHAIN_OPERATION_READER,
+  DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
   ROLLUP_QUERY_READER,
   type BoundLineTotals,
   type CompiledDerivedField,
   type CompiledTotalledRelation,
 } from '../../canonical-model/src/line-totals.js';
-import { zeroComparesStoredMoney } from '../../canonical-model/src/formula-validation-bindings.js';
+import {
+  hasTransitionGuards,
+  TRANSITION_GUARD_OPERATION_READER,
+  zeroComparesStoredMoney,
+} from '../../canonical-model/src/formula-validation-bindings.js';
 import {
   bindOpenItems,
   declaresOpenItems,
@@ -30,6 +46,7 @@ import {
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
 import {
   REPORT_ANALYSIS_READER,
+  REPORT_LINK_GROUP_SURFACE_READER,
   REPORT_MEASURE_READER,
 } from '../../canonical-model/src/declared-report-v2.js';
 import { billingReleaseTerms } from '../../canonical-model/src/billing.js';
@@ -58,14 +75,23 @@ import {
   ADDRESS_MAP_READER,
   CONNECTOR_PAYLOAD,
   type AddressProjection,
+  LINK_GROUP_SURFACE_READER,
+  type SurfaceMap,
   MAP_VIEW_READER,
   BOARD_READER,
   COMPANY_ACCESS_INDEX_READER,
+  UNIQUE_SCOPE_SURFACE_READER,
+  uniqueScope,
+  foldsUniqueText,
   REPORT_SOURCE_READER,
   boardPresentation,
   type BoardSource,
   type SurfaceBoard,
   bookingReaderFloor,
+  BOOKING_CLASS_OPERATION_READER,
+  hasBookingClasses,
+  hasBookingResourceBlocks,
+  hasBookingEligibility,
   LAYOUT_READER,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
@@ -381,15 +407,31 @@ export function lowerBaseProjectionPayloads(
     hasSavedListLayouts(verificationPackageRevision) ? 3 : 1,
     hasMetrics(verificationPackageRevision) ? 4 : 1,
   );
-  // ADR-0094: the line-totals reader is the highest operation floor; it
-  // claims every reader below it.
   const lineTotals = lineTotalsOf(verificationPackageRevision);
-  // G12: the open-item posting reader tops the ladder, then the document-tax
-  // reader (TAX-2, an issue's tax block), then the line-transition reader
-  // (LINE-ROWS-1), then the document-posting reader (DOCUMENT-POSTING), then
-  // the open-item reader (OPEN-ITEM-1).
+  const concurrentFloor =
+    hasBookingEligibility(verificationPackageRevision) ||
+    hasBookingResourceBlocks(verificationPackageRevision)
+      ? bookingReaderFloor(verificationPackageRevision)
+      : hasLineFills(verificationPackageRevision)
+        ? LINE_FILL_OPERATION_READER
+        : lineTotals.filteredAggregates ||
+            validatesAggregates(verificationPackageRevision)
+          ? FILTERED_AGGREGATE_OPERATION_READER
+          : lineTotals.dateMaths ||
+              comparesDateTimes(verificationPackageRevision)
+            ? DATE_MATHS_OPERATION_READER
+            : hasBookingClasses(verificationPackageRevision)
+              ? BOOKING_CLASS_OPERATION_READER
+              : hasTransitionGuards(verificationPackageRevision)
+                ? TRANSITION_GUARD_OPERATION_READER
+                : lineTotals.chained
+                  ? DERIVED_CHAIN_OPERATION_READER
+                  : 0;
   const operationFloor =
-    postingOperationReaderFloors(verificationPackageRevision)[0] ??
+    postingOperationReaderFloors(
+      verificationPackageRevision,
+      concurrentFloor,
+    )[0] ??
     (declaresDocumentTaxes(verificationPackageRevision)
       ? DOCUMENT_TAX_OPERATION_READER
       : lineTransitionGuards(verificationPackageRevision).size > 0
@@ -442,6 +484,12 @@ export function lowerBaseProjectionPayloads(
             minimumVersion: Math.max(
               calculatedFields.length > 0 ? CALCULATED_DISPLAY_QUERY_READER : 0,
               lineTotals.rollups.size > 0 ? ROLLUP_QUERY_READER : 0,
+              lineTotals.derivedTotals.size > 0
+                ? DERIVED_TOTAL_QUERY_READER
+                : 0,
+              lineTotals.filteredAggregates
+                ? FILTERED_AGGREGATE_QUERY_READER
+                : 0,
             ),
           }
         : undefined,
@@ -492,7 +540,11 @@ export function lowerBaseProjectionPayloads(
       PROJECTION_FAMILY_IDS.verificationPlan,
       namespace,
       packageScope,
-      verificationPlanPayload(verificationPackageRevision, formulaRules),
+      verificationPlanPayload(
+        verificationPackageRevision,
+        formulaRules,
+        previousStorageTarget,
+      ),
     ),
   ];
   if (isModuleV1) {
@@ -532,8 +584,13 @@ export function lowerBaseProjectionPayloads(
     const surfaces = verificationPackageRevision.surfaces;
     const reportFloor = Math.max(
       DECLARED_REPORT_READER,
-      surfaces.some((s) => s.report?.body.version === 'grouped-report/v2')
+      surfaces.some(
+        (s) => s.report && s.report.body.version !== 'grouped-report/v1',
+      )
         ? REPORT_ANALYSIS_READER
+        : 0,
+      surfaces.some((s) => s.report?.body.version === 'grouped-report/v3')
+        ? REPORT_LINK_GROUP_SURFACE_READER
         : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
@@ -1109,6 +1166,11 @@ export function lineTotalsOf(
         totalled: new Map(),
         rollups: new Map(),
         createOnly: new Map(),
+        derivedTotals: new Map(),
+        chained: false,
+        dateMaths: false,
+        transitionLocked: new Map(),
+        filteredAggregates: false,
         declared: false,
       };
 }
@@ -1269,6 +1331,9 @@ function operationCatalogPayload(
                       operation.effect.entity.targetId,
                     ),
                     totalled: lineTotals.totalled.get(
+                      operation.effect.entity.targetId,
+                    ),
+                    transitionLocked: lineTotals.transitionLocked.get(
                       operation.effect.entity.targetId,
                     ),
                     protectedIds: openItems.protectedFields.get(
@@ -1513,7 +1578,12 @@ function surfaceManifestPayload(
         child.columns.some((column) => relationIds.has(column.field)),
       ),
     );
+  const uniqueFields = original.fields.flatMap((field) => {
+    const scope = uniqueScope(field.businessKey);
+    return scope ? [{ fieldId: field.fieldId, label: field.label, scope }] : [];
+  });
   const surfaceFloor = Math.max(
+    uniqueFields.length ? UNIQUE_SCOPE_SURFACE_READER : 0,
     lineRelations ? LINE_RELATION_READER : 0,
     // LINE-ROWS-1 (G6): a progression of more than eight lifecycle steps.
     [...compositions.values()].some(
@@ -1523,6 +1593,13 @@ function surfaceManifestPayload(
       : 0,
     hasRecordTemplateBinding(original) ? RECORD_TEMPLATE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'map') ? MAP_VIEW_READER : 0,
+    original.surfaces.some(
+      (s) =>
+        'map' in s &&
+        (s.map as SurfaceMap | undefined)?.body.group?.fieldType === 'relation',
+    )
+      ? LINK_GROUP_SURFACE_READER
+      : 0,
     original.surfaces.some(
       (surface) => 'presentation' in surface && surface.presentation,
     )
@@ -1571,6 +1648,7 @@ function surfaceManifestPayload(
   return {
     payload: {
       kind: 'surfaceManifestPayload',
+      ...(uniqueFields.length ? { uniqueFields } : {}),
       ...(navigation ? { navigation } : {}),
       schemaVersion: payloadSchemaVersion,
       surfaces: packageRevision.surfaces.map((surface) => {
@@ -2279,10 +2357,18 @@ function agentDiscoveryPayload(
   return {
     kind: 'agentDiscoveryPayload',
     ...(confirmationRequiredFor.length ? { confirmationRequiredFor } : {}),
-    operations: packageRevision.operations.map((operation) => ({
-      operationId: operation.operationId,
-      readBackQueryId: operation.readBack.targetId,
-    })),
+    operations: [
+      ...packageRevision.operations.map((operation) => ({
+        operationId: operation.operationId,
+        readBackQueryId: operation.readBack.targetId,
+      })),
+      ...lineFillOperations(original).map(
+        ({ operationId, readBackQueryId }) => ({
+          operationId,
+          readBackQueryId,
+        }),
+      ),
+    ],
     queries: packageRevision.queries.map((query) => ({
       fieldIds: [
         ...query.selections.map((selection) => selection.field.targetId),
@@ -2664,6 +2750,7 @@ function agentFigureLabels(figures: SurfaceListFigures) {
 function verificationPlanPayload(
   packageRevision: VersionedNormalizedApplicationPackage,
   formulaRules: FormulaRulePayload | null,
+  previousStorageTarget: StorageTargetPayloadV1 | null,
 ): unknown {
   const scenarios: Array<Record<string, unknown>> = [];
   const addScenario = (scenario: Record<string, unknown>) => {
@@ -2788,11 +2875,30 @@ function verificationPlanPayload(
         subjectId: field.fieldId,
       });
     }
-    if (field.businessKey === 'tenantEnvironmentCaseInsensitiveUnique') {
+    // On a populated table the approved attempt builds and verifies the new
+    // index after admission. Probe its enforcement on subsequent releases;
+    // indexes on same-plan tables are already present during admission.
+    const scope = uniqueScope(field.businessKey);
+    const existingTable = scope
+      ? previousStorageTarget?.entities.find(
+          (e) => e.entityId === field.entity.targetId,
+        )
+      : undefined;
+    if (
+      existingTable &&
+      !existingTable.columns.some((c) => c.canonicalFieldId === field.fieldId)
+    )
+      continue;
+    const fold = foldsUniqueText(field);
+    if (fold || (scope && field.fieldType.kind === 'integerFieldType')) {
       addScenario({
         entityId: field.entity.targetId,
-        kind: 'uniquenessFold',
-        nfkcPolicy: 'preserveCompatibilityDistinctions',
+        ...(fold
+          ? {
+              kind: 'uniquenessFold',
+              nfkcPolicy: 'preserveCompatibilityDistinctions',
+            }
+          : { kind: 'uniquenessExact' }),
         probePolarity: 'positiveAndNegative',
         provider: 'realPostgresql',
         subjectId: field.fieldId,
@@ -2863,6 +2969,8 @@ function operationInputContract(
     readonly derived?: readonly CompiledDerivedField[] | undefined;
     readonly createOnly?: readonly string[] | undefined;
     readonly totalled?: readonly CompiledTotalledRelation[] | undefined;
+    /** G13: a child transition under a widened aggregate locks its parent. */
+    readonly transitionLocked?: readonly CompiledTotalledRelation[] | undefined;
     /** OPEN-ITEM-1: core-written role fields, out of every input. */
     readonly protectedIds?: ReadonlySet<string> | undefined;
   },
@@ -2978,10 +3086,9 @@ function operationInputContract(
               : [],
           fieldId: field.fieldId,
           fieldKind: field.fieldType.kind,
-          normalization:
-            field.businessKey === 'tenantEnvironmentCaseInsensitiveUnique'
-              ? 'unicodeCaseFoldNoCompatibilityNormalization'
-              : 'none',
+          normalization: foldsUniqueText(field)
+            ? 'unicodeCaseFoldNoCompatibilityNormalization'
+            : 'none',
           required: field.presence === 'required',
           temporal:
             field.fieldType.kind === 'dateFieldType'
@@ -3040,7 +3147,10 @@ function operationInputContract(
       effectKind === 'restoreRecordEffect') &&
     lineTotals.totalled?.length
       ? { totalledRelations: lineTotals.totalled }
-      : {}),
+      : effectKind === 'transitionStateEffect' &&
+          lineTotals.transitionLocked?.length
+        ? { totalledRelations: lineTotals.transitionLocked }
+        : {}),
     writableFieldIds: writesFields
       ? fields.map((field) => field.fieldId).sort(compare)
       : [],

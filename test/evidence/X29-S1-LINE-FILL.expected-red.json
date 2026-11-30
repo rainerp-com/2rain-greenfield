@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "X29-S1-LINE-FILL",
+  "entries": [
+    {
+      "name": "x29-line-fill-duplicate",
+      "claim": "Live generated rows block another release and principal.",
+      "file": "db/migrations/0089_line_fill_claims.sql",
+      "original": "AND c.target_id = target AND c.fill_id = fill",
+      "replacement": "AND c.target_id = target AND c.fill_id = fill AND c.release_id IN (SELECT p.release_id FROM platform.active_release_pointers p WHERE p.tenant_id=c.tenant_id AND p.environment_id=c.environment_id)",
+      "test": {
+        "files": ["test/postgres/line-fill.test.ts"],
+        "namePattern": "^line fill guards its exact preview, source scope and generated lines across releases$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-fill.test.ts",
+          "name": "line fill guards its exact preview, source scope and generated lines across releases",
+          "expected": "another release and principal lost the live fill claim"
+        }
+      ]
+    },
+    {
+      "name": "x29-line-fill-company",
+      "claim": "A different company cannot supply the template.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "quoted(entity.legalEntity.column) + '=$2'",
+      "replacement": "\"(\" + quoted(entity.legalEntity.column) + '=$2 OR $2 IS NOT NULL)'",
+      "test": {
+        "files": ["test/postgres/line-fill.test.ts"],
+        "namePattern": "^line fill guards its exact preview, source scope and generated lines across releases$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-fill.test.ts",
+          "name": "line fill guards its exact preview, source scope and generated lines across releases",
+          "expected": "foreign template leaked into the review"
+        }
+      ]
+    },
+    {
+      "name": "x29-line-fill-rounded-zero",
+      "claim": "A nonzero component may not disappear on rounding.",
+      "file": "packages/canonical-model/src/line-fill.ts",
+      "original": "rounded === 0n && magnitude !== 0n",
+      "replacement": "rounded === 0n && magnitude !== 0n && false",
+      "test": {
+        "files": ["test/unit/line-fill.test.ts"],
+        "namePattern": "^line fill refuses a nonzero result rounded to zero$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-fill.test.ts",
+          "name": "line fill refuses a nonzero result rounded to zero",
+          "expected": "a nonzero component disappeared"
+        }
+      ]
+    },
+    {
+      "name": "x29-line-fill-stale",
+      "claim": "Every confirmed write carries the reviewed source image.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "canonicalize(preview.input)",
+      "replacement": "canonicalize(input)",
+      "test": {
+        "files": ["test/postgres/line-fill.test.ts"],
+        "namePattern": "^line fill guards its exact preview, source scope and generated lines across releases$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-fill.test.ts",
+          "name": "line fill guards its exact preview, source scope and generated lines across releases",
+          "expected": "changed source was committed without fresh review"
+        }
+      ]
+    },
+    {
+      "name": "x29-line-fill-restore",
+      "claim": "A restore cannot mix live generations of the same fill on one target.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "WHERE invocation_id IS DISTINCT FROM $5::uuid",
+      "replacement": "WHERE $5::uuid IS NULL",
+      "test": {
+        "files": ["test/postgres/line-fill.test.ts"],
+        "namePattern": "^line fill guards its exact preview, source scope and generated lines across releases$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-fill.test.ts",
+          "name": "line fill guards its exact preview, source scope and generated lines across releases",
+          "expected": "an archived line from an earlier fill was restored beside a live generation"
+        }
+      ]
+    },
+    {
+      "name": "x29-line-fill-scale-unit",
+      "claim": "The scale ratio compares compatible quantity units and value classes.",
+      "file": "packages/canonical-model/src/line-fill.ts",
+      "original": "targetUnit !== scaleUnit(fill.scale.sourceBatchField, sourceEntity)",
+      "replacement": "targetUnit !== scaleUnit(fill.scale.sourceBatchField, sourceEntity) && false",
+      "test": {
+        "files": ["test/unit/line-fill.test.ts"],
+        "namePattern": "^line fill requires compatible units on the two scale operands$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-fill.test.ts",
+          "name": "line fill requires compatible units on the two scale operands",
+          "expected": "incompatible scale operands compiled"
+        }
+      ]
+    }
+  ]
+}

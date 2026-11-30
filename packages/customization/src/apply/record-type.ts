@@ -3,7 +3,11 @@
  * apply.ts; apply.ts dispatches each member here).
  */
 import type { SingleCustomizationPatch } from '../patch.js';
-import { declareLogicalFields, fieldDefinition } from './field-definition.js';
+import {
+  declareLogicalFields,
+  fieldDefinition,
+  uniqueFieldProblem,
+} from './field-definition.js';
 import {
   type Json,
   LIST_COLUMN_DISPLAY_LIMIT,
@@ -47,6 +51,8 @@ export function addRecordType(
       `A record type called "${label.trim()}" already exists.`,
     );
   }
+  const problem = uniqueFieldProblem(fields, companyOwnership, false);
+  if (problem) return problem;
   const duplicate = firstDuplicate(fields.map((field) => slug(field.label)));
   if (duplicate) {
     return refusal(

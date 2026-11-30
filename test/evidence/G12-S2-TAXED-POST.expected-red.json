@@ -22,7 +22,7 @@
     {
       "name": "g12-s2-company-account",
       "claim": "Even a later writer cannot reference a different company’s account.",
-      "file": "db/migrations/0086_open_item_taxed_posting.sql",
+      "file": "db/migrations/0093_open_item_taxed_posting.sql",
       "original": "  FOREIGN KEY (tenant_id, environment_id, company_id, account_id) REFERENCES platform.ledger_accounts",
       "replacement": "  CHECK (account_id IS NOT NULL)",
       "test": {

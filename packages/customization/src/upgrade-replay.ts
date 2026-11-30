@@ -2,6 +2,8 @@ import {
   presentationReplayProblem,
   supersededPresentations,
 } from './presentation-revision.js';
+import { retiredBookingRules, isBookingRule } from './booking-rules.js';
+import { retiredBookingClasses } from './booking-class.js';
 import { supersededReports } from './report-revision.js';
 import {
   boundPopupOption,
@@ -32,6 +34,7 @@ import {
   type BoardCheck,
 } from './board-revision.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
+import { OPEN_ITEM_ROLE_DECLARED } from './open-item-role.js';
 import {
   UPGRADE_PATCH_KINDS,
   type EditLocation,
@@ -371,6 +374,13 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  if (patch.kind === 'declareBookingClass' || isBookingRule(patch))
+    return {
+      code: ids.has(outcome.message) ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+      subject: outcome.message,
+      expected: patch.declarationRevision,
+      observed: ids.get(outcome.message) ?? null,
+    };
   // TAX-2: a destination field occupying one of the generated tax fields.
   if (patch.kind === 'declareDocumentTax') {
     const collision = (target.fields as Member[]).find(
@@ -410,6 +420,21 @@ function applyRefusal(
         observed: { fieldId: collision.fieldId, label: collision.label },
       };
   }
+  // OPEN-ITEM-1 s3: the destination already declares the role of the type
+  // (a collision), or lacks a field, state or action the role names.
+  if (
+    patch.kind === 'declareOpenItem' ||
+    patch.kind === 'declareOpenItemApplication'
+  )
+    return {
+      code:
+        outcome.message === OPEN_ITEM_ROLE_DECLARED
+          ? 'ID_COLLISION'
+          : 'RETIRED_TARGET',
+      subject: patch.entity,
+      expected: { kind: patch.kind, entity: patch.entity },
+      observed: outcome.message,
+    };
   if (patch.kind === 'narrowPermission' || patch.kind === 'unNarrowPermission')
     return {
       code:
@@ -462,6 +487,8 @@ export function replayCustomizationPatches(
     ),
   };
   const pastReports = supersededReports(chain);
+  const retiredRules = retiredBookingRules(chain);
+  const retiredClasses = retiredBookingClasses(chain);
   const pastPresentations = supersededPresentations(chain);
   for (const [patchIndex, change] of chain.entries()) {
     const origin = origins[patchIndex];
@@ -488,7 +515,20 @@ export function replayCustomizationPatches(
         (kind) => !UPGRADE_PATCH_KINDS.has(kind),
       );
       original = original && structuredClone(original);
-      const invalid = original && applyOne(original, patch, historical);
+      const retiredBooking =
+        (patch.kind === 'declareBookingClass' &&
+          (retiredClasses.has(patch) || !patch.choices)) ||
+        (isBookingRule(patch) && (retiredRules.has(patch) || !patch.choices));
+      const invalid =
+        original &&
+        applyOne(
+          original,
+          patch,
+          historical,
+          undefined,
+          undefined,
+          retiredBooking,
+        );
       historical.push(patch);
       if (invalid) {
         report.findings.push({
@@ -562,6 +602,7 @@ export function replayCustomizationPatches(
         // retired presentation is carried, never validated, so it too is
         // checked by identity only: the old rules it carries never refuse.
         const identityOnly =
+          retiredBooking ||
           ((patch.kind === 'addReportRevision' ||
             patch.kind === 'addMeasureRevision') &&
             pastReports.has(patch.revisionId)) ||

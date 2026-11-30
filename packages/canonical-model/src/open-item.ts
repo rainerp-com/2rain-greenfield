@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 import { canonicalize } from './canonicalize.js';
+import { predicateFieldIds } from './line-totals.js';
 import { postingCounterRole } from './open-item-schema.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import {
@@ -58,8 +59,8 @@ export const OPEN_ITEM_EVENT_SCHEMA_VERSION = 'northstar.open-item-event/v1';
 // reader below.
 export const OPEN_ITEM_OPERATION_READER = 10;
 export const OPEN_ITEM_POSTING_READER = 15;
-export const MAPPED_POSTING_OPERATION_READER = 16;
-export const PAYABLE_POSTING_OPERATION_READER = 17;
+export const MAPPED_POSTING_OPERATION_READER = 24;
+export const PAYABLE_POSTING_OPERATION_READER = 25;
 export const LEDGER_MAP_PUT_CAPABILITY =
   'northstar.ledger:capability.ledger_map_put';
 
@@ -87,9 +88,10 @@ export function hasOpenItemPostings(definition: unknown): boolean {
 }
 
 /** Admissible released floors, newest first. Only a posting-declared payable
- * needs the input-tax translation. Map-only releases still require floor 16. */
+ * needs input-tax translation. Each floor also covers the other catalog features. */
 export function openItemPostingReaderFloors(
   definition: unknown,
+  otherFloor = 0,
 ): readonly number[] {
   if (isRecord(definition) && Array.isArray(definition.openItemPostings)) {
     const postedTypes = new Set(
@@ -106,13 +108,16 @@ export function openItemPostingReaderFloors(
           postedTypes.has(item.entityId),
       )
     )
-      return [PAYABLE_POSTING_OPERATION_READER];
+      return [Math.max(otherFloor, PAYABLE_POSTING_OPERATION_READER)];
   }
   if (hasAccountMapOperation(definition))
-    return [MAPPED_POSTING_OPERATION_READER];
+    return [Math.max(otherFloor, MAPPED_POSTING_OPERATION_READER)];
   if (hasOpenItemPostings(definition))
-    return [MAPPED_POSTING_OPERATION_READER, OPEN_ITEM_POSTING_READER];
-  return [];
+    return [
+      Math.max(otherFloor, MAPPED_POSTING_OPERATION_READER),
+      Math.max(otherFloor, OPEN_ITEM_POSTING_READER),
+    ];
+  return otherFloor > 0 ? [otherFloor] : [];
 }
 
 // ADR-0093 §3 core account kinds available to the counter leg. Tax and
@@ -436,6 +441,7 @@ export function bindOpenItems(
   const v6 = revision as PackageV6 & {
     rollups?: readonly { readonly fieldId: string }[];
     derivedDecimals?: readonly { readonly fieldId: string }[];
+    derivedTotals?: readonly { readonly fieldId: string }[];
     createOnlyFields?: readonly { readonly fieldId: string }[];
   };
   const { items, applications } = declarationsOf(revision);
@@ -460,6 +466,7 @@ export function bindOpenItems(
   const computed = new Set([
     ...(v6.rollups ?? []).map((r) => r.fieldId),
     ...(v6.derivedDecimals ?? []).map((d) => d.fieldId),
+    ...(v6.derivedTotals ?? []).map((d) => d.fieldId),
   ]);
   const createOnly = new Set((v6.createOnlyFields ?? []).map((c) => c.fieldId));
   const activeEntity = (entityId: string) => {
@@ -528,6 +535,8 @@ export function bindOpenItems(
   // application type is read: claimed here, bound after both loops.
   const claimed = new Set<string>();
   const voids = new Map<string, string>();
+  // Every item type numbers in the same companies, so one prefix is one series.
+  const prefixes = new Map<string, string>();
   const issuers = new Map<string, DocumentTaxIssuer>();
   const postings = v6.openItemPostings ?? [];
   // These optional sibling declarations are independently versioned.
@@ -575,7 +584,7 @@ export function bindOpenItems(
         'An open item posting owns all posting for its record type.',
       );
     if (
-      postingFloor === OPEN_ITEM_POSTING_READER &&
+      postingFloor < MAPPED_POSTING_OPERATION_READER &&
       siblings.documentTaxes?.some((tax) => tax.entityId === type)
     )
       return reject('This posting version requires an untaxed document.');
@@ -843,6 +852,14 @@ export function bindOpenItems(
         item.numberFieldId,
         "The number role is a text field numbered on this item's issue transition, per company.",
       );
+    // Two series under one prefix would print the same number twice.
+    if (prefixes.has(numbering.prefix))
+      return refuse(
+        path,
+        item.numberFieldId,
+        'Each open-item type numbers under its own prefix: another type of this company already uses it.',
+      );
+    prefixes.set(numbering.prefix, item.entityId);
     if (
       !capabilityOperation(
         item.issue.operationId,
@@ -1160,6 +1177,20 @@ export function bindOpenItems(
       new Set([...(protectedFields.get(entityId) ?? []), tax.taxTotalFieldId]),
     );
   }
+  // A rule binds to create and update, but the core writes these figures at
+  // issue and apply (the tax total included, so this runs after TAX-2 adds it):
+  // a rule on one would be accepted and never fire.
+  const written = new Set(
+    [...protectedFields.values()].flatMap((set) => [...set]),
+  );
+  for (const rule of v6.formulaRules ?? [])
+    for (const fieldId of predicateFieldIds(rule.predicate))
+      if (written.has(fieldId))
+        return refuse(
+          '$.formulaRules',
+          rule.ruleId,
+          'The core writes this figure when the item is issued or settled: validate what a person enters, not the figure the core writes.',
+        );
   // A core operation is bound by exactly one declaration.
   for (const operation of v6.operations)
     if (
@@ -1181,6 +1212,86 @@ export function bindOpenItems(
       protectedFields,
     },
   };
+}
+
+/** What a release activation would drop or change of a declared role. */
+export interface OpenItemRoleChange {
+  readonly subjectId: string;
+  readonly message: string;
+}
+
+/**
+ * A declared open-item role is one-way (OPEN-ITEM-1 s3 fix round F1): its
+ * issued numbers count in `platform.open_item_number_counters`, keyed by
+ * company and series only, and its figures are core-written. A release that
+ * dropped the role would leave issued documents as generic, editable records
+ * and the counters behind, so a later declaration would print under another
+ * prefix mid-series, ignore its start or issue a number twice. Returns the
+ * first role `live` declares that `target` drops or changes (direction,
+ * side, number field or its series: sequence, prefix, digits, start), or
+ * null. An activation or rollback is refused on a non-null result.
+ */
+export function openItemRoleChange(
+  live: VersionedNormalizedApplicationPackage,
+  target: VersionedNormalizedApplicationPackage,
+): OpenItemRoleChange | null {
+  const from = declarationsOf(live);
+  const to = declarationsOf(target);
+  const series = (
+    revision: VersionedNormalizedApplicationPackage,
+    fieldId: string,
+  ) => {
+    const field = revision.fields.find((entry) => entry.fieldId === fieldId);
+    const numbering =
+      field && 'numbering' in field
+        ? (field.numbering as Record<string, unknown> | undefined)
+        : undefined;
+    return numbering === undefined
+      ? null
+      : [
+          numbering.sequenceId,
+          numbering.prefix,
+          numbering.minimumDigits,
+          numbering.start,
+        ].join('\u0000');
+  };
+  for (const item of from.items) {
+    const kept = to.items.find((entry) => entry.entityId === item.entityId);
+    if (!kept)
+      return {
+        subjectId: item.entityId,
+        message:
+          'This release would remove an open-item role from a record type: a declared role is kept, so its issued documents keep their numbers and figures.',
+      };
+    if (
+      kept.direction !== item.direction ||
+      kept.side !== item.side ||
+      kept.numberFieldId !== item.numberFieldId ||
+      series(target, kept.numberFieldId) !== series(live, item.numberFieldId)
+    )
+      return {
+        subjectId: item.entityId,
+        message:
+          'This release would change a declared open item’s direction, side, number field or number series (prefix, digits, start): its issued numbers would restart or fork.',
+      };
+  }
+  for (const application of from.applications) {
+    const kept = to.applications.find(
+      (entry) => entry.entityId === application.entityId,
+    );
+    if (
+      !kept ||
+      kept.sourceRelationId !== application.sourceRelationId ||
+      kept.targetRelationId !== application.targetRelationId ||
+      kept.amountFieldId !== application.amountFieldId
+    )
+      return {
+        subjectId: application.entityId,
+        message:
+          'This release would remove or change an open-item application role: a declared role is kept, so its applied amounts stay settled.',
+      };
+  }
+  return null;
 }
 
 /** The released procedure reads the operation catalog directly. Its source

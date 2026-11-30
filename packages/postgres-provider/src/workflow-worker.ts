@@ -7,6 +7,7 @@ import {
 import { withTrustedRequestTransaction } from './request-context.js';
 import {
   PostgresWorkflowConsumer,
+  WorkflowDateRowsDeferred,
   withWorkflowTransaction,
 } from './workflow-consumer.js';
 import {
@@ -45,6 +46,13 @@ export class PostgresWorkflowWorker {
     for (const scope of await this.#consumer.scopes()) {
       try {
         await this.#consumer.claim(scope);
+      } catch (error) {
+        failures.push(error);
+        // X4-check 5: the claim committed and only some date rows were
+        // deferred (surfaced above); running runs still advance.
+        if (!(error instanceof WorkflowDateRowsDeferred)) continue;
+      }
+      try {
         await this.#execution.tick(scope);
       } catch (error) {
         failures.push(error);
