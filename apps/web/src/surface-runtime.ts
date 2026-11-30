@@ -70,7 +70,11 @@ import type { SurfaceList } from '../../../packages/canonical-model/src/index.js
 import { validationRefusalForOperation } from './validation-refusal.js';
 import { assertRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
+import {
+  parsePinnedOperationCatalog,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+} from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type {
   SemanticOperationGateway,
   SemanticOperationMediationAuthority,
@@ -1797,6 +1801,141 @@ async function submitSurfaceRuntimeIntentInContext(
       new URL(requestUrl, 'http://surface-runtime.local'),
     ),
   );
+  if (submission.lineFill) {
+    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    const recordId = url.searchParams.get('record');
+    const fill = recordFills(view, binding.query.sourceEntityId).find(
+      (f) => f.id === submission.lineFill,
+    );
+    if (!fill || !recordId || selection.selected.surfaceRole !== 'record')
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+    try {
+      if (submission.confirmationGrant) {
+        const result = await gateways.operationGateway.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId: fill.id,
+            idempotencyKey: submission.idempotencyKey,
+            confirmationGrant: submission.confirmationGrant,
+            input: {
+              recordId,
+              expectedRevision: Number(submission.expectedRevision),
+              arguments: { previewDigest: submission.previewDigest },
+            },
+          },
+          gateways.operationMediation.issueInvocation(view, 'UI'),
+        );
+        if (result.outcome !== 'succeeded')
+          return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+        return {
+          statusCode: 303,
+          location: url.pathname + url.search,
+          html: '',
+        };
+      }
+      const preview = await gateways.operationGateway.previewLineFill(
+        view,
+        fill.id,
+        recordId,
+      );
+      const grant = gateways.operationMediation.issueConfirmationGrant(
+        view,
+        fill.id,
+        preview.input,
+      );
+      const editor = selection.surfaces.find(
+        (s) => s.documentEditor?.parentRelationId === fill.targetLines,
+      )?.documentEditor;
+      const fields = [
+        ...(editor?.lineFields ?? []),
+        ...(editor?.lineRelations ?? []),
+      ];
+      const label = (id: string) =>
+        fields.find((f) => f.fieldId === id)?.label ??
+        id.split('.').at(-1)!.replaceAll('_', ' ');
+      const table =
+        '<table><thead><tr>' +
+        fill.map
+          .map((p) => '<th scope="col">' + escapeHtml(label(p.to)) + '</th>')
+          .join('') +
+        '</tr></thead><tbody>' +
+        preview.rows
+          .map(
+            (row) =>
+              '<tr>' +
+              fill.map
+                .map(
+                  (p) =>
+                    '<td>' +
+                    escapeHtml(
+                      String(row.values[p.to] ?? row.relations[p.to] ?? ''),
+                    ) +
+                    '</td>',
+                )
+                .join('') +
+              '</tr>',
+          )
+          .join('') +
+        '</tbody></table>';
+      const hidden = Object.entries({
+        lineFill: fill.id,
+        confirmationGrant: grant,
+        expectedRevision: preview.input.expectedRevision,
+        previewDigest: preview.input.arguments.previewDigest,
+        idempotencyKey: randomUUID(),
+      })
+        .map(
+          ([k, v]) =>
+            '<input type="hidden" name="' +
+            k +
+            '" value="' +
+            escapeHtml(String(v)) +
+            '">',
+        )
+        .join('');
+      return {
+        statusCode: 200,
+        html: shellDocument(
+          view,
+          selection.surfaces,
+          selection.navigation,
+          selection.selected,
+          '<section class="panel"><h1>Review lines to add</h1>' +
+            table +
+            '<form method="post">' +
+            hidden +
+            '<button>Confirm fill</button></form></section>',
+        ),
+      };
+    } catch (error) {
+      const messages: Record<string, string> = {
+        'lineFill.stalePreview': 'The records changed. Review the lines again.',
+        'lineFill.targetNotEmpty':
+          'This fill already has live lines on the record.',
+        'lineFill.stateRefused':
+          'The record is no longer in an editable state.',
+        'lineFill.roundsToZero': 'A nonzero quantity would round to zero.',
+        'lineFill.nonpositiveBatch': 'The template batch must be positive.',
+        'lineFill.missingOperand':
+          'A quantity needed for this fill is missing.',
+      };
+      const message =
+        error instanceof LineFillRefusal ? messages[error.code] : undefined;
+      return {
+        statusCode: 422,
+        html: shellDocument(
+          view,
+          selection.surfaces,
+          selection.navigation,
+          selection.selected,
+          '<p role="alert">' +
+            escapeHtml(message ?? 'The lines are unavailable for this fill.') +
+            '</p>',
+        ),
+      };
+    }
+  }
   if (submission.templateAction) {
     const scope = legalEntitySelectionForSurface(
       binding,
@@ -2380,6 +2519,19 @@ async function recordPopupButtons(
     : '';
 }
 
+function recordFills(
+  view: RuntimeViewContract.RequestRuntimeView,
+  entityId: string,
+) {
+  return parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).flatMap((op) =>
+    'lineFill' in op && op.lineFill?.targetEntity === entityId
+      ? [op.lineFill]
+      : [],
+  );
+}
+
 function renderSelectedSurface(
   view: RuntimeViewContract.RequestRuntimeView,
   { navigation, selected, surfaces }: SelectedSurface,
@@ -2423,6 +2575,26 @@ function renderSelectedSurface(
       view,
     }),
   );
+  const record =
+    data.status === 'READY' && selected.surfaceRole === 'record'
+      ? data.records[0]
+      : null;
+  const fills =
+    record && !record.archived
+      ? recordFills(view, record.entityId).filter((f) =>
+          f.allowedStates.some((s) => s === record.values[f.stateField]),
+        )
+      : [];
+  const fillActions = fills
+    .map(
+      (f) =>
+        '<form method="post"><button class="secondary-action" name="lineFill" value="' +
+        escapeHtml(f.id) +
+        '">Fill lines from ' +
+        escapeHtml(f.sourceLink.split('.').at(-1)!.replaceAll('_', ' ')) +
+        '</button></form>',
+    )
+    .join('');
   const pageHeading =
     selected.archetype === 'map' ||
     selected.archetype === 'board' ||
@@ -2442,7 +2614,7 @@ function renderSelectedSurface(
     !!selected.popupActions;
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}">
-      ${renderedSlots.map((result) => result.html).join('')}
+      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
   // their create dialog, and is emitted only when this response renders one.

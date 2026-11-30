@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "X20-RESOURCE-BLOCKED",
+  "entries": [
+    {
+      "name": "booking-blocked-hold-after-wait",
+      "claim": "A waiting hold reads the committed named status.",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id);",
+      "replacement": "IF TG_OP<>'INSERT' THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id); END IF;",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^a hold waiting on a status write sees the committed block$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "a hold waiting on a status write sees the committed block",
+          "expected": "the waiting hold admitted a blocked resource"
+        }
+      ]
+    },
+    {
+      "name": "booking-blocked-pool-class",
+      "claim": "Pool and class records enforce their own status.",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id);",
+      "replacement": "IF NEW.kind='unit' THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id); END IF;",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^new demand on blocked pool and class records is refused$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "new demand on blocked pool and class records is refused",
+          "expected": "new demand admitted on blocked pool"
+        }
+      ]
+    },
+    {
+      "name": "booking-blocked-kit",
+      "claim": "Kit writes apply each named resource block atomically.",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id);",
+      "replacement": "IF NEW.group_id IS NULL THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id); END IF;",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^a blocked kit member refuses the whole kit$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "a blocked kit member refuses the whole kit",
+          "expected": "kit occupied a blocked member"
+        }
+      ]
+    },
+    {
+      "name": "booking-blocked-handover",
+      "claim": "New possession is refused after the confirmed unit goes down.",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id);",
+      "replacement": "IF NEW.state<>'inUse' THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id); END IF;",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^a status block prevents handover and replacement but permits release$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "a status block prevents handover and replacement but permits release",
+          "expected": "handed over a blocked unit"
+        }
+      ]
+    },
+    {
+      "name": "booking-blocked-import",
+      "claim": "A reviewed import cannot book a planned remainder on its actual destination.",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id);",
+      "replacement": "IF NEW.import_source_key IS NULL THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id); END IF;",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^a blocked import destination refuses planned remainder but admits elapsed possession$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "a blocked import destination refuses planned remainder but admits elapsed possession",
+          "expected": "import added a blocked planned remainder"
+        }
+      ]
+    },
+    {
+      "name": "booking-blocked-snapshot",
+      "claim": "Admission cannot spend both a prior shortage allowance and a newly ready unit.",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "original": "class_check(classes,decision,class_focus,blocked_units,class_before); END IF;\n    result",
+      "replacement": "class_check(classes,decision,class_focus,north_star_internal.booking_blocked_members(t,e,r,classes),class_before); END IF;\n    result",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^a class holds one status snapshot across shortage allowance and admission$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "a class holds one status snapshot across shortage allowance and admission",
+          "expected": "three overlapping promises landed on two units"
+        }
+      ]
+    },
+    {
+      "name": "booking-blocked-class-witness",
+      "claim": "Every class witness, including the speculative pick, uses eligible members.",
+      "file": "db/migrations/0091_booking_resource_eligibility.sql",
+      "original": "AND NOT (m.unit_key=ANY(blocked_units));",
+      "replacement": ";",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^class admission and auto-pick exclude blocked members$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "class admission and auto-pick exclude blocked members",
+          "expected": "auto-pick chose an ineligible member"
+        }
+      ]
+    },
+    {
+      "name": "booking-blocked-confirm",
+      "claim": "An anonymous hold cannot confirm when it contributes to the class deficiency.",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "original": "IF served.deficiency>others.deficiency THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/booking-class-reservation.test.ts"],
+        "namePattern": "^anonymous confirmation cannot increase the class deficiency$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-class-reservation.test.ts",
+          "name": "anonymous confirmation cannot increase the class deficiency",
+          "expected": "confirmed a promise that increased deficiency"
+        }
+      ]
+    }
+  ]
+}

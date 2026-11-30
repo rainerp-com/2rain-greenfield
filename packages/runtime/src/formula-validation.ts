@@ -21,9 +21,23 @@ interface ValidationMutation {
   readonly previousRelationKeys?: Readonly<Record<string, string | null>>;
   readonly relationKeys?: Readonly<Record<string, string | null>>;
   readonly pathValues?: Readonly<Record<string, RawValues | null>>;
+  /**
+   * G13: each total a rule reads, as computed in the write: a decimal text,
+   * `null` when absent, `MALFORMED_AGGREGATE_VALUE` when a child it counts
+   * holds a value outside the evaluator's bound (fix round B5), and missing
+   * when the writer may not read it.
+   */
+  readonly aggregateValues?: Readonly<Record<string, ValidationAggregateValue>>;
   /** X3 A9: per evidence field, whether a published version is present. */
   readonly evidence?: Readonly<Record<string, boolean>>;
 }
+
+/** G13 fix round (B5): a total computed over a malformed child. */
+export const MALFORMED_AGGREGATE_VALUE = Object.freeze({
+  malformed: true,
+} as const);
+export type ValidationAggregateValue =
+  string | null | typeof MALFORMED_AGGREGATE_VALUE;
 
 interface RuleRefusal {
   readonly ruleId: string;
@@ -39,6 +53,8 @@ const unreadable = {
   status: 'refused',
   code: 'VALIDATION_OPERAND_UNREADABLE',
 } as const;
+// G13: a total the write could not read in full is unreadable, never absent.
+const unreadableTotal = unreadable;
 const malformed = {
   status: 'refused',
   code: 'VALIDATION_OPERAND_MALFORMED',
@@ -142,6 +158,24 @@ export function observeValidationRefusals(
         return related
           ? readField(related, path.fieldId, path.fieldType)
           : unreadable;
+      }
+      // G13: a total of this record, never partial: unreadable when the
+      // write could not read every child it counts.
+      const aggregate = binding.aggregates?.find(
+        (candidate) => candidate.fieldId === operand.fieldId,
+      );
+      if (aggregate) {
+        if (operand.select !== 'value') return malformed;
+        const totals = mutation.aggregateValues ?? {};
+        if (!Object.hasOwn(totals, aggregate.fieldId)) return unreadableTotal;
+        const total = totals[aggregate.fieldId];
+        // B5: a total over a malformed child is malformed, never a count.
+        if (total === MALFORMED_AGGREGATE_VALUE) return malformed;
+        return readField(
+          { [aggregate.fieldId]: total ?? null },
+          aggregate.fieldId,
+          aggregate.valueType,
+        );
       }
       if (
         binding.evidence?.some(({ fieldId }) => fieldId === operand.fieldId)
