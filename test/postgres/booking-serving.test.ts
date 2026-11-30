@@ -2,6 +2,12 @@
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {
+  BOOKING_ELIGIBILITY_OPERATION_READER,
+  BOOKING_ELIGIBILITY_QUERY_READER,
+  BOOKING_RESOURCE_BLOCK_OPERATION_READER,
+  BOOKING_RESOURCE_BLOCK_QUERY_READER,
+} from '../../packages/canonical-model/src/booking.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { withArchivedCustomizationRuntime } from '../helpers/archived-runtime-process.js';
 import { applicationBeforeStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
@@ -139,7 +145,10 @@ test(
                 );
                 assert.match(
                   answer.message ?? '',
-                  /operation-catalog requires version 20|query-catalog requires version 10/u,
+                  new RegExp(
+                    `(?:operation-catalog requires version ${String(BOOKING_RESOURCE_BLOCK_OPERATION_READER)}|query-catalog requires version ${String(BOOKING_RESOURCE_BLOCK_QUERY_READER)})\\b`,
+                    'u',
+                  ),
                 );
               } else
                 assert.deepEqual(answer, { outcome: 'exact', id: demoItem });
@@ -188,7 +197,10 @@ test(
               );
               assert.match(
                 answer.message ?? '',
-                /operation-catalog requires version 21|query-catalog requires version 11/u,
+                new RegExp(
+                  `(?:operation-catalog requires version ${String(BOOKING_ELIGIBILITY_OPERATION_READER)}|query-catalog requires version ${String(BOOKING_ELIGIBILITY_QUERY_READER)})\\b`,
+                  'u',
+                ),
               );
               const result = await f.app.runtime.entry.run(
                 { headers: { cookie: 'northstar-demo-actor=buyer' } },
