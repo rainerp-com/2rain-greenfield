@@ -277,7 +277,7 @@
       "claim": "Released lines preserve the price and exact winning revision.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "patch[policy.sourceRevisionFieldId] = winner?.revision ?? null;",
-      "replacement": "patch[policy.sourceRevisionFieldId] = null;",
+      "replacement": "patch[policy.sourceRevisionFieldId] = winner ? '99999999' : null;",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
@@ -377,6 +377,24 @@
           "file": "test/postgres/price-lists.test.ts",
           "name": "G15 prices and evidence follow the declared sources through the generic record effect",
           "expected": "an edit matched a line inserted after authorization"
+        }
+      ]
+    },
+    {
+      "name": "g15-verifier-null-revision",
+      "claim": "The revision exclusion probe refuses a null revision from the writer.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "patch[policy.sourceRevisionFieldId] = winner?.revision ?? null;",
+      "replacement": "patch[policy.sourceRevisionFieldId] = null;",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "create read-back did not supply the source revision for northstar.app:field.sales_order_line_price_source_revision"
         }
       ]
     }
