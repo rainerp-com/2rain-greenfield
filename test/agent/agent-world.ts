@@ -51,7 +51,6 @@ export function seededId(name: string): string {
 export interface AgentWorld {
   readonly compiledApplication?: unknown;
   readonly runtime: ComposedApplicationRuntime;
-  readonly compiledApplication?: unknown;
   readonly databaseName: string;
   readonly databaseUrl: string;
   readonly tenantSlug: string;
