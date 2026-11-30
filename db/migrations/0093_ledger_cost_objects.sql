@@ -249,7 +249,7 @@ DECLARE catalog jsonb; storage jsonb; BEGIN
 -- One economic plan for confirmation and guarded posting. Labels stay outside
 -- the digest. A Ready revision freezes the stored link and the line set.
 CREATE FUNCTION north_star_internal.ledger_manual_plan(released uuid,operation text,company uuid,draft_id uuid,
-  expected_revision bigint,reviewing boolean,OUT revision bigint,OUT currency text,OUT civil text,OUT lines jsonb,
+  expected_revision bigint,reviewing boolean,OUT revision bigint,OUT state text,OUT currency text,OUT civil text,OUT lines jsonb,
   OUT rows jsonb,OUT posting_digest text) RETURNS record
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid := north_star_internal.trusted_environment_id();
@@ -344,7 +344,7 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
     IF cost_link IS NOT NULL THEN member := member || jsonb_build_object('expectedRoleId',account_role); END IF;
     lines := lines || jsonb_build_array(jsonb_build_object('accountId', account, 'side', side,
       'amount', north_star_internal.ledger_minor_units((line->>'amount')::numeric, minor)) || member); END LOOP;
-  revision := doc.revision; currency := doc.currency; civil := doc.civil;
+  revision := doc.revision; state := doc.state; currency := doc.currency; civil := doc.civil;
   IF cost_link IS NOT NULL THEN
     posting_digest := encode(sha256(convert_to(jsonb_build_array(company,draft_id,revision,civil,currency,lines)::text,'UTF8')),'hex'); END IF;
   RETURN; END $$;
