@@ -385,6 +385,9 @@ input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.shell-searc
 input::placeholder,textarea::placeholder{color:var(--faint)}
 .form-fields input[type="checkbox"]{width:16px;height:16px;min-height:16px;padding:0;justify-self:start;margin:6px 0;accent-color:var(--accent)}
 .form-fields .form-empty-intent{padding-top:4px}
+.form-empty-intent>summary{width:max-content;color:var(--accent-text);font-size:12px;cursor:pointer}
+.form-empty-intent>label{margin-top:4px}
+.form-field__required::after{content:" *" / ""}
 .form-unavailable-value{display:block;padding:7px 9px;border:1px solid var(--rule);border-radius:4px;background:var(--sunk);color:var(--muted);font-size:12px}
 .form-unavailable-value code{color:var(--ink);overflow-wrap:anywhere}
 .field-error{display:block;margin-top:4px;color:var(--blocked);font-size:12px;font-weight:500;letter-spacing:normal;text-transform:none}
@@ -869,6 +872,10 @@ main{padding:14px max(16px,env(safe-area-inset-left,0px)) 40px}
 .navigation-tree>li>.navigation-group>summary,.navigation-children .navigation-group>summary{min-height:44px;margin-top:0;padding:4px 8px;color:var(--ink-2);font-size:13px;font-weight:500;cursor:pointer}
 .navigation-group>summary .nav-arrow{display:block}
 .sidebar a,.navigation-children a,.navigation-settings>summary{min-height:44px}
+/* A record form's command bar is the sticky bottom action bar: after the
+   fields, thumb-reachable, its primary action full width (UX-FORM-QUIET). */
+.command-bar:has(>[data-record-form-save]){order:1;position:sticky;bottom:0;z-index:7;padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--rule);background:var(--paper);box-shadow:var(--shadow-bar)}
+.command-bar>[data-record-form-save]{flex:1 1 100%;min-height:44px}
 
 /* The table keeps its cells and header associations. Only the compact row
    changes layout: one header, then inline label/value facts that wrap as pairs. */

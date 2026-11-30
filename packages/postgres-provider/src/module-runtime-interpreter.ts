@@ -8273,6 +8273,22 @@ function validateMutationInput(
           field.fieldId,
         );
       }
+      // UX-FORM-QUIET: a required text field is not stated by blank text on
+      // create. Every caller -- form, API, workflow, AI operator -- reaches
+      // this seam, so none can store a record whose required text is "".
+      const value = input.patch[field.fieldId];
+      if (
+        field.required &&
+        field.fieldKind === 'textFieldType' &&
+        typeof value === 'string' &&
+        value.trim() === ''
+      ) {
+        throw failure(
+          'MODULE_REQUIRED_FIELD_MISSING',
+          'required operation input field is blank',
+          field.fieldId,
+        );
+      }
     }
   }
   const relations = new Map(
