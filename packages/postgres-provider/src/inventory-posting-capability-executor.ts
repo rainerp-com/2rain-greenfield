@@ -39,7 +39,10 @@ import {
   type InventoryAdjustmentPostingCommandV1,
   type InventoryTransferPostingCommandV1,
 } from './inventory-posting-service.js';
-import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  ModuleRuntimeInterpreterError,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import {
   executeStockCountChange,
@@ -212,7 +215,12 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       )
         return unavailable();
     } catch (error) {
-      if (error instanceof SemanticQueryPolicyDeniedError) return unavailable();
+      if (
+        error instanceof SemanticQueryPolicyDeniedError ||
+        (error instanceof ModuleRuntimeInterpreterError &&
+          error.code === 'MODULE_LEGAL_ENTITY_READ_SCOPE_NOT_FOUND')
+      )
+        return unavailable();
       throw error;
     }
     return hydrateInventoryDraft(

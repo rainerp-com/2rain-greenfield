@@ -125,8 +125,8 @@
       "name": "x22-retained-coverage",
       "claim": "Cutover discovers retained tables independently of the new trigger.",
       "file": "db/migrations/0095_stock_accounting_rails.sql",
-      "original": "UNION SELECT tr.tgrelid FROM pg_trigger tr JOIN pg_class cl ON cl.oid=tr.tgrelid\n      WHERE tr.tgfoid='north_star_internal.reserve_inventory_movement_effect()'::regprocedure",
-      "replacement": "UNION SELECT tr.tgrelid FROM pg_trigger tr JOIN pg_class cl ON cl.oid=tr.tgrelid\n      WHERE tr.tgfoid='north_star_internal.stock_movement_complete()'::regprocedure",
+      "original": "WHERE tr.tgfoid IN ('north_star_internal.reserve_inventory_movement_effect()'::regprocedure,\n                           'north_star_internal.stock_movement_complete()'::regprocedure)",
+      "replacement": "WHERE tr.tgfoid='north_star_internal.stock_movement_complete()'::regprocedure",
       "test": {
         "files": ["test/postgres/stock-accounting-rails.test.ts"]
       },

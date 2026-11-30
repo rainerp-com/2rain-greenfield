@@ -94,7 +94,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   -- of the completeness constraint. Check both parents and their writable partitions.
   FOR movement_rel IN SELECT format('north_star_module.%I',movement_table)::regclass
     UNION SELECT tr.tgrelid FROM pg_trigger tr JOIN pg_class cl ON cl.oid=tr.tgrelid
-      WHERE tr.tgfoid='north_star_internal.reserve_inventory_movement_effect()'::regprocedure
+      WHERE tr.tgfoid IN ('north_star_internal.reserve_inventory_movement_effect()'::regprocedure,
+                           'north_star_internal.stock_movement_complete()'::regprocedure)
         AND NOT cl.relispartition AND cl.relnamespace='north_star_module'::regnamespace LOOP
     IF EXISTS (SELECT FROM (SELECT movement_rel AS relid UNION SELECT relid FROM pg_partition_tree(movement_rel)) family
       WHERE NOT EXISTS (SELECT FROM pg_trigger tr WHERE tr.tgrelid=family.relid

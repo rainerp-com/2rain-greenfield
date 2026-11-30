@@ -558,8 +558,8 @@ export class SemanticOperationMediationAuthority {
     if (
       isRegisteredCapabilityOperation(definition) &&
       (declaresJournalCostObject(definition) ||
-        declaresDocumentStock(definition) ||
-        reviewsStockTransfer(definition)) &&
+        reviewsStockTransfer(definition) ||
+        declaresDocumentStock(definition)) &&
       reviewed !== reviewedGrant
     )
       throw new SemanticOperationConfirmationRequiredError(operationId);

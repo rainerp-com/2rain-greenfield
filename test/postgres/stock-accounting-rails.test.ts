@@ -16,6 +16,7 @@ test(
         pool,
         scope,
         world,
+        field,
         review,
         post,
         runtime,
@@ -114,6 +115,10 @@ test(
           );
           await t.test('enrolment rejects existing movements', () =>
             inTransaction(async () => {
+              // A layout still carrying only the accounting constraint is also retained.
+              await db.query(
+                'DROP TRIGGER reserve_effect ON north_star_module.retained_movements',
+              );
               await legacy(db);
               await assert.rejects(
                 enrol(),
@@ -344,6 +349,64 @@ test(
             },
           );
           await t.test(
+            'a confirmed internal transfer has two facts and one neutral outcome',
+            async () => {
+              const reviewed = await confirm(
+                await command('transfer', second.recordId),
+              );
+              const key = randomUUID();
+              const [first, competing] = await Promise.all([
+                submit(reviewed, key),
+                submit(reviewed),
+              ]);
+              const retried = await submit(reviewed, key);
+              assert.equal(first.outcome, 'succeeded');
+              assert.ok(
+                first.trust?.invocationId &&
+                  first.trust.changeDocumentId &&
+                  first.trust.domainEventId &&
+                  first.trust.outboxId,
+              );
+              for (const result of [competing, retried]) {
+                assert.equal(result.outcome, 'succeeded');
+                assert.deepEqual(result.trust, first.trust);
+              }
+              const stored = await db.query(
+                `SELECT
+                (SELECT count(*)::int FROM platform.inventory_movement_facts WHERE transaction_id=$1) AS facts,
+                (SELECT count(*)::int FROM platform.stock_accounting_obligations WHERE transaction_id=$1) AS obligations,
+                (SELECT count(*)::int FROM platform.stock_accounting_outcomes WHERE transaction_id=$1) AS outcomes`,
+                [reviewed.review.input.recordId],
+              );
+              assert.deepEqual(stored.rows, [
+                { facts: 2, obligations: 1, outcomes: 1 },
+              ]);
+              const result = await db.query(
+                `SELECT o.disposition,array_agg(m.effect ORDER BY m.effect) AS effects,sum(m.quantity_delta)=0 AS neutral
+          FROM platform.inventory_movement_facts m JOIN platform.stock_accounting_obligations b USING(tenant_id,environment_id,company_id,transaction_id)
+          JOIN platform.stock_accounting_outcomes o USING(tenant_id,environment_id,company_id,transaction_id)
+          WHERE (m.tenant_id,m.environment_id,m.company_id)=($1,$2,$3) GROUP BY o.transaction_id,o.disposition`,
+                keys,
+              );
+              assert.deepEqual(result.rows, [
+                {
+                  disposition: 'neutralTransfer',
+                  effects: ['transferIn', 'transferOut'],
+                  neutral: true,
+                },
+              ]);
+              assert.equal(
+                (
+                  await db.query(
+                    'SELECT FROM platform.ledger_entries WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)',
+                    keys,
+                  )
+                ).rowCount,
+                0,
+              );
+            },
+          );
+          await t.test(
             'confirmation refuses a transfer line added at the same header revision',
             async () => {
               const record = await command('transfer', second.recordId);
@@ -436,6 +499,22 @@ test(
               const record = await command('transfer', second.recordId);
               const beforeRestriction = await confirm(record);
               const allowed = randomUUID();
+              assert.equal(
+                (
+                  await world.invoke('legal_entity_create', {
+                    recordId: allowed,
+                    relations: {},
+                    values: {
+                      [field('legal_entity_name')]: 'Permitted company',
+                      [field('legal_entity_code')]: 'PERMITTED',
+                      [field('legal_entity_is_default')]: false,
+                      [field('legal_entity_status')]:
+                        ns + 'option.legal_entity_status_active',
+                    },
+                  })
+                ).outcome,
+                'succeeded',
+              );
               const principal = await runtime.entry.run(
                 manager,
                 async (view) => view.principalId,
@@ -483,54 +562,6 @@ test(
               const retry = await submit(reviewed, key);
               assert.equal(retry.outcome, 'succeeded');
               assert.deepEqual(retry.trust, posted.trust);
-            },
-          );
-          await t.test(
-            'a confirmed internal transfer has two facts and one neutral outcome',
-            async () => {
-              const reviewed = await confirm(
-                await command('transfer', second.recordId),
-              );
-              const key = randomUUID();
-              const [first, competing] = await Promise.all([
-                submit(reviewed, key),
-                submit(reviewed),
-              ]);
-              const retried = await submit(reviewed, key);
-              assert.equal(first.outcome, 'succeeded');
-              assert.ok(
-                first.trust?.invocationId &&
-                  first.trust.changeDocumentId &&
-                  first.trust.domainEventId &&
-                  first.trust.outboxId,
-              );
-              for (const result of [competing, retried]) {
-                assert.equal(result.outcome, 'succeeded');
-                assert.deepEqual(result.trust, first.trust);
-              }
-              const result = await db.query(
-                `SELECT o.disposition,array_agg(m.effect ORDER BY m.effect) AS effects,sum(m.quantity_delta)=0 AS neutral
-          FROM platform.inventory_movement_facts m JOIN platform.stock_accounting_obligations b USING(tenant_id,environment_id,company_id,transaction_id)
-          JOIN platform.stock_accounting_outcomes o USING(tenant_id,environment_id,company_id,transaction_id)
-          WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=($1,$2,$3,$4) GROUP BY o.transaction_id,o.disposition`,
-                [...keys, reviewed.review.input.recordId],
-              );
-              assert.deepEqual(result.rows, [
-                {
-                  disposition: 'neutralTransfer',
-                  effects: ['transferIn', 'transferOut'],
-                  neutral: true,
-                },
-              ]);
-              assert.equal(
-                (
-                  await db.query(
-                    'SELECT FROM platform.ledger_entries WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)',
-                    keys,
-                  )
-                ).rowCount,
-                0,
-              );
             },
           );
         } finally {
