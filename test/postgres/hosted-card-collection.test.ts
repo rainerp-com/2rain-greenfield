@@ -10,6 +10,10 @@ import {
   renderSurfaceRuntimeWithData,
   submitSurfaceRuntimeIntent,
 } from '../../apps/web/src/surface-runtime.js';
+import {
+  archivedRuntimeRead,
+  withArchivedCustomizationRuntime,
+} from '../helpers/archived-runtime-process.js';
 import { scoped } from '../../apps/api/src/staff-identity.js';
 import { applyStaffDecision } from '../../apps/api/src/staff-decisions.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
@@ -134,6 +138,29 @@ test('hosted card collection settles a declared invoice', async () => {
           work,
         );
       try {
+        const grants = await pool.query<{
+          role: string;
+          attest: boolean;
+          book: boolean;
+          write: boolean;
+        }>(
+          `SELECT role,
+          has_function_privilege(role,'platform.card_attest(uuid,uuid,uuid,text,text,uuid,uuid,uuid,bigint,text,timestamptz)','EXECUTE') AS attest,
+          has_function_privilege(role,'platform.card_complete(uuid)','EXECUTE') AS book,
+          has_table_privilege(role,'platform.card_settlements','INSERT') AS write
+          FROM unnest($1::text[]) role`,
+          [roles],
+        );
+        assert.deepEqual(
+          grants.rows.map((g) => [g.attest, g.book, g.write]),
+          [
+            [false, false, false],
+            [false, false, false],
+            [true, false, false],
+            [false, true, false],
+          ],
+          'inbox or money authority escaped its service login',
+        );
         const actor = await run(async (v) => v.principalId);
         const { tenant, environment } = (
           await pool.query<{ tenant: string; environment: string }>(
@@ -336,6 +363,30 @@ test('hosted card collection settles a declared invoice', async () => {
                     ).rows[0],
                 )
               ).due as string;
+            await pool.query(
+              "CREATE FUNCTION public.test_card_abort_intent() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'card.abortIntent'; END $$",
+            );
+            await pool.query(
+              "CREATE TRIGGER test_card_abort_intent BEFORE INSERT ON platform.trust_outbox FOR EACH ROW WHEN (NEW.action_id='northstar.openitem:operation.confirm_collection') EXECUTE FUNCTION public.test_card_abort_intent()",
+            );
+            await assert.rejects(
+              confirm('cardCollection', occurrence),
+              /card.abortIntent/u,
+            );
+            assert.equal(
+              await dispatchHostedLink(pools[1]!, scope, provider),
+              false,
+              'rolled-back confirmation reached the provider',
+            );
+            assert.equal(
+              (await readdir(files)).length,
+              0,
+              'rolled-back intent created a checkout',
+            );
+            await pool.query(
+              'DROP TRIGGER test_card_abort_intent ON platform.trust_outbox',
+            );
+            await pool.query('DROP FUNCTION public.test_card_abort_intent()');
             await confirm('cardCollection', occurrence);
             const uncertain = {
               lookup: async () => null,
@@ -1139,81 +1190,108 @@ test('hosted card collection settles a declared invoice', async () => {
             );
             const rolled = await sent();
             const oldInbox = await incoming(rolled.event);
-            const parent = await createComposedApplicationRuntime({
-              ...runtimeOptions,
-              releaseSelection: {
-                kind: 'rollback',
-                targetReleaseRoot: lineage.parentRoot,
-              },
-            });
-            try {
-              assert.equal(parent.releaseRoot, lineage.parentRoot);
-              assert.equal(
-                await completeHostedCapture(pools[3]!, oldInbox),
-                'review',
-                'rollback allowed an old collection to book',
-              );
-              assert.ok(
-                (await queue()).some(
-                  (r) =>
-                    r.inbox === oldInbox && r.reason === 'card.releaseChanged',
-                ),
-                'rollback hid pending funds',
-              );
-              const { receipt: funded } = (
-                await pool.query<{ receipt: string }>(
-                  'SELECT receipt FROM platform.card_collections WHERE occurrence=$1',
-                  [rolled.id],
-                )
-              ).rows[0]!;
-              const creditTable = await layout(rolled.id, 'source');
-              assert.match(creditTable, /^[a-z0-9_]+$/u);
-              await assert.rejects(
-                scoped(pools[0]!, account.realm, async (client) => {
-                  await client.query(
-                    'SET LOCAL ROLE north_star_module_runtime',
-                  );
-                  await client.query(
-                    'UPDATE north_star_module."' +
-                      creditTable +
-                      '" SET revision=revision+1 WHERE record_id=$1',
-                    [funded],
-                  );
-                }),
-                /card.protectedReceipt/u,
-                'raw update reached the funded draft after rollback',
-              );
-              const priorWorld = worldOver(
-                parent,
-                String(connection.database),
-                url,
-                slug,
-              );
-              const plan = await previewPosting(
-                pool,
-                priorWorld,
-                'custom_receipt_action_issue',
-                funded,
-                COMPANY,
-              );
-              const issue = await priorWorld
-                .invoke('custom_receipt_action_issue', {
-                  recordId: funded,
-                  expectedRevision: 1,
-                  arguments: {
-                    total: '168',
-                    postingDigest: plan.postingDigest,
+            await withArchivedCustomizationRuntime(
+              'aee8e3f216b12cf2fe289d0fc78549f6dec518f8',
+              async (old) => {
+                const previous = () =>
+                  archivedRuntimeRead(old, {
+                    databaseUrl: url,
+                    identity: {
+                      tenantId: tenant,
+                      environmentId: environment,
+                      principalId: actor,
+                    },
+                  });
+                const refusal = await previous();
+                assert.equal(refusal.outcome, 'refused');
+                assert.match(
+                  refusal.message ?? '',
+                  /operation-catalog requires version 26 and this runtime supports 25/u,
+                  'previous reader served a hosted collection',
+                );
+                const parent = await createComposedApplicationRuntime({
+                  ...runtimeOptions,
+                  releaseSelection: {
+                    kind: 'rollback',
+                    targetReleaseRoot: lineage.parentRoot,
                   },
-                })
-                .catch((err: unknown) => String(err));
-              assert.match(
-                JSON.stringify(issue),
-                /card.protectedReceipt/u,
-                'rollback admitted an unfunded receipt',
-              );
-            } finally {
-              await parent.close();
-            }
+                });
+                try {
+                  assert.equal(parent.releaseRoot, lineage.parentRoot);
+                  assert.equal(
+                    (await previous()).outcome,
+                    'loaded',
+                    'previous reader refused the roles-only parent',
+                  );
+                  assert.equal(
+                    await completeHostedCapture(pools[3]!, oldInbox),
+                    'review',
+                    'rollback allowed an old collection to book',
+                  );
+                  assert.ok(
+                    (await queue()).some(
+                      (r) =>
+                        r.inbox === oldInbox &&
+                        r.reason === 'card.releaseChanged',
+                    ),
+                    'rollback hid pending funds',
+                  );
+                  const { receipt: funded } = (
+                    await pool.query<{ receipt: string }>(
+                      'SELECT receipt FROM platform.card_collections WHERE occurrence=$1',
+                      [rolled.id],
+                    )
+                  ).rows[0]!;
+                  const creditTable = await layout(rolled.id, 'source');
+                  assert.match(creditTable, /^[a-z0-9_]+$/u);
+                  await assert.rejects(
+                    scoped(pools[0]!, account.realm, async (client) => {
+                      await client.query(
+                        'SET LOCAL ROLE north_star_module_runtime',
+                      );
+                      await client.query(
+                        'UPDATE north_star_module."' +
+                          creditTable +
+                          '" SET revision=revision+1 WHERE record_id=$1',
+                        [funded],
+                      );
+                    }),
+                    /card.protectedReceipt/u,
+                    'raw update reached the funded draft after rollback',
+                  );
+                  const priorWorld = worldOver(
+                    parent,
+                    String(connection.database),
+                    url,
+                    slug,
+                  );
+                  const plan = await previewPosting(
+                    pool,
+                    priorWorld,
+                    'custom_receipt_action_issue',
+                    funded,
+                    COMPANY,
+                  );
+                  const issue = await priorWorld
+                    .invoke('custom_receipt_action_issue', {
+                      recordId: funded,
+                      expectedRevision: 1,
+                      arguments: {
+                        total: '168',
+                        postingDigest: plan.postingDigest,
+                      },
+                    })
+                    .catch((err: unknown) => String(err));
+                  assert.match(
+                    JSON.stringify(issue),
+                    /card.protectedReceipt/u,
+                    'rollback admitted an unfunded receipt',
+                  );
+                } finally {
+                  await parent.close();
+                }
+              },
+            );
             await pool.query(
               'UPDATE platform.current_policy_memberships SET revoked_at=clock_timestamp() WHERE membership_id=$1',
               [account.membership],

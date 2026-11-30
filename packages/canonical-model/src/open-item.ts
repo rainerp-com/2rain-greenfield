@@ -1220,11 +1220,14 @@ export function bindOpenItems(
       issue.item.posting.counterRole.defaultRoleId !==
         'northstar.ledger:role.undeposited_funds' ||
       issue.item.posting.counterRole.allowedRoleIds.length !== 1 ||
-      applications.filter(
-        (candidate) =>
-          candidate.sourceRelationId === app.sourceRelationId &&
-          candidate.targetRelationId === app.targetRelationId,
-      ).length !== 1 ||
+      applications.filter((candidate) => {
+        const ends = operationBindings.get(candidate.applyOperationId);
+        return (
+          ends?.bindingVersion === 'openItem.apply/v1' &&
+          ends.source.entityId === receipt.entityId &&
+          ends.target.entityId === apply.target.entityId
+        );
+      }).length !== 1 ||
       apply.source.scale > 2 ||
       collectionReceipts.has(receipt.entityId)
     )

@@ -13,6 +13,7 @@ import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
   NOTE,
   RECEIPT,
+  ISSUE_RECEIPT,
   CREDIT,
   ISSUE_NOTE,
   APPLY,
@@ -399,4 +400,42 @@ test('hosted collection pins the released credit, debit, application and exact r
     'refused',
     'non-clearing receipt accepted',
   );
+});
+
+test('one hosted collection binder resolves five businesses by their declared record and operation IDs', () => {
+  const { authored } = openItemAuthored({
+    posting: true,
+    hostedCollection: true,
+  });
+  for (const prefix of [
+    'repair',
+    'distribution',
+    'fabrication',
+    'freight',
+    'field_service',
+  ]) {
+    const rename = (value: string) =>
+      value
+        .replaceAll('custom_fee_note', prefix + '_charge')
+        .replaceAll('custom_receipt', prefix + '_tender');
+    const definition = normalizeApplicationPackage(
+      JSON.parse(rename(JSON.stringify(authored))),
+    );
+    const result = bindOpenItems(definition);
+    assert.equal(
+      result.status,
+      'bound',
+      prefix + ': ' + JSON.stringify(result),
+    );
+    const operation = result.binding.operations.get(rename(APPLY));
+    assert.ok(
+      operation?.bindingVersion === 'openItem.apply/v1' &&
+        operation.cardCollection,
+    );
+    assert.deepEqual(
+      [operation.source.entityId, operation.target.entityId],
+      [rename(RECEIPT), rename(NOTE)],
+    );
+    assert.equal(operation.cardCollection.receiptIssue, rename(ISSUE_RECEIPT));
+  }
 });
