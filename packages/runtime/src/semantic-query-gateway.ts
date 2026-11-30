@@ -8,6 +8,7 @@ import {
   WindowRequestSchema,
   type ResourceWindowPage,
 } from '../../canonical-model/src/resource-window.js';
+import { unconditionalTimelineFilter } from '../../canonical-model/src/resource-timeline.js';
 import {
   BOOKING_WINDOW_BINDING,
   BOOKING_WINDOW_CAPABILITY,
@@ -1283,8 +1284,7 @@ export class SemanticQueryGateway {
       if (timeline.body.sources[0]?.kind === 'bookingSlot') {
         if (
           filterPlans.length ||
-          definition.filter.kind !== 'booleanPredicate' ||
-          definition.filter.value !== true
+          !unconditionalTimelineFilter(definition.filter)
         )
           return unsupportedQueryResult(
             request.queryId,

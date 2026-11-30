@@ -59,6 +59,7 @@ export async function readBookingWindow(
 ): Promise<SemanticQueryResultEnvelope> {
   const args = req.arguments as Record<string, unknown>;
   const ask = WindowRequestSchema.parse(args.resourceWindow);
+  const { days = 1, rows: requestedRows = 20, segments = 100 } = ask;
   const d = req.definition;
   if (
     !req.windowAuthority ||
@@ -95,7 +96,7 @@ export async function readBookingWindow(
     civilDay(Date.parse(day.date + 'T00:00:00Z') + 86400000 * n);
   const end = calendarWindow(
     'day',
-    shift(ask.days),
+    shift(days),
     cal.zone,
     cal.boundary,
     cal.clock.valueOf(),
@@ -112,7 +113,7 @@ export async function readBookingWindow(
     cal.version,
     ask.company,
     day.date,
-    ask.days,
+    days,
     ask.slots,
     ask.ids ?? null,
     ask.ownerFields,
@@ -139,8 +140,8 @@ export async function readBookingWindow(
     date: day.date,
     start: new Date(day.startInstant).toISOString(),
     end: new Date(end).toISOString(),
-    previous: shift(-ask.days),
-    nextDate: shift(ask.days),
+    previous: shift(-days),
+    nextDate: shift(days),
     readInstant: cal.clock.toISOString(),
   };
   const result = (): SemanticQueryResultEnvelope => ({
@@ -177,7 +178,7 @@ export async function readBookingWindow(
         pos?.recordId ?? null,
         pos?.at ?? null,
         pos?.key ?? null,
-        Math.min(d.maximumResultCount, ask.segments),
+        Math.min(d.maximumResultCount, segments),
         after,
         rows,
         ask.resourceLabel,
@@ -190,7 +191,7 @@ export async function readBookingWindow(
     return BookingWindowAnswerSchema.parse(value?.answer);
   };
   let rowAfter = cursor?.rowAfter ?? null;
-  let rows = cursor?.rows ?? Math.min(d.maximumResultCount, ask.rows);
+  let rows = cursor?.rows ?? Math.min(d.maximumResultCount, requestedRows);
   let answer = await load(rowAfter, cursor?.position ?? null, rows);
   const snapshot = (a: typeof answer) =>
     traversalHash([
@@ -206,7 +207,7 @@ export async function readBookingWindow(
   }
   if (cursor && !cursor.position) {
     rowAfter = answer.resources.at(-1)?.recordId ?? null;
-    rows = Math.min(d.maximumResultCount, ask.rows);
+    rows = Math.min(d.maximumResultCount, requestedRows);
     answer = await load(rowAfter, null, rows);
   }
   page.resources = answer.resources;

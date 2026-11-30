@@ -4,7 +4,7 @@ const id = z.string().min(1).max(180);
 export const WindowRequestSchema = z.strictObject({
   company: z.uuid(),
   date: z.iso.date().optional(),
-  days: z.int().min(1).max(31).default(1),
+  days: z.int().min(1).max(31).optional(),
   slots: z.array(id).min(1).max(20),
   resourceLabel: id,
   ownerFields: z.array(id).min(1).max(4),
@@ -12,8 +12,8 @@ export const WindowRequestSchema = z.strictObject({
     .record(id, z.string().max(240))
     .refine((f) => Object.keys(f).length <= 8),
   ids: z.array(z.uuid()).min(1).max(20).optional(),
-  rows: z.int().min(1).max(20).default(20),
-  segments: z.int().min(1).max(100).default(100),
+  rows: z.int().min(1).max(20).optional(),
+  segments: z.int().min(1).max(100).optional(),
   cursor: z.string().max(4096).optional(),
   viewRevision: z.uuid().optional(),
 });

@@ -1,0 +1,22 @@
+{
+  "packet": "X17-DISPATCH-S1",
+  "rationale": {
+    "unobserved": "The five opt-in tenant definitions and their served journeys exercise the timeline axes, source versions and variants, collection scopes, dates, end convention and typed slot bindings.",
+    "observedOutsideRelationScope": "The first-party sample projections omit the optional timeline member."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].timeline.$presence",
+    "authoredLanguage:$.surfaces[].timeline.body.axis.kind",
+    "authoredLanguage:$.surfaces[].timeline.body.listQuery.companyScope",
+    "authoredLanguage:$.surfaces[].timeline.body.listQuery.tier",
+    "authoredLanguage:$.surfaces[].timeline.body.sources[].interval.boundaryRule",
+    "authoredLanguage:$.surfaces[].timeline.body.sources[].interval.end.granularity",
+    "authoredLanguage:$.surfaces[].timeline.body.sources[].interval.endConvention",
+    "authoredLanguage:$.surfaces[].timeline.body.sources[].interval.kind",
+    "authoredLanguage:$.surfaces[].timeline.body.sources[].interval.start.granularity",
+    "authoredLanguage:$.surfaces[].timeline.body.sources[].kind",
+    "authoredLanguage:$.surfaces[].timeline.body.sources[].version",
+    "authoredLanguage:$.surfaces[].timeline.body.version",
+    "authoredLanguage:$.surfaces[].timeline.predecessor"
+  ]
+}
