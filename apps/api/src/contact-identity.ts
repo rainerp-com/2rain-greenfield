@@ -162,11 +162,13 @@ export class ContactIdentity {
     );
     const row = rows[0];
     check(row?.terms && row.now);
-    const exp = deadline ?? row.now + Number(row.terms.hours) * 3600;
+    const lifetime =
+      choice.action === 'recover' || choice.action === 'enroll-start'
+        ? 900
+        : Number(row.terms.hours) * 3600;
+    const exp = deadline ?? row.now + lifetime;
     check(
-      Number.isSafeInteger(exp) &&
-        exp > row.now &&
-        exp <= row.now + Number(row.terms.hours) * 3600,
+      Number.isSafeInteger(exp) && exp > row.now && exp <= row.now + lifetime,
     );
     const reviewed = digest(JSON.stringify([row.terms, exp])).toString('hex');
     return { terms: row.terms, deadline: exp, reviewed };

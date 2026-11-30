@@ -235,6 +235,24 @@
           "expected": "unassigned staff saw a contact access event"
         }
       ]
+    },
+    {
+      "name": "x14-active-predecessor",
+      "claim": "An invitation can replace only a predecessor still valid under its original release fence.",
+      "file": "db/migrations/0098_customer_link_views.sql",
+      "original": "IF action='reissue' AND (platform.contact_live_grant(prior,epoch,a.account_id)).grant_id IS NULL",
+      "replacement": "IF false AND action='reissue' AND (platform.contact_live_grant(prior,epoch,a.account_id)).grant_id IS NULL",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "a fenced predecessor was reissued"
+        }
+      ]
     }
   ]
 }

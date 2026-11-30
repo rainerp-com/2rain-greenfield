@@ -152,11 +152,12 @@ export class PostgresDocumentGateway implements DocumentGateway {
           definitionId: string;
           event: string;
           actor: string;
+          actorLabel: string | null;
           grant: string | null;
           version: string | null;
           at: Date;
         }>(
-          'SELECT definition_id AS "definitionId",event_type AS event,actor_id AS actor,grant_id AS "grant",version_id AS version,occurred_at AS at FROM platform.contact_record_activity($1,$2,$3)',
+          'SELECT definition_id AS "definitionId",event_type AS event,actor_id AS actor,actor_label AS "actorLabel",grant_id AS "grant",version_id AS version,occurred_at AS at FROM platform.contact_record_activity($1,$2,$3)',
           [record.scope, record.entity.entityId, record.recordId],
         );
         const commands = [];

@@ -322,6 +322,7 @@ DECLARE co uuid:=(terms->>'company')::uuid; definition text:=terms->>'definition
   observed:=platform.staff_observed_time();
   IF current_terms IS NULL OR current_terms<>terms OR observed IS NULL THEN RETURN NULL; END IF;
   IF action IN ('enroll-start','recover') THEN
+    IF deadline IS NULL OR deadline<=observed OR deadline>observed+interval '15 minutes' THEN RETURN NULL; END IF;
     IF action='recover' THEN
       UPDATE platform.contact_accounts SET generation=generation+1 WHERE (tenant_id,environment_id,company_id,account_id)=(t,e,co,account)
         RETURNING generation INTO gen;
@@ -331,7 +332,7 @@ DECLARE co uuid:=(terms->>'company')::uuid; definition text:=terms->>'definition
         RETURNING account_id,generation INTO account,gen; END IF;
     INSERT INTO platform.contact_enrollments(tenant_id,environment_id,company_id,account_id,token_digest,generation,issuer_id,
       issued_at,expires_at,definition_id,record_id,release_id,fence,restore_generation)
-      VALUES(t,e,co,account,enrollment,gen,actor,observed,observed+interval '15 minutes',definition,record_key,
+      VALUES(t,e,co,account,enrollment,gen,actor,observed,deadline,definition,record_key,
         active_release,(terms->>'fence')::bigint,epoch);
     INSERT INTO platform.contact_access_events(tenant_id,environment_id,company_id,event_type,actor_id,account_id,issuer_id,
       entity_id,record_id,definition_id,release_id) VALUES(t,e,co,action,actor,account,actor,terms->>'entity',record_key,definition,active_release);
@@ -384,10 +385,15 @@ GRANT EXECUTE ON FUNCTION platform.contact_staff_terms(uuid,uuid,bytea,uuid,text
   platform.contact_complete_enrollment(uuid,uuid,bytea,uuid,text,bytea,bigint,boolean) TO north_star_identity;
 
 CREATE FUNCTION platform.contact_record_activity(co uuid,entity text,record_key uuid)
-RETURNS TABLE(event_id uuid,event_type text,actor_id uuid,grant_id uuid,version_id uuid,occurred_at timestamptz,definition_id text)
+RETURNS TABLE(event_id uuid,event_type text,actor_id uuid,grant_id uuid,version_id uuid,occurred_at timestamptz,definition_id text,actor_label text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT ev.event_id,ev.event_type,ev.actor_id,ev.grant_id,ev.version_id,ev.occurred_at,ev.definition_id FROM platform.document_identity() i
+  SELECT ev.event_id,ev.event_type,ev.actor_id,ev.grant_id,ev.version_id,ev.occurred_at,ev.definition_id,
+    coalesce(staff.display_name,platform.contact_record_caption(ev.tenant_id,ev.environment_id,co,ca.contact_type,ca.contact_id,p.release_id))
+    FROM platform.document_identity() i
     JOIN platform.contact_access_events ev USING(tenant_id,environment_id)
+    JOIN platform.active_release_pointers p USING(tenant_id,environment_id)
+    LEFT JOIN platform.staff_accounts staff ON (staff.tenant_id,staff.environment_id,staff.principal_id)=(ev.tenant_id,ev.environment_id,ev.actor_id)
+    LEFT JOIN platform.contact_accounts ca ON (ca.tenant_id,ca.environment_id,ca.company_id,ca.account_id)=(ev.tenant_id,ev.environment_id,ev.company_id,ev.actor_id)
     WHERE (ev.company_id,ev.entity_id,ev.record_id)=(co,entity,record_key)
       AND platform.document_fields(co::text,entity,'view') IS NOT NULL AND platform.document_record_revision(i.tenant_id,
         i.environment_id,platform.document_storage(i.tenant_id,i.environment_id),entity,co::text,record_key) IS NOT NULL

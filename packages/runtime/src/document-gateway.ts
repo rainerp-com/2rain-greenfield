@@ -68,6 +68,7 @@ export interface ContactRecordEvent {
   readonly definitionId: string;
   readonly event: string;
   readonly actor: string;
+  readonly actorLabel: string | null;
   readonly grant: string | null;
   readonly version: string | null;
   readonly at: string;

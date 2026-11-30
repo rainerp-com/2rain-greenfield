@@ -371,9 +371,14 @@ export function identityHandler(
       const flow = cookieValue(req.headers.cookie, flowCookie);
       check(flow && req.headers['x-erp-csrf'] === csrf(flow));
       if (
-        ['/begin', '/finish', '/review', '/choices', '/receipt'].includes(
-          url.pathname,
-        )
+        [
+          '/begin',
+          '/finish',
+          '/review',
+          '/contact-review',
+          '/choices',
+          '/receipt',
+        ].includes(url.pathname)
       ) {
         await identity.spend('source', sourceOf(req), 30);
       }

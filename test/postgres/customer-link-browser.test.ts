@@ -367,6 +367,11 @@ test(
               ).status(),
               403,
             );
+            // Recovery is a later attended visit. Advance only the fixture's rate windows.
+            await f.pool.query(
+              "UPDATE platform.staff_attempts SET window_start=window_start-interval '1 day' WHERE tenant_id=$1 AND environment_id=$2",
+              [f.staff.tenantId, f.staff.environmentId],
+            );
             const recovered = await contactBrowser(f.job.recordId, 'recover');
             const replacement = await confirm(
               'issue',
@@ -386,6 +391,10 @@ test(
                 (c) => c.name === '__Host-contact-session',
               ),
               false,
+            );
+            await f.pool.query(
+              "UPDATE platform.staff_attempts SET window_start=window_start-interval '1 day' WHERE tenant_id=$1 AND environment_id=$2",
+              [f.staff.tenantId, f.staff.environmentId],
             );
             for (const publication of f.publications) {
               const separatelyIssued = await confirm(

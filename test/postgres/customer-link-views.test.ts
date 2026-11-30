@@ -421,6 +421,7 @@ test(
               f.publication.versionId,
               issued.claims.grant,
             ),
+            'a fenced predecessor was reissued',
           );
         },
       );
