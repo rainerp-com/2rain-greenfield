@@ -26,28 +26,21 @@ function remergeFull(branch, head, record) {
     );
   // Include non-green runs. A superseded green must never mask a newer failure.
   // A PR promotion can share the branch but tests a synthetic merge SHA.
-  const runs = gh(
-    'run',
-    'list',
-    '-R',
-    repo,
-    '--workflow',
-    'ci.yml',
-    '--branch',
-    branch,
-    '--event',
-    'workflow_dispatch',
-    '--limit',
-    '100',
-    '--json',
-    'databaseId,headSha,displayTitle',
-  );
-  const candidate = runs.find(
-    (run) => run.displayTitle === `CI full · ${run.headSha}`,
-  );
-  if (!candidate) throw new Error('No full dispatch for this packet');
-  const endpoint = `repos/${repo}/actions/runs/${candidate.databaseId}`;
-  const run = gh('api', endpoint);
+  const query = `branch=${encodeURIComponent(branch)}&event=workflow_dispatch&per_page=100`;
+  let run;
+  for (let page = 1; !run; page++) {
+    const { workflow_runs: runs } = gh(
+      'api',
+      `repos/${repo}/actions/workflows/ci.yml/runs?${query}&page=${page}`,
+    );
+    run = runs.find(
+      (candidate) =>
+        candidate.display_title === `CI full · ${candidate.head_sha}`,
+    );
+    if (!run && runs.length < 100)
+      throw new Error('No full dispatch for this packet');
+  }
+  const endpoint = `repos/${repo}/actions/runs/${run.id}`;
   if (
     run.path !== '.github/workflows/ci.yml' ||
     run.head_branch !== branch ||
@@ -63,7 +56,7 @@ function remergeFull(branch, head, record) {
     '--slurp',
     `${endpoint}/attempts/${run.run_attempt}/jobs?per_page=100`,
   ).flatMap((page) => page.jobs);
-  if (!exactFull(run, candidate.headSha, jobs))
+  if (!exactFull(run, run.head_sha, jobs))
     throw new Error(
       'Missing successful full reachability on the cited attempt',
     );

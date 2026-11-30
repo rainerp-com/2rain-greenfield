@@ -12,13 +12,15 @@ valid_target() {
 protected_path() {
   case ${1,,} in
     .github/*|scripts/*|*/check-*.*|apps/web/scripts/compile-*.ts) return 0 ;;
-    *review*result*|*.result.txt|docs/execution/program-reviews/*|docs/execution/review-log.md) return 0 ;;
+    *review*result*|*.result.txt|docs/execution/program-reviews/*|docs/execution/debates/*-verdict.md|docs/execution/review-log.md) return 0 ;;
     *) return 1 ;;
   esac
 }
 
 # The record gate accepts exactly one standalone URL, optionally for an attempt.
 full_line='^CI tier: full https://github\.com/(AnserBeg|rainerp-com)/2rain-greenfield/actions/runs/[1-9][0-9]*(/attempts/[1-9][0-9]*)?$'
+
+ci_line=${full_line/'CI tier: full'/'CI tier: (quick|full)'}
 
 replace_full_line() {
   sed -E "s~$full_line~CI tier: full $1~"
@@ -245,7 +247,7 @@ find_record() {
     # Git ref names cannot contain a backslash, so \Q...\E quotes the whole input.
     git grep -l -z -P -e "(?<![\w./+-])\Q$branch\E(?![\w/+-]|\.[\w/+-])" -- "$dir/*.md" > "$tmp/records" || [[ $? == 1 ]]
     while IFS= read -r -d '' path; do
-      grep -Eq "$full_line" "$path" || continue
+      grep -Eq "$ci_line" "$path" || continue
       matches+=("$path")
     done < "$tmp/records"
     (( ${#matches[@]} <= 1 )) || die "Ambiguous packet record for $branch: ${matches[*]}"
@@ -260,7 +262,7 @@ update_record() {
   local lines=()
   mapfile -t lines < <(grep -E "$full_line" "$record")
   (( ${#lines[@]} )) || return 0
-  (( ${#lines[@]} == 1 )) || die "Multiple full citations in $record"
+  [[ $(grep -c '^CI tier:' "$record") == 1 ]] || die "Multiple CI declarations in $record"
   if [[ ${lines[0]} == "CI tier: full $url" ]]; then
     url=$(verify_full "$record")
     return
@@ -350,7 +352,7 @@ main() {
   if $ready; then
     check_pr
     [[ -n $record ]] && ! grep -Eq '^CI tier: pending ' "$record" || die "Queue requires a packet record with a run URL"
-    [[ $(grep -Ec "^CI tier: (quick|full) https://github\.com/(AnserBeg|rainerp-com)/2rain-greenfield/actions/runs/[1-9][0-9]*(/attempts/[1-9][0-9]*)?$" "$record") == 1 ]] || die "Queue requires exactly one CI citation"
+    [[ $(grep -c '^CI tier:' "$record") == 1 ]] && grep -Eq "$ci_line" "$record" || die "Queue requires exactly one CI citation"
     local remote_main
     remote_main=$(git ls-remote --exit-code --heads origin refs/heads/main)
     [[ ${remote_main%%$'\t'*} == "$base" ]] || die 'Main advanced during the re-merge. Retry.'
