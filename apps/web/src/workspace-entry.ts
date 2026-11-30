@@ -207,6 +207,7 @@ export async function resolveWorkspaceEntry(
       shared ||
       surface.launcher !== undefined ||
       ((surface.surfaceRole === 'list' ||
+        surface.archetype === 'calendar' ||
         surface.archetype === 'board' ||
         surface.archetype === 'map') &&
         !url.searchParams.has('record')),

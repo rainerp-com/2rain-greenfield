@@ -20,6 +20,8 @@ import { recordCatalogParse } from '../../../packages/runtime/src/catalog-parse-
 import {
   BoardPresentationSchema,
   SurfaceBoardSchema,
+  SurfaceCalendarSchema,
+  type SurfaceCalendar,
   SurfaceMapSchema,
   type SurfaceMap,
   ReportRevisionSchema,
@@ -76,6 +78,7 @@ type SurfaceManifestPayloadVersion =
 
 const archetypes = [
   'board',
+  'calendar',
   'map',
   'builder',
   'home',
@@ -109,6 +112,12 @@ export const COMPILED_FIELD_KINDS = Object.freeze([
 ] as const);
 const slotsByArchetype = Object.freeze({
   map: Object.freeze(['title', 'savedViews', 'mapCanvas', 'stopList']),
+  calendar: Object.freeze([
+    'title',
+    'savedViews',
+    'dateNavigator',
+    'calendarEntries',
+  ]),
   board: Object.freeze(['title', 'savedViews', 'stageSelector', 'columns']),
   builder: Object.freeze([
     'modeSwitch',
@@ -376,6 +385,8 @@ export interface CompiledSurfaceDefinition {
   readonly presentation?: CompiledPresentation;
   readonly report?: ReportRevision;
   readonly popupActions?: readonly CompiledPopup[];
+  readonly calendar?: SurfaceCalendar;
+  readonly calendarFactLabels?: BoardPresentation['facts'];
   readonly board?: SurfaceBoard;
   /** The Board's labels and roles, compiled from this release beside `board`. */
   readonly boardPresentation?: BoardPresentation;
@@ -903,6 +914,8 @@ function surfaceAcceptsQuery(
       queryType === 'list' &&
       surface.dataSourceQueryId === surface.report.body.source.queryId
     );
+  if (surface.archetype === 'calendar')
+    return !!surface.calendar && queryType === 'list';
   if (surface.archetype === 'board')
     return !!surface.board && queryType === 'list';
   return surface.archetype === 'task' && surface.surfaceRole === null
@@ -1255,6 +1268,14 @@ function parseSurface(
             contractDigest: m.contractDigest,
             body: m.body,
           }))(MeasureRevisionSchema.parse(value.measure)),
+        }
+      : {}),
+    ...(archetype === 'calendar'
+      ? {
+          calendar: SurfaceCalendarSchema.parse(value.calendar),
+          calendarFactLabels: BoardPresentationSchema.shape.facts.parse(
+            value.calendarFactLabels,
+          ),
         }
       : {}),
     ...(archetype === 'board'

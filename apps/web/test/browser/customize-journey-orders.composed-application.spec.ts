@@ -410,3 +410,103 @@ test('a keyboard user moves a card through its reviewed Task with JavaScript dis
     LINEAGE_INSTALL_VOLUME,
   );
 });
+
+test('a Calendar composed in Add view opens as a date-grouped agenda at 390 px without JavaScript', async ({
+  browser,
+}) => {
+  test.setTimeout(600000);
+  await withEphemeralPostgres(
+    'calendar-compact',
+    async ({ connection }) => {
+      const options = {
+        databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
+        tenantSlug: 'calendar-compact',
+      };
+      const app = await startComposedApplication({ ...options, port: 0 });
+      const context = await browser.newContext({
+          javaScriptEnabled: false,
+          viewport: { width: 390, height: 844 },
+        }),
+        page = await context.newPage();
+      try {
+        await page.goto(app.baseUrl + '/?customize');
+        const picker = page.getByRole('group', {
+          name: 'Add view',
+          exact: true,
+        });
+        await picker
+          .getByLabel('Record type')
+          .selectOption('northstar.app:surface.location_list');
+        await picker
+          .getByRole('button', { name: 'Add Calendar view' })
+          .press('Enter');
+        await page.getByLabel('View name').fill('Location changes');
+        await page
+          .getByLabel('Date or start')
+          .selectOption('northstar.app:field.location_status_changed_at');
+        await page.getByLabel('Axis time zone').fill('America/Toronto');
+        await page
+          .getByRole('button', { name: 'Draft Calendar' })
+          .press('Enter');
+        await expect(page.locator('[data-customize-result]')).toContainText(
+          'Status changed',
+        );
+        await page
+          .getByRole('button', { name: 'Approve', exact: true })
+          .press('Enter');
+        await page.getByRole('button', { name: 'Activate now' }).press('Enter');
+        await expect(
+          page.locator('[data-customize-result="activated"]'),
+        ).toBeVisible({ timeout: 180000 });
+        await page.goto(
+          app.baseUrl + '/?surface=northstar.app%3Asurface.location_list',
+        );
+        await page
+          .getByRole('link', { name: 'Location changes', exact: true })
+          .press('Enter');
+        const grid = page.locator('[data-surface-archetype="calendar"]');
+        await expect(
+          grid.getByRole('heading', { name: 'Location changes' }),
+        ).toBeVisible();
+        await grid
+          .getByRole('link', { name: 'Week', exact: true })
+          .press('Enter');
+        await grid.getByLabel('Go to date').fill('2026-03-08');
+        await grid
+          .getByRole('button', { name: 'Go', exact: true })
+          .press('Enter');
+        await expect(grid.locator('.calendar-day')).toHaveCount(7);
+        await expect(grid.locator('.calendar-day').first()).toContainText(
+          '2026-03-02',
+        );
+        expect(
+          await grid
+            .locator('.calendar-grid')
+            .evaluate((e) => getComputedStyle(e).display),
+        ).toBe('block');
+        expect(
+          await page
+            .locator('html')
+            .evaluate((e) => e.scrollWidth <= e.clientWidth),
+        ).toBe(true);
+        for (const a of await grid
+          .locator('a:visible,button:visible,input[type=date]')
+          .all()) {
+          const box = await a.boundingBox();
+          expect(box!.height).toBeGreaterThanOrEqual(44);
+          expect(box!.width).toBeGreaterThanOrEqual(44);
+        }
+        await grid
+          .getByRole('link', { name: 'Unscheduled', exact: true })
+          .press('Enter');
+        await expect(
+          grid.getByRole('heading', { name: 'Unscheduled' }),
+        ).toBeVisible();
+      } finally {
+        await context.close();
+        await app.close();
+      }
+    },
+    LINEAGE_INSTALL_VOLUME,
+  );
+});

@@ -17,6 +17,7 @@ import {
 import { BillingPlansSchema } from './billing.js';
 import { RecordTemplateBindingSchema } from './record-template.js';
 import { SurfaceMapSchema } from './map-schema.js';
+import { SurfaceCalendarSchema } from './calendar-view.js';
 import { SurfaceBoardSchema } from './board.js';
 import { BookingOperationBinding } from './booking.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
@@ -2543,6 +2544,7 @@ const normalizedV6SurfaceDefinition = normalizedSurfaceDefinition.extend({
   measure: MeasureRevisionSchema.optional(),
   popupActions: z.array(PopupRevisionSchema).min(1).optional(),
   board: SurfaceBoardSchema.optional(),
+  calendar: SurfaceCalendarSchema.optional(),
   recordTemplateBinding: RecordTemplateBindingSchema.optional(),
   map: SurfaceMapSchema.optional(),
   layouts: z.array(SurfaceLayoutSchema).min(1).max(2).optional(),
