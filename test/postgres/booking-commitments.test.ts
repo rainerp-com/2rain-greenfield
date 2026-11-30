@@ -1426,7 +1426,7 @@ test('booking commitment writer', async (t) => {
           for (const target of [alternate, release]) {
             if (target === release) {
               await admin.query(
-                "SELECT set_config('north_star.operation_reader','16',false)",
+                "SELECT set_config('north_star.operation_reader','19',false)",
               );
               await assert.rejects(
                 activate(target),
@@ -1442,7 +1442,7 @@ test('booking commitment writer', async (t) => {
                 [{ release_id: alternate, fence: 2 }],
               );
               await admin.query(
-                "SELECT set_config('north_star.operation_reader','17',false)",
+                "SELECT set_config('north_star.operation_reader','20',false)",
               );
             }
             const moved = await activate(target);

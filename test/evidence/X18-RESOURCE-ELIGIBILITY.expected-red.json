@@ -5,7 +5,7 @@
     {
       "name": "booking-eligibility-named",
       "claim": "A waiting booking must use the committed attribute of its locked resource.",
-      "file": "db/migrations/0086_booking_resource_eligibility.sql",
+      "file": "db/migrations/0090_booking_resource_eligibility.sql",
       "original": "THEN RAISE EXCEPTION 'booking.resourceIneligible'; END IF;",
       "replacement": "THEN RETURN NEW; END IF;",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "booking-eligibility-owner",
       "claim": "A reader must see the work record in its actual company.",
-      "file": "db/migrations/0086_booking_resource_eligibility.sql",
+      "file": "db/migrations/0090_booking_resource_eligibility.sql",
       "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,work_company,b->>'ownerReadPermission',b->>'ownerEntity');",
       "replacement": "NULL;",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "booking-eligibility-link",
       "claim": "A related row in another company cannot qualify a shared resource.",
-      "file": "db/migrations/0086_booking_resource_eligibility.sql",
+      "file": "db/migrations/0090_booking_resource_eligibility.sql",
       "original": "ELSE 'legal_entity_id IS NOT DISTINCT FROM $5' END;",
       "replacement": "ELSE 'true' END;",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "booking-eligibility-class",
       "claim": "Each anonymous place must have a witness eligible for its own work.",
-      "file": "db/migrations/0086_booking_resource_eligibility.sql",
+      "file": "db/migrations/0090_booking_resource_eligibility.sql",
       "original": "AND (e.allowed IS NULL OR x.key=ANY(e.allowed))",
       "replacement": "AND true",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "booking-eligibility-class-lock",
       "claim": "An anonymous class hold must see a qualifying member edit that already holds its row lock.",
-      "file": "db/migrations/0086_booking_resource_eligibility.sql",
+      "file": "db/migrations/0090_booking_resource_eligibility.sql",
       "original": "RETURN plans||coalesce(extra,'[]'::jsonb);",
       "replacement": "RETURN plans;",
       "test": {

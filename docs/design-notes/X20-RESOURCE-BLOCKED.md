@@ -49,7 +49,7 @@ for each target and member before exposing a flag or aggregate. Omit status valu
 
 ## Lock order at READ COMMITTED
 
-`booking_apply` in 0084 registers targets, locks the sorted diary closure, then the request key, endpoint trees,
+`booking_apply` in 0088 registers targets, locks the sorted diary closure, then the request key, endpoint trees,
 policy epoch, approval and ordered owner cursors. The 0056 endpoint lock takes managed rows FOR UPDATE in
 descending entity height then entity/record order and rechecks ancestry. A same-row module UPDATE (including
 a lifecycle transition) conflicts directly. Read the predicate in a fresh statement after that wait. If booking

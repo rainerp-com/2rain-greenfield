@@ -64,6 +64,10 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_POPUP_CONFLICT: [
     'Bind a button to an offered Task using its listed inputs. Editing or retiring a button requires its current revision.',
   ],
+  CUSTOMIZE_OPEN_ITEM_CONFLICT: [
+    'declareOpenItem names a company-owned record type you built, after its lifecycle (draft, open, partially settled, settled, void with an issue action from draft to open), its required counterparty link and its fields: either a line table (lines) or an entered amount (amountField), never both. A record type is declared once: its direction, side and number series are fixed, and its number field must not already be numbered.',
+    'declareOpenItemApplication comes after both items are declared: its source is a required link to a credit-side item, its target a required link to a debit-side item of the same direction (a payable never settles a receivable), and it has no other required link.',
+  ],
   CUSTOMIZE_LAYOUT_CONFLICT: [
     'A layout edit uses the listed section and field IDs of that layout.',
   ],
@@ -78,7 +82,7 @@ export const AUTHORING_RULES: Readonly<
 export const COMPILER_AUTHORING_RULES: readonly string[] = Object.freeze([
   "A record type's first field is its name and is a text field.",
   'A lifecycle declares 2 to 12 states and 1 to 24 transitions. Its initial state is one of its states; every action goes from a declared state to a different declared state.',
-  'Lifecycles and line tables go only on tenant record types (ones created by customization); a line table may have its own lifecycle. A record type has at most one line table and one lifecycle; a declared lifecycle only grows, with extendLifecycle adding states and actions, never renaming or removing one.',
+  'Lifecycles and line tables go only on tenant record types (ones created by customization); a line table may have its own lifecycle. A record type can have several distinctly named line tables. Its single lifecycle grows through extendLifecycle.',
   'A link from a line table is added in the change set that creates the line table; a line carries at most four links, and its date-time fields are added with addDateTimeField on the line record type.',
   'A line table includes a text field that names a row.',
   'A link to the same record type must be optional. A record type holds any number of links; a list shows its first 16 columns, a record page its first 48 entries and four related records by default; the rest stay stored and are reached through Arrange and the form.',

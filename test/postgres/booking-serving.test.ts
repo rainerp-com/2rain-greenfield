@@ -139,7 +139,7 @@ test(
                 );
                 assert.match(
                   answer.message ?? '',
-                  /operation-catalog requires version 17|query-catalog requires version 9/u,
+                  /operation-catalog requires version 20|query-catalog requires version 10/u,
                 );
               } else
                 assert.deepEqual(answer, { outcome: 'exact', id: demoItem });
@@ -188,7 +188,7 @@ test(
               );
               assert.match(
                 answer.message ?? '',
-                /operation-catalog requires version 18|query-catalog requires version 10/u,
+                /operation-catalog requires version 21|query-catalog requires version 11/u,
               );
               const result = await f.app.runtime.entry.run(
                 { headers: { cookie: 'northstar-demo-actor=buyer' } },

@@ -6,6 +6,7 @@
  * by name. The drafter emits it from listed taxable document types, and the
  * dated eval cases are scored here with a scripted (fake) model.
  */
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -264,7 +265,11 @@ function scripted(inputs: readonly unknown[]): customization.DraftingModel {
   let turn = 0;
   return {
     modelId: 'scripted',
-    next() {
+    next(request) {
+      if (choosesKinds(request))
+        return Promise.resolve(
+          kindChoice(inputs.slice(Math.min(turn, inputs.length - 1))),
+        );
       const input = inputs[Math.min(turn, inputs.length - 1)];
       turn += 1;
       return Promise.resolve({

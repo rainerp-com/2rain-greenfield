@@ -1,6 +1,6 @@
 # X18 · Resource eligibility for stored work
 
-- Production commit `606c6e69feaf8681ac3236f28ff1d4fb772c4abf`. Migration 0086, operation reader 18, query reader 10. Critical for authority, company isolation and locking.
+- Production commit `606c6e69feaf8681ac3236f28ff1d4fb772c4abf`. Migration 0090, operation reader 21, query reader 11. Critical for authority, company isolation and locking.
 - A released booking hold compares one stored candidate field with any of up to 16 stored work fields, or finds a matching child or link row. The same availability and booking operations serve field service, rentals, logistics, fabrication and handyman work.
 - Required own-row matching runs under ordered endpoint locks. Class admission and automatic assignment preserve each owner's eligible witnesses. Company-scoped reads check both endpoints and the related list's read permission.
 - Exact text and choice comparisons, one relation hop. Child matches guide offers and automatic picks because child writers can change their rows independently. Customize authoring and AI drafting are the next slice.

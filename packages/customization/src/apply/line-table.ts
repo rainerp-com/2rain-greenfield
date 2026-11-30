@@ -8,15 +8,22 @@ import {
   appendEditorLink,
   editorField,
   editorLifecycle,
+  ensureChildTables,
   linkTarget,
   longTextFields,
   recordComposition,
 } from './editor.js';
-import { declareLogicalFields, fieldDefinition } from './field-definition.js';
+import {
+  declareLogicalFields,
+  fieldDefinition,
+  uniqueFieldProblem,
+} from './field-definition.js';
 import { addRecordOperations } from './record-type.js';
 import {
   type Json,
   type Outcome,
+  LINE_TABLE_LIMIT,
+  lineTableEntityId,
   firstDuplicate,
   isTenantId,
   list,
@@ -33,9 +40,8 @@ export function addLineTable(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'addLineTable' }>,
 ): Outcome | null {
-  const parent = list(authored, 'entities').find(
-    (entity) => entity.entityId === patch.entity,
-  );
+  const entities = list(authored, 'entities');
+  const parent = entities.find((entity) => entity.entityId === patch.entity);
   const machine = list(authored, 'stateMachines').find(
     (candidate) => (candidate.entity as Json).targetId === patch.entity,
   );
@@ -47,7 +53,41 @@ export function addLineTable(
 
   const namespace = namespaceOf(authored);
   const parentLocal = localOf(patch.entity);
-  const local = `${parentLocal}_lines`;
+  const childRelations = list(authored, 'relations').filter(
+    (relation) =>
+      relation.ownership === 'parentScopedChild' &&
+      (relation.targetEntity as Json).targetId === patch.entity,
+  );
+  const childIds = new Set(
+    childRelations.map((relation) => (relation.sourceEntity as Json).targetId),
+  );
+  if (
+    entities.some(
+      (entity) =>
+        childIds.has(entity.entityId) &&
+        String(entity.label).trim().toLowerCase() ===
+          patch.label.trim().toLowerCase(),
+    )
+  )
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      `"${String(parent.label)}" already has a line table called "${patch.label}".`,
+    );
+  if (childRelations.length >= LINE_TABLE_LIMIT)
+    return unsupported(
+      'line table limit',
+      `"${String(parent.label)}" already has the maximum of ${LINE_TABLE_LIMIT} line tables.`,
+    );
+  const entityId = lineTableEntityId(
+    patch.entity,
+    childRelations.length ? patch.label : undefined,
+  );
+  if (entities.some((entity) => entity.entityId === entityId))
+    return refusal(
+      'CUSTOMIZE_RECORD_TYPE_EXISTS',
+      `Line table "${patch.label}" would use the existing record type ${entityId}.`,
+    );
+  const local = localOf(entityId);
   const id = (kind: string, suffix = '') =>
     `${namespace}:${kind}.${local}${suffix}`;
   const reference = (kind: string, targetId: string) => ({
@@ -55,7 +95,6 @@ export function addLineTable(
     schemaVersion: version,
     targetId,
   });
-  const entityId = id('entity');
   const surfaces = list(authored, 'surfaces');
   const parentForm = surfaces.find(
     (surface) =>
@@ -65,15 +104,12 @@ export function addLineTable(
     (surface) =>
       surface.surfaceId === `${namespace}:surface.${parentLocal}_detail`,
   )!;
-  if (
-    parentForm.documentEditor ||
-    list(authored, 'entities').some((entity) => entity.entityId === entityId)
-  )
-    return unsupported(
-      'multiple line tables',
-      'This record type already has a line table, or its generated line type name is in use.',
-    );
-
+  const problem = uniqueFieldProblem(
+    patch.fields,
+    parent.companyOwnership,
+    true,
+  );
+  if (problem) return problem;
   const nameIndex = patch.fields.findIndex((field) => field.type === 'text');
   if (nameIndex < 0)
     return unsupported(
@@ -163,11 +199,6 @@ export function addLineTable(
     parent.companyOwnership === 'entityOwned',
     String(lineFields[nameIndex + 1]!.fieldId),
   );
-  // The gateway uses the parent's update precondition for child mutations.
-  const lifecycle = machine
-    ? editorLifecycle(authored, patch.entity, machine)
-    : {};
-  const lineFormId = id('surface', '_form');
   for (const [role, suffix, source] of [
     ['form', '_form', parentForm],
     ['record', '_detail', parentDetail],
@@ -228,47 +259,51 @@ export function addLineTable(
     kind: 'assertionDefinition',
     schemaVersion: version,
   });
-  const headerFields = list(authored, 'fields').filter(
-    (field) => (field.entity as Json).targetId === patch.entity,
-  );
-  parentForm.documentEditor = {
-    ...lifecycle,
-    ...(parent.companyOwnership === 'entityOwned'
-      ? {}
-      : { scope: 'tenantShared' }),
-    headerFields: headerFields.map((field) =>
-      editorField(field, longTextFields(authored)),
-    ),
-    headerFormSurfaceId: parentForm.surfaceId,
-    kind: 'draftDocumentEditor',
-    lineFields: lineFields
-      .slice(1)
-      .map((field) => editorField(field, longTextFields(authored))),
-    lineFormSurfaceId: lineFormId,
-    lineNumberFieldId: lineNumberId,
-    lineQueryId: id('query', '_list'),
-    linesLabel: patch.label,
-    parentRelationId,
-    recordSurfaceId: parentDetail.surfaceId,
-    saveMode: 'sequential',
-  };
   const composition = recordComposition(authored, parentDetail, patch.entity);
-  for (const column of composition.fields as Json[]) {
-    const relation = list(authored, 'relations').find(
-      (candidate) => candidate.relationId === column.field,
+  if (parentForm.documentEditor) {
+    ensureChildTables(authored, parentForm);
+  } else {
+    const headerFields = list(authored, 'fields').filter(
+      (field) => (field.entity as Json).targetId === patch.entity,
     );
-    if (!relation || relation.ownership !== 'reference') continue;
-    const target = linkTarget(
-      authored,
-      String((relation.targetEntity as Json).targetId),
-    );
-    if (!target) throw new Error('A declared link has no picker target');
-    appendEditorLink(
-      parentForm.documentEditor as Json,
-      String(relation.relationId),
-      String(column.label),
-      target,
-    );
+    parentForm.documentEditor = {
+      ...(machine ? editorLifecycle(authored, patch.entity, machine) : {}),
+      ...(parent.companyOwnership === 'entityOwned'
+        ? {}
+        : { scope: 'tenantShared' }),
+      headerFields: headerFields.map((field) =>
+        editorField(field, longTextFields(authored)),
+      ),
+      headerFormSurfaceId: parentForm.surfaceId,
+      kind: 'draftDocumentEditor',
+      lineFields: lineFields
+        .slice(1)
+        .map((field) => editorField(field, longTextFields(authored))),
+      lineFormSurfaceId: id('surface', '_form'),
+      lineNumberFieldId: lineNumberId,
+      lineQueryId: id('query', '_list'),
+      linesLabel: patch.label,
+      parentRelationId,
+      recordSurfaceId: parentDetail.surfaceId,
+      saveMode: 'sequential',
+    };
+    for (const column of composition.fields as Json[]) {
+      const relation = list(authored, 'relations').find(
+        (candidate) => candidate.relationId === column.field,
+      );
+      if (!relation || relation.ownership !== 'reference') continue;
+      const target = linkTarget(
+        authored,
+        String((relation.targetEntity as Json).targetId),
+      );
+      if (!target) throw new Error('A declared link has no picker target');
+      appendEditorLink(
+        parentForm.documentEditor as Json,
+        String(relation.relationId),
+        String(column.label),
+        target,
+      );
+    }
   }
   (composition.children as Json[]).push({
     columns: lineFields.map((field) => ({
@@ -279,7 +314,7 @@ export function addLineTable(
     })),
     datasetId: id('dataset'),
     label: patch.label,
-    orderKey: 10,
+    orderKey: nextOrder(composition.children as Json[]),
     parent: {
       relationId: parentRelationId,
       value: { source: 'record', field: 'recordId' },

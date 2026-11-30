@@ -1,6 +1,6 @@
 import type {
   MeasureRevision,
-  ReportBodyV2,
+  LinkedReportBody,
   ReportRevision,
   V6NormalizedApplicationPackage,
 } from '../../canonical-model/src/schemas.js';
@@ -58,7 +58,7 @@ function accessPath(
  * looked up by the target's scoped unique key. A company-owned target is
  * joined within the run's company; a tenant-scoped grain cannot reach one. */
 function lowerLinks(
-  body: ReportBodyV2,
+  body: LinkedReportBody,
   grain: Entity,
   storage: StorageTargetPayloadV1,
 ): RegisteredReportLink[] {
@@ -122,7 +122,7 @@ function lowerOne(
     entity.factStorage
   )
     throw new Error('REPORT_SCOPE_UNAVAILABLE: ' + body.source.entityId);
-  const v2 = body.version === 'grouped-report/v2';
+  const v2 = body.version !== 'grouped-report/v1';
   const offerV2 = v2
     ? reportOfferV2(def, body.source.listSurfaceId, body.links)
     : null;

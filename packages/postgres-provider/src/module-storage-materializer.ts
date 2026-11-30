@@ -4766,7 +4766,10 @@ function indexPredicateSql(
   entity: StorageEntityTarget,
   index: StorageEntityTarget['indexes'][number],
 ): string | null {
-  if (index.indexKind === 'caseInsensitiveUnique') {
+  if (
+    index.indexKind === 'caseInsensitiveUnique' ||
+    index.indexKind === 'scopedUnique'
+  ) {
     return archiveExcludingPredicateSql(entity, index.predicate);
   }
   if (index.indexKind === 'legalEntityDefaultUnique') {
@@ -4799,6 +4802,7 @@ function isUniqueStorageIndex(
 ): boolean {
   return (
     index.indexKind === 'caseInsensitiveUnique' ||
+    index.indexKind === 'scopedUnique' ||
     index.indexKind === 'legalEntityDefaultUnique' ||
     index.indexKind === 'periodLockScopeUnique'
   );

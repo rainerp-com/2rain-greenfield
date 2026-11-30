@@ -238,29 +238,13 @@ test('LINE-TOTALS-s1 binder: a fixed-USD price under a header-currency amount re
   );
 });
 
-test('LINE-TOTALS-s1 binder: an operand that is another derived value or a total refuses (no chaining)', () => {
-  const chained = rentalContractAuthored();
-  chained.derivedDecimals = [
-    amountDerivation,
-    {
-      ...amountDerivation,
-      fieldId: l('discount'),
-      expression: op('multiply', f(AMOUNT), lit('1')),
-      absentAs: undefined,
-    },
-  ];
-  delete chained.derivedDecimals[1].absentAs;
-  refuses(
-    chained,
-    'A derivation reads stored inputs only: another derived value or a total is not an operand.',
-    'a derived operand was admitted',
-  );
+test('LINE-TOTALS-s1 binder: an operand that is a total refuses (X12 admits another derived value of the row)', () => {
   refuses(
     withDerivation(
       rentalContractAuthored(),
       op('multiply', f(TOTAL), f(l('daily_rate'))),
     ),
-    'A derivation reads stored inputs only: another derived value or a total is not an operand.',
+    'A stored derived value cannot read a total; compute it as a derived total of the record instead.',
     'a total operand was admitted',
   );
 });

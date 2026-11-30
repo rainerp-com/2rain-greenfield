@@ -1,4 +1,4 @@
-// postgres-suite: postgres-commercial
+// postgres-suite: postgres-commercial-2
 /**
  * BILLING-1 s3b on PostgreSQL: a tenant-built agreement billed weekly in
  * advance has its charges drafted as lines of a tenant-declared receivable
@@ -59,7 +59,13 @@ const outcome = (promise: Promise<{ outcome: string }>) =>
     (error: Error & { code?: string }) =>
       `${String(error.code)} ${error.message}`,
   );
-/** A logical date-time `days` from now, to the minute, in the plan's zone. */
+/**
+ * One instant for every dated value of this file. Two reads of the clock a
+ * second apart can straddle a minute, and a 2-day interval that gains a
+ * minute bills a third day; the test must not depend on when it runs.
+ */
+const TEST_NOW = Date.now();
+/** A logical date-time `days` from the test's instant, to the minute, in the plan's zone. */
 function civil(days: number): ImmutableJsonValue {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-CA', {
@@ -71,7 +77,7 @@ function civil(days: number): ImmutableJsonValue {
       minute: '2-digit',
       hourCycle: 'h23',
     })
-      .formatToParts(new Date(Date.now() + days * DAY))
+      .formatToParts(new Date(TEST_NOW + days * DAY))
       .map((p) => [p.type, p.value]),
   );
   return {

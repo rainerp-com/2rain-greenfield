@@ -1,6 +1,6 @@
 # X20-RESOURCE-BLOCKED
 
-- Status — ready for lead review and integration. Snapshot tip `d62656945`. Production commit `e92e9d65046f0e1f4b4b1d61a151ad05f6a2211f`. Migration 0085, operation reader 17, query reader 9.
+- Status — ready for lead review and integration. Snapshot tip `d62656945`. Production commit `e92e9d65046f0e1f4b4b1d61a151ad05f6a2211f`. Migration 0089, operation reader 20, query reader 10.
 - General block — a required own-row choice controls whether any bookable record can accept new demand. Dispatch, semantic commands and availability use it unchanged for rental equipment, hotel rooms and field-service crews.
 - Existing commitments survive every status edit. A NULL or unresolvable status blocks new occupancy on that record and excludes only that member from class witnesses.
 - What stays narrow — status has no dates. Use the class-member outage command for dated leave. Standalone dated outages and linked or computed operands need separate work. Customize authoring is the next slice.

@@ -9,6 +9,7 @@
  *
  *   node --import tsx test/agent/build-bakeoff-triage.ts --drafts <file> --out <dir> [--models a,b]
  */
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -65,11 +66,17 @@ const matches = (aliases: readonly string[], label: string) => {
 function scripted(input: unknown): DraftingModel {
   return {
     modelId: 'saved',
-    next: () =>
-      Promise.resolve({
-        text: '',
-        toolCalls: [{ id: 'saved', name: DRAFT_CUSTOMIZATION_TOOL, input }],
-      }),
+    next: (request) =>
+      Promise.resolve(
+        choosesKinds(request)
+          ? kindChoice([input])
+          : {
+              text: '',
+              toolCalls: [
+                { id: 'saved', name: DRAFT_CUSTOMIZATION_TOOL, input },
+              ],
+            },
+      ),
   };
 }
 
@@ -159,13 +166,16 @@ function staticBehaviour(c: BuildCase, patch: CustomizationPatch): string[] {
           reasons.push(`${spec.names[0]!}: starts in ${String(life.initial)}`);
       }
     }
-    if (spec.lines) {
+    for (const table of spec.lineTables ?? (spec.lines ? [spec.lines] : [])) {
       const lines = list.find(
-        (m) => m.kind === 'addLineTable' && m.entity === entity,
+        (m) =>
+          m.kind === 'addLineTable' &&
+          m.entity === entity &&
+          (!table.names || matches(table.names, String(m.label))),
       );
       if (!lines) reasons.push(`${spec.names[0]!}: no line table`);
       else
-        for (const want of spec.lines.fields)
+        for (const want of table.fields)
           if (
             !(lines.fields as { label: string }[]).some((f) =>
               matches(want.names, f.label),

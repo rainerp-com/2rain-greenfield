@@ -5,7 +5,7 @@
     {
       "name": "booking-blocked-hold-after-wait",
       "claim": "A waiting hold reads the committed named status.",
-      "file": "db/migrations/0085_booking_resource_blocks.sql",
+      "file": "db/migrations/0089_booking_resource_blocks.sql",
       "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id);",
       "replacement": "IF TG_OP<>'INSERT' THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id); END IF;",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "booking-blocked-pool-class",
       "claim": "Pool and class records enforce their own status.",
-      "file": "db/migrations/0085_booking_resource_blocks.sql",
+      "file": "db/migrations/0089_booking_resource_blocks.sql",
       "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id);",
       "replacement": "IF NEW.kind='unit' THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id); END IF;",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "booking-blocked-kit",
       "claim": "Kit writes apply each named resource block atomically.",
-      "file": "db/migrations/0085_booking_resource_blocks.sql",
+      "file": "db/migrations/0089_booking_resource_blocks.sql",
       "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id);",
       "replacement": "IF NEW.group_id IS NULL THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id); END IF;",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "booking-blocked-handover",
       "claim": "New possession is refused after the confirmed unit goes down.",
-      "file": "db/migrations/0085_booking_resource_blocks.sql",
+      "file": "db/migrations/0089_booking_resource_blocks.sql",
       "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id);",
       "replacement": "IF NEW.state<>'inUse' THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id); END IF;",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "booking-blocked-import",
       "claim": "A reviewed import cannot book a planned remainder on its actual destination.",
-      "file": "db/migrations/0085_booking_resource_blocks.sql",
+      "file": "db/migrations/0089_booking_resource_blocks.sql",
       "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id);",
       "replacement": "IF NEW.import_source_key IS NULL THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id); END IF;",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "booking-blocked-snapshot",
       "claim": "Admission cannot spend both a prior shortage allowance and a newly ready unit.",
-      "file": "db/migrations/0085_booking_resource_blocks.sql",
+      "file": "db/migrations/0089_booking_resource_blocks.sql",
       "original": "class_check(classes,decision,class_focus,blocked_units,class_before); END IF;\n    result",
       "replacement": "class_check(classes,decision,class_focus,north_star_internal.booking_blocked_members(t,e,r,classes),class_before); END IF;\n    result",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "booking-blocked-class-witness",
       "claim": "Every class witness, including the speculative pick, uses eligible members.",
-      "file": "db/migrations/0085_booking_resource_blocks.sql",
+      "file": "db/migrations/0090_booking_resource_eligibility.sql",
       "original": "AND NOT (m.unit_key=ANY(blocked_units));",
       "replacement": ";",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "booking-blocked-confirm",
       "claim": "An anonymous hold cannot confirm when it contributes to the class deficiency.",
-      "file": "db/migrations/0085_booking_resource_blocks.sql",
+      "file": "db/migrations/0089_booking_resource_blocks.sql",
       "original": "IF served.deficiency>others.deficiency THEN",
       "replacement": "IF false THEN",
       "test": {

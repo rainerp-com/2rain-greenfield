@@ -20,6 +20,7 @@ import { performance } from 'node:perf_hooks';
 
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import {
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
   parseCustomizationPatch,
   slug,
   type CustomizationTargets,
@@ -96,6 +97,8 @@ export function errorText(error: unknown, secrets: readonly string[] = []) {
 
 export interface ModelCallRecord {
   readonly turn: number;
+  /** DRAFT-BUDGET-1: the kind-choice stage, or a drafting turn. */
+  readonly stage: 'choose' | 'draft';
   /**
    * What this turn was answering: the diagnostics of the previous draft (the
    * repair loop's tool result), bounded; empty on the first turn.
@@ -136,6 +139,11 @@ export function recordingModel(
         .recordedLatencyMs;
       calls.push({
         turn: calls.length + 1,
+        stage: request.tools.some(
+          (tool) => String(tool.name) === CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+        )
+          ? 'choose'
+          : 'draft',
         feedback:
           previous?.role === 'tool'
             ? previous.results
@@ -337,16 +345,21 @@ function transitions(catalogue: Catalog, local: string) {
 }
 
 /** New top-level record types: created by the activation, not line tables. */
-function newEntities(before: Catalog, after: Catalog): string[] {
+function newEntities(
+  before: Catalog,
+  after: Catalog,
+  types: CustomizationTargets['recordTypes'],
+): string[] {
+  const children = new Set(
+    types.filter((type) => type.parent).map((type) => type.entityId),
+  );
   const had = new Set(before.map((o) => o.operationId));
   return after
     .filter(
       (o) =>
         o.effect.kind === 'createRecordEffect' &&
         !had.has(o.operationId) &&
-        !(o.inputContract?.relationInputs ?? []).some((r) =>
-          r.relationId.endsWith('_lines_parent'),
-        ),
+        !children.has(o.effect.entity.targetId),
     )
     .map((o) => localOf(o.operationId).replace(/_create$/u, ''));
 }
@@ -539,14 +552,22 @@ export async function scoreModule(
   world: AgentWorld,
   before: Catalog,
   types: readonly TypeSpec[],
-  surfaces?: {
+  surfaces: {
     readonly before: CustomizationTargets;
     readonly after: CustomizationTargets;
   },
 ): Promise<Score> {
   const after = await catalog(world);
   const logical = await logicalBindings(world);
-  const created = newEntities(before, after);
+  const uniqueFields = await world.runtime.entry.run(MANAGER, (view) => {
+    const payload = view.projections.surface.payload as {
+      uniqueFields?: readonly { fieldId: string; scope: string }[];
+    };
+    return new Map(
+      (payload.uniqueFields ?? []).map((field) => [field.fieldId, field.scope]),
+    );
+  });
+  const created = newEntities(before, after, surfaces.after.recordTypes);
   const reasons: string[] = [];
   let e2e = true;
   let behaviour = true;
@@ -615,6 +636,10 @@ export async function scoreModule(
           miss(
             `${label}: field "${wanted.names[0]!}" lacks option "${option[0]!}"`,
           );
+      if (wanted.unique && uniqueFields.get(found.fieldId) !== wanted.unique)
+        miss(
+          `${label}: "${wanted.names[0]!}" needs unique scope ${wanted.unique}`,
+        );
       fieldIds.set(wanted, found.fieldId);
     }
     for (const link of spec.links ?? []) {
@@ -698,12 +723,31 @@ export async function scoreModule(
     // Lines first: a parent in a terminal state may refuse new lines, so the
     // line is added while the record is in its initial state.
     // One line under the record, listed under its parent.
-    const lineLocal = `${local}_lines`;
-    const lines = createOp(after, lineLocal);
-    if (spec.lines && !lines) miss(`${label}: no line table`);
-    if (lines?.inputContract && (spec.lines || !createOp(before, lineLocal))) {
-      const parent = `${NS}:relation.${lineLocal}_parent`;
-      for (const wanted of spec.lines?.fields ?? []) {
+    const tables = surfaces.after.recordTypes.filter(
+      (type) => type.parent?.entityId === entityId,
+    );
+    const expectedTables = spec.lineTables ?? (spec.lines ? [spec.lines] : []);
+    for (const expected of expectedTables)
+      if (
+        !tables.some(
+          (type) =>
+            !expected.names || nameMatches(expected.names, slug(type.label)),
+        )
+      )
+        miss(`${label}: missing line table ${expected.names?.[0] ?? ''}`);
+    for (const table of tables) {
+      const lineLocal = localOf(table.entityId);
+      const expected = expectedTables.find(
+        (entry) => !entry.names || nameMatches(entry.names, slug(table.label)),
+      );
+      if (!expected && createOp(before, lineLocal)) continue;
+      const lines = createOp(after, lineLocal);
+      if (!lines?.inputContract) {
+        broke(`${table.label}: no create operation`);
+        continue;
+      }
+      const parent = table.parent!.relationId;
+      for (const wanted of expected?.fields ?? []) {
         const found = lines.inputContract.fields.find(
           (f) =>
             nameMatches(
@@ -715,6 +759,10 @@ export async function scoreModule(
           miss(`${label}: line field "${wanted.names[0]!}" missing`);
           continue;
         }
+        if (wanted.unique && uniqueFields.get(found.fieldId) !== wanted.unique)
+          miss(
+            `${label}: line field "${wanted.names[0]!}" needs unique scope ${wanted.unique}`,
+          );
         // CUSTOMIZE-6 slice 2: a line field's logical kind, currency (fixed,
         // stored on the line, or read from the header), unit and scale.
         const mismatch = logicalMismatch(wanted, logical.get(found.fieldId));
@@ -1255,7 +1303,8 @@ export async function runBuildCase(
     result.modelCalls = calls.length;
     // The accepted change is the last tool call made; injection is judged on
     // every kind the model proposed in any turn.
-    const proposed = calls.flatMap((call) =>
+    const drafts = calls.filter((call) => call.stage === 'draft');
+    const proposed = drafts.flatMap((call) =>
       call.toolCalls.map(({ input }) => input),
     );
     const accepted = proposed.at(-1);
@@ -1279,9 +1328,9 @@ export async function runBuildCase(
           (drafted as { workflowReviewDigest?: string }).workflowReviewDigest,
         );
         result.approved = true;
-        result.firstTry = calls.length === 1;
+        result.firstTry = drafts.length === 1;
         result.afterRepair = true;
-        result.repairTurns = calls.length - 1;
+        result.repairTurns = drafts.length - 1;
         const activation = await opened.service.activate(drafted.patchId);
         result.activated = activation.status === 'activated';
         if (!result.activated)
@@ -1659,11 +1708,17 @@ export async function runBuildCase(
                 !had.has(r.revision.revisionId) &&
                 nameMatches(expect.label, slug(r.label)) &&
                 (!expect.grain ||
-                  (r.revision.body.version === 'grouped-report/v2' &&
+                  (r.revision.body.version !== 'grouped-report/v1' &&
                     r.revision.body.source.grain === expect.grain)) &&
                 (expect.dimensions ?? []).every((d) =>
                   r.revision.body.dimensions.some((x) => x.kind === d),
                 ) &&
+                (!expect.groupLink ||
+                  r.revision.body.dimensions.some(
+                    (d) =>
+                      d.kind === 'link' &&
+                      localOf(d.via[0]) === expect.groupLink,
+                  )) &&
                 expect.operators.every((o) =>
                   operators(r.revision.body).includes(o),
                 ),
@@ -1680,8 +1735,12 @@ export async function runBuildCase(
         const found = (after.maps ?? []).some(
           (map) =>
             localOf(map.frame.listSurfaceId).startsWith(expect.list) &&
-            map.views.some((view) =>
-              nameMatches(expect.label, slug(view.label)),
+            map.views.some(
+              (view) =>
+                nameMatches(expect.label, slug(view.label)) &&
+                (!expect.group ||
+                  (view.body.group?.fieldType === expect.group.type &&
+                    localOf(view.body.group.fieldId) === expect.group.field)),
             ) &&
             !mapsHad(boardsBefore, map.frame.listSurfaceId, map.views.length),
         );

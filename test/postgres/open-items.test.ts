@@ -60,7 +60,9 @@ import {
   credited,
   line,
   note,
+  noteValidation,
   openItemApplication,
+  REFUSED_NOTE_NAME,
   openItemAuthored,
   receipt,
 } from '../helpers/open-item-fixture.js';
@@ -100,7 +102,12 @@ test(
             PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY,
             ...OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES,
           ],
-          compiledApplication: openItemApplication(),
+          // Slice 3: the role is declared by the Customize members (the same
+          // compiled release as the hand-declared role; unit-proved), with a
+          // fee-note validation rule beside it.
+          compiledApplication: openItemApplication({
+            customize: [noteValidation],
+          }),
           databaseUrl,
           inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
           localDemoIdentity: true,
@@ -1257,6 +1264,25 @@ async function run(
         crossed,
         'openItem.directionMismatch',
         'a receivable item could be settled by a payable item at run time',
+      );
+    },
+  );
+
+  await t.test(
+    'OPEN-ITEM-1-s3: a release declared from inside the app, with a validation rule, serves and enforces it',
+    async () => {
+      // The request runtime view consumes the formula projection of an
+      // open-item release (it failed closed before), and the rule holds.
+      await assert.rejects(draftNote(['10.00'], { name: REFUSED_NOTE_NAME }), {
+        code: 'MODULE_VALIDATION_REFUSED',
+      });
+      const allowed = await draftNote(['10.00'], { name: 'Allowed visit' });
+      assert.equal(await issueNote(allowed, '10.00'), 'succeeded');
+      const issued = await stored('fee_note', allowed);
+      assert.match(String(issued.number), /^FN-\d{6}$/u);
+      assert.deepEqual(
+        [issued.total, issued.balance, issued.state],
+        ['10.00', '10.00', 'open'],
       );
     },
   );
