@@ -37,6 +37,7 @@ Run `node --import tsx apps/api/scripts/fake-hosted-card.ts <mode>` with the ins
 
 ## Owed
 
+- While the packet was under test, main allocated migration 0098 to condition triggers. At integration, run the merge-time renumbering and regenerate both snapshots. The hosted collection uses operation reader 26. The condition trigger added a surface reader.
 - Slice 2 owns counter tap and authenticated linkage to the original Canadian merchant occurrence. Slice 3 owns the five owner-led Customize journeys, structured drafter, diff, replay and scored eval.
 - X28's first-party counter flow requires X35 and a resume test preserving shipment, stock and tax after duplicate callbacks. Real payments require the owner-approved payment ADR and provider evaluation. The fake supports one fixed-price capture. Unresolved or already-paid cases stay held for accounting. Provider-certified cancellation and replacement, payout, fees, returns and chargebacks remain owed.
 
