@@ -397,6 +397,42 @@
           "expected": "inbox or money authority escaped its service login"
         }
       ]
+    },
+    {
+      "name": "hosted-card-dispatch-debt",
+      "claim": "A voided invoice cannot reach the provider after confirmation.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "    PERFORM north_star_internal.card_check_terms(col);\n  EXCEPTION",
+      "replacement": "    NULL;\n  EXCEPTION",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "voided debt reached hosted checkout"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-queue-rollback",
+      "claim": "Every authenticated capture remains visible to the company after reverting its card declaration.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "WHERE (col.occurrence IS NULL OR north_star_internal.card_readable(allowed.t,allowed.e,c,col.binding))",
+      "replacement": "WHERE (col.occurrence IS NULL OR (col.release_id=(SELECT release_id FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=(allowed.t,allowed.e)) AND north_star_internal.card_readable(allowed.t,allowed.e,c,col.binding)))",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "rollback hid pending funds"
+        }
+      ]
     }
   ]
 }

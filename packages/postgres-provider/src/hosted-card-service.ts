@@ -168,7 +168,9 @@ export async function completeHostedCapture(settlement: Pool, inbox: string) {
     if (!['P0001', 'P0002', '23505'].includes(pgError.code ?? '')) throw error;
     const reason = /^card\.[A-Za-z]{1,48}$/u.test(pgError.message ?? '')
       ? pgError.message
-      : 'card.bookingRefused';
+      : pgError.message?.startsWith('ledger.closedBooks')
+        ? 'card.closedPeriod'
+        : 'card.bookingRefused';
     return (
       await settlement.query<{ status: 'booked' | 'review' }>(
         'SELECT platform.card_hold($1,$2) AS status',

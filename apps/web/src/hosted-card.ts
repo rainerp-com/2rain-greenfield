@@ -6,6 +6,7 @@ import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-car
 import { escapeHtml } from './html.js';
 
 const reviewReasons: Readonly<Record<string, string>> = {
+  'card.closedPeriod': 'The accounting period for this capture is closed',
   'card.capturePending': 'Capture received, waiting for settlement',
   'card.retryPending': 'Checking the original checkout',
   'card.sessionKnown': 'Original checkout located',

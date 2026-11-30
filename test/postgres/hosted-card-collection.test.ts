@@ -1,4 +1,4 @@
-// postgres-suite: postgres-30 (estimate 425 s)
+// postgres-suite: postgres-30 (estimate 481 s)
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -1197,6 +1197,58 @@ test('hosted card collection settles a declared invoice', async () => {
             await pool.query(
               'UPDATE platform.ledger_companies SET closed_through=NULL WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)',
               [tenant, environment, COMPANY],
+            );
+            const closed = await sent();
+            const closedCapture = await incoming(closed.event);
+            await pool.query(
+              'UPDATE platform.ledger_companies SET closed_through=(SELECT posting_day FROM platform.card_collections WHERE occurrence=$1) WHERE (tenant_id,environment_id,company_id)=($2,$3,$4)',
+              [closed.id, tenant, environment, COMPANY],
+            );
+            assert.equal(
+              await completeHostedCapture(pools[3]!, closedCapture),
+              'review',
+            );
+            assert.ok(
+              (await queue()).some(
+                (row) =>
+                  row.inbox === closedCapture &&
+                  row.reason === 'card.closedPeriod',
+              ),
+              'closed posting period hid a verified capture',
+            );
+            assert.equal(
+              (
+                await pool.query(
+                  'SELECT count(*)::integer AS n FROM platform.open_item_issued_numbers n JOIN platform.card_collections col ON col.receipt=n.record_id WHERE col.occurrence=$1',
+                  [closed.id],
+                )
+              ).rows[0].n,
+              0,
+            );
+            await pool.query(
+              'UPDATE platform.ledger_companies SET closed_through=NULL WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)',
+              [tenant, environment, COMPANY],
+            );
+            const retiredInvoice = await make();
+            await ok(
+              world.invoke('custom_fee_note_action_void', {
+                recordId: retiredInvoice.invoiceId,
+                expectedRevision: 2,
+                arguments: {},
+              }),
+            );
+            await dispatchHostedLink(pools[1]!, scope, provider);
+            assert.equal(
+              (await readdir(files)).includes(
+                merchant + '.' + retiredInvoice.id,
+              ),
+              false,
+              'voided debt reached hosted checkout',
+            );
+            assert.ok(
+              (await queue()).some(
+                (row) => row.reference === retiredInvoice.id,
+              ),
             );
             const rolled = await sent();
             const oldInbox = await incoming(rolled.event);
