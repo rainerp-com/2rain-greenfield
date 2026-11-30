@@ -1,8 +1,11 @@
-// postgres-suite: postgres-13 (estimate 60 s)
+// postgres-suite: postgres-38 (estimate 100 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
+import { requestDeadline } from '../../packages/runtime/src/request-deadline.js';
+import { rehearseRecordWrites } from '../../packages/postgres-provider/src/record-writer-transaction.js';
 import { SavedDateTimeSchema } from '../../packages/canonical-model/src/date-time-field.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
@@ -18,6 +21,7 @@ import {
   field,
   importApplication,
   keyless,
+  shared,
   taskId,
 } from '../helpers/record-import-fixture.js';
 
@@ -119,6 +123,32 @@ test(
             cookie: 'northstar-demo-actor=manager',
             origin: app.baseUrl,
           };
+          const ordinaryUrl = new URL('/', app.baseUrl);
+          ordinaryUrl.searchParams.set(
+            'surface',
+            NS + ':surface.' + customer + '_list',
+          );
+          const ordinaryPost = async (body: FormData | URLSearchParams) => {
+            const response = await fetch(ordinaryUrl, {
+              method: 'POST',
+              headers: { cookie: browserHeaders.cookie },
+              body,
+              redirect: 'manual',
+            });
+            return [
+              response.status,
+              (await response.text()).match(/data-diagnostic-code="[^"]+"/gu),
+            ];
+          };
+          const ordinary = await ordinaryPost(new URLSearchParams());
+          assert.notEqual(ordinary[0], 500);
+          const otherMultipart = new FormData();
+          otherMultipart.set('note', 'ordinary form');
+          assert.deepEqual(await ordinaryPost(otherMultipart), ordinary);
+          assert.deepEqual(
+            await ordinaryPost(new URLSearchParams({ importAction: 'upload' })),
+            ordinary,
+          );
           const upload = new FormData();
           upload.set('importAction', 'upload');
           upload.set(
@@ -453,6 +483,64 @@ test(
             ).outcome,
             'succeeded',
           );
+          const sharedTask = taskId(shared);
+          const sharedFile = Buffer.from(
+            'Description\nFirst\nSecond\nThird',
+          ).toString('base64');
+          const reviewShared = async (company: string) => {
+            const job = await submit(
+              { importAction: 'upload', artifact: sharedFile },
+              sharedTask,
+              company,
+            );
+            await submit(
+              {
+                importAction: 'rehearse',
+                ...job,
+                revision: '1',
+                'column-1': field(shared, 'description'),
+              },
+              sharedTask,
+              company,
+            );
+            const review = await read(job.jobId, sharedTask, company);
+            assert.ok(
+              review.stage === 'review' && review.terms,
+              JSON.stringify(review),
+            );
+            return { ...job, form: confirmation(review.terms) };
+          };
+          const northShared = await reviewShared(COMPANY);
+          await submit(northShared.form, sharedTask, COMPANY);
+          const sharedReceipt = await read(
+            northShared.jobId,
+            sharedTask,
+            COMPANY,
+          );
+          assert.ok(sharedReceipt.stage === 'committed');
+          const southShared = await reviewShared(south);
+          const secondCommit = await submit(
+            southShared.form,
+            sharedTask,
+            south,
+          ).catch((error: unknown) => error);
+          const sharedCount = await app.runtime.entry.run(
+            { headers: browserHeaders },
+            (view) =>
+              app.runtime.queryGateway.invoke(view, {
+                schemaVersion: 'northstar.semantic-query-request/v1',
+                queryId: NS + ':query.' + shared + '_list',
+                arguments: {},
+              }),
+          );
+          assert.equal(
+            sharedCount.records.length,
+            3,
+            'shared re-upload across companies saved six records',
+          );
+          assert.ok(secondCommit instanceof RecordImportRefusal);
+          assert.equal(secondCommit.code, 'import.alreadyCommitted');
+          assert.equal(secondCommit.receiptId, sharedReceipt.receiptId);
           const foreign = await submit(
             { importAction: 'upload', artifact },
             delivery,
@@ -533,6 +621,48 @@ test(
           const jobsBefore = await jobCount();
           assert.deepEqual(await postRows(south), await postRows(randomUUID()));
           assert.equal(await jobCount(), jobsBefore);
+          const authorize = PostgresCurrentPolicyGateway.prototype.authorize;
+          const denyChild = t.mock.method(
+            PostgresCurrentPolicyGateway.prototype,
+            'authorize',
+            async function (
+              this: PostgresCurrentPolicyGateway,
+              req: Parameters<typeof authorize>[0],
+            ) {
+              const decision = await authorize.call(this, req);
+              const input = req.decisionInput;
+              return input &&
+                typeof input === 'object' &&
+                'kind' in input &&
+                input.kind === 'semanticOperationPolicyInput' &&
+                'input' in input
+                ? { ...decision, decision: 'DENY' as const }
+                : decision;
+            },
+          );
+          try {
+            await assert.rejects(
+              submit(
+                {
+                  importAction: 'rehearse',
+                  jobId: bad.jobId,
+                  revision: '1',
+                  'column-1': field(keyless, 'description'),
+                  'column-2': field(keyless, 'destination'),
+                },
+                delivery,
+              ),
+              { code: 'SEMANTIC_OPERATION_POLICY_DENIED' },
+            );
+          } finally {
+            denyChild.mock.restore();
+          }
+          const denied = await read(bad.jobId, delivery);
+          assert.ok(denied.stage === 'review');
+          assert.deepEqual(
+            denied.rows.map((r) => [r.row, r.code, r.fieldAnchors]),
+            [[1, 'SEMANTIC_OPERATION_POLICY_DENIED', []]],
+          );
           // Claim eleven attempts in a single statement's civil minute, through
           // the scheduler. Even an otherwise idle actor cannot get the eleventh.
           await app.runtime.entry.run({ headers: browserHeaders }, (view) =>
@@ -565,6 +695,77 @@ test(
                 [bad.jobId],
               )
             ).rowCount,
+          );
+          // The runtime and scanner use independent logins. Racing for the
+          // final place in one fixed minute must leave exactly one extra file.
+          await pool.query(
+            "ALTER TABLE platform.record_import_jobs ALTER COLUMN uploaded_at SET DEFAULT '2099-01-01T01:00Z'",
+          );
+          await pool.query(
+            `INSERT INTO platform.record_import_jobs
+              (tenant_id,environment_id,company_id,principal_id,job_id,artifact_id,declaration_id,shared,artifact_sha256,release_id,release_root,activation_fence,record_ids)
+              SELECT tenant_id,environment_id,company_id,principal_id,gen_random_uuid(),gen_random_uuid(),declaration_id,shared,artifact_sha256,release_id,release_root,activation_fence,record_ids
+              FROM platform.record_import_jobs, generate_series(1,9) WHERE job_id=$1`,
+            [bad.jobId],
+          );
+          const artifacts = async () =>
+            (
+              await pool.query(
+                'SELECT count(*)::int AS n FROM platform.record_import_artifacts',
+              )
+            ).rows[0].n as number;
+          const beforeUpload = await artifacts();
+          const lastUploads = await Promise.allSettled(
+            [1, 2].map(() =>
+              submit({ importAction: 'upload', artifact }, delivery),
+            ),
+          );
+          assert.deepEqual(
+            lastUploads
+              .map((r) =>
+                r.status === 'fulfilled'
+                  ? 'saved'
+                  : (r.reason as RecordImportRefusal).code,
+              )
+              .sort(),
+            ['import.rateLimited', 'saved'],
+          );
+          assert.equal(await artifacts(), beforeUpload + 1);
+
+          // Abort the import while the host is between statements. A second
+          // connection must obtain the same lock before the callback can exit.
+          await app.runtime.entry.run(
+            { headers: browserHeaders },
+            async (view) => {
+              const acquired = Promise.withResolvers<void>();
+              const resume = Promise.withResolvers<void>();
+              const writer = requestDeadline.run(
+                () => 500,
+                () =>
+                  rehearseRecordWrites(
+                    runtimePool,
+                    trustedContextForRequestRuntimeView(view),
+                    randomUUID(),
+                    async (client) => {
+                      await client.query(
+                        'SELECT pg_advisory_xact_lock(617003)',
+                      );
+                      acquired.resolve();
+                      await resume.promise;
+                    },
+                  ),
+              );
+              const stopped = assert.rejects(writer, { code: '57014' });
+              try {
+                await Promise.race([acquired.promise, writer]);
+                await pool.query(
+                  "BEGIN; SET LOCAL statement_timeout='3s'; SELECT pg_advisory_xact_lock(617003); COMMIT",
+                );
+              } finally {
+                resume.resolve();
+                await stopped;
+              }
+            },
           );
           const revoked = await pool.query(
             'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND resource_id=$3 AND revoked_at IS NULL',

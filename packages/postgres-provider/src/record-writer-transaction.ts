@@ -1,3 +1,4 @@
+import { recordWriterHost } from '../../runtime/src/record-writer-host.js';
 import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { TrustedRequestContext } from '@north-star/runtime';
@@ -115,7 +116,7 @@ export async function withRecordWriterChildRequest<T>(
   )
     throw new Error('A row needs its own active host request');
   const work = async () => {
-    const viewForRow = await issueRecordWriterChildView(view);
+    const viewForRow = await issueRecordWriterChildView(view, recordWriterHost);
     const child: HeldWriter = {
       pool: parent.pool,
       client: parent.client,

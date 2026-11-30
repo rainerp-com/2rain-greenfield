@@ -1684,6 +1684,7 @@ export async function submitSurfaceRuntimeIntent(
   submission: SurfaceRuntimeSubmission,
   gateways: SurfaceRuntimeGateways,
   transport: 'page' | 'task-fragment' = 'page',
+  sameOrigin = true,
 ): Promise<SurfaceRuntimeResponse> {
   return withAddressEditor(view, requestUrl, gateways.addresses, () =>
     submitSurfaceRuntimeIntentInContext(
@@ -1692,6 +1693,7 @@ export async function submitSurfaceRuntimeIntent(
       submission,
       gateways,
       transport,
+      sameOrigin,
     ),
   );
 }
@@ -1701,6 +1703,7 @@ async function submitSurfaceRuntimeIntentInContext(
   submission: SurfaceRuntimeSubmission,
   gateways: SurfaceRuntimeGateways,
   transport: 'page' | 'task-fragment' = 'page',
+  sameOrigin = true,
 ): Promise<SurfaceRuntimeResponse> {
   assertRequestRuntimeView(view);
   const selection = selectSurface(view, requestUrl);
@@ -1750,7 +1753,8 @@ async function submitSurfaceRuntimeIntentInContext(
       new URL(requestUrl, 'http://surface-runtime.local'),
     ),
   );
-  if (selection.selected.recordImport || submission.importAction) {
+  if (selection.selected.recordImport) {
+    if (!sameOrigin) return { statusCode: 403, html: '' };
     const url = new URL(requestUrl, 'http://surface-runtime.local');
     const companies = legalEntitySelectionForSurface(binding, url);
     const company =
@@ -1765,12 +1769,7 @@ async function submitSurfaceRuntimeIntentInContext(
               url,
             )
           )?.selectedRecordId);
-    if (
-      !company ||
-      !selection.selected.recordImport ||
-      !gateways.recordImports ||
-      !submission.importAction
-    )
+    if (!company || !gateways.recordImports || !submission.importAction)
       return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
     try {
       const result = await gateways.recordImports.submit(
@@ -2515,6 +2514,16 @@ function landingSurface(
     destinations.find((surface) => surface.launcher) ??
     destinations[0] ??
     surfaces[0]
+  );
+}
+
+export function isRecordImportSurface(
+  view: RuntimeViewContract.RequestRuntimeView,
+  requestUrl: string,
+) {
+  const selection = selectSurface(view, requestUrl);
+  return (
+    !('statusCode' in selection) && Boolean(selection.selected.recordImport)
   );
 }
 

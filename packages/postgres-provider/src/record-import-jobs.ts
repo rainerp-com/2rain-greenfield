@@ -200,7 +200,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
 
   private async lockScope(client: PoolClient, view: View, target: Target) {
     await client.query(
-      "SELECT set_config('north_star.import_company',$1,true),set_config('lock_timeout','5s',true)",
+      "SELECT set_config('north_star.import_company',$1,true),set_config('lock_timeout','1s',true)",
       [target.company],
     );
     const active = await client.query(
@@ -362,6 +362,41 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     if (bytes.toString('base64') !== body)
       throw new RecordImportRefusal('import.invalidArtifact');
     const csv = await readImportCsv([bytes]);
+    const artifact = randomUUID(),
+      jobId = randomUUID();
+    // Reserve quota and the exact digest before scanner work. The scanner can
+    // only attach bytes to this committed job, under its own login.
+    try {
+      await this.scoped(view, target, (c) =>
+        c.query(
+          `INSERT INTO platform.record_import_jobs
+      (tenant_id,environment_id,company_id,principal_id,artifact_id,job_id,declaration_id,release_id,release_root,activation_fence,record_ids,shared,artifact_sha256)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+          [
+            view.tenantId,
+            view.environmentId,
+            target.company,
+            view.principalId,
+            artifact,
+            jobId,
+            target.id,
+            view.release.releaseId,
+            view.release.contentHash,
+            view.pointer.fence,
+            csv.rows.map(() => randomUUID()),
+            target.declaration.ownership === 'tenantShared',
+            csv.sha256,
+          ],
+        ),
+      );
+    } catch (error) {
+      if (
+        row(error).code === 'P0001' &&
+        row(error).message === 'import.rateLimited'
+      )
+        throw new RecordImportRefusal('import.rateLimited');
+      throw error;
+    }
     const signal = AbortSignal.timeout(30000);
     const verdict = await this.scanner.scan({
       bytes: Uint8Array.from(csv.bytes),
@@ -372,8 +407,6 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     signal.throwIfAborted();
     if (!verdict.clean || verdict.digest !== csv.sha256)
       throw new RecordImportRefusal('import.scanRefused');
-    const artifact = randomUUID(),
-      jobId = randomUUID();
     await this.scannerPool.query(
       'SELECT platform.store_scanned_record_import($1,$2,$3,$4,$5,$6,$7,$8)',
       [
@@ -386,26 +419,6 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
         csv.bytes,
         this.scanner.policyVersion,
       ],
-    );
-    await this.scoped(view, target, (c) =>
-      c.query(
-        `INSERT INTO platform.record_import_jobs
-      (tenant_id,environment_id,company_id,principal_id,artifact_id,job_id,declaration_id,release_id,release_root,activation_fence,record_ids)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [
-          view.tenantId,
-          view.environmentId,
-          target.company,
-          view.principalId,
-          artifact,
-          jobId,
-          target.id,
-          view.release.releaseId,
-          view.release.contentHash,
-          view.pointer.fence,
-          csv.rows.map(() => randomUUID()),
-        ],
-      ),
     );
     return { jobId };
   }
@@ -726,7 +739,7 @@ async function boundedImportAttempt<T>(
   run: (onEvaluated: (row: number) => void) => Promise<T>,
 ) {
   const parent = requestDeadline.getStore();
-  const end = performance.now() + 30000;
+  const end = performance.now() + 5000;
   let lastRow = 0;
   const timeout = () =>
     new RecordImportRefusal('import.timeout', undefined, undefined, lastRow);

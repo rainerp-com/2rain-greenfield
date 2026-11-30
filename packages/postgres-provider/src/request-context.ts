@@ -169,7 +169,9 @@ export function withTrustedWriterAttempt<T>(
       pool,
       context,
       async (client) => {
-        await client.query("SET LOCAL lock_timeout = '5s'");
+        await client.query(
+          "SELECT set_config('lock_timeout','1s',true),set_config('statement_timeout','1s',true)",
+        );
         await client.query(
           'SELECT platform.begin_record_writer_attempt($1,$2)',
           [attemptId, mode],
@@ -198,8 +200,21 @@ async function runTrustedTransaction<T>(
   let primaryError: unknown;
   let result: T | undefined;
   let transactionOpen = false;
+  let writerTimer: NodeJS.Timeout | undefined;
+  let expired = false;
 
   try {
+    // Closing a checked-out writer connection rolls back even if the host
+    // stalls between SQL statements. Ordinary requests keep their own pool lifecycle.
+    if (writerMode) {
+      writerTimer = setTimeout(
+        () => {
+          expired = true;
+          client.release(true);
+        },
+        Math.min(5000, remainingMilliseconds?.() ?? 5000),
+      );
+    }
     await client.query(
       writerMode ? 'BEGIN ISOLATION LEVEL READ COMMITTED' : 'BEGIN',
     );
@@ -216,7 +231,7 @@ async function runTrustedTransaction<T>(
   } catch (error) {
     hasPrimaryError = true;
     primaryError = error;
-    if (transactionOpen) {
+    if (transactionOpen && !expired) {
       try {
         await client.query('ROLLBACK');
         transactionOpen = false;
@@ -229,6 +244,11 @@ async function runTrustedTransaction<T>(
     }
   }
 
+  clearTimeout(writerTimer);
+  if (expired)
+    throw Object.assign(new Error('Record writer deadline exceeded'), {
+      code: '57014',
+    });
   const cleanupError = await releaseConnection(client);
   if (hasPrimaryError) {
     if (cleanupError) {

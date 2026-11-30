@@ -1,3 +1,4 @@
+import { RecordImportRefusal } from '../../runtime/src/record-import.js';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
@@ -18,6 +19,7 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import {
   ImportTargetUnavailableError,
+  stableFailureCode,
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type SemanticOperationGateway,
@@ -171,7 +173,8 @@ export async function evaluateScalarRecordRows(
   for (const [index, recordId] of job.recordIds.entries()) {
     const row = job.firstRow + index;
     const remaining = requestDeadline.getStore();
-    if (remaining) await setTransactionDeadline(client, remaining);
+    if (remaining)
+      await setTransactionDeadline(client, () => Math.min(1000, remaining()));
     await client.query('SAVEPOINT import_source_row');
     const read = () => readRecord(recordId);
     try {
@@ -209,7 +212,29 @@ export async function evaluateScalarRecordRows(
           },
           mediation.issueInvocation(child, 'IMPORT'),
         ),
-      );
+      ).catch((error: unknown) => {
+        // Field and validation errors are mapped below. Provider faults keep
+        // their SQLSTATE so the host can enforce its retry/timeout policy.
+        if (
+          error instanceof ModuleRuntimeInterpreterError ||
+          (error instanceof Error && 'sqlState' in error && error.sqlState)
+        )
+          throw error;
+        const code =
+          error instanceof ImportTargetUnavailableError
+            ? error.code
+            : stableFailureCode(error);
+        throw new RecordImportRefusal(code, undefined, error, undefined, [
+          {
+            row,
+            outcome: 'refused',
+            code,
+            column: null,
+            fieldAnchors: [],
+            message: 'The row could not be created.',
+          },
+        ]);
+      });
       if (
         result.outcome !== 'succeeded' ||
         !result.trust ||

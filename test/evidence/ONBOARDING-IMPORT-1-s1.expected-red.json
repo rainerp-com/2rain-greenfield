@@ -90,10 +90,10 @@
     },
     {
       "name": "import-source-reservation",
-      "claim": "A second job over identical keyless rows adds no records.",
+      "claim": "A tenant-shared keyless source is reserved once across working companies.",
       "file": "db/migrations/0088_record_import_jobs.sql",
-      "original": "CONSTRAINT record_import_source_reservation UNIQUE(tenant_id,environment_id,company_id,declaration_id,mode,artifact_sha256,mapping_hash,first_row,last_row)",
-      "replacement": "CONSTRAINT record_import_source_reservation UNIQUE(tenant_id,environment_id,company_id,declaration_id,mode,artifact_sha256,mapping_hash,first_row,last_row,job_id)",
+      "original": "(tenant_id,environment_id,declaration_id,mode,artifact_sha256,mapping_hash,first_row,last_row) WHERE shared",
+      "replacement": "(tenant_id,environment_id,company_id,declaration_id,mode,artifact_sha256,mapping_hash,first_row,last_row) WHERE shared",
       "test": {
         "files": ["test/postgres/record-import.test.ts"],
         "namePattern": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows"
@@ -102,7 +102,7 @@
         {
           "file": "test/postgres/record-import.test.ts",
           "name": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows",
-          "expected": "keyless re-upload saved six records"
+          "expected": "shared re-upload across companies saved six records"
         }
       ]
     },

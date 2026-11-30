@@ -1,24 +1,37 @@
 -- Scanning and serving are separate logins. Only the scanner may attest original
 -- bytes. Job ownership includes the actor even when a target is tenant-shared.
+CREATE TABLE platform.record_import_jobs (
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, principal_id uuid NOT NULL,
+  job_id uuid NOT NULL, artifact_id uuid NOT NULL, declaration_id text NOT NULL, shared boolean NOT NULL,
+  artifact_sha256 text NOT NULL, uploaded_at timestamptz NOT NULL DEFAULT statement_timestamp(),
+  release_id uuid NOT NULL, release_root text NOT NULL, activation_fence bigint NOT NULL,
+  revision integer NOT NULL DEFAULT 1 CHECK (revision>0), first_row integer NOT NULL DEFAULT 1 CHECK(first_row>0),
+  record_ids uuid[] NOT NULL CHECK(cardinality(record_ids) BETWEEN 1 AND 200),
+  mapping jsonb, latest_attempt uuid,
+  PRIMARY KEY(tenant_id,environment_id,job_id),
+  UNIQUE(tenant_id,environment_id,company_id,principal_id,artifact_id,artifact_sha256),
+  FOREIGN KEY(tenant_id,environment_id,release_id) REFERENCES platform.tenant_releases(tenant_id,environment_id,release_id)
+);
 CREATE TABLE platform.record_import_artifacts (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, principal_id uuid NOT NULL,
   artifact_id uuid NOT NULL, artifact_sha256 text NOT NULL, original_bytes bytea NOT NULL,
   scanner_policy text NOT NULL CHECK (length(scanner_policy)>0),
   PRIMARY KEY (tenant_id,environment_id,company_id,principal_id,artifact_id),
   CHECK (octet_length(original_bytes) BETWEEN 1 AND 1048576 AND artifact_sha256=encode(sha256(original_bytes),'hex')),
-  FOREIGN KEY (tenant_id,environment_id) REFERENCES platform.environments(tenant_id,id)
+  FOREIGN KEY(tenant_id,environment_id,company_id,principal_id,artifact_id,artifact_sha256)
+    REFERENCES platform.record_import_jobs(tenant_id,environment_id,company_id,principal_id,artifact_id,artifact_sha256)
 );
-CREATE TABLE platform.record_import_jobs (
-  tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, principal_id uuid NOT NULL,
-  job_id uuid NOT NULL, artifact_id uuid NOT NULL, declaration_id text NOT NULL,
-  release_id uuid NOT NULL, release_root text NOT NULL, activation_fence bigint NOT NULL,
-  revision integer NOT NULL DEFAULT 1 CHECK (revision>0), first_row integer NOT NULL DEFAULT 1 CHECK(first_row>0),
-  record_ids uuid[] NOT NULL CHECK(cardinality(record_ids) BETWEEN 1 AND 200),
-  mapping jsonb, latest_attempt uuid,
-  PRIMARY KEY(tenant_id,environment_id,job_id),
-  FOREIGN KEY(tenant_id,environment_id,company_id,principal_id,artifact_id) REFERENCES platform.record_import_artifacts,
-  FOREIGN KEY(tenant_id,environment_id,release_id) REFERENCES platform.tenant_releases(tenant_id,environment_id,release_id)
-);
+CREATE INDEX record_import_upload_rate ON platform.record_import_jobs(tenant_id,environment_id,company_id,principal_id,uploaded_at);
+CREATE FUNCTION platform.limit_record_import_upload() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended(jsonb_build_array(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.principal_id)::text,0));
+  IF (SELECT count(*) FROM platform.record_import_jobs j WHERE
+      (j.tenant_id,j.environment_id,j.company_id,j.principal_id)=(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.principal_id)
+      AND j.uploaded_at>=date_trunc('minute',NEW.uploaded_at))>=10 THEN RAISE EXCEPTION 'import.rateLimited'; END IF;
+  RETURN NEW; END $$;
+REVOKE ALL ON FUNCTION platform.limit_record_import_upload() FROM PUBLIC;
+CREATE TRIGGER limit_record_import_upload BEFORE INSERT ON platform.record_import_jobs
+  FOR EACH ROW EXECUTE FUNCTION platform.limit_record_import_upload();
 CREATE TABLE platform.record_import_attempts (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, principal_id uuid NOT NULL,
   job_id uuid NOT NULL, attempt_id uuid NOT NULL, revision integer NOT NULL, mode text NOT NULL CHECK(mode IN ('rehearsal','commit')),
@@ -33,15 +46,18 @@ CREATE INDEX record_import_attempt_rate ON platform.record_import_attempts(tenan
 -- revision and allocated row IDs, so re-upload cannot manufacture new effects.
 CREATE TABLE platform.record_import_receipts (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, principal_id uuid NOT NULL,
-  job_id uuid NOT NULL, receipt_id uuid NOT NULL, attempt_id uuid NOT NULL, declaration_id text NOT NULL,
+  job_id uuid NOT NULL, receipt_id uuid NOT NULL, attempt_id uuid NOT NULL, declaration_id text NOT NULL, shared boolean NOT NULL,
   mode text NOT NULL CHECK(mode='create'), artifact_sha256 text NOT NULL, mapping_hash text NOT NULL,
   first_row integer NOT NULL, last_row integer NOT NULL, terms jsonb NOT NULL, row_links jsonb NOT NULL,
   PRIMARY KEY(tenant_id,environment_id,job_id),
   UNIQUE(tenant_id,environment_id,receipt_id),
-  CONSTRAINT record_import_source_reservation UNIQUE(tenant_id,environment_id,company_id,declaration_id,mode,artifact_sha256,mapping_hash,first_row,last_row),
   FOREIGN KEY(tenant_id,environment_id,job_id) REFERENCES platform.record_import_jobs,
   FOREIGN KEY(tenant_id,environment_id,attempt_id) REFERENCES platform.record_import_attempts
 );
+CREATE UNIQUE INDEX record_import_company_source ON platform.record_import_receipts
+  (tenant_id,environment_id,company_id,declaration_id,mode,artifact_sha256,mapping_hash,first_row,last_row) WHERE NOT shared;
+CREATE UNIQUE INDEX record_import_shared_source ON platform.record_import_receipts
+  (tenant_id,environment_id,declaration_id,mode,artifact_sha256,mapping_hash,first_row,last_row) WHERE shared;
 CREATE FUNCTION platform.record_import_in_scope(t uuid,e uuid,c uuid,p uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT (t,e,p,c)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),
@@ -64,7 +80,7 @@ $$;
 REVOKE ALL ON FUNCTION platform.store_scanned_record_import(uuid,uuid,uuid,uuid,uuid,text,bytea,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.store_scanned_record_import(uuid,uuid,uuid,uuid,uuid,text,bytea,text) TO north_star_document_scanner;
 GRANT SELECT ON platform.record_import_artifacts,platform.record_import_jobs,platform.record_import_attempts,platform.record_import_receipts TO north_star_runtime;
-GRANT INSERT(tenant_id,environment_id,company_id,principal_id,artifact_id,job_id,declaration_id,release_id,release_root,activation_fence,record_ids) ON platform.record_import_jobs TO north_star_runtime;
+GRANT INSERT(tenant_id,environment_id,company_id,principal_id,artifact_id,artifact_sha256,job_id,declaration_id,shared,release_id,release_root,activation_fence,record_ids) ON platform.record_import_jobs TO north_star_runtime;
 GRANT UPDATE(outcome,findings,review_terms) ON platform.record_import_attempts TO north_star_runtime;
 
 -- Reserve the actor's budget across jobs and companies. Use a UTC civil minute
@@ -152,14 +168,15 @@ DECLARE j platform.record_import_jobs; d platform.record_import_decisions; diges
         WHERE (s.tenant_id,s.environment_id,s.release_id,s.principal_id,s.idempotency_key,s.invocation_id)=
           (j.tenant_id,j.environment_id,j.release_id,j.principal_id,(link->>'requestKey')::uuid,(link->>'invocationId')::uuid) AND i.channel='IMPORT'))
       THEN RAISE EXCEPTION 'import.reviewChanged'; END IF;
-  INSERT INTO platform.record_import_receipts(tenant_id,environment_id,company_id,principal_id,job_id,receipt_id,attempt_id,declaration_id,mode,
+  INSERT INTO platform.record_import_receipts(tenant_id,environment_id,company_id,principal_id,job_id,receipt_id,attempt_id,declaration_id,shared,mode,
     artifact_sha256,mapping_hash,first_row,last_row,terms,row_links)
-    VALUES(j.tenant_id,j.environment_id,j.company_id,j.principal_id,job,receipt,attempt,j.declaration_id,'create',
+    VALUES(j.tenant_id,j.environment_id,j.company_id,j.principal_id,job,receipt,attempt,j.declaration_id,j.shared,'create',
       digest,review->>'mappingHash',j.first_row,j.first_row+cardinality(j.record_ids)-1,review,links) ON CONFLICT DO NOTHING;
   IF NOT FOUND THEN
     SELECT r.receipt_id INTO earlier FROM platform.record_import_receipts r WHERE
-      (r.tenant_id,r.environment_id,r.company_id,r.declaration_id,r.mode,r.artifact_sha256,r.mapping_hash,r.first_row,r.last_row)=
-      (j.tenant_id,j.environment_id,j.company_id,j.declaration_id,'create',digest,review->>'mappingHash',j.first_row,j.first_row+cardinality(j.record_ids)-1);
+      r.shared=j.shared AND (j.shared OR r.company_id=j.company_id) AND
+      (r.tenant_id,r.environment_id,r.declaration_id,r.mode,r.artifact_sha256,r.mapping_hash,r.first_row,r.last_row)=
+      (j.tenant_id,j.environment_id,j.declaration_id,'create',digest,review->>'mappingHash',j.first_row,j.first_row+cardinality(j.record_ids)-1);
     IF earlier IS NOT NULL THEN RAISE EXCEPTION 'import.alreadyCommitted' USING DETAIL=earlier::text; END IF;
     RAISE EXCEPTION 'import.reviewChanged'; END IF;
   UPDATE platform.record_import_attempts SET outcome='committed' WHERE

@@ -1,3 +1,4 @@
+import { recordWriterHost } from './record-writer-host.js';
 import {
   AGENT_READER_MAXIMUM,
   OPERATION_READER_MAXIMUM,
@@ -927,7 +928,12 @@ export function trustedContextForRequestRuntimeView(
 
 /** An import child is a separate trust invocation in the parent's pinned release.
  * Only the request ID changes. Projections and identity come from an issued view. */
-export async function issueRecordWriterChildView(parent: RequestRuntimeView) {
+export async function issueRecordWriterChildView(
+  parent: RequestRuntimeView,
+  host: typeof recordWriterHost,
+) {
+  if (host !== recordWriterHost)
+    throw new TypeError('Record writer host required');
   const identity = trustedContextForRequestRuntimeView(parent);
   const context = await new AuthenticatedRequestEntryAdapter(
     async () => identity,

@@ -22,6 +22,7 @@ import { withoutDocumentPosting } from './without-document-posting.js';
 const ns = 'northstar.app:';
 export const customer = 'custom_customer_import';
 export const keyless = 'custom_delivery_note';
+export const shared = 'custom_shared_note';
 export const taskId = (local: string) => ns + 'surface.' + local + '_import';
 export const field = (local: string, key: string) =>
   ns + 'field.' + local + '_' + key;
@@ -50,6 +51,12 @@ export function importApplication() {
           { label: 'Description', type: 'text', required: true },
           { label: 'Destination', type: 'text', required: true },
         ],
+      },
+      {
+        kind: 'addRecordType',
+        label: 'Shared note',
+        companyOwnership: 'tenantShared',
+        fields: [{ label: 'Description', type: 'text', required: true }],
       },
       {
         kind: 'addDateTimeField',
@@ -111,6 +118,7 @@ export function importApplication() {
   }[];
   for (const [local, fields] of [
     [customer, ['customer_code', 'trading_name']],
+    [shared, ['description']],
     [keyless, ['description', 'destination', 'arrival']],
   ] as const) {
     const list = surfaces.find(

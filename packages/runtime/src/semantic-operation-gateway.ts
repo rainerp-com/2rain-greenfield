@@ -2500,7 +2500,7 @@ function isUuid(value: unknown): value is string {
   );
 }
 
-function stableFailureCode(error: unknown): string {
+export function stableFailureCode(error: unknown): string {
   if (error instanceof ImportTargetUnavailableError)
     return 'IMPORT_TARGET_UNAVAILABLE';
   if (
