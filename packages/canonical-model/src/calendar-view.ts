@@ -8,7 +8,7 @@ import {
 import { canonicalizeAndHash, canonicalize } from './canonicalize.js';
 import { canonicalZone, DateTimeZoneSourceSchema } from './date-time-field.js';
 
-export const CALENDAR_READER = 74;
+export const CALENDAR_READER = 75;
 const field = BoardBodySchema.shape.title;
 const endpoint = z.strictObject({
   fieldId: field.shape.fieldId,
