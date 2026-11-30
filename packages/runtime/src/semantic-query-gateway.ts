@@ -21,6 +21,7 @@ import {
 import { requestDeadline } from './request-deadline.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
 import {
+  PROGRESS_REMAINING_CAPABILITY,
   QueryReadModelSchema,
   type QueryReadModel,
 } from '../../canonical-model/src/index.js';
@@ -1011,6 +1012,12 @@ export class SemanticQueryGateway {
         'query result shape does not match the selected gateway method',
       );
     }
+    const progress =
+      definition.queryType !== 'aggregate' &&
+      definition.readModel?.capability.targetId ===
+        PROGRESS_REMAINING_CAPABILITY
+        ? definition.readModel
+        : undefined;
     const queryDecision = await authorizeCurrentPolicy(
       this.currentPolicy,
       view,
@@ -1031,6 +1038,7 @@ export class SemanticQueryGateway {
         request.queryId,
         queryDecision.policyVersion,
       );
+      if (progress) return unavailableProgressResult(request.queryId);
       throw new SemanticQueryPolicyDeniedError(request.queryId, view);
     }
     // The operand is part of the REQUEST contract, so it is validated before
@@ -1170,7 +1178,41 @@ export class SemanticQueryGateway {
       if (!(error instanceof LegalEntityReadScopePolicyDeniedError))
         throw error;
       await this.#recordDenied(view, request.queryId, error.policyVersion);
+      if (progress) return unavailableProgressResult(request.queryId);
       throw new SemanticQueryPolicyDeniedError(request.queryId, view);
+    }
+    if (progress) {
+      if (
+        this.policyNarrowing ||
+        !legalEntityReadScope ||
+        legalEntityReadScope.legalEntityIds.length !== 1
+      )
+        return unavailableProgressResult(request.queryId);
+      const [company] = legalEntityReadScope.legalEntityIds;
+      for (const ref of Object.values(progress.queries)) {
+        const dep = registeredQueryFromPinnedView(view, ref.targetId);
+        if (!dep?.legalEntityScope || !company)
+          return unavailableProgressResult(request.queryId);
+        const decision = await authorizeCurrentPolicy(
+          this.currentPolicy,
+          view,
+          dep.permissionId,
+          {
+            kind: 'registeredSemanticDependentReadPolicyInput',
+            queryId: dep.queryId,
+            requestId: view.requestId,
+            schemaVersion: QUERY_POLICY_INPUT_VERSION,
+            arguments: {
+              legalEntityId: company,
+              [dep.legalEntityScope.operand.parameterId]: company,
+            },
+          },
+        );
+        if (decision.decision === 'DENY') {
+          await this.#recordDenied(view, dep.queryId, decision.policyVersion);
+          return unavailableProgressResult(request.queryId);
+        }
+      }
     }
     const rollups =
       definition.queryType === 'get'
@@ -3500,6 +3542,19 @@ function requireSemanticAggregateResult(
       'aggregate executor result does not match the compiled contract',
     );
   }
+}
+
+export function unavailableProgressResult(
+  queryId: string,
+): SemanticQueryResultEnvelope {
+  return Object.freeze({
+    kind: 'semanticQueryResult',
+    outcome: 'not-found',
+    queryId,
+    records: Object.freeze([]),
+    schemaVersion: SEMANTIC_QUERY_RESULT_VERSION,
+    unsupportedReason: null,
+  });
 }
 
 function unsupportedQueryResult(

@@ -90,7 +90,7 @@
     {
       "name": "x31-progress-floor",
       "claim": "An accepted source edit cannot cut the cap below the live total.",
-      "file": "db/migrations/0087_progress_allocations.sql",
+      "file": "db/migrations/0088_progress_remaining.sql",
       "original": "cap IS NULL OR cap<used OR NOT coherent",
       "replacement": "cap IS NULL OR cap<0 OR NOT coherent",
       "test": {

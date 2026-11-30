@@ -244,6 +244,7 @@ export type {
 export * from './line-totals.js';
 export * from './open-item.js';
 export * from './progress.js';
+export * from './progress-reader.js';
 export * from './document-tax.js';
 export * from './document-posting.js';
 export * from './document-posting-engines.js';

@@ -299,6 +299,12 @@
     },
     {
       "schema": "platform",
+      "table": "progress_allocations",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "release_activation_attempt_outcomes",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
