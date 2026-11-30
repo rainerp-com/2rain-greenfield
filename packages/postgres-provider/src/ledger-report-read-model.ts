@@ -90,6 +90,7 @@ const page = z.object({
     asOf: z.iso.date(),
     from: z.iso.date().nullable(),
     fiscal: z.iso.date(),
+    openingFiscal: z.iso.date().nullable(),
     booksStart: z.iso.date(),
     closedThrough: z.iso.date().nullable(),
     calendar: z.uuid(),

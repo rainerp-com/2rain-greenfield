@@ -125,6 +125,23 @@
       ]
     },
     {
+      "name": "report-gl-opening-calendar",
+      "claim": "The GL opening uses the fiscal calendar version effective on From.",
+      "file": "db/migrations/0087_ledger_report_reads.sql",
+      "original": "calendar_for_civil_day(t,e,company,since_day) c",
+      "replacement": "calendar_for_civil_day(t,e,company,as_of) c",
+      "test": {
+        "files": ["test/postgres/ledger-report-reads.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-report-reads.test.ts",
+          "name": "previous fiscal earnings come only from completed pre-fiscal months",
+          "expected": "May GL opening used the October calendar"
+        }
+      ]
+    },
+    {
       "name": "report-one-snapshot",
       "claim": "Every report operand sees the original statement snapshot.",
       "file": "db/migrations/0087_ledger_report_reads.sql",

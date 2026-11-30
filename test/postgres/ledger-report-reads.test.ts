@@ -163,7 +163,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
         const client = await runtime.connect();
         await client.query(scopeSql, [tenant_id, environment_id, reader]);
         const report = (
-          company = COMPANY,
+          company: string = COMPANY,
           detail = false,
           from: string | null = null,
           account: string | null = null,
@@ -446,6 +446,64 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                 asset.tables.map((t) => t.rows),
                 [[], []],
               );
+              const tb = await gateway(false, {
+                asOf: window.asOf,
+                currency: 'EUR',
+              });
+              const prior = tb.tables[0]!.rows.find(
+                (r) => r.cells[2] === 'Prior years’ earnings',
+              )!.drill!;
+              assert.equal(prior.parameters.from, '0001-01-01');
+              const earnings = await gateway(true, prior.parameters);
+              assert.deepEqual(
+                earnings.tables[1]!.rows.map(({ cells }) => [
+                  cells[1],
+                  cells[4],
+                  cells[10],
+                  cells[11],
+                ]),
+                [['2026-03-12', '4000', '0.00', '30.00']],
+              );
+              assert.equal(
+                (
+                  await admin.query<{ floor: string }>(
+                    "SELECT north_star_internal.ledger_fiscal_start(date '0001-01-01',4::smallint)::text AS floor",
+                  )
+                ).rows[0]!.floor,
+                '0001-01-01',
+              );
+
+              await admin.query(
+                `INSERT INTO platform.business_calendar_versions(tenant_id,calendar_id,version,effective_from,time_zone,business_day_boundary,fiscal_year_start_month)
+                 VALUES ($1,$2,2,'2026-10-01T10:00Z','America/Edmonton','04:00',10)`,
+                [tenant_id, COMPANY],
+              );
+              const april = await gateway(false, {
+                asOf: '2026-04-30',
+                currency: 'EUR',
+                showZero: 'yes',
+              });
+              const aprilRevenue = april.tables[0]!.rows.find(
+                (r) => r.cells[1] === '4000',
+              )!;
+              assert.deepEqual(aprilRevenue.cells.slice(4), ['0.00', '0.00']);
+              const may = await gateway(true, {
+                ...window,
+                from: '2026-05-01',
+                account: revenue,
+              });
+              assert.equal(
+                may.tables[0]!.rows[0]!.cells[4],
+                aprilRevenue.cells[5],
+                'May GL opening used the October calendar',
+              );
+              assert.deepEqual(may.tables[0]!.rows[0]!.cells.slice(4), [
+                '0.00',
+                '0.00',
+                '5.00',
+                '-5.00',
+              ]);
+              assert.equal((await report())!.meta.fiscal, '2026-10-01');
             },
           );
           await t.test(

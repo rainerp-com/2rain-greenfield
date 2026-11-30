@@ -18,6 +18,13 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   ORDER BY c.company_id IS NULL, v.effective_from DESC LIMIT 1
 $$;
 
+-- The earliest supported civil day clips a fiscal year that began before AD 1.
+CREATE FUNCTION north_star_internal.ledger_fiscal_start(day date, fiscal_month smallint)
+RETURNS date LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN extract(year FROM day)=1 AND extract(month FROM day)<fiscal_month THEN date '0001-01-01'
+    ELSE make_date(extract(year FROM day)::integer - (extract(month FROM day)<fiscal_month)::integer,fiscal_month,1) END
+$$;
+
 CREATE FUNCTION platform.ledger_report_access(company uuid, released uuid, pinned_fence bigint, epoch text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT north_star_internal.ledger_may_read(company)
@@ -68,7 +75,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   as_of := coalesce(as_of,today);
   SELECT * INTO cal FROM north_star_internal.calendar_for_civil_day(t,e,company,as_of);
   IF NOT FOUND THEN RETURN NULL; END IF;
-  fiscal := make_date(extract(year FROM as_of)::integer - (extract(month FROM as_of)<cal.fiscal_month)::integer,cal.fiscal_month,1);
+  fiscal := north_star_internal.ledger_fiscal_start(as_of,cal.fiscal_month);
   IF detail THEN since_day := coalesce(since_day,fiscal); END IF;
   IF detail IS NULL OR show_zero IS NULL OR basis IS NULL OR page_size IS NULL OR page_size NOT BETWEEN 1 AND 50 OR NOT isfinite(as_of) OR
      (detail AND (NOT isfinite(since_day) OR since_day>as_of)) OR
@@ -76,15 +83,18 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
      basis NOT IN ('ordinary','fiscal','earnings') OR (NOT detail AND basis <> 'ordinary') OR
      (basis='fiscal' AND since_day<>fiscal) THEN RETURN NULL; END IF;
   IF unit IS NOT NULL AND NOT EXISTS (SELECT FROM platform.ledger_currencies WHERE currency_code=unit) THEN RETURN NULL; END IF;
-  opening_fiscal := CASE WHEN detail THEN make_date(extract(year FROM since_day)::integer
-    - (extract(month FROM since_day)<cal.fiscal_month)::integer,cal.fiscal_month,1) END;
+  IF detail THEN
+    SELECT north_star_internal.ledger_fiscal_start(since_day,c.fiscal_month) INTO opening_fiscal
+      FROM north_star_internal.calendar_for_civil_day(t,e,company,since_day) c;
+    IF NOT FOUND THEN RETURN NULL; END IF;
+  END IF;
   IF wanted_account IS NOT NULL AND NOT EXISTS (SELECT FROM platform.ledger_accounts a
     WHERE (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(t,e,company,wanted_account)) THEN RETURN NULL; END IF;
   -- A complete month is eligible only when its last day precedes the pivot.
   pivot_day := CASE WHEN detail THEN since_day ELSE as_of+1 END;
   whole_until := pivot_day - (extract(day FROM pivot_day)::integer-1);
   edge_end := as_of;
-  meta := jsonb_build_object('company',company,'asOf',as_of,'from',since_day,'fiscal',fiscal,'booksStart',books,
+  meta := jsonb_build_object('company',company,'asOf',as_of,'from',since_day,'fiscal',fiscal,'openingFiscal',opening_fiscal,'booksStart',books,
     'closedThrough',closed,'calendar',cal.calendar_id,'calendarVersion',cal.version,'zone',cal.zone,'boundary',cal.boundary,
     'readInstant',statement_timestamp(),'entryCounter',counter::text);
   WITH months AS MATERIALIZED (
@@ -190,6 +200,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN answer; END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.ledger_visible_source(uuid,uuid,uuid,text,uuid,bigint,jsonb,jsonb),
+  north_star_internal.ledger_fiscal_start(date,smallint),
   north_star_internal.calendar_for_civil_day(uuid,uuid,uuid,date),
   platform.ledger_report_access(uuid,uuid,bigint,text),
   platform.ledger_report_page(uuid,uuid,bigint,text,boolean,date,date,uuid,text,boolean,text,jsonb,integer) FROM PUBLIC;
