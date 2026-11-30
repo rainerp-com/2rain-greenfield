@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "X22-S1B-RAILS",
+  "entries": [
+    {
+      "name": "x22-empty-company",
+      "claim": "Enrolment rejects existing movements.",
+      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "original": "IF used THEN RAISE",
+      "replacement": "IF false AND used THEN RAISE",
+      "test": {
+        "files": ["test/postgres/stock-accounting-rails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-accounting-rails.test.ts",
+          "name": "enrolment rejects existing movements",
+          "expected": "existing stock was enrolled"
+        }
+      ]
+    },
+    {
+      "name": "x22-stock-cutover",
+      "claim": "Cutover waits for a stock writer holding the period row.",
+      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "original": "AND archived_at IS NULL FOR UPDATE',period_table",
+      "replacement": "AND archived_at IS NULL FOR KEY SHARE',period_table",
+      "test": {
+        "files": ["test/postgres/stock-accounting-rails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-accounting-rails.test.ts",
+          "name": "cutover waits for a stock writer holding the period row",
+          "expected": "cutover crossed the stock writer"
+        }
+      ]
+    },
+    {
+      "name": "x22-live-entries",
+      "claim": "Enrolment rejects live net-zero entries.",
+      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "original": "AND l.account_id IN (asset,clearing) AND NOT EXISTS",
+      "replacement": "AND false AND l.account_id IN (asset,clearing) AND NOT EXISTS",
+      "test": {
+        "files": ["test/postgres/stock-accounting-rails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-accounting-rails.test.ts",
+          "name": "enrolment rejects live net-zero entries",
+          "expected": "a live net-zero journal was stranded"
+        }
+      ]
+    },
+    {
+      "name": "x22-company-snapshot",
+      "claim": "An older company snapshot cannot write across cutover.",
+      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "original": "UPDATE platform.ledger_companies SET books_start=books_start WHERE",
+      "replacement": "UPDATE platform.ledger_companies SET books_start=books_start WHERE false AND",
+      "test": {
+        "files": ["test/postgres/stock-accounting-rails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-accounting-rails.test.ts",
+          "name": "an older company snapshot cannot write across cutover",
+          "expected": "a stale company snapshot survived designation"
+        }
+      ]
+    },
+    {
+      "name": "x22-movement-anchor",
+      "claim": "A legacy movement without its facts and outcome cannot commit.",
+      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "original": "AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts m\n      JOIN platform.stock_accounting_obligations",
+      "replacement": "AND false AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts m\n      JOIN platform.stock_accounting_obligations",
+      "test": {
+        "files": ["test/postgres/stock-accounting-rails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-accounting-rails.test.ts",
+          "name": "a legacy movement without its facts and outcome cannot commit",
+          "expected": "an uncovered movement committed"
+        }
+      ]
+    },
+    {
+      "name": "x22-refuse-valued",
+      "claim": "An enrolled company refuses a valued adjustment before append.",
+      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "original": "IF effect IS DISTINCT FROM 'transfer' THEN RAISE",
+      "replacement": "IF false AND effect IS DISTINCT FROM 'transfer' THEN RAISE",
+      "test": {
+        "files": ["test/postgres/stock-accounting-rails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-accounting-rails.test.ts",
+          "name": "an enrolled company refuses a valued adjustment before append",
+          "expected": "a valued adjustment reached the write path"
+        }
+      ]
+    }
+  ]
+}

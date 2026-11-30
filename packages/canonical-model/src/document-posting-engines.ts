@@ -1,4 +1,8 @@
 import {
+  hasStockAccounting,
+  STOCK_ACCOUNTING_OPERATION_READER,
+} from './stock-accounting.js';
+import {
   COST_OBJECT_BINDING_VERSION,
   STOCK_ISSUE_BINDING_VERSION,
   STOCK_RETURN_BINDING_VERSION,
@@ -57,5 +61,7 @@ export function postingOperationReaderFloors(
               : []
       : [],
   );
+  if (hasStockAccounting(revision))
+    declared.push(STOCK_ACCOUNTING_OPERATION_READER);
   return declared.length ? [Math.max(...declared, ...floors)] : floors;
 }

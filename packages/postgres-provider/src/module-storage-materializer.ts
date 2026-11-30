@@ -2021,6 +2021,10 @@ async function ensureFactReservationTrigger(
        )`,
   );
   await client.query(
+    `CREATE CONSTRAINT TRIGGER stock_movement_complete AFTER INSERT ON north_star_module.${quoted(movementTableName)}
+       DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.stock_movement_complete()`,
+  );
+  await client.query(
     `REVOKE TRIGGER ON north_star_module.${quoted(movementTableName)}
        FROM north_star_module_materializer`,
   );
@@ -4400,6 +4404,21 @@ function buildExpectedConstraints(
         updateAction: ' ',
         validated: true,
       });
+      result.push({
+        columns: [],
+        deferred: true,
+        deferrable: true,
+        definition: null,
+        deleteAction: ' ',
+        name: 'stock_movement_complete',
+        referencedColumns: null,
+        referencedSchema: null,
+        referencedTable: null,
+        tableName: entity.physicalTableName,
+        type: 't',
+        updateAction: ' ',
+        validated: true,
+      });
       const companion = entity.factStorage.companion;
       result.push(
         {
@@ -4987,6 +5006,11 @@ function buildExpectedTriggers(
     }> = [];
     if (entity.factStorage) {
       triggers.push(
+        {
+          definition: `CREATE CONSTRAINT TRIGGER stock_movement_complete AFTER INSERT ON north_star_module.${entity.physicalTableName} DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.stock_movement_complete()`,
+          name: 'stock_movement_complete',
+          tableName: entity.physicalTableName,
+        },
         {
           definition: `CREATE TRIGGER ${entity.factStorage.companion.reservationTriggerName} AFTER INSERT ON north_star_module.${entity.physicalTableName} FOR EACH ROW EXECUTE FUNCTION north_star_internal.reserve_inventory_movement_effect('north_star_module.${entity.factStorage.companion.physicalTableName}')`,
           name: entity.factStorage.companion.reservationTriggerName,

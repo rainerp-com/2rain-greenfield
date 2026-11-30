@@ -1,3 +1,4 @@
+import type { LegacyStockApproval } from './stock-accounting-approval.js';
 import { readStockCosts } from './document-stock-cost-inputs.js';
 import { stockDocumentMembers } from '../../canonical-model/src/inventory-document-posting.js';
 import {
@@ -649,6 +650,7 @@ interface ResolvedPostingCompanion {
 }
 
 interface ResolvedPostingFamily {
+  readonly sourceLineEntityId?: string;
   readonly capabilityId: string;
   readonly companion: ResolvedPostingCompanion | null;
   readonly familyId: string;
@@ -1074,38 +1076,56 @@ export class PostgresInventoryPostingService {
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
     command: InventoryAdjustmentPostingCommandV1,
+    approval?: LegacyStockApproval,
   ): Promise<InventoryAdjustmentPostingResultV1> {
-    return this.#post(context, actorEnvelope, {
-      command: validateAdjustmentCommand(command),
-      family: this.#familyFor(authoredTransactionFamilyId),
-      postingRole: 'adjustment',
-    });
+    return this.#post(
+      context,
+      actorEnvelope,
+      {
+        command: validateAdjustmentCommand(command),
+        family: this.#familyFor(authoredTransactionFamilyId),
+        postingRole: 'adjustment',
+      },
+      approval,
+    );
   }
 
   async postTransfer(
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
     command: InventoryTransferPostingCommandV1,
+    approval?: LegacyStockApproval,
   ): Promise<InventoryTransferPostingResultV1> {
-    return this.#post(context, actorEnvelope, {
-      command: validateTransferCommand(command),
-      family: this.#familyFor(authoredTransactionFamilyId),
-      postingRole: 'transfer',
-    });
+    return this.#post(
+      context,
+      actorEnvelope,
+      {
+        command: validateTransferCommand(command),
+        family: this.#familyFor(authoredTransactionFamilyId),
+        postingRole: 'transfer',
+      },
+      approval,
+    );
   }
 
   async postStockCount(
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
     command: InventoryStockCountPostingCommandV2,
+    approval?: LegacyStockApproval,
   ): Promise<InventoryStockCountPostingResultV1> {
     const family = this.#familyFor(stockCountFamilyId);
     const parsed = validateStockCountCommand(family, command);
-    return this.#post(context, actorEnvelope, {
-      command: parsed,
-      family,
-      postingRole: parsed.kind === 'initial' ? 'count' : 'correction',
-    });
+    return this.#post(
+      context,
+      actorEnvelope,
+      {
+        command: parsed,
+        family,
+        postingRole: parsed.kind === 'initial' ? 'count' : 'correction',
+      },
+      approval,
+    );
   }
 
   /**
@@ -1124,6 +1144,7 @@ export class PostgresInventoryPostingService {
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
     command: GoodsReceiptCommand,
+    approval?: LegacyStockApproval,
   ): Promise<InventoryPostingResultV1> {
     const family = this.#familyFor('goods_receipt');
     validateCommandEnvelope(
@@ -1224,17 +1245,23 @@ export class PostgresInventoryPostingService {
         };
       }),
     };
-    return this.#post(context, actorEnvelope, {
-      command: derived,
-      family,
-      postingRole: 'receipt',
-    });
+    return this.#post(
+      context,
+      actorEnvelope,
+      {
+        command: derived,
+        family,
+        postingRole: 'receipt',
+      },
+      approval,
+    );
   }
 
   async postShipment(
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
     command: ShipmentCommand,
+    approval?: LegacyStockApproval,
   ): Promise<InventoryPostingResultV1> {
     const family = this.#familyFor('shipment');
     validateCommandEnvelope(
@@ -1320,11 +1347,16 @@ export class PostgresInventoryPostingService {
         };
       }),
     };
-    return this.#post(context, actorEnvelope, {
-      command: derived,
-      family,
-      postingRole: 'shipment',
-    });
+    return this.#post(
+      context,
+      actorEnvelope,
+      {
+        command: derived,
+        family,
+        postingRole: 'shipment',
+      },
+      approval,
+    );
   }
 
   #familyFor(familyId: string): ResolvedPostingFamily {
@@ -1339,6 +1371,7 @@ export class PostgresInventoryPostingService {
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
     posting: ParsedPosting,
+    approval?: LegacyStockApproval,
   ): Promise<InventoryPostingResultV1> {
     assertTrustedRequestContext(context);
     assertTrustedActorEnvelope(actorEnvelope);
@@ -1735,6 +1768,82 @@ export class PostgresInventoryPostingService {
         parsed.effectiveAt,
       );
 
+      const legacyApproval =
+        approval?.binding.effect === posting.postingRole ? approval : undefined;
+      await client.query('SELECT platform.stock_check_fresh($1,$2,$3)', [
+        parsed.legalEntityId,
+        posting.postingRole,
+        legacyApproval?.grantId ?? null,
+      ]);
+      if (legacyApproval && !isDocumentPosting(posting)) {
+        const human =
+          actorEnvelope.actor.approvingHumanId ??
+          (actorEnvelope.actor.executionPrincipal.kind === 'HUMAN'
+            ? context.principalId
+            : null);
+        if (!human) return approvalRequired();
+        const sourceLines = new Map(
+          posting.command.lines.map((line) => [
+            line.transactionLineId,
+            'stockCountLineId' in line
+              ? line.stockCountLineId
+              : 'receiptLineId' in line
+                ? line.receiptLineId
+                : 'shipmentLineId' in line
+                  ? line.shipmentLineId
+                  : line.transactionLineId,
+          ]),
+        );
+        const review = {
+          transaction: parsed.transactionId,
+          sourceId: parsed.sourceId,
+          sourceType: parsed.sourceType,
+          record:
+            family.origin === 'authored'
+              ? parsed.transactionId
+              : parsed.sourceId,
+          revision: parsed.sourceRevision,
+          effect: posting.postingRole,
+          effectiveAt: parsed.effectiveAt,
+          entity: legacyApproval.binding.familyId,
+          lineEntity: family.sourceLineEntityId,
+          roleOption: movementPostingRole(this.#binding, posting.postingRole),
+          transactionColumn: this.#binding.movementRelationToTransactionColumn,
+          lineColumn: this.#binding.movementRelationToLineColumn,
+          reversalColumn: this.#binding.movementReversalOfMovementColumn,
+          lines: Object.fromEntries(
+            ordered.map((m) => [
+              m.sourceLine,
+              {
+                transactionLine: m.transactionLineId,
+                record: sourceLines.get(m.transactionLineId),
+                item: m.itemId,
+                unit: m.unitId,
+                location: m.locationId,
+                quantity: m.quantityDelta,
+                reversal: m.reversalOfMovementId,
+              },
+            ]),
+          ),
+        };
+        await legacyApproval.issuer.query(
+          'SELECT platform.stock_attest_legacy($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)',
+          [
+            legacyApproval.grantId,
+            context.tenantId,
+            context.environmentId,
+            parsed.legalEntityId,
+            context.principalId,
+            human,
+            this.registration.releaseId,
+            legacyApproval.fence,
+            legacyApproval.operationId,
+            parsed.channel,
+            JSON.stringify(review),
+          ],
+        );
+      }
+
       // PUR-2a, round 8. The pre-write snapshot of the posted-stock
       // projection. Every movement insert below fires a trigger that mutates
       // it inside this transaction, and proving the trigger did what it must
@@ -2039,6 +2148,13 @@ export class PostgresInventoryPostingService {
           transactionId: parsed.transactionId,
           trust: ids,
         });
+      }
+      if (legacyApproval) {
+        await client.query('SELECT platform.stock_finish_legacy($1,$2,$3)', [
+          legacyApproval.grantId,
+          ids.invocationId,
+          parsed.transactionId,
+        ]);
       }
       const trust = await persistAcceptedEvidence(
         client,
@@ -2999,12 +3115,14 @@ function resolvePostingFamilies(
     // that does not exist. Building one is `PUR-2b`'s work, not a field here.
     uniqueEntity(declaration.sourceEntitySuffix);
     const companionDeclaration = declaration.companion;
-    if (companionDeclaration) {
-      uniqueEntity(companionDeclaration.sourceLineEntitySuffix);
-    }
+    const sourceLineEntityId = uniqueEntity(
+      companionDeclaration?.sourceLineEntitySuffix ??
+        'inventory_transaction_line',
+    ).entityId;
     families.set(
       key,
       Object.freeze({
+        sourceLineEntityId,
         capabilityId: declaration.capabilityId,
         companion:
           companionDeclaration === null
@@ -10559,6 +10677,15 @@ function baseUnitImmutableDetails(
 export function translateInventoryPostingError(error: unknown): unknown {
   if (error instanceof InventoryPostingError) return error;
   const code = postgresCode(error);
+  if (
+    code === 'P0001' &&
+    postgresErrorProperty(error, 'message') === 'stockAccounting.valuedRefused'
+  ) {
+    return postingError(
+      'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+      'This company has enrolled in stock accounting. Valued stock posting is unavailable.',
+    );
+  }
   if (
     code === 'P0001' &&
     postgresErrorProperty(error, 'message') === 'INVENTORY_BASE_UNIT_IMMUTABLE'

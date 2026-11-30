@@ -1,3 +1,7 @@
+import {
+  stockAccountingProblem,
+  type StockAccountingBinding,
+} from '../../canonical-model/src/stock-accounting.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
@@ -127,6 +131,7 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   /** OPEN-ITEM-1: the compiled binding an issue or apply executes by. */
   readonly openItem?: OpenItemOperationBinding;
   /** DOCUMENT-POSTING: the released document-posting binding. */
+  readonly stockBinding?: StockAccountingBinding;
   readonly documentPosting?: DocumentPostingBinding;
   readonly effect: {
     readonly capability: {
@@ -1691,6 +1696,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'booking') ? ['booking'] : []),
       ...(Object.hasOwn(value, 'openItem') ? ['openItem'] : []),
       ...(Object.hasOwn(value, 'parentStates') ? ['parentStates'] : []),
+      ...(Object.hasOwn(value, 'stockBinding') ? ['stockBinding'] : []),
       ...(Object.hasOwn(value, 'documentPosting') ? ['documentPosting'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
     ],
@@ -1720,6 +1726,12 @@ export function assertPinnedOperationDefinition(
     throw invalid(
       'pinned operation role restrictions must be distinct role keys',
     );
+  const stockProblem = stockAccountingProblem({
+    ...value,
+    operationId: subject,
+    effect: value.effect,
+  });
+  if (stockProblem) throw invalid(stockProblem);
   assertCanonicalId(value.operationId, 'operationId', invalid);
   assertCanonicalId(value.permissionId, 'permissionId', invalid);
   assertCanonicalId(value.readBackQueryId, 'readBackQueryId', invalid);

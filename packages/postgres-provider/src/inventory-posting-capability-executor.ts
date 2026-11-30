@@ -1,3 +1,4 @@
+import { legacyStockApproval } from './stock-accounting-approval.js';
 import { DocumentStockExecutor } from './document-stock-executor.js';
 import { legacyInventoryRoute } from '../../canonical-model/src/inventory-document-posting.js';
 import {
@@ -333,11 +334,13 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
             request.context,
             actor,
             command.command,
+            legacyStockApproval(this.context, request),
           )
         : await this.#posting.postAdjustment(
             request.context,
             actor,
             command.command,
+            legacyStockApproval(this.context, request),
           );
     let readBack;
     try {
@@ -387,6 +390,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
               request.context,
               await this.context.actorIssuer.issue(request.context),
               stockCountPostingCommand(request, input, count.hydrated),
+              legacyStockApproval(this.context, request),
             )
           ).trust
         : await executeStockCountChange(

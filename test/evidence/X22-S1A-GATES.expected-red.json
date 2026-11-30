@@ -95,9 +95,9 @@
     {
       "name": "x22-single-binding",
       "claim": "Authoring a second binding on a document-posting operation must refuse the release.",
-      "file": "packages/canonical-model/src/schemas.ts",
-      "original": "const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({\n  label: operationLabel,\n  booking: BookingOperationBinding.optional(),\n  documentPosting: DocumentPostingBinding.optional(),\n});",
-      "replacement": "const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({\n  label: operationLabel,\n  booking: BookingOperationBinding.optional(),\n  documentPosting: DocumentPostingBinding.optional(),\n}).strip();",
+      "file": "packages/canonical-model/src/stock-accounting.ts",
+      "original": "  if (op.documentPosting !== undefined) return 'exclusivePostingBinding';",
+      "replacement": "  // Fault: admit the sibling posting declaration.",
       "test": {
         "files": ["test/compiler/document-posting.test.ts"],
         "namePattern": "X22 refuses a journal operation carrying a second stock binding"
@@ -106,7 +106,7 @@
         {
           "file": "test/compiler/document-posting.test.ts",
           "name": "X22 refuses a journal operation carrying a second stock binding",
-          "expected": "an authored journal silently discarded the stock binding"
+          "expected": "dual binding escaped its explicit exclusivity check"
         }
       ]
     }

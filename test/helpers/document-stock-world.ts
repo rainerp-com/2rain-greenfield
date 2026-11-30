@@ -19,8 +19,9 @@ export async function withStockDocuments(
     world: Awaited<ReturnType<typeof prepareStockDocuments>>,
   ) => Promise<void>,
   valued = false,
+  rails: false | 'enrol' | 'unmanaged' = false,
 ) {
-  const f = stockIssueApplication(withReturn, valued),
+  const f = stockIssueApplication(withReturn, valued, !!rails),
     slug = withReturn ? 'document-stock-return' : 'document-stock';
   await withEphemeralPostgres(
     slug,
@@ -46,6 +47,7 @@ export async function withStockDocuments(
             databaseUrl,
             String(connection.database),
             slug,
+            rails !== 'enrol',
           ),
         );
       } finally {
@@ -63,6 +65,7 @@ async function prepareStockDocuments(
   databaseUrl: string,
   database: string,
   slug: string,
+  seedOpening: boolean,
 ) {
   const world = worldOver(runtime, database, databaseUrl, slug);
   const ns = 'northstar.app:';
@@ -114,15 +117,16 @@ async function prepareStockDocuments(
     },
     { transaction: stock },
   );
-  assert.equal(
-    (
-      await world.invoke('inventory_transaction_post', {
-        recordId: stock,
-        expectedRevision: 1,
-      })
-    ).outcome,
-    'succeeded',
-  );
+  if (seedOpening)
+    assert.equal(
+      (
+        await world.invoke('inventory_transaction_post', {
+          recordId: stock,
+          expectedRevision: 1,
+        })
+      ).outcome,
+      'succeeded',
+    );
   const scope = (
     await pool.query<{ t: string; e: string }>(
       'SELECT tenant_id AS t,environment_id AS e FROM platform.active_release_pointers LIMIT 1',

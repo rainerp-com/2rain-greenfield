@@ -45,6 +45,15 @@ test(
             world.create(local, values, relations),
         } satisfies Parameters<typeof seedInventoryValuation>[0];
         const initial = await seedInventoryValuation(fixture, { costs: ['8'] });
+        assert.equal(
+          (
+            await pool.query(
+              "SELECT FROM platform.inventory_movement_facts WHERE effect='receipt' AND source_record_id=$1",
+              [initial.receipts[0]!.receipt.recordId],
+            )
+          ).rowCount,
+          1,
+        );
         const source = await draft('11'),
           certificate = await review(source.id);
         assert.deepEqual(certificate.review.rows[0]?.slice(-3), [
@@ -159,5 +168,6 @@ test(
         );
       },
       true,
+      'unmanaged',
     ),
 );

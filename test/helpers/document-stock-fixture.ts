@@ -153,7 +153,11 @@ export function addFullReturn(
 }
 
 /** The installable fixture keeps the same policy bindings as the renamed document. */
-export function stockIssueApplication(withReturn = false, valued = false) {
+export function stockIssueApplication(
+  withReturn = false,
+  valued = false,
+  rails = false,
+) {
   const name = 'custom_material_slip';
   const { app, block, operation } = stockIssueFixture(name);
   // One declared cost object can be another record of the header's own type.
@@ -168,6 +172,28 @@ export function stockIssueApplication(withReturn = false, valued = false) {
       b.bindingVersion = 'documentStock/v3';
       b.costing = 'movingAverage';
     }
+  if (rails) {
+    for (const [operationId, family, effect, counter] of [
+      [
+        'inventory_transaction_post',
+        'inventory_transaction',
+        'transfer',
+        'inventory_asset',
+      ],
+      ['goods_receipt_post', 'goods_receipt', 'receipt', 'accrued_liability'],
+    ]) {
+      app.operations.find(
+        (o: Authored) =>
+          o.operationId === 'northstar.app:operation.' + operationId,
+      ).stockBinding = {
+        bindingVersion: 'stockAccounting/v1',
+        familyId: 'northstar.app:entity.' + family,
+        effect,
+        assetRole: 'northstar.ledger:role.inventory_asset',
+        counterRole: 'northstar.ledger:role.' + counter,
+      };
+    }
+  }
   const bootstrap = parseCompiledApplication(
     JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
   ).bootstrap;

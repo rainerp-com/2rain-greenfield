@@ -1194,6 +1194,9 @@ function operationCatalogPayload(
       ...('booking' in operation && operation.booking
         ? { booking: operation.booking }
         : {}),
+      ...('stockBinding' in operation && operation.stockBinding
+        ? { stockBinding: operation.stockBinding }
+        : {}),
       ...('documentPosting' in operation && operation.documentPosting
         ? { documentPosting: operation.documentPosting }
         : {}),

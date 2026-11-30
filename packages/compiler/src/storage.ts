@@ -1,3 +1,4 @@
+import { hasStockAccounting } from '../../canonical-model/src/stock-accounting.js';
 import {
   stockDocumentMembers,
   STOCK_MOVEMENT_FAMILY,
@@ -1078,7 +1079,7 @@ export function lowerStorageTargetV1(
             columns,
             physicalTableName,
             mappings,
-            !!stockIssue,
+            !!stockIssue || hasStockAccounting(declaredRevision),
           )
         : undefined;
       const legalEntityMaster = isPinnedLegalEntityMaster(

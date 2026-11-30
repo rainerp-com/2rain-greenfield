@@ -1,3 +1,4 @@
+import { stockAccountingProblem } from '../../canonical-model/src/stock-accounting.js';
 import { ledgerCostObjectCatalog } from '../../canonical-model/src/ledger-cost-object.js';
 import { documentStockDependencies } from './document-stock-dependencies.js';
 import {
@@ -29,6 +30,7 @@ function postingTerms(
     const effect = record(op.effect) ? op.effect : {};
     const capability = record(effect.capability) && effect.capability.targetId;
     if (
+      !Object.hasOwn(op, 'stockBinding') &&
       !Object.hasOwn(op, 'documentPosting') &&
       !(
         effect.kind === 'registeredCapabilityEffect' &&
@@ -59,6 +61,7 @@ function postingTerms(
         compiled
           ? query?.sourceEntityId
           : query && record(query.sourceEntity) && query.sourceEntity.targetId,
+        Object.hasOwn(op, 'stockBinding') ? [op.stockBinding] : [],
         Object.hasOwn(op, 'documentPosting') ? [op.documentPosting] : [],
       ].map((value) => value ?? null),
     ];
@@ -78,6 +81,27 @@ export function documentPostingReleaseProblem(
   const compiled = postingTerms(operations, queries, true);
   if (canonicalize(compiled) !== canonicalize(declared))
     return { operationId: revision.package.packageId, reason: 'catalog' };
+  const bound = new Set<string>();
+  for (const op of revision.operations) {
+    if (!('stockBinding' in op) || !op.stockBinding) continue;
+    const source = revision.queries.find(
+      (q) =>
+        q.queryId === op.readBack.targetId &&
+        q.lifecycle === 'active' &&
+        q.queryType === 'get',
+    );
+    const reason = stockAccountingProblem(
+      op,
+      source?.sourceEntity.targetId ?? '',
+    );
+    const key = op.stockBinding.familyId + '/' + op.stockBinding.effect;
+    if (reason || bound.has(key))
+      return {
+        operationId: op.operationId,
+        reason: reason ?? 'overlappingStockBinding',
+      };
+    bound.add(key);
+  }
   const costObjects = ledgerCostObjectCatalog(revision);
   if (
     canonicalize(costObjects ?? null) !==
