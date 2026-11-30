@@ -475,6 +475,7 @@ const openItem = (
 });
 
 export interface OpenItemOptions {
+  readonly hostedCollection?: boolean;
   readonly posting?: boolean | readonly (typeof ITEMS)[number][];
   /** Leave the generated issue transition generic (amendment 7's refusal). */
   readonly genericIssue?: boolean;
@@ -721,6 +722,19 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
                   ],
                 },
       }));
+  }
+  if (options.hostedCollection) {
+    authored.fields.find(
+      (f: Authored) => f.fieldId === receipt('name'),
+    ).presence = 'optional';
+    authored.cardCollections = [
+      {
+        schemaVersion: 'v6',
+        receiptEntityId: RECEIPT,
+        applicationEntityId: APPLICATION,
+        channels: ['payLink'],
+      },
+    ];
   }
   return { authored, bindings };
 }

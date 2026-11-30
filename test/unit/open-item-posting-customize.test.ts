@@ -15,6 +15,7 @@ import {
   RECEIPT,
   CREDIT,
   ISSUE_NOTE,
+  APPLY,
   openItemAuthored,
   compileOpenItems,
   type Authored,
@@ -365,4 +366,37 @@ test('the posting drafter handles the seven AI-BUILD-1 requests on their issuing
     if (c.expect.taxDirection)
       assert.equal(issue.tax?.direction, c.expect.taxDirection);
   }
+});
+
+test('hosted collection pins the released credit, debit, application and exact reads', () => {
+  const { authored } = openItemAuthored({
+    posting: true,
+    hostedCollection: true,
+  });
+  const bound = bindOpenItems(normalizeApplicationPackage(authored));
+  assert.equal(bound.status, 'bound', JSON.stringify(bound));
+  const apply = bound.binding.operations.get(APPLY);
+  assert.ok(
+    apply?.bindingVersion === 'openItem.apply/v1' && apply.cardCollection,
+  );
+  assert.equal(apply.source.entityId, RECEIPT);
+  assert.equal(apply.target.entityId, NOTE);
+  const wrong = structuredClone(authored);
+  wrong.cardCollections[0].receiptEntityId = CREDIT;
+  assert.equal(
+    bindOpenItems(normalizeApplicationPackage(wrong)).status,
+    'refused',
+    'wrong credit endpoint accepted',
+  );
+  authored.openItemPostings.find(
+    (r: Authored) => r.openItemEntityId === RECEIPT,
+  ).counterRole = {
+    defaultRoleId: role('cash'),
+    allowedRoleIds: [role('cash')],
+  };
+  assert.equal(
+    bindOpenItems(normalizeApplicationPackage(authored)).status,
+    'refused',
+    'non-clearing receipt accepted',
+  );
 });
