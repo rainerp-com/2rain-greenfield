@@ -158,6 +158,25 @@ evidence too. If main advances, rebuild on current main. If the train is red,
 identify the packet that owns the failing job, drop it and rebuild the rest
 from current main with a fresh full run. Watch the main push through completion.
 
+## Re-merging a packet
+
+Run `scripts/remerge-packet.sh packet/<ID> [--pr <n>]` with the repository's Node
+version and an authenticated `gh` that returns dispatch URLs. Invoke the script
+from a trusted tooling checkout or by its absolute path. It finds the open PR to
+main, requires a packet record with a CI tier declaration and uses a detached
+worktree under `$TMPDIR` with Git hooks disabled.
+
+The bot merges main, renumbers migrations and reader rungs, re-points controls
+and checks that their mutations are present, unique and effective. When migrations
+change, it dispatches `evidence.yml` in snapshots mode at the pushed SHA and
+commits any changed snapshots. It dispatches fresh full CI, cites that run in the
+packet record, then dispatches fresh full CI on the resulting record commit.
+
+After both runs pass, the bot prints `REQUEUE_READY <number>` and a summary with
+the branch, final SHA and final full URL. The orchestrator can use that PR number
+for queueing. A merge conflict prints `CONFLICT <files>` and exits 10. A refused
+renumber, invalid path or invalid control exits 11. A failed workflow prints its URL.
+
 ## Full history for every control (CI-8)
 
 Every control job checks out the whole history (`fetch-depth: 0`), whatever its
