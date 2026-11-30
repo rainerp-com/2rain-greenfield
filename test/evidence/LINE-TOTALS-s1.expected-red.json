@@ -528,8 +528,8 @@
       "name": "line-totals-s1-zero-floor",
       "claim": "A zero comparison alone raises the operation floor (the compiler invariant refuses a lower one).",
       "file": "packages/compiler/src/projections.ts",
-      "original": "                                zeroComparesStoredMoney(\n                                  verificationPackageRevision,\n                                )",
-      "replacement": "                              false",
+      "original": "zeroComparesStoredMoney(verificationPackageRevision)",
+      "replacement": "false",
       "test": {
         "files": ["test/unit/line-totals.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 compiler: money compared with zero alone raises the operation floor; a non-zero bound still refuses$"
