@@ -18,13 +18,19 @@ CREATE TABLE platform.custody_grants (
   effect jsonb NOT NULL CHECK (jsonb_typeof(effect) = 'object'),
   attested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   FOREIGN KEY (tenant_id, environment_id, release_id)
-    REFERENCES platform.tenant_releases (tenant_id, environment_id, release_id)
+    REFERENCES platform.tenant_releases (tenant_id, environment_id, release_id),
+  CONSTRAINT custody_grants_grant_tenant_key UNIQUE (grant_id, tenant_id)
 );
 
+-- A use carries its grant's tenant so tenant isolation classifies it by its
+-- own column; the composite key keeps the copy equal to the grant's tenant.
 CREATE TABLE platform.custody_grant_uses (
   grant_id uuid PRIMARY KEY REFERENCES platform.custody_grants,
   invocation_id uuid NOT NULL UNIQUE,
-  consumed_xact xid8 NOT NULL DEFAULT pg_current_xact_id()
+  consumed_xact xid8 NOT NULL DEFAULT pg_current_xact_id(),
+  tenant_id uuid NOT NULL,
+  CONSTRAINT custody_grant_uses_grant_tenant_fkey FOREIGN KEY (grant_id, tenant_id)
+    REFERENCES platform.custody_grants (grant_id, tenant_id)
 );
 
 -- Each page is one parent for the declared aggregate. An issue reserves
@@ -235,7 +241,7 @@ DECLARE
     RAISE EXCEPTION 'custody.invalidQuantity'; END IF;
   event_id := gen_random_uuid();
   invocation_id := gen_random_uuid();
-  INSERT INTO platform.custody_grant_uses (grant_id,invocation_id) VALUES (grant_key,invocation_id);
+  INSERT INTO platform.custody_grant_uses (grant_id,invocation_id,tenant_id) VALUES (grant_key,invocation_id,t);
   IF action_name = 'issue' THEN
     IF effect->>'lotId' IS NOT NULL OR units >= line_cap THEN RAISE EXCEPTION 'custody.lineCapacity'; END IF;
     SELECT * INTO position FROM platform.custody_positions p
