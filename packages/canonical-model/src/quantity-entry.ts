@@ -275,7 +275,8 @@ export function invalidQuantityEntry(
     do {
       size = quantities.size;
       for (const { target, operands } of computations)
-        if (operands.some((id) => quantities.has(id))) quantities.add(target);
+        if (operands.some((id) => id !== undefined && quantities.has(id)))
+          quantities.add(target);
     } while (size !== quantities.size);
     if (
       activeFields.some(

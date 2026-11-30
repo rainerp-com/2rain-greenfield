@@ -5,6 +5,7 @@ import {
   invalidQuantityEntry,
   quantityCatalogProblem,
   canonicalize,
+  VersionedAuthoredApplicationPackageSchema,
 } from '../../packages/canonical-model/src/index.js';
 import { quantityStorageProblem } from '../../packages/compiler/src/quantity-storage.js';
 import { releaseVerificationBinding } from '../../packages/postgres-provider/src/release-verification-service.js';
@@ -18,10 +19,12 @@ import {
 
 test('Two independently named record groups compile executed coupled witnesses', () => {
   const { authored, bindings } = measuredFixture();
-  const normalized = normalizeApplicationPackage({
-    ...authored,
-    package: { ...authored.package, provenance: 'firstParty' },
-  });
+  const normalized = normalizeApplicationPackage(
+    VersionedAuthoredApplicationPackageSchema.parse({
+      ...authored,
+      package: { ...authored.package, provenance: 'firstParty' },
+    }),
+  );
   assert.equal(invalidQuantityEntry(normalized), undefined);
   const priced = structuredClone(normalized);
   assert.ok(priced.languageVersion === 'v6');

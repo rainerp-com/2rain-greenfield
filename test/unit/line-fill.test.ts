@@ -179,8 +179,8 @@ test('line fill refuses to copy a kg quantity into an each line', () => {
       JSON.stringify(result.status === 'compiled' ? [] : result.diagnostics),
     );
   }
-  const { lineFills: _lineFills, ...measuredOnly } = authored;
-  assert.equal(compileRental(measuredOnly, bindings).status, 'compiled');
+  delete authored.lineFills;
+  assert.equal(compileRental(authored, bindings).status, 'compiled');
 });
 
 test('line fill refuses both measured scale operands', () => {
