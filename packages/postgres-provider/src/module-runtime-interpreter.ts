@@ -1240,6 +1240,7 @@ export class PostgresModuleRuntimeInterpreter
                     line,
                     derivedSeed.input,
                     request.parentGuards,
+                    request.view.projections.operation.payload,
                   );
                   await validateSelectionSources(
                     client,
@@ -1327,6 +1328,7 @@ export class PostgresModuleRuntimeInterpreter
                       line,
                       derivedSeed.input,
                       request.parentGuards,
+                      request.view.projections.operation.payload,
                     );
                     await validateSelectionSources(
                       client,
@@ -3175,7 +3177,14 @@ async function executeMutationOnClient(
   const definition = request.definition;
   switch (definition.effect.kind) {
     case 'createRecordEffect':
-      await insertRecord(client, storage, entity, input, request.parentGuards);
+      await insertRecord(
+        client,
+        storage,
+        entity,
+        input,
+        request.parentGuards,
+        request.view.projections.operation.payload,
+      );
       break;
     case 'updateRecordEffect':
       await requireExistingParentGuards(
@@ -3488,6 +3497,7 @@ async function insertRecord(
   entity: StorageEntity,
   input: MutationInput,
   parentGuards: readonly SemanticOperationParentGuard[],
+  catalog: unknown,
 ): Promise<void> {
   const columns = ['tenant_id', 'environment_id', entity.recordIdentity.column];
   const values: unknown[] = [];
@@ -3533,6 +3543,20 @@ async function insertRecord(
   const relationById = new Map(
     relations.map((relation) => [relation.relationId, relation]),
   );
+  const progressRelations = new Set<string>();
+  if (input.systemInput && Object.keys(input.relations).length) {
+    for (const { progress } of parsePinnedOperationCatalog(catalog)) {
+      if (progress?.action !== 'apply') continue;
+      for (const { link, measure } of progress.links) {
+        if (link.targetLineType === entity.entityId) {
+          progressRelations.add(link.sourceRelation);
+          progressRelations.add(link.lineParentRelation);
+        }
+        if (measure.sourceLineType === entity.entityId)
+          progressRelations.add(measure.sourceParentRelation);
+      }
+    }
+  }
   for (const [relationId, recordId] of Object.entries(input.relations).sort(
     compareEntry,
   )) {
@@ -3550,8 +3574,7 @@ async function insertRecord(
       recordId,
       parentGuards,
       relation.ownership === 'parentScopedChild' ||
-        (entity.legalEntity &&
-          relation.foreignKey.sourceColumns.includes(entity.legalEntity.column))
+        progressRelations.has(relationId)
         ? input.systemInput?.value
         : undefined,
     );
@@ -3985,9 +4008,7 @@ async function assertRestorableRelations(
       relation,
       requiredUuid(targetRecordId, 'targetRecordId'),
       [],
-      relation.ownership === 'parentScopedChild' ||
-        (entity.legalEntity &&
-          relation.foreignKey.sourceColumns.includes(entity.legalEntity.column))
+      relation.ownership === 'parentScopedChild'
         ? result.rows[0]?.company
         : undefined,
     );

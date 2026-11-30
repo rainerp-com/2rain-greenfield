@@ -5210,8 +5210,8 @@ export function assertSalesVerificationCoverage(
     sales_order: 31,
     // SALES-PARITY: list price, discount, tax code and frozen rate;
     // SALES-EXTRAS: the price list that priced it.
-    // G15 records the price basis, source row and override actor.
-    sales_order_line: 20,
+    // G15 records the price basis, source row, source revision and override actor.
+    sales_order_line: 21,
     sales_order_shipped: 10,
     // SALES-PARITY: carrier, reference type and reference, then six ship-to lines.
     shipment: 29,
