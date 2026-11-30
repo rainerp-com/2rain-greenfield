@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { CanonicalIdSchema } from '../../packages/canonical-model/src/schemas.js';
 import { documentEditor } from '../../apps/web/src/document-editor.js';
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -1595,7 +1596,7 @@ test(
       readFileSync('apps/web/release/app.authored.json', 'utf8'),
     );
     const headerDate = ns + ':field.sales_order_order_date';
-    const lineDate = field('service_date');
+    const lineDate = CanonicalIdSchema.parse(field('service_date'));
     const orderDate = authored.fields.find(
       (f: { fieldId: string }) => f.fieldId === headerDate,
     );
@@ -1646,7 +1647,7 @@ test(
                 headerFields: editor.headerFields.map((f) =>
                   f.fieldId === headerDate
                     ? {
-                        fieldId: headerDate,
+                        fieldId: f.fieldId,
                         label: f.label,
                         defaultDaysFromToday: 0,
                         ...fieldDate,
