@@ -4,6 +4,15 @@ import {
   hasCalendarDeclaration,
 } from './calendar-admission.js';
 import {
+  declaresRecordImport,
+  recordImportCapabilities,
+  RECORD_IMPORT_QUERY_READER,
+  RECORD_IMPORT_OPERATION_READER,
+  releaseRecordImports,
+  scalarCreateProvisional,
+  RECORD_IMPORT_SURFACE_READER,
+} from '../../canonical-model/src/record-import.js';
+import {
   hasLineFills,
   LINE_FILL_OPERATION_READER,
   lineFillCatalogMatches,
@@ -684,7 +693,9 @@ function verifyCompiledRelease(
     revision,
     layoutDefinition,
   );
+  const hasImports = declaresRecordImport(layoutDefinition);
   const needsLayout =
+    hasImports ||
     hasMapDeclaration(layoutDefinition) ||
     (isRecord(layoutDefinition) &&
       Array.isArray(layoutDefinition.surfaces) &&
@@ -1069,6 +1080,18 @@ function verifyCompiledRelease(
           'booking operations disagree with the released declarations',
         );
       }
+      if (
+        Object.hasOwn(catalog, 'recordImportCapabilities') !== hasImports ||
+        (!hasImports &&
+          Array.isArray(catalog.operations) &&
+          catalog.operations.some(
+            (o) => isRecord(o) && Object.hasOwn(o, 'importProvisional'),
+          ))
+      )
+        throw integrity(
+          'IMPORT_DECLARATION_MISMATCH',
+          'Import catalog membership disagrees with the declaration.',
+        );
       const allowedProblem =
         reference.familyId === PROJECTION_FAMILY_IDS.operationCatalog
           ? allowedTextsContractProblem(catalog, revision.desiredState)
@@ -1087,6 +1110,19 @@ function verifyCompiledRelease(
         projectionPayloadBytes[0]!,
         'PROJECTION_CHUNK_NOT_CANONICAL',
       );
+      const imports =
+        Array.isArray(payload.surfaces) &&
+        payload.surfaces.some(
+          (s: unknown) => isRecord(s) && Object.hasOwn(s, 'recordImport'),
+        );
+      if (
+        imports !== hasImports ||
+        (imports && surfaceFloor < RECORD_IMPORT_SURFACE_READER)
+      )
+        throw integrity(
+          'IMPORT_DECLARATION_MISMATCH',
+          'The import Task and its release declaration disagree.',
+        );
       const logicalProblem = logicalFieldBindingsProblem(
         payload,
         reference.requiredRuntimeCapability.minimumVersion,
@@ -1360,6 +1396,57 @@ function verifyCompiledRelease(
         ? decodeCanonicalObject(bytes, 'PROJECTION_CHUNK_NOT_CANONICAL')
         : null;
     };
+    if (hasImports) {
+      const operations = payload(
+        PROJECTION_FAMILY_IDS.operationCatalog,
+      )?.operations;
+      const surfaces = payload(PROJECTION_FAMILY_IDS.surfaceManifest)?.surfaces;
+      if (!Array.isArray(operations) || !Array.isArray(surfaces))
+        throw integrity(
+          'IMPORT_DECLARATION_MISMATCH',
+          'Missing catalogs for the import Task.',
+        );
+      const expected = releaseRecordImports(
+        parseNormalizedApplicationPackageJson(revision.desiredState),
+        operations,
+      );
+      for (const [family, id] of [
+        ['operation', PROJECTION_FAMILY_IDS.operationCatalog],
+        ['query', PROJECTION_FAMILY_IDS.queryCatalog],
+      ] as const) {
+        if (
+          canonicalize(payload(id)?.recordImportCapabilities ?? null) !==
+          canonicalize(recordImportCapabilities(expected.keys(), family))
+        )
+          throw integrity(
+            'IMPORT_DECLARATION_MISMATCH',
+            'Registered import capabilities disagree with the declared Task.',
+          );
+      }
+      const writers = new Set([...expected.values()].map((d) => d.operationId));
+      for (const o of operations) {
+        if (
+          writers.has(o.operationId)
+            ? canonicalize(o.importProvisional ?? null) !==
+              canonicalize(
+                scalarCreateProvisional(o.inputContract?.assignedFields),
+              )
+            : Object.hasOwn(o, 'importProvisional')
+        )
+          throw integrity(
+            'IMPORT_DECLARATION_MISMATCH',
+            'Provisional result paths disagree with the released Create.',
+          );
+      }
+      const actual = surfaces
+        .filter((s) => isRecord(s) && Object.hasOwn(s, 'recordImport'))
+        .map((s) => [s.surfaceId, s.recordImport]);
+      if (canonicalize(actual) !== canonicalize([...expected]))
+        throw integrity(
+          'IMPORT_DECLARATION_MISMATCH',
+          'The import Task differs from its released Create contract.',
+        );
+    }
     const popupProblem = popupBindingsProblem(
       payload(PROJECTION_FAMILY_IDS.surfaceManifest),
       surfaceReference!.requiredRuntimeCapability.minimumVersion,
@@ -1444,6 +1531,7 @@ function verifyFormulaProjectionReference(
   const floorOf = (id: string) =>
     manifest.projections.find(({ familyId }) => familyId === id)
       ?.requiredRuntimeCapability.minimumVersion ?? 0;
+  const imports = declaresRecordImport(normalized);
   const operationFloor = floorOf(PROJECTION_FAMILY_IDS.operationCatalog);
   const queryFloor = floorOf(PROJECTION_FAMILY_IDS.queryCatalog);
   const reference = references[0];
@@ -1470,6 +1558,7 @@ function verifyFormulaProjectionReference(
           aggregateGates: false,
         };
   const catalogQueryFloor = Math.max(
+    imports ? RECORD_IMPORT_QUERY_READER : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingAvailability(normalized)
@@ -1502,7 +1591,10 @@ function verifyFormulaProjectionReference(
                 : lineTotals.chained
                   ? DERIVED_CHAIN_OPERATION_READER
                   : 0;
-  const highFloors = openItemPostingReaderFloors(normalized, concurrentFloor);
+  const highFloors = openItemPostingReaderFloors(
+    normalized,
+    Math.max(concurrentFloor, imports ? RECORD_IMPORT_OPERATION_READER : 0),
+  );
   if (
     references.length !== Number(Boolean(declaring)) ||
     (highFloors.length > 0

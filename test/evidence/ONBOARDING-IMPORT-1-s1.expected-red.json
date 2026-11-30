@@ -1,0 +1,218 @@
+{
+  "version": 1,
+  "packet": "ONBOARDING-IMPORT-1-s1",
+  "entries": [
+    {
+      "name": "import-host-atomic-write",
+      "claim": "A child create and its trust receipt remain inside the host transaction.",
+      "file": "packages/postgres-provider/src/record-writer-transaction.ts",
+      "original": "? join(writer, pool, context, run)\n    : withIdempotentTransaction(pool, context, run)",
+      "replacement": "? withIdempotentTransaction(pool, context, run)\n    : withIdempotentTransaction(pool, context, run)",
+      "test": {
+        "files": ["test/postgres/module-runtime.test.ts"],
+        "namePattern": "the press and trust share the host transaction and preserve interactive create results"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-runtime.test.ts",
+          "name": "the press and trust share the host transaction and preserve interactive create results",
+          "expected": "child receipt escaped its host transaction"
+        }
+      ]
+    },
+    {
+      "name": "import-rehearsal-commit-fence",
+      "claim": "Forcing COMMIT leaves no durable rehearsal marker.",
+      "file": "db/migrations/0098_record_writer_attempts.sql",
+      "original": "WHEN (NEW.mode = 'rehearsal')",
+      "replacement": "WHEN (false AND NEW.mode = 'rehearsal')",
+      "test": {
+        "files": ["test/postgres/ledger-books-by-hand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "a forced COMMIT cannot persist a rehearsal marker",
+          "expected": "a forced COMMIT persisted a rehearsal"
+        }
+      ]
+    },
+    {
+      "name": "import-grant-requires-marker",
+      "claim": "An interactive transaction cannot spend an attempt-bound rehearsal grant.",
+      "file": "db/migrations/0098_record_writer_attempts.sql",
+      "original": "IF OLD.attempt_bound <> FOUND OR",
+      "replacement": "IF (false AND OLD.attempt_bound <> FOUND) OR",
+      "test": {
+        "files": ["test/postgres/ledger-books-by-hand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "only the matching transaction can spend an attested attempt grant",
+          "expected": "an unmarked transaction spent a rehearsal grant"
+        }
+      ]
+    },
+    {
+      "name": "import-grant-matches-mode",
+      "claim": "A marked commit cannot spend a rehearsal grant for the very same attempt.",
+      "file": "db/migrations/0098_record_writer_attempts.sql",
+      "original": "(FOUND AND (OLD.grant_mode, OLD.attempt_id",
+      "replacement": "(FOUND AND (marker.mode, OLD.attempt_id",
+      "test": {
+        "files": ["test/postgres/ledger-books-by-hand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "only the matching transaction can spend an attested attempt grant",
+          "expected": "a commit spent a rehearsal grant"
+        }
+      ]
+    },
+    {
+      "name": "import-deferred-writer-refusal",
+      "claim": "The rehearsal exercises deferred receipt checks before rolling back.",
+      "file": "packages/postgres-provider/src/record-writer-transaction.ts",
+      "original": "if (names) await client.query('SET CONSTRAINTS ' + names + ' IMMEDIATE');",
+      "replacement": "if (false && names) await client.query('SET CONSTRAINTS ' + names + ' IMMEDIATE');",
+      "test": {
+        "files": ["test/postgres/ledger-books-by-hand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "only the matching transaction can spend an attested attempt grant",
+          "expected": "rehearsal missed the deferred writer refusal"
+        }
+      ]
+    },
+    {
+      "name": "import-source-reservation",
+      "claim": "A tenant-shared keyless source is reserved once across working companies.",
+      "file": "db/migrations/0099_record_import_jobs.sql",
+      "original": "(tenant_id,environment_id,declaration_id,mode,artifact_sha256,mapping_hash,first_row,last_row) WHERE shared",
+      "replacement": "(tenant_id,environment_id,company_id,declaration_id,mode,artifact_sha256,mapping_hash,first_row,last_row) WHERE shared",
+      "test": {
+        "files": ["test/postgres/record-import.test.ts"],
+        "namePattern": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-import.test.ts",
+          "name": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows",
+          "expected": "shared re-upload across companies saved six records"
+        }
+      ]
+    },
+    {
+      "name": "import-stored-company",
+      "claim": "The serving role can read saved jobs only in its authorized working company.",
+      "file": "db/migrations/0099_record_import_jobs.sql",
+      "original": "nullif(current_setting('north_star.import_company',true),'')::uuid)",
+      "replacement": "c)",
+      "test": {
+        "files": ["test/postgres/record-import.test.ts"],
+        "namePattern": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-import.test.ts",
+          "name": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows",
+          "expected": "another working company exposed a saved import job"
+        }
+      ]
+    },
+    {
+      "name": "import-cross-field-validation",
+      "claim": "A row receives the same cross-field refusal as an interactive create.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "const bindings = validationBindingsFor(request, input);",
+      "replacement": "const bindings = request.channel === 'IMPORT' ? [] : validationBindingsFor(request, input);",
+      "test": {
+        "files": ["test/postgres/record-import.test.ts"],
+        "namePattern": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-import.test.ts",
+          "name": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows",
+          "expected": "import skipped the interactive cross-field validation"
+        }
+      ]
+    },
+    {
+      "name": "import-released-ownership",
+      "claim": "SQL derives the reservation ownership from the active released Task.",
+      "file": "db/migrations/0099_record_import_jobs.sql",
+      "original": "declaration,ownership='tenantShared',released",
+      "replacement": "declaration,false,released",
+      "test": {
+        "files": ["test/postgres/record-import.test.ts"],
+        "namePattern": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-import.test.ts",
+          "name": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows",
+          "expected": "reservation lost the released shared ownership"
+        }
+      ]
+    },
+    {
+      "name": "import-reserved-digest",
+      "claim": "An unscanned reservation cannot load bytes scanned for a different digest.",
+      "file": "packages/postgres-provider/src/record-import-jobs.ts",
+      "original": "JOIN platform.record_import_artifacts f USING(tenant_id,environment_id,company_id,principal_id,artifact_id,artifact_sha256)",
+      "replacement": "JOIN platform.record_import_artifacts f USING(tenant_id,environment_id,company_id,principal_id,artifact_id)",
+      "test": {
+        "files": ["test/postgres/record-import.test.ts"],
+        "namePattern": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-import.test.ts",
+          "name": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows",
+          "expected": "reservation loaded another digest"
+        }
+      ]
+    },
+    {
+      "name": "import-upload-quota",
+      "claim": "Two uploads racing at nine reservations produce one additional reservation and scanned file.",
+      "file": "db/migrations/0099_record_import_jobs.sql",
+      "original": "interval '1 minute')>=10",
+      "replacement": "interval '1 minute')>10",
+      "test": {
+        "files": ["test/postgres/record-import.test.ts"],
+        "namePattern": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-import.test.ts",
+          "name": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows",
+          "expected": "racing reservations did not admit exactly the tenth upload"
+        }
+      ]
+    },
+    {
+      "name": "import-upload-isolation",
+      "claim": "The last slot remains available and can only be reserved once under a repeatable-read session default.",
+      "file": "packages/postgres-provider/src/record-import-jobs.ts",
+      "original": "return work(c);\n      },\n      'read committed',",
+      "replacement": "return work(c);\n      },\n      undefined,",
+      "test": {
+        "files": ["test/postgres/record-import.test.ts"],
+        "namePattern": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-import.test.ts",
+          "name": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows",
+          "expected": "racing reservations did not admit exactly the tenth upload"
+        }
+      ]
+    }
+  ]
+}

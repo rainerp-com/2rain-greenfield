@@ -1,6 +1,11 @@
 import { calendarBindingsProblem } from './calendar-admission.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
+  declaresRecordImport,
+  RECORD_IMPORT_OPERATION_READER,
+  RECORD_IMPORT_QUERY_READER,
+} from '../../canonical-model/src/record-import.js';
+import {
   hasLineFills,
   LINE_FILL_OPERATION_READER,
   lineFillCatalogMatches,
@@ -1107,6 +1112,7 @@ function definitionFromSnapshotRows(
   );
   const operationFloor =
     operation.requiredRuntimeCapability?.minimumVersion ?? 0;
+  const imports = declaresRecordImport(declarations.definition);
   const templates = hasRecordTemplateBinding(declarations.definition);
   const expectedBookingFloor = bookingReaderFloor(operation.payload);
   const booking = expectedBookingFloor > 0;
@@ -1159,7 +1165,7 @@ function definitionFromSnapshotRows(
                   : 0;
   const highFloors = openItemPostingReaderFloors(
     declarations.definition,
-    concurrentFloor,
+    Math.max(concurrentFloor, imports ? RECORD_IMPORT_OPERATION_READER : 0),
   );
   if (
     highFloors.length > 0
@@ -1187,6 +1193,7 @@ function definitionFromSnapshotRows(
     transitionGuards,
     lineTransitions,
     otherFeature:
+      imports ||
       hasLineFills(declarations.definition) ||
       documentPosting ||
       openItems ||
@@ -1206,6 +1213,7 @@ function definitionFromSnapshotRows(
   );
   // The query floor is the highest catalog feature present.
   const catalogQueryFloor = Math.max(
+    imports ? RECORD_IMPORT_QUERY_READER : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingAvailability(query.payload)
@@ -1248,6 +1256,7 @@ function definitionFromSnapshotRows(
       documentPosting,
       openItems,
       otherFeature:
+        imports ||
         hasLineFills(declarations.definition) ||
         templates ||
         booking ||
@@ -1285,7 +1294,8 @@ function definitionFromSnapshotRows(
       )
         throw new Error('transition guards have no guard binding');
       if (
-        (!hasLineFills(declarations.definition) &&
+        (!imports &&
+          !hasLineFills(declarations.definition) &&
           !lineTransitions &&
           !documentPosting &&
           !openItems &&

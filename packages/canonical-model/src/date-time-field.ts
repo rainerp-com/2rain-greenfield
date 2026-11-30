@@ -459,6 +459,7 @@ type Json = Record<string, unknown>;
 // display (record composition, list column, layouts) and the message anchor of
 // a presence rule. Everything else is a consumer v1 refuses.
 const ADMITTED = new Set([
+  'surfaces.recordImport.fields.fieldId',
   'fields.fieldId',
   'dateTimeFields.fieldId',
   'documentTemplateRevisions.layout.fieldId',

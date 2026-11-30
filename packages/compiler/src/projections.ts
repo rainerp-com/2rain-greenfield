@@ -1,4 +1,12 @@
 import {
+  releaseRecordImports,
+  scalarCreateProvisional,
+  recordImportCapabilities,
+  RECORD_IMPORT_OPERATION_READER,
+  RECORD_IMPORT_QUERY_READER,
+  RECORD_IMPORT_SURFACE_READER,
+} from '../../canonical-model/src/record-import.js';
+import {
   hasLineFills,
   lineFillOperations,
   LINE_FILL_OPERATION_READER,
@@ -333,13 +341,6 @@ export function lowerBaseProjectionPayloads(
         materializedStateFields,
       )
     : null;
-  const surfaceManifest = surfaceManifestPayload(
-    packageRevision,
-    queryById,
-    compilerSemanticProfileVersion,
-    verificationPackageRevision,
-    calculatedFields,
-  );
   const confirmationRequiredFor = [
     ...verificationPackageRevision.entities
       .filter(
@@ -363,6 +364,18 @@ export function lowerBaseProjectionPayloads(
     verificationPackageRevision,
     lineTotalsOf(verificationPackageRevision),
     openItemsOf(verificationPackageRevision),
+  );
+  const imports = releaseRecordImports(
+    verificationPackageRevision,
+    operationCatalog.operations,
+  );
+  const surfaceManifest = surfaceManifestPayload(
+    packageRevision,
+    queryById,
+    compilerSemanticProfileVersion,
+    verificationPackageRevision,
+    calculatedFields,
+    imports,
   );
   // The reversibility declaration (AI-UNDO-1) needs the compiled input
   // contracts, which only current-language releases carry. The dispatch
@@ -628,6 +641,47 @@ export function lowerBaseProjectionPayloads(
             surfaceId: r.surfaceId,
           })),
         };
+    }
+  }
+  if (imports.size) {
+    const writers = new Set([...imports.values()].map((d) => d.operationId));
+    for (const [family, id, floor] of [
+      ['query', PROJECTION_FAMILY_IDS.queryCatalog, RECORD_IMPORT_QUERY_READER],
+      [
+        'operation',
+        PROJECTION_FAMILY_IDS.operationCatalog,
+        RECORD_IMPORT_OPERATION_READER,
+      ],
+    ] as const) {
+      const catalog = plans.find((p) => p.familyId === id)!;
+      catalog.payload = {
+        ...(catalog.payload as object),
+        ...(family === 'operation'
+          ? {
+              operations: operationCatalog.operations.map((o) =>
+                writers.has(o.operationId)
+                  ? {
+                      ...o,
+                      importProvisional: scalarCreateProvisional(
+                        o.inputContract?.assignedFields,
+                      ),
+                    }
+                  : o,
+              ),
+            }
+          : {}),
+        recordImportCapabilities: recordImportCapabilities(
+          imports.keys(),
+          family,
+        ),
+      };
+      catalog.requiredRuntimeCapability = {
+        ...catalog.requiredRuntimeCapability,
+        minimumVersion: Math.max(
+          floor,
+          catalog.requiredRuntimeCapability.minimumVersion,
+        ),
+      };
     }
   }
   if (documents) {
@@ -1194,7 +1248,7 @@ function operationCatalogPayload(
   original: VersionedNormalizedApplicationPackage,
   lineTotals: BoundLineTotals,
   openItems: BoundOpenItems,
-): unknown {
+) {
   // Only authored capability Task bindings introduce this envelope. Existing
   // record/revision-only commands retain their exact closed contracts and bytes.
   // The registered executor owns the closed scalar vocabulary inside it.
@@ -1446,6 +1500,7 @@ function surfaceManifestPayload(
   compilerSemanticProfileVersion: CompilerSemanticProfileVersion,
   original: VersionedNormalizedApplicationPackage,
   calculatedFields: readonly CalculatedDisplayProjectionEntry[],
+  imports: ReturnType<typeof releaseRecordImports>,
 ): {
   readonly payload: unknown;
   readonly payloadSchemaVersion:
@@ -1579,6 +1634,7 @@ function surfaceManifestPayload(
     original.surfaces.some((s) => s.archetype === 'calendar')
       ? CALENDAR_READER
       : 0,
+    imports.size ? RECORD_IMPORT_SURFACE_READER : 0,
     uniqueFields.length ? UNIQUE_SCOPE_SURFACE_READER : 0,
     lineRelations ? LINE_RELATION_READER : 0,
     // LINE-ROWS-1 (G6): a progression of more than eight lifecycle steps.
@@ -1672,6 +1728,9 @@ function surfaceManifestPayload(
             .get(surface.dataSource.targetId)
             ?.selections.map((selection) => selection.field.targetId) ?? [];
         return {
+          ...(imports.has(surface.surfaceId)
+            ? { recordImport: imports.get(surface.surfaceId) }
+            : {}),
           ...(declared && 'workspace' in declared && declared.workspace
             ? { workspace: declared.workspace }
             : {}),
@@ -2979,7 +3038,7 @@ function operationInputContract(
     /** OPEN-ITEM-1: core-written role fields, out of every input. */
     readonly protectedIds?: ReadonlySet<string> | undefined;
   },
-): unknown {
+) {
   const effectKind = operation.effect.kind;
   const capabilityRecordScope = effectKind === 'registeredCapabilityEffect';
   // A server-assigned document number is nobody's input: it leaves every

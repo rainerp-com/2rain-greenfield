@@ -1,4 +1,8 @@
 import { calendarSlots } from './calendar.js';
+import {
+  RecordImportRefusal,
+  type RecordImportGateway,
+} from '../../../packages/runtime/src/record-import.js';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import {
   RecordTemplateContentSchema,
@@ -233,6 +237,7 @@ export interface SurfaceRuntimeResponse {
 }
 
 export interface SurfaceRuntimeGateways {
+  readonly recordImports?: RecordImportGateway;
   readonly viewportNavigation?: boolean;
   readonly applicationExtension?: SurfaceRuntimeApplicationExtension;
   readonly draftRecordTemplate?: (
@@ -664,6 +669,39 @@ async function renderSurfaceRuntimeWithDataInContext(
             ),
           )
         : editor;
+    }
+  }
+  if (selection.selected.recordImport) {
+    const company =
+      legalEntitySelection.length === 1
+        ? legalEntitySelection[0]
+        : (entry?.selected ?? workspaceContext?.selectedRecordId);
+    if (!company || !gateways.recordImports)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+    try {
+      const state = await gateways.recordImports.read(
+        view,
+        selection.selected.surfaceId,
+        company,
+        url.searchParams.get('importJob'),
+        url.searchParams.get('importStage') === 'map',
+      );
+      return rendered(() =>
+        renderSelectedSurface(
+          view,
+          selection,
+          { status: 'READY', records: [], importTask: { company, state } },
+          null,
+          [],
+          200,
+          [company],
+          workspaceContext,
+        ),
+      );
+    } catch (error) {
+      if (error instanceof RecordImportRefusal)
+        return renderImportRefusal(error);
+      throw error;
     }
   }
   // A launcher Task (WAREHOUSE-MODE) asks its tiles' List counts and resolves
@@ -1778,6 +1816,7 @@ export async function submitSurfaceRuntimeIntent(
   submission: SurfaceRuntimeSubmission,
   gateways: SurfaceRuntimeGateways,
   transport: 'page' | 'task-fragment' = 'page',
+  sameOrigin = true,
 ): Promise<SurfaceRuntimeResponse> {
   return withAddressEditor(view, requestUrl, gateways.addresses, () =>
     submitSurfaceRuntimeIntentInContext(
@@ -1786,6 +1825,7 @@ export async function submitSurfaceRuntimeIntent(
       submission,
       gateways,
       transport,
+      sameOrigin,
     ),
   );
 }
@@ -1795,6 +1835,7 @@ async function submitSurfaceRuntimeIntentInContext(
   submission: SurfaceRuntimeSubmission,
   gateways: SurfaceRuntimeGateways,
   transport: 'page' | 'task-fragment' = 'page',
+  sameOrigin = true,
 ): Promise<SurfaceRuntimeResponse> {
   assertRequestRuntimeView(view);
   const selection = selectSurface(view, requestUrl);
@@ -1845,6 +1886,41 @@ async function submitSurfaceRuntimeIntentInContext(
       new URL(requestUrl, 'http://surface-runtime.local'),
     ),
   );
+  if (selection.selected.recordImport) {
+    if (!sameOrigin) return { statusCode: 403, html: '' };
+    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    const companies = legalEntitySelectionForSurface(binding, url);
+    const company =
+      companies.length === 1
+        ? companies[0]
+        : (entry?.selected ??
+          (
+            await landingCompanyContext(
+              view,
+              selection,
+              gateways.queryGateway,
+              url,
+            )
+          )?.selectedRecordId);
+    if (!company || !gateways.recordImports || !submission.importAction)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+    try {
+      const result = await gateways.recordImports.submit(
+        view,
+        selection.selected.surfaceId,
+        company,
+        submission,
+        gateways.operationMediation.issueInvocation(view, 'UI'),
+      );
+      url.searchParams.set('importJob', result.jobId);
+      url.searchParams.delete('importStage');
+      return { statusCode: 303, html: '', location: url.pathname + url.search };
+    } catch (error) {
+      if (error instanceof RecordImportRefusal)
+        return renderImportRefusal(error);
+      throw error;
+    }
+  }
   if (submission.lineFill) {
     const url = new URL(requestUrl, 'http://surface-runtime.local');
     const recordId = url.searchParams.get('record');
@@ -2639,6 +2715,19 @@ async function recordPopupButtons(
     : '';
 }
 
+function renderImportRefusal(
+  error: RecordImportRefusal,
+): SurfaceRuntimeResponse {
+  return {
+    statusCode: error.code === 'import.notFound' ? 404 : 409,
+    html:
+      '<p role="alert">' +
+      escapeHtml(error.code) +
+      (error.receiptId ? ' · Receipt ' + escapeHtml(error.receiptId) : '') +
+      '</p>',
+  };
+}
+
 function recordFills(
   view: RuntimeViewContract.RequestRuntimeView,
   entityId: string,
@@ -2819,6 +2908,16 @@ function landingSurface(
     destinations.find((surface) => surface.launcher) ??
     destinations[0] ??
     surfaces[0]
+  );
+}
+
+export function isRecordImportSurface(
+  view: RuntimeViewContract.RequestRuntimeView,
+  requestUrl: string,
+) {
+  const selection = selectSurface(view, requestUrl);
+  return (
+    !('statusCode' in selection) && Boolean(selection.selected.recordImport)
   );
 }
 

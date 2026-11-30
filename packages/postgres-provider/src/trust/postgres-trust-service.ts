@@ -27,9 +27,9 @@ import {
   type TrustedActorEnvelope,
 } from '../../../platform-runtime/src/trust/contracts.js';
 import {
-  withIdempotentTransaction,
-  withTrustedRequestTransaction,
-} from '../request-context.js';
+  withIdempotentRecordWrite,
+  withRecordWrite,
+} from '../record-writer-transaction.js';
 import { assertTrustedActorEnvelope } from './trusted-actor-envelope.js';
 
 export interface AcceptedMutationReceipt<TMutationResult> {
@@ -149,7 +149,7 @@ export class PostgresTrustService {
     validateAcceptedMutation(command);
     const eventPayload = redactEvidenceMetadata(command.event.payload);
 
-    return withTrustedRequestTransaction(this.pool, context, async (client) => {
+    return withRecordWrite(this.pool, context, async (client) => {
       await assertPinnedRelease(client, context, prepared);
       await client.query(
         "SELECT set_config('north_star.creation_action', $1, true)",
@@ -183,7 +183,7 @@ export class PostgresTrustService {
   ): Promise<AcceptedMutationReceipt<TMutationResult>> {
     assertExecutionAuthority(context, actorEnvelope);
     validateIdempotencyBinding(binding);
-    return withIdempotentTransaction(this.pool, context, async (client) => {
+    return withIdempotentRecordWrite(this.pool, context, async (client) => {
       // Stock-affecting domain capabilities must establish the canonical stock
       // serializer before any request-key or row lock. Ordinary trust callers
       // omit this hook and retain the existing transaction order.
@@ -268,7 +268,7 @@ export class PostgresTrustService {
       );
     }
 
-    return withTrustedRequestTransaction(this.pool, context, async (client) => {
+    return withRecordWrite(this.pool, context, async (client) => {
       await assertPinnedRelease(client, context, prepared);
       const invocation = await insertInvocation(
         client,

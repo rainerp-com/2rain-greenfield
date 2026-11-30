@@ -1,3 +1,4 @@
+import { scalarCreateProvisional } from '../../canonical-model/src/record-import.js';
 import {
   LINE_FILL_CAPABILITY,
   LineFillBinding,
@@ -89,6 +90,7 @@ export interface SemanticOperationRequestEnvelope {
 }
 
 interface RegisteredOperationDefinitionBase {
+  readonly importProvisional?: readonly (readonly string[])[];
   readonly confirmation: 'humanRequired' | 'none';
   readonly excludedRoleKeys?: readonly string[];
   readonly infrastructure?: {
@@ -430,6 +432,9 @@ export interface IssueReviewRequest {
 /** Exact-ID registration for capability-backed O1 execution. */
 export interface RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
+  /** The installed executor opts in only when all of its effects and reads
+   * join the importing host's writer context. */
+  readonly joinsRecordWriterContext?: true;
   prepareIssueReview?(request: IssueReviewRequest): Promise<OperationReview>;
   /** A binary publication is available only inside its issued staging call. */
   resolveStagedOperation?(
@@ -823,6 +828,15 @@ export class NoSuchRegisteredOperationError extends Error {
     this.operationId = operationId;
     this.pinnedReleaseContentHash = view.release.contentHash;
     this.pinnedReleaseId = view.release.releaseId;
+  }
+}
+
+export class ImportTargetUnavailableError extends Error {
+  readonly code = 'import.targetUnavailable';
+  override readonly name = 'ImportTargetUnavailableError';
+
+  constructor() {
+    super('The target operation is unavailable for import.');
   }
 }
 
@@ -1321,6 +1335,11 @@ export class SemanticOperationGateway {
           this.#capabilityExecutors.get(
             definition.effect.capability.targetId,
           ) ?? null;
+        if (
+          invocation.channel === 'IMPORT' &&
+          capabilityExecutor?.joinsRecordWriterContext !== true
+        )
+          throw new ImportTargetUnavailableError();
         if (!capabilityExecutor) {
           throw new NoSuchRegisteredCapabilityError(
             definition.effect.capability.targetId,
@@ -1681,6 +1700,9 @@ function parseOperationCatalogPayload(
       'kind',
       'operations',
       'schemaVersion',
+      ...(Object.hasOwn(payload, 'recordImportCapabilities')
+        ? ['recordImportCapabilities']
+        : []),
       ...(Object.hasOwn(payload, 'addressBindings') ? ['addressBindings'] : []),
       ...(Object.hasOwn(payload, 'dateTimeBindings')
         ? ['dateTimeBindings']
@@ -1862,6 +1884,9 @@ export function assertPinnedOperationDefinition(
     value,
     [
       ...expectedKeys,
+      ...(Object.hasOwn(value, 'importProvisional')
+        ? ['importProvisional']
+        : []),
       ...(hasInfrastructure ? ['infrastructure'] : []),
       ...(hasInputContract ? ['inputContract'] : []),
       ...(hasLabel ? ['label'] : []),
@@ -2136,6 +2161,21 @@ export function assertPinnedOperationDefinition(
       value.effect.kind as PinnedOperationEffectKind,
       invalid,
     );
+  }
+  if (Object.hasOwn(value, 'importProvisional')) {
+    const input = value.inputContract;
+    if (!input || effectKind !== 'createRecordEffect')
+      throw invalid(
+        'Only a released scalar Create may declare provisional import results',
+      );
+    assertOperationInputContract(input);
+    if (
+      JSON.stringify(value.importProvisional) !==
+      JSON.stringify(scalarCreateProvisional(input.assignedFields))
+    )
+      throw invalid(
+        'Provisional import fields disagree with the writer contract',
+      );
   }
 }
 
@@ -2784,7 +2824,9 @@ function isUuid(value: unknown): value is string {
   );
 }
 
-function stableFailureCode(error: unknown): string {
+export function stableFailureCode(error: unknown): string {
+  if (error instanceof ImportTargetUnavailableError)
+    return 'IMPORT_TARGET_UNAVAILABLE';
   if (
     typeof error === 'object' &&
     error !== null &&

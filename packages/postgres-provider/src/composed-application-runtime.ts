@@ -1,3 +1,5 @@
+import { PostgresRecordImportGateway } from './record-import-jobs.js';
+import type { RecordImportGateway } from '../../runtime/src/record-import.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
   releaseDiffBinding,
@@ -226,6 +228,7 @@ export interface ComposedApplicationRuntime {
   readonly entry: AuthenticatedRequestRuntimeEntryAdapter;
   readonly recordTemplates: RecordTemplateLibrary;
   readonly addresses: AddressGateway;
+  readonly recordImports: RecordImportGateway | null;
   readonly documents: DocumentGateway | null;
   readonly freshTenantInstallEvidence: FreshTenantInstallEvidence | null;
   readonly identity: AuthenticatedIdentity;
@@ -520,6 +523,19 @@ export async function createComposedApplicationRuntime(
       addresses,
       recordTemplates,
       documents,
+      recordImports:
+        scanner && scannerPool
+          ? new PostgresRecordImportGateway(
+              runtimePool,
+              scannerPool,
+              approvalPool,
+              scanner,
+              operationGateway,
+              queryGateway,
+              operationMediation,
+              policy,
+            )
+          : null,
       freshTenantInstallEvidence,
       identity: identities.runtime,
       localDemoActors: options.localDemoIdentity

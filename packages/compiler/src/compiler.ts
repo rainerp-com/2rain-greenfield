@@ -1,4 +1,9 @@
 import {
+  declaresRecordImport,
+  RECORD_IMPORT_OPERATION_READER,
+  RECORD_IMPORT_QUERY_READER,
+} from '../../canonical-model/src/record-import.js';
+import {
   hasLineFills,
   LINE_FILL_OPERATION_READER,
   lineFillOperations,
@@ -684,21 +689,30 @@ function compileApplicationInternal(
         input.expectedActiveRelease.storageTargetCanonicalBytes,
       )
     : null;
-  const basePlans = decorateV3ProjectionPlans(
-    lowerBaseProjectionPayloads(
-      projectionDispatchRevision(packageRevision),
-      isStorageTargetV1(previousStorageTarget) ? previousStorageTarget : null,
+  let basePlans: ReturnType<typeof decorateV3ProjectionPlans>;
+  try {
+    basePlans = decorateV3ProjectionPlans(
+      lowerBaseProjectionPayloads(
+        projectionDispatchRevision(packageRevision),
+        isStorageTargetV1(previousStorageTarget) ? previousStorageTarget : null,
+        packageRevision,
+        input.profile.compilerSemanticProfileVersion,
+        formula.status === 'compiled' ? formula.payload : null,
+        displays.fields,
+        documents?.payload,
+        address?.payload,
+        dateTime?.payload,
+        logical?.payload,
+      ),
       packageRevision,
-      input.profile.compilerSemanticProfileVersion,
-      formula.status === 'compiled' ? formula.payload : null,
-      displays.fields,
-      documents?.payload,
-      address?.payload,
-      dateTime?.payload,
-      logical?.payload,
-    ),
-    packageRevision,
-  );
+    );
+  } catch (error) {
+    if (!(error instanceof CanonicalModelError)) throw error;
+    return failure(
+      error.diagnostics.map(mapCanonicalDiagnostic),
+      maximumDiagnostics,
+    );
+  }
   try {
     appendWorkflowProjection(basePlans, packageRevision);
   } catch (error) {
@@ -2521,8 +2535,10 @@ function verifyCompleteness(
   const floorFor = (familyId: string) =>
     emitted.find(({ reference }) => reference.familyId === familyId)?.reference
       .requiredRuntimeCapability.minimumVersion ?? 0;
+  const imports = declaresRecordImport(packageRevision);
   const operationFloor = floorFor(PROJECTION_FAMILY_IDS.operationCatalog);
   const catalogQueryFloor = Math.max(
+    imports ? RECORD_IMPORT_QUERY_READER : 0,
     lineTotalsOf(packageRevision).filteredAggregates
       ? FILTERED_AGGREGATE_QUERY_READER
       : 0,
@@ -2554,7 +2570,7 @@ function verifyCompleteness(
                   : 0;
   const highFloors = openItemPostingReaderFloors(
     packageRevision,
-    concurrentFloor,
+    Math.max(concurrentFloor, imports ? RECORD_IMPORT_OPERATION_READER : 0),
   );
   if (
     ruleProjection.length !==

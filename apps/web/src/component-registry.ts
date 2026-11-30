@@ -1,4 +1,6 @@
 import { calendarRecordDates } from '../../../packages/runtime/src/calendar-window.js';
+import type { ImportTaskState } from '../../../packages/runtime/src/record-import.js';
+import type { ReleasedRecordImport } from '../../../packages/canonical-model/src/schemas.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
 import {
   effectiveMeasures,
@@ -216,6 +218,7 @@ export type SurfaceDataRenderState =
     }
   | {
       readonly records: readonly SemanticRecordDto[];
+      readonly importTask?: { company: string; state: ImportTaskState };
       readonly reportHtml?: string;
       readonly reportLinks?: readonly string[];
       readonly reportCompany?: string;
@@ -805,9 +808,26 @@ function renderListTitle(context: SurfaceComponentContext): string {
   // has no archive action of its own (for example, Inventory value).
   const archiveToggle =
     context.surface.surfaceRole === 'list' ? renderArchiveToggle(context) : '';
+  const importLinks = (context.surfaces ?? [])
+    .filter(
+      (s) =>
+        s.lifecycle === 'active' &&
+        s.recordImport &&
+        s.dataSourceQueryId === context.surface.dataSourceQueryId,
+    )
+    .map(
+      (s) =>
+        '<a href="' +
+        escapeHtml(surfaceHref(s, undefined, false, context)) +
+        '">' +
+        escapeHtml(s.label) +
+        '</a>',
+    )
+    .join('');
+
   return slotPanel(
     context,
-    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
+    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
       collectionSwitcher(context),
     'surface-title-slot',
   );
@@ -1026,7 +1046,59 @@ function renderBulkActions(context: SurfaceComponentContext): string {
   );
 }
 
+function renderDeclaredImport(context: SurfaceComponentContext): string {
+  const { surface } = context;
+  if (context.data?.status === 'DIAGNOSTIC')
+    return context.slot.slot === 'decision'
+      ? dataDiagnostic(context.data.code)
+      : '';
+  const task = context.data?.status === 'READY' && context.data.importTask;
+  if (!task || !surface.recordImport) return '';
+  let state = task.state;
+  if (state.stage === 'committed') {
+    const entityId = surface.recordImport.entityId;
+    const detail = context.surfaces?.find(
+      (s) =>
+        s.surfaceRole === 'record' &&
+        s.lifecycle === 'active' &&
+        surfaceSourceEntityId(context.view, s) === entityId,
+    );
+    if (detail)
+      state = {
+        ...state,
+        records: state.records.map((r) => ({
+          ...r,
+          href: surfaceHref(detail, r.recordId, false, context),
+        })),
+      };
+  }
+  const base = surfaceHref(surface, undefined, false, context);
+  const actions =
+    state.stage === 'review' && context.slot.slot === 'scanInput'
+      ? '<p><a href="' +
+        escapeHtml(
+          base +
+            '&importJob=' +
+            encodeURIComponent(state.jobId) +
+            '&importStage=map',
+        ) +
+        '">Edit mapping</a> · <a href="' +
+        escapeHtml(base) +
+        '">Choose another CSV</a></p>'
+      : '';
+  return (
+    actions +
+    renderRecordImportSlot(
+      surface.recordImport,
+      task.company,
+      state,
+      context.slot.slot,
+    )
+  );
+}
+
 function renderTaskDecision(context: SurfaceComponentContext): string {
+  if (context.surface.recordImport) return renderDeclaredImport(context);
   if (!taskUsesAggregateQuery(context)) {
     return renderReferencedComponent(context);
   }
@@ -1065,6 +1137,7 @@ function renderTaskDecision(context: SurfaceComponentContext): string {
 }
 
 function renderTaskScanInput(context: SurfaceComponentContext): string {
+  if (context.surface.recordImport) return renderDeclaredImport(context);
   if (!taskUsesAggregateQuery(context)) {
     return renderReferencedComponent(context);
   }
@@ -1112,6 +1185,7 @@ function renderTaskScanInput(context: SurfaceComponentContext): string {
 }
 
 function renderTaskPrimaryAction(context: SurfaceComponentContext): string {
+  if (context.surface.recordImport) return renderDeclaredImport(context);
   if (!taskUsesAggregateQuery(context)) {
     return renderReferencedComponent(context);
   }
@@ -2586,7 +2660,7 @@ export function surfaceHref(
   if (includeArchived) parameters.set('archived', 'yes');
   appendLegalEntitySelection(parameters, surface, linkContext);
   if (
-    surface.surfaceRole === 'form' &&
+    (surface.surfaceRole === 'form' || surface.recordImport) &&
     linkContext?.workingCompany &&
     !linkContext.legalEntitySelection?.length
   ) {
@@ -4220,5 +4294,66 @@ export function groupedReportHtml(
       ? '<a rel="next" href="' + href(next) + '">Next page</a>'
       : '') +
     (canExport ? ' <a download href="' + href(csv) + '">Export CSV</a>' : '')
+  );
+}
+
+export function renderRecordImportSlot(
+  target: ReleasedRecordImport,
+  company: string,
+  state: ImportTaskState,
+  slot: string,
+) {
+  const hidden = (name: string, value: string | number) =>
+    `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(String(value))}">`;
+  const form = 'record-import-task';
+
+  const h = escapeHtml;
+  if (slot === 'decision')
+    return `<h2>${h(target.label)}</h2><p>Company ${h(company)} · Create${target.ownership === 'tenantShared' ? ' · Shared across companies' : ''}</p>`;
+  if (slot === 'primaryAction') {
+    const action =
+      state.stage === 'file'
+        ? 'Upload CSV'
+        : state.stage === 'map'
+          ? 'Rehearse import'
+          : state.stage === 'review' && state.terms
+            ? 'Confirm import'
+            : null;
+    return action
+      ? `<button type="submit" form="${form}">${action}</button>`
+      : '';
+  }
+  if (slot !== 'scanInput') return '';
+  if (state.stage === 'file')
+    return `<form id="${form}" method="post" enctype="multipart/form-data">${hidden('importAction', 'upload')}<label>CSV file <input type="file" name="artifact" required accept=".csv,text/csv"></label><p>UTF-8 CSV, up to 1 MiB, 200 records, 64 columns and 16 KiB per cell.</p></form>`;
+  if (state.stage === 'committed')
+    return `<h3>Receipt ${h(state.receiptId)}</h3><ol>${state.records.map((r) => '<li>Row ' + h(String(r.row)) + ' · ' + (r.href ? '<a href="' + h(r.href) + '">' + h(r.recordId) + '</a>' : h(r.recordId)) + '</li>').join('')}</ol>`;
+  const identity =
+    hidden('jobId', state.jobId) + hidden('revision', state.revision);
+  if (state.stage === 'map') {
+    const inputs = state.columns
+      .map(
+        ({ header, sample, choice }, i) =>
+          `<label id="column-${i + 1}">${h(header)} <small>${h(sample)}</small><select required name="column-${i + 1}"><option value="">Choose field</option><option value="ignore"${choice === null ? ' selected' : ''}>Ignore column</option>${target.fields.map((field) => `<option value="${h(field.fieldId)}"${field.fieldId === choice ? ' selected' : ''}>${h(field.label)} (${h(field.fieldId)})</option>`).join('')}</select></label>`,
+      )
+      .join('');
+    return `<form id="${form}" method="post">${hidden('importAction', 'rehearse')}${identity}${inputs}</form>`;
+  }
+  const rows = state.rows
+    .map(
+      (r) =>
+        `<tr><th scope="row">${h(String(r.row))}</th><td>${h(r.outcome)}</td><td>${r.code ? '<details><summary>' + (r.header ? h(r.header) + ' · ' : '') + h(r.code) + '</summary>' + h(r.message ?? '') + (r.reason ? ' · ' + h(r.reason) : '') + ' ' + h(r.fieldAnchors?.join(', ') ?? '') + (r.column ? ' · Column ' + h(String(r.column)) : '') + '</details>' : ''}</td></tr>`,
+    )
+    .join('');
+  const review = `<table><caption>Rehearsal · 0 saved</caption><thead><tr><th>Row</th><th>Outcome</th><th>Finding</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return (
+    review +
+    (state.terms
+      ? `<p>Create ${state.terms.rowCount} records</p><details><summary>Review details</summary><dl><dt>Job</dt><dd>${h(state.jobId)}</dd><dt>Revision</dt><dd>${state.revision}</dd><dt>File SHA-256</dt><dd>${h(state.terms.artifactSha256)}</dd><dt>Mapping hash</dt><dd>${h(state.terms.mappingHash)}</dd><dt>Rehearsal result digest</dt><dd>${h(state.terms.rehearsalResultDigest)}</dd></dl></details><form id="${form}" method="post">${hidden('importAction', 'confirm')}${Object.entries(
+          state.terms,
+        )
+          .map(([k, v]) => hidden(k, v))
+          .join('')}</form>`
+      : '<p>Correct the file or mapping and rehearse again.</p>')
   );
 }

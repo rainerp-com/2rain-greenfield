@@ -2539,6 +2539,41 @@ export const CompiledPresentationSchema = compiledPresentationSchema(
 );
 export type CompiledPresentation = z.infer<typeof CompiledPresentationSchema>;
 
+export const RECORD_IMPORT_COMPONENT =
+  'northstar.shell:component.record_import';
+export const RecordImportDeclarationSchema = z.strictObject({
+  component: z.literal(RECORD_IMPORT_COMPONENT),
+  mode: z.literal('create'),
+  entityId: CanonicalIdSchema,
+  operationId: CanonicalIdSchema,
+  fields: z
+    .array(
+      z.strictObject({
+        fieldId: CanonicalIdSchema,
+        signed: z.literal(true).optional(),
+      }),
+    )
+    .min(1)
+    .max(64),
+});
+export const ReleasedRecordImportSchema = RecordImportDeclarationSchema.extend({
+  label: LabelSchema,
+  ownership: z.enum(['entityOwned', 'tenantShared']),
+  fields: z
+    .array(
+      RecordImportDeclarationSchema.shape.fields.element.extend({
+        label: LabelSchema,
+        type: ScalarFieldTypeSchema,
+        dateTime: z
+          .enum(['companyBusinessCalendar', 'perRecordIana'])
+          .optional(),
+      }),
+    )
+    .min(1)
+    .max(64),
+});
+export type ReleasedRecordImport = z.infer<typeof ReleasedRecordImportSchema>;
+
 const normalizedV6SurfaceDefinition = normalizedSurfaceDefinition.extend({
   presentation: SurfacePresentationRevisionSchema.optional(),
   report: ReportRevisionSchema.optional(),
@@ -2555,6 +2590,7 @@ const normalizedV6SurfaceDefinition = normalizedSurfaceDefinition.extend({
   list: SurfaceListSchema.optional(),
   form: SurfaceFormSchema.optional(),
   launcher: SurfaceLauncherSchema.optional(),
+  recordImport: RecordImportDeclarationSchema.optional(),
 });
 const authoredV6SurfaceDefinition = normalizedV6SurfaceDefinition.extend({
   lifecycle: z.enum(['active', 'retired']).optional(),
