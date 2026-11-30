@@ -46,7 +46,7 @@ export const SQL_RECORD_WRITERS: Readonly<Record<string, Writer>> =
       reason:
         'provision_inventory_period_lock creates a company-owned lock row; the lock type has no create operation, so admission refuses it.',
     },
-    'db/migrations/0099_custody_events.sql': {
+    'db/migrations/0100_custody_events.sql': {
       inserts: 1,
       records: 0,
       reason:
