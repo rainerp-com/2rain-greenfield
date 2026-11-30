@@ -46,7 +46,7 @@ Under the request-key lock, branch on the stored receipt:
   used to precede the key), then `authorizeBeforeReplay` (owner row FOR NO KEY
   UPDATE, policy epoch), then `mutate`.
 
-Posting: stock serializer -> request key -> receipt (hit returns) ->
+Posting: trusted identity and staff session -> stock serializer -> request key -> receipt (hit returns) ->
 `assertActiveRelease` (unlocked; keeps `INVENTORY_POSTING_RELEASE_MISMATCH` for a
 non-live registration) -> fence -> posting rows. Workflow keeps
 `WORKFLOW_STALE_FENCE` (the interpreter translates the fence refusal for that
@@ -59,14 +59,14 @@ before its business rows, and the swap holds the pointer FOR UPDATE for the
 shortest time; no transaction waits on an identity, stock or migration lock
 while holding the pointer. The one written order:
 
-    identity / account -> stock serialization -> request key -> authority epoch
+    identity / account / staff session -> stock serialization -> request key -> authority epoch
       -> POINTER -> policy epoch -> business rows
 
-    writers:  [stock serializer] -> request key (advisory) -> POINTER (SHARE)
+    writers:  identity / staff session -> [stock serializer] -> request key (advisory) -> POINTER (SHARE)
       -> allocations / owner / template rows -> policy epoch (SHARE)
       -> record rows (record before header, ADR-0094 obligation 9) -> evidence
-    posting:  stock serializer -> request key -> POINTER (SHARE) -> posting rows
-    passkey decision: account (UPDATE) -> session (UPDATE) -> POINTER (SHARE)
+    posting:  identity / staff session -> stock serializer -> request key -> POINTER (SHARE) -> posting rows
+    passkey decision: account (UPDATE) -> session (UPDATE) -> policy epoch -> POINTER (SHARE)
     swap:     lock_timeout -> attempt -> approver account (SHARE) -> authority
       epoch (SHARE) -> POINTER (UPDATE) -> policy epoch (SHARE, staff
       eligibility) -> live-row probe (migration lock tried ONCE) -> CAS
@@ -93,6 +93,10 @@ while holding the pointer. The one written order:
   pointer; it and the age-recording transaction set the same transaction-local
   `lock_timeout` before their first lock, so `activate` never blocks unbounded
   before its timed swap.
+
+Owed before first tenant (WF1-check N): passkey decisions lock the policy
+epoch before the pointer. Staff activation can wait on the staff-clock advisory
+lock under the pointer when the approver has `decisions_after` set.
 
 Writers take the pointer only in SHARE mode, compatible with SHARE; every wait
 edge out of the swap points at a writer holding the pointer, and no such writer

@@ -214,6 +214,42 @@
           "expected": "reaches a verifier-only constructor outside release verification"
         }
       ]
+    },
+    {
+      "name": "wf1-g1-posting-stock-before-staff-session",
+      "claim": "Posting and reservation replay serialize their common staff session before acquiring the same stock lock, whichever request arrives first.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      await setTrustedIdentity(client, context);\n      await acquireStockIdentityLocks(client, identities);",
+      "replacement": "      await acquireStockIdentityLocks(client, identities);\n      await setTrustedIdentity(client, context);",
+      "test": {
+        "files": ["test/postgres/write-fence-world.test.ts"],
+        "namePattern": "a capability executor and inventory posting"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/write-fence-world.test.ts",
+          "name": "WRITE-FENCE-1: a capability executor and inventory posting admitted before a swap refuse after it, even when the release returns; the pilot runtime login is fenced too",
+          "expected": "posting and replay queued for stock before serializing their staff session"
+        }
+      ]
+    },
+    {
+      "name": "wf1-g2-swap-evidence-stale-snapshot",
+      "claim": "The receipt read after the attempt lock sees a swap committed during the wait even on a REPEATABLE READ pool.",
+      "file": "packages/postgres-provider/src/release-activation-service.ts",
+      "original": "      atIsolation(SWAP_ISOLATION_LEVEL, async (client) => {\n        await setSwapLockTimeout(client);\n        await assertSwapIsolation(client);\n        const record = await loadAttemptRecord(",
+      "replacement": "      atIsolation('REPEATABLE READ', async (client) => {\n        await setSwapLockTimeout(client);\n        const record = await loadAttemptRecord(",
+      "test": {
+        "files": ["test/postgres/write-fence-swap.test.ts"],
+        "namePattern": "a swap behind a migration lock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/write-fence-swap.test.ts",
+          "name": "WRITE-FENCE-1 fix round: a swap behind a migration lock rolls back at once, and a swap whose acknowledgment was lost is reported unconfirmed",
+          "expected": "the evidence reader missed the receipt committed while it waited"
+        }
+      ]
     }
   ]
 }

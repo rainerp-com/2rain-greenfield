@@ -1264,11 +1264,11 @@ export class PostgresInventoryPostingService {
       await client.query("SELECT set_config('lock_timeout', $1::text, true)", [
         `${String(inventoryPostingLockTimeoutMilliseconds)}ms`,
       ]);
-      // Load-bearing placement: no posting work, lock acquisition, or caller
-      // savepoint occurs before this acquisition.
-      await acquireStockIdentityLocks(client, identities);
+      // Staff writes lock the account and session during identity setup.
+      // Fulfillment takes these same locks before serializing stock on replay.
       await assertRuntimeLogin(client);
       await setTrustedIdentity(client, context);
+      await acquireStockIdentityLocks(client, identities);
       await acquirePostingRequestKeyLock(
         client,
         context,

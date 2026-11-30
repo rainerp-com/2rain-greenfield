@@ -92,6 +92,7 @@ test('inventory posting fences after its receipt miss and before its posting row
   inOrder(
     post,
     [
+      'await setTrustedIdentity(',
       'await acquireStockIdentityLocks(',
       'await acquirePostingRequestKeyLock(',
       'const receipt = await findReceipt(',

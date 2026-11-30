@@ -14,13 +14,23 @@
  *       pointer, an ordinary create and a posting both commit.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { INVENTORY_POSTING_CAPABILITY_ID } from '../../packages/postgres-provider/src/inventory-posting-service.js';
-import { acquireStockIdentityLocks } from '../../packages/postgres-provider/src/stock-serializer.js';
+import {
+  AuthenticatedRequestRuntimeEntryAdapter,
+  trustedContextForRequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
+import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
+import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
+import { PostgresRequestRuntimeViewService } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
+import {
+  acquireStockIdentityLocks,
+  STOCK_IDENTITY_LOCK_NAMESPACE,
+} from '../../packages/postgres-provider/src/stock-serializer.js';
 import {
   NAMES,
   openingStock,
@@ -32,6 +42,7 @@ import {
   NS,
   seededId,
   withAgentWorlds,
+  worldOver,
   type AgentWorld,
 } from '../agent/agent-world.js';
 import {
@@ -83,6 +94,124 @@ async function draftStock(
     { transaction: document.recordId },
   );
   return world.read('inventory_transaction', document.recordId);
+}
+
+// Enter both requests as the same signed-in manager. The receipt and the
+// posting go through their ordinary gateways and protected transactions.
+async function raceStaffReplayAndPosting(
+  admin: pg.Pool,
+  world: AgentWorld,
+  reservation: { recordId: string; expectedRevision: number },
+  key: string,
+  originalInvocation: string,
+) {
+  const manager = await world.runtime.entry.run(
+    { headers: { cookie: 'northstar-demo-actor=manager' } },
+    trustedContextForRequestRuntimeView,
+  );
+  const { tenantId, environmentId, principalId } = manager;
+  const digest = randomBytes(32);
+  await admin.query(
+    `INSERT INTO platform.staff_accounts(tenant_id, environment_id, principal_id, user_handle, display_name, recovery_contact, status)
+     VALUES ($1,$2,$3,$4,'Manager','attended','active')`,
+    [tenantId, environmentId, principalId, randomBytes(32)],
+  );
+  await admin.query(
+    `INSERT INTO platform.staff_sessions(tenant_id, environment_id, principal_id, family_id, method, assurance, authenticated_at, last_activity, absolute_deadline, identity_digest, application_digest, handoff_deadline, browser_binding)
+     VALUES ($1,$2,$3,gen_random_uuid(),'webauthn','user-verified-passkey',now(),now(),now()+interval '12 hours',$4,$5,now(),$6)`,
+    [
+      tenantId,
+      environmentId,
+      principalId,
+      randomBytes(32),
+      digest,
+      randomBytes(32),
+    ],
+  );
+  const url = new URL(world.databaseUrl);
+  url.username = 'north_star_runtime';
+  const pool = new pg.Pool({ connectionString: url.href });
+  try {
+    const entry = new AuthenticatedRequestRuntimeEntryAdapter(
+      staffRequestEntry(pool, () => ({
+        tenantId,
+        environmentId,
+        digest,
+        foreground: false,
+      })),
+      new PostgresRequestRuntimeViewService(pool),
+      new PostgresCurrentPolicyGateway(pool, []),
+    );
+    const staff = worldOver({ ...world.runtime, entry }, world.databaseName);
+    const replay = () =>
+      settle(
+        staff.invoke('reservation_reserve', reservation, {
+          idempotencyKey: key,
+        }),
+      );
+    const stock = {
+      tenantId,
+      environmentId,
+      legalEntityId: COMPANY,
+      itemId: seededId(NAMES.notebook),
+      locationId: seededId(NAMES.calgary),
+    };
+    for (const postingFirst of [true, false]) {
+      const document = await draftStock(world, '1');
+      const post = () =>
+        settle(
+          staff.invoke('inventory_transaction_post', {
+            recordId: document.recordId,
+            expectedRevision: document.revision,
+          }),
+        );
+      await holding(
+        admin,
+        (blocker) => acquireStockIdentityLocks(blocker, [stock]),
+        async (release) => {
+          const first = postingFirst ? post() : replay();
+          assert.ok(
+            await waiters(admin, 1, first),
+            'the first staff write did not wait on stock',
+          );
+          const second = postingFirst ? replay() : post();
+          assert.ok(
+            await waiters(admin, 2, second),
+            'the second staff write did not overlap the first',
+          );
+          // If both are waiting for stock, the posting can own stock while
+          // waiting back on the session held by the replay. Observe this before
+          // release as the trust transaction may internally retry a 40P01.
+          const waiting = await admin.query<{ stocks: number }>(
+            `SELECT count(*)::int AS stocks FROM pg_locks
+            WHERE database = (SELECT oid FROM pg_database WHERE datname=current_database())
+              AND NOT granted AND locktype='advisory' AND classid=$1 AND objsubid=2`,
+            [STOCK_IDENTITY_LOCK_NAMESPACE],
+          );
+          await release();
+          const [posted, replayed] = await Promise.all(
+            postingFirst ? [first, second] : [second, first],
+          );
+          assert.equal(
+            waiting.rows[0]?.stocks,
+            1,
+            'posting and replay queued for stock before serializing their staff session',
+          );
+          assert.ok(
+            posted.ok && posted.value.outcome === 'succeeded',
+            JSON.stringify(posted),
+          );
+          assert.ok(
+            replayed.ok && replayed.value.outcome === 'succeeded',
+            JSON.stringify(replayed),
+          );
+          assert.equal(replayed.value.trust?.invocationId, originalInvocation);
+        },
+      );
+    }
+  } finally {
+    await pool.end();
+  }
 }
 
 test(
@@ -240,14 +369,29 @@ test(
           'reservation',
           reservation.recordId,
         );
-        const reserved = await world.invoke('reservation_reserve', {
+        const reserveInput = {
           recordId: reservation.recordId,
           expectedRevision: reserveAgain.revision,
-        });
+        };
+        const reserveKey = randomUUID();
+        const reserved = await world.invoke(
+          'reservation_reserve',
+          reserveInput,
+          { idempotencyKey: reserveKey },
+        );
         assert.equal(
           reserved.outcome,
           'succeeded',
           `the refused reservation did not succeed when retried: ${JSON.stringify(reserved)}`,
+        );
+
+        assert.ok(reserved.trust);
+        await raceStaffReplayAndPosting(
+          admin,
+          world,
+          reserveInput,
+          reserveKey,
+          reserved.trust.invocationId,
         );
 
         // (P) inventory posting admitted under R1; the pointer moves to R2

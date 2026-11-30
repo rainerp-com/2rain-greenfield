@@ -20,6 +20,8 @@ import test from 'node:test';
 import pg from 'pg';
 
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
+import { SYSTEM_EXECUTION_PRINCIPAL } from '../../packages/platform-runtime/src/index.js';
+import { trustedContext } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { MODULE_STORAGE_MIGRATION_LOCK } from '../../packages/platform-runtime/src/module-storage-transition.js';
 import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
 import { startRuntime } from '../helpers/customization-fixture.js';
@@ -40,6 +42,7 @@ import {
   codeOf,
   holding,
   settle,
+  waiters,
   within,
 } from '../helpers/write-fence-race.js';
 
@@ -141,8 +144,11 @@ test(
                 'visualBuilder',
               );
               assert.ok(change.status === 'drafted', JSON.stringify(change));
-              await service.approve(change.patchId);
-              return change.patchId;
+              const approval = await service.approve(change.patchId);
+              return {
+                change,
+                activationAttemptId: approval.activationAttemptId,
+              };
             };
             const fence = async () =>
               Number(
@@ -170,7 +176,7 @@ test(
               async (release) => {
                 const started = Date.now();
                 const waited = await within(
-                  settle(service.activate(behindMigration)),
+                  settle(service.activate(behindMigration.change.patchId)),
                   15_000,
                 );
                 const elapsed = Date.now() - started;
@@ -187,11 +193,67 @@ test(
               },
             );
             assert.equal(await fence(), before, 'a refused swap moved');
-            const settled = await settle(service.activate(behindMigration));
-            assert.ok(
-              settled.ok,
-              `the same change did not settle once the migration finished: ${String(codeOf(settled))}`,
-            );
+            const { tenantId, environmentId } = runtime.identity;
+            const system = await trustedContext({
+              tenantId,
+              environmentId,
+              principalId: SYSTEM_EXECUTION_PRINCIPAL.principalId,
+            });
+            const repeatableRead = new pg.Pool({
+              ...connection,
+              user: 'north_star_runtime',
+              options: '-c default_transaction_isolation=repeatable\\ read',
+            });
+            try {
+              const reader = new PostgresReleaseActivationService(
+                repeatableRead,
+              );
+              // A shared pointer lock lets the retry prepare, then stops its
+              // swap while it owns the attempt. The evidence reader queues on
+              // that attempt before the receipt exists.
+              await holding(
+                pool,
+                (client) =>
+                  client.query(
+                    'SELECT 1 FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2 FOR SHARE',
+                    [tenantId, environmentId],
+                  ),
+                async (release) => {
+                  const retry = settle(
+                    service.activate(behindMigration.change.patchId),
+                  );
+                  assert.ok(
+                    await waiters(pool, 1, retry),
+                    'the swap did not reach the held pointer',
+                  );
+                  const evidence = settle(
+                    reader.readSwapEvidence(system, {
+                      activationAttemptId: behindMigration.activationAttemptId,
+                    }),
+                  );
+                  assert.ok(
+                    await waiters(pool, 2, evidence),
+                    'the evidence reader did not wait on the swapping attempt',
+                  );
+                  await release();
+                  const [settled, observed] = await Promise.all([
+                    retry,
+                    evidence,
+                  ]);
+                  assert.ok(
+                    settled.ok,
+                    `the same change did not settle once the migration finished: ${String(codeOf(settled))}`,
+                  );
+                  assert.deepEqual(
+                    observed,
+                    { ok: true, value: 'SWAPPED' },
+                    'the evidence reader missed the receipt committed while it waited',
+                  );
+                },
+              );
+            } finally {
+              await repeatableRead.end();
+            }
             assert.equal(await fence(), before + 1);
 
             // (F4) the swap commits; its acknowledgment is lost and the
@@ -221,7 +283,9 @@ test(
                 });
                 try {
                   const reported = await settle(
-                    unreachable.service.activate(lostAcknowledgment),
+                    unreachable.service.activate(
+                      lostAcknowledgment.change.patchId,
+                    ),
                   );
                   assert.ok(cut(), 'the swap never reached its commit');
                   assert.notEqual(
@@ -250,7 +314,7 @@ test(
               await new Promise((resolve) => setTimeout(resolve, 100));
             assert.equal(await fence(), beforeLost + 1);
             const confirmed = await settle(
-              service.activate(lostAcknowledgment),
+              service.activate(lostAcknowledgment.change.patchId),
             );
             assert.notEqual(
               codeOf(confirmed),

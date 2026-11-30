@@ -539,18 +539,25 @@ export class PostgresReleaseActivationService {
   ): Promise<'SWAPPED' | 'NOT_SWAPPED'> {
     assertTrustedRequestContext(context);
     assertAttemptIdentity(command.activationAttemptId);
-    return this.#transaction(this.pool, context, async (client) => {
-      await setSwapLockTimeout(client);
-      const record = await loadAttemptRecord(
-        client,
-        context,
-        command.activationAttemptId,
-      );
-      assertExecutionPrincipal(context, record);
-      return (await loadSwapReceipt(client, command.activationAttemptId))
-        ? 'SWAPPED'
-        : 'NOT_SWAPPED';
-    });
+    return this.#transaction(
+      this.pool,
+      context,
+      atIsolation(SWAP_ISOLATION_LEVEL, async (client) => {
+        await setSwapLockTimeout(client);
+        await assertSwapIsolation(client);
+        const record = await loadAttemptRecord(
+          client,
+          context,
+          command.activationAttemptId,
+        );
+        assertExecutionPrincipal(context, record);
+        // A swap can commit while loadAttemptRecord waits on the attempt.
+        // This separate statement takes its snapshot after that lock returns.
+        return (await loadSwapReceipt(client, command.activationAttemptId))
+          ? 'SWAPPED'
+          : 'NOT_SWAPPED';
+      }),
+    );
   }
 
   async inspectReconciliationState(
