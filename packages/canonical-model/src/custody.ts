@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { canonicalize } from './canonicalize.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
-export const CUSTODY_OPERATION_READER = 17;
+export const CUSTODY_OPERATION_READER = 20;
 export const CUSTODY_CAPABILITY = 'northstar.custody:capability.record';
 const id = z
   .string()
