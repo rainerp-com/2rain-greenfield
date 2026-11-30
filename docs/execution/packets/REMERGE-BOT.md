@@ -2,7 +2,7 @@
 
 Branch `tooling/REMERGE-BOT` · [PR #165](https://github.com/rainerp-com/2rain-greenfield/pull/165).
 
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46393318119
 
 ## Claims
 
