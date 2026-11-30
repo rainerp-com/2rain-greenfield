@@ -1798,8 +1798,11 @@ async function readResolvedValue(
   } catch {
     throw unreadable();
   }
-  if (!row || (row.source_id === null && row.fallback === null))
-    throw unavailable();
+  if (!row) throw unavailable();
+  if (row.source_id === null && row.fallback === null) {
+    if (input.patch[rule.fieldId] == null) throw unavailable();
+    return null;
+  }
   const ranked = row.source_id !== null;
   const value: unknown = ranked ? row.ranked : row.fallback;
   const source: unknown = ranked ? row.source_id : row.fallback_id;
@@ -1892,15 +1895,22 @@ async function resolveStoredValues(
       values,
       company,
     );
-    patch[rule.tableFieldId] = result.table;
-    patch[rule.sourceRowFieldId] = result.source;
-    patch[rule.referenceValueFieldId] = result.value;
+    patch[rule.tableFieldId] = result?.table ?? null;
+    patch[rule.sourceRowFieldId] = result?.source ?? null;
+    patch[rule.referenceValueFieldId] = result?.value ?? null;
     if (old && wasOverride && !changedReference) {
       // A new quantity changes the reference evidence for the existing override.
       patch[rule.fieldId] = changedPrice
         ? supplied
         : (old[rule.fieldId] ?? null);
       if (changedPrice) patch[rule.actorFieldId] = actor;
+      continue;
+    }
+    if (!result) {
+      // The scoped read found the reference record but no value for it.
+      // Only an explicitly supplied value reaches this branch.
+      patch[rule.basisFieldId] = rule.basis.override;
+      patch[rule.actorFieldId] = actor;
       continue;
     }
     const override = changedPrice && !sameDecimal(supplied, result.value);

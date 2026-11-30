@@ -318,7 +318,7 @@ test(
         return [
           textDecimal(val('unit_price')),
           val('price_basis'),
-          textDecimal(val('list_price')),
+          val('list_price') === null ? null : textDecimal(val('list_price')),
           val('price_list_id'),
           val('price_source_row_id'),
           val('price_override_actor'),
@@ -501,8 +501,12 @@ test(
       }, 'write resolution was filtered by caller read policy');
       await fixture.measure('allow', undefined, undefined, 'price_list_read');
       const missing = await header('GBP');
+      assert.deepEqual(
+        evidence(await create(missing.recordId, '1', { unit_price: '42' })),
+        ['42', 'override', null, null, null, identity],
+      );
       await assert.rejects(
-        create(missing.recordId, '1', { unit_price: '42' }),
+        create(missing.recordId, '1'),
         refused('MODULE_RESOLVED_VALUE_UNAVAILABLE'),
       );
 
