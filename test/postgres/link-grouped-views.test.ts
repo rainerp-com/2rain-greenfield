@@ -20,6 +20,7 @@ import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { draftMapRevision } from '../../packages/customization/src/map-revision.js';
 import { draftReport } from '../../packages/customization/src/report-revision.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { readBeforeCustomerLinks } from '../helpers/application-before-stock-count-workflow.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   archivedStockCountQuery,
@@ -55,7 +56,13 @@ test(
       'link-grouped-views',
       async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`;
-        const options = { databaseUrl, tenantSlug: 'link-grouped-views' };
+        const options = {
+          compiledApplication: readBeforeCustomerLinks(
+            'apps/web/release/app.compiled.json',
+          ),
+          databaseUrl,
+          tenantSlug: 'link-grouped-views',
+        };
         const app = await startComposedApplication({ ...options, port: 0 });
         const opened = await openCustomizeService(options);
         const activate = (change: unknown) =>
