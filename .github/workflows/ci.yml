@@ -231,6 +231,10 @@ jobs:
     # `quality` job id that the reachability roll-up, check-ci-results and the
     # executed-file evidence bundle name.
     timeout-minutes: ${{ needs.select.outputs.tier == 'quick' && 35 || 25 }}
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -247,6 +251,20 @@ jobs:
         run: corepack pnpm install --frozen-lockfile --reporter=append-only
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Authenticate the PR citation against its published packet head
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKET_BRANCH: ${{ github.event.pull_request.head.ref }}
+          PACKET_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/check-record-ci-tier.mjs --pr-citation "$PACKET_BRANCH" "$PACKET_HEAD" "$PR_NUMBER"
+      - name: Authenticate every packet entering the merge group
+        if: github.event_name == 'merge_group' || startsWith(github.ref, 'refs/heads/gh-readonly-queue/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+        run: node scripts/check-record-ci-tier.mjs --queue-admission "$QUEUE_BASE" "$GITHUB_SHA"
       - name: Check packet CI tier declarations
         run: node scripts/check-record-ci-tier.mjs
       - name: Check formatting

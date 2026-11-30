@@ -20,8 +20,6 @@ protected_path() {
 # The record gate accepts exactly one standalone URL, optionally for an attempt.
 full_line='^CI tier: full https://github\.com/(AnserBeg|rainerp-com)/2rain-greenfield/actions/runs/[1-9][0-9]*(/attempts/[1-9][0-9]*)?$'
 
-ci_line=${full_line/'CI tier: full'/'CI tier: (quick|full)'}
-
 replace_full_line() {
   sed -E "s~$full_line~CI tier: full $1~"
 }
@@ -89,6 +87,7 @@ prepare_merge() {
   if git rev-parse -q --verify MERGE_HEAD >/dev/null || ! git diff --cached --quiet; then
     git commit -m "merge(main): re-merge $(git rev-parse --short "$base"); renumber migrations/rungs (remerge bot)" -m "Packet: ${branch##*/}"
     if $moved; then
+      node "$root/scripts/check-mechanical-update.mjs" "$published" "$(git rev-parse HEAD)" "$branch" || exit 11
       # Validate all mutation subjects at the committed filenames before pushing.
       (cd "$root" && node --input-type=module -e '
         import { loadManifests } from "./test/helpers/expected-red.mjs"
@@ -236,23 +235,19 @@ refresh_snapshots() {
 }
 
 find_record() {
-  local dir=docs/execution/packets canonical path
-  canonical="$dir/${branch##*/}.md"
-  record=
-  if [[ $branch == "packet/${branch##*/}" && -f $canonical ]]; then
-    record=$canonical
-  else
-    # Some packet IDs differ from their branch suffix. Match a whole branch name.
-    local matches=()
-    # Git ref names cannot contain a backslash, so \Q...\E quotes the whole input.
-    git grep -l -z -P -e "(?<![\w./+-])\Q$branch\E(?![\w/+-]|\.[\w/+-])" -- "$dir/*.md" > "$tmp/records" || [[ $? == 1 ]]
-    while IFS= read -r -d '' path; do
-      grep -Eq "$ci_line" "$path" || continue
-      matches+=("$path")
-    done < "$tmp/records"
-    (( ${#matches[@]} <= 1 )) || die "Ambiguous packet record for $branch: ${matches[*]}"
-    record=${matches[0]:-}
-  fi
+  record=$(cd "$root" && node --input-type=module -e '
+    import { packetRecord } from "./scripts/packet-citation.mjs"
+    console.log(packetRecord(...process.argv.slice(1)) ?? "")
+  ' "$tmp/tree" "$published" "$branch")
+}
+
+disable_hooks() {
+  # Also covers Git invoked by child processes; preserve inherited config.
+  export GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'core.hooksPath'='/dev/null'"
+}
+
+authenticate_ready() {
+  node "$root/scripts/check-record-ci-tier.mjs" --queue-citation "$branch" "$published" "$pr"
 }
 
 update_record() {
@@ -302,6 +297,7 @@ main() {
     esac
     shift
   done
+  disable_hooks
   valid_target "$branch" || die "Invalid packet branch: $branch"
   root=$(git rev-parse --show-toplevel)
   # Hooks may export checkout/index overrides. Let each worktree select its own.
@@ -351,8 +347,7 @@ main() {
   assert_remote_head "$published"
   if $ready; then
     check_pr
-    [[ -n $record ]] && ! grep -Eq '^CI tier: pending ' "$record" || die "Queue requires a packet record with a run URL"
-    [[ $(grep -c '^CI tier:' "$record") == 1 ]] && grep -Eq "$ci_line" "$record" || die "Queue requires exactly one CI citation"
+    authenticate_ready
     local remote_main
     remote_main=$(git ls-remote --exit-code --heads origin refs/heads/main)
     [[ ${remote_main%%$'\t'*} == "$base" ]] || die 'Main advanced during the re-merge. Retry.'

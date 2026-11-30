@@ -13,6 +13,10 @@ import process from 'node:process';
 
 import { buildModeSwitch } from './build-mode.mjs';
 
+export const SNAPSHOTS = Object.freeze([
+  'db/schema.snapshot.json',
+  'test/postgres/fresh-tenant-full-replay-schema.snapshot.json',
+]);
 export const EXIT = Object.freeze({
   ok: 0,
   owed: 1,
@@ -125,7 +129,7 @@ export function readText(root, name) {
  * (a -> b while b -> c) can never compound. `boundary` keeps a stem from
  * matching inside a longer identifier. Returns the files written.
  */
-export function rewriteExact(root, files, replacements, boundary) {
+export function rewriteExact(root, files, replacements, boundary, moves = []) {
   const keys = [...replacements.keys()].sort((a, b) => b.length - a.length);
   if (keys.length === 0) return [];
   const escaped = keys.map((key) =>
@@ -139,11 +143,38 @@ export function rewriteExact(root, files, replacements, boundary) {
     : new RegExp(`(${escaped.join('|')})`, 'gu');
   const written = [];
   for (const name of files) {
+    // Only CI regenerates snapshots. A migration rename preserves its SQL blob.
+    if (name.endsWith('.sql') || SNAPSHOTS.includes(name)) continue;
     const text = readText(root, name);
     if (text === undefined) continue;
-    const next = text.replace(pattern, (whole, key) =>
+    let next = text.replace(pattern, (whole, key) =>
       whole.replace(key, replacements.get(key)),
     );
+    if (
+      next !== text &&
+      /^test\/evidence\/[^/]+\.expected-red\.json$/u.test(name)
+    ) {
+      const manifest = JSON.parse(text);
+      const before = JSON.stringify(manifest);
+      for (const entry of manifest.entries) {
+        const stem = /^db\/migrations\/(\d{4}_[a-z0-9_]+)\.sql$/u.exec(
+          entry.file,
+        )?.[1];
+        if (stem && replacements.has(stem))
+          entry.file = `db/migrations/${replacements.get(stem)}.sql`;
+        for (const move of moves) {
+          if (
+            entry.file === move.file &&
+            entry.original === `export const ${move.name} = ${move.value};`
+          )
+            entry.original = replacements.get(entry.original);
+        }
+      }
+      if (JSON.stringify(manifest) === before) continue;
+      // Keep the original formatting when the text rewrite has precisely these semantics.
+      if (JSON.stringify(manifest) !== JSON.stringify(JSON.parse(next)))
+        next = JSON.stringify(manifest, null, 2) + '\n';
+    }
     if (next !== text) {
       writeFileSync(join(root, name), next);
       written.push(name);

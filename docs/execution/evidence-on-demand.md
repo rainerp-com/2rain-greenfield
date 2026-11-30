@@ -167,12 +167,20 @@ tooling checkout with Git 2.38+, the repository's Node version and an authentica
 packet. Migration changes use the SHA-specific PostgreSQL snapshot artifact.
 
 At readiness, `node scripts/check-record-ci-tier.mjs --remerge-full <branch> <head-sha> [record-path]`
-checks the latest packet full and its successful reachability job. For an older tested
-head, `node scripts/check-mechanical-update.mjs <tested-sha> <head-sha>` replays each clean
-main merge and renumber, compares SQL bytes modulo exact stems, and checks changed
-snapshots against the artifact for their parent. Record-only updates can cite that
-same run. An unproven change needs a fresh packet full. The queue runs full on its
-own cumulative SHA.
+checks the published branch head and requires the latest packet full and its
+reachability job to have succeeded on the cited attempt. For an older tested head,
+`node scripts/check-mechanical-update.mjs <tested-sha> <head-sha> [packet-branch]`
+reconstructs clean main merges. Migration renames preserve the exact SQL blob.
+The verifier checks planned reader declarations with the tooling checkout's TypeScript
+installation. Re-pointed controls preserve the mutation and each expected failure.
+Snapshots require a separate commit matching both files in its parent's CI artifact.
+Only the identified packet record's CI citation line can change under this exemption.
+
+Queue admission resolves each packet parent of the cumulative merge to its open PR
+and checks the cited run against the actual published PR head. A quick citation
+requires a quick-eligible, non-Critical diff and successful reachability on the
+cited attempt. Full citations use the verified branch full. The merge group also
+runs full CI on its own SHA.
 
 After an ejection, `--requeue-ready` verifies the open PR and prints
 `REQUEUE_READY <number>` for the orchestrator. The last line gives the packet

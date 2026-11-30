@@ -78,7 +78,10 @@ function tree(
 const sql = (body: string) => `CREATE TABLE ${body} (id int);\n`;
 
 /** main gained 0003_main_side while the packet carried 0003_packet + 0004_packet_two. */
-function migrationCollision(t: { after: (fn: () => void) => void }) {
+function migrationCollision(
+  t: { after: (fn: () => void) => void },
+  files: Record<string, string> = {},
+) {
   const fixture = tree(t, {
     [RUNTIME_FILE]: '// No legacy surface maximum.\n',
     [`${RUNG_DIRECTORY}/registry.ts`]: 'export {};\n',
@@ -90,10 +93,17 @@ function migrationCollision(t: { after: (fn: () => void) => void }) {
     'db/migrations/0003_packet.sql': sql('p'),
     'db/migrations/0004_packet_two.sql': sql('q'),
     'test/evidence/P.expected-red.json': JSON.stringify({
-      entries: [{ file: 'db/migrations/0003_packet.sql' }],
+      entries: [
+        {
+          file: 'db/migrations/0003_packet.sql',
+          original: '(id int);',
+          replacement: '(example int);',
+          kills: [{ expected: '0003_packet' }],
+        },
+      ],
     }),
-    'test/architecture/census.test.ts':
-      "const census = { 'db/migrations/0003_packet.sql': 1, 'db/migrations/0004_packet_two.sql': 2 };\n// see migration 0003 for the trigger\n// hash 3f0003ab is not a migration\n",
+    'test/architecture/census.test.ts': 'const census = {};\n',
+    ...files,
   });
   fixture.commit('packet');
   fixture.run('checkout', '-q', 'main');
@@ -108,7 +118,10 @@ function migrationCollision(t: { after: (fn: () => void) => void }) {
 }
 
 test('BUILD-MODE-2 migrations: a collision is renamed after main and every exact reference follows', (t) => {
-  const fixture = migrationCollision(t);
+  const fixture = migrationCollision(t, {
+    'test/architecture/census.test.ts':
+      "const census = { 'db/migrations/0003_packet.sql': 1, 'db/migrations/0004_packet_two.sql': 2 };\n// see migration 0003 for the trigger\n// hash 3f0003ab is not a migration\n",
+  });
   const check = fixture.cli(MIGRATIONS, '--check');
   assert.equal(check.status, 1, check.stderr);
   assert.match(
@@ -219,7 +232,12 @@ function rungCollision(
     ),
     ...(packetRaisesRuntime ? { [RUNTIME_FILE]: runtime(61) } : {}),
     'test/evidence/PACKET.expected-red.json': JSON.stringify({
-      entries: [{ original: 'export const PACKET_FEATURE_READER = 61;' }],
+      entries: [
+        {
+          file: `${RUNG_DIRECTORY}/packet.ts`,
+          original: 'export const PACKET_FEATURE_READER = 61;',
+        },
+      ],
     }),
   });
   fixture.commit('packet');
@@ -626,4 +644,190 @@ test('the mechanical exemption refuses an edited SQL body in a renamed migration
     result.stderr,
     /Migration body differs: db\/migrations\/0004_packet.sql/u,
   );
+});
+
+function mechanical(
+  fixture: ReturnType<typeof tree>,
+  tested: string,
+  head: string,
+  branch = 'packet/P',
+  env = {},
+) {
+  fixture.run(
+    'update-ref',
+    'refs/remotes/origin/main',
+    fixture.run('rev-parse', 'main'),
+  );
+  return spawnSync(
+    process.execPath,
+    [resolve('scripts/check-mechanical-update.mjs'), tested, head, branch],
+    {
+      cwd: fixture.root,
+      encoding: 'utf8',
+      env: { ...process.env, ...env },
+    },
+  );
+}
+
+test('the mechanical exemption preserves a quoted SQL stem across a rename', (t) => {
+  const sql = "SELECT '0003_packet';\nCREATE TABLE p (id int);\n";
+  const fixture = migrationCollision(t, {
+    'db/migrations/0003_packet.sql': sql,
+  });
+  const tested = fixture.run('rev-parse', 'HEAD^1');
+  assert.equal(fixture.cli(MIGRATIONS).status, 0);
+  assert.equal(fixture.read('db/migrations/0004_packet.sql'), sql);
+  fixture.write({
+    'db/migrations/0004_packet.sql': sql.replace('0003_packet', '0004_packet'),
+  });
+  const result = mechanical(
+    fixture,
+    tested,
+    fixture.commit('rename with a changed quoted value'),
+  );
+  assert.notEqual(
+    result.status,
+    0,
+    'a changed quoted value was granted the mechanical exemption',
+  );
+  assert.match(result.stderr, /Migration body differs/u);
+});
+
+test('replay cannot authorize stem substitutions in commands, assertions, scripts or workflows', (t) => {
+  for (const path of [
+    'package.json',
+    'test/unit/example.test.ts',
+    'scripts/check-example.mjs',
+    '.github/workflows/example.yml',
+  ]) {
+    const fixture = migrationCollision(t, { [path]: '"0003_packet"\n' });
+    const tested = fixture.run('rev-parse', 'HEAD^1');
+    assert.equal(fixture.cli(MIGRATIONS).status, 0);
+    assert.match(fixture.read(path), /0004_packet/u);
+    const result = mechanical(fixture, tested, fixture.commit('renumber'));
+    assert.equal(result.status, 1);
+    assert.ok(
+      result.stderr.includes(`Non-mechanical change`) &&
+        result.stderr.includes(path),
+      result.stderr,
+    );
+  }
+});
+
+test('control re-pointing preserves the mutation and kill and verifies the original anchor', (t) => {
+  const manifest = 'test/evidence/P.expected-red.json';
+  for (const field of ['replacement', 'expected', 'anchor']) {
+    const original = {
+      file: 'db/migrations/0003_packet.sql',
+      original: field === 'anchor' ? 'absent' : '(id int);',
+      replacement: '0003_packet',
+      kills: [{ expected: '0003_packet' }],
+    };
+    const fixture = migrationCollision(t, {
+      [manifest]: JSON.stringify({ entries: [original] }),
+    });
+    const tested = fixture.run('rev-parse', 'HEAD^1');
+    assert.equal(fixture.cli(MIGRATIONS).status, 0);
+    const control = JSON.parse(fixture.read(manifest));
+    assert.deepEqual(control.entries, [
+      { ...original, file: 'db/migrations/0004_packet.sql' },
+    ]);
+    if (field === 'replacement') control.entries[0].replacement = '0004_packet';
+    if (field === 'expected')
+      control.entries[0].kills[0].expected = '0004_packet';
+    fixture.write({ [manifest]: JSON.stringify(control) });
+    const result = mechanical(
+      fixture,
+      tested,
+      fixture.commit('re-point control'),
+    );
+    assert.equal(result.status, 1);
+    assert.match(
+      result.stderr,
+      field === 'anchor' ? /Unverified original anchor/u : /Control changed/u,
+    );
+  }
+});
+
+test('only a planned rung declaration and its live original anchor may move', (t) => {
+  const fixture = rungCollision(t, false);
+  fixture.write({ 'db/migrations/0001_a.sql': sql('a') });
+  const tested = fixture.commit('migration directory');
+  assert.equal(fixture.cli(RUNGS, '--branch', tested).status, 0);
+  const valid = fixture.commit('move declarations and anchors');
+  const pass = mechanical(fixture, tested, valid);
+  assert.equal(pass.status, 0, pass.stderr);
+});
+
+test('a snapshot containing a renamed stem requires a separate commit with its parent artifact', (t) => {
+  const path = 'db/schema.snapshot.json';
+  const other = 'test/postgres/fresh-tenant-full-replay-schema.snapshot.json';
+  const fixture = migrationCollision(t, {
+    [path]: '"0003_packet"\n',
+    [other]: '{}\n',
+  });
+  const tested = fixture.run('rev-parse', 'HEAD^1');
+  assert.equal(fixture.cli(MIGRATIONS).status, 0);
+  assert.equal(fixture.read(path), '"0003_packet"\n');
+  fixture.write({ [path]: '"0004_packet"\n' });
+  const mixed = mechanical(
+    fixture,
+    tested,
+    fixture.commit('renumber and snapshot together'),
+  );
+  assert.equal(mixed.status, 1);
+  assert.match(mixed.stderr, /separate snapshot-only commit/u);
+  fixture.write({ [path]: '"0003_packet"\n' });
+  const parent = fixture.commit('snapshot parent');
+  fixture.write({ [path]: '"0004_packet"\n' });
+  const head = fixture.commit('only snapshot');
+  const bin = join(fixture.root, 'mock-bin');
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, 'gh'),
+    `#!/bin/sh
+case "$*" in
+  *actions/artifacts*"name=schema-snapshots-${parent}") echo '{"artifacts":[{"name":"schema-snapshots-${parent}","expired":false,"workflow_run":{"head_branch":"main","id":1}}]}' ;;
+  *actions/runs/1) echo '{"path":".github/workflows/evidence.yml","head_branch":"main","event":"workflow_dispatch","status":"completed","conclusion":"success"}' ;;
+  'run download '*) for dest do :; done; mkdir -p "$dest/db" "$dest/test/postgres"; cp "${path}" "$dest/${path}"; echo "$ARTIFACT_OTHER" > "$dest/${other}" ;;
+  *) exit 2 ;;
+esac\n`,
+    { mode: 0o755 },
+  );
+  const env = { PATH: bin + ':' + process.env.PATH, ARTIFACT_OTHER: '{}' };
+  const pass = mechanical(fixture, parent, head, 'packet/P', env);
+  assert.equal(pass.status, 0, pass.stderr);
+  const wrong = mechanical(fixture, parent, head, 'packet/P', {
+    ...env,
+    ARTIFACT_OTHER: '[]',
+  });
+  assert.match(wrong.stderr, /Snapshot differs from evidence/u);
+});
+
+test('only the identified record citation can change after full CI', (t) => {
+  const record = 'docs/execution/packets/P.md';
+  const other = 'docs/execution/packets/OTHER.md';
+  const body =
+    'record-claim\nCI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/10\n';
+  const fixture = migrationCollision(t, { [record]: body, [other]: body });
+  const tested = fixture.run('rev-parse', 'HEAD');
+  const changed = body.replace('/10', '/11');
+  fixture.write({ [record]: changed });
+  const pass = mechanical(fixture, tested, fixture.commit('cite full'));
+  assert.equal(pass.status, 0, pass.stderr);
+  for (const [path, value] of [
+    [record, changed.replace('record-claim', 'replacement')],
+    [other, changed],
+    [record, changed + '\0'],
+    [record, changed.trimEnd()],
+    ['docs/execution/packets/NEW.md', changed],
+  ]) {
+    fixture.run('checkout', '-q', '--detach', tested);
+    fixture.write({ [path!]: value! });
+    assert.equal(
+      mechanical(fixture, tested, fixture.commit('additional record edit'))
+        .status,
+      1,
+    );
+  }
 });

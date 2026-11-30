@@ -6,9 +6,9 @@
 //   node scripts/renumber-migrations.mjs [--base origin/main] [--check]
 //
 // Every db/migrations/*.sql that is not on <base> is renamed, in its current
-// order, to <base>'s count + 1, + 2, ... Every exact stem (`0080_slug`) in every
-// tracked or new text file is rewritten in one pass (census keys, expected-red
-// manifests, tests, the migration pin). Bare numbers (`0080` without its slug)
+// order, to <base>'s count + 1, + 2, ... Exact stem references in text files are rewritten in one pass. SQL bodies
+// and generated snapshots keep their bytes. Expected-red manifests move only
+// their target paths. Bare numbers (`0080` without its slug)
 // in changed files are listed, never rewritten. The schema snapshots to
 // regenerate are named.
 //
@@ -29,16 +29,14 @@ import {
   git,
   readText,
   RenumberRefusal,
+  SNAPSHOTS,
   rewriteExact,
   runCli,
   textFiles,
 } from './renumber-shared.mjs';
 
 export const MIGRATION_DIRECTORY = 'db/migrations';
-export const SNAPSHOTS = Object.freeze([
-  'db/schema.snapshot.json',
-  'test/postgres/fresh-tenant-full-replay-schema.snapshot.json',
-]);
+export { SNAPSHOTS };
 const NAME = /^(\d{4})_([a-z0-9_]+)\.sql$/u;
 
 const compare = (left, right) => (left < right ? -1 : left > right ? 1 : 0);

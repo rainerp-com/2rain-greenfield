@@ -23,8 +23,44 @@ CI tier: full $old/attempts/2
 CI tier: full $old (older result)
 CI tier: full $old/typo"
 expected=${text/"CI tier: full $old/attempts/2"/"CI tier: full $new"}
-grep -Eq "$ci_line" <<< "CI tier: quick $old" || die 'Lost quick-record discovery'
 actual=$(replace_full_line "$new" <<< "$text")
 [[ $actual == "$expected" ]] || die 'Changed something besides the standalone full citation'
 [[ $(replace_full_line "$new" <<< "$actual") == "$actual" ]] || die 'Second citation edit changed the record'
 echo 'remerge-packet helpers passed'
+
+# Observe Git's effective hook policy in the detached tree and in a child.
+(
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  git init -q -b main "$scratch/repo"
+  cd "$scratch/repo"
+  git config user.email fixture@example.invalid
+  git config user.name fixture
+  mkdir callbacks
+  cat > callbacks/post-checkout <<'HOOK'
+#!/bin/sh
+echo invoked >> "$HOOK_PROBE"
+HOOK
+  cp callbacks/post-checkout callbacks/post-commit
+  chmod +x callbacks/post-*
+  git add -- callbacks
+  git commit -qm fixture
+  git config core.hooksPath callbacks
+  export HOOK_PROBE="$scratch/observed"
+  git checkout -qb packet
+  [[ -s $HOOK_PROBE ]] || die 'Checkout did not observe the configured hook'
+  rm "$HOOK_PROBE"
+  git clone -q --bare . "$scratch/origin.git"
+  git remote add origin "$scratch/origin.git"
+  # Exercise main's actual detached checkout and cleanup. Stop at the CI lookup.
+  gh() { [[ $1 == repo && $2 == view ]] || return 1; echo rainerp-com/2rain-greenfield; }
+  prepare_merge() { bash -ec 'git commit --allow-empty -qm renumber'; }
+  locate_full() { exit 42; }
+  export TMPDIR="$scratch"
+  set +e
+  (set -e; main packet)
+  status=$?
+  set -e
+  [[ $status == 42 ]] || die "Bot did not reach CI lookup: $status"
+  [[ ! -e $HOOK_PROBE ]] || die 'A detached-worktree operation invoked a configured hook'
+)

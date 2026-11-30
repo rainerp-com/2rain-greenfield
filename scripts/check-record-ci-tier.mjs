@@ -5,25 +5,48 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import console from 'node:console';
-import { git } from '../.github/scripts/ci-selection.mjs';
+import {
+  criticalDiff,
+  git,
+  selectRange,
+} from '../.github/scripts/ci-selection.mjs';
+import { blobText, citation, packetRecord } from './packet-citation.mjs';
 import { buildModeSwitch } from './build-mode.mjs';
 
-// The ordinary CI call checks declarations (including pending on queue refs).
-// At packet readiness we can also authenticate the completed run, without
-// asking a running full to prove its own future conclusion.
+const repo = 'rainerp-com/2rain-greenfield';
+const oid = /^[0-9a-f]{40}$/u;
+const gh = (...args) =>
+  JSON.parse(
+    execFileSync('gh', args, {
+      encoding: 'utf8',
+      maxBuffer: 32 * 1024 * 1024,
+    }),
+  );
+const api = (path) => gh('api', `repos/${repo}/${path}`);
+const jobsFor = (run) =>
+  gh(
+    'api',
+    '--paginate',
+    '--slurp',
+    `repos/${repo}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`,
+  ).flatMap((page) => page.jobs);
+
+function publishedHead(branch, head) {
+  if (!oid.test(head) || !branch || branch.startsWith('-'))
+    throw new Error('Invalid branch or head');
+  git('check-ref-format', `refs/heads/${branch}`);
+  const ref = api(
+    `git/ref/heads/${branch.split('/').map(encodeURIComponent).join('/')}`,
+  );
+  if (
+    ref.ref !== `refs/heads/${branch}` ||
+    ref.object?.type !== 'commit' ||
+    ref.object.sha !== head
+  )
+    throw new Error(`Published head of ${branch} differs from ${head}`);
+}
+
 function remergeFull(branch, head, record) {
-  if (!branch || branch.startsWith('-') || !/^[0-9a-f]{40}$/u.test(head ?? ''))
-    throw new Error(
-      'usage: --remerge-full <branch> <head SHA> [packet record path]',
-    );
-  const repo = 'rainerp-com/2rain-greenfield';
-  const gh = (...args) =>
-    JSON.parse(
-      execFileSync('gh', args, {
-        encoding: 'utf8',
-        maxBuffer: 32 * 1024 * 1024,
-      }),
-    );
   // Include non-green runs. A superseded green must never mask a newer failure.
   // A PR promotion can share the branch but tests a synthetic merge SHA.
   const query = `branch=${encodeURIComponent(branch)}&event=workflow_dispatch&per_page=100`;
@@ -40,7 +63,7 @@ function remergeFull(branch, head, record) {
     if (!run && runs.length < 100)
       throw new Error('No full dispatch for this packet');
   }
-  const endpoint = `repos/${repo}/actions/runs/${run.id}`;
+
   if (
     run.path !== '.github/workflows/ci.yml' ||
     run.head_branch !== branch ||
@@ -50,48 +73,166 @@ function remergeFull(branch, head, record) {
     throw new Error(
       `Latest packet full is ${run.conclusion ?? run.status}: ${run.html_url}`,
     );
-  const jobs = gh(
-    'api',
-    '--paginate',
-    '--slurp',
-    `${endpoint}/attempts/${run.run_attempt}/jobs?per_page=100`,
-  ).flatMap((page) => page.jobs);
-  if (!exactFull(run, run.head_sha, jobs))
+  if (
+    run.head_repository?.full_name !== repo ||
+    !exactFull(run, run.head_sha, jobsFor(run))
+  )
     throw new Error(
       'Missing successful full reachability on the cited attempt',
     );
   if (record !== undefined) {
-    if (!/^docs\/execution\/packets\/[^/]+\.md$/u.test(record))
-      throw new Error('Expected a packet record path');
-    const text = git('show', `${head}:${record}`);
-    const declarations = text
-      .split('\n')
-      .filter((line) => line.startsWith('CI tier:'));
-    const citation =
-      /^CI tier: full https:\/\/github\.com\/(?:AnserBeg|rainerp-com)\/2rain-greenfield\/actions\/runs\/([1-9]\d*)(?:\/attempts\/([1-9]\d*))?$/u.exec(
-        declarations[0],
-      );
+    if (record !== packetRecord(process.cwd(), head, branch))
+      throw new Error('Expected the identified packet record');
+    const cited = citation(blobText(process.cwd(), `${head}:${record}`));
     if (
-      declarations.length !== 1 ||
-      citation?.[1] !== String(run.id) ||
-      (citation[2] && citation[2] !== String(run.run_attempt))
+      cited.tier !== 'full' ||
+      cited.id !== String(run.id) ||
+      (cited.attempt && cited.attempt !== String(run.run_attempt))
     )
       throw new Error(`${record} does not cite the verified full run`);
   }
-  if (head !== run.head_sha) checkMechanicalUpdate(run.head_sha, head);
+  if (head !== run.head_sha)
+    checkMechanicalUpdate(run.head_sha, head, process.cwd(), branch);
+  publishedHead(branch, head);
   return run.html_url;
+}
+
+// A quick PR run executes a synthetic merge. GitHub supplies its packet
+// parent and PR number; the reachability job names the SHA actually executed.
+function verifyQuick(branch, head, pr, record, cited) {
+  const base = git('merge-base', 'origin/main', head).trim();
+  if (criticalDiff(base, head) || selectRange(base, head, true).tier === 'full')
+    throw new Error('This packet requires a verified full citation');
+  const run = api(`actions/runs/${cited.id}`);
+  if (
+    run.path !== '.github/workflows/ci.yml' ||
+    run.head_repository?.full_name !== repo ||
+    run.head_branch !== branch ||
+    run.status !== 'completed' ||
+    run.conclusion !== 'success' ||
+    (cited.attempt && cited.attempt !== String(run.run_attempt))
+  )
+    throw new Error(
+      'Quick citation is not a successful CI attempt for this branch',
+    );
+  const tested = run.head_sha;
+  const executed = /^CI quick · ([0-9a-f]{40})$/u.exec(run.display_title)?.[1];
+  if (!executed || !oid.test(tested)) throw new Error('Invalid quick CI run');
+  if (run.event === 'pull_request') {
+    const parents = api(`git/commits/${executed}`).parents.map((p) => p.sha);
+    if (
+      parents.length !== 2 ||
+      parents[1] !== tested ||
+      !run.pull_requests.some(
+        (p) =>
+          p.number === pr && p.head.sha === tested && p.base.sha === parents[0],
+      )
+    )
+      throw new Error('Quick run did not execute this PR merge');
+  } else if (run.event !== 'workflow_dispatch' || executed !== tested) {
+    throw new Error('Quick dispatch did not execute its packet head');
+  }
+  if (
+    !jobsFor(run).some(
+      (job) =>
+        job.name === `Executed-file reachability (quick ${executed})` &&
+        job.conclusion === 'success',
+    )
+  )
+    throw new Error(
+      'Missing successful quick reachability on the cited attempt',
+    );
+  if (tested !== head) {
+    if (
+      git(
+        'diff',
+        '--name-only',
+        tested,
+        head,
+        '--',
+        '.',
+        `:(exclude,literal)${record}`,
+      ).trim() ||
+      git('rev-list', '--merges', `${tested}..${head}`).trim()
+    )
+      throw new Error('Quick citation does not cover this packet head');
+    checkMechanicalUpdate(tested, head, process.cwd(), branch);
+  }
+  publishedHead(branch, head);
+  return run.html_url;
+}
+
+function verifyCitation(branch, head, pr, allowPending = false) {
+  const record = packetRecord(process.cwd(), head, branch);
+  if (!record) {
+    if (allowPending) return;
+    throw new Error(`Queue requires a packet record for ${branch}`);
+  }
+  const base = git('merge-base', 'origin/main', head).trim();
+  if (
+    !git('diff', '--name-only', '-z', base, head, '--', `:(literal)${record}`)
+  )
+    throw new Error('The identified packet record is missing from the PR diff');
+  const cited = citation(blobText(process.cwd(), `${head}:${record}`));
+  if (cited.pending && allowPending) return;
+  if (cited.tier === 'full') return remergeFull(branch, head, record);
+  if (cited.tier === 'quick')
+    return verifyQuick(branch, head, pr, record, cited);
+  throw new Error('Queue requires a completed CI citation');
+}
+
+function queueAdmission(base, tip) {
+  if (!oid.test(tip) || git('rev-parse', 'HEAD').trim() !== tip)
+    throw new Error('Expected the checked-out queue head');
+  if (!base) base = git('merge-base', 'origin/main', tip).trim();
+  if (!oid.test(base)) throw new Error('Invalid queue base');
+  let previous = base;
+  const commits = git(
+    'rev-list',
+    '--first-parent',
+    '--reverse',
+    '--parents',
+    `${base}..${tip}`,
+  ).trim();
+  for (const row of commits.split('\n')) {
+    const [merge, parent, packet, ...extra] = row.split(' ');
+    if (previous !== parent || !packet || extra.length)
+      throw new Error('Unrecognized queue merge topology');
+    const prs = api(`commits/${packet}/pulls?per_page=100`).filter(
+      (p) =>
+        p.state === 'open' &&
+        p.base.ref === 'main' &&
+        p.base.repo.full_name === repo &&
+        p.head.repo?.full_name === repo &&
+        p.head.sha === packet,
+    );
+    if (prs.length !== 1)
+      throw new Error(`Expected one open PR at queued packet head ${packet}`);
+    const [pr] = prs;
+    verifyCitation(pr.head.ref, pr.head.sha, pr.number);
+    previous = merge;
+  }
+  if (previous !== tip) throw new Error('Incomplete queue range');
 }
 
 if (process.argv.length > 2) {
   try {
-    if (
-      process.argv[2] !== '--remerge-full' ||
-      ![5, 6].includes(process.argv.length)
+    const [mode, ...args] = process.argv.slice(2);
+    if (mode === '--remerge-full' && [2, 3].includes(args.length))
+      console.log(remergeFull(...args));
+    else if (
+      ['--pr-citation', '--queue-citation'].includes(mode) &&
+      args.length === 3
     )
-      throw new Error(
-        'Expected --remerge-full <branch> <head SHA> [packet record path]',
+      verifyCitation(
+        args[0],
+        args[1],
+        Number(args[2]),
+        mode === '--pr-citation',
       );
-    console.log(remergeFull(...process.argv.slice(3)));
+    else if (mode === '--queue-admission' && args.length === 2)
+      queueAdmission(...args);
+    else throw new Error('Invalid packet citation check arguments');
     process.exit(0);
   } catch (error) {
     console.error(error.message);
