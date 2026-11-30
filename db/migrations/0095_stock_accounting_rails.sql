@@ -72,7 +72,7 @@ $$;
 CREATE FUNCTION north_star_internal.stock_enrol_company(c uuid,asset uuid,clearing uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
-  r uuid; storage jsonb; period_table text; movement_table text; locked uuid; used boolean; BEGIN
+  r uuid; storage jsonb; period_table text; movement_table text; movement_rel regclass; locked uuid; used boolean; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
   SELECT release_id INTO r FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=(t,e) FOR SHARE;
   IF NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(r,
@@ -90,15 +90,19 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   PERFORM pg_advisory_xact_lock(north_star_internal.stock_cutover_key(t,e,c));
   IF EXISTS (SELECT FROM platform.stock_accounting_companies b WHERE
     (b.tenant_id,b.environment_id,b.company_id,b.asset_account,b.clearing_account)=(t,e,c,asset,clearing)) THEN RETURN; END IF;
-  IF NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid=format('north_star_module.%I',movement_table)::regclass
-    AND tgfoid='north_star_internal.stock_movement_complete()'::regprocedure AND tgdeferrable AND tginitdeferred AND tgenabled IN ('O','A'))
-    THEN RAISE EXCEPTION 'stockAccounting.unavailable'; END IF;
-  -- Include retained physical movement tables, even across a change of release.
-  FOR movement_table IN SELECT cl.relname FROM pg_trigger tr JOIN pg_class cl ON cl.oid=tr.tgrelid
-    WHERE tr.tgfoid='north_star_internal.stock_movement_complete()'::regprocedure AND NOT cl.relispartition
-      AND cl.relnamespace='north_star_module'::regnamespace LOOP
-    EXECUTE format('SELECT EXISTS (SELECT FROM north_star_module.%I WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3))',
-      movement_table) INTO used USING t,e,c;
+  -- The current release and the reservation triggers identify writable families independently
+  -- of the completeness constraint. Check both parents and their writable partitions.
+  FOR movement_rel IN SELECT format('north_star_module.%I',movement_table)::regclass
+    UNION SELECT tr.tgrelid FROM pg_trigger tr JOIN pg_class cl ON cl.oid=tr.tgrelid
+      WHERE tr.tgfoid='north_star_internal.reserve_inventory_movement_effect()'::regprocedure
+        AND NOT cl.relispartition AND cl.relnamespace='north_star_module'::regnamespace LOOP
+    IF EXISTS (SELECT FROM (SELECT movement_rel AS relid UNION SELECT relid FROM pg_partition_tree(movement_rel)) family
+      WHERE NOT EXISTS (SELECT FROM pg_trigger tr WHERE tr.tgrelid=family.relid
+        AND tr.tgfoid='north_star_internal.stock_movement_complete()'::regprocedure AND tr.tgtype=5 AND tr.tgqual IS NULL
+        AND tr.tgdeferrable AND tr.tginitdeferred AND tr.tgenabled IN ('O','A')))
+      THEN RAISE EXCEPTION 'stockAccounting.unavailable'; END IF;
+    EXECUTE format('SELECT EXISTS (SELECT FROM %s WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3))',
+      movement_rel) INTO used USING t,e,c;
     IF used THEN RAISE EXCEPTION 'stockAccounting.nonEmpty'; END IF; END LOOP;
   PERFORM FROM platform.ledger_accounts WHERE (tenant_id,environment_id,company_id)=(t,e,c)
     AND account_id IN (asset,clearing) ORDER BY account_id FOR SHARE;
@@ -155,7 +159,16 @@ DECLARE t uuid:=NEW.tenant_id; e uuid:=NEW.environment_id; c uuid:=NEW.legal_ent
       JOIN platform.stock_accounting_obligations b USING (tenant_id,environment_id,company_id,transaction_id)
       JOIN platform.stock_accounting_outcomes o USING (tenant_id,environment_id,company_id,transaction_id)
       JOIN platform.inventory_legacy_posts p USING (tenant_id,environment_id,company_id,transaction_id)
-      WHERE (m.tenant_id,m.environment_id,m.company_id,m.movement_id,m.business_day)=(t,e,c,NEW.record_id,NEW.business_period)
+      JOIN platform.inventory_legacy_grants a USING (tenant_id,environment_id,company_id,grant_id)
+      CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.ledger_release_projection(a.release_id,
+        'northstar.compiler:projection-family.storage-target')->'entities') ent
+      WHERE ent->>'physicalTableName'=p.movement_table AND ent ? 'factStorage'
+        AND (m.quantity_delta,m.item_id,m.base_unit_id,m.location_id)=(
+          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,quantityDelta}'))::numeric,
+          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,itemId}'))::uuid,
+          to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,unitId}'),
+          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,locationId}'))::uuid)
+        AND (m.tenant_id,m.environment_id,m.company_id,m.movement_id,m.business_day)=(t,e,c,NEW.record_id,NEW.business_period)
         AND to_regclass(format('north_star_module.%I',p.movement_table))=coalesce(pg_partition_root(TG_RELID),TG_RELID)
         AND p.written_xact=pg_current_xact_id() AND m.effect IN ('transferIn','transferOut')
         AND m.disposition='quantityOnly')

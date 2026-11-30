@@ -1,3 +1,6 @@
+import { canonicalizeAndHash } from '@north-star/canonical-model';
+import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
+import { approvalRequired, unavailable } from './document-stock.js';
 import { legacyStockApproval } from './stock-accounting-approval.js';
 import { DocumentStockExecutor } from './document-stock-executor.js';
 import { legacyInventoryRoute } from '../../canonical-model/src/inventory-document-posting.js';
@@ -9,6 +12,8 @@ import type { ImmutableJsonValue } from '@north-star/runtime/request-runtime-vie
 
 import {
   evaluateRegisteredOperationPrecondition,
+  type IssueReviewRequest,
+  type OperationReview,
   SEMANTIC_OPERATION_RESULT_VERSION,
   type RegisteredCapabilityOperationAuthorization,
   type RegisteredCapabilityOperationAuthorizationRequest,
@@ -148,18 +153,116 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     );
   }
 
+  async prepareIssueReview(
+    request: IssueReviewRequest,
+  ): Promise<OperationReview> {
+    const draft = await this.#readDraft(
+      request,
+      request.recordId,
+      request.company,
+    );
+    assertDocumentSource(draft, request.recordId);
+    assertDocumentLines(draft);
+    return {
+      input: {
+        recordId: request.recordId,
+        expectedRevision: draft.currentRevision,
+        arguments: {
+          company: draft.legalEntityId,
+          lineSetDigest: canonicalizeAndHash(
+            draft.kind === 'transfer' ? transferLines(draft) : draft.lines,
+          ).contentHash,
+        },
+      },
+      summary: draft.kind === 'transfer' ? 'Transfer stock' : 'Adjust stock',
+      columns: ['Line', 'Item', 'From', 'To', 'Quantity', 'Unit'],
+      rows: draft.lines.map((l) => [
+        l.lineNumber,
+        l.itemId,
+        l.fromLocationId ?? '',
+        l.toLocationId ?? '',
+        l.quantity,
+        l.unitId,
+      ]),
+    };
+  }
+
+  async #readDraft(
+    request:
+      RegisteredCapabilityOperationAuthorizationRequest | IssueReviewRequest,
+    record: string,
+    company: string,
+  ) {
+    const scope = request.readBackDefinition.legalEntityScope;
+    if (!scope || scope.cardinality !== 'exactlyOne') return unavailable();
+    if (
+      'mayPrepareInCompany' in request &&
+      !(await request.mayPrepareInCompany(company))
+    )
+      return unavailable();
+    try {
+      const read = await this.context.queryGateway.invoke(request.view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: request.readBackDefinition.queryId,
+        arguments: { recordId: record, [scope.operand.parameterId]: company },
+      });
+      if (
+        read.outcome !== 'exact' ||
+        !read.records.some((row) => row.recordId === record)
+      )
+        return unavailable();
+    } catch (error) {
+      if (error instanceof SemanticQueryPolicyDeniedError) return unavailable();
+      throw error;
+    }
+    return hydrateInventoryDraft(
+      this.context,
+      this.#binding,
+      request.context,
+      record,
+      company,
+    );
+  }
+
   async prepareAuthorization(
     request: RegisteredCapabilityOperationAuthorizationRequest,
   ): Promise<RegisteredCapabilityOperationAuthorization> {
     const route = postingRoute(request, this.#binding, this.#count);
     if (route !== 'document') return this.#prepareCount(request, route);
     const input = postingInput(request.input);
-    const draft = await hydrateInventoryDraft(
-      this.context,
-      this.#binding,
-      request.context,
-      input.recordId,
-    );
+    let company: string;
+    if (reviewsStockTransfer(request.definition)) {
+      const args = isRecord(request.input) && request.input.arguments;
+      if (
+        !isRecord(args) ||
+        typeof args.company !== 'string' ||
+        typeof args.lineSetDigest !== 'string'
+      )
+        return approvalRequired();
+      company = requiredUuid(args.company, 'company');
+    } else {
+      // Older contracts only carry a record id. Discover just its scope before policy.
+      const b = this.#binding;
+      const header = await withTrustedRequestTransaction(
+        this.context.pool,
+        request.context,
+        (client) =>
+          withModuleRuntimeRole(client, () =>
+            client.query<{ company: string }>(
+              `SELECT ${quoted(b.legalEntityColumn)} AS company FROM ${table(b.transaction)}
+           WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(b.transaction.recordIdentity.column)}=$3
+             AND ${quoted(b.transaction.archive.archivedAtColumn)} IS NULL`,
+              [
+                request.context.tenantId,
+                request.context.environmentId,
+                input.recordId,
+              ],
+            ),
+          ),
+      );
+      company = header.rows[0]?.company ?? unavailable();
+    }
+    const draft = await this.#readDraft(request, input.recordId, company);
     const replay = draft.currentRevision === input.expectedRevision + 1;
     if (!replay && draft.currentRevision !== input.expectedRevision) {
       throw inputError('the rendered command revision is no longer current');
@@ -496,7 +599,9 @@ export const INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY = Object.freeze({
     }
     return {
       capabilityId: INVENTORY_POSTING_CAPABILITY_ID,
-      prepareIssueReview: document.prepareIssueReview.bind(document),
+      prepareIssueReview(request) {
+        return executorFor(request.definition).prepareIssueReview(request);
+      },
       async prepareAuthorization(request) {
         return executorFor(request.definition).prepareAuthorization(request);
       },
@@ -629,23 +734,27 @@ function transferCommand(
 ): InventoryTransferPostingCommandV1 {
   return Object.freeze({
     ...commandEnvelope(request, input, draft),
-    lines: Object.freeze(
-      draft.lines.map((line) => {
-        if (!line.fromLocationId || !line.toLocationId) {
-          throw inputError('a transfer line does not name both locations');
-        }
-        return Object.freeze({
-          fromLocationId: line.fromLocationId,
-          itemId: line.itemId,
-          quantity: line.quantity,
-          sourceLine: line.lineNumber,
-          toLocationId: line.toLocationId,
-          transactionLineId: line.transactionLineId,
-          unitId: line.unitId,
-        });
-      }),
-    ),
+    lines: transferLines(draft),
   });
+}
+
+function transferLines(draft: HydratedAdjustmentDraft) {
+  return Object.freeze(
+    draft.lines.map((line) => {
+      if (!line.fromLocationId || !line.toLocationId) {
+        throw inputError('a transfer line does not name both locations');
+      }
+      return Object.freeze({
+        fromLocationId: line.fromLocationId,
+        itemId: line.itemId,
+        quantity: line.quantity,
+        sourceLine: line.lineNumber,
+        toLocationId: line.toLocationId,
+        transactionLineId: line.transactionLineId,
+        unitId: line.unitId,
+      });
+    }),
+  );
 }
 
 function reasonCode(draft: HydratedAdjustmentDraft): string | null {
@@ -778,6 +887,7 @@ async function hydrateInventoryDraft(
   binding: InventoryDraftBinding,
   requestContext: RegisteredCapabilityOperationExecutionRequest['context'],
   recordId: string,
+  company: string,
 ): Promise<HydratedAdjustmentDraft> {
   return withTrustedRequestTransaction(context.pool, requestContext, (client) =>
     withModuleRuntimeRole(client, async () => {
@@ -789,15 +899,18 @@ async function hydrateInventoryDraft(
               ${fields.map((column, index) => `${quoted(column.physicalName)} AS ${quoted(`field_${String(index)}`)}`).join(',\n              ')}
          FROM ${table(binding.transaction)}
         WHERE tenant_id = $1 AND environment_id = $2
-          AND ${quoted(binding.transaction.recordIdentity.column)} = $3
+          AND ${quoted(binding.transaction.recordIdentity.column)} = $3 AND ${quoted(binding.legalEntityColumn)} = $4
           AND ${quoted(binding.transaction.archive.archivedAtColumn)} IS NULL`,
-        [requestContext.tenantId, requestContext.environmentId, recordId],
+        [
+          requestContext.tenantId,
+          requestContext.environmentId,
+          recordId,
+          company,
+        ],
       );
       const row = header.rows[0];
       if (!row || header.rows.length !== 1) {
-        throw inputError(
-          'the staged inventory transaction is missing or archived',
-        );
+        return unavailable();
       }
       const values: Record<string, ImmutableJsonValue> = {};
       fields.forEach((column, index) => {

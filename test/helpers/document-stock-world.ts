@@ -7,7 +7,10 @@ import { composedApplicationSeed } from '../../packages/domain/src/app/seed.js';
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  requiresIssueReview,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { migrationsDirectory } from './customization-fixture.js';
 import { stockIssueApplication } from './document-stock-fixture.js';
@@ -117,16 +120,6 @@ async function prepareStockDocuments(
     },
     { transaction: stock },
   );
-  if (seedOpening)
-    assert.equal(
-      (
-        await world.invoke('inventory_transaction_post', {
-          recordId: stock,
-          expectedRevision: 1,
-        })
-      ).outcome,
-      'succeeded',
-    );
   const scope = (
     await pool.query<{ t: string; e: string }>(
       'SELECT tenant_id AS t,environment_id AS e FROM platform.active_release_pointers LIMIT 1',
@@ -221,13 +214,17 @@ async function prepareStockDocuments(
     );
     return { id, line, rows };
   };
-  const review = (record: string, operationId = f.operation.operationId) =>
+  const review = (
+    record: string,
+    operationId = f.operation.operationId,
+    company: string = COMPANY,
+  ) =>
     runtime.entry.run(manager, (view) =>
       runtime.operationGateway.prepareIssueConfirmation(
         view,
         operationId,
         record,
-        COMPANY,
+        company,
       ),
     );
   type Review = Awaited<ReturnType<typeof review>>;
@@ -250,6 +247,20 @@ async function prepareStockDocuments(
         runtime.operationMediation.issueInvocation(view, 'UI'),
       ),
     );
+  if (seedOpening) {
+    const op = ns + 'operation.inventory_transaction_post';
+    const needsReview = await runtime.entry.run(manager, async (view) =>
+      requiresIssueReview(view, op),
+    );
+    const reviewed = needsReview ? await review(stock, op) : null;
+    const result = reviewed
+      ? await post(reviewed, randomUUID(), reviewed.grant, op)
+      : await world.invoke('inventory_transaction_post', {
+          recordId: stock,
+          expectedRevision: 1,
+        });
+    assert.equal(result.outcome, 'succeeded');
+  }
   const table = (entity: string) =>
     'north_star_module.' +
     escapeIdentifier(

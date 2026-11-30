@@ -4,10 +4,6 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { COMPANY } from '../agent/agent-world.js';
 import { composedApplicationSeed } from '../../packages/domain/src/app/seed.js';
-import {
-  requiresIssueReview,
-  SEMANTIC_OPERATION_REQUEST_VERSION,
-} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 
 test(
@@ -20,6 +16,8 @@ test(
         pool,
         scope,
         world,
+        review,
+        post,
         runtime,
         manager,
         ns,
@@ -231,46 +229,12 @@ test(
           );
           const now = new Date().toISOString();
           const op = ns + 'operation.inventory_transaction_post';
-          // Confirm through the released door, and keep its exact input and grant for retries.
-          const confirm = (recordId: string, company = COMPANY) =>
-            runtime.entry.run(manager, async (view) => {
-              const input = { recordId, expectedRevision: 1 };
-              if (requiresIssueReview(view, op)) {
-                const { review, grant } =
-                  await runtime.operationGateway.prepareIssueConfirmation(
-                    view,
-                    op,
-                    recordId,
-                    company,
-                  );
-                return { input: review.input, grant };
-              }
-              return {
-                input,
-                grant: runtime.operationMediation.issueOrdinaryGrant(
-                  view,
-                  op,
-                  input,
-                ),
-              };
-            });
+          const confirm = (record: string, company: string = COMPANY) =>
+            review(record, op, company);
           const submit = (
-            reviewed: Awaited<ReturnType<typeof confirm>>,
+            r: Awaited<ReturnType<typeof confirm>>,
             key = randomUUID(),
-          ) =>
-            runtime.entry.run(manager, (view) =>
-              runtime.operationGateway.invoke(
-                view,
-                {
-                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                  operationId: op,
-                  input: reviewed.input,
-                  confirmationGrant: reviewed.grant,
-                  idempotencyKey: key,
-                },
-                runtime.operationMediation.issueInvocation(view, 'UI'),
-              ),
-            );
+          ) => post(r, key, r.grant, op);
           const command = async (
             kind: 'adjustment' | 'transfer',
             to: string,
@@ -384,6 +348,20 @@ test(
             async () => {
               const record = await command('transfer', second.recordId);
               const reviewed = await confirm(record);
+              assert.deepEqual(reviewed.review.rows, [
+                ['1', item, location, second.recordId, '1', 'EA'],
+              ]);
+              await runtime.entry.run(manager, async (reviewedView) =>
+                assert.throws(
+                  () =>
+                    runtime.operationMediation.issueConfirmationGrant(
+                      reviewedView,
+                      op,
+                      { recordId: record, expectedRevision: 1 },
+                    ),
+                  /confirmation/i,
+                ),
+              );
               await world.create(
                 'inventory_transaction_line',
                 {
@@ -456,6 +434,7 @@ test(
             'a transfer outside the permitted company and an unknown transfer are equally unavailable',
             async () => {
               const record = await command('transfer', second.recordId);
+              const beforeRestriction = await confirm(record);
               const allowed = randomUUID();
               const principal = await runtime.entry.run(
                 manager,
@@ -467,6 +446,10 @@ test(
               );
               assert.ok(changed.rowCount);
               try {
+                await assert.rejects(submit(beforeRestriction), {
+                  code: 'INVENTORY_DOCUMENT_UNAVAILABLE',
+                  message: 'Unavailable',
+                });
                 for (const id of [record, randomUUID()]) {
                   await assert.rejects(
                     async () => submit(await confirm(id, allowed)),
@@ -530,7 +513,7 @@ test(
           FROM platform.inventory_movement_facts m JOIN platform.stock_accounting_obligations b USING(tenant_id,environment_id,company_id,transaction_id)
           JOIN platform.stock_accounting_outcomes o USING(tenant_id,environment_id,company_id,transaction_id)
           WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=($1,$2,$3,$4) GROUP BY o.transaction_id,o.disposition`,
-                [...keys, reviewed.input.recordId],
+                [...keys, reviewed.review.input.recordId],
               );
               assert.deepEqual(result.rows, [
                 {

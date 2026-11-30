@@ -167,6 +167,11 @@ test('a declared transfer carries its binding and requires the stock accounting 
   const catalog = projectionPayload<{ operations: Json[] }>(compiled, family);
   const transfer = catalog.operations.find((o) => o.stockBinding)!;
   assert.deepEqual(transfer.stockBinding, transferBinding);
+  assert.deepEqual((transfer.inputContract as Json).closedArgumentKeys, [
+    'arguments',
+    'expectedRevision',
+    'recordId',
+  ]);
   assertPinnedOperationDefinition(transfer);
   const journal = catalog.operations.find((o) => o.operationId === POST)!;
   assert.throws(

@@ -25,7 +25,7 @@ import {
   type InventoryPostingErrorCode,
 } from './inventory-posting-error.js';
 
-import { canonicalize } from '@north-star/canonical-model';
+import { canonicalize, canonicalizeAndHash } from '@north-star/canonical-model';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   assertTrustedRequestContext,
@@ -1615,6 +1615,13 @@ export class PostgresInventoryPostingService {
           parsed,
         );
         await assertInventoryLineSet(client, this.#binding, context, posting);
+        if (
+          legacyApproval &&
+          posting.postingRole === 'transfer' &&
+          canonicalizeAndHash(posting.command.lines).contentHash !==
+            legacyApproval.lineSetDigest
+        )
+          return stale();
       }
       const countEvidence = isStockCountPosting(posting)
         ? await lockAndAssertStockCountEvidence(
@@ -9647,7 +9654,7 @@ async function validateReceiptReplay(
   idempotencyKey: string,
   client: PoolClient,
 ): Promise<InventoryPostingResultV1> {
-  // Versions 4 and 5 include authorization evidence in their immutable
+  // Transfer v2, count v4 and receipt v5 include authorization in their immutable
   // preimage. Reconstruct that historical evidence, not today's policy
   // revision. The gateway still authorizes every retry against current
   // grants before here. No business input is replaced, and no recorded
@@ -9736,7 +9743,7 @@ async function persistAdditionalReceipt(
 
 /**
  * Whether a receipt digest of this version covers the caller's authorization
- * evidence: versions 4 (a stock count) and 5 (a receipt). A receipt of such a version is digested with the
+ * evidence: transfer v2, count v4 and receipt v5. A receipt of such a version is digested with the
  * evidence of the invocation it records, whether it is replayed
  * (`validateReceiptReplay`) or stored for another key
  * (`persistAdditionalReceipt`).
@@ -9754,6 +9761,8 @@ function digestCoversAuthorization(
     // recorded invocation's.
     (version === companionDerivedInventoryPostingInputDigestVersion &&
       isStockCountPosting(posting)) ||
+    (version === standardInventoryPostingInputDigestVersion &&
+      posting.postingRole === 'transfer') ||
     (version === 5 && posting.postingRole === 'receipt')
   );
 }

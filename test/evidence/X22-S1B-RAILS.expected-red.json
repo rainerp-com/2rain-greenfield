@@ -120,6 +120,91 @@
           "expected": "a transfer committed without its outcome"
         }
       ]
+    },
+    {
+      "name": "x22-retained-coverage",
+      "claim": "Cutover discovers retained tables independently of the new trigger.",
+      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "original": "UNION SELECT tr.tgrelid FROM pg_trigger tr JOIN pg_class cl ON cl.oid=tr.tgrelid\n      WHERE tr.tgfoid='north_star_internal.reserve_inventory_movement_effect()'::regprocedure",
+      "replacement": "UNION SELECT tr.tgrelid FROM pg_trigger tr JOIN pg_class cl ON cl.oid=tr.tgrelid\n      WHERE tr.tgfoid='north_star_internal.stock_movement_complete()'::regprocedure",
+      "test": {
+        "files": ["test/postgres/stock-accounting-rails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-accounting-rails.test.ts",
+          "name": "cutover requires completeness on every retained movement table",
+          "expected": "a retained movement table escaped cutover"
+        }
+      ]
+    },
+    {
+      "name": "x22-enabled-coverage",
+      "claim": "Each retained table needs an enabled completeness trigger.",
+      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "original": "AND tr.tgdeferrable AND tr.tginitdeferred AND tr.tgenabled IN ('O','A')",
+      "replacement": "AND tr.tgdeferrable AND tr.tginitdeferred AND tr.tgenabled IN ('O','A','D')",
+      "test": {
+        "files": ["test/postgres/stock-accounting-rails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-accounting-rails.test.ts",
+          "name": "cutover refuses a disabled retained completeness trigger",
+          "expected": "a disabled completeness trigger passed cutover"
+        }
+      ]
+    },
+    {
+      "name": "x22-confirmed-transfer-lines",
+      "claim": "Only confirmed transfer lines can post.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "legacyApproval &&\n          posting.postingRole === 'transfer' &&\n          canonicalizeAndHash",
+      "replacement": "false && legacyApproval &&\n          posting.postingRole === 'transfer' &&\n          canonicalizeAndHash",
+      "test": {
+        "files": ["test/postgres/stock-accounting-rails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-accounting-rails.test.ts",
+          "name": "confirmation refuses a transfer line added at the same header revision",
+          "expected": "an unreviewed transfer line posted"
+        }
+      ]
+    },
+    {
+      "name": "x22-transfer-fact-values",
+      "claim": "A neutral pair has the signed quantity and stock identity of each physical movement.",
+      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "original": "AND (m.quantity_delta,m.item_id,m.base_unit_id,m.location_id)=(\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,quantityDelta}'))::numeric,\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,itemId}'))::uuid,\n          to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,unitId}'),\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,locationId}'))::uuid)",
+      "replacement": "AND (true OR (m.quantity_delta,m.item_id,m.base_unit_id,m.location_id)=(\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,quantityDelta}'))::numeric,\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,itemId}'))::uuid,\n          to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,unitId}'),\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,locationId}'))::uuid))",
+      "test": {
+        "files": ["test/postgres/stock-accounting-rails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-accounting-rails.test.ts",
+          "name": "deferred completeness matches the signed quantity and stock identity of each fact",
+          "expected": "a mismatched transfer fact committed"
+        }
+      ]
+    },
+    {
+      "name": "x22-designated-balances",
+      "claim": "Cutover refuses nonzero balances independently of live journal entries.",
+      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "original": "HAVING sum(b.debit_total)<>sum(b.credit_total)",
+      "replacement": "HAVING false AND sum(b.debit_total)<>sum(b.credit_total)",
+      "test": {
+        "files": ["test/postgres/stock-accounting-rails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-accounting-rails.test.ts",
+          "name": "enrolment rejects a CAD 1 balance against clearing",
+          "expected": "a CAD 1 balance passed cutover"
+        }
+      ]
     }
   ]
 }

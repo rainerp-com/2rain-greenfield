@@ -1,3 +1,4 @@
+import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
@@ -1251,6 +1252,7 @@ function operationCatalogPayload(
               compilerSemanticProfileVersion,
               declaresJournalCostObject(operation) ||
                 declaresDocumentStock(operation) ||
+                reviewsStockTransfer(operation) ||
                 'booking' in operation ||
                 openItems.operations.has(operation.operationId) ||
                 (operation.effect.kind === 'registeredCapabilityEffect' &&

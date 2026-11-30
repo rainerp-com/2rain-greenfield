@@ -19,6 +19,14 @@ export const StockAccountingBinding = z.strictObject({
 });
 export type StockAccountingBinding = z.infer<typeof StockAccountingBinding>;
 
+export function reviewsStockTransfer(op: object): boolean {
+  return (
+    'stockBinding' in op &&
+    (op.stockBinding as StockAccountingBinding | undefined)?.effect ===
+      'transfer'
+  );
+}
+
 export function hasStockAccounting(value: unknown): boolean {
   return (
     !!value &&

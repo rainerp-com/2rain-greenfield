@@ -1,4 +1,5 @@
 import {
+  reviewsStockTransfer,
   stockAccountingProblem,
   type StockAccountingBinding,
 } from '../../canonical-model/src/stock-accounting.js';
@@ -333,6 +334,7 @@ export interface RegisteredCapabilityOperationExecutionRequest {
 }
 
 export interface RegisteredCapabilityOperationAuthorizationRequest {
+  readonly mayPrepareInCompany: (company: string) => Promise<boolean>;
   readonly idempotencyKey: string;
   readonly context: TrustedRequestContext;
   readonly definition: RegisteredCapabilityOperationDefinition;
@@ -389,6 +391,7 @@ export function requiresIssueReview(
     isRegisteredCapabilityOperation(definition) &&
     (declaresJournalCostObject(definition) ||
       declaresDocumentStock(definition) ||
+      reviewsStockTransfer(definition) ||
       (!!definition.openItem && isOpenItemIssue(definition.openItem)))
   );
 }
@@ -555,7 +558,8 @@ export class SemanticOperationMediationAuthority {
     if (
       isRegisteredCapabilityOperation(definition) &&
       (declaresJournalCostObject(definition) ||
-        declaresDocumentStock(definition)) &&
+        declaresDocumentStock(definition) ||
+        reviewsStockTransfer(definition)) &&
       reviewed !== reviewedGrant
     )
       throw new SemanticOperationConfirmationRequiredError(operationId);
@@ -1161,6 +1165,12 @@ export class SemanticOperationGateway {
             context: trustedContextForRequestRuntimeView(view),
             definition,
             input: request.input,
+            mayPrepareInCompany: async (company: string) =>
+              (await this.previewTaskEligibility(
+                view,
+                [definition.operationId],
+                company,
+              )) === 'eligible',
             idempotencyKey: request.idempotencyKey,
             inputDigest,
             readBackDefinition,

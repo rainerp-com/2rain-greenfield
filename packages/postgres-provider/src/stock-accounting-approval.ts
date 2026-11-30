@@ -16,7 +16,18 @@ export function legacyStockApproval(
     request.confirmationGrant ?? null,
   );
   if (!grantId || !service.approvalPool) return approvalRequired();
+  const args =
+    request.input &&
+    typeof request.input === 'object' &&
+    'arguments' in request.input
+      ? request.input.arguments
+      : null;
+  const lineSetDigest =
+    args && typeof args === 'object' && 'lineSetDigest' in args
+      ? args.lineSetDigest
+      : undefined;
   return {
+    lineSetDigest,
     grantId,
     issuer: service.approvalPool,
     operationId: request.definition.operationId,
