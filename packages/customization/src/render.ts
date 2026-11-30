@@ -531,6 +531,78 @@ export function renderReleaseDiff(input: {
                   String(term.operator) as 'add'
                 ]
               } ${formula(term.right as Json)})`;
+  // G13: an aggregate names what it computes, over which records, and
+  // exactly which of them it counts (the filter and the window).
+  const relationOf = (relationId: string) =>
+    ((to as { relations?: readonly Json[] }).relations ?? []).find(
+      (relation) => relation.relationId === relationId,
+    );
+  const condition = (term: Json): string => {
+    const operand = (value: Json): string =>
+      value.kind === 'field'
+        ? `“${valueLabel(String(value.fieldId))}”${value.select === 'textLength' ? ' length' : ''}`
+        : value.kind === 'literal'
+          ? `“${String((value.scalar as Json).value)}”`
+          : 'a related value';
+    switch (term.kind) {
+      case 'required':
+        return `${operand(term.operand as Json)} is filled in`;
+      case 'not':
+        return `not (${condition(term.term as Json)})`;
+      case 'all':
+      case 'any':
+        return `(${((term.terms ?? []) as Json[])
+          .map(condition)
+          .join(term.kind === 'all' ? ' and ' : ' or ')})`;
+      default:
+        return `${operand(term.left as Json)} ${
+          {
+            equal: 'is',
+            notEqual: 'is not',
+            lessThan: 'is below',
+            lessThanOrEqual: 'is at most',
+            greaterThan: 'is above',
+            greaterThanOrEqual: 'is at least',
+          }[String(term.operator) as 'equal']
+        } ${operand(term.right as Json)}`;
+    }
+  };
+  const windowEnd = (end: Json) => {
+    const shift = end.shift as Json | undefined;
+    const amount = Number(shift?.amount ?? 0);
+    return `“${valueLabel(String(end.fieldId))}”${
+      shift
+        ? ` ${amount < 0 ? '−' : '+'} ${String(Math.abs(amount))} ${String(shift.unit)}`
+        : ''
+    } (${end.inclusive ? 'included' : 'not included'})`;
+  };
+  const aggregateLine = (entry: Json): string => {
+    const relation = relationOf(String(entry.relationId));
+    const over =
+      relation?.ownership === 'reference'
+        ? `the live ${entityLabel(to, String((relation.sourceEntity as Json).targetId))} records that link to it`
+        : 'its live lines';
+    const what =
+      entry.operator === 'count'
+        ? 'the count of'
+        : `the ${
+            { min: 'smallest', max: 'largest' }[
+              String(entry.operator) as 'min'
+            ] ?? 'sum of'
+          } “${valueLabel(String(entry.aggregandFieldId))}” over`;
+    const window = entry.window as Json | undefined;
+    return `${what} ${over}${
+      entry.filter
+        ? `, counting only those where ${condition(entry.filter as Json)}`
+        : ''
+    }${
+      window
+        ? `, counting only those whose “${valueLabel(String(window.fieldId))}” is${
+            window.from ? ` from ${windowEnd(window.from as Json)}` : ''
+          }${window.to ? ` to ${windowEnd(window.to as Json)}` : ''}`
+        : ''
+    }`;
+  };
   // X12 fix round: every absence default is shown, so the approver reads
   // the formula the server actually runs.
   const defaults = (entry: Json): string =>
@@ -554,7 +626,7 @@ export function renderReleaseDiff(input: {
     [
       'rollups',
       (entry) =>
-        `Shows “${String(entry.label)}” on ${entityLabel(to, String(entry.entityId))} as the sum of “${valueLabel(String(entry.aggregandFieldId))}” over its live lines, computed when it is read.`,
+        `Shows “${String(entry.label)}” on ${entityLabel(to, String(entry.entityId))} as ${aggregateLine(entry)}, computed when it is read.`,
     ],
     [
       'derivedTotals',

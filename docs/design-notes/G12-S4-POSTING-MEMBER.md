@@ -98,8 +98,8 @@ Verify the exact digest on the authoring base. On a new base check live IDs, fie
 With the member active, then again after retirement through release rollback, add a field, arrange the list and replay a base relabel. Both compile. A same-label replacement with a new target ID must conflict while active.
 See `docs/decisions/ADR-0085-platform-upgrades-for-customized-tenants.md:35–45`, `packages/customization/src/upgrade-diagnostics.ts:10–38` and `test/unit/customization-upgrade.test.ts:964–985`.
 
-**Reader floors (rule 13).** The member emits existing v6 keys. Floor 15 retains the original untaxed receivable issue/v1 contract. Recompilation selects 20 for mapped receivables and 21 for posted payables.
-Although the two landings are sometimes called v2/v3, both floors 20 and 21 emit `openItem.issue/v2` on this branch. Select by the released binding. Floor 15 continues without a posting digest.
+**Reader floors (rule 13).** The member emits existing v6 keys. Floor 15 retains the original untaxed receivable issue/v1 contract. Recompilation selects 21 for mapped receivables and 22 for posted payables.
+Although the two landings are sometimes called v2/v3, both floors 21 and 22 emit `openItem.issue/v2` on this branch. Select by the released binding. Floor 15 continues without a posting digest.
 See `packages/canonical-model/src/open-item.ts:59–62,89–115,947–952` and `packages/compiler/src/projections.ts:383–395`.
 The shipped Issue task reads the preview through its released operation binding. Slice 4 adds no query, operation or surface reader rung.
 

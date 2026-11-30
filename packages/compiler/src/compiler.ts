@@ -78,6 +78,8 @@ import {
   lineTotalsReaderFloors,
   readsRollups,
   DATE_MATHS_OPERATION_READER,
+  FILTERED_AGGREGATE_OPERATION_READER,
+  FILTERED_AGGREGATE_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
@@ -1759,7 +1761,8 @@ function decorateV3ProjectionPlans(
       };
       // ADR-0094: each active get of a totalled record carries its on-read
       // totals; emitted only when declared.
-      const { rollups, derivedTotals } = lineTotalsOf(packageRevision);
+      const { rollups, derivedTotals, filteredAggregates } =
+        lineTotalsOf(packageRevision);
       const rollupsOf = (query: (typeof packageRevision.queries)[number]) => {
         const declared = readsRollups(query)
           ? rollups.get(query.sourceEntity.targetId)
@@ -1795,6 +1798,7 @@ function decorateV3ProjectionPlans(
                     : 0,
                   rollups.size > 0 ? ROLLUP_QUERY_READER : 0,
                   derivedTotals.size > 0 ? DERIVED_TOTAL_QUERY_READER : 0,
+                  filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
                 ),
               },
             }
@@ -2490,15 +2494,17 @@ function verifyCompleteness(
   const operationFloor = floorFor(PROJECTION_FAMILY_IDS.operationCatalog);
   const queryFloor = floorFor(PROJECTION_FAMILY_IDS.queryCatalog);
   const lineFloors = lineTotalsReaderFloors(packageRevision);
-  const concurrentFloor = lineFloors?.dateMaths
-    ? DATE_MATHS_OPERATION_READER
-    : hasBookingClasses(packageRevision)
-      ? BOOKING_CLASS_OPERATION_READER
-      : hasTransitionGuards(packageRevision)
-        ? TRANSITION_GUARD_OPERATION_READER
-        : lineFloors?.chained
-          ? DERIVED_CHAIN_OPERATION_READER
-          : 0;
+  const concurrentFloor = lineFloors?.aggregateGates
+    ? FILTERED_AGGREGATE_OPERATION_READER
+    : lineFloors?.dateMaths
+      ? DATE_MATHS_OPERATION_READER
+      : hasBookingClasses(packageRevision)
+        ? BOOKING_CLASS_OPERATION_READER
+        : hasTransitionGuards(packageRevision)
+          ? TRANSITION_GUARD_OPERATION_READER
+          : lineFloors?.chained
+            ? DERIVED_CHAIN_OPERATION_READER
+            : 0;
   const highFloors = openItemPostingReaderFloors(
     packageRevision,
     concurrentFloor,
@@ -2530,20 +2536,23 @@ function verifyCompleteness(
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
     // X12: the derived-total reader tops the query ladder.
-    (lineTotalsOf(packageRevision).derivedTotals.size > 0
-      ? queryFloor !== DERIVED_TOTAL_QUERY_READER
-      : hasBookingAvailability(packageRevision)
-        ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
-        : lineTotalsOf(packageRevision).rollups.size > 0
-          ? queryFloor !== ROLLUP_QUERY_READER
-          : hasBookingUsage(packageRevision) ||
-              declaresOptionalReadModelDependency(packageRevision.queries)
-            ? queryFloor !==
-              (declaresOptionalReadModelDependency(packageRevision.queries)
-                ? OPTIONAL_DEPENDENCY_QUERY_READER
-                : BOOKING_USAGE_QUERY_READER)
-            : declaredDisplays &&
-              queryFloor !== CALCULATED_DISPLAY_QUERY_READER) ||
+    // G13: a widened aggregate tops it.
+    (lineTotalsOf(packageRevision).filteredAggregates
+      ? queryFloor !== FILTERED_AGGREGATE_QUERY_READER
+      : lineTotalsOf(packageRevision).derivedTotals.size > 0
+        ? queryFloor !== DERIVED_TOTAL_QUERY_READER
+        : hasBookingAvailability(packageRevision)
+          ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
+          : lineTotalsOf(packageRevision).rollups.size > 0
+            ? queryFloor !== ROLLUP_QUERY_READER
+            : hasBookingUsage(packageRevision) ||
+                declaresOptionalReadModelDependency(packageRevision.queries)
+              ? queryFloor !==
+                (declaresOptionalReadModelDependency(packageRevision.queries)
+                  ? OPTIONAL_DEPENDENCY_QUERY_READER
+                  : BOOKING_USAGE_QUERY_READER)
+              : declaredDisplays &&
+                queryFloor !== CALCULATED_DISPLAY_QUERY_READER) ||
     ((declaredRules || declaredDisplays) &&
       (ruleReference?.instanceId !==
         `${packageRevision.package.namespace}:projection.formula-rule` ||

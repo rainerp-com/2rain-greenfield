@@ -11,6 +11,9 @@ import {
   bindLineTotals,
   DATE_MATHS_OPERATION_READER,
   comparesDateTimes,
+  FILTERED_AGGREGATE_OPERATION_READER,
+  FILTERED_AGGREGATE_QUERY_READER,
+  validatesAggregates,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
@@ -395,15 +398,18 @@ export function lowerBaseProjectionPayloads(
   );
   const lineTotals = lineTotalsOf(verificationPackageRevision);
   const concurrentFloor =
-    lineTotals.dateMaths || comparesDateTimes(verificationPackageRevision)
-      ? DATE_MATHS_OPERATION_READER
-      : hasBookingClasses(verificationPackageRevision)
-        ? BOOKING_CLASS_OPERATION_READER
-        : hasTransitionGuards(verificationPackageRevision)
-          ? TRANSITION_GUARD_OPERATION_READER
-          : lineTotals.chained
-            ? DERIVED_CHAIN_OPERATION_READER
-            : 0;
+    lineTotals.filteredAggregates ||
+    validatesAggregates(verificationPackageRevision)
+      ? FILTERED_AGGREGATE_OPERATION_READER
+      : lineTotals.dateMaths || comparesDateTimes(verificationPackageRevision)
+        ? DATE_MATHS_OPERATION_READER
+        : hasBookingClasses(verificationPackageRevision)
+          ? BOOKING_CLASS_OPERATION_READER
+          : hasTransitionGuards(verificationPackageRevision)
+            ? TRANSITION_GUARD_OPERATION_READER
+            : lineTotals.chained
+              ? DERIVED_CHAIN_OPERATION_READER
+              : 0;
   const operationFloor =
     openItemPostingReaderFloors(
       verificationPackageRevision,
@@ -463,6 +469,9 @@ export function lowerBaseProjectionPayloads(
               lineTotals.rollups.size > 0 ? ROLLUP_QUERY_READER : 0,
               lineTotals.derivedTotals.size > 0
                 ? DERIVED_TOTAL_QUERY_READER
+                : 0,
+              lineTotals.filteredAggregates
+                ? FILTERED_AGGREGATE_QUERY_READER
                 : 0,
             ),
           }
@@ -1143,6 +1152,8 @@ export function lineTotalsOf(
         derivedTotals: new Map(),
         chained: false,
         dateMaths: false,
+        transitionLocked: new Map(),
+        filteredAggregates: false,
         declared: false,
       };
 }
@@ -1297,6 +1308,9 @@ function operationCatalogPayload(
                       operation.effect.entity.targetId,
                     ),
                     totalled: lineTotals.totalled.get(
+                      operation.effect.entity.targetId,
+                    ),
+                    transitionLocked: lineTotals.transitionLocked.get(
                       operation.effect.entity.targetId,
                     ),
                     protectedIds: openItems.protectedFields.get(
@@ -2924,6 +2938,8 @@ function operationInputContract(
     readonly derived?: readonly CompiledDerivedField[] | undefined;
     readonly createOnly?: readonly string[] | undefined;
     readonly totalled?: readonly CompiledTotalledRelation[] | undefined;
+    /** G13: a child transition under a widened aggregate locks its parent. */
+    readonly transitionLocked?: readonly CompiledTotalledRelation[] | undefined;
     /** OPEN-ITEM-1: core-written role fields, out of every input. */
     readonly protectedIds?: ReadonlySet<string> | undefined;
   },
@@ -3100,7 +3116,10 @@ function operationInputContract(
       effectKind === 'restoreRecordEffect') &&
     lineTotals.totalled?.length
       ? { totalledRelations: lineTotals.totalled }
-      : {}),
+      : effectKind === 'transitionStateEffect' &&
+          lineTotals.transitionLocked?.length
+        ? { totalledRelations: lineTotals.transitionLocked }
+        : {}),
     writableFieldIds: writesFields
       ? fields.map((field) => field.fieldId).sort(compare)
       : [],

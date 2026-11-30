@@ -15,6 +15,8 @@ import {
 import {
   lineTotalsReaderFloors,
   DATE_MATHS_OPERATION_READER,
+  FILTERED_AGGREGATE_OPERATION_READER,
+  FILTERED_AGGREGATE_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
@@ -1123,15 +1125,17 @@ function definitionFromSnapshotRows(
       'Open item posting disagrees with its declaration.',
     );
   const transitionGuards = hasTransitionGuards(declarations.definition);
-  const concurrentFloor = lineTotals.dateMaths
-    ? DATE_MATHS_OPERATION_READER
-    : hasBookingClasses(operation.payload)
-      ? BOOKING_CLASS_OPERATION_READER
-      : transitionGuards
-        ? TRANSITION_GUARD_OPERATION_READER
-        : lineTotals.chained
-          ? DERIVED_CHAIN_OPERATION_READER
-          : 0;
+  const concurrentFloor = lineTotals.aggregateGates
+    ? FILTERED_AGGREGATE_OPERATION_READER
+    : lineTotals.dateMaths
+      ? DATE_MATHS_OPERATION_READER
+      : hasBookingClasses(operation.payload)
+        ? BOOKING_CLASS_OPERATION_READER
+        : transitionGuards
+          ? TRANSITION_GUARD_OPERATION_READER
+          : lineTotals.chained
+            ? DERIVED_CHAIN_OPERATION_READER
+            : 0;
   const highFloors = openItemPostingReaderFloors(
     declarations.definition,
     concurrentFloor,
@@ -1179,17 +1183,20 @@ function definitionFromSnapshotRows(
     isRecord(query.payload) ? query.payload.queries : undefined,
   );
   // X12: the derived-total reader tops the query ladder.
-  const featureFloor = lineTotals.derivedTotals
-    ? DERIVED_TOTAL_QUERY_READER
-    : hasBookingAvailability(query.payload)
-      ? BOOKING_AVAILABILITY_QUERY_READER
-      : lineTotals.query
-        ? ROLLUP_QUERY_READER
-        : optionalDependencies
-          ? OPTIONAL_DEPENDENCY_QUERY_READER
-          : usage
-            ? BOOKING_USAGE_QUERY_READER
-            : 0;
+  // G13: a widened aggregate tops it.
+  const featureFloor = lineTotals.filteredAggregates
+    ? FILTERED_AGGREGATE_QUERY_READER
+    : lineTotals.derivedTotals
+      ? DERIVED_TOTAL_QUERY_READER
+      : hasBookingAvailability(query.payload)
+        ? BOOKING_AVAILABILITY_QUERY_READER
+        : lineTotals.query
+          ? ROLLUP_QUERY_READER
+          : optionalDependencies
+            ? OPTIONAL_DEPENDENCY_QUERY_READER
+            : usage
+              ? BOOKING_USAGE_QUERY_READER
+              : 0;
   if (
     featureFloor
       ? queryFloor !== featureFloor
