@@ -1073,6 +1073,7 @@ export class PostgresModuleRuntimeInterpreter
             const reads = await this.#authorizeValidationReads(
               writer,
               derived.input,
+              scope.company,
             );
             const prepared = await prepareMutation(
               client,
