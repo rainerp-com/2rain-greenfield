@@ -2,7 +2,7 @@
 
 Record → Issue and the agent approval card show the rows and total from one server preview. The signed grant binds the stored revision, line set, total and posting digest. A stale click reopens review.
 Customize → Issue posting offers counter roles for the target’s direction, side and lines. Line choice requires at least two roles. A fixed rule uses only its default. Replay pins the target and generated IDs. Different role choices generate distinct posting rule IDs.
-Migration 0089 resolves account codes and labels in the draft company. The released Issue binding serves the preview at the existing reader floors.
+Migration 0092 resolves account codes and labels in the draft company. The released Issue binding serves the preview at the existing reader floors.
 
 **Test it yourself.** With a mapped CAD chart and a dated, earned fee-note draft, select Revenue under Customize → Issue posting, review the change and publish it. Open the draft and choose Issue.
 For a 210.00 line with GST 10.50 and PST 14.70, check the 235.20 debit and three credits. Remap Revenue in Books, then confirm the old review. Check the replacement account, confirm again and inspect the single journal entry.

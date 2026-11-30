@@ -2489,25 +2489,24 @@ function verifyCompleteness(
       .requiredRuntimeCapability.minimumVersion ?? 0;
   const operationFloor = floorFor(PROJECTION_FAMILY_IDS.operationCatalog);
   const queryFloor = floorFor(PROJECTION_FAMILY_IDS.queryCatalog);
-  const concurrentFloor = lineTotalsReaderFloors(packageRevision)?.dateMaths
+  const lineFloors = lineTotalsReaderFloors(packageRevision);
+  const concurrentFloor = lineFloors?.dateMaths
     ? DATE_MATHS_OPERATION_READER
     : hasBookingClasses(packageRevision)
       ? BOOKING_CLASS_OPERATION_READER
       : hasTransitionGuards(packageRevision)
         ? TRANSITION_GUARD_OPERATION_READER
-        : lineTotalsReaderFloors(packageRevision)?.chained
+        : lineFloors?.chained
           ? DERIVED_CHAIN_OPERATION_READER
           : 0;
-  const postingFloors = openItemPostingReaderFloors(packageRevision);
-  const highFloors = postingFloors.length
-    ? postingFloors.map((floor) => Math.max(floor, concurrentFloor))
-    : [concurrentFloor];
+  const highFloors = openItemPostingReaderFloors(
+    packageRevision,
+    concurrentFloor,
+  );
   if (
     ruleProjection.length !==
       Number(Boolean(declaredRules || declaredDisplays)) ||
-    // The line-totals reader (ADR-0094) is the highest operation floor, then
-    // the record template reader; each claims every reader below it.
-    (concurrentFloor > 0 || postingFloors.length > 0
+    (highFloors.length > 0
       ? !highFloors.includes(operationFloor)
       : declaresDocumentTaxes(packageRevision)
         ? operationFloor !== DOCUMENT_TAX_OPERATION_READER

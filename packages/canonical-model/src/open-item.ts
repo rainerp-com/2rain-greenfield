@@ -59,8 +59,8 @@ export const OPEN_ITEM_EVENT_SCHEMA_VERSION = 'northstar.open-item-event/v1';
 // reader below.
 export const OPEN_ITEM_OPERATION_READER = 10;
 export const OPEN_ITEM_POSTING_READER = 15;
-export const MAPPED_POSTING_OPERATION_READER = 16;
-export const PAYABLE_POSTING_OPERATION_READER = 17;
+export const MAPPED_POSTING_OPERATION_READER = 20;
+export const PAYABLE_POSTING_OPERATION_READER = 21;
 export const LEDGER_MAP_PUT_CAPABILITY =
   'northstar.ledger:capability.ledger_map_put';
 
@@ -88,9 +88,10 @@ export function hasOpenItemPostings(definition: unknown): boolean {
 }
 
 /** Admissible released floors, newest first. Only a posting-declared payable
- * needs the input-tax translation. Map-only releases still require floor 16. */
+ * needs input-tax translation. Each floor also covers the other catalog features. */
 export function openItemPostingReaderFloors(
   definition: unknown,
+  otherFloor = 0,
 ): readonly number[] {
   if (isRecord(definition) && Array.isArray(definition.openItemPostings)) {
     const postedTypes = new Set(
@@ -107,13 +108,16 @@ export function openItemPostingReaderFloors(
           postedTypes.has(item.entityId),
       )
     )
-      return [PAYABLE_POSTING_OPERATION_READER];
+      return [Math.max(otherFloor, PAYABLE_POSTING_OPERATION_READER)];
   }
   if (hasAccountMapOperation(definition))
-    return [MAPPED_POSTING_OPERATION_READER];
+    return [Math.max(otherFloor, MAPPED_POSTING_OPERATION_READER)];
   if (hasOpenItemPostings(definition))
-    return [MAPPED_POSTING_OPERATION_READER, OPEN_ITEM_POSTING_READER];
-  return [];
+    return [
+      Math.max(otherFloor, MAPPED_POSTING_OPERATION_READER),
+      Math.max(otherFloor, OPEN_ITEM_POSTING_READER),
+    ];
+  return otherFloor > 0 ? [otherFloor] : [];
 }
 
 // ADR-0093 §3 core account kinds available to the counter leg. Tax and
@@ -579,7 +583,7 @@ export function bindOpenItems(
         'An open item posting owns all posting for its record type.',
       );
     if (
-      postingFloor === OPEN_ITEM_POSTING_READER &&
+      postingFloor < MAPPED_POSTING_OPERATION_READER &&
       siblings.documentTaxes?.some((tax) => tax.entityId === type)
     )
       return reject('This posting version requires an untaxed document.');

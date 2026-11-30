@@ -18,6 +18,7 @@ import {
 import { DOCUMENT_POSTING_ENGINES } from '../../packages/canonical-model/src/document-posting-engines.js';
 import {
   bindOpenItems,
+  DATE_MATHS_OPERATION_READER,
   MAPPED_POSTING_OPERATION_READER,
   OPEN_ITEM_POSTING_READER,
   PAYABLE_POSTING_OPERATION_READER,
@@ -468,7 +469,7 @@ test('G12 binds one untaxed posting to a dated receivable and fences its catalog
   }
 });
 
-test('G12-S2 admission binds floor 15 to the legacy issue and floor 16 to the confirmed map', () => {
+test('G12-S2 admission binds the legacy issue and the confirmed map to their released floors', () => {
   const { authored } = openItemAuthored({ posting: true });
   const definition = normalizeApplicationPackage(authored);
   for (const [floor, other] of [
@@ -496,6 +497,11 @@ test('G12-S2 admission binds floor 15 to the legacy issue and floor 16 to the co
   );
   assert.equal(
     bindOpenItems(taxed, OPEN_ITEM_POSTING_READER).status,
+    'refused',
+  );
+  // A legacy catalog can also carry date maths without supporting taxed posting.
+  assert.equal(
+    bindOpenItems(taxed, DATE_MATHS_OPERATION_READER).status,
     'refused',
   );
   assert.equal(

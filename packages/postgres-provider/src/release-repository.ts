@@ -1451,17 +1451,10 @@ function verifyFormulaProjectionReference(
         : lineTotals.chained
           ? DERIVED_CHAIN_OPERATION_READER
           : 0;
-  const postingFloors = openItemPostingReaderFloors(normalized);
-  const highFloors = postingFloors.length
-    ? postingFloors.map((floor) => Math.max(floor, concurrentFloor))
-    : [concurrentFloor];
+  const highFloors = openItemPostingReaderFloors(normalized, concurrentFloor);
   if (
     references.length !== Number(Boolean(declaring)) ||
-    // X12: a derived chain's reader tops the ladder, then (G12) the open-item
-    // posting reader, then the document-tax
-    // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
-    // document-posting reader (DOCUMENT-POSTING).
-    (concurrentFloor > 0 || postingFloors.length > 0
+    (highFloors.length > 0
       ? !highFloors.includes(operationFloor)
       : hasDocumentTaxes(normalized)
         ? operationFloor !== DOCUMENT_TAX_OPERATION_READER

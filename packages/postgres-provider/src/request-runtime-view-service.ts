@@ -1132,12 +1132,12 @@ function definitionFromSnapshotRows(
         : lineTotals.chained
           ? DERIVED_CHAIN_OPERATION_READER
           : 0;
-  const postingFloors = openItemPostingReaderFloors(declarations.definition);
-  const highFloors = postingFloors.length
-    ? postingFloors.map((floor) => Math.max(floor, concurrentFloor))
-    : [concurrentFloor];
+  const highFloors = openItemPostingReaderFloors(
+    declarations.definition,
+    concurrentFloor,
+  );
   if (
-    concurrentFloor > 0 || postingFloors.length > 0
+    highFloors.length > 0
       ? !highFloors.includes(operationFloor)
       : documentTaxes
         ? operationFloor !== DOCUMENT_TAX_OPERATION_READER

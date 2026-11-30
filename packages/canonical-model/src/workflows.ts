@@ -30,4 +30,4 @@ export const WORKFLOW_PROJECTION_FAMILY =
 export const WORKFLOW_RUNTIME_CAPABILITY =
   'northstar.runtime:capability.workflow';
 /** A subscribed machine can also be moved by a governed engine writer. */
-export const ENGINE_TRANSITION_TRIGGER_READER = 70;
+export const ENGINE_TRANSITION_TRIGGER_READER = 73;
