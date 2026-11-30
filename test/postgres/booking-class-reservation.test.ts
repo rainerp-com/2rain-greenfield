@@ -126,10 +126,10 @@ const run = async (only: string): Promise<void> => {
             '    chunk :=',
             `    payload:=pg_temp.work_matching_payload(family,payload,${only === relatedEligibility ? 'true' : 'false'});\n    chunk :=`,
           )
-          .replace("'minimumVersion',20", "'minimumVersion',21")
+          .replace("'minimumVersion',21", "'minimumVersion',22")
           .replace(
-            "'north_star.operation_reader','20'",
             "'north_star.operation_reader','21'",
+            "'north_star.operation_reader','22'",
           );
       }
       await admin.query(fixture);

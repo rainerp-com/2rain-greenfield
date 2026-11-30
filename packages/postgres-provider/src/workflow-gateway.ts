@@ -29,6 +29,7 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryGateway,
   SemanticQueryPolicyDeniedError,
+  type QueryPolicyNarrowingGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
   CURRENT_POLICY_RUNTIME_BINDINGS,
@@ -64,6 +65,12 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
     private readonly pool: Pool,
     /** The same capability-declared write invariants a request's writer gets. */
     private readonly writeInvariants: readonly ModuleWriteInvariantProvider[],
+    /**
+     * G13 fix round 3 (B3): the deployment's read-ingress query policy
+     * narrowing (`null`: none configured). Left out, a dispatch's rule read of
+     * a total is unreadable (fail closed), never read as "no narrowing".
+     */
+    private readonly queryPolicyNarrowing?: QueryPolicyNarrowingGateway | null,
   ) {
     this.#loader = new PostgresRequestRuntimeViewService(pool);
     this.#entryPolicy = new PostgresCurrentPolicyGateway(pool, []);
@@ -226,6 +233,8 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         },
       },
     );
+    if (this.queryPolicyNarrowing !== undefined)
+      interpreter.observeQueryPolicyNarrowing(this.queryPolicyNarrowing);
     try {
       if (call.kind === 'query') {
         const definition = registeredSemanticQueryFromPinnedView(

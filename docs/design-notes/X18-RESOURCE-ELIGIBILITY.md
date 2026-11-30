@@ -34,7 +34,7 @@ cannot freeze that set. Child matching is an advisory offer and auto-selection
 filter. The compiler refuses a required child condition. A named assignment
 can enforce a required condition when the qualification lives on its own row.
 
-Migration 0090. Operation reader 21 gates the declaration and pointer write.
-Availability uses query reader 11. Declarations without eligibility retain their
+Migration 0090. Operation reader 22 gates the declaration and pointer write.
+Availability uses query reader 12. Declarations without eligibility retain their
 reader floors. One-hop relations and exact scalar comparisons keep evaluation
 bounded in shape. Customize authoring and its AI drafting cases are the next slice.

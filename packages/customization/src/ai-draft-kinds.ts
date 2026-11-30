@@ -232,7 +232,7 @@ export const DRAFTER_KINDS = {
   addValidation: {
     input: DRAFTER_SELECTION_SCHEMAS.addValidation,
     guidance:
-      'Guard create and changes to watched fields of a record type listed under validation. For a literal bound give limit as a string; for compareFields give operator and otherFieldId; use relationId only for a listed related field. message is shown when saving. Needs its own draft.',
+      'Guard create and changes to watched fields of a record type listed under validation. For a literal bound give limit as a string; for compareFields give operator and otherFieldId (a listed total may be otherFieldId); use relationId only for a listed related field. message is shown when saving. Needs its own draft.',
   },
   addCalculatedDisplayField: {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,

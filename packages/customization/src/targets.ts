@@ -36,7 +36,10 @@ import {
   isNarrowableOperationId,
   type LayoutDefinition,
 } from '@north-star/canonical-model';
-import { formulaFieldType } from '../../canonical-model/src/formula-validation-bindings.js';
+import {
+  bindValidationAggregate,
+  formulaFieldType,
+} from '../../canonical-model/src/formula-validation-bindings.js';
 import { resolveValidationPath } from '../../canonical-model/src/formula-validation-path.js';
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
 import {
@@ -479,6 +482,29 @@ export function customizationTargets(definition: {
               });
             },
           );
+          // G13: the record's totals a rule can compare a field with.
+          const totals = (
+            ((definition as { rollups?: readonly Json[] }).rollups ??
+              []) as readonly Json[]
+          ).flatMap((rollup) => {
+            if (rollup.entityId !== entityId) return [];
+            const bound = bindValidationAggregate(
+              definition as unknown as Parameters<
+                typeof bindValidationAggregate
+              >[0],
+              entityId,
+              String(rollup.fieldId),
+            );
+            return bound && typeof bound !== 'string'
+              ? [
+                  {
+                    fieldId: bound.fieldId,
+                    label: String(rollup.label),
+                    valueType: bound.valueType,
+                  },
+                ]
+              : [];
+          });
           return fields.length
             ? [
                 {
@@ -487,6 +513,7 @@ export function customizationTargets(definition: {
                   operationIds,
                   fields,
                   ...(relatedFields.length ? { relatedFields } : {}),
+                  ...(totals.length ? { totals } : {}),
                 },
               ]
             : [];

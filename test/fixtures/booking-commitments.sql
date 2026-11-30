@@ -34,7 +34,7 @@ BEGIN
     VALUES(t,rev,'v6','v6','v1','v1','sha256',repeat('d',64),convert_to('{}','UTF8'),'firstParty',p);
   payload:=jsonb_build_object('projections',jsonb_build_array(jsonb_build_object(
     'familyId','northstar.compiler:projection-family.operation-catalog','requiredRuntimeCapability',jsonb_build_object(
-      'capabilityId','northstar.runtime:capability.operation-catalog','minimumVersion',20))));
+      'capabilityId','northstar.runtime:capability.operation-catalog','minimumVersion',21))));
   INSERT INTO platform.release_artifact_blobs VALUES(repeat('a',64),'releaseManifest','fixture',
     'application/vnd.northstar.canonical+json',convert_to(payload::text,'UTF8'),octet_length(payload::text));
   INSERT INTO platform.tenant_releases(tenant_id,environment_id,release_id,app_package_revision_id,compiler_version,
@@ -180,6 +180,6 @@ BEGIN
       VALUES (t,e,r,family,'northstar.compiler:projection-family.'||family,manifest);
     INSERT INTO platform.tenant_release_chunk_links(tenant_id,environment_id,release_id,projection_instance_id,chunk_id,chunk_hash) VALUES(t,e,r,family,'payload',chunk);
   END LOOP;
-  PERFORM set_config('north_star.operation_reader','20',true);
+  PERFORM set_config('north_star.operation_reader','21',true);
   UPDATE platform.active_release_pointers SET release_id=r,fence=fence+1 WHERE tenant_id=t AND environment_id=e;
 END $fixture$;

@@ -38,6 +38,7 @@ import { withAgentWorlds } from './agent-world.js';
 import {
   BUILD_CASES,
   DATE_MATHS_CASES,
+  FILTERED_AGGREGATE_CASES,
   DERIVED_CHAIN_CASES,
   RECORD_TEMPLATE_CASES,
   WORKFLOW_TRANSITION_CASES,
@@ -129,6 +130,7 @@ async function main(): Promise<void> {
           ...RECORD_TEMPLATE_CASES,
           ...DERIVED_CHAIN_CASES,
           ...DATE_MATHS_CASES,
+          ...FILTERED_AGGREGATE_CASES,
           ...WORKFLOW_TRIGGER_CASES,
           ...WORKFLOW_TRANSITION_CASES,
         ]

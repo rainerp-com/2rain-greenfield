@@ -9,8 +9,10 @@ import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/req
 import { withIdempotentTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import {
   BOOKING_USAGE_BINDING,
+  BOOKING_RESOURCE_BLOCK_OPERATION_READER,
   bookingServiceUse,
 } from '../../packages/canonical-model/src/booking.js';
+import { FILTERED_AGGREGATE_OPERATION_READER } from '../../packages/canonical-model/src/line-totals.js';
 import { serviceUseCoverage } from '../../packages/domain/src/billing/service-use.js';
 import { bookingOwnerCursorFence } from '../../packages/postgres-provider/src/booking-owner-usage.js';
 import { serviceUseFence } from '../../packages/postgres-provider/src/service-use-fence.js';
@@ -1426,7 +1428,8 @@ test('booking commitment writer', async (t) => {
           for (const target of [alternate, release]) {
             if (target === release) {
               await admin.query(
-                "SELECT set_config('north_star.operation_reader','19',false)",
+                "SELECT set_config('north_star.operation_reader',$1,false)",
+                [String(FILTERED_AGGREGATE_OPERATION_READER)],
               );
               await assert.rejects(
                 activate(target),
@@ -1442,7 +1445,8 @@ test('booking commitment writer', async (t) => {
                 [{ release_id: alternate, fence: 2 }],
               );
               await admin.query(
-                "SELECT set_config('north_star.operation_reader','20',false)",
+                "SELECT set_config('north_star.operation_reader',$1,false)",
+                [String(BOOKING_RESOURCE_BLOCK_OPERATION_READER)],
               );
             }
             const moved = await activate(target);

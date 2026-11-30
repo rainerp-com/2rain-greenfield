@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type { DisplayArithmetic } from './calculated-display.js';
+import type { ValidationPredicate } from './formula-validation.js';
 
 /**
  * X12's number-only term: what a derived total reads (totals, stored
@@ -68,16 +69,50 @@ export interface DerivedDecimalDeclaration {
     | undefined;
 }
 
+/** G13: what an aggregate computes over its counted children. */
+export type AggregateOperator = 'sum' | 'count' | 'min' | 'max';
+export const AGGREGATE_OPERATORS = ['sum', 'count', 'min', 'max'] as const;
+/** G13: the largest whole-number shift a window bound may declare. */
+export const MAXIMUM_WINDOW_SHIFT = 527_040;
+
+/**
+ * G13: one end of a window: a date or date-time field of the record that
+ * holds the aggregate, optionally moved by a whole number of days (a date)
+ * or hours or minutes (a date-time), and whether the end itself counts.
+ */
+export interface AggregateWindowBound {
+  readonly fieldId: string;
+  readonly shift?:
+    { readonly unit: DateMathsUnit; readonly amount: number } | undefined;
+  readonly inclusive: boolean;
+}
+
+/** G13: a child counts only when its date or date-time is inside the window. */
+export interface AggregateWindow {
+  readonly fieldId: string;
+  readonly from?: AggregateWindowBound | undefined;
+  readonly to?: AggregateWindowBound | undefined;
+}
+
 export interface RollupDeclaration {
   readonly schemaVersion: 'v6';
   readonly fieldId: string;
   readonly entityId: string;
   readonly label: string;
+  /**
+   * The children: the lines of one parent-scoped relation, or (G13) the
+   * records that point at this one through a declared link.
+   */
   readonly relationId: string;
-  readonly operator: 'sum';
-  readonly aggregandFieldId: string;
+  readonly operator: AggregateOperator;
+  /** The child field summed or compared; a count names none (G13). */
+  readonly aggregandFieldId?: string | undefined;
   readonly maximumLines: number;
   readonly materialize: 'onRead' | 'stored';
+  /** G13: a child counts only when this holds on its own fields. */
+  readonly filter?: ValidationPredicate | undefined;
+  /** G13: a child counts only when its date is inside this window. */
+  readonly window?: AggregateWindow | undefined;
 }
 
 /**
@@ -112,7 +147,26 @@ export function lineTotalsSchemas(
   canonicalId: z.ZodType<string>,
   label: z.ZodType<string>,
   decimal: z.ZodType<string>,
+  predicate: z.ZodType<ValidationPredicate>,
 ) {
+  // G13: one end of a window over a child date or date-time.
+  const windowBound = z.strictObject({
+    fieldId: canonicalId,
+    shift: z
+      .strictObject({
+        unit: z.enum(DATE_MATHS_UNITS),
+        amount: z.int().min(-MAXIMUM_WINDOW_SHIFT).max(MAXIMUM_WINDOW_SHIFT),
+      })
+      .optional(),
+    inclusive: z.boolean(),
+  });
+  const window = z
+    .strictObject({
+      fieldId: canonicalId,
+      from: windowBound.optional(),
+      to: windowBound.optional(),
+    })
+    .refine((value) => value.from !== undefined || value.to !== undefined);
   // X12's number-only term: a derived total reads numbers only.
   const numberTerm: z.ZodType<NumberTerm> = z.lazy(() =>
     z.discriminatedUnion('kind', [
@@ -171,10 +225,12 @@ export function lineTotalsSchemas(
     entityId: canonicalId,
     label,
     relationId: canonicalId,
-    operator: z.literal('sum'),
-    aggregandFieldId: canonicalId,
+    operator: z.enum(AGGREGATE_OPERATORS),
+    aggregandFieldId: canonicalId.optional(),
     maximumLines: z.int().min(1).max(100_000),
     materialize: z.enum(['onRead', 'stored']),
+    filter: predicate.optional(),
+    window: window.optional(),
   });
   const derivedTotal: z.ZodType<DerivedTotalDeclaration> = z.strictObject({
     schemaVersion: z.literal('v6'),

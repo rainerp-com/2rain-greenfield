@@ -80,6 +80,8 @@ import {
   lineTotalsReaderFloors,
   readsRollups,
   DATE_MATHS_OPERATION_READER,
+  FILTERED_AGGREGATE_OPERATION_READER,
+  FILTERED_AGGREGATE_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
@@ -1762,7 +1764,8 @@ function decorateV3ProjectionPlans(
       };
       // ADR-0094: each active get of a totalled record carries its on-read
       // totals; emitted only when declared.
-      const { rollups, derivedTotals } = lineTotalsOf(packageRevision);
+      const { rollups, derivedTotals, filteredAggregates } =
+        lineTotalsOf(packageRevision);
       const rollupsOf = (query: (typeof packageRevision.queries)[number]) => {
         const declared = readsRollups(query)
           ? rollups.get(query.sourceEntity.targetId)
@@ -1798,6 +1801,7 @@ function decorateV3ProjectionPlans(
                     : 0,
                   rollups.size > 0 ? ROLLUP_QUERY_READER : 0,
                   derivedTotals.size > 0 ? DERIVED_TOTAL_QUERY_READER : 0,
+                  filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
                 ),
               },
             }
@@ -2492,6 +2496,9 @@ function verifyCompleteness(
       .requiredRuntimeCapability.minimumVersion ?? 0;
   const operationFloor = floorFor(PROJECTION_FAMILY_IDS.operationCatalog);
   const catalogQueryFloor = Math.max(
+    lineTotalsOf(packageRevision).filteredAggregates
+      ? FILTERED_AGGREGATE_QUERY_READER
+      : 0,
     lineTotalsOf(packageRevision).derivedTotals.size > 0
       ? DERIVED_TOTAL_QUERY_READER
       : 0,
@@ -2512,43 +2519,45 @@ function verifyCompleteness(
     // the open-item reader (OPEN-ITEM-1).
     // G19: a booking class tops the ladder, then X3's transition-guard reader.
     // X7: date maths tops the ladder, then G19's booking-class reader.
+    // The booking rule readers follow G13's aggregate-gate reader.
     (hasBookingEligibility(packageRevision) ||
     hasBookingResourceBlocks(packageRevision)
       ? operationFloor !== bookingReaderFloor(packageRevision)
-      : lineTotalsReaderFloors(packageRevision)?.dateMaths
-        ? operationFloor !== DATE_MATHS_OPERATION_READER
-        : hasBookingClasses(packageRevision)
-          ? operationFloor !== BOOKING_CLASS_OPERATION_READER
-          : hasTransitionGuards(packageRevision)
-            ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
-            : lineTotalsReaderFloors(packageRevision)?.chained
-              ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-              : hasOpenItemPostings(packageRevision)
-                ? operationFloor !== OPEN_ITEM_POSTING_READER
-                : declaresDocumentTaxes(packageRevision)
-                  ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-                  : lineTransitionGuards(packageRevision).size > 0
-                    ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-                    : hasDocumentPosting(packageRevision)
-                      ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-                      : declaresOpenItems(packageRevision)
-                        ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                        : lineTotalsRaiseOperationFloor(packageRevision)
-                          ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                          : hasRecordTemplateBinding(packageRevision)
-                            ? operationFloor !==
-                              RECORD_TEMPLATE_OPERATION_READER
-                            : hasBookingOperations(packageRevision)
+      : lineTotalsReaderFloors(packageRevision)?.aggregateGates
+        ? operationFloor !== FILTERED_AGGREGATE_OPERATION_READER
+        : lineTotalsReaderFloors(packageRevision)?.dateMaths
+          ? operationFloor !== DATE_MATHS_OPERATION_READER
+          : hasBookingClasses(packageRevision)
+            ? operationFloor !== BOOKING_CLASS_OPERATION_READER
+            : hasTransitionGuards(packageRevision)
+              ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
+              : lineTotalsReaderFloors(packageRevision)?.chained
+                ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+                : hasOpenItemPostings(packageRevision)
+                  ? operationFloor !== OPEN_ITEM_POSTING_READER
+                  : declaresDocumentTaxes(packageRevision)
+                    ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+                    : lineTransitionGuards(packageRevision).size > 0
+                      ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+                      : hasDocumentPosting(packageRevision)
+                        ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                        : declaresOpenItems(packageRevision)
+                          ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                          : lineTotalsRaiseOperationFloor(packageRevision)
+                            ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                            : hasRecordTemplateBinding(packageRevision)
                               ? operationFloor !==
-                                bookingReaderFloor(packageRevision)
-                              : declaredRules &&
-                                operationFloor !==
-                                  requiredFormulaValidationOperationReader(
-                                    declaredRules,
-                                  )) ||
+                                RECORD_TEMPLATE_OPERATION_READER
+                              : hasBookingOperations(packageRevision)
+                                ? operationFloor !==
+                                  bookingReaderFloor(packageRevision)
+                                : declaredRules &&
+                                  operationFloor !==
+                                    requiredFormulaValidationOperationReader(
+                                      declaredRules,
+                                    )) ||
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
-    // X12: the derived-total reader tops the query ladder.
     (catalogQueryFloor
       ? queryFloor !== catalogQueryFloor
       : lineTotalsOf(packageRevision).rollups.size > 0
