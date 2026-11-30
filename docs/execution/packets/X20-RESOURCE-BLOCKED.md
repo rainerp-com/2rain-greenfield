@@ -11,3 +11,5 @@
 - Passed — [compiler and integration](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46284454881), [architecture](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46284459459).
 - Controls passed — [8 X20](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46284481290), [6 G19 controls moved to live bodies](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46284486993). [CI regenerated both snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46284439127). Full replay matched byte for byte.
 - Before first tenant — confirm final reader numbers against the actual preceding serving binary, repeat the locking and isolation read, and exercise upgrade and rollback with open claims.
+
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46346209629

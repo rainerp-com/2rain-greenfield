@@ -12,4 +12,4 @@
 - [All five PostgreSQL files passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46290336777), including the X20 binary serving a baseline query and refusing the eligibility release. [Migration convergence, trust and storage transitions passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46290997487) against the committed snapshot.
 - Ready for the lead's Critical review and integration. Recheck reader numbers against the actual predecessor if the train renumbers them.
 
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46346209629
