@@ -180,6 +180,7 @@ export function worldOver(
   databaseName: string,
   databaseUrl = '',
   tenantSlug = TENANT_SLUG,
+  companyId: string = COMPANY,
 ): AgentWorld {
   const headers = (actor: DemoActor) => ({
     headers: { cookie: `northstar-demo-actor=${actor}` },
@@ -221,7 +222,7 @@ export function worldOver(
   ) => {
     const result = await invoke(`${local}_create`, {
       recordId,
-      legalEntityId: COMPANY,
+      legalEntityId: companyId,
       values: Object.fromEntries(
         Object.entries(values).map(([name, value]) => [
           `${NS}:field.${local}_${name}`,
@@ -246,7 +247,7 @@ export function worldOver(
         queryId: `${NS}:query.${local}_get`,
         arguments: {
           recordId,
-          [`${NS}:parameter.${local}_get_legal_entity_scope`]: COMPANY,
+          [`${NS}:parameter.${local}_get_legal_entity_scope`]: companyId,
         },
       });
       const record = result.records[0];

@@ -46,6 +46,7 @@ function issueFor(
   world: ReturnType<typeof worldOver>,
   authored: Authored,
   aspen: string,
+  company: string = COMPANY,
 ) {
   return async (
     local: string,
@@ -54,7 +55,7 @@ function issueFor(
     currency = 'CAD',
     issueNow = true,
   ) => {
-    amount = Number(amount).toFixed(2);
+    const issuedAmount = Number(amount).toFixed(2);
     const id = randomUUID(),
       entity = NS + ':entity.custom_' + local;
     const decl = authored.openItems.find(
@@ -68,7 +69,7 @@ function issueFor(
     if (date) values[decl.dueDateFieldId] = date;
     const draft = await world.invoke('custom_' + local + '_create', {
       recordId: id,
-      legalEntityId: COMPANY,
+      legalEntityId: company,
       values,
       relations: { [decl.counterpartyRelationId]: aspen },
     });
@@ -91,7 +92,7 @@ function issueFor(
       recordId: id,
       expectedRevision: head.revision,
       arguments: {
-        total: amount,
+        total: issuedAmount,
         ...(decl.lines && {
           lineSetDigest: openItemLineSetDigest(lines),
         }),
@@ -118,7 +119,14 @@ test(
           tenantSlug: 'open-item-accounts',
         });
         try {
-          const world = worldOver(app.runtime, String(connection.database));
+          const northCompany = randomUUID();
+          const world = worldOver(
+            app.runtime,
+            String(connection.database),
+            undefined,
+            undefined,
+            northCompany,
+          );
           const { tenantId, environmentId } = app.runtime.identity;
           const queryId = openItemDetailQueryId(balanceSurface);
           const definition = normalizeApplicationPackage(
@@ -127,7 +135,7 @@ test(
           const reportQueryId = agingReportSource(
             declaredOpenItemDetails(definition)[0]!,
           ).queryId;
-          const run = (company = String(COMPANY)) =>
+          const run = (company = String(northCompany)) =>
             app.runtime.entry.run(manager, (view) =>
               app.runtime.queryGateway.invokeOpenItemDetail(
                 view,
@@ -136,24 +144,30 @@ test(
               ),
             );
           const south = randomUUID();
-          const other = await world.invoke('legal_entity_create', {
-            recordId: south,
-            values: {
-              [NS + ':field.legal_entity_code']: 'SOUTH',
-              [NS + ':field.legal_entity_name']: 'South',
-              [NS + ':field.legal_entity_is_default']: false,
-              [NS + ':field.legal_entity_status']:
-                NS + ':option.legal_entity_status_active',
-            },
-          });
-          assert.equal(other.outcome, 'succeeded');
+          for (const [id, code] of [
+            [northCompany, 'NORTH'],
+            [south, 'SOUTH'],
+          ]) {
+            const other = await world.invoke('legal_entity_create', {
+              recordId: id,
+              relations: {},
+              values: {
+                [NS + ':field.legal_entity_code']: code,
+                [NS + ':field.legal_entity_name']: code,
+                [NS + ':field.legal_entity_is_default']: false,
+                [NS + ':field.legal_entity_status']:
+                  NS + ':option.legal_entity_status_active',
+              },
+            });
+            assert.equal(other.outcome, 'succeeded', JSON.stringify(other));
+          }
           // These offsets differ by exactly 24 hours, irrespective of the runner clock.
           for (const [company, zone] of [
-            [COMPANY, 'Etc/GMT+12'],
+            [northCompany, 'Etc/GMT+12'],
             [south, 'Pacific/Fiji'],
           ])
             await pool.query(
-              "SELECT north_star_internal.business_calendar_put($1,$2,$3,transaction_timestamp(),$4,'00:00',1::smallint,1::smallint)",
+              "SELECT north_star_internal.business_calendar_put($1,$2,$3,'-infinity',$4,'00:00',1::smallint,1::smallint)",
               [tenantId, environmentId, company, zone],
             );
           const empty = await run();
@@ -169,7 +183,7 @@ test(
           });
           assert.equal(created.outcome, 'succeeded');
           const aspen = created.readBack!.recordId;
-          const issue = issueFor(world, authored, aspen);
+          const issue = issueFor(world, authored, aspen, northCompany);
           async function apply(
             local: string,
             source: string,
@@ -264,7 +278,7 @@ test(
                 '-12.00',
               );
               assert.equal(usd.coverage.kind, 'releasedPopulation');
-              assert.equal(usd.coverage.company, COMPANY);
+              assert.equal(usd.coverage.company, northCompany);
               const snapshot = accountAgingReport(usd);
               assert.equal(
                 snapshot.horizon.readInstant,
@@ -273,7 +287,7 @@ test(
               const report = await app.runtime.entry.run(manager, (view) =>
                 app.runtime.queryGateway.invokeGrouped(view, {
                   queryId: reportQueryId,
-                  company: COMPANY,
+                  company: northCompany,
                   parameters: {},
                   pageSize: 50,
                 }),
@@ -294,7 +308,7 @@ test(
               );
               const url = new URL('/', app.baseUrl);
               url.searchParams.set('surface', balanceSurface);
-              url.searchParams.set('collectionCompany', COMPANY);
+              url.searchParams.set('collectionCompany', northCompany);
               const browser = await chromium.launch(
                 existsSync('/usr/bin/google-chrome')
                   ? { channel: 'chrome' }
@@ -459,7 +473,7 @@ test(
               );
               await pool.query(
                 `INSERT INTO ${rel} (${columns.map(escapeIdentifier)}) SELECT ${copy} FROM ${rel} WHERE legal_entity_id=$2 AND record_id=$3`,
-                [south, COMPANY, repair],
+                [south, northCompany, repair],
               );
               const north = await run(),
                 other = await run(south);
@@ -490,7 +504,7 @@ test(
                 `SELECT
                 north_star_internal.business_day($1,$2,c,$3)::text AS day
                 FROM unnest($4::uuid[]) WITH ORDINALITY AS companies(c,ord) ORDER BY ord`,
-                [tenantId, environmentId, at, [COMPANY, south]],
+                [tenantId, environmentId, at, [northCompany, south]],
               );
               assert.deepEqual(
                 civil.rows.map((r) => r.day),
