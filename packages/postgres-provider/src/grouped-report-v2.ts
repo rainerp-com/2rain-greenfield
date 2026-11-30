@@ -1,8 +1,11 @@
 import type { PoolClient } from 'pg';
+import type { LinkedReportBody } from '../../canonical-model/src/schemas.js';
+import { linkGroupKeySql } from './link-group.js';
 import type { StorageEntityTarget } from '../../compiler/src/storage.js';
 import type { GroupedExecution } from '../../runtime/src/semantic-query-gateway.js';
 import {
   RESTRICTED_KEY,
+  RESTRICTED_LINK_GROUP,
   averageValue,
   averageScale,
   emptyCell,
@@ -10,7 +13,6 @@ import {
   type CurrencyPartition,
   type GroupKey,
   type GroupedRow,
-  type ReportBodyV2,
   type ReportDimensionSpec,
   type ReportMeasureSpec,
 } from '@north-star/canonical-model';
@@ -64,7 +66,7 @@ export async function readGroupedSnapshotV2(
   ) => Promise<boolean>,
 ): Promise<ReportSnapshot | { kind: 'narrow' | 'unavailable' }> {
   const { report, view, input, scope } = request;
-  const body = report.revision.body as ReportBodyV2;
+  const body = report.revision.body as LinkedReportBody;
   const links = report.links ?? [];
   const { table, index, keys } = report.accessPath;
   if (
@@ -218,6 +220,14 @@ export async function readGroupedSnapshotV2(
   const asOf = () => (asOfParameter ??= param(horizon.businessDate));
   const dims = body.dimensions.map((d, i) => {
     let value: string;
+    if (d.kind === 'link') {
+      const link = links.find((l) => pathKey(l.via) === pathKey(d.via))!;
+      const key = linkGroupKeySql(
+        'g.' + ident(link.relationColumn),
+        aliasOf(d.via) + '.record_id',
+      );
+      return key + ' AS d' + i;
+    }
     if (d.kind === 'direct') value = `'v' || ${text(d)}`;
     else if (d.kind === 'calendar') {
       const day = civilDate(d);
@@ -248,6 +258,9 @@ export async function readGroupedSnapshotV2(
     return guard(d.via, value) + ' AS d' + i;
   });
   const names = dims.map((_, i) => 'd' + i);
+  const titles = body.dimensions.flatMap((d, i) =>
+    d.kind === 'link' ? [{ expression: raw(d), alias: 'title' + i }] : [],
+  );
 
   // 4. Measures at the grain; distinct counts may reach through a path.
   const measures = effectiveMeasures(report);
@@ -316,10 +329,10 @@ export async function readGroupedSnapshotV2(
   await budget();
   const result = await client.query(
     `WITH candidates AS MATERIALIZED (SELECT g.* ${range}), admitted AS (
-      SELECT ${partition} AS part${dims.length ? ',' + dims.join(',') : ''},${values.join(',')}
+      SELECT ${partition} AS part${dims.length ? ',' + dims.join(',') : ''},${values.join(',')}${titles.map((t) => ',' + t.expression + ' AS ' + t.alias).join('')}
       FROM candidates g ${joins.join(' ')}
       WHERE ${predicates.join(' AND ')})
-    SELECT part${names.length ? ',' + names.join(',') : ''},${totalFlag} AS total,count(*)::int AS facts,${aggregates.join(',')}
+    SELECT part${names.length ? ',' + names.join(',') : ''},${totalFlag} AS total,count(*)::int AS facts,${aggregates.join(',')}${titles.map((t) => ',min(' + t.alias + ') AS ' + t.alias).join('')}
     FROM admitted ${grouping}
     ORDER BY total DESC
     LIMIT ${param(limits.groups + 1 + partitions)}`,
@@ -350,7 +363,24 @@ export async function readGroupedSnapshotV2(
         : { kind: 'currency', code: String(r.part) };
     const row: GroupedRow = {
       partition: part,
-      keys: r.total ? [] : names.map((n) => key(r[n])),
+      keys: r.total
+        ? []
+        : names.map((n, i) => {
+            const value = r[n];
+            return body.dimensions[i]?.kind === 'link'
+              ? value == null
+                ? null
+                : value === RESTRICTED_LINK_GROUP
+                  ? RESTRICTED_KEY
+                  : String(value)
+              : key(value);
+          }),
+      ...(!r.total &&
+        titles.length > 0 && {
+          keyLabels: names.map(
+            (_, i) => (r['title' + i] as string | null | undefined) ?? null,
+          ),
+        }),
       cells: specs.map((m, i) => {
         const v = r['v' + i] == null ? null : String(r['v' + i]);
         return {
@@ -390,7 +420,7 @@ export async function readGroupedSnapshotV2(
     const c = columnOf(d);
     return {
       operand: d.fieldId,
-      kind: d.kind,
+      kind: d.kind === 'link' ? 'direct' : d.kind,
       type: c.type,
       ...(c.basis && { basis: c.basis }),
       ...(d.kind === 'calendar' && { unit: d.unit }),

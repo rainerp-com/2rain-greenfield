@@ -126,7 +126,6 @@ test('normal shared order workspace creates, edits, removes, saves and reopens S
     );
     await capture('sales-print-document');
     await page.goto(salesUrl);
-    await page.locator('.composition-record-actions > summary').click();
     await page.getByRole('link', { name: 'Edit', exact: true }).click();
     await expect(
       page.getByLabel('Line 2 quantity', { exact: true }),
@@ -171,7 +170,6 @@ test('normal shared order workspace creates, edits, removes, saves and reopens S
     await expect(page.locator('.print-document')).toContainText('2 lines');
     await page.goBack();
     const purchaseUrl = page.url();
-    await page.locator('.composition-record-actions > summary').click();
     await page.getByRole('link', { name: 'Edit', exact: true }).click();
     await expect(
       page.getByLabel('Line 2 quantity', { exact: true }),
@@ -192,9 +190,10 @@ test('normal shared order workspace creates, edits, removes, saves and reopens S
         navigation.locator(`a[href*="surface.${local}_list"]`),
       ).toHaveCount(0);
     await page.goto(salesUrl);
-    await page.locator('.composition-record-actions > summary').click();
     // Ruling F: a Sales order's release command reads "Confirm".
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Next action: Confirm', exact: true })
+      .click();
     await expect(page.getByRole('status')).toContainText('Confirm complete');
     await expect(
       page.getByRole('link', { name: 'Edit', exact: true }),

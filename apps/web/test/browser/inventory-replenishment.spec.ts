@@ -47,13 +47,8 @@ test('an item keeps its reorder levels, Stock by item names what is short and th
       page.getByRole('heading', { level: 1, name: 'Field notebook' }),
     ).toBeVisible();
     const itemUrl = page.url();
-    const recordActions = page.locator(
-      '[data-platform-slot="record:commandBar"] details.composition-record-actions',
-    );
-    await recordActions.locator(':scope > summary').click();
-    await recordActions
-      .getByRole('link', { name: 'Edit', exact: true })
-      .click();
+    const commandBar = page.locator('[data-platform-slot="record:commandBar"]');
+    await commandBar.getByRole('link', { name: 'Edit', exact: true }).click();
     await expect(
       page.getByRole('heading', { level: 1, name: 'Edit Item' }),
     ).toBeVisible();

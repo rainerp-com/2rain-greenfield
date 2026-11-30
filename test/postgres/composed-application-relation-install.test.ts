@@ -456,7 +456,10 @@ test(
             }),
             (error: unknown) => {
               assert.ok(error instanceof ModuleRuntimeInterpreterError);
-              assert.equal(error.code, 'MODULE_RELATION_VIOLATION');
+              // G16 A3: a foreign-company target refuses as an unknown id
+              // does, by the installed link's name.
+              assert.equal(error.code, 'MODULE_RELATION_TARGET_NOT_FOUND');
+              assert.equal(error.subjectId, installedRelationId);
               return true;
             },
           );

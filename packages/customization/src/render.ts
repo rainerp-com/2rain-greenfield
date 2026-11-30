@@ -5,7 +5,7 @@ import type {
 } from '../../canonical-model/src/billing.js';
 import type {
   MeasureRevision,
-  ReportBodyV2,
+  LinkedReportBody,
   ReportRevision,
 } from '@north-star/canonical-model';
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
@@ -387,7 +387,7 @@ export function renderReleaseDiff(input: {
       )?.revisionId !== report.revisionId
     ) {
       const { body } = report;
-      if (body.version === 'grouped-report/v2') {
+      if (body.version !== 'grouped-report/v1') {
         lines.push(
           `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”. ${describeV2(to, body)}`,
         );
@@ -481,16 +481,29 @@ export function renderReleaseDiff(input: {
         )?.label ??
         fieldId,
     );
+  // X7: a duration names its unit, ends and rounding; a shift its amount.
+  const rounded = (term: Json): string =>
+    `${
+      {
+        ceiling: 'rounded up',
+        floor: 'rounded down',
+        halfAwayFromZero: 'rounded half away from zero',
+      }[String(term.rounding) as 'ceiling']
+    } to ${String(term.scale)} decimal places`;
   const formula = (term: Json): string =>
     term.kind === 'field'
       ? `“${valueLabel(String(term.fieldId))}”`
       : term.kind === 'decimalLiteral'
         ? String(term.value)
-        : `(${formula(term.left as Json)} ${
-            { add: '+', subtract: '−', multiply: '×' }[
-              String(term.operator) as 'add'
-            ]
-          } ${formula(term.right as Json)})`;
+        : term.kind === 'duration'
+          ? `(the ${String(term.unit)} from ${formula(term.from as Json)} to ${formula(term.to as Json)}, ${rounded(term)}${term.unit === 'days' ? ', counted on the calendar' : ''})`
+          : term.kind === 'shift'
+            ? `(${formula(term.from as Json)} + ${formula(term.amount as Json)} ${term.unit === 'days' ? 'calendar days' : String(term.unit)})`
+            : `(${formula(term.left as Json)} ${
+                { add: '+', subtract: '−', multiply: '×' }[
+                  String(term.operator) as 'add'
+                ]
+              } ${formula(term.right as Json)})`;
   // X12 fix round: every absence default is shown, so the approver reads
   // the formula the server actually runs.
   const defaults = (entry: Json): string =>
@@ -504,7 +517,12 @@ export function renderReleaseDiff(input: {
     [
       'derivedDecimals',
       (entry) =>
-        `Computes “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)} on every save, rounded half away from zero to its decimal places; nobody types it in.${defaults(entry)}`,
+        `Computes “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)} on every save, ${
+          // X7: a moved date or date-time is not rounded.
+          (entry.expression as Json).kind === 'shift'
+            ? 'a missing date or time leaves it blank'
+            : 'rounded half away from zero to its decimal places'
+        }; nobody types it in.${defaults(entry)}`,
     ],
     [
       'rollups',
@@ -1158,7 +1176,7 @@ function describeCondition(
  * outputs and the grants and access path it needs. */
 function describeV2(
   definition: { entities: readonly Record<string, unknown>[] },
-  body: ReportBodyV2,
+  body: LinkedReportBody,
 ) {
   const label = (id: string) =>
     String(definition.entities.find((e) => e.entityId === id)?.label ?? id);

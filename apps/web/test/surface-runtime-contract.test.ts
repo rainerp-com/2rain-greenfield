@@ -13,6 +13,7 @@ import {
 } from '../src/surface-client.js';
 
 import {
+  CanonicalIdSchema,
   STATUS_ROLES,
   baseLayout,
   layoutDigest,
@@ -84,6 +85,7 @@ import {
   withheldSupplyQuery,
 } from '../src/list-declaration.js';
 import {
+  offeredSurfaceOperations,
   renderSurfaceRuntime,
   taskRecoveryNotice,
 } from '../src/surface-runtime.js';
@@ -91,8 +93,10 @@ import {
   INTENT_RENDERED_ARITY,
   readCompiledSurfaceManifest,
   type CompiledSurfaceDefinition,
+  type CompiledSurfaceOperationBinding,
 } from '../src/surface-contract.js';
 import {
+  compositionNextStep,
   compositionProgressionStates,
   renderCompositionAlerts,
   renderCompositionChildren,
@@ -2386,20 +2390,28 @@ test('a record names its short rows and its progress, and offers only the first 
   // the record task whose conditions hold -- a plain form, no script needed,
   // named apart from the command bar's own control.
   const offered: string[] = [];
-  const operationControl =
-    (available: boolean) => (operationId: string, prefix: string) => {
-      offered.push(operationId);
-      return available
-        ? `<form method="post" data-offered="${operationId}"><button type="submit" aria-label="${prefix}: Release">Release</button></form>`
-        : null;
-    };
-  const view = {} as never;
-  const first = renderCompositionProgression(
-    surface,
-    data(draft, [], 8),
-    view,
-    operationControl(true),
-  );
+  const render = (
+    data: CompositionData,
+    available: boolean,
+    offerNext = true,
+  ) => {
+    const next = offerNext
+      ? compositionNextStep(
+          surface,
+          data,
+          (operationId) => {
+            offered.push(operationId);
+            return available
+              ? () =>
+                  `<form method="post" data-offered="${operationId}"><button type="submit" aria-label="Next action: Release">Release</button></form>`
+              : undefined;
+          },
+          [id('operation', 'undeclared')],
+        )
+      : undefined;
+    return renderCompositionProgression(surface, data, {} as never, next);
+  };
+  const first = render(data(draft, [], 8), true);
   assert.match(
     first,
     new RegExp(`data-next-operation="${id('operation', 'release')}"`, 'u'),
@@ -2420,12 +2432,7 @@ test('a record names its short rows and its progress, and offers only the first 
       'u',
     ),
   );
-  const next = renderCompositionProgression(
-    surface,
-    data(released, []),
-    view,
-    operationControl(false),
-  );
+  const next = render(data(released, []), false);
   assert.match(
     next,
     new RegExp(
@@ -2440,25 +2447,247 @@ test('a record names its short rows and its progress, and offers only the first 
     [{ [state]: id('state', 'order_closed') }, true],
   ] as const)
     assert.doesNotMatch(
-      renderCompositionProgression(
-        surface,
-        data(order, []),
-        view,
-        operationControl(false),
-        offerNext,
-      ),
+      render(data(order, []), false, offerNext),
       /data-next-(?:action|operation)=/u,
     );
   // A record whose own fields failed states no progress at all.
-  assert.equal(
-    renderCompositionProgression(
-      surface,
-      { ...data(draft, []), fieldsFailed: true },
-      view,
-      operationControl(true),
-    ),
-    '',
-  );
+  assert.equal(render({ ...data(draft, []), fieldsFailed: true }, true), '');
+});
+
+test('progressive record commands share the permitted next move, bounded header and More menu', async () => {
+  await demoEntry().run({}, async (view) => {
+    const exemplar = readCompiledSurfaceManifest(view).surfaces[0]!;
+    const slots = ['titleStatus', 'commandBar'].map((slot) => ({
+      ...exemplar.slots[0]!,
+      slot,
+    }));
+    const stateFieldId = 'northstar.fixture:field.status';
+    const column = {
+      columnId: 'northstar.fixture:column.status',
+      field: stateFieldId,
+      label: 'Status',
+      orderKey: 10,
+    };
+    const operationId = (label: string) =>
+      `northstar.fixture:operation.${label.toLowerCase().replaceAll(' ', '_')}`;
+    const detail = (declared?: string): CompiledSurfaceDefinition => ({
+      ...exemplar,
+      archetype: 'record',
+      surfaceRole: 'record',
+      slots,
+      composition: SurfaceCompositionSchema.parse({
+        kind: 'surfaceComposition',
+        schemaVersion: 'v6',
+        fields: [column],
+        actions: [],
+        children: [],
+        presentation: {
+          header: { title: column.columnId, facts: [], subtitle: [] },
+          recordActions: 'progressive',
+          technicalDetails: 'progressive',
+          progression: {
+            title: 'Status',
+            steps: ['Available', 'On rent', 'In repair', 'Hold', 'Retired'].map(
+              (label) => ({
+                label,
+                complete: [],
+                current: [
+                  {
+                    value: { source: 'record', field: stateFieldId },
+                    operator: 'equals',
+                    compare: label,
+                  },
+                ],
+              }),
+            ),
+            next: declared
+              ? [
+                  {
+                    operation: {
+                      kind: 'operationReference',
+                      schemaVersion: 'v6',
+                      targetId: operationId(declared),
+                    },
+                  },
+                ]
+              : [],
+          },
+        },
+      }),
+    });
+    const surface = detail();
+    const list = SurfaceListSchema.parse({
+      kind: 'surfaceList',
+      schemaVersion: 'v6',
+      pageSize: 20,
+      filters: [],
+      defaultSort: [{ columnId: column.columnId, direction: 'ascending' }],
+      views: [
+        {
+          viewId: 'northstar.fixture:list_view.all',
+          orderKey: 10,
+          label: 'All',
+          filters: [],
+        },
+      ],
+      columns: [
+        {
+          ...column,
+          sortable: true,
+          priority: 1,
+          role: 'status',
+          statusRoles: [
+            { value: 'On rent', role: 'inProgress' },
+            { value: 'In repair', role: 'attention' },
+            { value: 'Hold', role: 'blocked' },
+          ],
+        },
+      ],
+    });
+    const move = (
+      label: string,
+      toStateId: string,
+    ): CompiledSurfaceOperationBinding => ({
+      capabilityId: null,
+      confirmation: 'humanRequired',
+      inputFields: null,
+      intent: 'command',
+      label,
+      operationId: operationId(label),
+      precondition: {
+        kind: 'fieldComparisonPredicate',
+        schemaVersion: 'v6',
+        operator: 'equals',
+        field: {
+          kind: 'fieldReference',
+          schemaVersion: 'v6',
+          targetId: stateFieldId,
+        },
+        value: { kind: 'textValue', schemaVersion: 'v6', value: 'Available' },
+      },
+      systemInputArgumentKey: null,
+      transition: { stateFieldId, fromStateId: 'Available', toStateId },
+    });
+    const operations = [
+      move('Retire', 'Retired'),
+      move('Block', 'Hold'),
+      move('Rent out', 'On rent'),
+      move('Send to repair', 'In repair'),
+      move('Inspect', 'In repair'),
+      move('Service', 'In repair'),
+    ];
+    const render = async (
+      state: string,
+      denied: readonly string[] = [],
+      definition = surface,
+    ) => {
+      const record = {
+        archived: false,
+        entityId: 'fixture:entity.unit',
+        recordId: 'unit-1',
+        revision: 7,
+        values: { [stateFieldId]: state },
+      };
+      const composition: CompositionData = {
+        record,
+        fields: { record, cells: { [column.columnId]: state } },
+        fieldsFailed: false,
+        children: [],
+        selected: null,
+        selectedDatasetId: null,
+        selections: {},
+        url: '/',
+        scope: null,
+        offeredActionIds: new Set(),
+      };
+      const offered = await offeredSurfaceOperations(
+        view,
+        operations,
+        definition,
+        {
+          previewTaskEligibility: async (_view, [id]) =>
+            denied.map(operationId).includes(id!) ? 'ineligible' : 'eligible',
+        },
+        [],
+      );
+      const [title, bar] = slots.map((slot) => {
+        const result = renderRegisteredSurfaceComponent({
+          view,
+          surface: definition,
+          surfaces: [{ ...exemplar, list }],
+          slot,
+          operations: offered,
+          data: { status: 'READY', records: [record], composition },
+        });
+        assert.equal(result.state, 'ready');
+        return result.html;
+      });
+      const [visible, more] = bar!.split('<details');
+      return { title: title!, bar: bar!, visible: visible!, more: more! };
+    };
+    const available = await render('Available');
+    assert.match(
+      available.title,
+      /data-next-operation="northstar\.fixture:operation\.rent_out"/u,
+    );
+    assert.match(available.title, /name="expectedRevision" value="7"/u);
+    assert.match(available.title, /aria-label="Next action: Rent out"/u);
+    assert.doesNotMatch(
+      available.bar,
+      /data-operation-id="northstar\.fixture:operation\.rent_out"/u,
+    );
+    const buttons = (html: string) =>
+      [...html.matchAll(/data-operation-id="([^"]+)"/gu)].map(
+        (match) => match[1],
+      );
+    assert.deepEqual(
+      buttons(available.visible),
+      ['Send to repair', 'Inspect'].map(operationId),
+    );
+    assert.deepEqual(
+      buttons(available.more),
+      ['Retire', 'Block', 'Service'].map(operationId),
+    );
+    assert.match(available.more, /…<\/span> More<\/summary>/u);
+    assert.match(available.more, /Technical details/u);
+    assert.match(
+      (await render('Available', ['Rent out'])).title,
+      /data-next-operation="northstar\.fixture:operation\.send_to_repair"/u,
+    );
+    const overflowOnly = await render('Available', [
+      'Rent out',
+      'Send to repair',
+      'Inspect',
+      'Service',
+    ]);
+    assert.doesNotMatch(overflowOnly.title, /data-next-operation=/u);
+    assert.deepEqual(
+      buttons(overflowOnly.more),
+      ['Retire', 'Block'].map(operationId),
+    );
+    const denied = await render(
+      'Available',
+      operations.map((op) => op.label),
+    );
+    assert.doesNotMatch(
+      denied.title + denied.bar,
+      /data-next-operation=|data-operation-id=/u,
+    );
+    const terminal = await render('Retired');
+    assert.doesNotMatch(
+      terminal.title + terminal.bar,
+      /data-next-operation=|data-operation-id=/u,
+    );
+    const declared = detail('Service');
+    assert.match(
+      (await render('Available', [], declared)).title,
+      /data-next-operation="northstar\.fixture:operation\.service"/u,
+    );
+    assert.doesNotMatch(
+      (await render('Available', ['Service'], declared)).title,
+      /data-next-operation=/u,
+    );
+  });
 });
 
 test('the task rows, alert and progression lay out at phone width without a sideways scroll', () => {
@@ -2470,7 +2699,7 @@ test('the task rows, alert and progression lay out at phone width without a side
     '.composition-alert{grid-column:1/-1;',
     '.composition-progression{grid-column:1/-1;',
     '.composition-progression-next>div{flex:1 1 16rem;min-width:0}',
-    '.data-table-wrap tr[data-compact-card=true] td{display:grid;',
+    '.data-table-wrap:not([data-compact=scrollTable]) tr[data-compact-card=true]{display:flex;',
   ])
     assert.ok(source.includes(rule), rule);
   const composition = readFileSync(
@@ -2967,10 +3196,7 @@ test('only the intent with a control per operation admits more than one', () => 
   // product one. This is a SOURCE SCAN and therefore a proxy; the browser gate
   // observes the two controls actually rendering.
   const registry = readFileSync(`${webRoot}/src/component-registry.ts`, 'utf8');
-  assert.match(
-    registry,
-    /const commands = record\s*\?\s*\(context\.operations \?\? \[\]\)\.filter\(/u,
-  );
+  assert.match(registry, /return \(context\.operations \?\? \[\]\)\.filter\(/u);
   assert.match(registry, /const intent = record \? 'update' : 'create';/u);
   assert.match(
     registry,
@@ -2994,11 +3220,10 @@ test('arity red: a permissive table and a re-imposed find are both observed', ()
     }
   }, /create is not singular/u);
 
-  const reImposed =
-    'const commands = record ? (context.operations ?? []).find(';
+  const reImposed = 'return (context.operations ?? []).find(';
   assert.doesNotMatch(
     reImposed,
-    /const commands = record\s*\?\s*\(context\.operations \?\? \[\]\)\.filter\(/u,
+    /return \(context\.operations \?\? \[\]\)\.filter\(/u,
   );
 });
 
@@ -3313,7 +3538,37 @@ test('a field-scoped section renders its rows, asks for a company it lacks and r
   assert.match(ready, /<strong>CAL-WH<\/strong>/u);
   assert.match(
     ready,
-    /data-column-label="Available" data-column-priority="20" data-cell-role="quantity">12<\/td>/u,
+    /data-column-label="Available" data-column-priority="20" data-cell-role="quantity" data-card-slot="fact-1">12<\/td>/u,
+  );
+  // A tenant may rank later columns ahead of earlier ones on the card.
+  const extra = [15, 5, 25].map((priority, index) => ({
+    ...composition.children[0]!.columns[1]!,
+    columnId: CanonicalIdSchema.parse(id('column', `reading_${index}`)),
+    label: `Reading ${index}`,
+    orderKey: 30 + index,
+    presentation: { role: 'quantity' as const, priority },
+  }));
+  const rankedData = data({ rows: [row], status: 'ready' });
+  const child = rankedData.children[0]!;
+  child.definition = {
+    ...child.definition,
+    columns: [...child.definition.columns, ...extra],
+  };
+  // The plain table keeps declaration order, even where card rank differs.
+  const card = renderCompositionChildren(rankedData);
+  const facts = [
+    ...card.matchAll(
+      /<td data-column-label="([^"]+)"[^>]*data-card-slot="([^"]+)"/gu,
+    ),
+  ];
+  assert.deepEqual(
+    facts.map(([, label, slot]) => [label, slot]),
+    [
+      ['Available', 'fact-3'],
+      ['Reading 0', 'fact-2'],
+      ['Reading 1', 'fact-1'],
+      ['Reading 2', 'rest'],
+    ],
   );
   assert.match(ready, /About these quantities/u);
   // No selection column: the section is read-only.
