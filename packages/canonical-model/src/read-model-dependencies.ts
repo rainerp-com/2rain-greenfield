@@ -39,7 +39,7 @@ export function declaresOptionalReadModelDependency(queries: unknown): boolean {
 }
 
 /** A company Record may open a bounded tabular inquiry anchored to its exact get. */
-export const RECORD_INQUIRY_QUERY_READER = 10;
+export const RECORD_INQUIRY_QUERY_READER = 13;
 export function hasRecordInquiries(source: unknown): boolean {
   if (
     !source ||
