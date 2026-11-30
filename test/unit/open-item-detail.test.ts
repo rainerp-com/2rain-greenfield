@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  normalizeApplicationPackage,
+  type V6AuthoredApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
 import {
   bindOpenItemDetail,
   summarizeOpenItems,
@@ -142,7 +145,9 @@ test('the released population includes every receivable for its typed counterpar
   const { authored, bindings } = accountFixture();
   const compiled = installableOpenItems(authored, bindings);
   assert.ok(compiled.application);
-  const def = normalizeApplicationPackage(authored);
+  const def = normalizeApplicationPackage(
+    authored as V6AuthoredApplicationPackage,
+  );
   assert.ok(def.languageVersion === 'v6');
   const s = def.surfaces.find(
     (s) => s.surfaceId === balanceSurface,
@@ -173,7 +178,9 @@ test('the released population includes every receivable for its typed counterpar
         .replaceAll('custom_fee_note', 'custom_' + invoice)
         .replaceAll('custom_receipt', 'custom_' + remittance),
     ) as Authored;
-    const release = normalizeApplicationPackage(renamed);
+    const release = normalizeApplicationPackage(
+      renamed as V6AuthoredApplicationPackage,
+    );
     assert.ok(release.languageVersion === 'v6');
     const binding = bindOpenItemDetail(
       release,

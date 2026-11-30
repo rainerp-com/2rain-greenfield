@@ -765,66 +765,54 @@ export function releasePolicyBindings(
         : 'measure' in s && s.measure
           ? { id: s.measure.measureId, body: s.measure.body }
           : undefined;
+  const aggregates =
+    definition.languageVersion === 'v6'
+      ? definition.surfaces.flatMap((s) => {
+          const report = declared(s);
+          if (report)
+            return [
+              {
+                permissionId: reportQueryId(report.id),
+                resourceId: report.id,
+                fields: report.body.operands.map((o) => String(o.fieldId)),
+                exportable: true,
+              },
+            ];
+          if (s.lifecycle !== 'active' || !s.openItemAccount) return [];
+          const binding = bindOpenItemDetail(definition, s.openItemAccount);
+          return [
+            {
+              permissionId: openItemDetailQueryId(s.surfaceId),
+              resourceId: s.surfaceId,
+              fields: [
+                s.openItemAccount.titleFieldId,
+                ...binding.sources.flatMap((source) => source.fieldIds),
+              ],
+              exportable: false,
+            },
+          ];
+        })
+      : [];
   return [
-    ...(definition.languageVersion === 'v6' &&
-    definition.surfaces.some((s) => declared(s))
+    ...aggregates.map(({ permissionId, resourceId }) => ({
+      action: 'aggregate',
+      permissionId,
+      resourceId,
+    })),
+    ...(aggregates.some((a) => a.exportable)
       ? [
-          ...definition.surfaces.flatMap((s) => {
-            const d = declared(s);
-            return d
-              ? [
-                  {
-                    action: 'aggregate',
-                    permissionId: reportQueryId(d.id),
-                    resourceId: d.id,
-                  },
-                ]
-              : [];
-          }),
           {
             action: 'export',
             permissionId: REPORT_EXPORT_PERMISSION,
             resourceId: 'northstar.runtime:resource.report_export',
           },
-          ...[
-            ...new Set(
-              definition.surfaces.flatMap(
-                (s) =>
-                  declared(s)?.body.operands.map(
-                    (o: { fieldId: string }) => o.fieldId,
-                  ) ?? [],
-              ),
-            ),
-          ].map((fieldId) => ({
-            action: 'read',
-            permissionId: reportColumnPermission(fieldId),
-            resourceId: fieldId,
-          })),
         ]
       : []),
-    ...(definition.languageVersion === 'v6'
-      ? definition.surfaces.flatMap((s) => {
-          if (!s.openItemAccount || s.lifecycle !== 'active') return [];
-          const binding = bindOpenItemDetail(definition, s.openItemAccount);
-          return [
-            {
-              action: 'aggregate',
-              resourceId: s.surfaceId,
-              permissionId: openItemDetailQueryId(s.surfaceId),
-            },
-            ...[
-              ...new Set([
-                s.openItemAccount.titleFieldId,
-                ...binding.sources.flatMap((source) => source.fieldIds),
-              ]),
-            ].map((fieldId) => ({
-              action: 'read',
-              resourceId: fieldId,
-              permissionId: reportColumnPermission(fieldId),
-            })),
-          ];
-        })
-      : []),
+    ...[...new Set(aggregates.flatMap((a) => a.fields))].map((fieldId) => ({
+      action: 'read',
+      permissionId: reportColumnPermission(fieldId),
+      resourceId: fieldId,
+    })),
     ...currentPolicyBindingsFromPermissions(definition.permissions),
     ...templatePermissionBindings(definition.surfaces),
     ...(definition.surfaces.some(

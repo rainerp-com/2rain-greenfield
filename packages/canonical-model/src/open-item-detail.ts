@@ -69,12 +69,15 @@ export function bindOpenItemDetail(
   if (
     !inventory.length ||
     selected.size !== lists.length ||
-    selected.size !== inventory.length ||
     inventory.some((item) => !selected.has(item.entityId))
   )
     throw new Error('Open-item population coverage unavailable.');
-  const sources = inventory.map((item) => {
-    const q = lists.find((q) => q.sourceEntity.targetId === item.entityId)!;
+  const sources = lists.map((q) => {
+    const item = inventory.find(
+      (candidate) => candidate.entityId === q.sourceEntity.targetId,
+    );
+    if (!item)
+      throw new Error('Open-item source does not belong to this population.');
     const machine = def.stateMachines.find(
       (m) => m.machineId === item.states.machineId,
     )!;
@@ -184,7 +187,8 @@ export function summarizeOpenItems(
       ]);
       const ordered = lines.sort(
         (a, b) =>
-          (a.dueDate ?? '~').localeCompare(b.dueDate ?? '~') ||
+          (a.dueDate === null ? 1 : 0) - (b.dueDate === null ? 1 : 0) ||
+          (a.dueDate ?? '').localeCompare(b.dueDate ?? '') ||
           a.entityId.localeCompare(b.entityId) ||
           a.recordId.localeCompare(b.recordId),
       );

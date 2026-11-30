@@ -791,7 +791,7 @@ function isRecordTypesOwnList(context: SurfaceComponentContext): boolean {
 }
 
 function renderListTitle(context: SurfaceComponentContext): string {
-  if (context.surface.report)
+  if (context.surface.report || context.surface.openItemAccount)
     return slotPanel(
       context,
       '<h1>' +
@@ -1012,7 +1012,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
 }
 
 function renderBulkActions(context: SurfaceComponentContext): string {
-  if (context.surface.report)
+  if (context.surface.report || context.surface.openItemAccount)
     return slotPanel(context, '', 'bulk-actions-slot');
   const data = context.data ?? { status: 'UNBOUND' as const };
   if (data.status === 'UNBOUND' || data.status === 'DIAGNOSTIC') {

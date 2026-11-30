@@ -524,7 +524,11 @@ export class PostgresModuleRuntimeInterpreter
           this.pool,
           context,
           async (client, held): Promise<OpenItemAccountsResult> => {
-            if (held?.policyVersion !== view.entryPolicyVersion)
+            if (
+              !held ||
+              currentPolicyVersionOf(held.policyVersion) !==
+                view.entryPolicyVersion
+            )
               return { kind: 'unavailable' };
             await client.query(
               "SELECT set_config('statement_timeout',$1,true)",

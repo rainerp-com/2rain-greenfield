@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { chromium } from '@playwright/test';
 import { escapeIdentifier } from 'pg';
+import { PostgresRequestRuntimeViewService } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { openItemDetailQueryId } from '../../packages/canonical-model/src/open-item-detail.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
@@ -37,6 +38,22 @@ test(
   'live declared accounts and their item drill-through',
   { timeout: 900000 },
   async (t) => {
+    const load = PostgresRequestRuntimeViewService.prototype.load;
+    t.mock.method(
+      PostgresRequestRuntimeViewService.prototype,
+      'load',
+      async function (
+        this: PostgresRequestRuntimeViewService,
+        context: Parameters<typeof load>[0],
+      ) {
+        try {
+          return await load.call(this, context);
+        } catch (error) {
+          t.diagnostic(error instanceof Error ? error.message : String(error));
+          throw error;
+        }
+      },
+    );
     await withEphemeralPostgres(
       'open-item-accounts',
       async ({ pool, connection }) => {
