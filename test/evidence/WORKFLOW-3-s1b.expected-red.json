@@ -127,7 +127,7 @@
     {
       "name": "wf3b-scope-kind-by-event-type",
       "claim": "The trigger scope tells an engine fact run by its definition's event type, so loadRun re-derives it (E4).",
-      "file": "db/migrations/0089_scheduled_field_registrations.sql",
+      "file": "db/migrations/0090_scheduled_field_registrations.sql",
       "original": "     AND c.kind = CASE d.event_type\n                    WHEN 'northstar.runtime:event.record-created' THEN 'created'\n                    WHEN 'northstar.runtime:event.record-transitioned' THEN 'transitioned'\n                    WHEN 'northstar.runtime:event.engine-fact-changed' THEN 'engineFact' END",
       "replacement": "     AND c.kind = CASE WHEN d.to_state IS NULL THEN 'created' ELSE 'transitioned' END",
       "test": {
