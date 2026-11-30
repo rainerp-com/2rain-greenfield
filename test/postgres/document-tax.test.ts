@@ -21,7 +21,6 @@ import { withEphemeralPostgres } from '../helpers/postgres.js';
 const RESOURCE = 'northstar.tax:capability.tax_catalog';
 const permission = (name: string) => `northstar.tax:permission.${name}`;
 const ISSUE = 'northstar.openitem:capability.open_item_issue';
-const ISSUE_OPERATION = 'example.billing:operation.fee_note_issue';
 const VOID = 'northstar.openitem:capability.open_item_void';
 const ENTITY = 'example.billing:entity.fee_note';
 const ISSUE_OPERATION = 'example.billing:operation.fee_note_issue';

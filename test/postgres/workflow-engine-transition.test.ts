@@ -8,7 +8,6 @@ import {
   openComposedApplicationRuntime,
   openCustomizeService,
 } from '../../apps/api/src/composition-root.js';
-import { CanonicalIdSchema } from '../../packages/canonical-model/src/index.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import { CanonicalIdSchema } from '../../packages/canonical-model/src/schemas.js';
 import {
