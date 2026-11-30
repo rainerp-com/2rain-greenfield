@@ -1,4 +1,4 @@
-import { openItemAccountsHtml } from '../../apps/web/src/open-item-accounts.js';
+import { openItemAccountsHtml } from '../../apps/web/src/component-registry.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {

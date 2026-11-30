@@ -1,4 +1,3 @@
-import { openItemAccountsHtml } from './open-item-accounts.js';
 import { openItemDetailQueryId } from '../../../packages/canonical-model/src/open-item-detail.js';
 import { calendarSlots } from './calendar.js';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
@@ -102,6 +101,7 @@ import {
   recordWorkspaceOwners,
   renderRegisteredSurfaceComponent,
   groupedReportHtml,
+  openItemAccountsHtml,
   renderDocumentSection,
   surfaceSupportsRuntimeIntent,
   surfaceHref,

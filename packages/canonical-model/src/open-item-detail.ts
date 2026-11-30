@@ -1,3 +1,4 @@
+import { compareCodeUnits } from './diagnostics.js';
 import { canonicalize } from './canonicalize.js';
 import {
   evaluateGroupedFacts,
@@ -24,6 +25,13 @@ export interface OpenItemPopulation {
   sourceQueryIds: readonly string[];
 }
 
+export function isUnfilteredOpenItemSource(filter: {
+  readonly kind: string;
+  readonly value?: unknown;
+}) {
+  return filter.kind === 'booleanPredicate' && filter.value === true;
+}
+
 /** Derive each operand, including optional dates, from the release. The list
  * supplies disclosure authority. The independent item inventory supplies
  * population coverage, including sources the selected lists would miss. */
@@ -39,8 +47,7 @@ export function bindOpenItemDetail(
       q.lifecycle !== 'active' ||
       q.queryType !== 'list' ||
       q.readModel ||
-      q.filter.kind !== 'booleanPredicate' ||
-      !q.filter.value ||
+      !isUnfilteredOpenItemSource(q.filter) ||
       q.parameters?.some(
         (p) => p.parameterId !== q.legalEntityScope?.operand.parameterId,
       ) ||
@@ -196,9 +203,9 @@ export function summarizeOpenItems(
       const ordered = lines.sort(
         (a, b) =>
           (a.dueDate === null ? 1 : 0) - (b.dueDate === null ? 1 : 0) ||
-          (a.dueDate ?? '').localeCompare(b.dueDate ?? '') ||
-          a.entityId.localeCompare(b.entityId) ||
-          a.recordId.localeCompare(b.recordId),
+          compareCodeUnits(a.dueDate ?? '', b.dueDate ?? '') ||
+          compareCodeUnits(a.entityId, b.entityId) ||
+          compareCodeUnits(a.recordId, b.recordId),
       );
       const details = ordered.map((row) => {
         const residual = units(row.residual, scale);
@@ -237,9 +244,9 @@ export function summarizeOpenItems(
     })
     .sort(
       (a, b) =>
-        a.partyTitle.localeCompare(b.partyTitle) ||
-        a.partyId.localeCompare(b.partyId) ||
-        (a.currency ?? '~').localeCompare(b.currency ?? '~'),
+        compareCodeUnits(a.partyTitle, b.partyTitle) ||
+        compareCodeUnits(a.partyId, b.partyId) ||
+        compareCodeUnits(a.currency ?? '~', b.currency ?? '~'),
     );
 }
 

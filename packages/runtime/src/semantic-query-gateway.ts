@@ -1,4 +1,7 @@
-import { OPEN_ITEM_AGING_PROFILE } from '../../canonical-model/src/open-item-detail.js';
+import {
+  OPEN_ITEM_AGING_PROFILE,
+  isUnfilteredOpenItemSource,
+} from '../../canonical-model/src/open-item-detail.js';
 import type {
   RegisteredOpenItemDetail,
   OpenItemAccountsResult,
@@ -866,8 +869,7 @@ export class SemanticQueryGateway {
         list.readModel ||
         list.lifecycle !== 'active' ||
         list.sourceEntityId !== input.entityId ||
-        list.filter.kind !== 'booleanPredicate' ||
-        !list.filter.value ||
+        !isUnfilteredOpenItemSource(list.filter) ||
         (!input.party && list.legalEntityScope?.cardinality !== 'exactlyOne')
       )
         return null;
@@ -913,7 +915,7 @@ export class SemanticQueryGateway {
           }),
           list,
         );
-        if (root.kind !== 'booleanPredicate' || !root.value) return null;
+        if (!isUnfilteredOpenItemSource(root)) return null;
       }
       if (!input.party)
         maximumFacts = Math.min(maximumFacts, list.maximumResultCount);
