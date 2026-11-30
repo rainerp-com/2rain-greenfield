@@ -242,8 +242,8 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Record types and fields that support validation:',
           ...targets.validationTargets.map(
-            ({ entityId, label, fields, relatedFields }) =>
-              `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}`,
+            ({ entityId, label, fields, relatedFields, totals }) =>
+              `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}`,
           ),
         ]
       : []),

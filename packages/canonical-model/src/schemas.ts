@@ -3217,6 +3217,8 @@ const lineTotals = lineTotalsSchemas(
   CanonicalIdSchema,
   LabelSchema,
   CanonicalSignedDecimalStringSchema,
+  // G13: an aggregate's filter is the validation language over the child.
+  FormulaValidationRuleDefinitionSchema.shape.predicate,
 );
 
 // OPEN-ITEM-1: the open-item role and its application type.
