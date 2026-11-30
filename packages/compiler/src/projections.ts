@@ -4,8 +4,7 @@ import {
   LINE_FILL_OPERATION_READER,
 } from '../../canonical-model/src/line-fill.js';
 import {
-  bindOpenItemDetail,
-  openItemDetailQueryId,
+  declaredOpenItemDetails,
   hasOpenItemAccounts,
   OPEN_ITEM_DETAIL_QUERY_READER,
   OPEN_ITEM_ACCOUNT_SURFACE_READER,
@@ -641,20 +640,7 @@ export function lowerBaseProjectionPayloads(
     verificationPackageRevision.languageVersion === 'v6' &&
     hasOpenItemAccounts(verificationPackageRevision)
   ) {
-    const registrations = verificationPackageRevision.surfaces.flatMap((s) =>
-      s.lifecycle === 'active' && s.openItemAccount
-        ? [
-            {
-              surfaceId: s.surfaceId,
-              queryId: openItemDetailQueryId(s.surfaceId),
-              ...bindOpenItemDetail(
-                verificationPackageRevision,
-                s.openItemAccount,
-              ),
-            },
-          ]
-        : [],
-    );
+    const registrations = declaredOpenItemDetails(verificationPackageRevision);
     for (const projection of plans) {
       if (
         projection.familyId === PROJECTION_FAMILY_IDS.surfaceManifest ||

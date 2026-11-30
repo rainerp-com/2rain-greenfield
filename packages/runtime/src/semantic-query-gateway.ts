@@ -1,3 +1,4 @@
+import { accountAgingReport } from '../../canonical-model/src/open-item-detail.js';
 import type {
   RegisteredOpenItemDetail,
   OpenItemAccountsResult,
@@ -21,6 +22,7 @@ import {
   REPORT_READER_POLICY,
   registeredReportFromPinnedView,
   validReportParameters,
+  groupedReportPage,
   type ReportRequest,
   type ReportResult,
 } from './declared-report.js';
@@ -982,6 +984,47 @@ export class SemanticQueryGateway {
       () => Math.min(REPORT_READER_POLICY.statementMs, remaining()),
       async () => {
         try {
+          const catalog = view.projections.query.payload;
+          if (
+            isRecord(catalog) &&
+            Array.isArray(catalog.openItemDetails) &&
+            catalog.openItemDetails.some(
+              (r) => isRecord(r) && r.queryId === req.queryId,
+            )
+          ) {
+            if (
+              req.export ||
+              !req.parameters ||
+              Object.keys(req.parameters).length
+            )
+              return { kind: 'unavailable' };
+            if (
+              !Number.isSafeInteger(req.pageSize) ||
+              req.pageSize < 1 ||
+              req.pageSize > REPORT_READER_POLICY.page
+            )
+              return { kind: 'narrow' };
+            const detail = await this.invokeOpenItemDetail(
+              view,
+              req.queryId,
+              req.company,
+            );
+            if (detail.kind !== 'accounts') return detail;
+            const snapshot = accountAgingReport(detail);
+            return groupedReportPage(
+              view,
+              req,
+              snapshot,
+              REPORT_READER_POLICY,
+              {
+                dimensionLabels: ['Customer'],
+                dimensionTypes: ['text'],
+                measureLabels: snapshot.measureLabels,
+                revisionId: view.release.releaseId,
+                optionLabels: null,
+              },
+            );
+          }
           const authorized = await this.#authorizeReport(
             view,
             req.queryId,

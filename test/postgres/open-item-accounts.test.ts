@@ -5,9 +5,11 @@ import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { chromium } from '@playwright/test';
 import { escapeIdentifier } from 'pg';
-import { PostgresRequestRuntimeViewService } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
-import { openItemDetailQueryId } from '../../packages/canonical-model/src/open-item-detail.js';
+import {
+  accountAgingReport,
+  openItemDetailQueryId,
+} from '../../packages/canonical-model/src/open-item-detail.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import { reportColumnPermission } from '../../packages/canonical-model/src/declared-report.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
@@ -34,26 +36,70 @@ const table = (entity: string) =>
   'north_star_module.' + escapeIdentifier(physicalNameFor('table', entity));
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
 
+function issueFor(
+  world: ReturnType<typeof worldOver>,
+  authored: Authored,
+  aspen: string,
+) {
+  return async (
+    local: string,
+    amount: string,
+    date?: string,
+    currency = 'CAD',
+    issueNow = true,
+  ) => {
+    amount = Number(amount).toFixed(2);
+    const id = randomUUID(),
+      entity = NS + ':entity.custom_' + local;
+    const decl = authored.openItems.find(
+      (i: Authored) => i.entityId === entity,
+    );
+    const values: Record<string, string> = {
+      [NS + ':field.custom_' + local + '_name']: local,
+      [decl.currencyFieldId]: currency,
+    };
+    if (decl.amountFieldId) values[decl.amountFieldId] = amount;
+    if (date) values[decl.dueDateFieldId] = date;
+    const draft = await world.invoke('custom_' + local + '_create', {
+      recordId: id,
+      legalEntityId: COMPANY,
+      values,
+      relations: { [decl.counterpartyRelationId]: aspen },
+    });
+    assert.equal(draft.outcome, 'succeeded', JSON.stringify(draft));
+    if (!issueNow) return id;
+    const lines = [];
+    if (decl.lines) {
+      const added = await world.create(
+        'custom_' + local + '_lines',
+        { line_number: '1', item: 'Work', amount },
+        { parent: id },
+      );
+      lines.push({
+        recordId: added.recordId,
+        revision: added.revision,
+      });
+    }
+    const head = await world.read('custom_' + local, id);
+    const issued = await world.invoke('custom_' + local + '_action_issue', {
+      recordId: id,
+      expectedRevision: head.revision,
+      arguments: {
+        total: amount,
+        ...(decl.lines && {
+          lineSetDigest: openItemLineSetDigest(lines),
+        }),
+      },
+    });
+    assert.equal(issued.outcome, 'succeeded', JSON.stringify(issued));
+    return id;
+  };
+}
+
 test(
   'live declared accounts and their item drill-through',
   { timeout: 900000 },
   async (t) => {
-    const load = PostgresRequestRuntimeViewService.prototype.load;
-    t.mock.method(
-      PostgresRequestRuntimeViewService.prototype,
-      'load',
-      async function (
-        this: PostgresRequestRuntimeViewService,
-        context: Parameters<typeof load>[0],
-      ) {
-        try {
-          return await load.call(this, context);
-        } catch (error) {
-          t.diagnostic(error instanceof Error ? error.message : String(error));
-          throw error;
-        }
-      },
-    );
     await withEphemeralPostgres(
       'open-item-accounts',
       async ({ pool, connection }) => {
@@ -95,7 +141,7 @@ test(
             [south, 'Pacific/Fiji'],
           ])
             await pool.query(
-              "SELECT north_star_internal.business_calendar_put($1,$2,$3,'-infinity',$4,'00:00',1::smallint,1::smallint)",
+              "SELECT north_star_internal.business_calendar_put($1,$2,$3,transaction_timestamp(),$4,'00:00',1::smallint,1::smallint)",
               [tenantId, environmentId, company, zone],
             );
           const empty = await run();
@@ -111,61 +157,7 @@ test(
           });
           assert.equal(created.outcome, 'succeeded');
           const aspen = created.readBack!.recordId;
-          const issue = async (
-            local: string,
-            amount: string,
-            date?: string,
-            currency = 'CAD',
-            issueNow = true,
-          ) => {
-            const id = randomUUID(),
-              entity = NS + ':entity.custom_' + local;
-            const decl = authored.openItems.find(
-              (i: Authored) => i.entityId === entity,
-            );
-            const values: Record<string, string> = {
-              [NS + ':field.custom_' + local + '_name']: local,
-              [decl.currencyFieldId]: currency,
-            };
-            if (decl.amountFieldId) values[decl.amountFieldId] = amount;
-            if (date) values[decl.dueDateFieldId] = date;
-            const draft = await world.invoke('custom_' + local + '_create', {
-              recordId: id,
-              legalEntityId: COMPANY,
-              values,
-              relations: { [decl.counterpartyRelationId]: aspen },
-            });
-            assert.equal(draft.outcome, 'succeeded', JSON.stringify(draft));
-            if (!issueNow) return id;
-            const lines = [];
-            if (decl.lines) {
-              const added = await world.create(
-                'custom_' + local + '_lines',
-                { line_number: '1', item: 'Work', amount },
-                { parent: id },
-              );
-              lines.push({
-                recordId: added.recordId,
-                revision: added.revision,
-              });
-            }
-            const head = await world.read('custom_' + local, id);
-            const issued = await world.invoke(
-              'custom_' + local + '_action_issue',
-              {
-                recordId: id,
-                expectedRevision: head.revision,
-                arguments: {
-                  total: amount,
-                  ...(decl.lines && {
-                    lineSetDigest: openItemLineSetDigest(lines),
-                  }),
-                },
-              },
-            );
-            assert.equal(issued.outcome, 'succeeded', JSON.stringify(issued));
-            return id;
-          };
+          const issue = issueFor(world, authored, aspen);
           async function apply(
             local: string,
             source: string,
@@ -181,7 +173,15 @@ test(
               {
                 recordId: source,
                 expectedRevision: head.revision,
-                arguments: { lines: [{ applicationId, target, amount }] },
+                arguments: {
+                  lines: [
+                    {
+                      applicationId,
+                      target,
+                      amount: Number(amount).toFixed(2),
+                    },
+                  ],
+                },
               },
             );
             assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
@@ -243,6 +243,35 @@ test(
               assert.equal(
                 usd.accounts.find((a) => a.currency === 'USD')?.net,
                 '-12.00',
+              );
+              assert.equal(usd.coverage.kind, 'releasedPopulation');
+              assert.equal(usd.coverage.company, COMPANY);
+              const snapshot = accountAgingReport(usd);
+              assert.equal(
+                snapshot.horizon.readInstant,
+                usd.horizon.readInstant,
+              );
+              const report = await app.runtime.entry.run(manager, (view) =>
+                app.runtime.queryGateway.invokeGrouped(view, {
+                  queryId,
+                  company: COMPANY,
+                  parameters: {},
+                  pageSize: 50,
+                }),
+              );
+              assert.ok(report.kind === 'page', JSON.stringify(report));
+              assert.deepEqual(report.totals, snapshot.totals);
+              assert.deepEqual(report.groups, snapshot.groups);
+              assert.deepEqual(
+                report.totals
+                  .find(
+                    (r) =>
+                      r.partition.kind === 'currency' &&
+                      r.partition.code === 'CAD',
+                  )
+                  ?.cells.slice(0, 4)
+                  .map((c) => c.value),
+                ['690.00', '100.00', '590.00', '450.00'],
               );
               const url = new URL('/', app.baseUrl);
               url.searchParams.set('surface', balanceSurface);
@@ -358,6 +387,20 @@ test(
                 'the other company contributed a colliding item',
               );
               assert.equal(b.details[0]!.recordId, repair);
+              assert.equal(other.coverage.company, south);
+              assert.equal(other.coverage.kind, 'releasedPopulation');
+              // Resolve both calendars at the exact same X4 instant (including DST).
+              const at = north.horizon.readInstant;
+              const civil = await pool.query<{ day: string }>(
+                `SELECT
+                north_star_internal.business_day($1,$2,c,$3)::text AS day
+                FROM unnest($4::uuid[]) WITH ORDINALITY AS companies(c,ord) ORDER BY ord`,
+                [tenantId, environmentId, at, [COMPANY, south]],
+              );
+              assert.deepEqual(
+                civil.rows.map((r) => r.day),
+                [north.horizon.businessDate, other.horizon.businessDate],
+              );
               assert.notEqual(
                 north.horizon.calendarId,
                 other.horizon.calendarId,
@@ -369,6 +412,65 @@ test(
                 'the same due date follows each owning calendar',
               );
               assert.equal(b.overdue, '240.00');
+            },
+          );
+          await t.test(
+            'payment between source reads appears only on refresh',
+            async () => {
+              const draft = await issue(
+                'receipt',
+                '35',
+                undefined,
+                'CAD',
+                false,
+              );
+              const head = await world.read('custom_receipt', draft);
+              const locker = await pool.connect();
+              try {
+                await locker.query('BEGIN');
+                await locker.query(
+                  `LOCK TABLE ${table(NOTE)} IN ACCESS EXCLUSIVE MODE`,
+                );
+                const before = run();
+                const deadline = performance.now() + 5000;
+                for (;;) {
+                  const waiting = await pool.query(
+                    "SELECT FROM pg_locks WHERE relation=$1::regclass AND mode='AccessShareLock' AND NOT granted",
+                    [table(NOTE)],
+                  );
+                  if (waiting.rowCount) break;
+                  assert.ok(
+                    performance.now() < deadline,
+                    'statement never reached the locked source',
+                  );
+                  await new Promise((resolve) => setTimeout(resolve, 5));
+                }
+                const payment = await world.invoke(
+                  'custom_receipt_action_issue',
+                  {
+                    recordId: draft,
+                    expectedRevision: head.revision,
+                    arguments: { total: '35.00' },
+                  },
+                );
+                assert.equal(
+                  payment.outcome,
+                  'succeeded',
+                  JSON.stringify(payment),
+                );
+                await locker.query('COMMIT');
+                const prior = await before;
+                assert.ok(prior.kind === 'accounts', JSON.stringify(prior));
+                assert.equal(
+                  prior.accounts.find((a) => a.currency === 'CAD')?.net,
+                  '240.00',
+                  'a payment committed between source reads entered the earlier account',
+                );
+                assert.equal((await observe()).net, '205.00');
+              } finally {
+                await locker.query('ROLLBACK');
+                locker.release();
+              }
             },
           );
           await t.test(
@@ -386,6 +488,67 @@ test(
                 'a hidden credit must withhold the account',
               );
             },
+          );
+        } finally {
+          await app.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
+
+test(
+  'renamed milestone invoices and remittances use the same governed account reader',
+  { timeout: 900000 },
+  async () => {
+    await withEphemeralPostgres(
+      'renamed-open-item-accounts',
+      async ({ connection }) => {
+        const fixture = accountFixture();
+        const renamed = JSON.parse(
+          JSON.stringify(fixture)
+            .replaceAll('custom_fee_note', 'custom_milestone_invoice')
+            .replaceAll('custom_receipt', 'custom_remittance'),
+        ) as typeof fixture;
+        const app = await startComposedApplication({
+          databaseUrl: `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`,
+          port: 0,
+          compiledApplication: installableOpenItems(
+            renamed.authored,
+            renamed.bindings,
+          ),
+          tenantSlug: 'renamed-accounts',
+        });
+        try {
+          const world = worldOver(app.runtime, String(connection.database));
+          const party = await world.invoke('custom_account_create', {
+            recordId: randomUUID(),
+            relations: {},
+            values: {
+              [NS + ':field.custom_account_name']: 'Fabrication client',
+            },
+          });
+          assert.equal(party.outcome, 'succeeded');
+          const issue = issueFor(
+            world,
+            renamed.authored,
+            party.readBack!.recordId,
+          );
+          const invoice = await issue('milestone_invoice', '125');
+          const remittance = await issue('remittance', '25');
+          const result = await app.runtime.entry.run(manager, (view) =>
+            app.runtime.queryGateway.invokeOpenItemDetail(
+              view,
+              openItemDetailQueryId(balanceSurface),
+              COMPANY,
+            ),
+          );
+          assert.ok(result.kind === 'accounts', JSON.stringify(result));
+          assert.equal(result.accounts[0]?.net, '100.00');
+          assert.deepEqual(
+            new Set(result.accounts[0]?.details.map((row) => row.recordId)),
+            new Set([invoice, remittance]),
           );
         } finally {
           await app.close();

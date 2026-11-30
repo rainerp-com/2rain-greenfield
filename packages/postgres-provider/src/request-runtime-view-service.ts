@@ -1,5 +1,6 @@
 import {
   hasOpenItemAccounts,
+  openItemCatalogMatches,
   OPEN_ITEM_DETAIL_QUERY_READER,
 } from '../../canonical-model/src/open-item-detail.js';
 import { calendarBindingsProblem } from './calendar-admission.js';
@@ -993,6 +994,10 @@ function definitionFromSnapshotRows(
     )
   )
     throw malformedProjection('Line fill disagrees with its declaration.');
+  if (!openItemCatalogMatches(declarations.definition, query.payload))
+    throw malformedProjection(
+      'Open-item detail disagrees with its released population.',
+    );
   const templateProblem = recordTemplateDeclarationProblem(
     declarations.definition,
     surface.payload,

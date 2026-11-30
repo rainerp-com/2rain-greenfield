@@ -571,7 +571,17 @@ export class PostgresModuleRuntimeInterpreter
                 Buffer.byteLength(JSON.stringify(accounts)) > limits.bytes
               )
                 return { kind: 'narrow' };
-              return { kind: 'accounts', horizon, accounts };
+              return {
+                kind: 'accounts',
+                horizon,
+                accounts,
+                coverage: {
+                  kind: 'releasedPopulation',
+                  company,
+                  counterpartyEntityId: binding.population.counterpartyEntityId,
+                  sourceEntityIds: binding.sources.map((s) => s.item.entityId),
+                },
+              };
             });
           },
         ),

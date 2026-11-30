@@ -1,6 +1,7 @@
 import {
   OPEN_ITEM_ACCOUNT_SURFACE_READER,
   hasOpenItemAccounts,
+  openItemCatalogMatches,
   OPEN_ITEM_DETAIL_QUERY_READER,
 } from '../../canonical-model/src/open-item-detail.js';
 import {
@@ -1027,6 +1028,14 @@ function verifyCompiledRelease(
         projectionPayloadBytes[0]!,
         'PROJECTION_CHUNK_NOT_CANONICAL',
       );
+      if (
+        reference.familyId === PROJECTION_FAMILY_IDS.queryCatalog &&
+        !openItemCatalogMatches(layoutDefinition, payload)
+      )
+        throw integrity(
+          'OPEN_ITEM_DETAIL_MISMATCH',
+          'Open-item detail disagrees with its released population.',
+        );
       if (hasReports) reportInputs.set(reference.familyId, payload);
       else if (
         Object.hasOwn(payload, 'groupedReports') ||

@@ -232,6 +232,30 @@ export function reportPage(
           : field.type;
   });
   const measureLabels = effectiveMeasures(report).map((m) => m.label);
+  return groupedReportPage(view, req, snapshot, limits, {
+    dimensionLabels,
+    dimensionTypes,
+    measureLabels,
+    revisionId: report.revision.revisionId,
+    optionLabels: report.columns.map((c) => c.options ?? null),
+  });
+}
+
+/** Registered read models and generated collections bind the same page contract. */
+export function groupedReportPage(
+  view: RequestRuntimeView,
+  req: ReportRequest,
+  snapshot: ReportSnapshot,
+  limits: ReportLimits,
+  metadata: Pick<
+    ReportPage,
+    'dimensionLabels' | 'dimensionTypes' | 'measureLabels'
+  > & {
+    revisionId: string;
+    optionLabels: unknown;
+  },
+): ReportPage | { kind: 'narrow' | 'refresh' } {
+  const { dimensionLabels, dimensionTypes, measureLabels } = metadata;
   const result = {
     groups: snapshot.groups,
     totals: snapshot.totals,
@@ -246,7 +270,7 @@ export function reportPage(
     return { kind: 'narrow' };
   const resultDigest = reportHash({
     ...result,
-    labels: report.columns.map((c) => c.options ?? null),
+    labels: metadata.optionLabels,
   });
   const binding = reportHash([
     view.principalId,
@@ -256,8 +280,8 @@ export function reportPage(
     view.release.releaseId,
     view.pointer.fence,
     view.entryPolicyVersion,
-    report.queryId,
-    report.revision.revisionId,
+    req.queryId,
+    metadata.revisionId,
     req.parameters,
     snapshot.horizon.businessDate,
     snapshot.horizon.zone,

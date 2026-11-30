@@ -1,3 +1,8 @@
+import { canonicalize } from './canonicalize.js';
+import {
+  evaluateGroupedFacts,
+  type GroupedMeasure,
+} from './grouped-aggregate.js';
 import {
   ageBand,
   ageDays,
@@ -235,11 +240,91 @@ export function summarizeOpenItems(
     );
 }
 
+/** REPORTS receives the same partitioned amounts, detail coverage and civil horizon
+ * as the clerk's List, including exact band totals per currency. */
+export function accountAgingReport(
+  result: Extract<OpenItemAccountsResult, { kind: 'accounts' }>,
+) {
+  const fields = [
+    ['debit', 'Open charges'],
+    ['credit', 'Unapplied credit'],
+    ['net', 'Net owed'],
+    ['overdue', 'Overdue charges'],
+    ...DEFAULT_AGE_BANDS.map((b) => [b.bandId, b.label]),
+    ['undated', 'No due date'],
+  ] as const;
+  const scale = result.accounts.reduce(
+    (max, a) => a.details.reduce((n, row) => Math.max(n, row.scale), max),
+    0,
+  );
+  const measures: GroupedMeasure[] = fields.map(([id]) => ({
+    id,
+    operator: 'sum',
+    fieldId: id,
+    scale,
+    currency: {
+      kind: 'stored',
+      fieldId: 'currency',
+      codes: ['CAD', 'USD', 'EUR'],
+    },
+  }));
+  const titles = new Map(result.accounts.map((a) => [a.partyId, a.partyTitle]));
+  const facts = result.accounts.map((a) => ({
+    party: a.partyId,
+    currency: a.currency,
+    debit: a.debit,
+    credit: a.credit,
+    net: a.net,
+    overdue: a.overdue,
+    ...Object.fromEntries(a.bands.map((b) => [b.bandId ?? 'undated', b.value])),
+  }));
+  const grouped = evaluateGroupedFacts(['party'], measures, facts);
+  return {
+    groups: grouped.groups.map((r) => ({
+      ...r,
+      keyLabels: [titles.get(String(r.keys[0])) ?? null],
+    })),
+    totals: grouped.totals,
+    horizon: result.horizon,
+    facts: result.accounts.reduce((n, a) => n + a.details.length, 0),
+    measureLabels: fields.map(([, label]) => label),
+  };
+}
+
 export const OPEN_ITEM_DETAIL_QUERY_READER = 13;
 export const OPEN_ITEM_ACCOUNT_SURFACE_READER = 76;
 export interface RegisteredOpenItemDetail extends OpenItemDetailBinding {
   surfaceId: string;
   queryId: string;
+}
+
+export function declaredOpenItemDetails(
+  def: V6NormalizedApplicationPackage,
+): RegisteredOpenItemDetail[] {
+  return def.surfaces.flatMap((s) =>
+    s.lifecycle === 'active' && s.openItemAccount
+      ? [
+          {
+            surfaceId: s.surfaceId,
+            queryId: openItemDetailQueryId(s.surfaceId),
+            ...bindOpenItemDetail(def, s.openItemAccount),
+          },
+        ]
+      : [],
+  );
+}
+
+/** Immutable bytes alone do not establish operand lineage. Rebind from the release. */
+export function openItemCatalogMatches(def: unknown, catalog: unknown) {
+  const actual = (catalog as { openItemDetails?: unknown })?.openItemDetails;
+  if (!hasOpenItemAccounts(def)) return actual === undefined;
+  return (
+    Array.isArray(actual) &&
+    canonicalize(actual) ===
+      canonicalize(
+        declaredOpenItemDetails(def as V6NormalizedApplicationPackage),
+      )
+  );
 }
 
 export function openItemDetailQueryId(surfaceId: string) {
@@ -270,5 +355,11 @@ export type OpenItemAccountsResult =
   | {
       kind: 'accounts';
       horizon: OpenItemAccountHorizon;
+      coverage: {
+        kind: 'releasedPopulation';
+        company: string;
+        counterpartyEntityId: string;
+        sourceEntityIds: string[];
+      };
       accounts: ReturnType<typeof summarizeOpenItems>;
     };
