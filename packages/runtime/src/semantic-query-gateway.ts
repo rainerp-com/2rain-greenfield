@@ -975,14 +975,17 @@ export class SemanticQueryGateway {
     exporting = false,
   ): Promise<boolean> {
     try {
-      const source = registeredReportReadModelFromPinnedView(view, queryId);
-      if (source)
+      const registration = registeredReportReadModelFromPinnedView(
+        view,
+        queryId,
+      );
+      if (registration)
         return (
           !exporting &&
-          source.profile === OPEN_ITEM_AGING_PROFILE &&
+          registration.profile === OPEN_ITEM_AGING_PROFILE &&
           !!(await this.#authorizeOpenItemDetail(
             view,
-            source.sourceQueryId,
+            registration.sourceQueryId,
             company,
           ))
         );
@@ -1011,12 +1014,12 @@ export class SemanticQueryGateway {
       () => Math.min(REPORT_READER_POLICY.statementMs, remaining()),
       async () => {
         try {
-          const source = registeredReportReadModelFromPinnedView(
+          const registration = registeredReportReadModelFromPinnedView(
             view,
             req.queryId,
           );
-          if (source) {
-            if (source.profile !== OPEN_ITEM_AGING_PROFILE)
+          if (registration) {
+            if (registration.profile !== OPEN_ITEM_AGING_PROFILE)
               return { kind: 'unavailable' };
             if (
               req.export ||
@@ -1032,7 +1035,7 @@ export class SemanticQueryGateway {
               return { kind: 'narrow' };
             const detail = await this.invokeOpenItemDetail(
               view,
-              source.sourceQueryId,
+              registration.sourceQueryId,
               req.company,
             );
             if (detail.kind !== 'accounts') return detail;
