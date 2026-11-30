@@ -1,4 +1,4 @@
-import { canonicalize } from '@north-star/canonical-model';
+import { canonicalize, type SubtreeFigures } from '@north-star/canonical-model';
 
 import type { ImmutableJsonValue } from '../request-runtime-view.js';
 import {
@@ -17,6 +17,7 @@ import {
   sharedListFigureKinds,
   sharedListFigureRowFields,
   type AuthorizedSharedListFigures,
+  type SharedListFigureSum,
   type SharedListFigures,
 } from './figures.js';
 import { parseSharedListSupply, type SharedListSupply } from './supply.js';
@@ -50,6 +51,19 @@ export const SHARED_LIST_QUERY_VERSION =
   'northstar.shared-list-query/v1' as const;
 export const SHARED_LIST_RESULT_VERSION =
   'northstar.shared-list-result/v1' as const;
+
+/** The declared row state that contributes nothing to this related sum, at any root. */
+export function emptyRelatedState(
+  declaration: SubtreeFigures | undefined,
+  sum: SharedListFigureSum,
+) {
+  if (sum.sum !== 'related') return undefined;
+  return declaration?.sources.find(
+    (source) =>
+      source.queryId === sum.rows.queryId &&
+      source.related?.queryId === sum.related?.queryId,
+  )?.related?.emptyWhen;
+}
 
 const canonicalIdPattern =
   /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;

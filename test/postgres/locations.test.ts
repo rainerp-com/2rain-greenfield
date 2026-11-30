@@ -16,6 +16,7 @@ import test from 'node:test';
 
 import {
   fulfillmentColumn,
+  fulfillmentProjectionIdentity,
   fulfillmentTable,
 } from '../../packages/postgres-provider/src/fulfillment.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
@@ -797,7 +798,6 @@ test(
         ['2', '4'],
         'a draft had no stock to withhold at the retired bin',
       );
-      // Simulate an incomplete projection for the active reservation.
       const storage = await governedStorageTarget();
       const balances = storage.entities.find(
         (e) => e.entityId === ns + ':entity.reservation_balance',
@@ -806,12 +806,43 @@ test(
         (r) =>
           r.relationId === ns + ':relation.reservation_balance_reservation',
       )!;
+      // Reproduce a stale projection at the same usable location as the active hold.
+      const stale = await draft('RSV-STALE');
+      const staleBalance = await f.pool.query(
+        `INSERT INTO ${fulfillmentTable(balances)}
+          (tenant_id, environment_id, "${balances.legalEntity!.column}", record_id, revision,
+           "${relation.relationColumn.physicalName}", "${fulfillmentColumn(balances, 'reservation_balance_remaining_quantity')}",
+           "${fulfillmentColumn(balances, 'reservation_balance_unit_id')}")
+         VALUES ($1, $2, $3, $4, 1, $5, 2, 'EA')`,
+        [
+          f.app.runtime.identity.tenantId,
+          f.app.runtime.identity.environmentId,
+          f.scope,
+          fulfillmentProjectionIdentity(
+            f.app.runtime.identity,
+            f.scope,
+            'reservation',
+            stale.recordId,
+          ),
+          stale.recordId,
+        ],
+      );
+      assert.equal(staleBalance.rowCount, 1);
+      for (const root of [f.location, undefined]) {
+        assert.deepEqual(
+          await holds(root),
+          ['2', '4'],
+          'only the active hold counts alongside a draft with a positive balance',
+        );
+      }
+      // A stale draft balance cannot stand in for the active hold's missing balance.
       const missing = await f.pool.query(
         `UPDATE ${fulfillmentTable(balances)} SET archived_at=transaction_timestamp() WHERE "${relation.relationColumn.physicalName}"=$1`,
         [active.recordId],
       );
       assert.equal(missing.rowCount, 1);
       assert.deepEqual(await holds(f.location), ['—', '—']);
+      assert.deepEqual(await holds(), ['—', '—']);
     });
   },
 );

@@ -109,6 +109,24 @@
           "expected": "a replay checks current authority for every active company"
         }
       ]
+    },
+    {
+      "name": "exclude-stale-draft-balance",
+      "claim": "A draft with a balance contributes nothing to Reserved or Available.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "return `${rows} AND ${qualified(alias, empty.column)} IS DISTINCT FROM ${parameter(values, empty.optionId)}`;",
+      "replacement": "return `${rows} AND (${qualified(alias, empty.column)} IS DISTINCT FROM ${parameter(values, empty.optionId)} OR ${figureRelatedTotalSql(sum.related!, sum.rows, alias, aliases.related, readScope, values, 'count(*)')} > 0)`;",
+      "test": {
+        "files": ["test/postgres/locations.test.ts"],
+        "namePattern": "^a draft leaves active holds counted and a missing active balance withholds availability$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/locations.test.ts",
+          "name": "a draft leaves active holds counted and a missing active balance withholds availability",
+          "expected": "only the active hold counts alongside a draft with a positive balance"
+        }
+      ]
     }
   ]
 }

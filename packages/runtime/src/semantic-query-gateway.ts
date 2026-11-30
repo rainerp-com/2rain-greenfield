@@ -67,6 +67,7 @@ import {
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from './request-runtime-view.js';
 import {
   authorizeSharedListFields,
+  emptyRelatedState,
   parseSharedListArguments,
   requireSharedListEcho,
   requireSharedListResult,
@@ -1640,8 +1641,10 @@ async function authorizeSharedListProjection(
       }
     }
     for (const sum of query.figures.sums) {
+      const empty = emptyRelatedState(sourceDefinition.subtreeFigures, sum);
       use(sum.rows.queryId, [
         sum.rows.matchFieldId,
+        ...(empty ? [empty.fieldId] : []),
         ...(sum.rows.quantityFieldId ? [sum.rows.quantityFieldId] : []),
         ...(sum.within ? referenced(sum.within) : []),
       ]);

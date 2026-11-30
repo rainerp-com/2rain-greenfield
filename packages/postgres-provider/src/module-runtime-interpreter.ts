@@ -174,6 +174,7 @@ import type {
 } from '../../runtime/src/request-runtime-view.js';
 import { authorizeCurrentPolicy } from '../../runtime/src/request-runtime-view.js';
 import {
+  emptyRelatedState,
   encodeSharedListCursor,
   SHARED_LIST_RESULT_VERSION,
   SharedListContractError,
@@ -5162,6 +5163,7 @@ interface FigureRelatedPlan {
 
 /** One sum's parts: rows, their parent, related rows and what it adds. */
 interface FigureSumPlan {
+  readonly emptyWhen?: { column: string; optionId: string };
   readonly rows: FigureRowsPlan;
   readonly within: FigureWithinPlan | null;
   readonly related: FigureRelatedPlan | null;
@@ -5190,7 +5192,6 @@ interface SubtreeSumSource {
   node: string;
   unit: string;
   relatedUnit?: string;
-  emptyWhen?: { column: string; optionId: string };
 }
 
 interface ListFiguresPlan {
@@ -5503,23 +5504,9 @@ function listFiguresPlan(
           sum.figureId,
           'related facts must carry company ownership',
         );
-      const empty = bound.related?.emptyWhen;
       sources.set(sum.figureId, {
         node: text(rows, bound.nodeFieldId),
         unit: text(rows, bound.unitFieldId),
-        ...(empty
-          ? {
-              emptyWhen: {
-                column: column(
-                  rows,
-                  empty.fieldId,
-                  ['enumFieldType'],
-                  'an empty related set requires a declared row state',
-                ).physicalName,
-                optionId: empty.optionId,
-              },
-            }
-          : {}),
         ...(bound.related
           ? {
               relatedUnit: text(
@@ -5606,9 +5593,27 @@ function listFiguresPlan(
       otherwise: choiceValue(choice.otherwise),
     }),
   );
-  const sums = requested.sums.map((sum) =>
-    Object.freeze({ figureId: sum.figureId, ...sumPlan(sum) }),
-  );
+  const sums = requested.sums.map((sum) => {
+    const planned = sumPlan(sum);
+    const empty = emptyRelatedState(declaration, sum);
+    return Object.freeze({
+      figureId: sum.figureId,
+      ...planned,
+      ...(empty
+        ? {
+            emptyWhen: {
+              column: column(
+                planned.rows.entity,
+                empty.fieldId,
+                ['enumFieldType'],
+                'an empty related set requires a declared row state',
+              ).physicalName,
+              optionId: empty.optionId,
+            },
+          }
+        : {}),
+    });
+  });
   const totals = (requested.totals ?? []).map((total) =>
     Object.freeze({
       figureId: total.figureId,
@@ -5728,9 +5733,10 @@ function figureParentJoinSql(
   alias: string,
   readScope: VerifiedLegalEntityReadScope | null,
   values: unknown[],
+  join: 'JOIN' | 'LEFT JOIN' = 'JOIN',
 ): string {
   return `
-         JOIN north_star_module.${quoted(within.parent.physicalTableName)} AS ${quoted(alias)}
+         ${join} north_star_module.${quoted(within.parent.physicalTableName)} AS ${quoted(alias)}
            ON ${qualified(alias, 'tenant_id')} = ${qualified(rowsAlias, 'tenant_id')}
           AND ${qualified(alias, 'environment_id')} = ${qualified(rowsAlias, 'environment_id')}
           AND ${
@@ -5750,8 +5756,9 @@ function figureRelatedTotalSql(
   alias: string,
   readScope: VerifiedLegalEntityReadScope | null,
   values: unknown[],
+  total = `coalesce(sum(${qualified(alias, related.quantityColumn)}), 0)`,
 ): string {
-  return `(SELECT coalesce(sum(${qualified(alias, related.quantityColumn)}), 0)
+  return `(SELECT ${total}
            FROM north_star_module.${quoted(related.entity.physicalTableName)} AS ${quoted(alias)}
           WHERE ${qualified(alias, 'tenant_id')} = ${qualified(rowsAlias, 'tenant_id')}
             AND ${qualified(alias, 'environment_id')} = ${qualified(rowsAlias, 'environment_id')}
@@ -5779,6 +5786,37 @@ function figureSumSql(
   const quantity = sum.rows.quantityColumn
     ? qualified(aliases.rows, sum.rows.quantityColumn)
     : null;
+  const parentJoin = sum.within
+    ? figureParentJoinSql(
+        sum.within,
+        sum.rows,
+        aliases.rows,
+        aliases.parent,
+        readScope,
+        values,
+        sum.emptyWhen ? 'LEFT JOIN' : 'JOIN',
+      )
+    : '';
+  const from = `FROM north_star_module.${quoted(sum.rows.entity.physicalTableName)} AS ${quoted(aliases.rows)}${parentJoin}
+        WHERE ${match(aliases.rows)}`;
+  if (sum.related && sum.emptyWhen) {
+    // Every contributing row needs a balance, even when its location is unusable.
+    const q = qualified(aliases.related, sum.related.quantityColumn);
+    const held = sum.within
+      ? `CASE WHEN ${qualified(aliases.parent, sum.within.parent.recordIdentity.column)} IS NULL THEN 0 ELSE sum(${q}) END`
+      : `sum(${q})`;
+    const balance = figureRelatedTotalSql(
+      sum.related,
+      sum.rows,
+      aliases.rows,
+      aliases.related,
+      readScope,
+      values,
+      `CASE WHEN count(*) > 0 AND count(${q}) = count(*) THEN ${held} END`,
+    );
+    return `(SELECT CASE WHEN count(f.value)=count(*) THEN coalesce(sum(f.value),0) END
+               FROM (SELECT ${balance} AS value ${from}) f)`;
+  }
   const related = sum.related
     ? figureRelatedTotalSql(
         sum.related,
@@ -5795,13 +5833,10 @@ function figureSumSql(
       : sum.sum === 'related'
         ? related!
         : `greatest(${quantity!} - ${related!}, 0)`;
-  return `(SELECT coalesce(sum(${term}), 0)
-         FROM north_star_module.${quoted(sum.rows.entity.physicalTableName)} AS ${quoted(aliases.rows)}${sum.within ? figureParentJoinSql(sum.within, sum.rows, aliases.rows, aliases.parent, readScope, values) : ''}
-        WHERE ${match(aliases.rows)})`;
+  return `(SELECT coalesce(sum(${term}), 0) ${from})`;
 }
 
-/** Aggregate only complete contributions in the listed row's frozen unit.
- * Only a declared row state can account for an empty set of related balances. */
+/** Aggregate only complete contributions in the listed row's frozen unit. */
 function scopedFigureSum(
   sum: FigureSumPlan,
   source: SubtreeSumSource,
@@ -5835,15 +5870,16 @@ function scopedFigureSum(
   if (related && source.relatedUnit) {
     const b = aliases.related;
     const q = qualified(b, related.quantityColumn);
-    const empty = source.emptyWhen;
-    const emptyCase = empty
-      ? `WHEN count(*) = 0 AND ${qualified(a, empty.column)} = ${parameter(values, empty.optionId)} THEN 0`
-      : '';
-    term = `(SELECT CASE ${emptyCase} WHEN count(*) > 0 AND count(${q}) = count(*) AND bool_and(${qualified(b, source.relatedUnit)} IS NOT DISTINCT FROM ${unit})
-                    THEN ${atMember(`sum(${q})`)} END FROM north_star_module.${quoted(related.entity.physicalTableName)} AS ${quoted(b)}
-                  WHERE ${qualified(b, 'tenant_id')}=${qualified(a, 'tenant_id')} AND ${qualified(b, 'environment_id')}=${qualified(a, 'environment_id')}
-                    AND ${qualified(b, related.entity.archive.archivedAtColumn)} IS NULL AND ${qualified(b, related.relationColumn)}=${qualified(a, sum.rows.entity.recordIdentity.column)}
-                    ${sameCompanySql(b, related.entity, a, sum.rows.entity)}${legalEntityReadScopeJoinConjunction(related.entity, readScope, values, b)})`;
+    term = figureRelatedTotalSql(
+      related,
+      sum.rows,
+      a,
+      b,
+      readScope,
+      values,
+      `CASE WHEN count(*) > 0 AND count(${q}) = count(*) AND bool_and(${qualified(b, source.relatedUnit)} IS NOT DISTINCT FROM ${unit})
+            THEN ${atMember(`sum(${q})`)} END`,
+    );
   }
   const join = sum.within
     ? ` LEFT JOIN north_star_module.${quoted(sum.within.parent.physicalTableName)} AS ${quoted(aliases.parent)} ON
@@ -5894,20 +5930,20 @@ function listFiguresFromSql(
     };
     const tree = plan.subtree;
     const source = tree?.sources.get(sum.figureId);
+    const match = (alias: string) => {
+      const rows = matching(sum.rows, alias, !tree);
+      const empty = sum.emptyWhen;
+      if (!empty) return rows;
+      return `${rows} AND ${qualified(alias, empty.column)} IS DISTINCT FROM ${parameter(values, empty.optionId)}`;
+    };
     const expression = !tree
-      ? figureSumSql(
-          sum,
-          aliases,
-          (alias) => matching(sum.rows, alias),
-          readScope,
-          values,
-        )
+      ? figureSumSql(sum, aliases, match, readScope, values)
       : source
         ? scopedFigureSum(
             sum,
             source,
             aliases,
-            matching(sum.rows, aliases.rows, false),
+            match(aliases.rows),
             qualified(sourceAlias, tree.unit),
             readScope,
             values,
