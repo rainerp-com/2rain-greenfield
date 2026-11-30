@@ -364,12 +364,32 @@ test('proof: from a Board with chosen facts, and again after retiring it, relabe
   }
   await compiles([poBoard, ...poArrangements]);
   await compiles([poBoard, retired, ...poArrangements]);
+  // X3-GUARDED-MOVES A1: a rule bound to a move is a transition guard, so the
+  // Board's move admits it; a rule that binds a move AND a write still refuses
+  // (each rule keeps one meaning).
+  normalizeApplicationPackage(
+    applied(authored, [poBoard, transitionValidation]),
+  );
   assert.throws(
     () =>
       normalizeApplicationPackage(
-        applied(authored, [poBoard, transitionValidation]),
+        applied(authored, [
+          poBoard,
+          {
+            ...transitionValidation,
+            rule: {
+              ...transitionValidation.rule,
+              boundOperationIds: [
+                cancel,
+                id('operation.purchase_order_create'),
+              ],
+            },
+          },
+        ]),
       ),
-    refusedWith('Bind the rule to active create and update operations'),
+    refusedWith(
+      'Bind a transition guard to active moves of this record type only',
+    ),
   );
 });
 

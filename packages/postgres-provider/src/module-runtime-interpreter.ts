@@ -5,8 +5,10 @@ import {
 } from './record-creation-occurrences.js';
 import {
   derivedOperandIds,
+  derivedOperandsChanged,
   evaluateDerivedField,
-  sameDecimal,
+  sameDerivedValue,
+  sameStoredOperand,
   type CompiledDerivedTotal,
 } from '../../canonical-model/src/line-totals.js';
 import type { TemplateApplicationSelection } from '../../runtime/src/record-template-library.js';
@@ -14,7 +16,10 @@ import {
   declaresTemplateCreate,
   templateCreateSurface,
 } from '../../runtime/src/record-template-library.js';
-import type { GroupedExecution } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  type GroupedExecution,
+} from '../../runtime/src/semantic-query-gateway.js';
 import {
   trustedContextForRequestRuntimeView,
   legalEntityIdsFromIssuedReadScope,
@@ -162,7 +167,11 @@ import type {
   ImmutableJsonValue,
   LegalEntityReadScope,
 } from '../../runtime/src/request-runtime-view.js';
-import { authorizeCurrentPolicy } from '../../runtime/src/request-runtime-view.js';
+import {
+  authorizeCurrentPolicy,
+  LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
+  legalEntityReadScopePolicyInput,
+} from '../../runtime/src/request-runtime-view.js';
 import {
   encodeSharedListCursor,
   SHARED_LIST_RESULT_VERSION,
@@ -857,10 +866,20 @@ export class PostgresModuleRuntimeInterpreter
       request.input,
       surfacePayload,
     );
-    const authorizedValidationReads = await this.#authorizeValidationReads(
-      request,
-      parsedInput,
-    );
+    // G16 A1: a company-scoped target get is authorized in the SOURCE
+    // record's company: the authorized create company here, and on update
+    // the owner locked in the authorize step below (never membership-only).
+    const deferValidationReads =
+      !!authorize && request.definition.effect.kind !== 'createRecordEffect';
+    const authorizedValidationReads = deferValidationReads
+      ? new Set<string>()
+      : await this.#authorizeValidationReads(
+          request,
+          parsedInput,
+          typeof parsedInput.systemInput?.value === 'string'
+            ? parsedInput.systemInput.value
+            : null,
+        );
     const actor = await this.actorIssuer.issue(request.context);
     const creating =
       request.definition.effect.kind === 'createRecordEffect' &&
@@ -1051,7 +1070,7 @@ export class PostgresModuleRuntimeInterpreter
               );
               // An overflow is raised only after validations pass, so a
               // validation's refusal is never masked by the same bad input.
-              refuseDerivedOverflow(derived.overflow);
+              refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
               const ids = {
                 changeDocumentId: randomUUID(),
                 correlationId: randomUUID(),
@@ -1141,12 +1160,16 @@ export class PostgresModuleRuntimeInterpreter
                     new Set(),
                     this.#boundWriteInvariants(currentStorage),
                   );
-                  refuseDerivedOverflow(derivedSeed.overflow);
+                  refuseDerivedOverflow(
+                    derivedSeed.overflow,
+                    derivedSeed.zoneMismatch,
+                  );
                   await insertRecord(
                     client,
                     currentStorage,
                     line,
-                    derivedSeed.input,
+                    // X7: a derived date-time is expanded into its columns.
+                    expandDateTimeInputs(line, derivedSeed.input),
                     request.parentGuards,
                   );
                   memberRows[member.key] = id;
@@ -1213,12 +1236,15 @@ export class PostgresModuleRuntimeInterpreter
                       new Set(),
                       this.#boundWriteInvariants(currentStorage),
                     );
-                    refuseDerivedOverflow(derivedSeed.overflow);
+                    refuseDerivedOverflow(
+                      derivedSeed.overflow,
+                      derivedSeed.zoneMismatch,
+                    );
                     await insertRecord(
                       client,
                       currentStorage,
                       line,
-                      derivedSeed.input,
+                      expandDateTimeInputs(line, derivedSeed.input),
                       request.parentGuards,
                     );
                   }
@@ -1368,6 +1394,16 @@ export class PostgresModuleRuntimeInterpreter
             request.context,
             () => authorize(owner),
           );
+          // G16 N2: decided on this write's locked client, so an update
+          // never holds one connection while waiting for a second.
+          if (deferValidationReads)
+            for (const queryId of await withRecordCompanyPolicyClient(
+              this.pool,
+              client,
+              request.context,
+              () => this.#authorizeValidationReads(request, parsedInput, owner),
+            ))
+              authorizedValidationReads.add(queryId);
         },
         async (client, stored) => {
           if (!selection?.applied) return stored;
@@ -1415,6 +1451,7 @@ export class PostgresModuleRuntimeInterpreter
   async #authorizeValidationReads(
     request: SemanticOperationExecutionRequest,
     input: MutationInput,
+    company: string | null,
   ) {
     const { view } = request;
     const projection = view.projections.formulaRule;
@@ -1431,19 +1468,51 @@ export class PostgresModuleRuntimeInterpreter
     if (!this.#validationReadPolicy) return authorized;
     try {
       const policy = await this.#validationReadPolicy(view.release.releaseId);
-      const allow = (permissionId: string, queryId: string, kind: string) =>
+      const allow = (
+        permissionId: string,
+        queryId: string,
+        kind: string,
+        args: Record<string, string>,
+      ) =>
         authorizeCurrentPolicy(policy, view, permissionId, {
           kind,
           queryId,
           schemaVersion: QUERY_POLICY_INPUT_VERSION,
           requestId: view.requestId,
-          arguments: {},
+          arguments: args,
         });
+      // X3 A4 (G16 too, shared resolver): a direct company-scoped get also
+      // needs the company read scope for that company, so the linked read
+      // does as well, for the locked owner, at the same policy epoch, and
+      // before any target SQL (an unauthorized read is never issued).
+      let companyReadable: boolean | undefined;
+      const companyReadScope = async () => {
+        if (companyReadable !== undefined) return companyReadable;
+        if (company === null) return (companyReadable = false);
+        const decision = await authorizeCurrentPolicy(
+          policy,
+          view,
+          LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
+          legalEntityReadScopePolicyInput(view, company),
+        );
+        return (companyReadable =
+          decision.decision === 'ALLOW' &&
+          decision.policyVersion === request.policyVersion);
+      };
       for (const [queryId, permissionId] of reads) {
+        // A company-scoped get is checked exactly as a direct get of it in
+        // the source record's company would be; without one it stays unread.
+        const scope = registeredSemanticQueryFromPinnedView(view, queryId)
+          ?.legalEntityScope?.operand.parameterId;
+        if (scope && company === null) continue;
+        if (scope && !(await companyReadScope())) continue;
+        const args: Record<string, string> =
+          scope && company !== null ? { [scope]: company } : {};
         const boundary = await allow(
           QUERY_BOUNDARY_PERMISSION_ID,
           queryId,
           'semanticQueryPolicyInput',
+          args,
         );
         if (
           boundary.decision !== 'ALLOW' ||
@@ -1454,6 +1523,7 @@ export class PostgresModuleRuntimeInterpreter
           permissionId,
           queryId,
           'registeredSemanticQueryPolicyInput',
+          args,
         );
         if (
           decision.decision === 'ALLOW' &&
@@ -1601,17 +1671,18 @@ async function deriveStoredDecimals(
 ): Promise<{
   readonly input: MutationInput;
   readonly overflow: string | null;
+  readonly zoneMismatch: string | null;
 }> {
   const derived = definition.inputContract?.derivedFields;
-  if (!derived?.length) return { input, overflow: null };
+  if (!derived?.length) return { input, overflow: null, zoneMismatch: null };
   const update = definition.effect.kind === 'updateRecordEffect';
   if (!update && definition.effect.kind !== 'createRecordEffect')
-    return { input, overflow: null };
+    return { input, overflow: null, zoneMismatch: null };
   const prior = update
     ? await loadRawRecord(client, entity, input.recordId, false, [], true)
     : null;
   // A missing row is refused by name when the change is prepared.
-  if (update && !prior) return { input, overflow: null };
+  if (update && !prior) return { input, overflow: null, zoneMismatch: null };
   // X12: the pinned order is the evaluation order; each derived value reads
   // the values before it as this write leaves them, never their prior value.
   const values: Record<string, ImmutableJsonValue> = prior
@@ -1619,6 +1690,17 @@ async function deriveStoredDecimals(
     : { ...input.patch };
   const patch: Record<string, ImmutableJsonValue> = { ...input.patch };
   let overflow: string | null = null;
+  let zoneMismatch: string | null = null;
+  // X7 fix round (F2): the field IDs this update changes. A derived value
+  // none of whose operands changed keeps its stored value, so a tz database
+  // upgrade (or a rounding or formula change) never rewrites it on an
+  // unrelated edit; a recomputed value that changed joins the set, so its
+  // dependents recompute in order.
+  const changed = new Set<string>();
+  if (prior)
+    for (const [fieldId, value] of Object.entries(input.patch))
+      if (!sameStoredOperand(prior.values[fieldId] ?? null, value))
+        changed.add(fieldId);
   for (const field of derived) {
     if (!entity.columns.some((c) => c.canonicalFieldId === field.fieldId))
       throw failure(
@@ -1626,6 +1708,10 @@ async function deriveStoredDecimals(
         'a derived field has no storage column',
         field.fieldId,
       );
+    if (prior && !derivedOperandsChanged(field, changed)) {
+      values[field.fieldId] = prior.values[field.fieldId] ?? null;
+      continue;
+    }
     let outcome: ReturnType<typeof evaluateDerivedField>;
     try {
       outcome = evaluateDerivedField(field, values);
@@ -1637,25 +1723,47 @@ async function deriveStoredDecimals(
       );
     }
     if (outcome.kind === 'overflow') overflow ??= field.fieldId;
-    const value = outcome.kind === 'value' ? outcome.value : null;
+    // X7: a civil-day duration between date-times captured in two zones has
+    // no one clock to count on; it is refused by name, never guessed.
+    if (outcome.kind === 'zoneMismatch') zoneMismatch ??= field.fieldId;
+    // A derived date is civil text; a derived date-time is a whole logical
+    // value (its capture copied from its operand), expanded into its
+    // private columns with every entered date-time.
+    const value =
+      outcome.kind === 'value' ? (outcome.value as ImmutableJsonValue) : null;
     values[field.fieldId] = value;
     if (prior) {
-      if (sameDecimal(prior.values[field.fieldId] ?? null, value)) continue;
-    } else if (value === null) continue;
+      if (sameDerivedValue(field, prior.values[field.fieldId] ?? null, value))
+        continue;
+      changed.add(field.fieldId);
+    }
+    // N1 (X7 fix round): an absent derived value on a create is written as
+    // an explicit NULL, never left to the column's SQL default (an absent
+    // sale date must not store a default warranty end such as 1970-01-01).
     patch[field.fieldId] = value;
   }
   return {
     input: Object.freeze({ ...input, patch: Object.freeze(patch) }),
     overflow,
+    zoneMismatch,
   };
 }
 
-function refuseDerivedOverflow(fieldId: string | null): void {
+function refuseDerivedOverflow(
+  fieldId: string | null,
+  zoneMismatch: string | null = null,
+): void {
   if (fieldId !== null)
     throw failure(
       'MODULE_DERIVED_VALUE_OVERFLOW',
       'the derived value does not fit its field',
       fieldId,
+    );
+  if (zoneMismatch !== null)
+    throw failure(
+      'MODULE_DERIVED_VALUE_ZONE_MISMATCH',
+      'a duration in civil days reads date-times captured in two different zones',
+      zoneMismatch,
     );
 }
 
@@ -1716,15 +1824,25 @@ async function lockTotalledParents(
       parentId = typeof value === 'string' ? value : null;
     }
     if (parentId === null) continue;
-    await client.query(
+    // G16 N1: the header is looked up in the writer's company BEFORE it is
+    // locked or counted, so another company's header id is neither locked
+    // nor counted and refuses later exactly as an unknown id does.
+    const company = writerCompany(entity, input);
+    const headerScope = companyScopedTargetColumn(header, relation, company);
+    const locked = await client.query(
       `SELECT 1
          FROM north_star_module.${quoted(header.physicalTableName)}
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()
-          AND ${quoted(header.recordIdentity.column)} = $1
+          AND ${quoted(header.recordIdentity.column)} = $1${
+            headerScope ? ` AND ${quoted(headerScope)} = $2::uuid` : ''
+          }
         FOR NO KEY UPDATE`,
-      [parentId],
+      headerScope ? [parentId, company] : [parentId],
     );
+    // No header here: the link check refuses it by name (an unknown id has
+    // no lines to count either).
+    if (!locked.rowCount) continue;
     if (kind !== 'createRecordEffect' && kind !== 'restoreRecordEffect')
       continue;
     const live = await client.query<{ lines: string }>(
@@ -1743,6 +1861,34 @@ async function lockTotalledParents(
         relationId,
       );
   }
+}
+
+/** The writer's company when the input names the entity's own company column. */
+function writerCompany(entity: StorageEntity, input: MutationInput) {
+  return entity.legalEntity &&
+    input.systemInput?.contract.physicalColumn === entity.legalEntity.column &&
+    typeof input.systemInput.value === 'string'
+    ? input.systemInput.value
+    : null;
+}
+
+/**
+ * G16 A3: the target's company column when a link's foreign key carries it
+ * and the writer's company is known, so another company's id is looked up in
+ * the writer's company and refuses exactly as an unknown id does.
+ */
+function companyScopedTargetColumn(
+  target: StorageEntity,
+  relation: StorageTargetPayloadV1['relations'][number],
+  sourceCompany: string | null,
+): string | null {
+  const scope = legalEntityReadScopeRequirement(target);
+  return sourceCompany !== null &&
+    scope &&
+    relation.foreignKey.sourceColumns.includes(scope.column) &&
+    relation.foreignKey.targetColumns.includes(scope.column)
+    ? scope.column
+    : null;
 }
 
 /** Hold the ownership row through policy, idempotency replay and the write. */
@@ -1838,6 +1984,22 @@ async function prepareMutation(
   // Prior image, for every effect that consumes an existing record. This is
   // what stops a mutation of already-terminal evidence.
   requirePrecondition(request.definition.precondition, prior.values, 'prior');
+  // X3: a transition guard reads the STORED row, locked FOR UPDATE above
+  // (bindings present), and its links in the row's own company, inside this
+  // move's transaction and before the UPDATE; a refusal writes nothing.
+  if (kind === 'transitionStateEffect' && bindings.length)
+    await requireFormulaValidation(
+      client,
+      request,
+      storage,
+      entity,
+      input,
+      bindings,
+      pinnedBusinessDate,
+      authorizedValidationReads,
+      prior,
+      true,
+    );
   if (kind === 'updateRecordEffect') {
     // Projected image, a SEPARATE obligation. Without it an update could move
     // a record INTO the guarded state -- the prior image passes, and the row
@@ -1956,7 +2118,15 @@ async function requireFormulaValidation(
   pinnedBusinessDate: string | null,
   authorizedValidationReads: ReadonlySet<string>,
   prior?: RawRecord,
+  transitionGuard = false,
 ): Promise<void> {
+  // X3 A1: every binding decided on a move is TRUE-only, whatever an older
+  // payload says (the compiler emits the policy; the runtime enforces it).
+  if (transitionGuard)
+    bindings = bindings.map((binding) => ({
+      ...binding,
+      resultPolicy: 'trueOnly' as const,
+    }));
   const watched = new Map(
     bindings.flatMap(({ watchedFields }) => Object.entries(watchedFields)),
   );
@@ -2023,10 +2193,35 @@ async function requireFormulaValidation(
       ).rows[0]?.business_date ??
       null)
     : null;
+  // X3 A9: governed file evidence, read for the stored (locked) record in
+  // its own company scope; a staged upload or another record's file never
+  // counts. Only a guard on a stored row reads it.
+  const evidence: Record<string, boolean> = {};
+  const evidenceFields = bindings.flatMap((binding) => binding.evidence ?? []);
+  if (transitionGuard && prior && evidenceFields.length) {
+    const scope = entity.legalEntity
+      ? await readRecordCompany(client, entity, prior.recordId)
+      : 'shared';
+    for (const item of evidenceFields) {
+      if (Object.hasOwn(evidence, item.fieldId)) continue;
+      const present = await client.query<{ present: boolean }>(
+        'SELECT north_star_internal.transition_guard_evidence($1,$2,$3,$4,$5::jsonb) AS present',
+        [
+          entity.entityId,
+          scope,
+          prior.recordId,
+          item.fieldId,
+          JSON.stringify(item.definition),
+        ],
+      );
+      evidence[item.fieldId] = present.rows[0]?.present === true;
+    }
+  }
   const first = observeValidationRefusals(bindings, {
     operationId: request.definition.operationId,
     businessDate,
     values,
+    evidence,
     ...(await loadFormulaPaths(
       client,
       storage,
@@ -2036,14 +2231,22 @@ async function requireFormulaValidation(
       authorizedValidationReads,
       prior,
     )),
-    ...(previousValues
+    // X3: a guard is decided on the stored row every time, never skipped as
+    // "nothing watched changed".
+    ...(previousValues && !transitionGuard
       ? { previousValues, updatedFieldIds: Object.keys(input.patch) }
       : {}),
   })[0];
   if (first)
-    throw failure(first.code, first.message, first.ruleId, {
-      fieldAnchors: JSON.stringify(first.fieldAnchors),
-    });
+    throw failure(
+      // X3: false, unknown, unreadable and malformed all refuse the move
+      // with one code, so an unreadable linked operand never passes and the
+      // refusal tells nothing about another company's row.
+      transitionGuard ? 'MODULE_TRANSITION_GUARD_REFUSED' : first.code,
+      first.message,
+      first.ruleId,
+      { fieldAnchors: JSON.stringify(first.fieldAnchors) },
+    );
 }
 
 async function loadFormulaPaths(
@@ -2084,13 +2287,47 @@ async function loadFormulaPaths(
     if (recordId === undefined) continue;
     if (prior) previousRelationKeys[relationId] = recordId;
     relationKeys[relationId] = recordId;
+    const target = requiredEntity(storage, relation.targetEntityId);
+    // G16: RLS fences only the tenant and environment, so a company-owned
+    // target is read here in the source record's own company, and only over
+    // a link whose foreign key carries the company. Anything else stays
+    // unread, which the rule reports as an unreadable operand (fail closed).
+    const targetScope = legalEntityReadScopeRequirement(target);
+    let company: string | null = null;
+    if (targetScope) {
+      if (
+        !source.legalEntity ||
+        !relation.foreignKey.sourceColumns.includes(targetScope.column) ||
+        !relation.foreignKey.targetColumns.includes(targetScope.column)
+      )
+        continue;
+      company = prior
+        ? await readRecordCompany(client, source, prior.recordId)
+        : typeof input.systemInput?.value === 'string'
+          ? input.systemInput.value
+          : null;
+      if (company === null) continue;
+    }
+    // X3 A5: authority is decided BEFORE absence. An empty link reads as
+    // absent only when every operand through it is readable; otherwise it
+    // is unreadable exactly as a populated unreadable link, so an empty link
+    // tells a denied writer nothing.
+    const relationPaths = pathsByRelation.get(relationId) ?? [];
+    if (
+      relationPaths.some(
+        (path) =>
+          path.targetEntityId !== target.entityId ||
+          !authorizedQueries.has(path.readQueryId) ||
+          !target.columns.some(
+            ({ canonicalFieldId }) => canonicalFieldId === path.fieldId,
+          ),
+      )
+    )
+      continue;
     if (recordId === null) {
       pathValues[relationId] = null;
       continue;
     }
-    const target = requiredEntity(storage, relation.targetEntityId);
-    // Previously compiled paths carry no issued company scope.
-    if (legalEntityReadScopeRequirement(target)) continue;
     const selected = new Map<string, string>();
     for (const path of pathsByRelation.get(relationId) ?? []) {
       if (
@@ -2116,9 +2353,11 @@ async function loadFormulaPaths(
     const values = await client.query(
       `SELECT ${[...selected.values()].join(', ')}
          FROM north_star_module.${quoted(target.physicalTableName)}
-        WHERE ${quoted(target.recordIdentity.column)} = $1 AND ${archivePredicate(target, false).join(' AND ')}
+        WHERE ${quoted(target.recordIdentity.column)} = $1 AND ${archivePredicate(target, false).join(' AND ')}${
+          targetScope ? ` AND ${quoted(targetScope.column)} = $2::uuid` : ''
+        }
         FOR SHARE`,
-      [recordId],
+      targetScope ? [recordId, company] : [recordId],
     );
     const row = values.rows[0];
     if (row)
@@ -2683,6 +2922,7 @@ async function insertRecord(
       relation,
       recordId,
       parentGuards,
+      writerCompany(entity, input),
     );
     columns.push(relation.relationColumn.physicalName);
     parameters.push(parameter(values, recordId));
@@ -2846,24 +3086,38 @@ async function requireRelationTarget(
   relation: StorageTargetPayloadV1['relations'][number],
   recordId: string,
   parentGuards: readonly SemanticOperationParentGuard[],
+  sourceCompany: string | null = null,
 ): Promise<void> {
   const target = requiredEntity(storage, relation.targetEntityId);
   const values: unknown[] = [];
+  const predicates = [
+    `${quoted(target.recordIdentity.column)} = ${parameter(values, recordId)}`,
+  ];
+  // G16 A3: over a link whose foreign key carries the company, another
+  // company's id is looked up in the writer's company, so it refuses exactly
+  // as an unknown id does (no existence oracle across companies).
+  const targetScope = companyScopedTargetColumn(
+    target,
+    relation,
+    sourceCompany,
+  );
+  if (targetScope)
+    predicates.push(
+      `${quoted(targetScope)} = ${parameter(values, sourceCompany)}::uuid`,
+    );
   const result = await client.query<QueryResultRow>(
-    selectSql(
-      target,
-      [
-        `${quoted(target.recordIdentity.column)} = ${parameter(values, recordId)}`,
-      ],
-      'LIMIT 1 FOR SHARE',
-    ),
+    selectSql(target, predicates, 'LIMIT 1 FOR SHARE'),
     values,
   );
   const parent = result.rows[0] ? rawRecord(target, result.rows[0]) : null;
   if (!parent) {
+    // G16 A3 fix round: the failure names the writer's own link (schema, not
+    // the target's existence), and is the same failure for another company's
+    // id and an unknown id: same code, same subject, same message.
     throw failure(
       'MODULE_RELATION_TARGET_NOT_FOUND',
       'relation target was not found',
+      relation.relationId,
     );
   }
   if (relation.archiveBehavior === 'restrict' && parent.archivedAt !== null) {

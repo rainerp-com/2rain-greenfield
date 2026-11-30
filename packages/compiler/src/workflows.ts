@@ -175,6 +175,61 @@ function isBlockMoved(
 }
 
 /**
+ * X3 A2: the machines a writer other than the generic transition writer
+ * moves, by local name (`<namespace>:machine.<local>`), from the state-writer
+ * census (test/architecture/record-state-writers.test.ts asserts this list is
+ * exactly the census's). Capability executors and the posting definer move
+ * them, so no guard may be bound to them, whatever generic moves they also
+ * declare. Matched by local name in every namespace (fail closed).
+ */
+export const KERNEL_MOVED_MACHINES: readonly string[] = Object.freeze([
+  'bookkeeping_draft_lifecycle',
+  'purchase_order_lifecycle',
+  'sales_order_lifecycle',
+]);
+
+/**
+ * X3 A2: the machines a transition guard may bind, by machine ID: active, not
+ * moved by a declared block, every transition performed by an active generic
+ * operation, and not moved by any kernel writer (KERNEL_MOVED_MACHINES).
+ * Decided per exact machine, never per record type, so an admissible sibling
+ * machine never vouches for a mixed one.
+ */
+export function guardableMachineIds(
+  revision: MachineSource,
+): ReadonlySet<string> {
+  const generic = new Set(
+    (revision.operations ?? [])
+      .filter(
+        (operation) =>
+          operation.lifecycle !== 'retired' &&
+          operation.effect.kind === 'transitionStateEffect',
+      )
+      .map((operation) => operation.effect.transition?.targetId),
+  );
+  const moved = blockMovedMachines(revision);
+  const result = new Set<string>();
+  for (const machine of revision.stateMachines ?? []) {
+    if (machine.lifecycle === 'retired' || isBlockMoved(machine, moved))
+      continue;
+    const local = machine.machineId.slice(
+      machine.machineId.indexOf(':machine.') + ':machine.'.length,
+    );
+    if (
+      !machine.machineId.includes(':machine.') ||
+      KERNEL_MOVED_MACHINES.includes(local)
+    )
+      continue;
+    if (
+      machine.transitions.length > 0 &&
+      machine.transitions.every(({ transitionId }) => generic.has(transitionId))
+    )
+      result.add(machine.machineId);
+  }
+  return result;
+}
+
+/**
  * ADR-0073 A1 recordTransitioned, WORKFLOW-3 s1 (orchestrator ruling Q3,
  * 2026-11-28). Only the generic transition writer names a transition, so a
  * machine is admissible only when EVERY declared transition is performed by an
