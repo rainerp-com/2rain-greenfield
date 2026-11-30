@@ -411,7 +411,7 @@ async function prepare(
     );
     return result.rows[0]?.ok ? h : null;
   };
-  const read = (handle: string, epoch = realm.generation) =>
+  const read = (handle: string, epoch: string = realm.generation) =>
     reader.query<{ bytes: Buffer; receipt: string; version: string }>(
       'SELECT * FROM platform.contact_read($1,$2,$3,$4)',
       [tenantId, environmentId, digest(handle), epoch],
@@ -424,6 +424,7 @@ async function prepare(
       )
       .then((r) => r.rows[0]!.count);
   return {
+    databaseUrl: world.databaseUrl,
     pool,
     scan,
     publish,

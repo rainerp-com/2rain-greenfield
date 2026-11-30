@@ -14,7 +14,13 @@ import { contactBackchannel } from '../../apps/api/src/contact-channel.js';
 import { contactHandler } from '../../apps/api/src/contact-http.js';
 import { StaffIdentity } from '../../apps/api/src/staff-identity.js';
 import { identityHandler } from '../../apps/api/src/staff-identity-http.js';
-import { withCustomerLink } from '../helpers/customer-link-fixture.js';
+import { digest, secret } from '../../apps/api/src/staff-protocol.js';
+import {
+  archivedServingQuery,
+  assertArchivedTenantEnvelope,
+  withArchivedCustomizationRuntime,
+} from '../helpers/archived-customization-runtime.js';
+import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 
 const listen = async (server: Server) => {
   await new Promise<void>((resolve, reject) =>
@@ -60,6 +66,23 @@ test(
       await withCustomerLink(
         'contact-browser',
         async (f) => {
+          await withArchivedCustomizationRuntime(
+            'aee8e3f216b12cf2fe289d0fc78549f6dec518f8',
+            async (run) => {
+              await assertArchivedTenantEnvelope(run);
+              const result = await run(archivedServingQuery, {
+                databaseUrl: f.databaseUrl,
+                identity: f.app.runtime.identity,
+                queryId: 'northstar.app:query.' + f.local + '_get',
+              });
+              assert.equal(result.outcome, 'refused', JSON.stringify(result));
+              assert.equal(
+                result.code,
+                'UNSUPPORTED_RUNTIME_CAPABILITY',
+                JSON.stringify(result),
+              );
+            },
+          );
           const key = randomBytes(32);
           id.on(
             'request',
@@ -104,7 +127,7 @@ test(
             ],
           });
           try {
-            const contactBrowser = async (record: string) => {
+            const passkeyBrowser = async () => {
               const ctx = await browser.newContext({
                 viewport: { width: 390, height: 844 },
               });
@@ -122,7 +145,96 @@ test(
                   automaticPresenceSimulation: true,
                 },
               });
-              const enrollment = await f.staffAction('enroll-start', record);
+              return { ctx, page };
+            };
+            const attending = await passkeyBrowser();
+            const register = secret();
+            await f.pool.query(
+              `INSERT INTO platform.staff_invitations(tenant_id,environment_id,principal_id,token_digest,kind,expires_at)
+              VALUES($1,$2,$3,$4,'spare',clock_timestamp()+interval '5 minutes')`,
+              [
+                f.staff.tenantId,
+                f.staff.environmentId,
+                f.principalId,
+                digest(register),
+              ],
+            );
+            await attending.page.goto(
+              staffOrigin + '/enroll#invite=' + register,
+            );
+            const enrolledStaff = attending.page.waitForResponse(
+              (r) => r.url() === staffOrigin + '/finish',
+            );
+            await attending.page
+              .getByRole('button', { name: 'Create a passkey' })
+              .click();
+            assert.equal(
+              (await enrolledStaff).status(),
+              200,
+              'fixture staff registration failed',
+            );
+            await attending.ctx.addCookies([
+              {
+                name: '__Host-identity-session',
+                value: f.staffSession,
+                url: staffOrigin,
+                secure: true,
+                httpOnly: true,
+                sameSite: 'Strict',
+              },
+            ]);
+            const confirm = async (
+              action: string,
+              record: string,
+              version?: string,
+              previous?: string,
+            ) => {
+              const fragment = new URLSearchParams({
+                action,
+                company,
+                definition: f.link.definitionId,
+                record,
+              });
+              if (version) fragment.set('version', version);
+              if (previous) fragment.set('predecessor', previous);
+              await attending.page.goto(
+                staffOrigin + '/customer-links#' + fragment.toString(),
+              );
+              const preview = attending.page.waitForResponse(
+                (r) => r.url() === staffOrigin + '/contact-review',
+              );
+              await attending.page
+                .getByRole('button', { name: 'Review', exact: true })
+                .click();
+              assert.equal(
+                (await preview).status(),
+                200,
+                'staff could not review this record',
+              );
+              const done = attending.page.waitForResponse(
+                (r) => r.url() === staffOrigin + '/finish',
+              );
+              await attending.page
+                .getByRole('button', { name: 'Confirm with passkey' })
+                .click();
+              const confirmation = await done;
+              assert.equal(
+                confirmation.status(),
+                200,
+                'the staff confirmation did not commit',
+              );
+              return (await confirmation.json()) as {
+                contactEnrollment?: string;
+                contactInvitation?: string;
+                revoked?: boolean;
+              };
+            };
+            const contactBrowser = async (
+              record: string,
+              action = 'enroll-start',
+            ) => {
+              const { ctx, page } = await passkeyBrowser();
+              const enrollment = await confirm(action, record);
               assert.ok(enrollment.contactEnrollment);
               await page.goto(enrollment.contactEnrollment);
               assert.equal(new URL(page.url()).hash, '');
@@ -144,7 +256,21 @@ test(
             };
             const first = await contactBrowser(f.job.recordId),
               second = await contactBrowser(f.other.recordId);
-            const invited = await f.issue();
+            const issued = await confirm(
+              'issue',
+              f.job.recordId,
+              f.publication.versionId,
+            );
+            assert.ok(issued.contactInvitation);
+            const invited = {
+              url: issued.contactInvitation,
+              claims: f.identity.invitations.read(
+                new URLSearchParams(
+                  new URL(issued.contactInvitation).hash.slice(1),
+                ).get('invite'),
+                origin,
+              ),
+            };
             await second.page.goto(invited.url);
             const refused = second.page.waitForResponse(
               (r) => r.url() === origin + '/finish',
@@ -176,10 +302,10 @@ test(
             assert.equal(response.headers()['content-type'], 'application/pdf');
             assert.equal(await f.events(invited.claims.grant, 'disclose'), 1);
             assert.ok(response.headers()['x-access-receipt']);
-            await f.staffAction(
+            await confirm(
               'revoke',
               f.job.recordId,
-              null,
+              undefined,
               invited.claims.grant,
             );
             const retry = first.page.waitForResponse(
@@ -201,6 +327,26 @@ test(
               ).status(),
               403,
             );
+            assert.equal(
+              (
+                await first.page.request.get(staffOrigin + '/customer-links')
+              ).status(),
+              403,
+            );
+            const recovered = await contactBrowser(f.job.recordId, 'recover');
+            const replacement = await confirm(
+              'issue',
+              f.job.recordId,
+              f.publication.versionId,
+            );
+            assert.ok(replacement.contactInvitation);
+            await recovered.page.goto(replacement.contactInvitation);
+            await recovered.page
+              .getByRole('button', { name: 'Continue with passkey' })
+              .click();
+            await recovered.page
+              .getByRole('heading', { name: f.link.label })
+              .waitFor();
             assert.equal(
               (await first.ctx.cookies(staffOrigin)).some(
                 (c) => c.name === '__Host-contact-session',

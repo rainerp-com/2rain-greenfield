@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "packet": "X14-CUSTOMER-LINKS-S1",
+  "entries": [
+    {
+      "name": "x14-named-recipient",
+      "claim": "A verified contact cannot redeem another named contact’s invitation.",
+      "file": "db/migrations/0098_customer_link_views.sql",
+      "original": "(subject IS NOT NULL AND subject<>g.account_id)",
+      "replacement": "(subject IS NOT NULL AND false)",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "forwarded invitation created a contact session"
+        }
+      ]
+    },
+    {
+      "name": "x14-field-disclosure",
+      "claim": "Withdrawal of a published field’s disclosure permission withholds the exact PDF.",
+      "file": "db/migrations/0098_customer_link_views.sql",
+      "original": "WHERE NOT platform.document_granted(g.company_id::text,replace(f->>'fieldId',':field.',':permission.customer_disclose_'),f->>'fieldId')",
+      "replacement": "WHERE false AND NOT platform.document_granted(g.company_id::text,replace(f->>'fieldId',':field.',':permission.customer_disclose_'),f->>'fieldId')",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "reclassified job note disclosed the private marker"
+        }
+      ]
+    },
+    {
+      "name": "x14-one-redemption",
+      "claim": "Concurrent redemptions create one session.",
+      "file": "db/migrations/0098_customer_link_views.sql",
+      "original": "grant_id uuid NOT NULL UNIQUE, handle_digest bytea PRIMARY KEY",
+      "replacement": "grant_id uuid NOT NULL, handle_digest bytea PRIMARY KEY",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "two redemptions created more than one session"
+        }
+      ]
+    },
+    {
+      "name": "x14-access-audit",
+      "claim": "A committed access event accompanies every successful disclosure.",
+      "file": "db/migrations/0098_customer_link_views.sql",
+      "original": "receipt:=platform.contact_grant_event(g,'disclose',g.account_id,s.authentication_id);",
+      "replacement": "receipt:=gen_random_uuid();",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "a delivered PDF has no committed access event"
+        }
+      ]
+    },
+    {
+      "name": "x14-association",
+      "claim": "Changing the stored named contact immediately prevents further reads.",
+      "file": "db/migrations/0098_customer_link_views.sql",
+      "original": "(binding.entity,binding.contact_type,binding.contact_id,binding.release_id,binding.fence)",
+      "replacement": "(binding.entity,binding.contact_type,a.contact_id,binding.release_id,binding.fence)",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "a reassigned recipient still received the publication"
+        }
+      ]
+    },
+    {
+      "name": "x14-reader-scope",
+      "claim": "The contact reader enforces its deployment tenant and environment alongside the opaque handle.",
+      "file": "db/migrations/0098_customer_link_views.sql",
+      "original": "DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; BEGIN\n  SELECT * INTO s FROM platform.contact_sessions WHERE (tenant_id,environment_id,handle_digest)=(t,e,handle);\n  IF NOT FOUND THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  IF g.grant_id IS NULL THEN",
+      "replacement": "DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; BEGIN\n  SELECT * INTO s FROM platform.contact_sessions WHERE (t,e) IS NOT NULL AND handle_digest=handle;\n  IF NOT FOUND THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  IF g.grant_id IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "contact session crossed its deployment scope"
+        }
+      ]
+    },
+    {
+      "name": "x14-revocation",
+      "claim": "Revoked grants cannot disclose again, including a superseded predecessor.",
+      "file": "db/migrations/0098_customer_link_views.sql",
+      "original": "OR g.revoked_at IS NOT NULL OR",
+      "replacement": "OR false OR",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "reissued predecessor returned bytes"
+        }
+      ]
+    },
+    {
+      "name": "x14-account-recovery",
+      "claim": "Attended recovery invalidates prior sessions by account generation.",
+      "file": "db/migrations/0098_customer_link_views.sql",
+      "original": "OR a.generation<>g.generation OR",
+      "replacement": "OR false OR",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "recovered account kept an old session"
+        }
+      ]
+    },
+    {
+      "name": "x14-expiry",
+      "claim": "The live grant expiry bounds even an existing session.",
+      "file": "db/migrations/0098_customer_link_views.sql",
+      "original": "IF observed IS NULL OR observed<g.issued_at OR observed>=g.expires_at THEN RETURN NULL;",
+      "replacement": "IF observed IS NULL OR observed<g.issued_at THEN RETURN NULL;",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "expired grant returned bytes"
+        }
+      ]
+    },
+    {
+      "name": "x14-release-fence",
+      "claim": "An A to B to A release change cannot revive old access.",
+      "file": "db/migrations/0098_customer_link_views.sql",
+      "original": "(g.entity_id,a.contact_type,a.contact_id,g.release_id,g.fence)",
+      "replacement": "(g.entity_id,a.contact_type,a.contact_id,g.release_id,binding.fence)",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "rollback revived an earlier customer grant"
+        }
+      ]
+    },
+    {
+      "name": "x14-restore",
+      "claim": "Retaining immutable evidence on restore cannot revive an old session.",
+      "file": "db/migrations/0098_customer_link_views.sql",
+      "original": "AND r.restore_generation=g.restore_generation FOR SHARE",
+      "replacement": "AND epoch=r.restore_generation FOR SHARE",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "new restore generation admitted a retained session"
+        }
+      ]
+    },
+    {
+      "name": "x14-scan-rejection",
+      "claim": "Rejected bytes never create a document version.",
+      "file": "apps/api/src/staged-scanner-worker.ts",
+      "original": "clean = verdict.clean;",
+      "replacement": "clean = true;",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "the independent scanner withholds rejected and unscanned publications"
+        }
+      ]
+    }
+  ]
+}

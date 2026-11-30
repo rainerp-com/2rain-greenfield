@@ -6,16 +6,29 @@ import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 
+async function verify(behavior: string, run: () => Promise<void>) {
+  try {
+    await run();
+  } catch (error) {
+    throw new Error(
+      behavior +
+        ' · ' +
+        (error instanceof Error ? error.message : String(error)),
+      { cause: error },
+    );
+  }
+}
+
 test(
   'one named contact reads one published version',
   { timeout: 600000 },
-  async (t) => {
+  async () => {
     await withCustomerLink('contact-view', async (f) => {
       await f.enroll();
       await f.enroll(f.other.recordId);
       const recipient = await f.account(f.morgan),
         other = await f.account(f.taylor);
-      await t.test(
+      await verify(
         'the independent scanner withholds rejected and unscanned publications',
         async () => {
           assert.ok(
@@ -77,11 +90,12 @@ test(
         },
       );
       const invitation = await f.issue();
-      await t.test('forwarded invitation creates zero sessions', async () => {
-        await f.redeem(invitation, other);
+      await verify('forwarded invitation creates zero sessions', async () => {
+        const forwarded = await f.issue();
+        await f.redeem(forwarded, other);
         const sessions = await f.pool.query(
           'SELECT FROM platform.contact_sessions WHERE grant_id=$1',
-          [invitation.claims.grant],
+          [forwarded.claims.grant],
         );
         assert.equal(
           sessions.rowCount,
@@ -95,7 +109,7 @@ test(
       await assert.rejects(
         f.issue(f.job.recordId, f.otherPublication.versionId),
       );
-      await t.test(
+      await verify(
         'one named person enrolled in two companies has separate accounts',
         async () => {
           const companyRecord = await f.world.invoke('legal_entity_create', {
@@ -124,7 +138,7 @@ test(
           assert.equal(await f.events(invitation.claims.grant, 'disclose'), 0);
         },
       );
-      await t.test(
+      await verify(
         'staff activity follows the record and company',
         async () => {
           const access = async (co: string, record: string) =>
@@ -178,7 +192,7 @@ test(
         f.reader.query('SELECT * FROM platform.document_blobs'),
         { code: '42501' },
       );
-      await t.test(
+      await verify(
         'withdrawn publication field returns zero bytes',
         async () => {
           const perm = f.statusField.replace(
@@ -209,7 +223,7 @@ test(
           }
         },
       );
-      await t.test(
+      await verify(
         'reassignment of the stored contact withholds an existing session',
         async () => {
           const setRecipient = async (recipient: string) => {
@@ -257,7 +271,7 @@ test(
           assert.equal(await f.events(invitation.claims.grant, 'disclose'), 1);
         },
       );
-      await t.test(
+      await verify(
         'the reader fixes tenant and environment at its own boundary',
         async () => {
           for (const [tenant, env] of [
@@ -277,7 +291,7 @@ test(
           }
         },
       );
-      await t.test('failed audit withholds the publication', async () => {
+      await verify('failed audit withholds the publication', async () => {
         await f.pool.query(
           `CREATE FUNCTION public.fail_contact_access() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected audit failure'; END $$`,
         );
@@ -294,7 +308,7 @@ test(
         assert.equal(await f.events(invitation.claims.grant, 'disclose'), 1);
       });
       assert.equal((await f.read(handle, randomUUID())).rowCount, 0);
-      await t.test('one active predecessor yields one successor', async () => {
+      await verify('one active predecessor yields one successor', async () => {
         const replacements = await Promise.allSettled([
           f.issue(
             f.job.recordId,
@@ -347,7 +361,7 @@ test(
         0,
         'expired grant returned bytes',
       );
-      await t.test(
+      await verify(
         'a round trip to the original release keeps the old grant fenced',
         async () => {
           const issued = await f.issue(),

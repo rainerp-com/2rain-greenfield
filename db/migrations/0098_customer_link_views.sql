@@ -231,6 +231,35 @@ REVOKE ALL ON FUNCTION platform.contact_recipient(uuid,uuid,uuid,text,uuid,uuid)
 GRANT EXECUTE ON FUNCTION platform.contact_redeem(uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,text,timestamptz,bytea,uuid) TO north_star_identity;
 GRANT EXECUTE ON FUNCTION platform.contact_read(uuid,uuid,bytea,uuid) TO north_star_contact;
 
+-- Use the released Record title and its governed query to label an attended handoff.
+CREATE FUNCTION platform.contact_record_caption(t uuid,e uuid,co uuid,entity text,record_key uuid,release_key uuid)
+RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE app jsonb:=platform.document_app(t,e,release_key); target jsonb; column_name text; caption text; scope text; BEGIN
+  SELECT value INTO target FROM jsonb_array_elements(platform.document_storage(t,e)->'entities') WHERE value->>'entityId'=entity;
+  scope:=CASE WHEN target ? 'legalEntity' THEN co::text ELSE 'shared' END;
+  IF platform.document_fields(scope,entity,'view',release_key) IS NULL THEN RETURN NULL; END IF;
+  SELECT col->>'physicalName' INTO column_name FROM jsonb_array_elements(app->'surfaces') surface,
+    jsonb_array_elements(app->'queries') q,jsonb_array_elements(surface #> '{composition,fields}') display,
+    jsonb_array_elements(target->'columns') col,jsonb_array_elements(app->'fields') f
+    WHERE surface->>'surfaceRole'='record' AND surface->>'lifecycle'='active' AND q->>'tier'='q0' AND q->>'queryType'='get'
+      AND q->>'lifecycle'='active' AND NOT q ? 'readModel'
+      AND q #>> '{sourceEntity,targetId}'=entity AND q->>'queryId'=surface #>> '{dataSource,targetId}'
+      AND q #>> '{filter,kind}'='booleanPredicate' AND q #> '{filter,value}'='true'::jsonb
+      AND platform.document_granted(scope,q #>> '{permission,targetId}',entity)
+      AND display->>'columnId'=surface #>> '{composition,presentation,header,title}'
+      AND col->>'canonicalFieldId'=display->>'field' AND f->>'fieldId'=display->>'field'
+      AND f->>'lifecycle'='active' AND f->>'classification' IN ('public','internal')
+      AND f #>> '{fieldType,kind}'='textFieldType'
+      AND EXISTS(SELECT FROM jsonb_array_elements(q->'selections') sel WHERE sel #>> '{field,targetId}'=display->>'field')
+    ORDER BY surface->>'surfaceId' LIMIT 1;
+  IF column_name IS NULL THEN RETURN NULL; END IF;
+  EXECUTE format('SELECT left(%I,160) FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND %I=$3 AND %I IS NULL%s',
+    column_name,target->>'physicalTableName',target #>> '{recordIdentity,column}',target #>> '{archive,archivedAtColumn}',
+    CASE WHEN scope='shared' THEN '' ELSE format(' AND %I=$4',target #>> '{legalEntity,column}') END)
+    INTO caption USING t,e,record_key,co;
+  RETURN caption; END $$;
+REVOKE ALL ON FUNCTION platform.contact_record_caption(uuid,uuid,uuid,text,uuid,uuid) FROM PUBLIC;
+
 -- Identity-only staff preparation and commit use the same server-resolved terms.
 CREATE FUNCTION platform.contact_staff_terms(t uuid,e uuid,staff bytea,co uuid,definition text,
   record_key uuid,version_key uuid,action text,prior uuid,epoch uuid)
@@ -275,7 +304,8 @@ DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.cont
     g.version_id:=version_key; g.digest:=publication.digest; g.release_id:=binding.release_id;
     IF NOT platform.contact_version_allowed(g,binding.link) THEN RETURN NULL; END IF; END IF;
   RETURN jsonb_build_object('action',action,'issuer',actor,'company',co,'contactType',binding.contact_type,
-    'recipient',binding.contact_id,'account',a.account_id,'generation',a.generation,'label',binding.link->>'label',
+    'recipient',binding.contact_id,'recipientLabel',platform.contact_record_caption(t,e,co,binding.contact_type,binding.contact_id,binding.release_id),
+    'recordLabel',platform.contact_record_caption(t,e,co,binding.entity,record_key,binding.release_id),'account',a.account_id,'generation',a.generation,'label',binding.link->>'label',
     'definition',definition,'entity',binding.entity,'record',record_key,'version',publication.version_id,'file',publication.file_name,
     'digest',publication.digest,'release',binding.release_id,'fence',binding.fence,'predecessor',prior,
     'hours',(binding.link->>'maximumLifetimeHours')::integer,'restore',epoch); END $$;

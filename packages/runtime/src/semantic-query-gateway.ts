@@ -2233,6 +2233,9 @@ export function registeredSemanticQueryFromPinnedView(
       ...(Object.hasOwn(payload, 'dateTimeBindings')
         ? ['dateTimeBindings']
         : []),
+      ...(Object.hasOwn(payload, 'customerLinks')
+        ? ['customerLinks', 'contactTasks']
+        : []),
       ...(Object.hasOwn(payload, 'documentBindings')
         ? ['documentBindings']
         : []),

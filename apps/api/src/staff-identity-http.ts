@@ -36,14 +36,15 @@ const takeFragment=()=>{
   fragment=new URLSearchParams(location.hash.slice(1));
   history.replaceState(null,'',location.pathname);
   status.replaceChildren();
-};
-takeFragment();
+  reviewed=undefined;
 if(form.elements.contactAction){
   for(const key of ['company','definition','record','version','predecessor']){
-    const val=fragment.get(key);if(val && form.elements[key])form.elements[key].value=val;
+    const val=fragment.get(key);if(form.elements[key])form.elements[key].value=val||'';
   }
   if(fragment.has('action'))form.elements.contactAction.value=fragment.get('action');
 }
+};
+takeFragment();
 window.addEventListener('hashchange',takeFragment);
 const post=async(path,body)=>{
   const res=await fetch(path,{method:'POST',credentials:'same-origin',redirect:'error',
@@ -69,8 +70,8 @@ form.addEventListener('submit',async event=>{
       if(action==='contact-review'){
         reviewed=undefined;const result=await post('/contact-review',{choice});
         const terms=document.querySelector('#terms');terms.replaceChildren();
-        for(const [label,value] of Object.entries({Action:result.terms.action,Company:result.terms.company,Recipient:result.terms.recipient,
-          Record:result.terms.record,Publication:result.terms.file,Version:result.terms.version,Expires:new Date(result.deadline*1000).toISOString()})){
+        for(const [label,value] of Object.entries({Action:result.terms.action,Company:result.terms.company,Recipient:[result.terms.recipientLabel,result.terms.recipient].filter(Boolean).join(' · '),
+          Record:[result.terms.recordLabel,result.terms.record].filter(Boolean).join(' · '),Publication:result.terms.file,Version:result.terms.version,Expires:new Date(result.deadline*1000).toISOString()})){
           if(value==null)continue;const p=document.createElement('p');p.textContent=label+' · '+value;terms.append(p);
         }
         reviewed={choice,reviewed:result.reviewed,deadline:result.deadline};document.querySelector('[value=contact]').disabled=false;return;
