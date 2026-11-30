@@ -1775,7 +1775,7 @@ function expectedLineEffects(
     postingRoles: declared
       ? new Set([declared.role])
       : line.transactionType === binding.transactionShipmentType &&
-      binding.movementPostingRoleShipment
+          binding.movementPostingRoleShipment
         ? new Set([binding.movementPostingRoleShipment])
         : line.transactionType === binding.transactionReceiptType &&
             binding.movementPostingRoleReceipt
@@ -1802,13 +1802,15 @@ function recognizedTransactionType(
   binding: ReconciliationStorageBinding,
   transactionType: string,
 ): boolean {
-  return [
-    binding.transactionAdjustmentType,
-    binding.transactionCountCorrectionType,
-    binding.transactionReceiptType,
-    binding.transactionShipmentType,
-    binding.transactionTransferType,
-  ].includes(transactionType) || binding.documentTypes.has(transactionType);
+  return (
+    [
+      binding.transactionAdjustmentType,
+      binding.transactionCountCorrectionType,
+      binding.transactionReceiptType,
+      binding.transactionShipmentType,
+      binding.transactionTransferType,
+    ].includes(transactionType) || binding.documentTypes.has(transactionType)
+  );
 }
 
 interface RecognizedAnchorParameters {

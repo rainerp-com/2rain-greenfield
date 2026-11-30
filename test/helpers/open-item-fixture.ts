@@ -777,7 +777,9 @@ export function compileOpenItems(
 /** The installable compiled application for the fixture package. */
 export function openItemApplication(options: OpenItemOptions = {}) {
   return applicationFromFixture(
-    options.customize ? openItemCustomized(options.customize) : openItemAuthored(options),
+    options.customize
+      ? openItemCustomized(options.customize)
+      : openItemAuthored(options),
   );
 }
 
