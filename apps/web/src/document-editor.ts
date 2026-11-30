@@ -108,6 +108,7 @@ type Buffer = {
   release: string;
   scope: string | null;
   definition: SurfaceDocumentEditor;
+  defaultDay: Date | undefined;
   recordId: string | null;
   openedRecordId: string | null;
   completedLocation: string | null;
@@ -241,17 +242,14 @@ const withDefaults = (
   draft: DraftRow,
   fields: SurfaceDocumentEditor['headerFields'],
   now: Date,
-  calendar?: { fields: ReadonlySet<string>; day: string | undefined },
+  defaultDay: Date | undefined,
 ): DraftRow => {
   if (draft.record) return draft;
   for (const field of fields) {
-    const calendarDefault =
-      calendar?.fields.has(field.fieldId) &&
-      field.defaultDaysFromToday !== undefined;
-    const fallback = calendarDefault
-      ? calendar?.day &&
-        declaredDefault(field, new Date(calendar.day + 'T00:00:00Z'))
-      : declaredDefault(field, now);
+    const fallback =
+      field.defaultDaysFromToday === undefined
+        ? declaredDefault(field, now)
+        : defaultDay && declaredDefault(field, defaultDay);
     if (fallback !== undefined && draft.values[field.fieldId] === undefined)
       draft.values[field.fieldId] = fallback;
   }
@@ -449,19 +447,21 @@ async function editorResponse(
   if (submission?.draftSession) {
     buffer = continuation!;
   } else {
-    const datedFields = new Set(
-      dated.map((rule) => rule.selectionPolicy!.headerDateFieldId),
-    );
     const needsDay =
-      !current &&
-      definition.headerFields.some(
-        (f) =>
-          datedFields.has(f.fieldId) && f.defaultDaysFromToday !== undefined,
-      );
+      (!current &&
+        definition.headerFields.some(
+          (f) => f.defaultDaysFromToday !== undefined,
+        )) ||
+      definition.lineFields.some((f) => f.defaultDaysFromToday !== undefined);
     const day =
       needsDay && scope
         ? await gateways.companyCivilDay?.(view, scope, now)
         : undefined;
+    const defaultDay = scope
+      ? day
+        ? new Date(day + 'T00:00:00Z')
+        : undefined
+      : now;
     buffer = {
       id: randomUUID(),
       owner: workspacePrincipalKey(view),
@@ -471,10 +471,13 @@ async function editorResponse(
       recordId,
       openedRecordId: recordId,
       completedLocation: null,
-      header: withDefaults(row(current), definition.headerFields, now, {
-        fields: datedFields,
-        day,
-      }),
+      defaultDay,
+      header: withDefaults(
+        row(current),
+        definition.headerFields,
+        now,
+        defaultDay,
+      ),
       lines: [],
       pending: null,
       saveThen:
@@ -513,7 +516,10 @@ async function editorResponse(
           })),
         )
       ).map((value) => row(value));
-    else buffer.lines.push(withDefaults(row(), definition.lineFields, now));
+    else
+      buffer.lines.push(
+        withDefaults(row(), definition.lineFields, now, buffer.defaultDay),
+      );
     buffers.set(buffer.id, buffer);
   }
   const manualValue = (draft: DraftRow, id: string) => {
@@ -2984,7 +2990,12 @@ async function editorResponse(
               submission.draftAction === 'add' &&
               buffer.lines.length < 40
             ) {
-              const added = withDefaults(row(), definition.lineFields, now);
+              const added = withDefaults(
+                row(),
+                definition.lineFields,
+                now,
+                buffer.defaultDay,
+              );
               buffer.lines.push(added);
               const first = definition.lineFields[0];
               if (first) buffer.focus = controlId(added.id, first.fieldId);
@@ -3930,6 +3941,23 @@ function plan(
         if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) value += ':00';
         if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(value))
           value += temporal.precision === 'millisecond' ? '.000Z' : 'Z';
+        // A datetime-local control can echo the untouched day default with
+        // minute or second precision. Keep its civil meaning on the wire.
+        if (
+          !row.record &&
+          buffer.defaultDay &&
+          field.defaultDaysFromToday !== undefined &&
+          dated.some(
+            (r) => r.selectionPolicy?.headerDateFieldId === field.fieldId,
+          )
+        ) {
+          const fallback = declaredDefault(field, buffer.defaultDay);
+          if (
+            typeof fallback === 'string' &&
+            Date.parse(value) === Date.parse(fallback)
+          )
+            value = fallback.slice(0, 10);
+        }
       }
       values[field.fieldId] =
         row.record &&

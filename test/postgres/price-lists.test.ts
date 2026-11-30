@@ -9,6 +9,7 @@ import { parseCompiledApplication } from '../../packages/postgres-provider/src/c
 import { compileWorkflowUnattendedOperations } from '../../packages/postgres-provider/src/workflow-verification.js';
 import {
   ModuleRuntimeInterpreterError,
+  PostgresModuleRuntimeInterpreter,
   readResolvedValue,
   validateSelectionSources,
 } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
@@ -18,7 +19,14 @@ import {
   quoteFulfillmentIdentifier as quote,
 } from '../../packages/postgres-provider/src/fulfillment.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
-import { copyRelationFixtureRow } from '../helpers/composed-application-suite.js';
+import {
+  copyRelationFixtureRow,
+  connectionUrl,
+  createRuntime,
+} from '../helpers/composed-application-suite.js';
+import { withEphemeralPostgres } from '../helpers/postgres.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import { ReleaseVerificationIntegrityError } from '../../packages/postgres-provider/src/release-verification-service.js';
 
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { workspaceRestricted } from '../../apps/web/src/workspace-entry.js';
@@ -52,7 +60,7 @@ async function renderEditor(
     currency: string;
     quantity: string;
     now?: Date;
-    saveDefault?: boolean;
+    saveDefault?: 'declared' | 'omitted';
     removeSource?: () => Promise<void>;
   },
 ) {
@@ -60,9 +68,27 @@ async function renderEditor(
     fixture.app.runtime;
   return entry.run({ headers: {} }, async (view) => {
     const surfaces = readCompiledSurfaceManifest(view).surfaces;
-    const form = surfaces.find(
+    const compiledForm = surfaces.find(
       (s) => s.surfaceId === ns + ':surface.sales_order_form',
     )!;
+    // Exercise both valid presentations against the same operations and clock.
+    const editor = compiledForm.documentEditor!;
+    const form =
+      selection?.saveDefault === 'omitted'
+        ? {
+            ...compiledForm,
+            documentEditor: {
+              ...editor,
+              headerFields: editor.headerFields.map((field) => {
+                if (field.fieldId !== ns + ':field.sales_order_order_date')
+                  return field;
+                const { dateOnly, ...rest } = field;
+                assert.equal(dateOnly, true);
+                return rest;
+              }),
+            },
+          }
+        : compiledForm;
     const url = new URL('http://fixture.local/');
     if (recordId) url.searchParams.set('record', recordId);
     const render = async (submission: Record<string, string> | null) => {
@@ -95,7 +121,22 @@ async function renderEditor(
     };
     const hidden = (name: string, form = html) =>
       new RegExp('name="' + name + '" value="([^"]+)"').exec(form)![1]!;
+    const postedDefaults: Record<string, string> = {};
+    if (selection.saveDefault) {
+      for (const local of [
+        'sales_order_order_date',
+        'sales_order_requested_date',
+      ]) {
+        const name = inputName(local);
+        const tag = [...html.matchAll(/<input\b[^>]*>/gu)].find(([input]) =>
+          input.includes(`name="${name}"`),
+        );
+        assert.ok(tag);
+        postedDefaults[name] = /value="([^"]+)"/u.exec(tag[0])![1]!;
+      }
+    }
     const preview = await render({
+      ...postedDefaults,
       draftSession: hidden('draftSession'),
       draftVersion: hidden('draftVersion'),
       draftAction: 'refresh',
@@ -138,6 +179,7 @@ async function renderEditor(
         head = entity('sales_order');
       const result = await fixture.pool.query(
         `SELECT h.${quote(fulfillmentColumn(head, 'sales_order_pricing_date'))}::text AS day,
+          (h.${quote(fulfillmentColumn(head, 'sales_order_requested_date'))} AT TIME ZONE 'UTC')::date - h.${quote(fulfillmentColumn(head, 'sales_order_pricing_date'))} AS delivery_days,
           l.${quote(fulfillmentColumn(line, 'sales_order_line_unit_price'))}::text AS price
          FROM ${fulfillmentTable(head)} h JOIN ${fulfillmentTable(line)} l ON
            l.${quote(target.relations.find((r) => r.relationId === ns + ':relation.sales_order_line_order')!.relationColumn.physicalName)}=h.record_id
@@ -148,6 +190,11 @@ async function renderEditor(
         result.rows.map((r) => [r.day, textDecimal(r.price)]),
         [['2020-04-17', '7']],
         'saved order lost its company civil day',
+      );
+      assert.equal(
+        result.rows[0]?.delivery_days,
+        21,
+        'delivery default lost its 21-day interval',
       );
     }
     if (selection.removeSource) {
@@ -171,7 +218,7 @@ async function renderEditor(
 test(
   'G15 prices and evidence follow the declared sources through the generic record effect',
   { timeout: 300_000 },
-  async () => {
+  async (t) => {
     await withOrderEntryFixture(async (fixture) => {
       const tenant = (
         local: string,
@@ -807,16 +854,19 @@ test(
           'instant was not captured as the company civil date',
         );
       }
-      assert.equal(
-        await renderEditor(fixture, undefined, {
-          currency: 'CAD',
-          quantity: '4',
-          now: new Date('2020-04-18T02:00:00Z'),
-          saveDefault: true,
-        }),
-        '7',
-        'the new order preview used the UTC day',
-      );
+      // 02:00 UTC on April 18 is 20:00 on April 17 in Edmonton.
+      for (const saveDefault of ['declared', 'omitted'] as const) {
+        assert.equal(
+          await renderEditor(fixture, undefined, {
+            currency: 'CAD',
+            quantity: '4',
+            now: new Date('2020-04-18T02:00:00Z'),
+            saveDefault,
+          }),
+          '7',
+          'the new order preview used the UTC day',
+        );
+      }
       const twin = await list(
         'TWIN',
         'cad',
@@ -959,6 +1009,11 @@ test(
       const collisionLine = await create(collision.recordId, '1');
       const lineEntity = entity('sales_order_line');
       const headerEntity = entity('sales_order');
+      const archivedTwin = await fixture.invoke('sales_order_line_archive', {
+        recordId: collisionLine.recordId,
+        expectedRevision: collisionLine.revision,
+      });
+      assert.ok(archivedTwin.readBack?.archived);
       await copyRelationFixtureRow(
         fixture.pool,
         headerEntity.physicalTableName,
@@ -973,12 +1028,32 @@ test(
             'G15-COLLISION',
         },
       );
-      const otherLine = randomUUID();
       await copyRelationFixtureRow(
         fixture.pool,
         lineEntity.physicalTableName,
         collisionLine.recordId,
-        { record_id: otherLine, legal_entity_id: foreignCompany },
+        { legal_entity_id: foreignCompany, archived_at: null },
+      );
+      const twins = async () =>
+        (
+          await fixture.pool.query(
+            `SELECT legal_entity_id, revision, archived_at IS NOT NULL AS archived,
+                ${quote(fulfillmentColumn(lineEntity, 'sales_order_line_ordered_quantity'))}::text AS quantity
+           FROM ${fulfillmentTable(lineEntity)} WHERE record_id=$1 ORDER BY legal_entity_id`,
+            [collisionLine.recordId],
+          )
+        ).rows;
+      const beforeEditTwins = await twins();
+      assert.deepEqual(
+        beforeEditTwins.map((r) => [
+          r.legal_entity_id,
+          Number(r.revision),
+          r.archived,
+        ]),
+        [
+          [fixture.scope, archivedTwin.readBack.revision, true],
+          [foreignCompany, archivedTwin.readBack.revision, false],
+        ],
       );
       await assert.rejects(
         fixture.create(
@@ -998,9 +1073,59 @@ test(
         'line create accepted another company’s draft',
       );
       await assert.rejects(
-        update({ recordId: otherLine, revision: 1 }, { ordered_quantity: '2' }),
+        update(archivedTwin.readBack, { ordered_quantity: '2' }),
         refused('MODULE_OPERATION_PRECONDITION_REFUSED'),
         'line edit accepted another company’s draft',
+      );
+      assert.deepEqual(await twins(), beforeEditTwins);
+      // Insert a second live match on a separate connection after the writer
+      // has locked and authorized A. Its UPDATE must still affect only A.
+      const racing = await create(collision.recordId, '1');
+      const executor = PostgresModuleRuntimeInterpreter.prototype;
+      const execute = executor.executeWithRecordCompany;
+      const seam = t.mock.method(
+        executor,
+        'executeWithRecordCompany',
+        function (
+          this: PostgresModuleRuntimeInterpreter,
+          ...[request, authorize]: Parameters<typeof execute>
+        ) {
+          return execute.call(this, request, async (owner) => {
+            const epoch = await authorize(owner);
+            assert.equal(owner, fixture.scope);
+            await copyRelationFixtureRow(
+              fixture.pool,
+              lineEntity.physicalTableName,
+              racing.recordId,
+              { legal_entity_id: foreignCompany },
+            );
+            return epoch;
+          });
+        },
+      );
+      try {
+        await assert.doesNotReject(
+          update(racing, { ordered_quantity: '2' }),
+          'an edit matched a line inserted after authorization',
+        );
+      } finally {
+        seam.mock.restore();
+      }
+      const afterRace = await fixture.pool.query(
+        `SELECT legal_entity_id, revision, ${quote(fulfillmentColumn(lineEntity, 'sales_order_line_ordered_quantity'))}::text AS quantity
+           FROM ${fulfillmentTable(lineEntity)} WHERE record_id=$1 ORDER BY legal_entity_id`,
+        [racing.recordId],
+      );
+      assert.deepEqual(
+        afterRace.rows.map((r) => [
+          r.legal_entity_id,
+          Number(r.revision),
+          textDecimal(r.quantity),
+        ]),
+        [
+          [fixture.scope, racing.revision + 1, '2'],
+          [foreignCompany, racing.revision, '1'],
+        ],
       );
       const errors: string[] = [];
       for (const parent of [foreignOrder, randomUUID()]) {
@@ -1364,6 +1489,47 @@ test(
       0,
       0,
       datedProgressApplication(),
+    );
+  },
+);
+
+test(
+  'verification refuses a create read-back that omits the ranked source revision',
+  { timeout: 300_000 },
+  async () => {
+    const authored = JSON.parse(
+      readFileSync('apps/web/release/app.authored.json', 'utf8'),
+    );
+    const get = authored.queries.find(
+      (q: { queryId: string }) =>
+        q.queryId === ns + ':query.sales_order_line_get',
+    );
+    const revision = field('price_source_revision');
+    const selections = get.selections.filter(
+      (s: { field: { targetId: string } }) => s.field.targetId !== revision,
+    );
+    assert.equal(selections.length, get.selections.length - 1);
+    get.selections = selections;
+    const candidate = rentalApplication(authored, []);
+    await withEphemeralPostgres(
+      'g15-missing-revision',
+      async ({ connection }) => {
+        await assert.rejects(
+          async () => {
+            const runtime = await createRuntime(
+              candidate,
+              connectionUrl(connection),
+              'g15-missing-revision',
+            );
+            await runtime.close();
+          },
+          (error: unknown) =>
+            error instanceof ReleaseVerificationIntegrityError &&
+            error.code === 'VERIFICATION_SOURCE_REVISION_MISSING' &&
+            error.message.includes(revision),
+          'verification admitted a missing source revision',
+        );
+      },
     );
   },
 );

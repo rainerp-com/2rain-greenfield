@@ -2487,6 +2487,21 @@ class SemanticVerificationExecutor {
     if (computed.length) {
       const readBack = isRecord(created.readBack) ? created.readBack : null;
       const stored = isRecord(readBack?.values) ? readBack.values : {};
+      for (const rule of operation.inputContract.resolvedValues ?? []) {
+        const revisionId = rule.selectionPolicy?.sourceRevisionFieldId;
+        // The exclusion probe arranges a ranked hit. It needs the actual
+        // numeric revision to search for, even on a narrowed create read-back.
+        if (
+          revisionId &&
+          (stored[revisionId] === undefined ||
+            (revisionId === excludedField &&
+              !/^[1-9]\d*$/u.test(String(stored[revisionId]))))
+        )
+          throw failure(
+            'VERIFICATION_SOURCE_REVISION_MISSING',
+            `create read-back did not supply the source revision for ${revisionId}`,
+          );
+      }
       base = Object.freeze({
         ...arranged,
         values: Object.freeze({

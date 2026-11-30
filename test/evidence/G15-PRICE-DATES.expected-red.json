@@ -240,7 +240,7 @@
       "name": "g15-default-civil-day",
       "claim": "The untouched preview and saved order use the company day at the request instant.",
       "file": "apps/web/src/document-editor.ts",
-      "original": "declaredDefault(field, new Date(calendar.day + 'T00:00:00Z'))",
+      "original": "defaultDay && declaredDefault(field, defaultDay)",
       "replacement": "declaredDefault(field, now)",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
@@ -287,6 +287,96 @@
           "file": "test/postgres/price-lists.test.ts",
           "name": "G15 prices and evidence follow the declared sources through the generic record effect",
           "expected": "released line lost its winning source revision"
+        }
+      ]
+    },
+    {
+      "name": "g15-edit-child-company",
+      "claim": "The live line takes its own company’s released-parent refusal when an archived twin has the same UUID and revision.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "${editCompanyClause(entity, values, editCompany)}`,",
+      "replacement": "ORDER BY ${quoted(entity.archive.archivedAtColumn)} NULLS LAST LIMIT 1`,",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "line edit accepted another company’s draft"
+        }
+      ]
+    },
+    {
+      "name": "g15-default-date-input",
+      "claim": "A pricing-day default reaches the writer as the previewed civil day even when dateOnly is omitted.",
+      "file": "apps/web/src/document-editor.ts",
+      "original": "value = fallback.slice(0, 10);",
+      "replacement": "value = fallback;",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "saved order lost its company civil day"
+        }
+      ]
+    },
+    {
+      "name": "g15-delivery-interval",
+      "claim": "The delivery offset starts from the same company civil day as the order.",
+      "file": "apps/web/src/document-editor.ts",
+      "original": "defaultDay && declaredDefault(field, defaultDay)",
+      "replacement": "defaultDay && declaredDefault(field, field.defaultDaysFromToday === 0 ? defaultDay : now)",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "delivery default lost its 21-day interval"
+        }
+      ]
+    },
+    {
+      "name": "g15-verifier-source-revision",
+      "claim": "Release verification refuses an omitted source revision before a null search can pass.",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "original": "revisionId &&\n          (stored[revisionId] === undefined ||",
+      "replacement": "false && revisionId &&\n          (stored[revisionId] === undefined ||",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^verification refuses a create read-back that omits the ranked source revision$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "verification refuses a create read-back that omits the ranked source revision",
+          "expected": "verification admitted a missing source revision"
+        }
+      ]
+    },
+    {
+      "name": "g15-edit-update-company",
+      "claim": "An edit updates only its authorized company if another live line with the same UUID and revision arrives after authorization.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        ${editCompanyClause(entity, values, input.editCompany)}`,",
+      "replacement": "`,",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "an edit matched a line inserted after authorization"
         }
       ]
     }

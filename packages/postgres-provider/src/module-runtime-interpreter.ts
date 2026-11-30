@@ -217,6 +217,8 @@ interface ArtifactRow {
 }
 
 interface MutationInput {
+  /** Stored owner locked and authorized for this edit, never caller supplied. */
+  editCompany?: string;
   explicitlyEntered?: readonly string[];
   expectedRevision: number | null;
   patch: Readonly<Record<string, ImmutableJsonValue>>;
@@ -856,7 +858,7 @@ export class PostgresModuleRuntimeInterpreter
   ): Promise<SemanticOperationResultEnvelope> {
     let policyVersion = request.policyVersion;
     const surfacePayload = request.view.projections.surface.payload;
-    const parsedInput = parseMutationInput(
+    let parsedInput = parseMutationInput(
       request.definition,
       request.input,
       surfacePayload,
@@ -882,6 +884,7 @@ export class PostgresModuleRuntimeInterpreter
       request.input,
       verifier,
     ];
+    const otherEditOwners: string[] = [];
     let selection:
       (TemplateApplicationSelection & { applied: boolean }) | null = null;
     const progress = request.definition.progress;
@@ -980,7 +983,7 @@ export class PostgresModuleRuntimeInterpreter
                   client,
                   currentStorage,
                   currentEntity,
-                  parsedInput.recordId,
+                  parsedInput,
                   progress.measures.map((m) => m.sourceParentRelation),
                 );
               await requireActiveCreateLegalEntity(
@@ -1027,6 +1030,7 @@ export class PostgresModuleRuntimeInterpreter
                       false,
                       [],
                       true,
+                      numbered.editCompany,
                     )
                   : null;
               const requests = addressInputs.map((c) => {
@@ -1345,11 +1349,12 @@ export class PostgresModuleRuntimeInterpreter
                 addresses: requests.filter((r) => !r.value.pin),
                 owner:
                   requests.length && currentEntity.legalEntity
-                    ? await readRecordCompany(
+                    ? (input.editCompany ??
+                      (await readRecordCompany(
                         client,
                         currentEntity,
                         input.recordId,
-                      )
+                      )))
                     : null,
                 outboxId: ids.outboxId,
                 command: acceptedCommand(
@@ -1524,9 +1529,18 @@ export class PostgresModuleRuntimeInterpreter
           }
           const owner = entity.legalEntity
             ? await withModuleRuntimeRole(client, () =>
-                readRecordCompany(client, entity, parsedInput.recordId),
+                readRecordCompany(
+                  client,
+                  entity,
+                  parsedInput.recordId,
+                  request.definition.effect.kind === 'updateRecordEffect'
+                    ? otherEditOwners
+                    : undefined,
+                ),
               )
             : null;
+          if (owner && request.definition.effect.kind === 'updateRecordEffect')
+            parsedInput = { ...parsedInput, editCompany: owner };
           policyVersion = await withRecordCompanyPolicyClient(
             this.pool,
             client,
@@ -1535,6 +1549,16 @@ export class PostgresModuleRuntimeInterpreter
           );
         },
         async (client, stored) => {
+          // Older receipts do not carry an owner. If a UUID was reused, a
+          // replay may disclose its stored image only to an actor authorized
+          // for every possible owner of that receipt.
+          for (const owner of otherEditOwners)
+            await withRecordCompanyPolicyClient(
+              this.pool,
+              client,
+              request.context,
+              () => authorize!(owner),
+            );
           if (!selection?.applied) return stored;
           const storage = await this.#loadPinnedStorageTarget(client, request);
           const entity = requiredEntity(
@@ -1817,7 +1841,15 @@ async function freezeSelectionHeader(
     patch = { ...patch };
     delete (patch as Record<string, ImmutableJsonValue>)[p.frozenDateFieldId];
     const prior = update
-      ? await loadRawRecord(client, entity, input.recordId, false, [], true)
+      ? await loadRawRecord(
+          client,
+          entity,
+          input.recordId,
+          false,
+          [],
+          true,
+          input.editCompany,
+        )
       : null;
     if (update && !prior)
       throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
@@ -1858,9 +1890,7 @@ async function freezeSelectionHeader(
     const dateType = entity.columns.find(
       (c) => c.canonicalFieldId === p.headerDateFieldId,
     )!.postgresqlType;
-    const company = prior
-      ? await readRecordCompany(client, entity, input.recordId)
-      : input.systemInput?.value;
+    const company = prior ? input.editCompany! : input.systemInput?.value;
     const civil = typeof value === 'string' && isValidIsoDate(value);
     const result =
       dateType === 'date' || civil
@@ -2249,7 +2279,15 @@ async function resolveStoredValues(
   if (!rules?.length) return input;
   const update = definition.effect.kind === 'updateRecordEffect';
   const prior = update
-    ? await loadRawRecord(client, entity, input.recordId, false, [], true)
+    ? await loadRawRecord(
+        client,
+        entity,
+        input.recordId,
+        false,
+        [],
+        true,
+        input.editCompany,
+      )
     : null;
   if (update && !prior)
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
@@ -2257,7 +2295,7 @@ async function resolveStoredValues(
   const values = { ...prior?.values, ...patch };
   const company =
     update && entity.legalEntity
-      ? await readRecordCompany(client, entity, input.recordId)
+      ? input.editCompany!
       : (input.systemInput?.value ?? null);
   for (const rule of rules) {
     const old = prior?.values;
@@ -2405,7 +2443,15 @@ async function deriveStoredDecimals(
   if (!update && definition.effect.kind !== 'createRecordEffect')
     return { input, overflow: null };
   const prior = update
-    ? await loadRawRecord(client, entity, input.recordId, false, [], true)
+    ? await loadRawRecord(
+        client,
+        entity,
+        input.recordId,
+        false,
+        [],
+        true,
+        input.editCompany,
+      )
     : null;
   // A missing row is refused by name when the change is prepared.
   if (update && !prior) return { input, overflow: null };
@@ -2498,14 +2544,16 @@ async function lockTotalledParents(
       parentId = input.relations[relationId] ?? null;
     } else {
       // The existing line row first.
+      const values: unknown[] = [input.recordId];
       const row = await client.query<QueryResultRow>(
         `SELECT ${parentColumn} AS parent_record_id
            FROM north_star_module.${quoted(entity.physicalTableName)}
           WHERE tenant_id = north_star_internal.trusted_tenant_id()
             AND environment_id = north_star_internal.trusted_environment_id()
             AND ${quoted(entity.recordIdentity.column)} = $1
+            ${editCompanyClause(entity, values, input.editCompany)}
           FOR NO KEY UPDATE`,
-        [input.recordId],
+        values,
       );
       // A missing row is refused by name when the change is prepared.
       if (!row.rows[0]) return;
@@ -2513,14 +2561,16 @@ async function lockTotalledParents(
       parentId = typeof value === 'string' ? value : null;
     }
     if (parentId === null) continue;
+    const headerValues: unknown[] = [parentId];
     await client.query(
       `SELECT 1
          FROM north_star_module.${quoted(header.physicalTableName)}
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()
           AND ${quoted(header.recordIdentity.column)} = $1
+          ${header.legalEntity ? editCompanyClause(header, headerValues, input.editCompany) : ''}
         FOR NO KEY UPDATE`,
-      [parentId],
+      headerValues,
     );
     if (kind !== 'createRecordEffect' && kind !== 'restoreRecordEffect')
       continue;
@@ -2547,9 +2597,11 @@ async function readRecordCompany(
   client: PoolClient,
   entity: StorageEntity,
   recordId: string,
+  otherEditOwners?: string[],
 ): Promise<string> {
-  const result = await client.query<{ owner: string }>(
-    `SELECT ${quoted(entity.legalEntity!.column)} AS owner
+  const result = await client.query<{ owner: string; live: boolean }>(
+    `SELECT ${quoted(entity.legalEntity!.column)} AS owner,
+            ${quoted(entity.archive.archivedAtColumn)} IS NULL AS live
        FROM north_star_module.${quoted(entity.physicalTableName)}
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
@@ -2557,9 +2609,22 @@ async function readRecordCompany(
       FOR NO KEY UPDATE`,
     [recordId],
   );
-  if (!result.rows[0])
+  // Update takes only a record ID. Across companies only a unique live row
+  // can be its target. A sole archived row still owns its earlier receipts.
+  const candidates =
+    otherEditOwners && result.rows.length > 1
+      ? result.rows.filter((row) => row.live)
+      : result.rows;
+  if (!candidates[0] || (otherEditOwners && candidates.length !== 1))
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
-  return requiredUuid(result.rows[0].owner, 'stored company');
+  const owner = requiredUuid(candidates[0].owner, 'stored company');
+  if (otherEditOwners)
+    otherEditOwners.push(
+      ...result.rows
+        .filter((row) => row.owner !== owner)
+        .map((row) => row.owner),
+    );
+  return owner;
 }
 
 async function prepareMutation(
@@ -2616,6 +2681,7 @@ async function prepareMutation(
     true,
     [],
     bindings.length > 0,
+    input.editCompany,
   );
   if (!prior) {
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
@@ -3101,7 +3167,7 @@ async function lockProgressSourceParents(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,
-  id: string,
+  input: MutationInput,
   relationIds: readonly string[],
 ) {
   const parents: { type: string; id: string; company: string }[] = [];
@@ -3115,10 +3181,11 @@ async function lockProgressSourceParents(
         'PROGRESS_ENDPOINT_UNAVAILABLE',
         'Progress endpoint unavailable.',
       );
+    const values: unknown[] = [input.recordId];
     const row = (
       await client.query<{ id: string; company: string }>(
-        `SELECT ${quoted(relation.relationColumn.physicalName)} AS id,legal_entity_id AS company FROM north_star_module.${quoted(entity.physicalTableName)} WHERE record_id=$1`,
-        [id],
+        `SELECT ${quoted(relation.relationColumn.physicalName)} AS id,legal_entity_id AS company FROM north_star_module.${quoted(entity.physicalTableName)} WHERE record_id=$1 ${editCompanyClause(entity, values, input.editCompany)}`,
+        values,
       )
     ).rows[0];
     if (row) parents.push({ ...row, type: relation.targetEntityId });
@@ -3157,10 +3224,15 @@ async function projectProgressSourceEdit(
     patch[column.physicalName] = databaseValue(value);
   }
   const table = quoted(entity.physicalTableName);
-  const from = `(SELECT (jsonb_populate_record(r,$3::jsonb)).* FROM north_star_module.${table} r WHERE record_id=$1 AND revision=$2 AND archived_at IS NULL FOR NO KEY UPDATE OF r) projected`;
+  const values: unknown[] = [
+    input.recordId,
+    input.expectedRevision,
+    JSON.stringify(patch),
+  ];
+  const from = `(SELECT (jsonb_populate_record(r,$3::jsonb)).* FROM north_star_module.${table} r WHERE record_id=$1 AND revision=$2 AND archived_at IS NULL ${editCompanyClause(entity, values, input.editCompany)} FOR NO KEY UPDATE OF r) projected`;
   const result = await client.query<QueryResultRow>(
     selectSql(entity, [], '', [], [], from),
-    [input.recordId, input.expectedRevision, JSON.stringify(patch)],
+    values,
   );
   requireMutation(result.rowCount);
   return toDto(entity, rawRecord(entity, result.rows[0]!), selections);
@@ -3193,6 +3265,7 @@ async function executeMutationOnClient(
         entity,
         input.recordId,
         request.parentGuards,
+        input.editCompany,
       );
       await updateRecord(client, entity, input);
       break;
@@ -3244,7 +3317,15 @@ async function executeMutationOnClient(
       await transitionRecordState(client, entity, request.definition, input);
       break;
   }
-  const record = await loadRawRecord(client, entity, input.recordId, true, []);
+  const record = await loadRawRecord(
+    client,
+    entity,
+    input.recordId,
+    true,
+    [],
+    false,
+    input.editCompany,
+  );
   if (!record) {
     throw failure(
       'MODULE_MUTATION_READ_BACK_MISSING',
@@ -3440,14 +3521,22 @@ async function resolveDateTimeInput(
   rejectStrayDateTimeValues(entity, input);
   const update = effect === 'updateRecordEffect';
   const prior = update
-    ? await loadRawRecord(client, entity, input.recordId, false, [], true)
+    ? await loadRawRecord(
+        client,
+        entity,
+        input.recordId,
+        false,
+        [],
+        true,
+        input.editCompany,
+      )
     : null;
   // The owning company: the stored one on update, the created one on create.
   // A shared record uses the writer's working company, which the gateway
   // authorized under this operation's policy (ADR-0087 ruling 2026-11-21).
   const companyId = entity.legalEntity
     ? update
-      ? await readRecordCompany(client, entity, input.recordId)
+      ? input.editCompany!
       : input.systemInput && typeof input.systemInput.value === 'string'
         ? input.systemInput.value
         : null
@@ -3627,6 +3716,7 @@ async function requireExistingParentGuards(
   entity: StorageEntity,
   recordId: string,
   parentGuards: readonly SemanticOperationParentGuard[],
+  editCompany?: string,
 ): Promise<void> {
   const relations = storage.relations.filter(
     (relation) =>
@@ -3634,6 +3724,7 @@ async function requireExistingParentGuards(
       relation.ownership === 'parentScopedChild',
   );
   for (const relation of relations) {
+    const values: unknown[] = [recordId];
     const result = await client.query<QueryResultRow>(
       `SELECT ${quoted(relation.relationColumn.physicalName)} AS parent_record_id
               ${entity.legalEntity ? ', ' + quoted(entity.legalEntity.column) + ' AS company' : ''}
@@ -3641,8 +3732,8 @@ async function requireExistingParentGuards(
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()
           AND ${quoted(entity.recordIdentity.column)} = $1
-        LIMIT 1`,
-      [recordId],
+          ${editCompanyClause(entity, values, editCompany)}`,
+      values,
     );
     if (result.rowCount !== 1) {
       throw failure(
@@ -3790,6 +3881,16 @@ async function requireRelationTarget(
   }
 }
 
+function editCompanyClause(
+  entity: StorageEntity,
+  values: unknown[],
+  company: string | undefined,
+): string {
+  return company
+    ? `AND ${quoted(entity.legalEntity!.column)} = ${parameter(values, company)}`
+    : '';
+}
+
 async function updateRecord(
   client: PoolClient,
   entity: StorageEntity,
@@ -3827,7 +3928,8 @@ async function updateRecord(
         SET ${assignments.join(', ')}
       WHERE ${quoted(entity.recordIdentity.column)} = ${recordParameter}
         AND ${quoted(entity.optimisticRevision.column)} = ${revisionParameter}
-        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL`,
+        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL
+        ${editCompanyClause(entity, values, input.editCompany)}`,
     values,
   );
   requireMutation(result.rowCount);
@@ -8348,12 +8450,17 @@ async function loadRawRecord(
   includeArchived: boolean,
   filterPlans: readonly QueryFilterLoweringPlan[],
   lock = false,
+  editCompany?: string,
 ): Promise<RawRecord | null> {
   const values: unknown[] = [];
   const predicates = archivePredicate(entity, includeArchived);
   predicates.push(
     `${quoted(entity.recordIdentity.column)} = ${parameter(values, recordId)}`,
   );
+  if (editCompany)
+    predicates.push(
+      `${quoted(entity.legalEntity!.column)} = ${parameter(values, editCompany)}`,
+    );
   appendQueryFilterPredicates(entity, filterPlans, values, predicates);
   const result = await client.query<QueryResultRow>(
     selectSql(entity, predicates, lock ? 'LIMIT 1 FOR UPDATE' : 'LIMIT 1'),
