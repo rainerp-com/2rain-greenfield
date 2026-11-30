@@ -7,7 +7,7 @@ import {
   type VersionedNormalizedApplicationPackage,
 } from './schemas.js';
 
-export const LINE_FILL_OPERATION_READER = 20;
+export const LINE_FILL_OPERATION_READER = 21;
 export const LINE_FILL_CAPABILITY = 'northstar.runtime:capability.line-fill';
 export const LineFillBinding = lineFillSchema(CanonicalIdSchema).extend({
   sourceEntity: CanonicalIdSchema,
