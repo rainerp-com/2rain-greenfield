@@ -21,7 +21,8 @@ import test from 'node:test';
  * REVOKE names, a later ALTER TABLE ... DROP / ADD CONSTRAINT of the same
  * constraint, a later DROP / CREATE INDEX of the same index name, or a DROP
  * TABLE of the table a trigger, policy, RLS switch, REVOKE, constraint or index
- * hangs on.
+ * hangs on. A schema-qualified ALTER FUNCTION ... SET SCHEMA with explicit
+ * argument types carries the function body to its new name.
  *
  * A constraint is keyed only when `CONSTRAINT <name>` opens the SAME top-level
  * table element (CREATE TABLE) or the SAME ALTER TABLE action (ADD CONSTRAINT)
@@ -183,7 +184,8 @@ function topLevelSpans(masked: string, from: number, to: number): Span[] {
   return spans;
 }
 
-const NAME = String.raw`((?:"[^"]+"|[a-z_][a-z0-9_$]*)(?:\.(?:"[^"]+"|[a-z_][a-z0-9_$]*))?)`;
+const IDENTIFIER = String.raw`(?:"[^"]+"|[a-z_][a-z0-9_$]*)`;
+const NAME = String.raw`(${IDENTIFIER}(?:\.${IDENTIFIER})?)`;
 const unquote = (name: string): string => name.replaceAll('"', '');
 /** A capture group that the pattern guarantees matched. */
 const at = (match: RegExpExecArray, group: number): string =>
@@ -263,6 +265,7 @@ interface Effect {
   readonly defines: string[];
   /** Keys this statement overwrites when it comes later. */
   readonly supersedes: string[];
+  readonly functionSchemaMove?: { from: string; to: string };
   /** A short description of the statement's object, for messages. */
   readonly object?: string;
 }
@@ -449,6 +452,28 @@ export function effect(text: string): Effect {
     const name = unquote(at(match, 1));
     const key = `function ${name}(${signature(balanced(sql, at(match, 0).length - 1).inner)})`;
     return { defines: [key], supersedes: [key], object: key };
+  }
+  if (
+    (match = new RegExp(
+      `^alter function (${IDENTIFIER})\\.(${IDENTIFIER})\\s*\\(`,
+      'u',
+    ).exec(sql))
+  ) {
+    const { inner, close } = balanced(sql, at(match, 0).length - 1);
+    const schema = new RegExp(`^ set schema (${IDENTIFIER});?$`, 'u').exec(
+      sql.slice(close + 1),
+    );
+    if (schema !== null) {
+      const functionBody = `${unquote(at(match, 2))}(${signature(inner)})`;
+      return {
+        defines: [],
+        supersedes: [],
+        functionSchemaMove: {
+          from: `function ${unquote(at(match, 1))}.${functionBody}`,
+          to: `function ${unquote(at(schema, 1))}.${functionBody}`,
+        },
+      };
+    }
   }
   if (
     (match =
@@ -717,20 +742,25 @@ export function analyse(
       continue;
     }
     classified += 1;
+    let currentKeys = defines;
     let redefinedIn: string | undefined;
     let liveIn: string | undefined;
     for (const [file, laterMigration] of parsed.entries()) {
       if (file < fileIndex) continue;
       const from = file === fileIndex ? statementIndex + 1 : 0;
       for (const later of laterMigration.statements.slice(from)) {
+        const move = later.effect.functionSchemaMove;
+        if (move !== undefined && currentKeys.includes(move.from)) {
+          currentKeys = [move.to];
+        }
         const hit = later.effect.supersedes.some((key) =>
-          defines.some((defined) => covers(key, defined)),
+          currentKeys.some((defined) => covers(key, defined)),
         );
         if (!hit) continue;
         redefinedIn ??= laterMigration.path;
         // The live definition is the last later statement that re-establishes
         // one of the keys; a final drop with nothing after it leaves none.
-        liveIn = later.effect.defines.some((key) => defines.includes(key))
+        liveIn = later.effect.defines.some((key) => currentKeys.includes(key))
           ? laterMigration.path
           : undefined;
       }
@@ -899,6 +929,29 @@ test('a different overload, or a function only called later, is not refused', ()
   ];
   assert.deepEqual(refused(migrations, 'IF amount < 0'), []);
   assert.equal(analyse(migrations, [entry('IF amount < 0')]).classified, 1);
+});
+
+test('a schema move preserves the function body until it is replaced at its new home', () => {
+  const original = 'IF amount < 0';
+  const migrations = [
+    base(FUNCTION(`${original} THEN RAISE`)),
+    later(
+      'ALTER FUNCTION platform.check_it(uuid, numeric) SET SCHEMA internal;\n' +
+        FUNCTION('PERFORM 1'),
+    ),
+  ];
+  assert.deepEqual(refused(migrations, original), []);
+
+  const replacement = {
+    path: 'db/migrations/0003_c.sql',
+    sql: FUNCTION('PERFORM 2').replace(
+      'platform.check_it',
+      'internal.check_it',
+    ),
+  };
+  assert.deepEqual(refused([...migrations, replacement], original), [
+    replacement.path,
+  ]);
 });
 
 test('triggers, policies, RLS switches and REVOKEs are superseded by their later forms', () => {
