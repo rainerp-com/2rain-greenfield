@@ -9,8 +9,12 @@
  * starting state cannot depend on the thing being measured.
  */
 import { randomUUID } from 'node:crypto';
+import pg from 'pg';
 
-import type { ComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  migrate,
+  type ComposedApplicationRuntime,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
 
 import {
   openComposedApplicationRuntime,
@@ -80,21 +84,22 @@ export interface AgentWorld {
 }
 
 export interface AgentWorlds {
-  /** A fresh, uniquely named copy of the seeded base database. */
+  /** A uniquely named copy of the seeded or migration-only template. */
   fresh(
     name: string,
     compiledApplication?: unknown,
+    options?: { readonly freshInstall?: boolean },
   ): Promise<AgentWorld & { close(): Promise<void> }>;
 }
 
+const MIGRATED_DATABASE = 'agent_migrated';
 const BASE_DATABASE = 'agent_base';
 const TENANT_SLUG = 'agent-world';
 
 /**
- * One PostgreSQL container; the application is installed and seeded once into
- * a base database, and every world is `CREATE DATABASE ... TEMPLATE` of it
- * under a unique name, opened by the same runtime factory `pnpm dev` uses.
- * Installing the release lineage takes minutes; copying it takes seconds.
+ * One PostgreSQL container, with a migration-only template for fresh installs
+ * and a seeded descendant for normal worlds. Migration roles are cluster-wide,
+ * so both templates share the same migration history.
  */
 export async function withAgentWorlds<T>(
   label: string,
@@ -106,7 +111,19 @@ export async function withAgentWorlds<T>(
     async ({ connection, pool }) => {
       const url = (database: string) =>
         `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${database}`;
-      await pool.query(`CREATE DATABASE ${BASE_DATABASE}`);
+      await pool.query(`CREATE DATABASE ${MIGRATED_DATABASE}`);
+      const migrated = new pg.Pool({
+        ...connection,
+        database: MIGRATED_DATABASE,
+      });
+      try {
+        await migrate(migrated, 'db/migrations');
+      } finally {
+        await migrated.end();
+      }
+      await pool.query(
+        `CREATE DATABASE ${BASE_DATABASE} TEMPLATE ${MIGRATED_DATABASE}`,
+      );
       const base = await startComposedApplication({
         databaseUrl: url(BASE_DATABASE),
         port: 0,
@@ -126,10 +143,11 @@ export async function withAgentWorlds<T>(
         await base.close();
       }
       return run({
-        async fresh(name, compiledApplication) {
+        async fresh(name, compiledApplication, { freshInstall = false } = {}) {
           const databaseName = `agent_${name.toLowerCase().replaceAll(/[^a-z0-9]+/g, '_')}_${randomUUID().slice(0, 8)}`;
+          const template = freshInstall ? MIGRATED_DATABASE : BASE_DATABASE;
           await pool.query(
-            `CREATE DATABASE ${databaseName} TEMPLATE ${compiledApplication ? 'template0' : BASE_DATABASE}`,
+            `CREATE DATABASE ${databaseName} TEMPLATE ${template}`,
           );
           const runtime = await openComposedApplicationRuntime({
             compiledApplication,

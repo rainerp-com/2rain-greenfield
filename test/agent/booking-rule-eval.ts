@@ -26,6 +26,7 @@ export function freshBuildWorld(
         posting: c.issueFixture === 'posted' ? ['fee_note'] : [],
         ...(c.issueFixture === 'payable' ? { tax: 'payable' as const } : {}),
       }),
+      { freshInstall: true },
     );
   return worlds.fresh(
     name,
