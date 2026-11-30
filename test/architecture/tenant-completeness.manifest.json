@@ -874,6 +874,12 @@
     },
     {
       "schema": "platform",
+      "table": "workflow_date_registrations",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "ledger_currencies",
       "classification": "tenant-independent",
       "reasonCode": "shared-immutable-catalog",

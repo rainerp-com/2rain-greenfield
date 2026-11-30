@@ -188,6 +188,7 @@ export * from './address.js';
 
 export * from './booking.js';
 export * from './engine-facts.js';
+export * from './workflow-schedule.js';
 export {
   ReportBodySchema,
   ReportChoicesSchema,

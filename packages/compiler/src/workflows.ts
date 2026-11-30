@@ -9,6 +9,10 @@ import {
   engineFactDeclarations,
   engineFactTriggerValues,
 } from '../../canonical-model/src/engine-facts.js';
+import {
+  scheduleFieldContract,
+  scheduleOffsetRefusal,
+} from '../../canonical-model/src/workflow-schedule.js';
 import { hashCanonical } from './hash.js';
 
 type CatalogEntry = Record<string, unknown>;
@@ -365,6 +369,10 @@ export function assertWorkflowTriggers(
     if (typeof trigger === 'string') continue;
     if (!admitted.has(trigger.recordTypeId))
       throw new WorkflowTriggerBindingError(trigger.recordTypeId);
+    if (trigger.kind === 'scheduledOnField') {
+      assertScheduleField(trigger, storagePayload, revision);
+      continue;
+    }
     if (trigger.kind === 'engineFactChanged') {
       const declaration = engineFactDeclarations(revision).find(
         (candidate) =>
@@ -448,6 +456,66 @@ export function assertWorkflowTriggers(
     workflows.map(({ trigger }) => trigger),
     engineMoves,
   );
+}
+
+/**
+ * ADR-0073 A1 scheduledOnField (X4-DATE-TRIGGERS): the field is a stored date
+ * or UTC date-time of the record type, its current contract (logical type and
+ * zone source) equals the one the author pinned, and its column is the date or
+ * instant the registration sweep reads. A changed contract is refused by name
+ * (ADR-0085 INCOMPATIBLE_TYPE), never reinterpreted.
+ */
+function assertScheduleField(
+  trigger: Extract<WorkflowDefinition['trigger'], { kind: 'scheduledOnField' }>,
+  storagePayload: unknown,
+  revision: unknown,
+): void {
+  const contract = scheduleFieldContract(
+    revision,
+    trigger.recordTypeId,
+    trigger.fieldId,
+  );
+  if (!contract)
+    throw new WorkflowTriggerBindingError(
+      trigger.recordTypeId,
+      trigger.fieldId,
+      'Workflow trigger field is not a date or UTC date-time field of this record type.',
+    );
+  if (
+    contract.logicalType !== trigger.fieldContract.logicalType ||
+    contract.zoneSource !== trigger.fieldContract.zoneSource
+  )
+    throw new WorkflowTriggerBindingError(
+      trigger.recordTypeId,
+      trigger.fieldId,
+      `Workflow trigger field contract is ${contract.logicalType} with zone source ${contract.zoneSource}, not the pinned ${trigger.fieldContract.logicalType} with ${trigger.fieldContract.zoneSource} (INCOMPATIBLE_TYPE).`,
+    );
+  const refusal = scheduleOffsetRefusal(trigger);
+  if (refusal)
+    throw new WorkflowTriggerBindingError(
+      trigger.recordTypeId,
+      trigger.fieldId,
+      refusal,
+    );
+  const entity = (
+    ((storagePayload as { entities?: unknown } | null)?.entities ??
+      []) as CatalogEntry[]
+  ).find((candidate) => candidate.entityId === trigger.recordTypeId);
+  const column = ((entity?.columns ?? []) as CatalogEntry[]).find(
+    (candidate) => candidate.canonicalFieldId === trigger.fieldId,
+  );
+  const stored =
+    contract.logicalType === 'date'
+      ? column?.postgresqlType === 'date'
+      : /^timestamp\([03]\) with time zone$/u.test(
+          String(column?.postgresqlType),
+        );
+  if (!stored)
+    throw new WorkflowTriggerBindingError(
+      trigger.recordTypeId,
+      trigger.fieldId,
+      'Workflow trigger field has no stored date or instant column on its record type.',
+    );
 }
 
 export function workflowSdkBindingDigest(
