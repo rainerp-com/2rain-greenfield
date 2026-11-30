@@ -164,6 +164,9 @@ test('draft transaction and terminal stock-count evidence is enforced by the rea
           targetReleaseId: releases[1]!,
         });
         assert.equal(prepared.schemaState, 'APPLIED');
+        // WRITE-FENCE-1: a business write refuses under a release that is not
+        // live, so the candidate is made live once its storage is applied.
+        await setPointer(pool, releases[1]!);
 
         await seedLegalEntityMaster(pool, legalEntity);
         await insertRecord(pool, storage, item, itemId, null, {}, {});
