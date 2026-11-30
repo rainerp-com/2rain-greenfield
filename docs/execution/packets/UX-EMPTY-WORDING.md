@@ -11,8 +11,8 @@
 - Targeted check (Fable, UX-EMPTY-WORDING-check.result.txt): finding 5 was only half fixed. The currency suffix now accepts only stored currency codes (CAD/USD/EUR), so money fields like `charge_per_cup` and `fee_all` keep their words.
 - SPEED-1 fix: the "own list" check behind New now asks the record workspace owner first (that Record surface is bound for row links anyway); the all-Lists scan runs only when the owner does not settle it. Same answer for every List in the app, no ceiling raised.
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46425034449
-Full passed on `03b7d9d11` after merging main through `51ce39750` (PR #161). The merge kept the UX-EMPTY-WORDING and re-merge bot unit-test registrations. TypeScript, lint, and all 12 expected-red live-target checks passed locally. The packet adds no migrations or reader rungs.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46452883779
+Full CI passed on `e7bb6b703` after merging main through `e0dba71ec` (PRs #166 and #171). The merge kept both new unit-test registrations and uses the shared HTTP socket shutdown helper for the table-behavior fixture. TypeScript, lint, and all 13 expected-red live-target checks passed locally. The packet adds no migrations or reader rungs.
 
 Catalog and table-behavior browser runs hit fixture shutdown timeouts. The Catalog, table-behavior, and Location fixtures now close their HTTP sockets with the shared helper. All three passed in the 93-test browser job. [Browser job](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46425034449/job/141870030950)
 
