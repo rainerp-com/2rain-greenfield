@@ -102,6 +102,17 @@ export interface WorkflowCallSpec {
 }
 
 export type Expectation =
+  | { readonly outcome: 'resourceBlock'; readonly blocked: readonly string[] }
+  | {
+      readonly outcome: 'resourceEligibility';
+      readonly source: 'candidate' | 'related';
+    }
+  | {
+      readonly outcome: 'bookingClass';
+      readonly resource: string;
+      readonly member: string;
+      readonly owner: string;
+    }
   | {
       readonly outcome: 'ratePlan';
       readonly kind: 'time' | 'meter' | 'fixed';
@@ -400,6 +411,18 @@ export const toolBase = {
   fields: [{ label: 'Name', type: 'text' }],
 } as const;
 
+const reservationTypes = (...labels: string[]) => [
+  {
+    kind: 'changeSet',
+    patches: labels.map((label) => ({
+      kind: 'addRecordType',
+      label,
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text' }],
+    })),
+  },
+];
+
 const serviceJobGroupingBase = {
   ...serviceJobAddressBase,
   patches: [
@@ -498,6 +521,65 @@ export const BUILD_CASES: readonly BuildCase[] = [
       dimensions: ['link'],
       groupLink: 'custom_service_job_technician',
       operators: ['count'],
+    },
+  },
+  {
+    id: 'RB01',
+    split: 'dev',
+    category: 'follow-up',
+    request: 'Equipment cannot be booked while its Status is Down.',
+    expect: { outcome: 'resourceBlock', blocked: ['down'] },
+  },
+  {
+    id: 'RB02',
+    split: 'test',
+    category: 'follow-up',
+    request:
+      'Keep equipment marked Down or Held out of new bookings. Ready equipment can still be reserved.',
+    expect: { outcome: 'resourceBlock', blocked: ['down', 'held'] },
+  },
+  {
+    id: 'RE01',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'Only reserve equipment for a visit if its Zone matches the visit’s Zone or Alternate. If both visit fields are blank, no candidate is eligible.',
+    expect: { outcome: 'resourceEligibility', source: 'candidate' },
+  },
+  {
+    id: 'RE02',
+    split: 'test',
+    category: 'follow-up',
+    request:
+      'Suggest equipment for a visit when one of its Qualifications rows has the visit’s Zone. Dispatch may still explicitly reserve a unit without a matching qualification.',
+    expect: { outcome: 'resourceEligibility', source: 'related' },
+  },
+  {
+    id: 'BC01',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'Make Room type a reservable class of Room records. Each Stay owns its reservation. We add individual rooms later.',
+    base: reservationTypes('Room type', 'Room', 'Stay'),
+    expect: {
+      outcome: 'bookingClass',
+      resource: 'custom_room_type',
+      member: 'custom_room',
+      owner: 'custom_stay',
+    },
+  },
+  {
+    id: 'BC02',
+    split: 'test',
+    category: 'follow-up',
+    request:
+      'Make Technician team a reservable class of Technician records. The team itself owns the reservation. Dispatch will enroll technicians after activation.',
+    base: reservationTypes('Technician team', 'Technician'),
+    expect: {
+      outcome: 'bookingClass',
+      resource: 'custom_technician_team',
+      member: 'custom_technician',
+      owner: 'custom_technician_team',
     },
   },
   {
@@ -2148,6 +2230,96 @@ export const DATE_MATHS_CASES: readonly BuildCase[] = [
   },
 ];
 
+// G13: a record and the records that link to it, for filtered and windowed
+// aggregates (count, sum, min, max over a reverse link).
+const linkedBase = (
+  parent: string,
+  parentFields: readonly { label: string; type: string; scale?: number }[],
+  child: string,
+  childFields: readonly {
+    label: string;
+    type: string;
+    scale?: number;
+    required?: boolean;
+  }[],
+) => ({
+  kind: 'changeSet',
+  patches: [
+    {
+      kind: 'addRecordType',
+      label: parent,
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        ...parentFields,
+      ],
+    },
+    {
+      kind: 'addRecordType',
+      label: child,
+      companyOwnership: 'entityOwned',
+      fields: childFields,
+    },
+    {
+      kind: 'addLink',
+      entity: entity('custom_' + child.toLowerCase().replaceAll(' ', '_')),
+      label: parent,
+      target: entity('custom_' + parent.toLowerCase().replaceAll(' ', '_')),
+    },
+  ],
+});
+
+export const FILTERED_AGGREGATE_CASES: readonly BuildCase[] = [
+  {
+    id: 'FA01',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      linkedBase('Job', [], 'Checklist item', [
+        { label: 'Task', type: 'text', required: true },
+        { label: 'Done', type: 'boolean', required: true },
+      ]),
+    ],
+    request:
+      'Each job has checklist items linked to it. Show on the job how many of its checklist items are not done yet.',
+    expect: chainExpect,
+  },
+  {
+    id: 'FA02',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      linkedBase(
+        'Driver',
+        [{ label: 'Week start', type: 'date' }],
+        'Duty log',
+        [
+          { label: 'Status', type: 'text', required: true },
+          { label: 'Hours', type: 'decimal', scale: 2, required: true },
+          { label: 'Log date', type: 'date', required: true },
+        ],
+      ),
+    ],
+    request:
+      'Duty logs link to a driver. On the driver, add up the hours of the logs whose status is Driving and whose log date is in the 7 days from the week start.',
+    expect: chainExpect,
+  },
+  {
+    id: 'FA03',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      linkedBase('Load', [], 'Shipment', [
+        { label: 'Reference', type: 'text', required: true },
+        { label: 'Weight', type: 'decimal', scale: 2, required: true },
+      ]),
+    ],
+    request:
+      'Shipments are linked to a load. Show the load weight as the total weight of its shipments, and also the heaviest shipment.',
+    expect: chainExpect,
+  },
+];
+
 export const RECORD_TEMPLATE_CASES: readonly BuildCase[] = [
   {
     id: 'R01',
@@ -2865,6 +3037,10 @@ export function scoredKinds(c: BuildCase): readonly string[] {
     return [e.measure ? 'addMeasureRevision' : 'addReportRevision'];
   if (e.outcome === 'validation') return ['addValidation'];
   // B01-B06 score one activated rate-plan structure (build-eval: kinds[0]).
+  if (e.outcome === 'resourceBlock') return ['declareResourceBlock'];
+  if (e.outcome === 'resourceEligibility')
+    return ['declareResourceEligibility'];
+  if (e.outcome === 'bookingClass') return ['declareBookingClass'];
   if (e.outcome === 'ratePlan') return ['addRatePlanVersion'];
   if (e.outcome === 'presentation') return ['addPresentationRevision'];
   if (e.outcome === 'documentTax') return ['declareDocumentTax'];
@@ -2931,7 +3107,7 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       since: '2026-11-29',
       owner: 'X12-DERIVED-CHAINS',
       reason:
-        'D01-D03 (DERIVED_CHAIN_CASES) and DM01-DM03 (DATE_MATHS_CASES, X7) are written but not yet in BUILD_CASES; they need a capped live run.',
+        'D01-D03 (DERIVED_CHAIN_CASES), DM01-DM03 (DATE_MATHS_CASES, X7) and FA01-FA03 (FILTERED_AGGREGATE_CASES, G13) are written but not yet in BUILD_CASES; they need a capped live run.',
     },
     declareOpenItem: {
       since: '2026-11-29',

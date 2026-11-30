@@ -1,4 +1,9 @@
 import { draftTemplateBinding } from './record-template-binding.js';
+import {
+  draftResourceBlock,
+  draftResourceEligibility,
+} from './booking-rules.js';
+import { draftBookingClass } from './booking-class.js';
 import { draftReport } from './report-revision.js';
 import { draftMeasure } from './measure-revision.js';
 import { z } from 'zod';
@@ -242,8 +247,8 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Record types and fields that support validation:',
           ...targets.validationTargets.map(
-            ({ entityId, label, fields, relatedFields }) =>
-              `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}`,
+            ({ entityId, label, fields, relatedFields, totals }) =>
+              `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -254,6 +259,53 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             (target) =>
               `- ${target.entityId} — ${target.label} (${target.side === 'credit' ? 'a credit: set taxPoint true' : 'a charge'}; ${target.direction === 'payable' ? 'input tax' : 'output tax'})`,
           ),
+        ]
+      : []),
+    ...(targets.bookingRules?.blocks.length
+      ? [
+          'Resource block targets:',
+          ...targets.bookingRules.blocks.map(
+            ({ resourceEntity, label, fields, current }) =>
+              JSON.stringify({
+                resourceEntity,
+                label,
+                fields,
+                current: current?.predicate,
+              }),
+          ),
+        ]
+      : []),
+    ...(targets.bookingRules?.eligibility.length
+      ? [
+          'Resource eligibility targets:',
+          ...targets.bookingRules.eligibility.map(
+            ({
+              holdOperationId,
+              owner,
+              resource,
+              candidate,
+              workFields,
+              fields,
+              related,
+              current,
+            }) =>
+              JSON.stringify({
+                holdOperationId,
+                owner,
+                resource,
+                candidate,
+                workFields,
+                fields,
+                related,
+                current,
+              }),
+          ),
+        ]
+      : []),
+    ...(targets.bookingClasses?.length
+      ? [
+          'Record types for class reservations (detail query and update permission IDs):',
+          ...targets.bookingClasses.map((o) => JSON.stringify(o)),
         ]
       : []),
     'Record types you can add a field to:',
@@ -1002,6 +1054,22 @@ function convertMember(
           req.templateBinding,
         ),
       ];
+    case 'declareResourceBlock':
+      return [
+        draftResourceBlock(
+          local().bookingRules ?? { blocks: [], eligibility: [] },
+          input,
+        ),
+      ];
+    case 'declareResourceEligibility':
+      return [
+        draftResourceEligibility(
+          local().bookingRules ?? { blocks: [], eligibility: [] },
+          input,
+        ),
+      ];
+    case 'declareBookingClass':
+      return [draftBookingClass(local().bookingClasses ?? [], input)];
     case 'addReportRevision': {
       const { report } =
         DRAFTER_SELECTION_SCHEMAS.addReportRevision.parse(input);
