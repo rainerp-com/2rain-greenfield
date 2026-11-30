@@ -102,7 +102,7 @@ test(
             patches: [rev, typed, due, changes],
           });
           await withArchivedCustomizationRuntime(
-            'f980c37c2b41e389c534b15ad2d05854827b3cca',
+            '51ce39750d3134ea66ca167d603dcddc7b773563',
             async (run) => {
               await assertArchivedTenantEnvelope(run);
               const read = () =>

@@ -1,6 +1,6 @@
 # CALENDAR-1 slice 2 · Calendar
 
-Built on `packet/CALENDAR-1-s2` (tip: `HEAD`). Surface reader 71 requires a new preceding-reader pin if renumbered.
+Built on `packet/CALENDAR-1-s2`. Surface reader 73 follows the reader at `51ce39750` (surface reader 72).
 - **Rule change (UX grammar):** the closed archetype set grows from seven to eight with Calendar (slots title, savedViews, dateNavigator, calendarEntries; compact = date-grouped agenda). Reason: ADR-0086 slice 2 ships the Calendar archetype and requires the grammar pin to change in the same commit as its renderer. Applied by the lane lead to .agents/skills/ux-grammar/SKILL.md (Codex cannot write .agents).
 CI tier: pending full
 
