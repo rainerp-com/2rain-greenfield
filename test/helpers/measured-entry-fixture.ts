@@ -249,5 +249,5 @@ export function measuredLineFillFixture(
     };
     return entry;
   });
-  return { authored, bindings: [...lineFill.bindings, ...bindings] };
+  return { authored, bindings };
 }
