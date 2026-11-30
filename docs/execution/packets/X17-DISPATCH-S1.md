@@ -14,7 +14,9 @@ Status BUILT · Full CI tier · Critical change to the Booking read and grants i
 - The PostgreSQL cases cover equal UUIDs across resource types, an independently granted B job on a shared truck, same-company detail denial, expiry equality, overdue possession, class promises, adjacent private spans on page 2 of 101, company DST overlap, spring gap and overnight hours.
 - The actual predecessor at `aee8e3f21` compares a feature-free tenant release byte for byte and refuses the opt-in release. Migration 0098, Surface 76/77 and Query 13 follow the branch base.
 - The expected-red manifest removes detail, owner, company or typed identity checks separately. Other entries erase occupancy under job/slot filters, expose a private page boundary, drop a block or class promise, miss expiry or overdue possession, or use the wrong company day or read instant. SQL mutations preserve their bind parameters.
-- Targeted [PostgreSQL and Chromium files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46504579616), [expected-red controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46504579191) and [CI-generated schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46504373552).
+- Targeted [PostgreSQL and Chromium files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46508139973), [expected-red controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46507647021) and [CI-generated schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46504373552).
+- CI checked the [language obligations](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46506802776/job/142159246265), [test inventory](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46506802776/job/142159246214) and [mutation inventory](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46506802776/job/142159246263). A [separate check](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46507647002) covers canonical predicate ownership.
+- The timeline loads its own hashed stylesheet. CI exercises the [unchanged order-page goldens and semantic gateway boundary](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46508140847).
 - Local gates are TypeScript, ESLint and the five touched unit cases. The [packet’s full CI](https://github.com/rainerp-com/2rain-greenfield/actions/workflows/ci.yml?query=branch%3Apacket%2FX17-DISPATCH-S1+event%3Aworkflow_dispatch) runs on its final documentation tip.
 
 ## Test it yourself
@@ -34,20 +36,22 @@ Status BUILT · Full CI tier · Critical change to the Booking read and grants i
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "X17-DISPATCH-S1",
   "base": "aee8e3f216b12cf2fe289d0fc78549f6dec518f8",
-  "head": "d9c170787fecbe827969bd434aa32689091a8fe9",
+  "head": "95231e0c83dceba7239fbe593e2a3d570bbcce57",
   "changedPaths": [
     ".github/workflows/evidence.yml", "apps/web/src/component-registry.ts", "apps/web/src/ledger-styles.ts",
     "apps/web/src/resource-timeline.ts", "apps/web/src/surface-contract.ts", "apps/web/src/surface-runtime.ts",
     "apps/web/src/workspace-entry.ts", "apps/web/test/browser/dispatch-day.spec.ts", "apps/web/test/browser/surface-grammar.spec.ts",
     "db/migrations/0098_booking_resource_window.sql", "db/schema.snapshot.json", "docs/design-notes/X17-DISPATCH.md",
-    "docs/execution/packets/X17-DISPATCH-S1-ux-grammar.patch", "docs/greenfield-north-star-erp-platform-plan.md", "package.json",
-    "packages/canonical-model/src/booking.ts", "packages/canonical-model/src/constants.ts", "packages/canonical-model/src/index.ts",
-    "packages/canonical-model/src/reader-rungs.ts", "packages/canonical-model/src/resource-timeline.ts", "packages/canonical-model/src/resource-window.ts",
+    "docs/execution/packets/X17-DISPATCH-S1-ux-grammar.patch", "docs/execution/packets/X17-DISPATCH-S1.md", "docs/greenfield-north-star-erp-platform-plan.md",
+    "package.json", "packages/canonical-model/src/booking-binding-schema.ts", "packages/canonical-model/src/booking.ts",
+    "packages/canonical-model/src/constants.ts", "packages/canonical-model/src/index.ts", "packages/canonical-model/src/reader-rungs.ts",
+    "packages/canonical-model/src/resource-timeline-schema.ts", "packages/canonical-model/src/resource-timeline.ts", "packages/canonical-model/src/resource-window.ts",
     "packages/canonical-model/src/schemas.ts", "packages/canonical-model/src/surface-workspace.ts", "packages/compiler/src/compiler.ts",
     "packages/compiler/src/projections.ts", "packages/dev-tooling/src/surface-grammar-conformance/index.ts", "packages/dev-tooling/src/surface-runtime-seam.ts",
     "packages/postgres-provider/src/booking-window.ts", "packages/postgres-provider/src/module-runtime-interpreter.ts", "packages/postgres-provider/src/release-repository.ts",
     "packages/postgres-provider/src/request-runtime-view-service.ts", "packages/postgres-provider/src/timeline-admission.ts", "packages/runtime/src/semantic-query-gateway.ts",
-    "packages/runtime/src/timeline-read.ts", "test/architecture/ux-grammar-skill.test.ts", "test/evidence/X17-DISPATCH-S1.expected-red.json",
+    "packages/runtime/src/timeline-read.ts", "test/architecture/expected-red-live-target.test.ts", "test/architecture/repository-hygiene.test.ts",
+    "test/architecture/ux-grammar-skill.test.ts", "test/evidence/X17-DISPATCH-S1.expected-red.json", "test/fixtures/g2/language-conformance/decisions/X17-DISPATCH-S1.json",
     "test/helpers/dispatch-definition.ts", "test/helpers/dispatch-journey.ts", "test/helpers/reachability-producers.ts",
     "test/postgres/dispatch-day.test.ts", "test/postgres/dispatch-window.test.ts", "test/unit/dispatch-timeline.test.ts"
   ],
