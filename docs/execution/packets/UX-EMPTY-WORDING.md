@@ -11,5 +11,5 @@
 - Targeted check (Fable, UX-EMPTY-WORDING-check.result.txt): finding 5 was only half fixed. The currency suffix now accepts only stored currency codes (CAD/USD/EUR), so money fields like `charge_per_cup` and `fee_all` keep their words.
 - SPEED-1 fix: the "own list" check behind New now asks the record workspace owner first (that Record surface is bound for row links anyway); the all-Lists scan runs only when the owner does not settle it. Same answer for every List in the app, no ceiling raised.
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46275584450
-(Full run on 8c89c5db1; this record commit only changes the record.)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46350024022
+(Full on 159190f6b, after the two-parent merge of main 7c59b6f47 with goldens regenerated; this record commit only changes the record.)
