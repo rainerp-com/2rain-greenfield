@@ -3,6 +3,7 @@ import type {
   AuthenticationResponseJSON,
   RegistrationResponseJSON,
 } from '@simplewebauthn/server';
+import { escapeHtml } from '../../web/src/html.js';
 import type { StaffIdentity } from './staff-identity.js';
 import {
   StaffAccessRefused,
@@ -72,7 +73,8 @@ form.addEventListener('submit',async event=>{
       return;
     }
     if(action==='review'||action==='decision'){
-      const choice={kind:fields.kind,company:fields.company?.trim()||null,
+      const selected=form.elements.kind.selectedOptions[0];
+      const choice={kind:fields.kind,outcome:selected?.dataset.outcome,company:fields.company?.trim()||null,
         targets:fields.targets.trim().split(/[\\s,]+/)};
       if(action==='review'){
         reviewed=undefined;
@@ -88,10 +90,10 @@ form.addEventListener('submit',async event=>{
         };
         const scope=document.createElement('dl');
         paragraph(scope,'Tenant',terms.tenant);paragraph(scope,'Environment',terms.environment);
-        paragraph(scope,'Company',terms.company||'All companies');preview.append(scope);
+        paragraph(scope,'Company',terms.company||'All companies');paragraph(scope,'Outcome',terms.outcome);preview.append(scope);
         for(const item of terms.targets){
           const heading=document.createElement('h2'),facts=document.createElement('dl');
-          heading.textContent=terms.kind==='retry'?'Retry suspended workflow':terms.kind==='customize'?'Approve customization':'Approve release';
+          heading.textContent=selected.textContent;
           preview.append(heading,facts);
           if(item.diff)paragraph(facts,'Proposed changes',item.diff);
           for(const [key,value] of Object.entries(item)){
@@ -102,7 +104,7 @@ form.addEventListener('submit',async event=>{
         document.querySelector('[value=decision]').disabled=false;
         return;
       }
-      if(!reviewed || JSON.stringify(choice)!==JSON.stringify({kind:reviewed.kind,company:reviewed.company,targets:reviewed.targets}))
+      if(!reviewed || JSON.stringify(choice)!==JSON.stringify({kind:reviewed.kind,outcome:reviewed.outcome,company:reviewed.company,targets:reviewed.targets}))
         throw new Error('Review the selected decisions again.');
       Object.assign(fields,reviewed);
     }
@@ -134,7 +136,7 @@ const pages: Record<string, [string, string]> = {
   ],
   '/decisions': [
     'Review a decision',
-    '<button value="choices" formnovalidate>Find pending decisions</button><label>Decision<select name="kind"><option value="release">Approve release</option><option value="customize">Approve customization</option><option value="retry">Retry workflow</option></select></label><label>Preparation IDs or suspended run IDs<textarea name="targets" required></textarea></label><label>Company ID for workflow Retry<input name="company"></label><button value="review">Review terms</button><section id="terms" aria-live="polite"></section><button value="decision" disabled>Confirm with passkey</button><label>Decision reference<input name="reference"></label><button value="receipt" formnovalidate>Find receipt</button>',
+    '<button value="review">Review terms</button><section id="terms" aria-live="polite"></section><button value="decision" disabled>Confirm with passkey</button><label>Decision reference<input name="reference"></label><button value="receipt" formnovalidate>Find receipt</button>',
   ],
   '/account': [
     'Manage sign-in',
@@ -175,6 +177,7 @@ export function identityHandler(
           return;
         }
         let details = '';
+        let decisionFields = '';
         if (
           url.pathname === '/account' ||
           url.pathname === '/staff' ||
@@ -187,6 +190,21 @@ export function identityHandler(
             req.headers['sec-fetch-user'] === '?1',
           );
           if (url.pathname === '/staff') check(account.owner);
+          if (url.pathname === '/decisions') {
+            const options = (await identity.decisionKinds()).flatMap(
+              ({ kind, label, outcomes }) =>
+                outcomes.map(
+                  (outcome) =>
+                    `<option value="${escapeHtml(kind)}" data-outcome="${escapeHtml(outcome)}">${escapeHtml(outcomes.length === 1 ? label : label + ' · ' + outcome)}</option>`,
+                ),
+            );
+            decisionFields =
+              '<button value="choices" formnovalidate>Find pending decisions</button>' +
+              '<label>Decision<select name="kind" required>' +
+              options.join('') +
+              '</select></label>' +
+              '<label>Target IDs<textarea name="targets" required></textarea></label><label>Company ID for a company-scoped decision<input name="company"></label>';
+          }
           details =
             '<p>Staff ID ' +
             account.principal +
@@ -229,6 +247,7 @@ export function identityHandler(
             '</h1>' +
             details +
             '<form>' +
+            decisionFields +
             page[1] +
             '</form><p role="status"></p></main></body></html>',
         );

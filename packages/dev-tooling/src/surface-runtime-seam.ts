@@ -659,6 +659,8 @@ function scanForBypass(
   ]);
   const allowedSurfaceConsumers = new Set<string>([
     paths.controlSemantics,
+    // Shared field formatting reads compiled metadata without rendering a slot.
+    'apps/web/src/field-value-format.ts',
     paths.surfaceComposition,
     paths.surfaceLauncher,
     paths.mapView,
@@ -749,6 +751,18 @@ function scanForBypass(
         repoPath,
         'SURF001_RUNTIME_BYPASS',
         'only the generic editor and the composition interpreter share control semantics',
+      );
+    if (
+      repoPath !== paths.board &&
+      repoPath !== paths.mapView &&
+      repoPath !== paths.surfaceComposition &&
+      /from ['"][^'"]*field-value-format\.js['"]/.test(source)
+    )
+      add(
+        violations,
+        repoPath,
+        'SURF001_RUNTIME_BYPASS',
+        'only the composition interpreter, the board and the map read compiled fields through the shared value formatter',
       );
     if (!allowedMarkup.has(repoPath) && structuralMarkup.test(source)) {
       add(

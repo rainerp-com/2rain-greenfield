@@ -3582,6 +3582,8 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_PRESENTATION_CONFLICT',
   // OPEN-ITEM-1 s3: a role naming a field, state or action the type lacks.
   'CUSTOMIZE_OPEN_ITEM_CONFLICT',
+  'CUSTOMIZE_BOOKING_RULE_CONFLICT',
+  'CUSTOMIZE_BOOKING_CLASS_CONFLICT',
 ] satisfies readonly PatchRefusalCode[]);
 
 export function classifyDraftOutcome(

@@ -4,10 +4,45 @@ import {
 } from './calculated-display.js';
 import {
   logicalDecimals,
+  validatesAggregates,
   zeroComparesStoredMoney,
 } from './formula-validation-bindings.js';
-import { inspectPredicateForExecution } from './predicate-kernel.js';
-import type { VersionedNormalizedApplicationPackage } from './schemas.js';
+import {
+  civilDateText,
+  DURATION_INTEGER_DIGITS,
+  durationBetween,
+  readTemporal,
+  sameTemporal,
+  shiftTemporal,
+  type TemporalRead,
+  type TemporalValue,
+} from './date-maths.js';
+import { comparesDateTimes } from './formula-validation-bindings.js';
+import {
+  DATE_MATHS_UNITS,
+  DURATION_ROUNDINGS,
+  MAXIMUM_DURATION_SCALE,
+} from './line-totals-schema.js';
+import {
+  aggregateChildFieldIds,
+  aggregateReadQuery,
+  aggregateShape,
+  bindAggregateFilter,
+  bindAggregateWindow,
+  type CompiledAggregateFilter,
+  type CompiledAggregateWindow,
+} from './filtered-aggregates.js';
+import { formulaFieldType } from './formula-validation-bindings.js';
+import {
+  AGGREGATE_OPERATORS,
+  MAXIMUM_WINDOW_SHIFT,
+} from './line-totals-schema.js';
+import {
+  FormulaValidationRuleDefinitionSchema,
+  type VersionedNormalizedApplicationPackage,
+} from './schemas.js';
+import type { FormulaValidationFieldType } from './formula-validation-bindings.js';
+import type { ValidationPredicate } from './formula-validation.js';
 
 /**
  * ADR-0094: three optional v6 declarations, each the general form of a block.
@@ -42,6 +77,13 @@ export const DERIVED_CHAIN_OPERATION_READER = 16;
 // Query catalog reader 9 (X12): a get's derived totals, computed on read from
 // its totals, stored decimals and other derived totals.
 export const DERIVED_TOTAL_QUERY_READER = 9;
+export { DATE_MATHS_OPERATION_READER } from './date-maths.js';
+export { comparesDateTimes } from './formula-validation-bindings.js';
+export {
+  FILTERED_AGGREGATE_OPERATION_READER,
+  FILTERED_AGGREGATE_QUERY_READER,
+} from './filtered-aggregates.js';
+export { validatesAggregates } from './formula-validation-bindings.js';
 /** The maximum a drafter offers when the author names none (owner Q3). */
 export const DEFAULT_MAXIMUM_LINES = 1_000;
 export const MAXIMUM_DERIVED_DEPTH = 4;
@@ -77,6 +119,13 @@ export interface CompiledDerivedField {
   readonly rounding: 'halfAwayFromZero';
   readonly expression: DerivedTerm;
   readonly absentAs?: Readonly<Record<string, string>>;
+  /**
+   * X7: a derived DATE or DATE-TIME target (a shift or a copy of a date
+   * value). It has no decimal digits: its precision and scale are pinned as
+   * the fixed 1 and 0, and its value is a civil date or a whole logical
+   * date-time. Absent for a decimal target, so slice-1 bytes are unchanged.
+   */
+  readonly valueType?: 'date' | 'dateTime';
 }
 
 /** A line write's totalled parent: the header lock and the line maximum. */
@@ -90,11 +139,20 @@ export interface CompiledRollup {
   readonly fieldId: string;
   readonly lineEntityId: string;
   readonly relationId: string;
-  readonly aggregandFieldId: string;
+  /** Absent for a count (G13). */
+  readonly aggregandFieldId?: string;
   readonly precision: number;
   readonly scale: number;
   /** The line list query whose policy decides whether the total is read. */
   readonly lineQueryId: string;
+  /** G13: absent for a sum, so slice-1 bytes are unchanged. */
+  readonly operator?: 'count' | 'min' | 'max';
+  /** G13: the children are the records that point here through a link. */
+  readonly source?: 'link';
+  /** G13: a child counts only when this holds (TRUE, not unknown). */
+  readonly filter?: CompiledAggregateFilter;
+  /** G13: a child counts only when its date is inside this window. */
+  readonly window?: CompiledAggregateWindow;
 }
 
 /**
@@ -142,6 +200,44 @@ function parseTerm(value: unknown, depth: number): DerivedTerm | null {
       DECIMAL.test(value.value)
       ? Object.freeze({ kind: 'decimalLiteral', value: value.value })
       : null;
+  if (value.kind === 'duration') {
+    if (
+      !exactKeys(value, ['kind', 'unit', 'from', 'to', 'scale', 'rounding']) ||
+      !(DATE_MATHS_UNITS as readonly unknown[]).includes(value.unit) ||
+      !(DURATION_ROUNDINGS as readonly unknown[]).includes(value.rounding) ||
+      !isScale(value.scale, MAXIMUM_DURATION_SCALE)
+    )
+      return null;
+    const from = parseTerm(value.from, depth + 1);
+    const to = parseTerm(value.to, depth + 1);
+    return from && to
+      ? Object.freeze({
+          kind: 'duration',
+          unit: value.unit as (typeof DATE_MATHS_UNITS)[number],
+          from,
+          to,
+          scale: Number(value.scale),
+          rounding: value.rounding as (typeof DURATION_ROUNDINGS)[number],
+        })
+      : null;
+  }
+  if (value.kind === 'shift') {
+    if (
+      !exactKeys(value, ['kind', 'unit', 'from', 'amount']) ||
+      !(DATE_MATHS_UNITS as readonly unknown[]).includes(value.unit)
+    )
+      return null;
+    const from = parseTerm(value.from, depth + 1);
+    const amount = parseTerm(value.amount, depth + 1);
+    return from && amount
+      ? Object.freeze({
+          kind: 'shift',
+          unit: value.unit as (typeof DATE_MATHS_UNITS)[number],
+          from,
+          amount,
+        })
+      : null;
+  }
   if (
     value.kind !== 'arithmetic' ||
     !exactKeys(value, ['kind', 'operator', 'left', 'right']) ||
@@ -182,8 +278,12 @@ export function parseCompiledDerivedFields(
           'rounding',
           'scale',
         ],
-        ['absentAs'],
+        ['absentAs', 'valueType'],
       ) ||
+      (entry.valueType !== undefined &&
+        ((entry.valueType !== 'date' && entry.valueType !== 'dateTime') ||
+          entry.precision !== 1 ||
+          entry.scale !== 0)) ||
       (entry.classification !== 'INTERNAL' &&
         entry.classification !== 'PUBLIC') ||
       !isId(entry.fieldId) ||
@@ -209,6 +309,9 @@ export function parseCompiledDerivedFields(
         rounding: 'halfAwayFromZero',
         expression,
         ...(absentAs ? { absentAs: Object.freeze(absentAs) } : {}),
+        ...(entry.valueType
+          ? { valueType: entry.valueType as 'date' | 'dateTime' }
+          : {}),
       }),
     );
   }
@@ -296,7 +399,8 @@ export function parseCompiledDerivedTotals(
     )
       return null;
     const expression = parseTerm(entry.expression, 1);
-    if (!expression) return null;
+    // X7: a derived total reads numbers only; date maths is a stored value's.
+    if (!expression || termHasDateMaths(expression)) return null;
     const absentAs = parseAbsentAs(entry.absentAs);
     if (absentAs === null) return null;
     seen.add(entry.fieldId);
@@ -364,23 +468,32 @@ export function parseCompiledRollups(
   if (!Array.isArray(value) || value.length === 0) return null;
   const seen = new Set<string>();
   const out: CompiledRollup[] = [];
+  const required = [
+    'fieldId',
+    'lineEntityId',
+    'lineQueryId',
+    'precision',
+    'relationId',
+    'scale',
+  ];
+  const optional = new Set([
+    'aggregandFieldId',
+    'filter',
+    'operator',
+    'source',
+    'window',
+  ]);
   for (const entry of value) {
     if (
       !isRecord(entry) ||
-      !exactKeys(entry, [
-        'aggregandFieldId',
-        'fieldId',
-        'lineEntityId',
-        'lineQueryId',
-        'precision',
-        'relationId',
-        'scale',
-      ]) ||
+      !required.every((key) => Object.hasOwn(entry, key)) ||
+      !Object.keys(entry).every(
+        (key) => required.includes(key) || optional.has(key),
+      ) ||
       !isId(entry.fieldId) ||
       seen.has(entry.fieldId) ||
       !isId(entry.lineEntityId) ||
       !isId(entry.relationId) ||
-      !isId(entry.aggregandFieldId) ||
       !isId(entry.lineQueryId) ||
       !Number.isSafeInteger(entry.precision) ||
       Number(entry.precision) < 1 ||
@@ -388,20 +501,215 @@ export function parseCompiledRollups(
       !isScale(entry.scale, Number(entry.precision))
     )
       return null;
+    // G13: a count names no aggregand; every other operator names one. A
+    // sum is spelled by omission, so slice-1 entries read as before.
+    const operator = entry.operator;
+    if (
+      operator !== undefined &&
+      (operator === 'sum' ||
+        !(AGGREGATE_OPERATORS as readonly unknown[]).includes(operator))
+    )
+      return null;
+    if (
+      operator === 'count'
+        ? entry.aggregandFieldId !== undefined
+        : !isId(entry.aggregandFieldId)
+    )
+      return null;
+    if (entry.source !== undefined && entry.source !== 'link') return null;
+    const filter =
+      entry.filter === undefined
+        ? undefined
+        : parseAggregateFilter(entry.filter);
+    const window =
+      entry.window === undefined
+        ? undefined
+        : parseAggregateWindow(entry.window);
+    if (filter === null || window === null) return null;
     seen.add(entry.fieldId);
     out.push(
       Object.freeze({
         fieldId: entry.fieldId,
         lineEntityId: entry.lineEntityId,
         relationId: entry.relationId,
-        aggregandFieldId: entry.aggregandFieldId,
+        ...(operator === 'count'
+          ? {}
+          : { aggregandFieldId: entry.aggregandFieldId as string }),
         precision: Number(entry.precision),
         scale: Number(entry.scale),
         lineQueryId: entry.lineQueryId,
+        ...(operator !== undefined
+          ? { operator: operator as 'count' | 'min' | 'max' }
+          : {}),
+        ...(entry.source === 'link' ? { source: 'link' as const } : {}),
+        ...(filter ? { filter } : {}),
+        ...(window ? { window } : {}),
       }),
     );
   }
   return Object.freeze(out);
+}
+
+/**
+ * G13: every child field a compiled aggregate reads (its aggregand, filter
+ * fields and window field); the dependent read is authorized for all of them.
+ */
+export function rollupChildFieldIds(
+  rollup: CompiledRollup,
+): ReadonlySet<string> {
+  return new Set([
+    ...(rollup.aggregandFieldId !== undefined ? [rollup.aggregandFieldId] : []),
+    ...Object.keys(rollup.filter?.fields ?? {}),
+    ...(rollup.window ? [rollup.window.fieldId] : []),
+  ]);
+}
+
+const FILTER_FIELD_KINDS = new Set([
+  'text',
+  'boolean',
+  'integer',
+  'date',
+  'dateTime',
+]);
+
+function parseAggregateFilter(value: unknown): CompiledAggregateFilter | null {
+  if (!isRecord(value) || !exactKeys(value, ['fields', 'predicate']))
+    return null;
+  const predicate =
+    FormulaValidationRuleDefinitionSchema.shape.predicate.safeParse(
+      value.predicate,
+    );
+  if (!predicate.success || !isRecord(value.fields)) return null;
+  const fields: Record<string, FormulaValidationFieldType> = {};
+  for (const [fieldId, type] of Object.entries(value.fields)) {
+    if (!isId(fieldId) || !isRecord(type)) return null;
+    if (type.kind === 'decimal') {
+      if (
+        !exactKeys(type, ['currency', 'kind', 'precision', 'scale', 'unit']) ||
+        !Number.isSafeInteger(type.precision) ||
+        Number(type.precision) < 1 ||
+        Number(type.precision) > 38 ||
+        !isScale(type.scale, Number(type.precision)) ||
+        (type.currency !== null && typeof type.currency !== 'string') ||
+        (type.unit !== null && typeof type.unit !== 'string')
+      )
+        return null;
+      fields[fieldId] = Object.freeze({
+        kind: 'decimal',
+        precision: Number(type.precision),
+        scale: Number(type.scale),
+        currency: type.currency as string | null,
+        unit: type.unit as string | null,
+      });
+      continue;
+    }
+    if (
+      !exactKeys(type, ['kind']) ||
+      !FILTER_FIELD_KINDS.has(String(type.kind))
+    )
+      return null;
+    fields[fieldId] = Object.freeze({
+      kind: type.kind as 'text' | 'boolean' | 'integer' | 'date' | 'dateTime',
+    });
+  }
+  // Every field the predicate reads is typed, and nothing else is.
+  const read = new Set<string>();
+  const visit = (term: ValidationPredicate): boolean => {
+    switch (term.kind) {
+      case 'not':
+        return visit(term.term);
+      case 'all':
+      case 'any':
+        return term.terms.every(visit);
+      case 'required':
+        if (term.operand.kind !== 'field') return false;
+        read.add(term.operand.fieldId);
+        return true;
+      case 'comparison':
+        for (const operand of [term.left, term.right]) {
+          if (operand.kind === 'path') return false;
+          if (operand.kind === 'field') read.add(operand.fieldId);
+        }
+        return term.left.kind === 'field';
+    }
+  };
+  if (
+    !visit(predicate.data) ||
+    read.size !== Object.keys(fields).length ||
+    ![...read].every((fieldId) => Object.hasOwn(fields, fieldId))
+  )
+    return null;
+  return Object.freeze({
+    predicate: predicate.data,
+    fields: Object.freeze(fields),
+  });
+}
+
+function parseWindowBound(value: unknown) {
+  if (!isRecord(value)) return null;
+  const keys = Object.hasOwn(value, 'shift')
+    ? ['fieldId', 'inclusive', 'shift']
+    : ['fieldId', 'inclusive'];
+  if (
+    !exactKeys(value, keys) ||
+    !isId(value.fieldId) ||
+    typeof value.inclusive !== 'boolean'
+  )
+    return null;
+  let shift: { unit: 'days' | 'hours' | 'minutes'; amount: number } | null =
+    null;
+  if (value.shift !== undefined) {
+    const raw = value.shift;
+    if (
+      !isRecord(raw) ||
+      !exactKeys(raw, ['amount', 'unit']) ||
+      !(DATE_MATHS_UNITS as readonly unknown[]).includes(raw.unit) ||
+      !Number.isSafeInteger(raw.amount) ||
+      raw.amount === 0 ||
+      Math.abs(Number(raw.amount)) > MAXIMUM_WINDOW_SHIFT
+    )
+      return null;
+    shift = {
+      unit: raw.unit as 'days' | 'hours' | 'minutes',
+      amount: Number(raw.amount),
+    };
+  }
+  return Object.freeze({
+    fieldId: value.fieldId,
+    ...(shift ? { shift: Object.freeze(shift) } : {}),
+    inclusive: value.inclusive,
+  });
+}
+
+function parseAggregateWindow(value: unknown): CompiledAggregateWindow | null {
+  if (
+    !isRecord(value) ||
+    !isId(value.fieldId) ||
+    (value.valueType !== 'date' && value.valueType !== 'dateTime') ||
+    !Object.keys(value).every((key) =>
+      ['fieldId', 'from', 'to', 'valueType'].includes(key),
+    ) ||
+    (value.from === undefined && value.to === undefined)
+  )
+    return null;
+  const from =
+    value.from === undefined ? undefined : parseWindowBound(value.from);
+  const to = value.to === undefined ? undefined : parseWindowBound(value.to);
+  if (from === null || to === null) return null;
+  for (const bound of [from, to])
+    if (
+      bound?.shift &&
+      (value.valueType === 'date'
+        ? bound.shift.unit !== 'days'
+        : bound.shift.unit === 'days')
+    )
+      return null;
+  return Object.freeze({
+    fieldId: value.fieldId,
+    valueType: value.valueType,
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -413,7 +721,7 @@ interface Exact {
   readonly scale: number;
 }
 
-function exactOf(text: string): Exact | null {
+export function exactOf(text: string): Exact | null {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(text);
   if (!match) return null;
   const [, sign = '', whole = '', fraction = ''] = match;
@@ -463,22 +771,35 @@ export type DerivedOutcome =
       readonly value: string;
       readonly coefficient: bigint;
     }
+  | {
+      /** X7: a derived date (civil text) or date-time (a whole value). */
+      readonly kind: 'value';
+      readonly value: TemporalValue;
+      readonly coefficient: null;
+    }
   | { readonly kind: 'absent' }
-  | { readonly kind: 'overflow' };
+  | { readonly kind: 'overflow' }
+  /** X7: a civil-day duration between date-times captured in two zones. */
+  | { readonly kind: 'zoneMismatch' };
 
 /**
  * Evaluate one derived target over a row's values. Intermediate results are
  * exact; the result is rounded once, here, and refused when its integer part
  * does not fit the target's precision. An absent operand (after `absentAs`)
- * makes the result absent.
+ * makes the result absent. X7: a duration is rounded once, to its own
+ * declared scale, from the exact elapsed time; a shift moves a date or
+ * date-time by a whole number of units; an absent date or date-time is
+ * absent (never zero, never an epoch).
  */
 export function evaluateDerivedField(
   field: Pick<
     CompiledDerivedField,
-    'expression' | 'precision' | 'scale' | 'absentAs'
+    'expression' | 'precision' | 'scale' | 'absentAs' | 'valueType'
   >,
   values: Readonly<Record<string, unknown>>,
 ): DerivedOutcome {
+  let overflow = false;
+  let zoneMismatch = false;
   const read = (fieldId: string): Exact | null | undefined => {
     const raw = values[fieldId];
     const value =
@@ -489,6 +810,25 @@ export function evaluateDerivedField(
         ? String(value)
         : value;
     return typeof text === 'string' ? (exactOf(text) ?? undefined) : undefined;
+  };
+  const temporal = (term: DerivedTerm): TemporalRead => {
+    if (term.kind === 'field') return readTemporal(values[term.fieldId]);
+    if (term.kind !== 'shift')
+      throw new TypeError('a date operand is not a date or date-time');
+    const from = temporal(term.from);
+    const amount = evaluate(term.amount);
+    let whole: bigint | null = null;
+    if (amount) {
+      const unit = 10n ** BigInt(amount.scale);
+      if (amount.coefficient % unit !== 0n)
+        throw new TypeError('a shift moves by a whole number');
+      whole = amount.coefficient / unit;
+    }
+    const shifted = shiftTemporal(from, term.unit, whole);
+    if (shifted.kind === 'overflow') overflow = true;
+    return shifted.kind === 'value'
+      ? readTemporal(shifted.value)
+      : { kind: 'absent' };
   };
   const evaluate = (term: DerivedTerm): Exact | null => {
     switch (term.kind) {
@@ -502,6 +842,21 @@ export function evaluateDerivedField(
       }
       case 'decimalLiteral':
         return exactOf(term.value);
+      case 'shift':
+        throw new TypeError('a shifted date is not a decimal');
+      case 'duration': {
+        const outcome = durationBetween(
+          temporal(term.from),
+          temporal(term.to),
+          term.unit,
+          term.scale,
+          term.rounding,
+        );
+        if (outcome.kind === 'zoneMismatch') zoneMismatch = true;
+        return outcome.kind === 'value'
+          ? { coefficient: outcome.coefficient, scale: term.scale }
+          : null;
+      }
       case 'arithmetic': {
         const left = evaluate(term.left);
         const right = evaluate(term.right);
@@ -521,7 +876,23 @@ export function evaluateDerivedField(
       }
     }
   };
+  if (field.valueType) {
+    const result = temporal(field.expression);
+    if (zoneMismatch) return { kind: 'zoneMismatch' };
+    if (overflow) return { kind: 'overflow' };
+    if (result.kind === 'absent') return { kind: 'absent' };
+    if (result.kind !== field.valueType)
+      throw new TypeError('a derived date has the wrong logical type');
+    if (result.kind === 'dateTime')
+      return { kind: 'value', value: result.value, coefficient: null };
+    const text = civilDateText(result.day);
+    return text === null
+      ? { kind: 'overflow' }
+      : { kind: 'value', value: text, coefficient: null };
+  }
   const exact = evaluate(field.expression);
+  if (zoneMismatch) return { kind: 'zoneMismatch' };
+  if (overflow) return { kind: 'overflow' };
   if (!exact) return { kind: 'absent' };
   const coefficient = roundHalfAwayFromZero(exact, field.scale);
   const magnitude = coefficient < 0n ? -coefficient : coefficient;
@@ -534,6 +905,64 @@ export function evaluateDerivedField(
 }
 
 /**
+ * A stored derived value is unchanged: decimals as numbers ("0.50" is
+ * "0.5"), dates by text, date-times by instant, civil time, offset and zone.
+ */
+export function sameDerivedValue(
+  field: Pick<CompiledDerivedField, 'valueType'>,
+  left: unknown,
+  right: unknown,
+): boolean {
+  return field.valueType ? sameTemporal(left, right) : sameDecimal(left, right);
+}
+
+/**
+ * X7 fix round (F2): two stored operand values are the same value. A date or
+ * date-time compares as `sameTemporal` (a new tz database version alone is
+ * not a change), a decimal by its exact value at the finer scale, anything
+ * else by its JSON text.
+ */
+export function sameStoredOperand(left: unknown, right: unknown): boolean {
+  if ((left ?? null) === null || (right ?? null) === null)
+    return (left ?? null) === (right ?? null);
+  if (typeof left === 'object' || typeof right === 'object')
+    return typeof left === 'object' && typeof right === 'object'
+      ? sameTemporal(left, right) ||
+          JSON.stringify(left) === JSON.stringify(right)
+      : false;
+  return sameDecimal(left, right);
+}
+
+/**
+ * X7 fix round (F2): on an update, a stored derived value is recomputed only
+ * when one of the values it reads (its operands and absence-default keys)
+ * changed in this write; `changed` holds the field IDs this write changed,
+ * derived values recomputed before it included. Otherwise the stored value is
+ * kept, so a tz database upgrade never moves a deadline on an unrelated edit.
+ */
+export function derivedOperandsChanged(
+  field: Pick<CompiledDerivedField, 'expression' | 'absentAs'>,
+  changed: ReadonlySet<string>,
+): boolean {
+  for (const id of termFields(field.expression))
+    if (changed.has(id)) return true;
+  return Object.keys(field.absentAs ?? {}).some((id) => changed.has(id));
+}
+
+/** X7: the term reads or moves a date or date-time. */
+export function termHasDateMaths(term: DerivedTerm): boolean {
+  switch (term.kind) {
+    case 'duration':
+    case 'shift':
+      return true;
+    case 'arithmetic':
+      return termHasDateMaths(term.left) || termHasDateMaths(term.right);
+    default:
+      return false;
+  }
+}
+
+/**
  * X12: evaluate derived values IN ORDER (the pinned evaluation order), each
  * reading the values before it as they are now, not as they were. Every
  * value is evaluated exactly once per call and rounded once, to its own
@@ -543,15 +972,15 @@ export function evaluateDerivedField(
 export function evaluateDerivedChain(
   fields: readonly (Pick<
     CompiledDerivedField,
-    'expression' | 'precision' | 'scale' | 'absentAs'
+    'expression' | 'precision' | 'scale' | 'absentAs' | 'valueType'
   > & { readonly fieldId: string })[],
   values: Readonly<Record<string, unknown>>,
 ): {
-  readonly values: Readonly<Record<string, string | null>>;
+  readonly values: Readonly<Record<string, TemporalValue | null>>;
   readonly outcomes: ReadonlyMap<string, DerivedOutcome>;
 } {
   const current: Record<string, unknown> = { ...values };
-  const derived: Record<string, string | null> = {};
+  const derived: Record<string, TemporalValue | null> = {};
   const outcomes = new Map<string, DerivedOutcome>();
   for (const field of fields) {
     const outcome = evaluateDerivedField(field, current);
@@ -602,6 +1031,18 @@ export interface BoundLineTotals {
   readonly derivedTotals: ReadonlyMap<string, readonly CompiledDerivedTotal[]>;
   /** X12: some derived value reads another derived value of its row. */
   readonly chained: boolean;
+  /** X7: some derived value reads or writes a date or date-time. */
+  readonly dateMaths: boolean;
+  /**
+   * G13: child transitions that lock their parent, by child entity (only
+   * relations under a widened aggregate).
+   */
+  readonly transitionLocked: ReadonlyMap<
+    string,
+    readonly CompiledTotalledRelation[]
+  >;
+  /** G13: some aggregate counts, filters, windows or reads through a link. */
+  readonly filteredAggregates: boolean;
   readonly declared: boolean;
 }
 
@@ -772,18 +1213,27 @@ function literalType(value: string): DisplayDecimalType {
   };
 }
 
+function termChildren(term: DerivedTerm): readonly DerivedTerm[] {
+  switch (term.kind) {
+    case 'arithmetic':
+      return [term.left, term.right];
+    case 'duration':
+      return [term.from, term.to];
+    case 'shift':
+      return [term.from, term.amount];
+    default:
+      return [];
+  }
+}
+
 function termDepth(term: DerivedTerm): number {
-  return term.kind === 'arithmetic'
-    ? 1 + Math.max(termDepth(term.left), termDepth(term.right))
-    : 1;
+  const children = termChildren(term);
+  return children.length ? 1 + Math.max(...children.map(termDepth)) : 1;
 }
 
 function termFields(term: DerivedTerm, out = new Set<string>()): Set<string> {
   if (term.kind === 'field') out.add(term.fieldId);
-  if (term.kind === 'arithmetic') {
-    termFields(term.left, out);
-    termFields(term.right, out);
-  }
+  for (const child of termChildren(term)) termFields(child, out);
   return out;
 }
 
@@ -845,6 +1295,9 @@ export function bindLineTotals(
     createOnly: new Map(),
     derivedTotals: new Map(),
     chained: false,
+    dateMaths: false,
+    transitionLocked: new Map(),
+    filteredAggregates: false,
     declared: false,
   };
   if (revision.languageVersion !== 'v6' || !declaresLineTotals(revision))
@@ -969,6 +1422,30 @@ export function bindLineTotals(
     return null;
   };
 
+  // X7: a logical date-time field's zone source, by field.
+  const dateTimeZones = new Map<string, string>(
+    (
+      (
+        v6 as PackageV6 & {
+          dateTimeFields?: readonly {
+            readonly fieldId: string;
+            readonly zoneSource: { readonly kind: string };
+          }[];
+        }
+      ).dateTimeFields ?? []
+    ).map((d) => [d.fieldId, d.zoneSource.kind]),
+  );
+  type Temporal =
+    | { readonly kind: 'date' }
+    | { readonly kind: 'dateTime'; readonly zoneSource: string };
+  const temporalTypeOf = (field: Field): Temporal | null =>
+    field.fieldType.kind === 'dateFieldType'
+      ? { kind: 'date' }
+      : dateTimeZones.has(field.fieldId)
+        ? { kind: 'dateTime', zoneSource: dateTimeZones.get(field.fieldId)! }
+        : null;
+  let dateMaths = false;
+
   // Derived decimals.
   let derived = new Map<string, CompiledDerivedField[]>();
   const derivedTypes = new Map<string, Typed>();
@@ -986,12 +1463,14 @@ export function bindLineTotals(
       );
     if (numbered(target))
       return refuse(path, id, 'A document number cannot be derived.');
-    const targetType = decimalTypeOf(v6, target);
-    if (!targetType)
+    // X7: a derived date or date-time fills a date or date-time field.
+    const targetTemporal = temporalTypeOf(target);
+    const targetType = targetTemporal ? null : decimalTypeOf(v6, target);
+    if (!targetTemporal && !targetType)
       return refuse(
         path,
         id,
-        'A derived value is a stored decimal, money or quantity field with a declared currency.',
+        'A derived value is a stored decimal, money or quantity field with a declared currency, or a date or date-time field.',
       );
     if (target.presence === 'required')
       return refuse(
@@ -1031,11 +1510,94 @@ export function bindLineTotals(
         );
     }
     let refusal: string | null = null;
+    // X7: a date or date-time operand: a date or logical date-time field, or
+    // one moved by a whole number of days, hours or minutes.
+    const temporalOf = (term: DerivedTerm): Temporal | null => {
+      if (refusal) return null;
+      if (term.kind === 'field') {
+        const field = fieldOf(declaration.entityId, term.fieldId);
+        const type = field && temporalTypeOf(field);
+        if (!type)
+          refusal =
+            'A duration or a moved date reads a date or date-time field of the same record.';
+        return type ?? null;
+      }
+      if (term.kind !== 'shift') {
+        refusal =
+          'A duration or a moved date reads a date or date-time, not a number.';
+        return null;
+      }
+      const from = temporalOf(term.from);
+      if (!from) return null;
+      const amount = typeOf(term.amount);
+      if (!amount) return null;
+      if (amount.scale !== 0 || amount.currency || amount.unit) {
+        refusal =
+          'Move a date by a whole number: a whole-number field or literal, with no currency or unit.';
+        return null;
+      }
+      if (from.kind === 'date' && term.unit !== 'days') {
+        refusal =
+          'A date moves by whole days; hours and minutes need a date-time.';
+        return null;
+      }
+      if (
+        from.kind === 'dateTime' &&
+        term.unit === 'days' &&
+        from.zoneSource !== 'companyBusinessCalendar'
+      ) {
+        refusal =
+          'Moving a per-record-zone date-time by civil days is a named gap; use hours.';
+        return null;
+      }
+      return from;
+    };
     const typeOf = (term: DerivedTerm): DisplayDecimalType | null => {
       if (refusal) return null;
       if (term.kind === 'decimalLiteral') return literalType(term.value);
+      if (term.kind === 'shift') {
+        refusal =
+          'A moved date is a date, not a number; measure it with a duration.';
+        return null;
+      }
+      if (term.kind === 'duration') {
+        const from = temporalOf(term.from);
+        const to = temporalOf(term.to);
+        if (!from || !to) return null;
+        if (from.kind !== to.kind) {
+          refusal =
+            'A duration reads two dates or two date-times; a date and a date-time are never converted.';
+          return null;
+        }
+        if (from.kind === 'date' && term.unit !== 'days') {
+          refusal = 'A date has no time of day: measure between dates in days.';
+          return null;
+        }
+        if (
+          from.kind === 'dateTime' &&
+          term.unit === 'days' &&
+          (from.zoneSource !== 'companyBusinessCalendar' ||
+            to.kind !== 'dateTime' ||
+            to.zoneSource !== 'companyBusinessCalendar')
+        ) {
+          refusal =
+            'Civil days between per-record-zone date-times is a named gap; use hours.';
+          return null;
+        }
+        return {
+          precision: DURATION_INTEGER_DIGITS[term.unit] + term.scale,
+          scale: term.scale,
+          currency: null,
+          unit: null,
+        };
+      }
       if (term.kind === 'field') {
         const field = fieldOf(declaration.entityId, term.fieldId);
+        if (field && temporalTypeOf(field)) {
+          refusal =
+            'A date or date-time is not a number: measure it with a duration.';
+          return null;
+        }
         const type = field && decimalTypeOf(v6, field);
         if (!type)
           refusal =
@@ -1061,9 +1623,102 @@ export function bindLineTotals(
                 : 'The exact intermediate result is larger than 76 digits or scale 36.';
       return result;
     };
+    // X7: an absence default is a number for a number operand; an absent
+    // date or date-time stays absent (never zero, never an epoch).
+    for (const entry of declaration.absentAs ?? []) {
+      const operand = fieldOf(declaration.entityId, entry.fieldId);
+      if (operand && temporalTypeOf(operand))
+        return refuse(
+          path,
+          id,
+          'An absence default is a number; an absent date or date-time stays absent.',
+        );
+      // X7 fix round (F4): a number default fits its operand's declared type,
+      // so a fractional default on a whole-number operand (a shift amount)
+      // refuses here, at compile, not on the first row that omits it.
+      const operandType = operand && decimalTypeOf(v6, operand);
+      if (!operandType) continue;
+      const literal = literalType(entry.value);
+      if (
+        literal.scale > operandType.scale ||
+        literal.precision - literal.scale >
+          operandType.precision - operandType.scale
+      )
+        return refuse(
+          path,
+          id,
+          `An absence default fits its operand: ${String(entry.value)} needs at most ${String(operandType.scale)} decimal places and ${String(operandType.precision - operandType.scale)} whole digits.`,
+        );
+    }
+    if (termHasDateMaths(declaration.expression)) dateMaths = true;
+    if (targetTemporal) {
+      dateMaths = true;
+      const resultTemporal = temporalOf(declaration.expression);
+      if (refusal || !resultTemporal)
+        return refuse(path, id, refusal ?? 'Invalid derivation.');
+      if (resultTemporal.kind !== targetTemporal.kind)
+        return refuse(
+          path,
+          id,
+          'A derived date fills a date field, and a derived date-time a date-time field.',
+        );
+      if (
+        resultTemporal.kind === 'dateTime' &&
+        targetTemporal.kind === 'dateTime' &&
+        resultTemporal.zoneSource !== targetTemporal.zoneSource
+      )
+        return refuse(
+          path,
+          id,
+          "A derived date-time keeps its operand's zone; declare both fields with the same zone source.",
+        );
+      let temporalAbsentAs: Record<string, string> | undefined;
+      for (const entry of declaration.absentAs ?? []) {
+        if (
+          !operands.has(String(entry.fieldId)) ||
+          temporalAbsentAs?.[entry.fieldId] !== undefined
+        )
+          return refuse(
+            path,
+            id,
+            'An absence default names one operand of this derivation once.',
+          );
+        (temporalAbsentAs ??= {})[entry.fieldId] = entry.value;
+      }
+      const list = derived.get(declaration.entityId) ?? [];
+      list.push(
+        Object.freeze({
+          classification:
+            target.classification === 'public' ? 'PUBLIC' : 'INTERNAL',
+          fieldId: id,
+          precision: 1,
+          scale: 0,
+          rounding: 'halfAwayFromZero',
+          expression: declaration.expression,
+          ...(temporalAbsentAs
+            ? { absentAs: Object.freeze(temporalAbsentAs) }
+            : {}),
+          valueType: resultTemporal.kind,
+        }),
+      );
+      derived.set(declaration.entityId, list);
+      continue;
+    }
+    if (!targetType) return refuse(path, id, 'Invalid derivation.');
     const resultType = typeOf(declaration.expression);
     if (refusal || !resultType)
       return refuse(path, id, refusal ?? 'Invalid derivation.');
+    // X7: a duration is rounded once, to its own scale; a finer duration
+    // feeding a coarser field would be rounded twice.
+    const finer = (term: DerivedTerm): boolean =>
+      (term.kind === 'duration' && term.scale > targetType.scale) ||
+      termChildren(term).some(finer);
+    if (finer(declaration.expression))
+      return refuse(
+        path,
+        id,
+        'A duration is rounded once: declare its scale no finer than the field it fills.',
+      );
     if (resultType.currency !== targetType.currency)
       return refuse(
         path,
@@ -1163,14 +1818,36 @@ export function bindLineTotals(
             );
   }
 
-  // Rollups.
+  // Rollups (G13: aggregates -- count, sum, min or max over a record's
+  // lines or the records that link to it, filtered and windowed).
   const rollups = new Map<string, CompiledRollup[]>();
   const rollupTypes = new Map<string, Typed & { readonly entityId: string }>();
   const totalled = new Map<string, CompiledTotalledRelation[]>();
+  // G13: child transitions lock the parent under a widened aggregate.
+  const transitionLocked = new Map<string, CompiledTotalledRelation[]>();
+  let filteredAggregates = false;
   const declaredIds = new Set<string>([
     ...v6.fields.map((field) => field.fieldId),
     ...(v6.calculatedDisplayFields ?? []).map((field) => field.fieldId),
   ]);
+  const dateTimeFieldIds = new Set(
+    (
+      (v6 as { dateTimeFields?: readonly { fieldId: string }[] })
+        .dateTimeFields ?? []
+    ).map(({ fieldId }) => fieldId),
+  );
+  const fieldsOfEntity = (entityId: string) =>
+    new Map(
+      v6.fields
+        .filter(
+          (field) =>
+            field.entity.targetId === entityId &&
+            field.lifecycle === 'active' &&
+            (field.classification === 'public' ||
+              field.classification === 'internal'),
+        )
+        .map((field) => [field.fieldId, field]),
+    );
   for (const declaration of declarations.rollups) {
     const path = '$.rollups';
     const id = declaration.fieldId;
@@ -1189,22 +1866,10 @@ export function bindLineTotals(
       );
     if (!activeEntity(declaration.entityId))
       return refuse(path, id, 'A total belongs to an active record type.');
-    const relation = v6.relations.find(
-      (candidate) =>
-        candidate.relationId === declaration.relationId &&
-        candidate.lifecycle === 'active',
-    );
-    if (
-      !relation ||
-      relation.ownership !== 'parentScopedChild' ||
-      relation.targetEntity.targetId !== declaration.entityId
-    )
-      return refuse(
-        path,
-        id,
-        'A total sums the lines of one declared parent-scoped relation of its record type.',
-      );
-    const lineEntityId = relation.sourceEntity.targetId;
+    const shape = aggregateShape(v6, declaration);
+    if ('status' in shape) return refuse(path, id, shape.message);
+    if (shape.widened) filteredAggregates = true;
+    const lineEntityId = shape.childEntityId;
     const lineEntity = entities.get(lineEntityId);
     if (!lineEntity || lineEntity.lifecycle !== 'active')
       return refuse(
@@ -1220,40 +1885,80 @@ export function bindLineTotals(
         id,
         'A record and the lines it totals have the same company ownership.',
       );
-    const aggregand = fieldOf(lineEntityId, declaration.aggregandFieldId);
-    const aggregandType = aggregand && decimalTypeOf(v6, aggregand);
-    if (
-      !aggregand ||
-      !aggregandType ||
-      (!derivedTargets.has(aggregand.fieldId) &&
-        aggregand.presence !== 'required')
-    )
-      return refuse(
+    const operator = declaration.operator;
+    let precision: number;
+    let resultType: Typed;
+    let aggregandId: string | undefined;
+    if (operator === 'count') {
+      if (declaration.aggregandFieldId !== undefined)
+        return refuse(
+          path,
+          id,
+          'A count counts lines; it names no field to sum.',
+        );
+      precision = String(declaration.maximumLines).length;
+      resultType = {
+        precision,
+        scale: 0,
+        currency: null,
+        unit: null,
+        binding: null,
+      };
+    } else {
+      const aggregand =
+        declaration.aggregandFieldId === undefined
+          ? undefined
+          : fieldOf(lineEntityId, declaration.aggregandFieldId);
+      const aggregandType = aggregand && decimalTypeOf(v6, aggregand);
+      if (
+        !aggregand ||
+        !aggregandType ||
+        (!derivedTargets.has(aggregand.fieldId) &&
+          aggregand.presence !== 'required')
+      )
+        return refuse(
+          path,
+          id,
+          operator === 'sum'
+            ? 'A total sums a derived value or a required stored decimal of its lines.'
+            : 'A smallest or largest value reads a derived value or a required stored decimal of its lines.',
+        );
+      aggregandId = aggregand.fieldId;
+      const stored = storedBindingField(aggregandType.binding);
+      if (
+        stored &&
+        (stored.via.length !== 1 ||
+          stored.via[0] !== declaration.relationId ||
+          fields.get(stored.fieldId)?.entity.targetId !== declaration.entityId)
+      )
+        return refuse(
+          path,
+          id,
+          "A total's amounts read their currency from a field of the totalled record, through the totalled relation.",
+        );
+      const frozen = requireFrozenCurrency(
         path,
         id,
-        'A total sums a derived value or a required stored decimal of its lines.',
+        aggregandType.binding,
+        false,
       );
-    const stored = storedBindingField(aggregandType.binding);
-    if (
-      stored &&
-      (stored.via.length !== 1 ||
-        stored.via[0] !== declaration.relationId ||
-        fields.get(stored.fieldId)?.entity.targetId !== declaration.entityId)
-    )
-      return refuse(
-        path,
-        id,
-        "A total's amounts read their currency from a field of the totalled record, through the totalled relation.",
-      );
-    const frozen = requireFrozenCurrency(
-      path,
-      id,
-      aggregandType.binding,
-      false,
-    );
-    if (frozen) return frozen;
-    const precision =
-      aggregandType.precision + String(declaration.maximumLines).length;
+      if (frozen) return frozen;
+      precision =
+        operator === 'sum'
+          ? aggregandType.precision + String(declaration.maximumLines).length
+          : aggregandType.precision;
+      // At the header, a total's currency is the header field its lines read.
+      const headerCurrency = stored
+        ? `stored:${stored.fieldId}`
+        : aggregandType.currency;
+      resultType = {
+        precision,
+        scale: aggregandType.scale,
+        currency: headerCurrency,
+        unit: aggregandType.unit,
+        binding: headerCurrency,
+      };
+    }
     if (precision > MAXIMUM_ROLLUP_PRECISION)
       return refuse(
         path,
@@ -1272,33 +1977,66 @@ export function bindLineTotals(
         id,
         'A total is read by an active direct get of its record type.',
       );
-    const lineLists = v6.queries.filter(
-      (query) =>
-        query.lifecycle === 'active' &&
-        query.queryType === 'list' &&
-        query.tier === 'q0' &&
-        !('readModel' in query && query.readModel) &&
-        query.sourceEntity.targetId === lineEntityId &&
-        query.selections.some(
-          (selection) => selection.field.targetId === aggregand.fieldId,
-        ),
-    );
-    // The total sums every live line, so the query that authorizes it must
-    // show every live line: a filtered one would let a reader see a sum over
-    // lines no query they hold can show (owner Q4).
-    const lineQuery = lineLists.find(
-      (query) =>
-        inspectPredicateForExecution(query.filter).outcome === 'accepted',
-    );
-    const lineQueryId = lineQuery?.queryId;
-    if (!lineQueryId)
-      return refuse(
-        path,
-        id,
-        lineLists.length > 0
-          ? 'A total is read under an unfiltered list query of its lines, so it never sums a line that query hides.'
-          : "A total is read under its lines' list query, which selects the summed field.",
+    // G13: the filter and the window, over the children's own fields.
+    const childFields = fieldsOfEntity(lineEntityId);
+    let filter: CompiledAggregateFilter | undefined;
+    if (declaration.filter) {
+      const bound = bindAggregateFilter(
+        declaration.filter,
+        childFields,
+        dateTimeFieldIds,
+        (field) => formulaFieldType(field, v6),
       );
+      if (bound.status === 'refused') return refuse(path, id, bound.message);
+      filter = bound.filter;
+    }
+    let window: CompiledAggregateWindow | undefined;
+    if (declaration.window) {
+      const bound = bindAggregateWindow(
+        declaration.window,
+        childFields,
+        fieldsOfEntity(declaration.entityId),
+        dateTimeFieldIds,
+      );
+      if (bound.status === 'refused') return refuse(path, id, bound.message);
+      window = bound.window;
+      // Every get that carries the aggregate selects its window's ends.
+      const ends = [window.from?.fieldId, window.to?.fieldId].filter(
+        (end): end is string => end !== undefined,
+      );
+      if (
+        !v6.queries
+          .filter(
+            (query) =>
+              query.sourceEntity.targetId === declaration.entityId &&
+              readsRollups(query),
+          )
+          .every((query) =>
+            ends.every(
+              (end) =>
+                'selections' in query &&
+                query.selections.some(
+                  (selection) => selection.field.targetId === end,
+                ),
+            ),
+          )
+      )
+        return refuse(
+          path,
+          id,
+          'Every get that reads a windowed total selects the dates its window runs between.',
+        );
+    }
+    // The total counts every live line that passes its filter and window, so
+    // the query that authorizes it must show every live line and every field
+    // it reads (owner Q4; G13: the filter and window fields too).
+    const lineQuery = aggregateReadQuery(
+      v6,
+      lineEntityId,
+      aggregateChildFieldIds(declaration),
+    );
+    if ('status' in lineQuery) return refuse(path, id, lineQuery.message);
+    const lineQueryId = lineQuery.queryId;
     const relations = totalled.get(lineEntityId) ?? [];
     const prior = relations.find(
       (entry) => entry.relationId === declaration.relationId,
@@ -1317,6 +2055,20 @@ export function bindLineTotals(
         }),
       );
       totalled.set(lineEntityId, relations);
+    }
+    // G13: a child's state move can change a filtered count, so a child
+    // transition takes the parent lock too (a widened aggregate only, so
+    // slice-1 releases keep their bytes).
+    if (shape.widened) {
+      const locked = transitionLocked.get(lineEntityId) ?? [];
+      if (!locked.some((entry) => entry.relationId === declaration.relationId))
+        locked.push(
+          Object.freeze({
+            relationId: declaration.relationId,
+            maximumLines: declaration.maximumLines,
+          }),
+        );
+      transitionLocked.set(lineEntityId, locked);
     }
     // A record template creates at most 100 members plus 100 entered lines
     // (record-template-content.ts; the create's templateLines). Template
@@ -1337,28 +2089,21 @@ export function bindLineTotals(
         id,
         'A record template can create up to 200 lines, more than this line maximum.',
       );
-    // At the header, a total's currency is the header field its lines read.
-    const headerCurrency = stored
-      ? `stored:${stored.fieldId}`
-      : aggregandType.currency;
-    rollupTypes.set(id, {
-      entityId: declaration.entityId,
-      precision,
-      scale: aggregandType.scale,
-      currency: headerCurrency,
-      unit: aggregandType.unit,
-      binding: headerCurrency,
-    });
+    rollupTypes.set(id, { entityId: declaration.entityId, ...resultType });
     const list = rollups.get(declaration.entityId) ?? [];
     list.push(
       Object.freeze({
         fieldId: id,
         lineEntityId,
         relationId: declaration.relationId,
-        aggregandFieldId: aggregand.fieldId,
+        ...(aggregandId !== undefined ? { aggregandFieldId: aggregandId } : {}),
         precision,
-        scale: aggregandType.scale,
+        scale: resultType.scale,
         lineQueryId,
+        ...(operator !== 'sum' ? { operator } : {}),
+        ...(shape.source === 'link' ? { source: 'link' as const } : {}),
+        ...(filter ? { filter } : {}),
+        ...(window ? { window } : {}),
       }),
     );
     rollups.set(declaration.entityId, list);
@@ -1464,6 +2209,8 @@ export function bindLineTotals(
       if (cached) return cached;
       const walk = (term: DerivedTerm): DisplayDecimalType | string => {
         if (term.kind === 'decimalLiteral') return literalType(term.value);
+        if (term.kind === 'duration' || term.kind === 'shift')
+          return 'A derived total reads totals and numbers; compute a duration or a moved date as a stored derived value of the record.';
         if (term.kind === 'field') return operandType(term.fieldId, seen);
         const left = walk(term.left);
         if (typeof left === 'string') return left;
@@ -1586,6 +2333,22 @@ export function bindLineTotals(
       ),
       derivedTotals,
       chained,
+      dateMaths,
+      transitionLocked: new Map(
+        [...transitionLocked].map(([key, list]) => [
+          key,
+          Object.freeze(
+            [...list].sort((a, b) =>
+              a.relationId < b.relationId
+                ? -1
+                : a.relationId > b.relationId
+                  ? 1
+                  : 0,
+            ),
+          ),
+        ]),
+      ),
+      filteredAggregates,
       declared: true,
     },
   };
@@ -1606,14 +2369,29 @@ export function lineTotalsReaderFloors(
   readonly query: boolean;
   readonly chained: boolean;
   readonly derivedTotals: boolean;
+  readonly dateMaths: boolean;
+  readonly filteredAggregates: boolean;
+  readonly aggregateGates: boolean;
 } | null {
   const bound = bindLineTotals(definition);
   if (bound.status !== 'bound') return null;
   const { binding } = bound;
+  // X7: date maths in a derived value, or a validation comparing two
+  // date-times, takes operation reader 19 (it tops the ladder).
+  const dateMaths = binding.dateMaths || comparesDateTimes(definition);
+  // G13: a widened aggregate tops the query ladder (reader 10); it, or a
+  // validation reading any total, tops the operation ladder (reader 20).
+  const aggregateGates =
+    binding.filteredAggregates || validatesAggregates(definition);
   return {
     chained: binding.chained,
+    dateMaths,
     derivedTotals: binding.derivedTotals.size > 0,
+    filteredAggregates: binding.filteredAggregates,
+    aggregateGates,
     operation:
+      aggregateGates ||
+      dateMaths ||
       binding.derived.size > 0 ||
       binding.createOnly.size > 0 ||
       binding.totalled.size > 0 ||

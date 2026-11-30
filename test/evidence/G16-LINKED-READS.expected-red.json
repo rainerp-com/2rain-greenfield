@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "packet": "G16-LINKED-READS",
+  "entries": [
+    {
+      "name": "g16-crossed-company-read",
+      "claim": "A rule reads a company-owned link target only in the source record's company, so another company's value never decides (or reveals itself through) a write.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "targetScope ? ` AND ${quoted(targetScope.column)} = $2::uuid` : ''",
+      "replacement": "targetScope ? ` AND $2::uuid IS NOT NULL` : ''",
+      "test": {
+        "files": ["test/postgres/g16-linked-reads.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/g16-linked-reads.test.ts",
+          "name": "another company account is never read, whatever its value",
+          "expected": "G16 crossed company"
+        }
+      ]
+    },
+    {
+      "name": "g16-archived-target-read",
+      "claim": "A rule never reads an archived link target, so a dead account's limit never admits a write.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "= $1 AND ${archivePredicate(target, false).join(' AND ')}${",
+      "replacement": "= $1${",
+      "test": {
+        "files": ["test/postgres/g16-linked-reads.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/g16-linked-reads.test.ts",
+          "name": "an archived account is never read",
+          "expected": "G16 archived target"
+        }
+      ]
+    },
+    {
+      "name": "g16-link-existence-oracle",
+      "claim": "Over a company-carrying link, another company's record id refuses exactly as an unknown id, so a writer cannot probe which ids exist in another company.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "`${quoted(targetScope)} = ${parameter(values, sourceCompany)}::uuid`",
+      "replacement": "`${parameter(values, sourceCompany)}::uuid IS NOT NULL`",
+      "test": {
+        "files": ["test/postgres/g16-linked-reads.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/g16-linked-reads.test.ts",
+          "name": "a plain link answers another company id as an unknown id",
+          "expected": "G16 existence oracle"
+        }
+      ]
+    },
+    {
+      "name": "g16-line-parent-oracle",
+      "claim": "A line created under another company's header id is never locked or counted against that header, so it refuses exactly as an unknown header id (no existence oracle through the line maximum, no lock on the other company's header).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "headerScope ? ` AND ${quoted(headerScope)} = $2::uuid` : ''",
+      "replacement": "headerScope ? ` AND $2::uuid IS NOT NULL` : ''",
+      "test": {
+        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
+        "namePattern": "^LINE-TOTALS-s1 maximum: another company header id refuses as an unknown id and is never locked \\(G16 N1\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-totals-maximum-and-template.test.ts",
+          "name": "LINE-TOTALS-s1 maximum: another company header id refuses as an unknown id and is never locked (G16 N1)",
+          "expected": "G16 line parent oracle"
+        }
+      ]
+    }
+  ]
+}

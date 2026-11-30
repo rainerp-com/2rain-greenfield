@@ -364,7 +364,7 @@ export function declareLifecycle(
   // LINE-ROWS-1 (G6): a line row has no list or record page of its own, so
   // its status and moves live in its header page's line table.
   const lineHeader = lineTableHeader(authored, patch.entity);
-  if (lineHeader && (!lineHeader.dataset || !lineHeader.editor))
+  if (lineHeader && !lineHeader.dataset)
     return unsupported(
       'lifecycles on line tables',
       'This line table has no line table on its header page to move lines from.',

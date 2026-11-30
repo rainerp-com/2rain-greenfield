@@ -65,8 +65,11 @@ test('release admission refuses an analysed report or a named measure whose rele
     await import('../helpers/reports-preceding-release.js');
   const { reportAnalysisTypes } =
     await import('../helpers/report-analysis-fixture.js');
-  const { REPORT_ANALYSIS_READER, REPORT_MEASURE_READER } =
-    await import('../../packages/canonical-model/src/declared-report-v2.js');
+  const {
+    REPORT_ANALYSIS_READER,
+    REPORT_MEASURE_READER,
+    REPORT_LINK_GROUP_SURFACE_READER,
+  } = await import('../../packages/canonical-model/src/declared-report-v2.js');
   const { DEFAULT_AGE_BANDS, ReportChoicesSchema } =
     await import('../../packages/canonical-model/src/index.js');
   const applied = applyCustomizationPatches(
@@ -101,6 +104,22 @@ test('release admission refuses an analysed report or a named measure whose rele
       outputs: [{ kind: 'table' }],
     }),
   );
+  const linked = draftReport(
+    target,
+    'Inspections by site',
+    ReportChoicesSchema.parse({
+      filters: aging.body.filters,
+      measures: aging.body.measures,
+      outputs: aging.body.outputs,
+      dimensions: [
+        {
+          kind: 'link',
+          via: ['northstar.app:relation.custom_inspection_site'],
+          fieldId: 'northstar.app:field.custom_site_name',
+        },
+      ],
+    }),
+  );
   const trial = draftMeasure(target, 'Inspections', 'trial', {
     kind: 'count',
   });
@@ -112,9 +131,25 @@ test('release admission refuses an analysed report or a named measure whose rele
   });
   // One release per capability, so each admission check is the only one
   // that can refuse its understated floor.
-  for (const [patch, floor, code] of [
-    [aging, REPORT_ANALYSIS_READER - 1, 'REPORT_ANALYSIS_READER_MISMATCH'],
-    [trial, REPORT_ANALYSIS_READER - 1, 'REPORT_MEASURE_READER_MISMATCH'],
+  for (const [patch, required, floor, code] of [
+    [
+      aging,
+      REPORT_ANALYSIS_READER,
+      REPORT_ANALYSIS_READER - 1,
+      'REPORT_ANALYSIS_READER_MISMATCH',
+    ],
+    [
+      trial,
+      REPORT_MEASURE_READER,
+      REPORT_ANALYSIS_READER - 1,
+      'REPORT_MEASURE_READER_MISMATCH',
+    ],
+    [
+      linked,
+      REPORT_LINK_GROUP_SURFACE_READER,
+      REPORT_LINK_GROUP_SURFACE_READER - 1,
+      'REPORT_ANALYSIS_READER_MISMATCH',
+    ],
   ] as const) {
     const { compiled, normalizedDefinitionBytes: bytes } =
       await compileReportFixture([
@@ -132,7 +167,7 @@ test('release admission refuses an analysed report or a named measure whose rele
       compiled.bundle.releaseManifest.projections.find(
         (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
       )?.requiredRuntimeCapability.minimumVersion,
-      patch === aging ? REPORT_ANALYSIS_READER : REPORT_MEASURE_READER,
+      required,
     );
     const understated = rewriteProjectionPayload(
       compiled,

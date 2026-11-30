@@ -10,9 +10,11 @@ import {
   type ImmutableJsonValue,
 } from '../../runtime/src/request-runtime-view.js';
 import {
+  registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryReadModelExecutor,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { withTrustedRequestRead } from './request-context.js';
 
 const quantity = z
@@ -23,6 +25,13 @@ export const BookingAvailabilityArguments = z.strictObject({
   from: z.iso.datetime({ offset: true }),
   until: z.iso.datetime({ offset: true }),
   quantity: quantity.optional(),
+  work: z
+    .strictObject({
+      operationId: z.string().min(1).max(180),
+      recordId: z.uuid(),
+      companyId: z.uuid().optional(),
+    })
+    .optional(),
   among: z.array(z.uuid()).max(BOOKING_AVAILABILITY_MAX_AMONG).optional(),
 });
 
@@ -64,6 +73,63 @@ export function bookingAvailabilityReadModel(
         ([key]) => key !== 'availability' && key !== 'recordId',
       ),
     );
+    if (ask.work) {
+      const { operationId, recordId, companyId } = ask.work;
+      const hold = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).find((op) => op.operationId === operationId);
+      const owner =
+        hold && registeredQueryFromPinnedView(view, hold.readBackQueryId);
+      if (
+        !owner ||
+        hold?.lifecycle !== 'active' ||
+        !('booking' in hold) ||
+        hold.booking?.bindingVersion !== 'booking.commitment/v1' ||
+        hold.booking.operation !== 'hold' ||
+        hold.booking.resourceEntity !== row.entityId
+      )
+        throw new Error('booking.eligibilityWorkRequired');
+      const requestedScope =
+        definition.legalEntityScope &&
+        scope[definition.legalEntityScope.operand.parameterId];
+      if (
+        companyId &&
+        requestedScope &&
+        !(Array.isArray(requestedScope)
+          ? requestedScope.includes(companyId)
+          : companyId === requestedScope)
+      )
+        throw new Error('booking.eligibilityWorkRequired');
+      const company = companyId ?? requestedScope;
+      const ownerScope = owner.legalEntityScope;
+      const seen = await gateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: owner.queryId,
+        arguments: {
+          recordId,
+          ...(ownerScope && company
+            ? {
+                [ownerScope.operand.parameterId]:
+                  ownerScope.cardinality === 'exactlyOne' &&
+                  Array.isArray(company) &&
+                  company.length === 1
+                    ? company[0]!
+                    : ownerScope.cardinality !== 'exactlyOne' &&
+                        typeof company === 'string'
+                      ? [company]
+                      : company,
+              }
+            : {}),
+        },
+      });
+      if (
+        seen.outcome !== 'exact' ||
+        seen.records.length !== 1 ||
+        seen.records[0]?.recordId.toLowerCase() !== recordId.toLowerCase() ||
+        seen.records[0].archived
+      )
+        throw new Error('booking.eligibilityWorkRequired');
+    }
     const anchor = row.recordId.toLowerCase();
     const requested = [
       ...new Set((ask.among ?? []).map((id) => id.toLowerCase())),
@@ -91,7 +157,7 @@ export function bookingAvailabilityReadModel(
       trustedContextForRequestRuntimeView(view),
       async (client) => {
         const { rows } = await client.query<{ answer: ImmutableJsonValue }>(
-          'SELECT platform.booking_availability($1,$2,$3,$4::uuid[],$5,$6,$7) AS answer',
+          'SELECT platform.booking_availability($1,$2,$3,$4::uuid[],$5,$6,$7,$8,$9) AS answer',
           [
             view.release.releaseId,
             view.pointer.fence,
@@ -100,6 +166,8 @@ export function bookingAvailabilityReadModel(
             ask.from,
             ask.until,
             ask.quantity ?? null,
+            ask.work?.operationId ?? null,
+            ask.work?.recordId ?? null,
           ],
         );
         return rows[0]!.answer;

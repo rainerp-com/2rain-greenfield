@@ -29,6 +29,11 @@ export {
   type MeasurePatch,
 } from './measure-revision.js';
 export * from './ai-draft-kinds.js';
+export {
+  draftResourceBlock,
+  draftResourceEligibility,
+} from './booking-rules.js';
+export { draftBookingClass } from './booking-class.js';
 export * from './authoring-rules.js';
 export * from './field-member-draft.js';
 export * from './presentation-revision.js';

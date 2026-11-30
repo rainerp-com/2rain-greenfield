@@ -360,7 +360,13 @@ export function renumberRungs({ root, base, branch, check = false }) {
       declaration(move.name, move.to),
     ]),
   );
-  const written = rewriteExact(root, textFiles(root), replacements);
+  const written = rewriteExact(
+    root,
+    textFiles(root),
+    replacements,
+    undefined,
+    plan.moves,
+  );
   if (surface && literal !== undefined) {
     const target = surface.has(claimed) ? surface.get(claimed) : undefined;
     if (target !== undefined && target > literal) {
