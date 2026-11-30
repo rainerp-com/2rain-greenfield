@@ -104,7 +104,7 @@ DECLARE
         WHERE (g->>0 IS NULL OR (g->>0)::uuid=resource_company) AND g->>1=permission AND g->>2=entity)
     ) THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF; END LOOP;
   horizon := tstzrange(from_time,until_time,'[)');
-  SELECT greatest(north_star_internal.booking_now(),max(x.decision_floor)) INTO decision
+  SELECT greatest(transaction_timestamp(),max(x.decision_floor)) INTO decision
     FROM platform.booking_resources x WHERE (x.tenant_id,x.environment_id)=(t,e) AND
       ((x.entity_id=entity AND x.record_id=ANY(ids)) OR x.resource_key IN
         (SELECT m.class_key FROM platform.booking_class_members m JOIN platform.booking_resources u ON u.resource_key=m.unit_key

@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "packet": "X17-DISPATCH-S1",
+  "entries": [
+    {
+      "name": "dispatch-detail",
+      "claim": "A same-company job requires separate booking-detail authority.",
+      "file": "db/migrations/0098_booking_resource_window.sql",
+      "original": "%3$s AND $8 AND $9",
+      "replacement": "%3$s AND ($8 OR NOT $8) AND $9",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "a readable job"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "a readable job with only booking detail denied yields one anonymous busy interval",
+          "expected": "an otherwise readable job leaked denied booking detail"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-company",
+      "claim": "A shared diary discloses hours alone for another company’s job.",
+      "file": "db/migrations/0098_booking_resource_window.sql",
+      "original": "u.company_id=$11 AND",
+      "replacement": "(u.company_id=$11 OR $11 IS NOT NULL) AND",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "another company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "another company owns the readable job on the shared diary",
+          "expected": "a foreign company job was disclosed on the shared diary"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-occupancy",
+      "claim": "Unselected slots still occupy the supplied resource.",
+      "file": "db/migrations/0098_booking_resource_window.sql",
+      "original": "AND d.record_id=ANY($4)\n",
+      "replacement": "AND d.record_id=ANY($4) AND c.slot_id=ANY($6)\n",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "the diary includes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "the diary includes unselected slots and keeps the half-open end",
+          "expected": "unselected slots erased occupied time"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-coalescing",
+      "claim": "A continuation does not reveal touching private commitment boundaries.",
+      "file": "db/migrations/0098_booking_resource_window.sql",
+      "original": "GROUP BY resource_id\n    ), segments",
+      "replacement": "GROUP BY resource_id,booking_id\n    ), segments",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "anonymous intervals"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "anonymous intervals coalesce before a 101-segment continuation",
+          "expected": "a page boundary revealed two touching hidden commitments"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-expiry",
+      "claim": "A hold no longer occupies the diary at its deadline.",
+      "file": "db/migrations/0098_booking_resource_window.sql",
+      "original": "c.deadline<=$7",
+      "replacement": "c.deadline<$7",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "hold deadline equality"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "hold deadline equality releases occupancy and overdue possession reaches tomorrow",
+          "expected": "a hold at its deadline still occupied the diary"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-overdue",
+      "claim": "Possession continues past its scheduled return until it is returned.",
+      "file": "db/migrations/0098_booking_resource_window.sql",
+      "original": "THEN tstzrange(lower(c.occupied_interval),NULL,'[)')",
+      "replacement": "THEN c.occupied_interval",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "hold deadline equality"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "hold deadline equality releases occupancy and overdue possession reaches tomorrow",
+          "expected": "overdue possession disappeared on the following day"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-block",
+      "claim": "An empty blocked unit is unavailable.",
+      "file": "db/migrations/0098_booking_resource_window.sql",
+      "original": "THEN capacity := 'blocked';",
+      "replacement": "THEN capacity := 'unchecked';",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "an empty resource"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "an empty resource row observes the declared resource block and an unassigned class promise",
+          "expected": "an empty blocked unit lost its unavailable status"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-class",
+      "claim": "Unassigned class demand limits an empty member diary.",
+      "file": "db/migrations/0098_booking_resource_window.sql",
+      "original": "prior_fit.exact AND next_fit.exact THEN 'unavailable'",
+      "replacement": "prior_fit.exact AND next_fit.exact THEN 'unchecked'",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "an empty resource"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "an empty resource row observes the declared resource block and an unassigned class promise",
+          "expected": "an empty unit ignored unassigned class demand"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-calendar",
+      "claim": "The working company’s calendar defines both bounds of the day.",
+      "file": "packages/postgres-provider/src/booking-window.ts",
+      "original": "    ask.date,\n    cal.zone,",
+      "replacement": "    ask.date,\n    'UTC',",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "the company spring"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "the company spring day contains the overnight job and skips the nonexistent local hour",
+          "expected": "spring day ignored the working company time zone"
+        }
+      ]
+    }
+  ]
+}

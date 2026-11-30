@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
-  businesses,
+  type businesses,
   dispatchDefinition,
   dispatchRelease,
   id,
@@ -19,6 +19,7 @@ type App = Parameters<Parameters<typeof withBookingApplication>[1]>[0]['app'];
 type Definition = ReturnType<typeof dispatchDefinition>;
 export interface DispatchFixture {
   app: App;
+  databaseUrl: string;
   definition: Definition;
   admin: pg.Pool;
   owner: SemanticRecordDto;
@@ -81,6 +82,10 @@ export async function withDispatchDay(
             values: {
               [id('field', type + '_name')]:
                 business.resources[index] + ' ' + (i + 1),
+              [id('field', type + '_condition')]: id(
+                'option',
+                type + '_condition_ready',
+              ),
             },
             relations: {},
           });
@@ -163,6 +168,7 @@ export async function withDispatchDay(
         await run({
           app,
           definition,
+          databaseUrl,
           admin,
           owner,
           ids,

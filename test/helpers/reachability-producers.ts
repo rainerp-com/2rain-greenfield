@@ -54,6 +54,7 @@ export const reachabilityProducers = [
     'test/unit/customization.test.ts',
     'test/unit/customize-screen.test.ts',
     'test/unit/date-time-field.test.ts',
+    'test/unit/dispatch-timeline.test.ts',
     'test/unit/dev-environment.test.ts',
     'test/unit/document-tax-customize.test.ts',
     'test/unit/field-validation.test.ts',

@@ -1,5 +1,5 @@
 import {
-  TimelinePageInput,
+  type TimelinePageInput,
   deskCursor,
 } from '../../canonical-model/src/resource-window.js';
 export { TimelinePageInput } from '../../canonical-model/src/resource-window.js';
@@ -95,7 +95,8 @@ export function timelineTraversal(
   view: RequestRuntimeView,
   ask: TimelinePageInput,
 ) {
-  const { cursor: _, ...selection } = ask;
+  const selection = { ...ask };
+  delete selection.cursor;
   return createHash('sha256')
     .update(
       canonicalize([
@@ -148,7 +149,11 @@ export async function readDispatchPage(
       q = registeredQueryFromPinnedView(view, source.windowQueryId);
     if (!q) throw new Error('Booking resource-window query unavailable.');
     if (rows.length === 20 || count === 100) {
-      page!.cursor = timelineToken({ binding, entityId, next: null });
+      page!.cursor = timelineToken({
+        binding: timelineTraversal(view, { ...ask, date: page!.date }),
+        entityId,
+        next: null,
+      });
       break;
     }
     const scope = q.legalEntityScope;
@@ -218,7 +223,11 @@ export async function readDispatchPage(
       });
     count += segments.length;
     if (part.cursor) {
-      page.cursor = timelineToken({ binding, entityId, next: part.cursor });
+      page.cursor = timelineToken({
+        binding: timelineTraversal(view, { ...ask, date: part.date }),
+        entityId,
+        next: part.cursor,
+      });
       break;
     }
     if (part.partial) break;

@@ -25,10 +25,10 @@ name: Evidence on demand
 # job regen-snapshot stays pull-request only.
 #
 # EVIDENCE-FILES-1: `-f mode=files -f ref=<full sha> -f files="test/postgres/a.test.ts [b ...]"`
-# runs only those test files (at most 5, one job each, 20-minute bound) with the
+# runs named Node tests or apps/web/test/browser specs (at most 5, one job each) with the
 # repo's own runner and environment, prints the full node:test output (every
 # failing assertion, actual vs expected, stack) and uploads it as the artifact
-# files-output-<full sha>-<n>. A path outside test/, not a .ts file, or absent at
+# files-output-<full sha>-<n>. An unsupported test path or a file absent at
 # the ref fails the select job at once, before any install. It never pushes.
 on:
   pull_request:
@@ -334,7 +334,7 @@ jobs:
             echo "::error::mode=files runs at most 5 files; got ${#list[@]}."; exit 1
           fi
           for f in "${list[@]}"; do
-            if ! [[ "$f" =~ ^test/[A-Za-z0-9._/-]+\.ts$ ]] || [[ "$f" == *..* ]]; then
+            if ! [[ "$f" =~ ^test/[A-Za-z0-9._/-]+\.ts$ || "$f" =~ ^apps/web/test/browser/[A-Za-z0-9_-]+\.spec\.ts$ ]] || [[ "$f" == *..* ]]; then
               echo "::error::Refused '$f': a path must be a .ts file under test/ with no '..'."; exit 1
             fi
             if [ ! -f "$f" ]; then
@@ -370,6 +370,9 @@ jobs:
         run: corepack pnpm install --frozen-lockfile --reporter=append-only
       # Same runner flags as the test:postgres:* scripts, with the spec reporter
       # so every failure prints in full on the console and in the artifact.
+      - name: Install Chromium for a browser spec
+        if: startsWith(matrix.file, 'apps/web/test/browser/')
+        uses: ./.github/actions/install-chromium
       - name: Run the file
         timeout-minutes: 18
         env:
@@ -377,7 +380,13 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/out"
           set +e
-          node --import tsx --test --test-concurrency=1 --test-reporter=spec "$TEST_FILE" 2>&1 |
+          if [[ "$TEST_FILE" == apps/web/test/browser/* ]]; then
+            export CI_FILES="$(node -p 'JSON.stringify([process.env.TEST_FILE])')"
+            command=(corepack pnpm exec playwright test --config apps/web/playwright.quick.config.ts --reporter=list)
+          else
+            command=(node --import tsx --test --test-concurrency=1 --test-reporter=spec "$TEST_FILE")
+          fi
+          "${command[@]}" 2>&1 |
             tee "$RUNNER_TEMP/out/output.log"
           status="${PIPESTATUS[0]}"
           echo "exit status: $status" | tee -a "$RUNNER_TEMP/out/output.log"

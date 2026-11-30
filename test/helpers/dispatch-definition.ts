@@ -81,7 +81,15 @@ export function dispatchDefinition(business = businesses[0]!) {
     ...business.resources.map((label) => ({
       kind: 'addRecordType' as const,
       label,
-      fields: [{ label: 'Name', type: 'text' as const, required: true }],
+      fields: [
+        { label: 'Name', type: 'text' as const, required: true },
+        {
+          label: 'Condition',
+          type: 'choice' as const,
+          required: true,
+          options: ['Ready', 'Offline'],
+        },
+      ],
     })),
     {
       kind: 'addLink',
@@ -211,6 +219,10 @@ export function dispatchDefinition(business = businesses[0]!) {
           resourceEntity: entity(name),
           ownerReadPermission: perm(job + '_read'),
           resourceReadPermission: perm(name + '_read'),
+          resourceBlocks: {
+            fieldId: id('field', name + '_condition'),
+            values: [id('option', name + '_condition_offline')],
+          },
           kind: 'unit',
           fulfilmentMode: 'scheduled',
           holdSeconds: 900,

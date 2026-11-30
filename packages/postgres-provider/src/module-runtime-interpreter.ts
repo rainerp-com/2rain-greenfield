@@ -5625,7 +5625,7 @@ async function readRelatedTimeline(
   const finish = calendarWindow('day', shift(days), zone, boundary, instant);
   const window = { ...day, end: finish.start, endInstant: finish.startInstant };
   const binding = traversalHash([
-    timelineTraversal(req.view, ask),
+    timelineTraversal(req.view, { ...ask, date: day.date }),
     calendarId,
     calendarVersion,
     day.date,

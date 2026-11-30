@@ -1,4 +1,4 @@
-// postgres-suite: postgres-31 (estimate 90 s)
+// postgres-suite: postgres-30 (estimate 325 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { businesses } from '../helpers/dispatch-definition.js';
@@ -35,6 +35,7 @@ for (const business of businesses)
             assert.equal(response.status, 200, html.slice(-1800));
             return { response, html };
           };
+          await serve(url);
           const { response, html } = await serve(url);
           const start = html.indexOf(
             'data-platform-slot="resourceTimeline:resourceRows"',
