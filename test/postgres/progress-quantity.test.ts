@@ -81,6 +81,23 @@ test(
             assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
             return recordId;
           };
+          const createCompany = async (code: string) => {
+            const recordId = randomUUID();
+            const created = await world.invoke('legal_entity_create', {
+              recordId,
+              values: {
+                [field('legal_entity_code')]: code,
+                [field('legal_entity_name')]: code,
+                [field('legal_entity_status')]: id(
+                  'option',
+                  'legal_entity_status_active',
+                ),
+                [field('legal_entity_is_default')]: false,
+              },
+            });
+            assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
+            return recordId;
+          };
           const header = (type: string, company: string = COMPANY) =>
             create(
               type,
@@ -125,9 +142,10 @@ test(
             qty: string,
             unit = 'hours',
             type = ticket,
+            company: string = COMPANY,
           ) => {
-            const recordId = await header(type);
-            const lineId = await line(type, recordId, qty, unit, src);
+            const recordId = await header(type, company);
+            const lineId = await line(type, recordId, qty, unit, src, company);
             return { type, recordId, lineId };
           };
           const move = (
@@ -218,6 +236,7 @@ test(
             company: string = COMPANY,
             probe?: {
               revoke?: string;
+              releasePin?: Pick<typeof pin, 'release' | 'fence'>;
               afterRead?: (conn: PoolClient) => Promise<void>;
             },
           ) => {
@@ -236,10 +255,11 @@ test(
                 "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
                 [pin.tenant, pin.environment, pin.actor],
               );
+              const { release, fence } = probe?.releasePin ?? pin;
               const answer = (
                 await conn.query<{ answer: Record<string, string> | null }>(
                   'SELECT platform.progress_remaining($1,$2,$3,$4,$5) AS answer',
-                  [pin.release, pin.fence, queryId, company, recordId],
+                  [release, fence, queryId, company, recordId],
                 )
               ).rows[0]!.answer;
               if (probe?.afterRead) {
@@ -318,19 +338,7 @@ test(
           await t.test(
             'scope staging to the requested and stored company with one unavailable body',
             async () => {
-              const south = randomUUID();
-              await world.invoke('legal_entity_create', {
-                recordId: south,
-                values: {
-                  [field('legal_entity_code')]: 'STAGEB',
-                  [field('legal_entity_name')]: 'Stage B',
-                  [field('legal_entity_status')]: id(
-                    'option',
-                    'legal_entity_status_active',
-                  ),
-                  [field('legal_entity_is_default')]: false,
-                },
-              });
+              const south = await createCompany('STAGEB');
               const foreign = await source('7', south),
                 missing = randomUUID();
               assert.equal((await sqlRead(foreign, south))?.remaining, '7');
@@ -883,52 +891,92 @@ test(
               }
             },
           );
-          await t.test(
-            'live consumption requires its posting-release binding in the current reader',
-            async () => {
-              const dropped = await source(),
-                repointed = await source(),
-                empty = await source(),
-                undone = await source();
-              await move(await draft(dropped, '4'));
-              await move(await draft(repointed, '4', 'hours', visit));
-              const cancelled = await draft(undone, '4', 'hours', visit);
-              await move(cancelled);
-              await move(cancelled, 'reopen', 2);
-              // Drop the visit contributor but reuse its link ID for tickets.
-              const next = structuredClone(authored);
-              const [ticketLink, visitLink] = next.progressLinks;
-              next.progressLinks = [{ ...ticketLink, id: visitLink.id }];
-              const reader = next.queries.find(
-                (q: { queryId: string }) => q.queryId === queryId,
-              );
-              delete reader.readModel.queries[visitLink.targetHeaderType];
-              delete reader.readModel.queries[visitLink.targetLineType];
-              const successor = rentalApplication(
-                next,
-                customPermissionBindings(next),
-                parseCompiledApplication(initial).application,
-              );
-              const advanced = await startRuntime(
-                databaseUrl,
-                'progress-quantity',
-                {
-                  compiledApplication: {
-                    schemaVersion:
-                      'northstar.web:compiled-application-release/v2',
-                    bootstrap: initial.bootstrap,
-                    applications: [initial.application, successor.application],
-                  },
-                },
-              );
-              try {
-                assert.notEqual(
-                  advanced.activeReleaseId,
-                  pin.release,
-                  JSON.stringify(advanced.customizationUpgrade),
-                );
-                const unavailable = await read(randomUUID(), COMPANY, advanced);
-                assert.equal(unavailable.outcome, 'not-found');
+          const dropped = await source(),
+            repointed = await source(),
+            empty = await source(),
+            undone = await source();
+          await move(await draft(dropped, '4'));
+          await move(await draft(repointed, '4', 'hours', visit));
+          const cancelled = await draft(undone, '4', 'hours', visit);
+          await move(cancelled);
+          await move(cancelled, 'reopen', 2);
+          const noVisits = await createCompany('NOVISIT');
+          const reversedVisit = await createCompany('UNDOVISIT');
+          const untouched = [
+            { company: noVisits, src: await source('10', noVisits) },
+            { company: reversedVisit, src: await source('10', reversedVisit) },
+          ];
+          const elsewhere = await source('10', reversedVisit);
+          const reversed = await draft(
+            elsewhere,
+            '4',
+            'hours',
+            visit,
+            reversedVisit,
+          );
+          assert.equal((await move(reversed)).outcome, 'succeeded');
+          assert.equal(await net(elsewhere), 4);
+          assert.equal(
+            (await move(reversed, 'reopen', 2)).outcome,
+            'succeeded',
+          );
+          assert.equal(await net(elsewhere), 0);
+          // Drop the visit contributor but reuse its link ID for tickets.
+          const next = structuredClone(authored);
+          const [ticketLink, visitLink] = next.progressLinks;
+          next.progressLinks = [{ ...ticketLink, id: visitLink.id }];
+          const reader = next.queries.find(
+            (q: { queryId: string }) => q.queryId === queryId,
+          );
+          delete reader.readModel.queries[visitLink.targetHeaderType];
+          delete reader.readModel.queries[visitLink.targetLineType];
+          // The replacement ticket link keeps its header type but changes its read grant.
+          const oldTicketRead = id('permission', ticket + '_read');
+          const newTicketRead = id('permission', ticket + '_replacement_read');
+          const oldPermission = next.permissions.find(
+            (p: { permissionId: string }) => p.permissionId === oldTicketRead,
+          );
+          assert.ok(oldPermission);
+          next.permissions.push({
+            ...oldPermission,
+            permissionId: newTicketRead,
+          });
+          const ticketGet = next.queries.find(
+            (q: { queryId: string }) =>
+              q.queryId ===
+              reader.readModel.queries[ticketLink.targetHeaderType].targetId,
+          );
+          ticketGet.permission = {
+            ...ticketGet.permission,
+            targetId: newTicketRead,
+          };
+          const successor = rentalApplication(
+            next,
+            customPermissionBindings(next),
+            parseCompiledApplication(initial).application,
+          );
+          const advanced = await startRuntime(
+            databaseUrl,
+            'progress-quantity',
+            {
+              compiledApplication: {
+                schemaVersion: 'northstar.web:compiled-application-release/v2',
+                bootstrap: initial.bootstrap,
+                applications: [initial.application, successor.application],
+              },
+            },
+          );
+          try {
+            assert.notEqual(
+              advanced.activeReleaseId,
+              pin.release,
+              JSON.stringify(advanced.customizationUpgrade),
+            );
+            const unavailable = await read(randomUUID(), COMPANY, advanced);
+            assert.equal(unavailable.outcome, 'not-found');
+            await t.test(
+              'live consumption requires its posting-release binding in the current reader',
+              async () => {
                 for (const src of [repointed, dropped])
                   assert.deepEqual(
                     await read(src, COMPANY, advanced),
@@ -959,11 +1007,77 @@ test(
                     }
                   });
                 }
-              } finally {
-                await advanced.close();
-              }
-            },
-          );
+              },
+            );
+            await t.test(
+              'activated visit grants protect untouched sources in both posting histories',
+              async () => {
+                const releasePin = await advanced.entry.run(
+                  manager,
+                  async (view) => ({
+                    release: view.release.releaseId,
+                    fence: view.pointer.fence,
+                  }),
+                );
+                for (const { src, company } of untouched)
+                  assert.equal(
+                    (await read(src, company, advanced)).outcome,
+                    'exact',
+                  );
+                for (const type of [visit, visit + '_lines']) {
+                  await withoutReadGrant(type, async () => {
+                    for (const { src, company } of untouched) {
+                      assert.equal(
+                        JSON.stringify(await read(src, company, advanced)),
+                        JSON.stringify(unavailable),
+                        'an untouched source revealed company posting history',
+                      );
+                      assert.equal(
+                        await sqlRead(src, company, {
+                          releasePin,
+                          afterRead: async (conn) => {
+                            const locks = await conn.query(
+                              "SELECT FROM pg_locks WHERE pid=pg_backend_pid() AND granted AND relation='platform.progress_allocations'::regclass",
+                            );
+                            assert.equal(
+                              locks.rowCount,
+                              0,
+                              'grant refusal read allocation history',
+                            );
+                          },
+                        }),
+                        null,
+                      );
+                    }
+                  });
+                }
+              },
+            );
+            await t.test(
+              'replacement read permission still requires the historical permission for the same type',
+              async () => {
+                assert.equal(
+                  (await read(empty, COMPANY, advanced)).outcome,
+                  'exact',
+                );
+                await withoutReadGrant(ticket, async () => {
+                  for (const src of [empty, dropped, undone]) {
+                    assert.equal(
+                      JSON.stringify(await read(src, COMPANY, advanced)),
+                      JSON.stringify(unavailable),
+                      'the new grant alone admitted a historical contributor',
+                    );
+                  }
+                });
+                assert.equal(
+                  (await read(empty, COMPANY, advanced)).outcome,
+                  'exact',
+                );
+              },
+            );
+          } finally {
+            await advanced.close();
+          }
         } finally {
           await runtime.close();
         }
