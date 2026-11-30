@@ -21,7 +21,7 @@ PR: #168 https://github.com/rainerp-com/2rain-greenfield/pull/168
 - 10. S1 extends main `f980c37c2` plus the reviewed note `88093fc0e`. It consumes the existing journal and includes no P-stack writer changes.
 - 11. The SQL checks the company grant and active master, and protects source identifiers behind their own released read. A missing or foreign scope gives the same unavailable result.
 - Posting coverage is unavailable. “Posted through” is deferred to S2. Books start, accounting close and inventory close have separate labels.
-- The queue candidate merges main `75adba2b9` and uses migration 0092 and query reader 13. Both [CI-9 snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46400889518) matched the committed files. Before the first tenant, exercise the preceding reader against this specimen and both report queries (rule 21c).
+- The queue candidate merges main `0908f9908` and uses migration 0092 and query reader 13. Both [CI-9 snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46400889518) matched the committed files. Before the first tenant, exercise the preceding reader against this specimen and both report queries (rule 21c).
 
 **S1 fix round**
 
@@ -66,7 +66,7 @@ Company and source grants are checked per page. A missing monetary operand withh
 
 ```record-claim
 {
-  "schemaVersion":"northstar.record-claim/v1","packet":"LEDGER-REPORTS-1","base":"75adba2b93f6930a10a312b22d7c0bcd0dfc6bea","head":"f28f7a0416015d7434c0154a68acd6de8b76baa6",
+  "schemaVersion":"northstar.record-claim/v1","packet":"LEDGER-REPORTS-1","base":"0908f99088a13ce11f72538c826d531e4b622cb5","head":"9dbf14e9ac4cbce55c62a9d9c0516084d3d30a3e",
   "changedPaths":[
     "apps/web/release/app.authored.json","apps/web/release/app.compiled.json","apps/web/release/current-policy-bindings.json","apps/web/src/component-registry.ts","apps/web/src/record-inquiries.ts","apps/web/src/surface-runtime.ts","db/migrations/0092_ledger_report_reads.sql",
     "db/schema.snapshot.json","package.json","packages/canonical-model/src/ledger-report.ts","packages/canonical-model/src/read-model-dependencies.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/compiler.ts","packages/domain/src/app/builder.ts",
