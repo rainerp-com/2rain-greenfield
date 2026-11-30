@@ -5,7 +5,10 @@ import {
   surfacePresentationRevisionSchema,
 } from './surface-presentation-schema.js';
 import { AddressBindingSchema, MapPlacementSchema } from './address.js';
-import { DateTimeFieldDeclarationSchema } from './date-time-field.js';
+import {
+  DATE_TIME_ZONE_SOURCES,
+  DateTimeFieldDeclarationSchema,
+} from './date-time-field.js';
 import { LogicalFieldDeclarationSchema } from './logical-field.js';
 import {
   MAXIMUM_LIFECYCLE_STATES,
@@ -3372,17 +3375,63 @@ export const EngineFactChangedTriggerSchema = z.strictObject({
   toValueId: CanonicalIdSchema,
   fromValueId: CanonicalIdSchema.optional(),
 });
+/**
+ * ADR-0073 A1 schedule member (X4-DATE-TRIGGERS): the instant a record's date
+ * or date-time field, moved by `offset`, arrives. `fieldContract` pins the
+ * logical type and zone source the author saw; admission (compiler
+ * workflows.ts) requires the field's current contract to equal it. `at` is
+ * exactly amount 0, so "on the date" has one spelling. Whole civil days are
+ * 0-366; hours and minutes (date-time fields only) are 0-8,784. Working days
+ * and interval fields are named gaps.
+ */
+export const ScheduledOnFieldTriggerSchema = z
+  .strictObject({
+    kind: z.literal('scheduledOnField'),
+    triggerVersion: z.literal('v1'),
+    recordTypeId: CanonicalIdSchema,
+    fieldId: CanonicalIdSchema,
+    fieldContract: z.strictObject({
+      logicalType: z.enum(['date', 'dateTime']),
+      zoneSource: z.enum(DATE_TIME_ZONE_SOURCES),
+    }),
+    offset: z.strictObject({
+      direction: z.enum(['before', 'at', 'after']),
+      amount: z.int().min(0).max(8784),
+      unit: z.enum(['civilDays', 'hours', 'minutes']),
+    }),
+  })
+  .refine(
+    ({ offset }) => (offset.direction === 'at') === (offset.amount === 0),
+    'a schedule offset is "at" exactly when its amount is 0',
+  )
+  .refine(
+    ({ offset }) => offset.unit !== 'civilDays' || offset.amount <= 366,
+    'a civil-day offset is at most 366 days',
+  )
+  .refine(
+    ({ fieldContract, offset }) =>
+      fieldContract.logicalType === 'dateTime' || offset.unit === 'civilDays',
+    'a date field moves by whole civil days only',
+  )
+  .refine(
+    ({ fieldContract }) =>
+      fieldContract.logicalType === 'dateTime' ||
+      fieldContract.zoneSource === 'companyBusinessCalendar',
+    "a date field's day is the owning company's business day",
+  );
 export const WORKFLOW_TRIGGER_MEMBERS = Object.freeze({
   goodsReceiptPosted: z.literal('goodsReceiptPosted'),
   recordCreated: RecordCreatedTriggerSchema,
   recordTransitioned: RecordTransitionedTriggerSchema,
   engineFactChanged: EngineFactChangedTriggerSchema,
+  scheduledOnField: ScheduledOnFieldTriggerSchema,
 });
 export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.goodsReceiptPosted,
   WORKFLOW_TRIGGER_MEMBERS.recordCreated,
   WORKFLOW_TRIGGER_MEMBERS.recordTransitioned,
   WORKFLOW_TRIGGER_MEMBERS.engineFactChanged,
+  WORKFLOW_TRIGGER_MEMBERS.scheduledOnField,
 ]);
 export type WorkflowTrigger = z.infer<typeof WorkflowTriggerSchema>;
 export type WorkflowTriggerMember = keyof typeof WORKFLOW_TRIGGER_MEMBERS;

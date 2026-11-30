@@ -73,6 +73,7 @@ import {
   type ContentAddressedArtifact,
 } from '@north-star/compiler';
 import type { MintedUuid } from '@north-star/platform-runtime';
+import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import pg from 'pg';
 
@@ -1458,6 +1459,9 @@ export class PostgresCustomizationService {
                   fromValueIds: value.fromValueIds,
                 })),
               })),
+              // The compiler's own scheduledOnField field rule.
+              workflowScheduleFieldTargets:
+                workflowScheduleFieldTargets(definition),
             }
           : {}),
       },
@@ -1501,6 +1505,10 @@ export class PostgresCustomizationService {
             toState: string | null;
             fromState: string | null;
             factId: string | null;
+            fieldId: string | null;
+            schedule: {
+              offset: { direction: string; amount: number; unit: string };
+            } | null;
             body: string;
             grants: {
               queries: readonly string[];
@@ -1509,6 +1517,7 @@ export class PostgresCustomizationService {
           }>(
             `SELECT d.workflow_id AS "workflowId", d.event_type AS "eventType", d.record_type AS "recordType",
                   d.to_state AS "toState", d.from_state AS "fromState", d.fact_id AS "factId",
+                  d.field_id AS "fieldId", d.schedule,
                   convert_from(b.bundle, 'UTF8')::jsonb->>'body' AS body, d.grants
              FROM platform.release_activation_verification_receipts AS v
              JOIN platform.release_activation_swap_receipts AS s
@@ -1547,18 +1556,29 @@ export class PostgresCustomizationService {
         ).rows,
     );
     return workflows.map(
-      ({ eventType, recordType, toState, fromState, factId, ...workflow }) => ({
+      ({
+        eventType,
+        recordType,
+        toState,
+        fromState,
+        factId,
+        fieldId,
+        schedule,
+        ...workflow
+      }) => ({
         ...workflow,
         trigger:
           eventType === RECEIPT_POSTED_EVENT.eventType
             ? RECEIPT_POSTED_EVENT.label
-            : recordType && factId && toState
-              ? `${factId} changed${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
-              : recordType && toState
-                ? `Record moved${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
-                : recordType
-                  ? `Record created: ${recordType}`
-                  : eventType,
+            : recordType && fieldId && schedule
+              ? `${scheduleOffsetText(schedule.offset)} ${fieldId}: ${recordType}`
+              : recordType && factId && toState
+                ? `${factId} changed${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                : recordType && toState
+                  ? `Record moved${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                  : recordType
+                    ? `Record created: ${recordType}`
+                    : eventType,
       }),
     );
   }
@@ -3646,6 +3666,22 @@ function withWorkflowReview(
     ? [diff, 'Workflow review ' + review.digest, review.text].join('\n\n')
     : diff;
   return { renderedText, renderedDigest: renderedDiffDigest(renderedText) };
+}
+
+/** "3 civil days before", "at", "2 hours after": the schedule's offset in words. */
+function scheduleOffsetText(offset: {
+  direction: string;
+  amount: number;
+  unit: string;
+}): string {
+  if (offset.direction === 'at') return 'On';
+  const unit =
+    offset.unit === 'civilDays'
+      ? 'day'
+      : offset.unit === 'hours'
+        ? 'hour'
+        : 'minute';
+  return `${String(offset.amount)} ${unit}${offset.amount === 1 ? '' : 's'} ${offset.direction}`;
 }
 
 /** ADR-0094 gaps b and c: the named refusal, from any of its three sites. */

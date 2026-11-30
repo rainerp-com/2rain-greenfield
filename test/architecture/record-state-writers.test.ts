@@ -48,8 +48,9 @@ export const OTHER_UPSERTS: Readonly<
       'Attempt claims, backfill checkpoints and reference counts (internal tables), and the balance projection rebuild written through a %s table placeholder.',
   },
   'packages/postgres-provider/src/workflow-consumer.ts': {
-    count: 1,
-    reason: 'A receipt scan position (platform table).',
+    count: 2,
+    reason:
+      'A receipt scan position and a date registration re-derived from the stored value (platform tables).',
   },
   'apps/api/src/staff-identity.ts': {
     count: 1,
