@@ -43,12 +43,20 @@ test('a dispatcher follows every typed assignment to one record with scripts off
       for (const link of await bars.all()) {
         await link.focus();
         await page.keyboard.press('Enter');
-        expect(page.url()).toContain(data.ownerId);
+        await expect(page).toHaveURL(
+          (target) =>
+            target.searchParams.get('record') === data.ownerId ||
+            target.searchParams.get('recordId') === data.ownerId,
+        );
         await page.goBack();
       }
       await page.setViewportSize({ width: 1200, height: 900 });
       await page.locator('a.timeline-assignment svg rect').first().click();
-      expect(page.url()).toContain(data.ownerId);
+      await expect(page).toHaveURL(
+        (target) =>
+          target.searchParams.get('record') === data.ownerId ||
+          target.searchParams.get('recordId') === data.ownerId,
+      );
       await page.goBack();
       await page.setViewportSize({ width: 390, height: 844 });
       await page.locator('.timeline-row h3 a').first().click();

@@ -135,6 +135,10 @@ export async function withDispatchDay(
         const url = new URL('/', app.baseUrl);
         url.searchParams.set('surface', desk.surfaceId);
         url.searchParams.set('collectionCompany', COMPANY);
+        url.searchParams.set(
+          id('parameter', job + '_list_legal_entity_scope'),
+          COMPANY,
+        );
         url.searchParams.set('date', day);
         const window: DispatchFixture['window'] = async (
           overrides = {},

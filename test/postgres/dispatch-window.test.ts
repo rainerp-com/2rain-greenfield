@@ -335,62 +335,85 @@ async function storedEntity(admin: DispatchFixture['admin'], entity: string) {
   return rows[0].spec;
 }
 test('an empty resource row observes the declared resource block and an unassigned class promise', async () => {
-  await useDiary(async ({ admin, definition, window, ids, bookings }) => {
-    const source = definition.sources[0]!,
-      spec = await storedEntity(admin, source.resourceEntityId);
-    const condition = spec.columns.find(
-      (c) =>
-        c.canonicalFieldId === id('field', definition.types[0] + '_condition'),
-    )!;
-    const update =
-      'UPDATE north_star_module.' +
-      quoted(spec.physicalTableName) +
-      ' SET ' +
-      quoted(condition.physicalName) +
-      '=$2 WHERE record_id=$1';
-    await admin.query(update, [
-      ids[0],
-      id('option', definition.types[0] + '_condition_offline'),
-    ]);
-    const blocked = await window({ date: '2030-11-04' });
-    assert.deepEqual(blocked.segments, []);
-    assert.equal(
-      blocked.resources[0]?.capacity,
-      'blocked',
-      'an empty blocked unit lost its unavailable status',
-    );
-    await admin.query(update, [
-      ids[0],
-      id('option', definition.types[0] + '_condition_ready'),
-    ]);
-    const classKey = randomUUID();
-    await admin.query(
-      `INSERT INTO platform.booking_resources(tenant_id,environment_id,resource_key,entity_id,company_id,record_id,kind,unit,quantity_scale,class_member_entity)
-      SELECT tenant_id,environment_id,$2,entity_id,company_id,gen_random_uuid(),'class',unit,0,entity_id FROM platform.booking_resources
+  await useDiary(
+    async ({ app, databaseUrl, admin, definition, window, ids, bookings }) => {
+      const source = definition.sources[0]!,
+        spec = await storedEntity(admin, source.resourceEntityId);
+      const condition = spec.columns.find(
+        (c) =>
+          c.canonicalFieldId ===
+          id('field', definition.types[0] + '_condition'),
+      )!;
+      const update =
+        'UPDATE north_star_module.' +
+        quoted(spec.physicalTableName) +
+        ' SET ' +
+        quoted(condition.physicalName) +
+        '=$2 WHERE record_id=$1';
+      await admin.query(update, [
+        ids[0],
+        id('option', definition.types[0] + '_condition_offline'),
+      ]);
+      const blocked = await window({ date: '2030-11-04' });
+      assert.deepEqual(blocked.segments, []);
+      assert.equal(
+        blocked.resources[0]?.capacity,
+        'blocked',
+        'an empty blocked unit lost its unavailable status',
+      );
+      await admin.query(update, [
+        ids[0],
+        id('option', definition.types[0] + '_condition_ready'),
+      ]);
+      const classKey = randomUUID(),
+        classRecord = randomUUID(),
+        type = definition.types[0]!;
+      const world = worldOver(
+        app.runtime,
+        'booking-serving',
+        databaseUrl,
+        'booking-serving',
+      );
+      const created = await world.invoke(type + '_create', {
+        recordId: classRecord,
+        relations: {},
+        values: {
+          [id('field', type + '_name')]: 'Unassigned promise class',
+          [id('field', type + '_condition')]: id(
+            'option',
+            type + '_condition_ready',
+          ),
+        },
+      });
+      assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
+      await admin.query(
+        `INSERT INTO platform.booking_resources(tenant_id,environment_id,resource_key,entity_id,company_id,record_id,kind,unit,quantity_scale,class_member_entity)
+      SELECT tenant_id,environment_id,$2,entity_id,company_id,$3::uuid,'class',unit,0,entity_id FROM platform.booking_resources
       WHERE resource_key=(SELECT resource_key FROM platform.booking_commitments WHERE booking_id=$1)`,
-      [bookings[0], classKey],
-    );
-    await admin.query(
-      `INSERT INTO platform.booking_class_member_rows(tenant_id,environment_id,unit_key,class_key,added_revision)
+        [bookings[0], classKey, classRecord],
+      );
+      await admin.query(
+        `INSERT INTO platform.booking_class_member_rows(tenant_id,environment_id,unit_key,class_key,added_revision)
       SELECT tenant_id,environment_id,resource_key,$2,1 FROM platform.booking_commitments WHERE booking_id=$1`,
-      [bookings[0], classKey],
-    );
-    await admin.query(
-      `INSERT INTO platform.booking_commitments SELECT copy.* FROM platform.booking_commitments b CROSS JOIN LATERAL
+        [bookings[0], classKey],
+      );
+      await admin.query(
+        `INSERT INTO platform.booking_commitments SELECT copy.* FROM platform.booking_commitments b CROSS JOIN LATERAL
       jsonb_populate_record(NULL::platform.booking_commitments,to_jsonb(b)||jsonb_build_object('booking_id',gen_random_uuid(),'kind','class',
       'resource_key',$2::uuid,'requested_resource_key',$2::uuid,'assigned_unit_key',NULL,'slot_id','class-promise','short_places',0,
       'agreed_interval',tstzrange('2030-11-04 12:00Z','2030-11-04 13:00Z'),'occupied_interval',tstzrange('2030-11-04 12:00Z','2030-11-04 13:00Z'))) copy
       WHERE b.booking_id=$1`,
-      [bookings[0], classKey],
-    );
-    const promised = await window({ date: '2030-11-04' });
-    assert.deepEqual(promised.segments, []);
-    assert.equal(
-      promised.resources[0]?.capacity,
-      'unavailable',
-      'an empty unit ignored unassigned class demand',
-    );
-  });
+        [bookings[0], classKey],
+      );
+      const promised = await window({ date: '2030-11-04' });
+      assert.deepEqual(promised.segments, []);
+      assert.equal(
+        promised.resources[0]?.capacity,
+        'unavailable',
+        'an empty unit ignored unassigned class demand',
+      );
+    },
+  );
 });
 
 test('the preceding binary preserves the ordinary envelope and refuses the opt-in dispatch release', async () => {
