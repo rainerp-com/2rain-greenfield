@@ -240,6 +240,7 @@ test('INTERACT-1: composed stock tasks retain the governed posting operation', (
   const application = composedApplicationDefinition();
   const inventory = inventoryModuleDefinition(ns, {
     companyReorderRule: true,
+    listPricingPolicy: true,
     documentEntry: true,
   });
   const surfaces = application.surfaces as Record<string, unknown>[];

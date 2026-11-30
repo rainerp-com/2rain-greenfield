@@ -1034,6 +1034,7 @@ function composedApplicationWithInventory(): Record<string, unknown> {
   // and a company's reorder rule (CATALOG-EXTRAS).
   const inventory = inventoryModuleDefinition('northstar.app', {
     companyReorderRule: true,
+    listPricingPolicy: true,
     documentEntry: true,
   });
   for (const collectionName of [
@@ -1116,6 +1117,7 @@ function composedApplicationBelowNavigationBudget(): Record<string, unknown> {
     composed,
     inventoryModuleDefinition('northstar.app', {
       companyReorderRule: true,
+      listPricingPolicy: true,
       documentEntry: true,
     }),
     'inventory',

@@ -2836,6 +2836,7 @@ async function loadInventoryDefinition(): Promise<Record<string, unknown>> {
     ) => unknown
   )(String(applicationBuilder.APPLICATION_NAMESPACE), {
     companyReorderRule: true,
+    listPricingPolicy: true,
     documentEntry: true,
   });
   assert.ok(isRecord(definition));

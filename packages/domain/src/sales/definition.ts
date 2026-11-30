@@ -228,7 +228,7 @@ export function salesPriceSources(namespace: string) {
   // currency, highest priority first; in each, the item's price for the
   // largest quantity break at or below the line's quantity. With none, the
   // item's own price in the order's currency applies.
-  const priceLists = (pick?: 'table') => ({
+  const priceLists = (pick?: 'table', constrainStoredCodes = false) => ({
     tables: {
       queryId: id('query', 'price_list_list'),
       assignment: {
@@ -240,7 +240,9 @@ export function salesPriceSources(namespace: string) {
       match: [
         {
           fieldId: id('field', 'price_list_currency'),
-          allowedValues: priceInCurrency.cases.map((c) => c.value),
+          ...(constrainStoredCodes
+            ? { allowedValues: priceInCurrency.cases.map((c) => c.value) }
+            : {}),
           headerFieldId: id('field', `${local}_currency`),
         },
         {
@@ -286,7 +288,7 @@ export function salesResolvedValues(namespace: string) {
       referenceFieldId: line.itemId,
       referenceQueryId: `${namespace}:query.item_get`,
       sourceByHeader: priceInCurrency,
-      tiers: priceLists(),
+      tiers: priceLists(undefined, true),
       selectionPolicy: {
         headerDateFieldId: `${namespace}:field.sales_order_order_date`,
         frozenDateFieldId: `${namespace}:field.sales_order_pricing_date`,

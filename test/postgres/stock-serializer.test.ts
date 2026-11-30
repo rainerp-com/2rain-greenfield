@@ -636,7 +636,7 @@ async function loadInventoryDefinition(): Promise<Record<string, unknown>> {
   // and a company's reorder rule (CATALOG-EXTRAS).
   const inventory: unknown = Reflect.apply(factory, undefined, [
     applicationNamespace,
-    { companyReorderRule: true, documentEntry: true },
+    { companyReorderRule: true, listPricingPolicy: true, documentEntry: true },
   ]);
   if (!isRecord(definition) || !isRecord(inventory)) {
     throw new TypeError('inventory definition factory returned a non-object');
