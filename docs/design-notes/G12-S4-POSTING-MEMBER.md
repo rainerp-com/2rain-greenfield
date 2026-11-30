@@ -2,7 +2,7 @@
 
 **Rule 17.** Rental shops, clinics and distributors can use the same Customize member to choose the counter roles for any issued receivable or payable and the same Issue task to see where the money goes, while the kernel owns amounts, sides, tax and recognition so a declaration cannot invent a second posting.
 
-**Build order.** On lane P, landing B (0092), landing C (0093) and X2 (0094) land first. Source lines below are at `99d32becd` unless a ref is named. Migration paths use current numbering.
+**Build order.** On lane P, landing B (0093), landing C (0094) and X2 (0095) land first. Source lines below are at `99d32becd` unless a ref is named. Migration paths use current numbering.
 
 1. Ship one Issue confirmation slice for posting and tax-only documents. Both need the same stored draft, revision, lines and human decision.
 2. Then expose the member in Customize, including AI drafting and replay. Use OPEN-ITEM-1-s3 for the issuing type and Billing's supplied lines for the earned-rent proof on a fresh tenant.
@@ -41,7 +41,7 @@ Apply the field and declaration in one candidate. Follow `packages/customization
 
 The released shapes and gates are in `packages/canonical-model/src/open-item-schema.ts:63–68,118–129` and `packages/canonical-model/src/open-item.ts:540–600`.
 Customize writes definitions only. Issue posts through its own confirmed grant. The books operator separately uses `ledger_map_put` with `books_configure`, the stored company scope and expected map version.
-The put checks the account's owner, kind and active status, increments the version and records the change. See `packages/postgres-provider/src/ledger-capability-executor.ts:111–121` and `db/migrations/0092_open_item_taxed_posting.sql:64–95`.
+The put checks the account's owner, kind and active status, increments the version and records the change. See `packages/postgres-provider/src/ledger-capability-executor.ts:111–121` and `db/migrations/0093_open_item_taxed_posting.sql:64–95`.
 
 ## What the clerk sees and confirms
 
@@ -51,7 +51,7 @@ The put checks the account's owner, kind and active status, increments the versi
 2. **Choose the preview from the binding.** For a mapped posting call `platform.open_item_post_preview(release, operation, record, storedCompany)` through the provider.
    SQL reads the released fields and computes the tax when declared. Its digest covers tenant, environment, company, entity, record, currency, accounting date, map version, disposition, full legs and total. Return that plan and its SQL-issued `postingDigest`.
    Use a trusted READ COMMITTED transaction for this call. First use may provision the company's books and map. Preview allocates no document number, consumes no issue grant and writes no entry.
-   See `db/migrations/0093_open_item_payable_posting.sql:192–230`, `db/migrations/0071_ledger_journal_core.sql:234–237,252–255` and `packages/postgres-provider/src/request-context.ts:43–65`.
+   See `db/migrations/0094_open_item_payable_posting.sql:192–230`, `db/migrations/0071_ledger_journal_core.sql:234–237,252–255` and `packages/postgres-provider/src/request-context.ts:43–65`.
 3. **Tax without posting.** In the same Task, call `platform.document_tax_preview` under the company's `document_tax_read` permission for a taxed item without a posting rule.
    Pass direction, effect and scale from the binding, and dates, currency, line codes, bases and exemptions from the stored draft. Show subtotal, each component and grand total. A denied read yields no figures or confirmation.
    A taxed posting uses the posting plan's total and legs under issue permission. This keeps the posting path usable by a clerk who can issue but cannot browse tax data.
@@ -73,14 +73,14 @@ For an earned FN in CAD, books started, **account map version 3**, the clerk see
    “Confirm issue” submits that same input and grant with the issue idempotency key. Closing the Task dispatches nothing. Extend the existing grant and invoke steps in `apps/web/src/surface-runtime.ts:1955–1987,3331–3349`.
    The executor verifies the grant against the input, attests the whole input and consumes the grant once. Within the issue transaction it checks revision, lines and total, assesses tax, numbers the FN and calls the poster.
    SQL rebuilds the plan under lock and compares `g.input#>>'{arguments,postingDigest}' IS DISTINCT FROM plan->>'postingDigest'`. Only a match posts those four legs.
-   See `packages/postgres-provider/src/open-item-capability-executor.ts:325–345,515–543,567–575,602–625,923–967`, `db/migrations/0092_open_item_taxed_posting.sql:340–346` and `db/migrations/0093_open_item_payable_posting.sql:311–319`.
+   See `packages/postgres-provider/src/open-item-capability-executor.ts:325–345,515–543,567–575,602–625,923–967`, `db/migrations/0093_open_item_taxed_posting.sql:340–346` and `db/migrations/0094_open_item_payable_posting.sql:311–319`.
 6. **If the books changed.** Suppose Finance remaps revenue from 4000 to 4050 at version 4 before the clerk confirms. The total is still 235.20. Missing or stale digest refuses `openItemPost.previewChanged` in SQL.
    The refusal rolls back the number, assessment and posting. Show “The posting changed”, discard the prepared grant, fetch the new four legs and map version, and require another click. Keep the original digest until that new review.
    This is amendment 3 in `G12-S2S3-design-read.result.txt:21–24`. The exact FN legs are pinned in `test/postgres/open-item-taxed-posting.test.ts:379–408`.
 
 **Earned rent only.** The ruling on amendment 8 preserves ADR-0093 §1. January rent of 300.00 on a December 28 FN cannot become December revenue. Show the named issue refusal and leave the FN in draft.
 Landing B tests each live supplied line's immutable `earned_through` against the stored document date. A missing date also refuses `openItemPost.unearnedSuppliedLine`. Advance billing awaits deferral.
-See `docs/decisions/ADR-0093-ledger-and-posting-rules.md:23–29`, `G12-design-read.result.txt:40–42` and `db/migrations/0092_open_item_taxed_posting.sql:304–307`.
+See `docs/decisions/ADR-0093-ledger-and-posting-rules.md:23–29`, `G12-design-read.result.txt:40–42` and `db/migrations/0093_open_item_taxed_posting.sql:304–307`.
 
 ## Drafter, replay and reader contracts
 

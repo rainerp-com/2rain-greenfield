@@ -150,7 +150,7 @@
     {
       "name": "tax2-grant-this-xact",
       "claim": "Only an issue grant consumed in this transaction assesses tax.",
-      "file": "db/migrations/0092_open_item_taxed_posting.sql",
+      "file": "db/migrations/0093_open_item_taxed_posting.sql",
       "original": "IF NOT FOUND OR g.consumed_xact IS DISTINCT FROM pg_current_xact_id()\n     OR g.capability_id <> 'northstar.openitem:capability.open_item_issue'",
       "replacement": "IF NOT FOUND\n     OR g.capability_id <> 'northstar.openitem:capability.open_item_issue'",
       "test": {
