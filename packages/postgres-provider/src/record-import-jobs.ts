@@ -237,6 +237,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
         await this.lockScope(c, view, target);
         return work(c);
       },
+      'read committed',
     );
   }
   private async job(c: PoolClient, view: View, target: Target, id: string) {
@@ -244,7 +245,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     const result = await c.query<Job>(
       `SELECT j.job_id,j.revision,j.first_row,j.record_ids,j.mapping,j.latest_attempt,
       f.original_bytes,f.artifact_sha256,a.outcome,a.mode AS attempt_mode,a.findings,a.review_terms,r.receipt_id,r.row_links,r.terms AS receipt_terms
-      FROM platform.record_import_jobs j JOIN platform.record_import_artifacts f USING(tenant_id,environment_id,company_id,principal_id,artifact_id)
+      FROM platform.record_import_jobs j JOIN platform.record_import_artifacts f USING(tenant_id,environment_id,company_id,principal_id,artifact_id,artifact_sha256)
       LEFT JOIN platform.record_import_attempts a ON (a.tenant_id,a.environment_id,a.attempt_id)=(j.tenant_id,j.environment_id,j.latest_attempt)
       LEFT JOIN platform.record_import_receipts r ON (r.tenant_id,r.environment_id,r.job_id)=(j.tenant_id,j.environment_id,j.job_id)
       WHERE j.tenant_id=$1 AND j.environment_id=$2 AND j.company_id=$3 AND j.principal_id=$4 AND j.declaration_id=$5 AND j.job_id=$6
@@ -369,32 +370,28 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     try {
       await this.scoped(view, target, (c) =>
         c.query(
-          `INSERT INTO platform.record_import_jobs
-      (tenant_id,environment_id,company_id,principal_id,artifact_id,job_id,declaration_id,release_id,release_root,activation_fence,record_ids,shared,artifact_sha256)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+          'SELECT platform.reserve_record_import($1,$2,$3,$4,$5,$6,$7,$8,$9)',
           [
-            view.tenantId,
-            view.environmentId,
             target.company,
-            view.principalId,
-            artifact,
             jobId,
+            artifact,
+            csv.sha256,
             target.id,
             view.release.releaseId,
             view.release.contentHash,
             view.pointer.fence,
             csv.rows.map(() => randomUUID()),
-            target.declaration.ownership === 'tenantShared',
-            csv.sha256,
           ],
         ),
       );
     } catch (error) {
-      if (
-        row(error).code === 'P0001' &&
-        row(error).message === 'import.rateLimited'
-      )
-        throw new RecordImportRefusal('import.rateLimited');
+      const { code, message } = row(error);
+      if (code === 'P0001') {
+        if (message === 'import.notFound') throw missing();
+        if (message === 'import.reviewChanged') throw changed();
+        if (message === 'import.rateLimited')
+          throw new RecordImportRefusal(message);
+      }
       throw error;
     }
     const signal = AbortSignal.timeout(30000);
@@ -518,25 +515,22 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
         ),
       );
     } catch (error) {
-      // COMMIT may have succeeded before the connection disappeared. Serialize
-      // recovery with that writer before recording failure or attempting again.
+      const refusal = publicImportFailure(error);
+      if (await this.recordFailure(view, target, jobId, attempt, refusal))
+        throw refusal;
+      // A lost COMMIT reply leaves a committed attempt. Reading its receipt
+      // still requires current authorization and the original decision terms.
       const authorized = await this.target(
         view,
         target.id,
         target.company,
         'confirm',
       );
-      const recovered = await this.scoped(view, authorized, async (c) => {
+      await this.scoped(view, authorized, async (c) => {
         const job = await this.lockedJob(c, view, authorized, jobId, attempt);
-        if (job.receipt_id) {
-          requireImportReview(terms, job.receipt_terms);
-          return true;
-        }
-        const refusal = publicImportFailure(error);
-        await recordImportFailure(c, attempt, refusal);
-        return false;
+        if (!job.receipt_id) throw refusal;
+        requireImportReview(terms, job.receipt_terms);
       });
-      if (!recovered) throw publicImportFailure(error);
     }
     return { jobId };
   }
@@ -642,12 +636,49 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
       // A deferred SQL refusal is job-wide. Persist a safe code only, after
       // the business transaction and its locks have been released.
       const refusal = publicImportFailure(error);
-      await this.scoped(view, target, (c) =>
-        recordImportFailure(c, attempt, refusal),
-      );
+      await this.recordFailure(view, target, jobId, attempt, refusal);
       throw refusal;
     }
     return { jobId };
+  }
+  private recordFailure(
+    view: View,
+    target: Target,
+    jobId: string,
+    attempt: string,
+    refusal: RecordImportRefusal,
+  ) {
+    const timedOut = refusal.code === 'import.timeout';
+    const findings = refusal.findings ?? [
+      {
+        row: 0,
+        outcome: timedOut ? 'incomplete' : 'refused',
+        code: refusal.code,
+        message: timedOut
+          ? 'Last evaluated row ' +
+            String(refusal.lastEvaluatedRow ?? 0) +
+            '. No records were saved.'
+          : 'No records were saved.',
+      },
+    ];
+    return withTrustedRequestTransaction(
+      this.pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) => {
+        const result = await client.query<{ closed: boolean }>(
+          'SELECT platform.fail_record_import($1,$2,$3,$4,$5) AS closed',
+          [
+            target.company,
+            jobId,
+            attempt,
+            timedOut ? 'incomplete' : 'refused',
+            JSON.stringify(findings),
+          ],
+        );
+        return result.rows[0]!.closed;
+      },
+      'read committed',
+    );
   }
   private async evaluate(
     c: PoolClient,
@@ -704,35 +735,6 @@ function publicImportFailure(error: unknown) {
   if (failure.code === 'P0001' && failure.message === 'import.reviewChanged')
     return changed();
   return new RecordImportRefusal('import.jobRefused', undefined, error);
-}
-
-async function recordImportFailure(
-  client: PoolClient,
-  attempt: string,
-  refusal: RecordImportRefusal,
-) {
-  const timedOut = refusal.code === 'import.timeout';
-  await client.query(
-    "UPDATE platform.record_import_attempts SET outcome=$3,findings=$2,review_terms=NULL WHERE attempt_id=$1 AND outcome='running'",
-    [
-      attempt,
-      JSON.stringify(
-        refusal.findings ?? [
-          {
-            row: 0,
-            outcome: timedOut ? 'incomplete' : 'refused',
-            code: refusal.code,
-            message: timedOut
-              ? 'Last evaluated row ' +
-                String(refusal.lastEvaluatedRow ?? 0) +
-                '. No records were saved.'
-              : 'No records were saved.',
-          },
-        ],
-      ),
-      timedOut ? 'incomplete' : 'refused',
-    ],
-  );
 }
 
 async function boundedImportAttempt<T>(

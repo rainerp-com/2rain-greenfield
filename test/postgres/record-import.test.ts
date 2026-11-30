@@ -31,6 +31,8 @@ test(
   async (t) => {
     let loseReply = false,
       lostReplies = 0;
+    let afterWriterRollback: (() => Promise<unknown>) | undefined;
+    const writers = new WeakSet<pg.Client>();
     const finishers = new WeakSet<pg.Client>();
     const query = pg.Client.prototype.query;
     t.mock.method(
@@ -38,6 +40,24 @@ test(
       'query',
       function (this: pg.Client, ...args: unknown[]) {
         const response = Reflect.apply(query, this, args);
+        if (
+          afterWriterRollback &&
+          typeof args[0] === 'string' &&
+          args[0].startsWith('SELECT platform.begin_record_writer_attempt(')
+        )
+          writers.add(this);
+        if (
+          args[0] === 'ROLLBACK' &&
+          writers.delete(this) &&
+          afterWriterRollback
+        ) {
+          const after = afterWriterRollback;
+          afterWriterRollback = undefined;
+          return (response as Promise<unknown>).then(async (result) => {
+            await after();
+            return result;
+          });
+        }
         if (
           loseReply &&
           typeof args[0] === 'string' &&
@@ -511,6 +531,15 @@ test(
             return { ...job, form: confirmation(review.terms) };
           };
           const northShared = await reviewShared(COMPANY);
+          const ownership = await pool.query(
+            'SELECT shared FROM platform.record_import_jobs WHERE job_id=$1',
+            [northShared.jobId],
+          );
+          assert.equal(
+            ownership.rows[0].shared,
+            true,
+            'reservation lost the released shared ownership',
+          );
           await submit(northShared.form, sharedTask, COMPANY);
           const sharedReceipt = await read(
             northShared.jobId,
@@ -572,11 +601,6 @@ test(
               ),
           );
           const { tenantId, environmentId } = world.runtime.identity;
-          const narrowed = await pool.query(
-            'UPDATE platform.current_policy_memberships SET legal_entity_id=$3 WHERE (tenant_id,environment_id)=($1,$2) AND legal_entity_id IS NULL AND revoked_at IS NULL',
-            [tenantId, environmentId, COMPANY],
-          );
-          assert.ok(narrowed.rowCount);
           const publicRefusal = async (job: string, company: string) => {
             const response = await fetch(taskUrl(keyless, company, job), {
               headers: browserHeaders,
@@ -586,13 +610,6 @@ test(
             assert.equal(response.status, 404, body.toString().slice(-600));
             return body;
           };
-          assert.equal((await read(first.jobId, delivery)).stage, 'committed');
-          const unknown = await publicRefusal(randomUUID(), COMPANY);
-          assert.deepEqual(
-            await publicRefusal(foreign.jobId, COMPANY),
-            unknown,
-          );
-          assert.deepEqual(await publicRefusal(foreign.jobId, south), unknown);
           const postRows = async (company: string) => {
             const file = new FormData();
             file.set('importAction', 'upload');
@@ -618,8 +635,75 @@ test(
                 'SELECT count(*) FROM platform.record_import_jobs',
               )
             ).rows[0].count;
+          // Tenant-wide memberships grant company scope even for an unknown UUID.
+          // Exercise both the gateway and the HTTP response before narrowing that membership.
+          const nonexistent = randomUUID();
+          const beforeUnknown = await jobCount();
+          await assert.rejects(
+            submit(
+              { importAction: 'upload', artifact },
+              sharedTask,
+              nonexistent,
+            ),
+            { code: 'import.notFound' },
+          );
+          const unknownUpload = await postRows(nonexistent);
+          assert.equal(await jobCount(), beforeUnknown);
+
+          // A serving login cannot set ownership directly. A permitted reservation
+          // of a different digest with an existing artifact ID has no scanned source.
+          const aliasId = randomUUID();
+          await app.runtime.entry.run({ headers: browserHeaders }, (view) =>
+            withTrustedRequestTransaction(
+              runtimePool,
+              trustedContextForRequestRuntimeView(view),
+              async (client) => {
+                await client.query(
+                  "SELECT set_config('north_star.import_company',$1,true)",
+                  [COMPANY],
+                );
+                await client.query('SAVEPOINT malformed');
+                await assert.rejects(
+                  client.query(
+                    `INSERT INTO platform.record_import_jobs
+                (tenant_id,environment_id,company_id,principal_id,artifact_id,artifact_sha256,job_id,declaration_id,shared,release_id,release_root,activation_fence,record_ids)
+                SELECT tenant_id,environment_id,company_id,principal_id,gen_random_uuid(),artifact_sha256,gen_random_uuid(),declaration_id,false,release_id,release_root,activation_fence,record_ids
+                FROM platform.record_import_jobs WHERE job_id=$1`,
+                    [northShared.jobId],
+                  ),
+                  { code: '42501' },
+                  'serving role inserted caller-supplied ownership',
+                );
+                await client.query('ROLLBACK TO SAVEPOINT malformed');
+                await client.query(
+                  `SELECT platform.reserve_record_import(company_id,$2,artifact_id,$3,declaration_id,release_id,release_root,activation_fence,record_ids)
+                FROM platform.record_import_jobs WHERE job_id=$1`,
+                  [northShared.jobId, aliasId, '0'.repeat(64)],
+                );
+              },
+              'read committed',
+            ),
+          );
+          await assert.rejects(
+            read(aliasId, sharedTask),
+            { code: 'import.notFound' },
+            'reservation loaded another digest',
+          );
+          const narrowed = await pool.query(
+            'UPDATE platform.current_policy_memberships SET legal_entity_id=$3 WHERE (tenant_id,environment_id)=($1,$2) AND legal_entity_id IS NULL AND revoked_at IS NULL',
+            [tenantId, environmentId, COMPANY],
+          );
+          assert.ok(narrowed.rowCount);
+          assert.equal((await read(first.jobId, delivery)).stage, 'committed');
+          const unknown = await publicRefusal(randomUUID(), COMPANY);
+          assert.deepEqual(
+            await publicRefusal(foreign.jobId, COMPANY),
+            unknown,
+          );
+          assert.deepEqual(await publicRefusal(foreign.jobId, south), unknown);
           const jobsBefore = await jobCount();
-          assert.deepEqual(await postRows(south), await postRows(randomUUID()));
+          assert.deepEqual(await postRows(south), unknownUpload);
+          assert.deepEqual(await postRows(randomUUID()), unknownUpload);
           assert.equal(await jobCount(), jobsBefore);
           const authorize = PostgresCurrentPolicyGateway.prototype.authorize;
           const denyChild = t.mock.method(
@@ -640,6 +724,13 @@ test(
                 : decision;
             },
           );
+          afterWriterRollback = () =>
+            pool
+              .query(
+                'UPDATE platform.current_policy_epochs SET policy_version=policy_version+1 WHERE (tenant_id,environment_id)=($1,$2) RETURNING policy_version',
+                [tenantId, environmentId],
+              )
+              .then((result) => assert.equal(result.rowCount, 1));
           try {
             await assert.rejects(
               submit(
@@ -657,6 +748,22 @@ test(
           } finally {
             denyChild.mock.restore();
           }
+          assert.equal(
+            afterWriterRollback,
+            undefined,
+            'the policy epoch must change after writer rollback',
+          );
+          const durable = await pool.query(
+            `SELECT a.outcome,a.findings FROM platform.record_import_attempts a
+            JOIN platform.record_import_jobs j ON (j.tenant_id,j.environment_id,j.latest_attempt)=(a.tenant_id,a.environment_id,a.attempt_id)
+            WHERE j.job_id=$1`,
+            [bad.jobId],
+          );
+          assert.equal(durable.rows[0].outcome, 'refused');
+          assert.equal(
+            durable.rows[0].findings[0].code,
+            'SEMANTIC_OPERATION_POLICY_DENIED',
+          );
           const denied = await read(bad.jobId, delivery);
           assert.ok(denied.stage === 'review');
           assert.deepEqual(
@@ -715,22 +822,72 @@ test(
               )
             ).rows[0].n as number;
           const beforeUpload = await artifacts();
-          const lastUploads = await Promise.allSettled(
-            [1, 2].map(() =>
-              submit({ importAction: 'upload', artifact }, delivery),
-            ),
+          const jobsAtNine = await jobCount();
+          // Both real database transactions have a snapshot before either reserves.
+          const bothReady = Promise.withResolvers<void>();
+          let arrivals = 0;
+          const guard = setTimeout(
+            () =>
+              bothReady.reject(
+                new Error('upload reservations did not overlap'),
+              ),
+            10000,
           );
-          assert.deepEqual(
-            lastUploads
-              .map((r) =>
-                r.status === 'fulfilled'
-                  ? 'saved'
-                  : (r.reason as RecordImportRefusal).code,
-              )
-              .sort(),
-            ['import.rateLimited', 'saved'],
+          // Surface a timeout through a waiting upload, including when neither arrives.
+          void bothReady.promise.catch(() => {});
+          const race = t.mock.method(
+            pg.Client.prototype,
+            'query',
+            function (this: pg.Client, ...args: unknown[]) {
+              const sql = args[0];
+              if (typeof sql === 'string' && sql.startsWith('BEGIN')) {
+                return this.query(
+                  "SET default_transaction_isolation = 'repeatable read'",
+                ).then(() => Reflect.apply(query, this, args));
+              }
+              if (
+                typeof sql === 'string' &&
+                sql.startsWith('SELECT platform.reserve_record_import(')
+              ) {
+                return this.query('SHOW default_transaction_isolation').then(
+                  async (setting) => {
+                    assert.equal(
+                      setting.rows[0].default_transaction_isolation,
+                      'repeatable read',
+                    );
+                    if (++arrivals === 2) bothReady.resolve();
+                    await bothReady.promise;
+                    return Reflect.apply(query, this, args);
+                  },
+                );
+              }
+              return Reflect.apply(query, this, args);
+            },
           );
-          assert.equal(await artifacts(), beforeUpload + 1);
+          try {
+            const lastUploads = await Promise.allSettled(
+              [1, 2].map(() =>
+                submit({ importAction: 'upload', artifact }, delivery),
+              ),
+            );
+            assert.equal(arrivals, 2);
+            assert.deepEqual(
+              lastUploads
+                .map((r) =>
+                  r.status === 'fulfilled'
+                    ? 'saved'
+                    : (r.reason as RecordImportRefusal).code,
+                )
+                .sort(),
+              ['import.rateLimited', 'saved'],
+              'racing reservations did not admit exactly the tenth upload',
+            );
+            assert.equal(await artifacts(), beforeUpload + 1);
+            assert.equal(await jobCount(), String(Number(jobsAtNine) + 1));
+          } finally {
+            race.mock.restore();
+            clearTimeout(guard);
+          }
 
           // Abort the import while the host is between statements. A second
           // connection must obtain the same lock before the callback can exit.

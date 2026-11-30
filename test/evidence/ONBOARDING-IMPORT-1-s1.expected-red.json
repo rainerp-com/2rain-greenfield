@@ -141,6 +141,78 @@
           "expected": "import skipped the interactive cross-field validation"
         }
       ]
+    },
+    {
+      "name": "import-released-ownership",
+      "claim": "SQL derives the reservation ownership from the active released Task.",
+      "file": "db/migrations/0088_record_import_jobs.sql",
+      "original": "declaration,ownership='tenantShared',released",
+      "replacement": "declaration,false,released",
+      "test": {
+        "files": ["test/postgres/record-import.test.ts"],
+        "namePattern": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-import.test.ts",
+          "name": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows",
+          "expected": "reservation lost the released shared ownership"
+        }
+      ]
+    },
+    {
+      "name": "import-reserved-digest",
+      "claim": "An unscanned reservation cannot load bytes scanned for a different digest.",
+      "file": "packages/postgres-provider/src/record-import-jobs.ts",
+      "original": "JOIN platform.record_import_artifacts f USING(tenant_id,environment_id,company_id,principal_id,artifact_id,artifact_sha256)",
+      "replacement": "JOIN platform.record_import_artifacts f USING(tenant_id,environment_id,company_id,principal_id,artifact_id)",
+      "test": {
+        "files": ["test/postgres/record-import.test.ts"],
+        "namePattern": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-import.test.ts",
+          "name": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows",
+          "expected": "reservation loaded another digest"
+        }
+      ]
+    },
+    {
+      "name": "import-upload-quota",
+      "claim": "Two uploads racing at nine reservations produce one additional reservation and scanned file.",
+      "file": "db/migrations/0088_record_import_jobs.sql",
+      "original": "interval '1 minute')>=10",
+      "replacement": "interval '1 minute')>10",
+      "test": {
+        "files": ["test/postgres/record-import.test.ts"],
+        "namePattern": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-import.test.ts",
+          "name": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows",
+          "expected": "racing reservations did not admit exactly the tenth upload"
+        }
+      ]
+    },
+    {
+      "name": "import-upload-isolation",
+      "claim": "The last slot remains available and can only be reserved once under a repeatable-read session default.",
+      "file": "packages/postgres-provider/src/record-import-jobs.ts",
+      "original": "return work(c);\n      },\n      'read committed',",
+      "replacement": "return work(c);\n      },\n      undefined,",
+      "test": {
+        "files": ["test/postgres/record-import.test.ts"],
+        "namePattern": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-import.test.ts",
+          "name": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows",
+          "expected": "racing reservations did not admit exactly the tenth upload"
+        }
+      ]
     }
   ]
 }

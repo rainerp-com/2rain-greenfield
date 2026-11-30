@@ -44,7 +44,7 @@ export async function withTrustedRequestTransaction<T>(
   pool: Pool,
   context: TrustedRequestContext,
   run: (client: PoolClient) => Promise<T>,
-  remainingMilliseconds?: () => number,
+  deadlineOrIsolation?: (() => number) | 'read committed',
   onCommitStart?: () => void,
 ): Promise<T> {
   assertTrustedRequestContext(context);
@@ -52,23 +52,18 @@ export async function withTrustedRequestTransaction<T>(
   // same pool: it takes the snapshot's turn, ends it, and runs outside it, so
   // one request never holds two connections and a full pool cannot deadlock.
   const snapshot = currentReadSnapshot(pool);
-  if (snapshot)
-    return snapshot.runOutside(() =>
-      runTrustedTransaction(
-        pool,
-        context,
-        run,
-        remainingMilliseconds,
-        onCommitStart,
-      ),
+  const begin = () =>
+    runTrustedTransaction(
+      pool,
+      context,
+      run,
+      typeof deadlineOrIsolation === 'function'
+        ? deadlineOrIsolation
+        : undefined,
+      onCommitStart,
+      { readCommitted: deadlineOrIsolation === 'read committed' },
     );
-  return runTrustedTransaction(
-    pool,
-    context,
-    run,
-    remainingMilliseconds,
-    onCommitStart,
-  );
+  return snapshot ? snapshot.runOutside(begin) : begin();
 }
 
 /** A booking and an ordinary record write may lock non-owning relation targets
@@ -101,14 +96,9 @@ export async function withActivationVerifierTransaction<T>(
   run: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
   assertTrustedRequestContext(context);
-  return runTrustedTransaction(
-    pool,
-    context,
-    run,
-    undefined,
-    undefined,
-    'north_star_activation_verifier',
-  );
+  return runTrustedTransaction(pool, context, run, undefined, undefined, {
+    role: 'north_star_activation_verifier',
+  });
 }
 
 export async function setTransactionDeadline(
@@ -180,8 +170,7 @@ export function withTrustedWriterAttempt<T>(
       },
       undefined,
       undefined,
-      'north_star_runtime',
-      mode,
+      { writerMode: mode },
     ),
   );
 }
@@ -192,8 +181,15 @@ async function runTrustedTransaction<T>(
   run: (client: PoolClient) => Promise<T>,
   remainingMilliseconds = requestDeadline.getStore(),
   onCommitStart?: () => void,
-  role = 'north_star_runtime',
-  writerMode?: 'commit' | 'rehearsal',
+  {
+    role = 'north_star_runtime',
+    writerMode,
+    readCommitted,
+  }: {
+    role?: string;
+    writerMode?: 'commit' | 'rehearsal';
+    readCommitted?: boolean;
+  } = {},
 ): Promise<T> {
   const client = await pool.connect();
   let hasPrimaryError = false;
@@ -216,7 +212,9 @@ async function runTrustedTransaction<T>(
       );
     }
     await client.query(
-      writerMode ? 'BEGIN ISOLATION LEVEL READ COMMITTED' : 'BEGIN',
+      writerMode || readCommitted
+        ? 'BEGIN ISOLATION LEVEL READ COMMITTED'
+        : 'BEGIN',
     );
     transactionOpen = true;
     if (remainingMilliseconds)

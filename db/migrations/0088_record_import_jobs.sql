@@ -24,6 +24,8 @@ CREATE TABLE platform.record_import_artifacts (
 CREATE INDEX record_import_upload_rate ON platform.record_import_jobs(tenant_id,environment_id,company_id,principal_id,uploaded_at);
 CREATE FUNCTION platform.limit_record_import_upload() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'import.reservationIsolation' USING ERRCODE='25000'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(jsonb_build_array(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.principal_id)::text,0));
   IF (SELECT count(*) FROM platform.record_import_jobs j WHERE
       (j.tenant_id,j.environment_id,j.company_id,j.principal_id)=(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.principal_id)
@@ -79,9 +81,42 @@ RETURNS void LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,p
 $$;
 REVOKE ALL ON FUNCTION platform.store_scanned_record_import(uuid,uuid,uuid,uuid,uuid,text,bytea,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.store_scanned_record_import(uuid,uuid,uuid,uuid,uuid,text,bytea,text) TO north_star_document_scanner;
-GRANT SELECT ON platform.record_import_artifacts,platform.record_import_jobs,platform.record_import_attempts,platform.record_import_receipts TO north_star_runtime;
-GRANT INSERT(tenant_id,environment_id,company_id,principal_id,artifact_id,artifact_sha256,job_id,declaration_id,shared,release_id,release_root,activation_fence,record_ids) ON platform.record_import_jobs TO north_star_runtime;
-GRANT UPDATE(outcome,findings,review_terms) ON platform.record_import_attempts TO north_star_runtime;
+GRANT SELECT(tenant_id,environment_id,company_id,principal_id,artifact_id,artifact_sha256,original_bytes)
+  ON platform.record_import_artifacts TO north_star_runtime;
+GRANT SELECT(tenant_id,environment_id,company_id,principal_id,artifact_id,artifact_sha256,job_id,declaration_id,
+  release_id,release_root,activation_fence,revision,first_row,record_ids,mapping,latest_attempt)
+  ON platform.record_import_jobs TO north_star_runtime;
+GRANT SELECT(tenant_id,environment_id,attempt_id,outcome,mode,findings,review_terms),
+  UPDATE(outcome,findings,review_terms) ON platform.record_import_attempts TO north_star_runtime;
+GRANT SELECT(tenant_id,environment_id,job_id,receipt_id,row_links,terms)
+  ON platform.record_import_receipts TO north_star_runtime;
+
+-- The runtime cannot insert jobs directly. The active released Task supplies
+-- ownership, and a live readable company is required even for a shared target.
+CREATE FUNCTION platform.reserve_record_import(company uuid,job uuid,artifact uuid,digest text,declaration text,
+  released uuid,root text,expected_fence bigint,records uuid[]) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE i record; ownership text; BEGIN
+  SELECT * INTO i FROM platform.document_identity();
+  IF platform.record_import_in_scope(i.tenant_id,i.environment_id,company,i.principal_id) IS NOT TRUE
+    OR NOT platform.document_granted(company::text,replace(declaration,':surface.',':permission.import_'),declaration)
+    THEN RAISE EXCEPTION 'import.notFound'; END IF;
+  PERFORM FROM platform.active_release_pointers p JOIN platform.tenant_releases r USING(tenant_id,environment_id,release_id)
+    WHERE (p.tenant_id,p.environment_id,p.release_id,r.content_hash,p.fence)=(i.tenant_id,i.environment_id,released,root,expected_fence)
+    FOR SHARE OF p;
+  IF NOT FOUND THEN RAISE EXCEPTION 'import.reviewChanged'; END IF;
+  IF NOT north_star_internal.tax_company_live(company,true) THEN RAISE EXCEPTION 'import.notFound'; END IF;
+  SELECT s #>> '{recordImport,ownership}' INTO ownership FROM jsonb_array_elements(
+    north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.surface-manifest')->'surfaces') s
+    WHERE s->>'surfaceId'=declaration AND s->>'archetype'='task' AND s->>'lifecycle'='active';
+  IF ownership IS NULL OR ownership NOT IN ('entityOwned','tenantShared') THEN RAISE EXCEPTION 'import.notFound'; END IF;
+  INSERT INTO platform.record_import_jobs(tenant_id,environment_id,company_id,principal_id,job_id,artifact_id,artifact_sha256,
+    declaration_id,shared,release_id,release_root,activation_fence,record_ids)
+    VALUES(i.tenant_id,i.environment_id,company,i.principal_id,job,artifact,digest,
+      declaration,ownership='tenantShared',released,root,expected_fence,records);
+END $$;
+REVOKE ALL ON FUNCTION platform.reserve_record_import(uuid,uuid,uuid,text,text,uuid,text,bigint,uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.reserve_record_import(uuid,uuid,uuid,text,text,uuid,text,bigint,uuid[]) TO north_star_runtime;
 
 -- Reserve the actor's budget across jobs and companies. Use a UTC civil minute
 -- bucket so workers agree; concurrent requests serialize before the count.
@@ -124,6 +159,24 @@ RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_ca
   RETURN FOUND; END $$;
 REVOKE ALL ON FUNCTION platform.lock_record_import_job(uuid,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.lock_record_import_job(uuid,uuid) TO north_star_runtime;
+-- Record a terminal failure under the identity that claimed the attempt.
+-- A subsequent policy epoch controls reading the findings. It cannot erase
+-- the evidence. Serialize with a possibly successful writer before closing it.
+CREATE FUNCTION platform.fail_record_import(company uuid,job uuid,attempt uuid,state text,details jsonb)
+RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE i record; BEGIN
+  SELECT * INTO i FROM platform.document_identity();
+  IF state NOT IN ('refused','incomplete') OR jsonb_typeof(details) IS DISTINCT FROM 'array'
+    THEN RAISE EXCEPTION 'import.jobRefused'; END IF;
+  PERFORM FROM platform.record_import_jobs j WHERE (j.tenant_id,j.environment_id,j.company_id,j.principal_id,j.job_id)=
+    (i.tenant_id,i.environment_id,company,i.principal_id,job) FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  UPDATE platform.record_import_attempts a SET outcome=state,findings=details,review_terms=NULL
+    WHERE (a.tenant_id,a.environment_id,a.company_id,a.principal_id,a.job_id,a.attempt_id)=
+      (i.tenant_id,i.environment_id,company,i.principal_id,job,attempt) AND a.outcome='running';
+  RETURN FOUND; END $$;
+REVOKE ALL ON FUNCTION platform.fail_record_import(uuid,uuid,uuid,text,jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.fail_record_import(uuid,uuid,uuid,text,jsonb) TO north_star_runtime;
 -- Only the approval issuer can bind a person's decision to the completed
 -- rehearsal. The job host cannot insert a decision via its serving login.
 CREATE TABLE platform.record_import_decisions (
@@ -157,8 +210,10 @@ DECLARE j platform.record_import_jobs; d platform.record_import_decisions; diges
     THEN RAISE EXCEPTION 'import.reviewChanged'; END IF;
   SELECT * INTO d FROM platform.record_import_decisions WHERE (tenant_id,environment_id,company_id,principal_id,job_id,decision_id) =
     (j.tenant_id,j.environment_id,j.company_id,j.principal_id,job,decision) AND terms=review;
-  SELECT artifact_sha256 INTO STRICT digest FROM platform.record_import_artifacts f
-    WHERE (f.tenant_id,f.environment_id,f.company_id,f.principal_id,f.artifact_id)=(j.tenant_id,j.environment_id,j.company_id,j.principal_id,j.artifact_id);
+  SELECT artifact_sha256 INTO digest FROM platform.record_import_artifacts f
+    WHERE (f.tenant_id,f.environment_id,f.company_id,f.principal_id,f.artifact_id,f.artifact_sha256)=
+          (j.tenant_id,j.environment_id,j.company_id,j.principal_id,j.artifact_id,j.artifact_sha256);
+  IF NOT FOUND THEN RAISE EXCEPTION 'import.reviewChanged'; END IF;
   IF decision IS DISTINCT FROM attempt OR d.decision_id IS NULL OR (review->>'jobId', (review->>'revision')::int,review->>'artifactSha256',(review->>'rowCount')::int)
       IS DISTINCT FROM (job::text,j.revision,digest,cardinality(j.record_ids))
       OR jsonb_typeof(links) IS DISTINCT FROM 'array' OR jsonb_array_length(links)<>cardinality(j.record_ids)
