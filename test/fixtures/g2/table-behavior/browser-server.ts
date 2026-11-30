@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { Server } from 'node:http';
 
 import { createSurfaceRuntimeServer } from '../../../../apps/web/src/app-server.js';
+import { closeServer } from '../../../../apps/web/test/browser/close-server.js';
 import { PARTY_IDS } from '../party/definition.js';
 import {
   invokePartyOperation,
@@ -76,7 +77,7 @@ async function main(): Promise<void> {
       `TABLE_BEHAVIOR_BROWSER_READY ${JSON.stringify({ baseUrl })}\n`,
     );
     await shutdownSignal();
-    await close(server);
+    await closeServer(server);
   });
 }
 
@@ -106,12 +107,5 @@ async function shutdownSignal(): Promise<void> {
   await new Promise<void>((resolve) => {
     process.once('SIGINT', resolve);
     process.once('SIGTERM', resolve);
-  });
-}
-
-async function close(server: Server): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    server.close((error) => (error ? reject(error) : resolve()));
-    server.closeAllConnections();
   });
 }
