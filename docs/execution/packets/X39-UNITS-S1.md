@@ -1,6 +1,7 @@
 # X39-UNITS-S1 · Save a measured quantity
-Status · Owner-based entry verified. Fixed-code verification and saved decimal template members remain open. Executable tip `f548d6b7b9f6e08b055642bfd21bb71eba2a6594` on `packet/X39-UNITS-S1`. Operation reader 24 and migration 0093 after merging main at `51ce39750`.
-Evidence · All five PostgreSQL files and all ten mutation controls passed on the executable tip. [Files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46308391550) · [Controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46308391487) · [Schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305754012).
+Status · Owner-based entry verified. Fixed-code verification and saved decimal template members remain open. Executable tip `2ce283b31da80df73f0836b5cfd358646f38688c` on `packet/X39-UNITS-S1`. Operation reader 24 and migration 0093 after merging main at `51ce39750`.
+Evidence · All five PostgreSQL files and all ten mutation controls passed on pre-merge tip `f548d6b7`. [Files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46308391550) · [Controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46308391487) · [Schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305754012).
+Merge evidence · [Full CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46426359975) · [Both regenerated snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46422132737) · [Kg-to-each expected-red control](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46422205570) · [Re-pointed controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46426968312).
 A declared quantity group freezes the original entry, exact factor and base for a sawmill measuring lengths, a utility measuring water or a distributor counting cases.
 Compiler-declared scenarios arrange related records through their registered creates and check persisted results through a query for a repair shop, packaging business or laboratory. Verification archives its catalogue fixtures.
 A release swap protects saved measurements, including archived rows, for a clinic, fabrication shop or rental company. Critical review covers lookup locks, read grants, the pointer fence and independent verification.
@@ -19,4 +20,58 @@ X29 line fill refuses measured mappings as `lineFill.measuredMapping` and measur
 owed: unit-aware line fill (convert or check source unit at preview/confirm)
 Moved the measured-entry PostgreSQL file to shard 32 to fit the merged shard budget. The arithmetic and measured-declaration tests run in the existing commercial-amounts and line-totals suites.
 
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46426359975
+
+```record-claim
+{
+  "schemaVersion": "northstar.record-claim/v1",
+  "packet": "X39-UNITS-S1",
+  "base": "51ce39750d3134ea66ca167d603dcddc7b773563",
+  "head": "2ce283b31da80df73f0836b5cfd358646f38688c",
+  "changedPaths": [
+    "db/migrations/0093_frozen_quantity_probe.sql",
+    "db/schema.snapshot.json",
+    "packages/canonical-model/src/index.ts",
+    "packages/canonical-model/src/line-fill.ts",
+    "packages/canonical-model/src/normalize.ts",
+    "packages/canonical-model/src/quantity-entry-schema.ts",
+    "packages/canonical-model/src/quantity-entry.ts",
+    "packages/canonical-model/src/reader-rungs.ts",
+    "packages/canonical-model/src/schemas.ts",
+    "packages/compiler/src/compiler.ts",
+    "packages/compiler/src/coupled-record-witness.ts",
+    "packages/compiler/src/projections.ts",
+    "packages/compiler/src/quantity-storage.ts",
+    "packages/compiler/src/verification.ts",
+    "packages/postgres-provider/src/derived-value-admission.ts",
+    "packages/postgres-provider/src/exact-unit-quantity.ts",
+    "packages/postgres-provider/src/module-runtime-interpreter.ts",
+    "packages/postgres-provider/src/quantity-mutation.ts",
+    "packages/postgres-provider/src/release-repository.ts",
+    "packages/postgres-provider/src/release-verification-service.ts",
+    "packages/postgres-provider/src/request-runtime-view-service.ts",
+    "packages/runtime/src/semantic-operation-gateway.ts",
+    "test/architecture/expected-red-live-target.test.ts",
+    "test/evidence/X39-UNITS-S1.expected-red.json",
+    "test/fixtures/g2/language-conformance/decisions/X39-UNITS-S1.json",
+    "test/helpers/line-fill-fixture.ts",
+    "test/helpers/line-totals-fixture.ts",
+    "test/helpers/measured-entry-fixture.ts",
+    "test/postgres/measured-entry.test.ts",
+    "test/postgres/measured-template-lines.test.ts",
+    "test/unit/commercial-amounts.test.ts",
+    "test/unit/line-fill.test.ts",
+    "test/unit/line-totals.test.ts"
+  ],
+  "symbols": [
+    {
+      "path": "packages/canonical-model/src/line-fill.ts",
+      "name": "lineFillOperations"
+    },
+    {
+      "path": "packages/postgres-provider/src/quantity-mutation.ts",
+      "name": "prepareQuantities"
+    }
+  ]
+}
+```
