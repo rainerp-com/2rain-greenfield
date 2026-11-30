@@ -42,6 +42,7 @@ CI tier: pending full
 - `9f5bc33d9` merges main `69247dba2`. Both renumber checks retain migration 0087 and query rung 10. The SECTION-BLOCKS generator resolved the golden conflict.
 - `167dab664` records the migration snapshot from [CI-9](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46339733548). The fresh-tenant snapshot matched. The [merged-tip files run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46339970924) passed the ledger and renderer tests and identified the new classified control. Its pin moves from 335 to 336 in this commit.
 - Migration 0087 creates functions and indexes. The tenant-count mismatch is an expected negative control. Main also reports the pre-existing LINE-ROWS-1 trailer diagnostic. [Main architecture log](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46325852440/job/141544457743).
+- The three unit fixtures behind the [full-run failure](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46341561661) omit Books and its dependent declarations so each test still proves its own exact reader floor. The fiscal assertion checks the fixed October 15, 2026 As-of date and its October 1 fiscal start.
 
 **Silent-harm controls**
 

@@ -51,13 +51,12 @@ function compileFixture() {
 }
 
 /**
- * Books (ACCOUNTING-1 1a-ii) postdates every archived reader these fixtures
- * feed: its permission is bound only in today's current-policy bindings, so
- * an archived compiler would refuse it as unbound. The fixture keeps the
- * features it isolates and leaves the Books module out, with the company
- * page it composes restored to the archived declaration.
+ * Remove Books and its dependencies from fixtures for earlier readers. The
+ * company page it composes is restored to the archived declaration.
  */
-function withoutBooks(authored: Record<string, unknown>) {
+export function withoutBooks<T extends Record<string, unknown>>(
+  authored: T,
+): T {
   const books = ':module.bookkeeping_books';
   type Entry = Record<string, unknown> & {
     module?: { targetId: string };
@@ -95,7 +94,7 @@ function withoutBooks(authored: Record<string, unknown>) {
     ...bookQueries.map((q) => q.readModel?.capability.targetId),
   ]);
   const archivedSurfaces = new Map(
-    (historical!.surfaces as Entry[]).map((surface) => [
+    (stockCountPrecedingAuthored().surfaces as Entry[]).map((surface) => [
       surface.surfaceId,
       surface,
     ]),
@@ -152,7 +151,7 @@ function withoutBooks(authored: Record<string, unknown>) {
           ? archivedSurfaces.get(surface.surfaceId)!
           : surface,
       ),
-  };
+  } as T;
 }
 
 /** Install a test's chosen first-party source directly after the retained bootstrap. */
@@ -225,13 +224,8 @@ function compileAfter(
   return serializeRelease({ compiled, normalizedDefinitionBytes });
 }
 
-/**
- * Restore the archived count definitions, including the legacy queries and
- * surfaces. The fixture shares the current permission acknowledgement file,
- * so it keeps the transition permission declarations without their operations.
- */
-export function withoutStockCountWorkflow(authored: Record<string, unknown>) {
-  historical ??= JSON.parse(
+function stockCountPrecedingAuthored() {
+  return (historical ??= JSON.parse(
     execFileSync(
       'git',
       [
@@ -240,7 +234,16 @@ export function withoutStockCountWorkflow(authored: Record<string, unknown>) {
       ],
       { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
     ),
-  ) as Record<string, unknown>;
+  ) as Record<string, unknown>);
+}
+
+/**
+ * Restore the archived count definitions, including the legacy queries and
+ * surfaces. The fixture shares the current permission acknowledgement file,
+ * so it keeps the transition permission declarations without their operations.
+ */
+export function withoutStockCountWorkflow(authored: Record<string, unknown>) {
+  const historical = stockCountPrecedingAuthored();
   const collections = {
     fields: 'fieldId',
     operations: 'operationId',
@@ -257,7 +260,7 @@ export function withoutStockCountWorkflow(authored: Record<string, unknown>) {
             String(entry[key]),
           );
         const current = authored[collection] as Record<string, unknown>[];
-        const prior = historical![collection] as Record<string, unknown>[];
+        const prior = historical[collection] as Record<string, unknown>[];
         return [
           collection,
           [

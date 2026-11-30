@@ -160,6 +160,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
         );
         const select =
           'SELECT platform.ledger_report_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) AS page';
+        const reportAsOf = '2026-10-15';
         const client = await runtime.connect();
         await client.query(scopeSql, [tenant_id, environment_id, reader]);
         const report = (
@@ -181,7 +182,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                   opening: string;
                   closing: string;
                 }[];
-                meta: { fiscal: string };
+                meta: { asOf: string; fiscal: string };
                 kind: string;
               } | null;
             }>(select, [
@@ -190,7 +191,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
               fence,
               epoch,
               detail,
-              '2026-10-15',
+              reportAsOf,
               from,
               account,
               unit,
@@ -410,8 +411,8 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
               );
               const window = {
                 currency: 'EUR',
-                asOf: '2026-10-15',
-                from: '2026-10-15',
+                asOf: reportAsOf,
+                from: reportAsOf,
               };
               const gl = await gateway(true, { ...window, account: revenue });
               assert.deepEqual(
@@ -473,10 +474,11 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                 '0001-01-01',
               );
 
+              const octoberFiscalStart = '2026-10-01';
               await admin.query(
                 `INSERT INTO platform.business_calendar_versions(tenant_id,calendar_id,version,effective_from,time_zone,business_day_boundary,fiscal_year_start_month)
-                 VALUES ($1,$2,2,'2026-10-01T10:00Z','America/Edmonton','04:00',10)`,
-                [tenant_id, COMPANY],
+                 VALUES ($1,$2,2,$3,'America/Edmonton','04:00',10)`,
+                [tenant_id, COMPANY, `${octoberFiscalStart}T10:00Z`],
               );
               const april = await gateway(false, {
                 asOf: '2026-04-30',
@@ -503,7 +505,9 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                 '5.00',
                 '-5.00',
               ]);
-              assert.equal((await report())!.meta.fiscal, '2026-10-01');
+              const { asOf, fiscal: fiscalStart } = (await report())!.meta;
+              assert.equal(asOf, reportAsOf);
+              assert.equal(fiscalStart, octoberFiscalStart);
             },
           );
           await t.test(
