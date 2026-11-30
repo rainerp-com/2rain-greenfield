@@ -266,9 +266,9 @@ main() {
   # that snapshots are current until it succeeds.
   locate_full
   if [[ $published != "$initial" || $full_result != success ]]; then
-    local before_snapshots=$published
     refresh_snapshots
-    if [[ $published != "$before_snapshots" ]]; then locate_full; fi
+    # The artifact may have changed HEAD, or a full may have started during regeneration.
+    locate_full
   fi
   full_ci
   update_record
