@@ -165,7 +165,8 @@ RETURNS uuid LANGUAGE sql SET search_path=pg_catalog,pg_temp AS $$
       g.definition_id,g.release_id,g.grant_id,g.version_id,auth) RETURNING event_id
 $$;
 
--- All paths acquire the same account lock before the grant lock. Check time
+-- Lock the account before the grant. Grant keys never change; the grant lock
+-- must coexist with a ceremony foreign-key check that already references it. Check time
 -- only after the pointer, policy and record locks have been acquired.
 CREATE FUNCTION platform.contact_live_grant(locator uuid,epoch uuid,subject uuid DEFAULT NULL)
 RETURNS platform.contact_grants LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
@@ -174,7 +175,7 @@ DECLARE g platform.contact_grants; a platform.contact_accounts; binding record; 
   IF NOT FOUND THEN RETURN NULL; END IF;
   SELECT * INTO STRICT a FROM platform.contact_accounts WHERE (tenant_id,environment_id,company_id,account_id)=
     (g.tenant_id,g.environment_id,g.company_id,g.account_id) FOR UPDATE;
-  SELECT * INTO STRICT g FROM platform.contact_grants WHERE grant_id=locator FOR UPDATE;
+  SELECT * INTO STRICT g FROM platform.contact_grants WHERE grant_id=locator FOR NO KEY UPDATE;
   IF (subject IS NOT NULL AND subject<>g.account_id) OR a.generation<>g.generation OR g.revoked_at IS NOT NULL OR
     NOT EXISTS(SELECT FROM platform.contact_realms r WHERE (r.tenant_id,r.environment_id,r.restore_generation,r.origin)=
       (g.tenant_id,g.environment_id,epoch,g.audience) AND r.restore_generation=g.restore_generation FOR SHARE)
@@ -299,7 +300,7 @@ DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.cont
     IF NOT FOUND OR action NOT IN ('revoke','reissue') THEN RETURN NULL; END IF;
     PERFORM 1 FROM platform.contact_accounts x WHERE (x.tenant_id,x.environment_id,x.company_id,x.account_id)=
       (t,e,co,previous.account_id) FOR UPDATE;
-    SELECT * INTO previous FROM platform.contact_grants WHERE grant_id=prior FOR UPDATE;
+    SELECT * INTO previous FROM platform.contact_grants WHERE grant_id=prior FOR NO KEY UPDATE;
     IF previous.revoked_at IS NOT NULL THEN RETURN NULL; END IF;
   ELSIF action IN ('revoke','reissue') THEN RETURN NULL; END IF;
   SELECT * INTO binding FROM platform.contact_recipient(t,e,co,definition,record_key,actor);
