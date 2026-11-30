@@ -95,6 +95,11 @@ north_star_runtime	platform.fresh_tenant_intermediate_release_admissions	INSERT	
 north_star_runtime	platform.fresh_tenant_intermediate_release_admissions	SELECT	*	Verify the installation lineage and intermediate admissions.
 north_star_runtime	platform.inventory_posting_configurations	SELECT	*	Load the scoped posting policy for stock commands.
 north_star_runtime	platform.inventory_tenant_calendars	SELECT	*	Resolve the business date used for inventory posting.
+north_star_runtime	platform.record_import_artifacts	SELECT	artifact_id,artifact_sha256,company_id,environment_id,original_bytes,principal_id,tenant_id	Load the scanned CSV only when its reservation scope and digest match.
+north_star_runtime	platform.record_import_attempts	SELECT	attempt_id,environment_id,findings,mode,outcome,review_terms,tenant_id	Read the current attempt and the terms and findings shown for review.
+north_star_runtime	platform.record_import_attempts	UPDATE	findings,outcome,review_terms	Record the rehearsal result and carry reviewed terms and findings into confirmation.
+north_star_runtime	platform.record_import_jobs	SELECT	activation_fence,artifact_id,artifact_sha256,company_id,declaration_id,environment_id,first_row,job_id,latest_attempt,mapping,principal_id,record_ids,release_id,release_root,revision,tenant_id	Load the scoped job, release pin, reserved source, mapping and latest attempt.
+north_star_runtime	platform.record_import_receipts	SELECT	environment_id,job_id,receipt_id,row_links,tenant_id,terms	Recover confirmed imports and resolve their governed result links.
 north_star_runtime	platform.release_activation_attempt_outcomes	INSERT	*	Run and recover the fenced release activation protocol.
 north_star_runtime	platform.release_activation_attempt_outcomes	SELECT	*	Run and recover the fenced release activation protocol.
 north_star_runtime	platform.release_activation_attempts	INSERT	*	Run and recover the fenced release activation protocol.
