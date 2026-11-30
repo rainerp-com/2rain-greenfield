@@ -22,6 +22,7 @@ north_star_identity	platform.staff_ceremonies	UPDATE	*	Maintain staff authentica
 north_star_identity	platform.staff_credentials	INSERT	*	Maintain staff authentication state and audit evidence on the identity connection.
 north_star_identity	platform.staff_credentials	SELECT	*	Maintain staff authentication state and audit evidence on the identity connection.
 north_star_identity	platform.staff_credentials	UPDATE	backed_up,revoked_at,sign_count	Maintain staff authentication state and audit evidence on the identity connection.
+north_star_identity	platform.staff_decision_kinds	SELECT	display_order,kind,label,outcomes	Display the registered decisions and outcomes on the staff identity origin.
 north_star_identity	platform.staff_invitations	INSERT	*	Maintain staff authentication state and audit evidence on the identity connection.
 north_star_identity	platform.staff_invitations	SELECT	*	Maintain staff authentication state and audit evidence on the identity connection.
 north_star_identity	platform.staff_invitations	UPDATE	*	Maintain staff authentication state and audit evidence on the identity connection.
@@ -167,6 +168,9 @@ north_star_workflow_worker	platform.trust_business_change_documents	SELECT	actio
 north_star_workflow_worker	platform.trust_domain_events	SELECT	action_id,change_document_id,domain_event_id,environment_id,event_schema_version,event_type,invocation_id,outbox_id,payload,release_content_hash,release_id,tenant_id	Consume committed trust evidence as workflow event input.
 north_star_workflow_worker	platform.trust_outbox	SELECT	action_id,change_document_id,domain_event_id,environment_id,event_schema_version,event_type,invocation_id,outbox_id,release_content_hash,release_id,tenant_id	Consume committed trust evidence as workflow event input.
 north_star_workflow_worker	platform.workflow_activation_watermarks	SELECT	*	Advance and recover durable workflow executions on the worker connection.
+north_star_workflow_worker	platform.workflow_date_registrations	INSERT	*	Register and advance scheduled date triggers on the worker connection.
+north_star_workflow_worker	platform.workflow_date_registrations	SELECT	*	Register and advance scheduled date triggers on the worker connection.
+north_star_workflow_worker	platform.workflow_date_registrations	UPDATE	anchor,anchor_at,anchor_revision,archived,boundary_rule,calendar_id,calendar_version,cause_depth,cause_workflow_id,day_boundary,derived_at,due_at,entered_at,fence,fired_at,reason,record_revision,release_id,schedule_digest,source,source_change_document_id,status,time_zone,tzdb_version	Register and advance scheduled date triggers on the worker connection.
 north_star_workflow_worker	platform.workflow_definitions	SELECT	*	Publish or resolve workflow definitions for the release.
 north_star_workflow_worker	platform.workflow_effect_outbox	INSERT	*	Advance and recover durable workflow executions on the worker connection.
 north_star_workflow_worker	platform.workflow_effect_outbox	SELECT	*	Advance and recover durable workflow executions on the worker connection.

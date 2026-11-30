@@ -24,8 +24,15 @@ export const ENGINE_FACT_TRIGGER_READER = 58;
 /** The platform event type an engineFactChanged definition persists. */
 export const ENGINE_FACT_CHANGED_EVENT_TYPE =
   'northstar.runtime:event.engine-fact-changed';
+/** Minimum surface reader for the ADR-0073 A1 scheduledOnField trigger. */
+export const SCHEDULED_FIELD_TRIGGER_READER = 74;
+/** The platform event type a scheduledOnField definition persists. */
+export const SCHEDULED_FIELD_EVENT_TYPE =
+  'northstar.runtime:event.field-date-reached';
 export const WORKFLOW_PAYLOAD_VERSION = 'northstar.workflow-payload/v1';
 export const WORKFLOW_PROJECTION_FAMILY =
   'northstar.compiler:projection-family.workflow';
 export const WORKFLOW_RUNTIME_CAPABILITY =
   'northstar.runtime:capability.workflow';
+/** A subscribed machine can also be moved by a governed engine writer. */
+export const ENGINE_TRANSITION_TRIGGER_READER = 73;

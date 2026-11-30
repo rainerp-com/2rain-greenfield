@@ -483,6 +483,10 @@ const ADMITTED = new Set([
   'billingPlans.bindings.agreedInterval.endFieldId',
   'billingPlans.bindings.arrearsSource.openingInstantFieldId',
   'billingPlans.bindings.arrearsSource.closingInstantFieldId',
+  // ADR-0087 "Workflow schedule anchor": a scheduledOnField trigger reads the
+  // stored UTC instant; a civil-day offset keeps the wall time in the
+  // company's business-calendar zone (X4-DATE-TRIGGERS).
+  'workflows.trigger.fieldId',
 ]);
 
 const CONSUMERS: readonly (readonly [string, string])[] = [

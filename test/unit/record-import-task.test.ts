@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { RECORD_IMPORT_SURFACE_READER } from '../../packages/canonical-model/src/record-import.js';
 import {
@@ -256,4 +257,18 @@ test('a human confirmation binds all six typed terms, including every row result
     () => requireImportReview(accepted, null),
     /import.reviewChanged/,
   );
+});
+
+test('import controls each identify one live production target', () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      'test/helpers/expected-red.mjs',
+      'validate',
+      '--manifest',
+      'test/evidence/ONBOARDING-IMPORT-1-s1.expected-red.json',
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, result.stderr + result.stdout);
 });

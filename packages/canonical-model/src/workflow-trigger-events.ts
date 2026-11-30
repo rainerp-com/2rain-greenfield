@@ -7,9 +7,12 @@ import {
 } from './schemas.js';
 import {
   ENGINE_FACT_TRIGGER_READER,
+  ENGINE_TRANSITION_TRIGGER_READER,
   RECORD_CREATED_TRIGGER_READER,
   RECORD_TRANSITIONED_TRIGGER_READER,
+  SCHEDULED_FIELD_TRIGGER_READER,
 } from './workflows.js';
+import type { WorkflowScheduleFieldTarget } from './workflow-schedule.js';
 
 /**
  * ADR-0073 A1: the one declaration of what each trigger member hands a run.
@@ -44,6 +47,18 @@ export const WORKFLOW_TRIGGER_EVENT_FIELDS = Object.freeze({
     'toValueId',
     'legalEntityId',
   ]),
+  // ADR-0073 A1: the occurrence (eventId, stable per record and field), the
+  // anchor value as stored (a civil date or a UTC instant) and the instant it
+  // fired for. No other field value rides in the event.
+  scheduledOnField: Object.freeze([
+    'eventId',
+    'recordTypeId',
+    'recordId',
+    'fieldId',
+    'anchor',
+    'dueAt',
+    'legalEntityId',
+  ]),
 } satisfies Record<WorkflowTriggerMember, readonly string[]>);
 
 /**
@@ -56,16 +71,25 @@ export const WORKFLOW_TRIGGER_READER = Object.freeze({
   recordCreated: RECORD_CREATED_TRIGGER_READER,
   recordTransitioned: RECORD_TRANSITIONED_TRIGGER_READER,
   engineFactChanged: ENGINE_FACT_TRIGGER_READER,
+  scheduledOnField: SCHEDULED_FIELD_TRIGGER_READER,
 } satisfies Record<Exclude<WorkflowTrigger, string>['kind'], number>);
 
 /** The highest member rung a set of workflow triggers needs. */
 export function workflowTriggerReaderFloor(
   triggers: readonly WorkflowTrigger[],
+  engineMoves: readonly { readonly recordTypeId: string }[] = [],
 ): number {
   return Math.max(
     0,
     ...triggers.map((trigger) =>
-      typeof trigger === 'string' ? 0 : WORKFLOW_TRIGGER_READER[trigger.kind],
+      typeof trigger === 'string'
+        ? 0
+        : trigger.kind === 'recordTransitioned' &&
+            engineMoves.some(
+              (move) => move.recordTypeId === trigger.recordTypeId,
+            )
+          ? ENGINE_TRANSITION_TRIGGER_READER
+          : WORKFLOW_TRIGGER_READER[trigger.kind],
     ),
   );
 }
@@ -86,6 +110,8 @@ export function workflowEventDeclaration(trigger: WorkflowTrigger): string {
   const pinned = (field: string): string | undefined => {
     if (typeof trigger === 'string') return undefined;
     if (field === 'recordTypeId') return trigger.recordTypeId;
+    if (trigger.kind === 'scheduledOnField')
+      return field === 'fieldId' ? trigger.fieldId : undefined;
     if (trigger.kind === 'engineFactChanged') {
       if (field === 'factId') return trigger.factId;
       if (field === 'toValueId') return trigger.toValueId;
@@ -144,6 +170,18 @@ export const WorkflowFixtureEventSchema = z.discriminatedUnion('type', [
     toValueId: CanonicalIdSchema,
     legalEntityId: z.uuid(),
   }),
+  z.strictObject({
+    type: z.literal('scheduledOnField'),
+    eventId: z.uuid(),
+    recordTypeId: CanonicalIdSchema,
+    recordId: z.uuid(),
+    fieldId: CanonicalIdSchema,
+    anchor: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}\.\d{3}Z)?$/u),
+    dueAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u),
+    legalEntityId: z.uuid(),
+  }),
 ]);
 export type WorkflowFixtureEvent = z.infer<typeof WorkflowFixtureEventSchema>;
 
@@ -157,6 +195,7 @@ export function fixtureEventMatchesTrigger(
     readonly factId?: unknown;
     readonly fromValueId?: unknown;
     readonly toValueId?: unknown;
+    readonly fieldId?: unknown;
   },
   trigger: WorkflowTrigger,
 ): boolean {
@@ -166,6 +205,8 @@ export function fixtureEventMatchesTrigger(
     event.recordTypeId !== trigger.recordTypeId
   )
     return false;
+  if (trigger.kind === 'scheduledOnField')
+    return event.fieldId === trigger.fieldId;
   if (trigger.kind === 'engineFactChanged')
     return (
       event.factId === trigger.factId &&
@@ -188,6 +229,7 @@ export function fixtureEventMatchesTrigger(
  */
 export interface WorkflowTransitionTarget {
   readonly recordTypeId: string;
+  readonly engineMoved?: boolean;
   readonly states: readonly {
     readonly stateId: string;
     readonly label: string;
@@ -215,6 +257,7 @@ export function workflowTriggerDrafterLines(
   recordTypes: readonly string[],
   transitions: readonly WorkflowTransitionTarget[] = [],
   engineFacts: readonly WorkflowEngineFactTarget[] = [],
+  scheduleFields: readonly WorkflowScheduleFieldTarget[] = [],
 ): readonly string[] {
   const fields = (member: WorkflowTriggerMember) =>
     WORKFLOW_TRIGGER_EVENT_FIELDS[member].join(', ');
@@ -228,8 +271,8 @@ export function workflowTriggerDrafterLines(
     transitions.length
       ? `recordTransitioned states: ${transitions
           .map(
-            ({ recordTypeId, states }) =>
-              `${recordTypeId}: ${states
+            ({ recordTypeId, states, engineMoved }) =>
+              `${recordTypeId}${engineMoved ? ' (show every listed source for the chosen state and pin fromStateId by default; omit it only when the user explicitly chooses any source)' : ''}: ${states
                 .map(
                   ({ stateId, label, fromStateIds }) =>
                     `${stateId} (${JSON.stringify(label)}; from ${fromStateIds.join(' or ')})`,
@@ -252,5 +295,19 @@ export function workflowTriggerDrafterLines(
           )
           .join('; ')}.`
       : 'No engine fact in this release can start a workflow yet.',
+    `trigger {kind:"scheduledOnField", triggerVersion:"v1", recordTypeId, fieldId, fieldContract:{logicalType, zoneSource}, offset:{direction:"before"|"at"|"after", amount, unit:"civilDays"|"hours"|"minutes"}}: runs once per record when the record's date or date-time field, moved by the offset, is reached ("3 days before the due date" is {direction:"before", amount:3, unit:"civilDays"}; "on the end date" is {direction:"at", amount:0, unit:"civilDays"}; "at" always has amount 0). A date field moves by civilDays only and its day starts at the company's business-day boundary; hours and minutes are for date-time fields. Copy fieldContract exactly from the field listed here. Editing the date before it is reached reschedules it; archiving the record or clearing the date cancels it; once it has run it never runs again for that record, even if the date is edited later. A date already past when it is entered starts nothing, and turning the workflow on never runs it for dates already past. Working days are unsupported. A reminder that only notifies a person is a reminder rule, not a workflow: answer unsupported. Fixture event {type:"scheduledOnField", ${fields('scheduledOnField')}} with recordTypeId and fieldId equal to the trigger's, anchor a civil date YYYY-MM-DD for a date field or a UTC instant for a date-time field, dueAt a UTC instant, and UUIDs for the rest.`,
+    scheduleFields.length
+      ? `scheduledOnField fields: ${scheduleFields
+          .map(
+            ({ recordTypeId, fields: dated }) =>
+              `${recordTypeId}: ${dated
+                .map(
+                  ({ fieldId, label, fieldContract }) =>
+                    `${fieldId} (${JSON.stringify(label)}; fieldContract {logicalType:"${fieldContract.logicalType}", zoneSource:"${fieldContract.zoneSource}"})`,
+                )
+                .join(', ')}`,
+          )
+          .join('; ')}.`
+      : 'No record type in this release has a date field a workflow can be scheduled on yet.',
   ];
 }

@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "G12-S4-POSTING-MEMBER",
+  "entries": [
+    {
+      "name": "g12-s4-single-plan",
+      "claim": "Display and grant use one posting preview in the preparing request.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "        review.input,\n        reviewedGrant,",
+      "replacement": "        (await executor.prepareIssueReview({view,context:trustedContextForRequestRuntimeView(view),definition,readBackDefinition,recordId,company})).input,\n        reviewedGrant,",
+      "test": {
+        "files": ["test/postgres/open-item-issue-confirmation.test.ts"],
+        "namePattern": "the Issue task binds exactly the four displayed legs and reopens review after a remap"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-issue-confirmation.test.ts",
+          "name": "the Issue task binds exactly the four displayed legs and reopens review after a remap",
+          "expected": "an issue grant must use exactly one posting preview"
+        }
+      ]
+    },
+    {
+      "name": "g12-s4-issue-door",
+      "claim": "A door without a review cannot mint a human Issue grant.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "    if (requiresIssueReview(view, operationId))",
+      "replacement": "    if (false as boolean)",
+      "test": {
+        "files": ["test/postgres/open-item-issue-confirmation.test.ts"],
+        "namePattern": "the Issue task binds exactly"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-issue-confirmation.test.ts",
+          "name": "a door without review cannot grant Issue",
+          "expected": "ordinary door minted an issue grant"
+        }
+      ]
+    },
+    {
+      "name": "g12-s4-role-table",
+      "claim": "A payment received cannot debit income.",
+      "file": "packages/customization/src/open-item-posting.ts",
+      "original": "credit: { lined: income, entered: receipt }",
+      "replacement": "credit: { lined: income, entered: income }",
+      "test": {
+        "files": ["test/unit/open-item-posting-customize.test.ts"],
+        "namePattern": "posting role offers follow direction, side and lines"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-posting-customize.test.ts",
+          "name": "posting role offers follow direction, side and lines",
+          "expected": "receipt offered an income role"
+        }
+      ]
+    },
+    {
+      "name": "g12-s4-line-choice",
+      "claim": "A fixed posting cannot claim to allow unused alternatives.",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "original": ": allowedRoleIds.length !== 1",
+      "replacement": ": allowedRoleIds.length === 0",
+      "test": {
+        "files": ["test/unit/open-item-posting-customize.test.ts"],
+        "namePattern": "a line choice needs at least two roles and a fixed posting admits only its default"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-posting-customize.test.ts",
+          "name": "a line choice needs at least two roles and a fixed posting admits only its default",
+          "expected": "unused or ambiguous roles were accepted"
+        }
+      ]
+    },
+    {
+      "name": "g12-s4-rule-identity",
+      "claim": "A changed posting declaration cannot reuse the historical rule identity.",
+      "file": "packages/customization/src/open-item-posting.ts",
+      "original": "        choice.defaultRoleId,\n        [...choice.allowedRoleIds].sort(),",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/open-item-posting-customize.test.ts"],
+        "namePattern": "retiring and redeclaring different counter roles preserves ledger rule identity"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-posting-customize.test.ts",
+          "name": "retiring and redeclaring different counter roles preserves ledger rule identity",
+          "expected": "different choices reused a posting rule ID"
+        }
+      ]
+    },
+    {
+      "name": "g12-s4-shape-pin",
+      "claim": "Changing a target side cannot reverse the entry under a retained choice.",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "original": "      patch.shape.side !== shape.side ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/open-item-posting-customize.test.ts"],
+        "namePattern": "posting replay pins the side of the stable target"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-posting-customize.test.ts",
+          "name": "posting replay pins the side of the stable target",
+          "expected": "replay accepted a change of side"
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { globSync, readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
@@ -804,7 +803,7 @@ function repositoryEntries(): ManifestEntry[] {
 }
 
 /** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 361;
+const CLASSIFIED = 389;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -816,6 +815,7 @@ const PINNED_UNCLASSIFIED = [
   'booking-class-outage-overlap', // unnamed ADD EXCLUDE (0088 booking_commitments)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
+  'g12-s2-company-account', // unnamed FOREIGN KEY (0090 ledger_account_bindings)
   'ledger-balanced-definer', // ALTER FUNCTION ... SECURITY DEFINER (0074)
   'ledger-chart-execute', // GRANT (0074)
   'ledger-core-role-pin', // INSERT seed (0071)
@@ -951,6 +951,29 @@ test('a different overload, or a function only called later, is not refused', ()
   ];
   assert.deepEqual(refused(migrations, 'IF amount < 0'), []);
   assert.equal(analyse(migrations, [entry('IF amount < 0')]).classified, 1);
+});
+
+test('a schema move preserves the function body until it is replaced at its new home', () => {
+  const original = 'IF amount < 0';
+  const migrations = [
+    base(FUNCTION(`${original} THEN RAISE`)),
+    later(
+      'ALTER FUNCTION platform.check_it(uuid, numeric) SET SCHEMA internal;\n' +
+        FUNCTION('PERFORM 1'),
+    ),
+  ];
+  assert.deepEqual(refused(migrations, original), []);
+
+  const replacement = {
+    path: 'db/migrations/0003_c.sql',
+    sql: FUNCTION('PERFORM 2').replace(
+      'platform.check_it',
+      'internal.check_it',
+    ),
+  };
+  assert.deepEqual(refused([...migrations, replacement], original), [
+    replacement.path,
+  ]);
 });
 
 test('triggers, policies, RLS switches and REVOKEs are superseded by their later forms', () => {
@@ -1215,18 +1238,4 @@ test('dollar-quote tags with digits do not split a statement; a manifest file th
       ),
     /is not a migration the scan read/u,
   );
-});
-
-test('import controls each identify one live production target', () => {
-  const result = spawnSync(
-    process.execPath,
-    [
-      'test/helpers/expected-red.mjs',
-      'validate',
-      '--manifest',
-      'test/evidence/ONBOARDING-IMPORT-1-s1.expected-red.json',
-    ],
-    { encoding: 'utf8' },
-  );
-  assert.equal(result.status, 0, result.stderr + result.stdout);
 });

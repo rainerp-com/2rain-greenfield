@@ -1,3 +1,4 @@
+import { isOpenItemIssue } from '../../packages/canonical-model/src/open-item.js';
 import { scoreBookingRule } from './booking-rule-eval.js';
 /**
  * AI-BUILD-1: the module-building eval's core, shared by the live run
@@ -13,6 +14,7 @@ import { scoreBookingRule } from './booking-rule-eval.js';
  * it. Behaviour is scored separately against the case's hand-written
  * expectation (`build-eval-cases.ts`), never against the model's own words.
  */
+import { canonicalize } from '@north-star/canonical-model';
 import { ratePlanPriced } from './rate-plan-pricing.js';
 import { billingPlansIn } from '../../packages/postgres-provider/src/billing-quote.js';
 import { randomUUID } from 'node:crypto';
@@ -911,10 +913,12 @@ export async function scoreWorkflow(
   expected: {
     operations: readonly string[];
     calls: readonly WorkflowCallSpec[];
-    triggerMember?: 'recordCreated' | 'recordTransitioned';
+    triggerMember?: 'recordCreated' | 'recordTransitioned' | 'scheduledOnField';
     trigger?: string;
     toState?: string;
     fromState?: string;
+    field?: string;
+    offset?: { direction: string; amount: number; unit: string };
   },
 ): Promise<Score & { overGranted: boolean }> {
   const reasons: string[] = [];
@@ -926,6 +930,8 @@ export async function scoreWorkflow(
           recordTypeId?: unknown;
           toStateId?: unknown;
           fromStateId?: unknown;
+          fieldId?: unknown;
+          offset?: unknown;
         })
       : null;
   const recordType = general ? String(general.recordTypeId) : null;
@@ -952,6 +958,22 @@ export async function scoreWorkflow(
     reasons.push(
       `trigger states ${String(stateOf(general?.fromStateId))} to ${String(stateOf(general?.toStateId))}; expected ${String(expected.fromState ?? null)} to ${String(expected.toState ?? null)}`,
     );
+  // X4-DATE-TRIGGERS: a schedule's field and its exact offset are scored.
+  if (expected.triggerMember === 'scheduledOnField') {
+    const field =
+      typeof general?.fieldId === 'string' ? localOf(general.fieldId) : null;
+    if (field !== (expected.field ?? null))
+      reasons.push(
+        `trigger field ${String(field)}; expected ${String(expected.field)}`,
+      );
+    if (
+      canonicalize(general?.offset ?? null) !==
+      canonicalize(expected.offset ?? null)
+    )
+      reasons.push(
+        `trigger offset ${JSON.stringify(general?.offset ?? null)}; expected ${JSON.stringify(expected.offset)}`,
+      );
+  }
   const granted = drafted.grants.operations.map(localOf).sort();
   const wanted = [...expected.operations].sort();
   if (JSON.stringify(granted) !== JSON.stringify(wanted))
@@ -964,26 +986,37 @@ export async function scoreWorkflow(
     );
   const triggerRecordId = randomUUID();
   const event: WorkflowEvent = recordType
-    ? member === 'recordTransitioned'
+    ? member === 'scheduledOnField'
       ? {
-          type: 'recordTransitioned',
+          type: 'scheduledOnField',
           eventId: randomUUID(),
           recordTypeId: recordType,
           recordId: triggerRecordId,
-          fromStateId:
-            typeof general?.fromStateId === 'string'
-              ? general.fromStateId
-              : `${recordType.split(':')[0]!}:state.any`,
-          toStateId: String(general?.toStateId),
+          fieldId: String(general?.fieldId),
+          anchor: '2027-03-10',
+          dueAt: '2027-03-07T06:00:00.000Z',
           legalEntityId: COMPANY,
         }
-      : {
-          type: 'recordCreated',
-          eventId: randomUUID(),
-          recordTypeId: recordType,
-          recordId: triggerRecordId,
-          legalEntityId: COMPANY,
-        }
+      : member === 'recordTransitioned'
+        ? {
+            type: 'recordTransitioned',
+            eventId: randomUUID(),
+            recordTypeId: recordType,
+            recordId: triggerRecordId,
+            fromStateId:
+              typeof general?.fromStateId === 'string'
+                ? general.fromStateId
+                : `${recordType.split(':')[0]!}:state.any`,
+            toStateId: String(general?.toStateId),
+            legalEntityId: COMPANY,
+          }
+        : {
+            type: 'recordCreated',
+            eventId: randomUUID(),
+            recordTypeId: recordType,
+            recordId: triggerRecordId,
+            legalEntityId: COMPANY,
+          }
     : {
         type: 'goodsReceiptPosted',
         eventId: randomUUID(),
@@ -1405,6 +1438,33 @@ export async function runBuildCase(
           score.behaviour && outside.length === 0 && absent.length === 0;
         result.reasons.push(...score.reasons);
       }
+    }
+    if (expect.outcome === 'openItemPosting' && result.activated) {
+      const issues = (await catalog(world)).flatMap((op) =>
+        'openItem' in op &&
+        isOpenItemIssue(op.openItem) &&
+        op.openItem.item.entityId === NS + ':entity.' + expect.entity
+          ? [op.openItem]
+          : [],
+      );
+      const issue = issues[0];
+      const counter = issue?.item.posting?.counterRole;
+      const role = 'northstar.ledger:role.' + expect.role;
+      result.e2e = result.behaviour =
+        issues.length === 1 &&
+        issue?.bindingVersion === 'openItem.issue/v2' &&
+        counter?.defaultRoleId === role &&
+        counter.allowedRoleIds.length === 1 &&
+        counter.allowedRoleIds[0] === role &&
+        !counter.lineRoleFieldId &&
+        (!expect.taxDirection ||
+          issue.tax?.direction === expect.taxDirection) &&
+        result.kinds.length === 1 &&
+        result.kinds[0] === 'declareOpenItemPosting';
+      if (!result.behaviour)
+        result.reasons.push(
+          'The released issue does not carry the requested counter role and tax treatment.',
+        );
     }
     if (expect.outcome === 'workflow') {
       const input = accepted as

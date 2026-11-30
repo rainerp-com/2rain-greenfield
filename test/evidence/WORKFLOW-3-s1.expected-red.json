@@ -90,7 +90,7 @@
     {
       "name": "wf3-created-digest-bytes",
       "claim": "A recordCreated definition hashes exactly the bytes it hashed before (B4).",
-      "file": "db/migrations/0077_engine_fact_occurrences.sql",
+      "file": "db/migrations/0097_scheduled_field_registrations.sql",
       "original": "    || CASE WHEN definition.to_state IS NULL THEN '[]'::jsonb",
       "replacement": "    || CASE WHEN false THEN '[]'::jsonb",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "wf3-created-binding-keys",
       "claim": "A recordCreated approval binding gains no key (B4).",
-      "file": "db/migrations/0077_engine_fact_occurrences.sql",
+      "file": "db/migrations/0097_scheduled_field_registrations.sql",
       "original": "           || CASE WHEN d.to_state IS NULL THEN '{}'::jsonb",
       "replacement": "           || CASE WHEN false THEN '{}'::jsonb",
       "test": {
@@ -124,7 +124,7 @@
     {
       "name": "wf3-scope-public-execute",
       "claim": "A recreated definer is not executable by PUBLIC (STOP check 5).",
-      "file": "db/migrations/0077_engine_fact_occurrences.sql",
+      "file": "db/migrations/0097_scheduled_field_registrations.sql",
       "original": "REVOKE ALL ON FUNCTION platform.workflow_record_trigger_scope(uuid) FROM PUBLIC;\n",
       "replacement": "SELECT 1;\n",
       "test": {
@@ -141,7 +141,7 @@
     {
       "name": "wf3-scope-definition-match",
       "claim": "A run's trigger scope requires its occurrence to match its definition's kind and states (B7).",
-      "file": "db/migrations/0077_engine_fact_occurrences.sql",
+      "file": "db/migrations/0097_scheduled_field_registrations.sql",
       "original": "     AND c.kind = CASE d.event_type\n                    WHEN 'northstar.runtime:event.record-created' THEN 'created'\n                    WHEN 'northstar.runtime:event.record-transitioned' THEN 'transitioned'\n                    WHEN 'northstar.runtime:event.engine-fact-changed' THEN 'engineFact' END\n     AND c.fact_id IS NOT DISTINCT FROM d.fact_id\n     AND c.to_state IS NOT DISTINCT FROM d.to_state\n     AND (d.from_state IS NULL OR c.from_state = d.from_state)\n",
       "replacement": "     AND true\n",
       "test": {
@@ -233,10 +233,10 @@
     },
     {
       "name": "wf3-admission-generic-machine",
-      "claim": "Admission refuses a machine that has a transition no generic operation performs (ruling Q3).",
+      "claim": "Admission refuses a machine with a transition that neither an active generic operation nor an admitted engine writer performs.",
       "file": "packages/compiler/src/workflows.ts",
-      "original": "    if (\n      machine.transitions.length === 0 ||\n      !machine.transitions.every(({ transitionId }) =>\n        generic.has(transitionId),\n      )\n    )\n      continue;",
-      "replacement": "    if (machine.transitions.length === 0) continue;",
+      "original": "      if (generic.has(transition.transitionId)) {",
+      "replacement": "      if (true) {",
       "test": {
         "files": [
           "test/architecture/record-state-writers.test.ts",
@@ -258,6 +258,11 @@
           "file": "test/unit/workflow-triggers.test.ts",
           "name": "only machines every transition of which a generic operation performs offer states",
           "expected": "a machine another writer moves offers no state"
+        },
+        {
+          "file": "test/unit/workflow-triggers.test.ts",
+          "name": "an open-item machine admits all nine bound moves, and offers every source for the chosen state",
+          "expected": "an uncovered machine edge refuses the entire machine"
         }
       ]
     },
@@ -321,7 +326,7 @@
       "name": "wf3-verification-gate",
       "claim": "Release verification refuses a member below its own rung (B6).",
       "file": "packages/postgres-provider/src/release-verification-service.ts",
-      "original": "      surfaceFloor <\n        workflowTriggerReaderFloor(workflows.map(({ trigger }) => trigger)) ||",
+      "original": "      surfaceFloor <\n        workflowTriggerReaderFloor(\n          workflows.map(({ trigger }) => trigger),\n          engineTransitionMoves(operations),\n        ) ||",
       "replacement": "      (workflows.some(({ trigger }) => typeof trigger !== 'string') &&\n        surfaceFloor < 50) ||",
       "test": {
         "files": ["test/integration/workflow-admission.test.ts"]
@@ -338,8 +343,8 @@
       "name": "wf3-serving-gate",
       "claim": "The serving gate reads the per-member rung table (B6).",
       "file": "packages/postgres-provider/src/request-runtime-view-service.ts",
-      "original": "        floor <\n          workflowTriggerReaderFloor(\n            workflow.workflows.map(({ trigger }) => trigger),\n          ) ||",
-      "replacement": "        (workflow.workflows.some(({ trigger }) => typeof trigger !== 'string') &&\n          floor < 50) ||",
+      "original": "    floor >=\n      workflowTriggerReaderFloor(\n        workflow.workflows.map(({ trigger }) => trigger),\n        engineTransitionMoves(operations),\n      ) &&",
+      "replacement": "    floor >= 50 &&",
       "test": {
         "files": ["test/unit/workflow-triggers.test.ts"]
       },
@@ -348,6 +353,11 @@
           "file": "test/unit/workflow-triggers.test.ts",
           "name": "every reader-floor gate reads the per-member rung table (B6)",
           "expected": "packages/postgres-provider/src/request-runtime-view-service.ts gates each member at its own rung"
+        },
+        {
+          "file": "test/unit/workflow-triggers.test.ts",
+          "name": "an open-item machine admits all nine bound moves, and offers every source for the chosen state",
+          "expected": "serving accepted an engine subscription at the generic transition floor"
         }
       ]
     },

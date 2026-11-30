@@ -23,7 +23,7 @@
     {
       "name": "import-rehearsal-commit-fence",
       "claim": "Forcing COMMIT leaves no durable rehearsal marker.",
-      "file": "db/migrations/0092_record_writer_attempts.sql",
+      "file": "db/migrations/0098_record_writer_attempts.sql",
       "original": "WHEN (NEW.mode = 'rehearsal')",
       "replacement": "WHEN (false AND NEW.mode = 'rehearsal')",
       "test": {
@@ -40,7 +40,7 @@
     {
       "name": "import-grant-requires-marker",
       "claim": "An interactive transaction cannot spend an attempt-bound rehearsal grant.",
-      "file": "db/migrations/0092_record_writer_attempts.sql",
+      "file": "db/migrations/0098_record_writer_attempts.sql",
       "original": "IF OLD.attempt_bound <> FOUND OR",
       "replacement": "IF (false AND OLD.attempt_bound <> FOUND) OR",
       "test": {
@@ -57,7 +57,7 @@
     {
       "name": "import-grant-matches-mode",
       "claim": "A marked commit cannot spend a rehearsal grant for the very same attempt.",
-      "file": "db/migrations/0092_record_writer_attempts.sql",
+      "file": "db/migrations/0098_record_writer_attempts.sql",
       "original": "(FOUND AND (OLD.grant_mode, OLD.attempt_id",
       "replacement": "(FOUND AND (marker.mode, OLD.attempt_id",
       "test": {
@@ -91,7 +91,7 @@
     {
       "name": "import-source-reservation",
       "claim": "A tenant-shared keyless source is reserved once across working companies.",
-      "file": "db/migrations/0093_record_import_jobs.sql",
+      "file": "db/migrations/0099_record_import_jobs.sql",
       "original": "(tenant_id,environment_id,declaration_id,mode,artifact_sha256,mapping_hash,first_row,last_row) WHERE shared",
       "replacement": "(tenant_id,environment_id,company_id,declaration_id,mode,artifact_sha256,mapping_hash,first_row,last_row) WHERE shared",
       "test": {
@@ -109,7 +109,7 @@
     {
       "name": "import-stored-company",
       "claim": "The serving role can read saved jobs only in its authorized working company.",
-      "file": "db/migrations/0093_record_import_jobs.sql",
+      "file": "db/migrations/0099_record_import_jobs.sql",
       "original": "nullif(current_setting('north_star.import_company',true),'')::uuid)",
       "replacement": "c)",
       "test": {
@@ -145,7 +145,7 @@
     {
       "name": "import-released-ownership",
       "claim": "SQL derives the reservation ownership from the active released Task.",
-      "file": "db/migrations/0093_record_import_jobs.sql",
+      "file": "db/migrations/0099_record_import_jobs.sql",
       "original": "declaration,ownership='tenantShared',released",
       "replacement": "declaration,false,released",
       "test": {
@@ -181,7 +181,7 @@
     {
       "name": "import-upload-quota",
       "claim": "Two uploads racing at nine reservations produce one additional reservation and scanned file.",
-      "file": "db/migrations/0093_record_import_jobs.sql",
+      "file": "db/migrations/0099_record_import_jobs.sql",
       "original": "interval '1 minute')>=10",
       "replacement": "interval '1 minute')>10",
       "test": {

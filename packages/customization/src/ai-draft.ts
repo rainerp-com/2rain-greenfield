@@ -14,6 +14,7 @@ import {
   type WorkflowEngineFactTarget,
   type WorkflowTransitionTarget,
 } from '../../canonical-model/src/workflow-trigger-events.js';
+import type { WorkflowScheduleFieldTarget } from '../../canonical-model/src/workflow-schedule.js';
 import {
   DRAFTER_CATALOG_KINDS,
   DRAFTER_KIND_NAMES,
@@ -249,6 +250,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.validationTargets.map(
             ({ entityId, label, fields, relatedFields, totals }) =>
               `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}`,
+          ),
+        ]
+      : []),
+    ...(targets.postingTargets?.length
+      ? [
+          'Posting targets and their allowed counter roles:',
+          ...targets.postingTargets.map(
+            (t) =>
+              `- ${t.entityId} — ${t.label}, ${t.lined ? 'lines' : 'entered amount'}: ${t.roleIds.join(', ')}`,
           ),
         ]
       : []),
@@ -602,12 +612,16 @@ export function workflowPromptSection(
   recordTypes: readonly string[] = [],
   transitions: readonly WorkflowTransitionTarget[] = [],
   engineFacts: readonly WorkflowEngineFactTarget[] = [],
+  scheduleFields: readonly WorkflowScheduleFieldTarget[] = [],
 ): string {
   return [
     'For a workflow use saveWorkflow with workflow {schemaVersion:"v6", workflowId, trigger, grants:{operations,queries}}, a TypeScript body and fixtures. The trigger is one of these members:',
-    ...workflowTriggerDrafterLines(recordTypes, transitions, engineFacts).map(
-      (line) => `- ${line}`,
-    ),
+    ...workflowTriggerDrafterLines(
+      recordTypes,
+      transitions,
+      engineFacts,
+      scheduleFields,
+    ).map((line) => `- ${line}`),
     `workflowId matches ${WORKFLOW_ID_PATTERN}: lowercase letters, digits and hyphens, starting with a letter (no underscores).`,
     ...rules,
     'Each fixture has the trigger\'s event and effects in execution order {call, result}. Use the exact canonical IDs in these SDK declarations and declare only the calls the body makes. Sleep uses milliseconds (up to 90 days) and yields null. For requests to wait for an external event, return unsupported with missingCapability "durable external-event waits (named gap)". requestApproval yields a boolean. Never call operations or read live records to test a draft.',
@@ -860,6 +874,17 @@ async function draftWithKinds<T>(
           (targets.workflowEngineFactTargets ?? []).filter(
             ({ recordTypeId, values }) =>
               values.length > 0 &&
+              (targets.linkTargets ?? []).some(
+                ({ companyOwned, entityId }) =>
+                  companyOwned &&
+                  entityId === recordTypeId &&
+                  (targets.workflowRecordTypeIds ?? []).includes(entityId),
+              ),
+          ),
+          // Only date fields of such a type, with the contract to pin.
+          (targets.workflowScheduleFieldTargets ?? []).filter(
+            ({ recordTypeId, fields }) =>
+              fields.length > 0 &&
               (targets.linkTargets ?? []).some(
                 ({ companyOwned, entityId }) =>
                   companyOwned &&

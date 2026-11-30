@@ -102,9 +102,8 @@ import { lineTotalsOf } from './projections.js';
 import {
   bindOpenItems,
   declaresOpenItems,
-  hasOpenItemPostings,
+  openItemPostingReaderFloors,
   openItemPostingCatalogMatches,
-  OPEN_ITEM_POSTING_READER,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
 import {
@@ -2551,61 +2550,52 @@ function verifyCompleteness(
       : 0,
   );
   const queryFloor = floorFor(PROJECTION_FAMILY_IDS.queryCatalog);
+  const lineFloors = lineTotalsReaderFloors(packageRevision);
+  const concurrentFloor =
+    hasBookingEligibility(packageRevision) ||
+    hasBookingResourceBlocks(packageRevision)
+      ? bookingReaderFloor(packageRevision)
+      : hasLineFills(packageRevision)
+        ? LINE_FILL_OPERATION_READER
+        : lineFloors?.aggregateGates
+          ? FILTERED_AGGREGATE_OPERATION_READER
+          : lineFloors?.dateMaths
+            ? DATE_MATHS_OPERATION_READER
+            : hasBookingClasses(packageRevision)
+              ? BOOKING_CLASS_OPERATION_READER
+              : hasTransitionGuards(packageRevision)
+                ? TRANSITION_GUARD_OPERATION_READER
+                : lineFloors?.chained
+                  ? DERIVED_CHAIN_OPERATION_READER
+                  : 0;
+  const highFloors = openItemPostingReaderFloors(
+    packageRevision,
+    Math.max(concurrentFloor, imports ? RECORD_IMPORT_OPERATION_READER : 0),
+  );
   if (
     ruleProjection.length !==
       Number(Boolean(declaredRules || declaredDisplays)) ||
-    // The line-totals reader (ADR-0094) is the highest operation floor, then
-    // the record template reader; each claims every reader below it.
-    // X3: the transition-guard reader tops the ladder (A11), then X12's
-    // derived-chain reader, then the open-item posting reader (G12), then the
-    // document-tax reader (TAX-2), then the line-transition reader
-    // (LINE-ROWS-1), then the document-posting reader (DOCUMENT-POSTING), then
-    // the open-item reader (OPEN-ITEM-1).
-    // G19: a booking class tops the ladder, then X3's transition-guard reader.
-    // X7: date maths tops the ladder, then G19's booking-class reader.
-    // The booking rule readers follow line fill and G13's aggregate-gate reader.
-    (imports
-      ? operationFloor !== RECORD_IMPORT_OPERATION_READER
-      : hasBookingEligibility(packageRevision) ||
-          hasBookingResourceBlocks(packageRevision)
-        ? operationFloor !== bookingReaderFloor(packageRevision)
-        : hasLineFills(packageRevision)
-          ? operationFloor !== LINE_FILL_OPERATION_READER
-          : lineTotalsReaderFloors(packageRevision)?.aggregateGates
-            ? operationFloor !== FILTERED_AGGREGATE_OPERATION_READER
-            : lineTotalsReaderFloors(packageRevision)?.dateMaths
-              ? operationFloor !== DATE_MATHS_OPERATION_READER
-              : hasBookingClasses(packageRevision)
-                ? operationFloor !== BOOKING_CLASS_OPERATION_READER
-                : hasTransitionGuards(packageRevision)
-                  ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
-                  : lineTotalsReaderFloors(packageRevision)?.chained
-                    ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-                    : hasOpenItemPostings(packageRevision)
-                      ? operationFloor !== OPEN_ITEM_POSTING_READER
-                      : declaresDocumentTaxes(packageRevision)
-                        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-                        : lineTransitionGuards(packageRevision).size > 0
-                          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-                          : hasDocumentPosting(packageRevision)
-                            ? operationFloor !==
-                              DOCUMENT_POSTING_OPERATION_READER
-                            : declaresOpenItems(packageRevision)
-                              ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                              : lineTotalsRaiseOperationFloor(packageRevision)
-                                ? operationFloor !==
-                                  LINE_TOTALS_OPERATION_READER
-                                : hasRecordTemplateBinding(packageRevision)
-                                  ? operationFloor !==
-                                    RECORD_TEMPLATE_OPERATION_READER
-                                  : hasBookingOperations(packageRevision)
-                                    ? operationFloor !==
-                                      bookingReaderFloor(packageRevision)
-                                    : declaredRules &&
-                                      operationFloor !==
-                                        requiredFormulaValidationOperationReader(
-                                          declaredRules,
-                                        )) ||
+    (highFloors.length > 0
+      ? !highFloors.includes(operationFloor)
+      : declaresDocumentTaxes(packageRevision)
+        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+        : lineTransitionGuards(packageRevision).size > 0
+          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+          : hasDocumentPosting(packageRevision)
+            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+            : declaresOpenItems(packageRevision)
+              ? operationFloor !== OPEN_ITEM_OPERATION_READER
+              : lineTotalsRaiseOperationFloor(packageRevision)
+                ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                : hasRecordTemplateBinding(packageRevision)
+                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                  : hasBookingOperations(packageRevision)
+                    ? operationFloor !== bookingReaderFloor(packageRevision)
+                    : declaredRules &&
+                      operationFloor !==
+                        requiredFormulaValidationOperationReader(
+                          declaredRules,
+                        )) ||
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
     (catalogQueryFloor
@@ -2724,6 +2714,7 @@ function verifyCompleteness(
     !openItemPostingCatalogMatches(
       packageRevision,
       byFamily.get(PROJECTION_FAMILY_IDS.operationCatalog),
+      operationFloor,
     ) ||
     documentPostingProblem ||
     canonicalize(documentPostingCatalogTerms(packageRevision)) !==

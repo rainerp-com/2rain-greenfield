@@ -17,6 +17,7 @@ import {
   BookingOperationBinding,
 } from '@north-star/canonical-model';
 import {
+  isOpenItemIssue,
   OPEN_ITEM_BINDING_CAPABILITY,
   OPEN_ITEM_CAPABILITIES,
   OpenItemOperationBinding,
@@ -395,12 +396,46 @@ export interface SemanticOperationExecutor {
   ): Promise<void>;
 }
 
+/** Presentation values and grant arguments are produced by one governed read. */
+const reviewedGrant = Symbol('server-prepared review');
+export interface OperationReview {
+  readonly input: Record<string, ImmutableJsonValue>;
+  readonly summary: string;
+  readonly columns: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+}
+
+export function requiresIssueReview(
+  view: IssuedRequestRuntimeView,
+  operationId: string,
+): boolean {
+  const definition = readPinnedOperationCatalog(view).find(
+    (op) => op.operationId === operationId,
+  );
+  return (
+    !!definition &&
+    isRegisteredCapabilityOperation(definition) &&
+    !!definition.openItem &&
+    isOpenItemIssue(definition.openItem)
+  );
+}
+
+export interface IssueReviewRequest {
+  readonly view: IssuedRequestRuntimeView;
+  readonly context: TrustedRequestContext;
+  readonly definition: RegisteredCapabilityOperationDefinition;
+  readonly readBackDefinition: RegisteredQueryDefinition;
+  readonly recordId: string;
+  readonly company: string;
+}
+
 /** Exact-ID registration for capability-backed O1 execution. */
 export interface RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
   /** The installed executor opts in only when all of its effects and reads
    * join the importing host's writer context. */
   readonly joinsRecordWriterContext?: true;
+  prepareIssueReview?(request: IssueReviewRequest): Promise<OperationReview>;
   /** A binary publication is available only inside its issued staging call. */
   resolveStagedOperation?(
     view: IssuedRequestRuntimeView,
@@ -462,6 +497,7 @@ export function evaluateRegisteredOperationPrecondition(
 }
 
 interface ConfirmationGrantClaims {
+  readonly reviewedInput?: Record<string, ImmutableJsonValue>;
   readonly grantId: string | null;
   readonly releaseFence: number;
   readonly environmentId: string;
@@ -499,10 +535,39 @@ export class SemanticOperationMediationAuthority {
     return invocation;
   }
 
+  /** Doors without a review renderer cannot mint a grant for an Issue. */
+  issueOrdinaryGrant(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    input: ImmutableJsonValue,
+  ): string {
+    if (requiresIssueReview(view, operationId))
+      throw new SemanticOperationConfirmationRequiredError(operationId);
+    return this.issueConfirmationGrant(view, operationId, input);
+  }
+
+  reviewedInput(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    token: string,
+  ) {
+    const claims = this.#verifiedClaims(token);
+    const input = claims.reviewedInput;
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (!definition || !input || input.recordId !== recordId)
+      throw new SemanticOperationConfirmationStaleError(operationId);
+    this.assertConfirmationGrant(view, definition, input, token);
+    return input;
+  }
+
   issueConfirmationGrant(
     view: IssuedRequestRuntimeView,
     operationId: string,
     input: ImmutableJsonValue,
+    reviewed?: typeof reviewedGrant,
   ): string {
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
@@ -519,6 +584,9 @@ export class SemanticOperationMediationAuthority {
     }
     const binding = operationTargetBinding(input);
     const claims: ConfirmationGrantClaims = Object.freeze({
+      ...(reviewed === reviewedGrant && isRecord(input)
+        ? { reviewedInput: input as Record<string, ImmutableJsonValue> }
+        : {}),
       grantId:
         isRegisteredCapabilityOperation(definition) &&
         this.singleUseCapabilities.has(definition.effect.capability.targetId)
@@ -820,6 +888,52 @@ export class SemanticOperationGateway {
       registrations.set(executor.capabilityId, executor);
     }
     this.#capabilityExecutors = registrations;
+  }
+
+  async prepareIssueConfirmation(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string,
+  ) {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (
+      !definition ||
+      !isRegisteredCapabilityOperation(definition) ||
+      !requiresIssueReview(view, operationId) ||
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible'
+    )
+      throw new SemanticOperationPolicyDeniedError(operationId, view);
+    const readBackDefinition = registeredQueryFromPinnedView(
+      view,
+      definition.readBackQueryId,
+    );
+    const executor = this.#capabilityExecutors.get(
+      definition.effect.capability.targetId,
+    );
+    if (!readBackDefinition || !executor?.prepareIssueReview)
+      throw new SemanticOperationConfirmationRequiredError(operationId);
+    const review = await executor.prepareIssueReview({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      readBackDefinition,
+      recordId,
+      company,
+    });
+    return {
+      review,
+      grant: this.mediation.issueConfirmationGrant(
+        view,
+        operationId,
+        review.input,
+        reviewedGrant,
+      ),
+    };
   }
 
   /**
@@ -2653,6 +2767,7 @@ function isConfirmationGrantClaims(
     'environmentId',
     'expectedRevision',
     'grantId',
+    ...(isRecord(value.reviewedInput) ? ['reviewedInput'] : []),
     'releaseFence',
     'inputDigest',
     'operationId',
