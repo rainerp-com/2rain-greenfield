@@ -80,6 +80,7 @@ import {
 import {
   CONTENT_HASH_DOMAIN,
   DateTimeWriteSchema,
+  SavedDateTimeSchema,
   canonicalZone,
   formatRecordZone,
 } from '@north-star/canonical-model';
@@ -858,6 +859,7 @@ export class PostgresModuleRuntimeInterpreter
       request.definition,
       request.input,
       surfacePayload,
+      request.view.projections.operation.payload,
     );
     const authorizedValidationReads = await this.#authorizeValidationReads(
       request,
@@ -1815,14 +1817,29 @@ async function freezeSelectionHeader(
       : null;
     if (update && !prior)
       throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
+    const enteredDay = patch[p.headerDateFieldId];
+    if (
+      prior &&
+      typeof enteredDay === 'string' &&
+      isValidIsoDate(enteredDay) &&
+      enteredDay === prior.values[p.frozenDateFieldId]
+    )
+      patch = {
+        ...patch,
+        [p.headerDateFieldId]: prior.values[p.headerDateFieldId]!,
+      };
+    const instant = (value: ImmutableJsonValue | undefined) =>
+      SavedDateTimeSchema.safeParse(value).data?.instant ?? value;
     const changed = fields.filter(
-      (id) => Object.hasOwn(patch, id) && patch[id] !== prior?.values[id],
+      (id) =>
+        Object.hasOwn(patch, id) &&
+        instant(patch[id]) !== instant(prior?.values[id]),
     );
     if (!changed.length) continue;
     if (prior) {
       const child = requiredEntity(storage, link.sourceEntityId);
       const live = await client.query(
-        `SELECT 1 FROM ${resolvedTable(child)} WHERE ${quoted(link.relationColumn.physicalName)}=$1::uuid AND ${quoted(child.archive.archivedAtColumn)} IS NULL LIMIT 1`,
+        `SELECT 1 FROM ${resolvedTable(child)} WHERE ${quoted(link.relationColumn.physicalName)}=$1::uuid LIMIT 1`,
         [input.recordId],
       );
       if (live.rowCount)
@@ -1840,13 +1857,14 @@ async function freezeSelectionHeader(
     const company = prior
       ? await readRecordCompany(client, entity, input.recordId)
       : input.systemInput?.value;
+    const civil = typeof value === 'string' && isValidIsoDate(value);
     const result =
-      dateType === 'date'
+      dateType === 'date' || civil
         ? value
         : (
             await client.query<{ day: string }>(
               `SELECT north_star_internal.module_business_date($1::uuid,$2::timestamptz)::text AS day`,
-              [company, value],
+              [company, instant(value)],
             )
           ).rows[0]?.day;
     if (typeof result !== 'string')
@@ -1855,7 +1873,15 @@ async function freezeSelectionHeader(
         'The document date is unavailable.',
         p.headerDateFieldId,
       );
-    patch = { ...patch, [p.frozenDateFieldId]: result };
+    // Date-only document controls have always stored midnight UTC as their
+    // carrier. Preserve the civil day the clerk actually entered.
+    patch = {
+      ...patch,
+      ...(civil && dateType !== 'date'
+        ? { [p.headerDateFieldId]: value + 'T00:00:00.000Z' }
+        : {}),
+      [p.frozenDateFieldId]: result,
+    };
   }
   return { ...input, patch };
 }
@@ -1921,10 +1947,25 @@ async function validateSelectionSources(
           rule.fieldId,
         );
     }
+    if (entity === table) {
+      for (const match of rule.tables.match)
+        if ('allowedValues' in match && match.allowedValues) {
+          const invalid = await client.query(
+            `SELECT 1 FROM ${resolvedTable(table)} WHERE record_id=$1 AND ${quoted(table.archive.archivedAtColumn)} IS NULL AND NOT (${col(table, match.fieldId)} = ANY($2::text[]))`,
+            [recordId, match.allowedValues],
+          );
+          if (invalid.rowCount)
+            throw failure(
+              'MODULE_FIELD_VALUE_INVALID',
+              'The stored code is not a declared choice.',
+              match.fieldId,
+            );
+        }
+    }
     const params: unknown[] = [recordId];
     const matches = rule.tables.match.map((m) =>
       'value' in m
-        ? `t.${col(table, m.fieldId)}=${parameter(params, m.value)}`
+        ? `t1.${col(table, m.fieldId)}=${parameter(params, m.value)}`
         : 'TRUE',
     );
     const candidates = (n: string) => {
@@ -1948,7 +1989,7 @@ async function validateSelectionSources(
       WHERE ${changed}.record_id=$1 AND t1.record_id<>t2.record_id ${sameScope('t1', 't2', table)}
        ${sameScope('a1', 'a2', assign)} ${sameScope('r1', 'r2', row)}
        AND ${['1', '2'].flatMap((n) => [live(table, 't' + n), live(row, 'r' + n), live(assign, 'a' + n)]).join(' AND ')}
-       AND ${matches.map((m) => m.replace('t.', 't1.')).join(' AND ') || 'TRUE'}
+       AND ${matches.join(' AND ') || 'TRUE'}
        AND ${dims.map((id) => 't1.' + col(table, id) + '=t2.' + col(table, id)).join(' AND ')}
        AND a1.${col(assign, rule.tables.assignment.fieldId)}=a2.${col(assign, rule.tables.assignment.fieldId)}
        AND r1.${col(row, rule.rows.referenceFieldId)}=r2.${col(row, rule.rows.referenceFieldId)}
@@ -2091,6 +2132,7 @@ async function readResolvedValue(
     `AND ${asOf} BETWEEN COALESCE(${alias}.${column(entity, range.fromFieldId)},'-infinity'::date)
       AND COALESCE(${alias}.${column(entity, range.toFieldId)},'infinity'::date)`;
   const owner = policy && requiredEntity(storage, policy.companyEntityId);
+  if (owner && !owner.legalEntityMaster) throw unreadable();
   const ownerJoin =
     policy && owner
       ? `JOIN ${from(owner)} c ON ${live(owner, 'c')} AND c.${pk(owner)}=${bind(company)}::uuid`
@@ -9012,7 +9054,11 @@ export function parseMutationInput(
     | RegisteredTransitionOperationDefinition,
   value: ImmutableJsonValue,
   surface?: unknown,
+  catalog?: unknown,
 ): MutationInput {
+  const civilInputs = catalog
+    ? datedBindings(catalog).map((r) => r.selectionPolicy.headerDateFieldId)
+    : [];
   const contract = definition.inputContract;
   if (!contract) {
     throw failure(
@@ -9036,6 +9082,7 @@ export function parseMutationInput(
           systemInput: requiredSystemInput(contract, input),
         },
         surface,
+        civilInputs,
       );
     case 'updateRecordEffect':
       assertAllowedKeys(input, contract.closedArgumentKeys);
@@ -9049,6 +9096,7 @@ export function parseMutationInput(
           systemInput: null,
         },
         surface,
+        civilInputs,
       );
     // A transition takes the SAME closed two-argument input as archive and
     // restore, and carries an empty patch. That emptiness is not incidental:
@@ -9074,6 +9122,7 @@ function validateMutationInput(
   contract: RegisteredOperationInputContract,
   input: MutationInput,
   surface?: unknown,
+  civilInputs: readonly string[] = [],
 ): MutationInput {
   const evidence = new Set(
     contract.resolvedValues?.flatMap(resolvedEvidenceFields),
@@ -9111,7 +9160,12 @@ function validateMutationInput(
         fieldId,
       );
     }
-    validateFieldValue(field, value);
+    if (!(
+      civilInputs.includes(fieldId) &&
+      typeof value === 'string' &&
+      isValidIsoDate(value)
+    ))
+      validateFieldValue(field, value);
   }
   if (input.expectedRevision === null) {
     for (const field of contract.fields) {

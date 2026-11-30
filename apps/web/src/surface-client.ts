@@ -560,6 +560,18 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     }, 0);
   });
   document.addEventListener('input', (event) => {
+    const control = event.target;
+    if (control.matches?.('[data-resolved-input]') && control.form) {
+      const name = 'entered:' + control.name;
+      if (!control.form.elements.namedItem(name)) {
+        const marker = document.createElement('input');
+        marker.type = 'hidden';
+        marker.name = name;
+        marker.value = '1';
+        marker.setAttribute('form',control.form.id);
+        control.after(marker);
+      }
+    }
     const field = fieldOf(event.target);
     if (!field || event.target !== inputOf(field)) return;
     const known = state(field);

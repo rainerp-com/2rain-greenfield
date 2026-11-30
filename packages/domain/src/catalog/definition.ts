@@ -204,7 +204,7 @@ export function catalogModuleDefinition(
     entityIds.priceListAssignment,
   );
   const entryFields = [
-    ...entryDates.map((f) => f.fieldId as string),
+    ...entryDates.map((f) => f.fieldId),
     fieldIds.entryItemId,
     fieldIds.entryMinimumQuantity,
     fieldIds.entryUnitPrice,
@@ -458,15 +458,18 @@ export function catalogModuleDefinition(
         }),
         ...entryDates,
         ...assignmentDates,
-        textField({
-          entityId: entityIds.priceList,
-          fieldId: fieldIds.priceListCurrency,
-          label: 'Currency',
-          maximumLength: 3,
-          orderKey: 30,
-          presence: 'required',
-          searchable: true,
-        }),
+        {
+          ...textField({
+            entityId: entityIds.priceList,
+            fieldId: fieldIds.priceListCurrency,
+            label: 'Currency',
+            maximumLength: 3,
+            orderKey: 30,
+            presence: 'required',
+            searchable: true,
+          }),
+          collation: 'binary',
+        },
         {
           ...decimalField(
             entityIds.priceList,

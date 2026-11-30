@@ -240,6 +240,7 @@ export function salesPriceSources(namespace: string) {
       match: [
         {
           fieldId: id('field', 'price_list_currency'),
+          allowedValues: priceInCurrency.cases.map((c) => c.value),
           headerFieldId: id('field', `${local}_currency`),
         },
         {

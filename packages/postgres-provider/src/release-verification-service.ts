@@ -1605,6 +1605,11 @@ class SemanticVerificationExecutor {
           rule.sourceByHeader.cases[0]!.value,
         );
         for (const match of rule.tables.match) {
+          if ('allowedValues' in match && match.allowedValues?.length)
+            this.#resolverHeaderValues.set(
+              match.fieldId,
+              match.allowedValues[0]!,
+            );
           if (
             'headerFieldId' in match &&
             match.options?.length &&

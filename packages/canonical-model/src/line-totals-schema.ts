@@ -113,6 +113,11 @@ export function rankedSourceSchemas(id: z.ZodType<string>) {
             z.strictObject({
               fieldId: id,
               headerFieldId: id,
+              allowedValues: z
+                .array(z.string().min(1).max(64))
+                .min(1)
+                .max(64)
+                .optional(),
             }),
             z.strictObject({
               fieldId: id,
@@ -194,6 +199,11 @@ function resolvedValueParts(id: z.ZodType<string>) {
     z.strictObject({
       fieldId: id,
       headerFieldId: id,
+      allowedValues: z
+        .array(z.string().min(1).max(64))
+        .min(1)
+        .max(64)
+        .optional(),
       options: z
         .array(z.strictObject({ label: z.string(), optionId: id }))
         .optional(),

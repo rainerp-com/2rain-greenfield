@@ -1150,6 +1150,9 @@ export function bindLineTotals(
             headerDate.fieldType.timezoneSemantics === 'utcInstant')
         ) ||
         !date(headerId, policy.frozenDateFieldId) ||
+        fieldOf(headerId, policy.frozenDateFieldId)?.presence !== 'optional' ||
+        policy.frozenDateFieldId === policy.headerDateFieldId ||
+        owned.has(policy.frozenDateFieldId) ||
         !validRange(rowId, policy.rowRange) ||
         !validRange(assignmentId, policy.assignmentRange) ||
         fieldOf(policy.companyEntityId, policy.restrictFallbackFieldId)
@@ -1183,6 +1186,14 @@ export function bindLineTotals(
         !type.options.some((o) => o.optionId === m.value)
       )
         return invalid('A fixed match must name an option of its enumeration.');
+      if (
+        'allowedValues' in m &&
+        m.allowedValues &&
+        (!policy || new Set(m.allowedValues).size !== m.allowedValues.length)
+      )
+        return invalid(
+          'Stored code choices require dated selection and distinct values.',
+        );
       if (policy && 'headerFieldId' in m && type.kind !== 'textFieldType')
         return invalid('Dated selection matches stored codes on both sides.');
       match.push(
