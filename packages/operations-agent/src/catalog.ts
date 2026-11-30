@@ -441,7 +441,7 @@ export function queryContract(
     type: query.queryType,
     entity: query.sourceEntityId,
     arguments: isAvailabilityQuery(query)
-      ? '{"recordId": "<uuid>", "availability": {"from": "<ISO instant>", "until": "<ISO instant>", "quantity"?: "<decimal, default 1>", "work"?: {"operationId": "<hold operation>", "recordId": "<work record UUID>", "companyId"?: "<work read scope UUID>"}, "among"?: ["<uuid of another record of this type>", ... up to 15]}} — answers which of these records are free, or how much of a pool remains, for [from, until); include work when the slot declares eligibility'
+      ? '{"recordId": "<uuid>", "availability": {"from": "<ISO instant>", "until": "<ISO instant>", "quantity"?: "<decimal, default 1>", "work"?: {"operationId": "<hold operation>", "recordId": "<work record UUID>", "companyId"?: "<work read scope UUID>"}, "among"?: ["<uuid of another record of this type>", ... up to 15]}} — answers which of these records are free, or how much of a pool remains, for [from, until); a snapshot, not a promise. Include work when the slot declares eligibility.'
       : (argumentsHelp[query.queryType] ?? '{}'),
     fields: query.selections.map((selection) => selection.fieldId),
     ...(calculatedFields?.length
