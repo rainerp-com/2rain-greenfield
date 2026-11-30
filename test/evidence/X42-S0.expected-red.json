@@ -5,7 +5,7 @@
     {
       "name": "staff-registry-consume-kind",
       "claim": "A verifier request for an unregistered kind cannot consume a proof bound to a registered kind.",
-      "file": "db/migrations/0089_staff_decision_kinds.sql",
+      "file": "db/migrations/0092_staff_decision_kinds.sql",
       "original": "IF registration.kind IS DISTINCT FROM kind THEN RAISE EXCEPTION 'decision proof scope changed'; END IF;",
       "replacement": "NULL; -- omit the requested kind binding",
       "test": { "files": ["test/postgres/staff-decision-registry.test.ts"] },
@@ -20,7 +20,7 @@
     {
       "name": "staff-registry-runtime-insert",
       "claim": "The ERP runtime cannot install its own decision kind.",
-      "file": "db/migrations/0089_staff_decision_kinds.sql",
+      "file": "db/migrations/0092_staff_decision_kinds.sql",
       "original": "REVOKE ALL ON platform.staff_decision_kinds FROM PUBLIC,north_star_runtime,north_star_workflow_worker,north_star_identity;",
       "replacement": "REVOKE ALL ON platform.staff_decision_kinds FROM PUBLIC,north_star_runtime,north_star_workflow_worker,north_star_identity; GRANT INSERT ON platform.staff_decision_kinds TO north_star_runtime;",
       "test": { "files": ["test/postgres/staff-decision-registry.test.ts"] },
@@ -35,7 +35,7 @@
     {
       "name": "staff-registry-review-target-limit",
       "claim": "Review refuses a batch for a single-target kind before the passkey ceremony.",
-      "file": "db/migrations/0089_staff_decision_kinds.sql",
+      "file": "db/migrations/0092_staff_decision_kinds.sql",
       "original": "staff_decision_registration(kind,answer,company,cardinality(ids));",
       "replacement": "staff_decision_registration(kind,answer,company,1);",
       "test": { "files": ["test/postgres/staff-decision-registry.test.ts"] },
@@ -50,7 +50,7 @@
     {
       "name": "staff-registry-kind-authority",
       "claim": "A release-eligible approver must also pass the registered kind's authority predicate.",
-      "file": "db/migrations/0089_staff_decision_kinds.sql",
+      "file": "db/migrations/0092_staff_decision_kinds.sql",
       "original": "format('SELECT north_star_internal.%I($1,$2,$3,$4,$5,$6,$7)',registration.authority_function)",
       "replacement": "format('SELECT north_star_internal.%I($1,$2,$3,$4,$5,$6,$7)','staff_release_approver_authority')",
       "test": { "files": ["test/postgres/staff-decision-registry.test.ts"] },
