@@ -1,6 +1,6 @@
 # G15 price selection, slice 1 · operation rung 26 · no migration
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46334393458
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46447514322
 
 - Lead ruling — When a scoped lookup finds no price source, a typed price is saved as “Manual price” with override basis, the actor and a null reference amount, table and source row. Omitting the price still returns `MODULE_RESOLVED_VALUE_UNAVAILABLE`.
 - Lead ruling — Pricing finds the item by record ID and reads its currency-specific price. The agent dependency declaration follows those operands, so an item rename keeps its prior confirmation behavior.
