@@ -175,6 +175,13 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       names: true,
       reason: 'The replacement definer names the move after the one-row check.',
     },
+    'db/migrations/0093_ledger_cost_objects.sql': {
+      updates: 1,
+      machines: ['bookkeeping_draft_lifecycle'],
+      names: true,
+      reason:
+        'The journal definer records the Ready-to-Posted move after its guarded header update.',
+    },
   });
 
 function sources(directory: string): string[] {
@@ -343,6 +350,7 @@ test('every SQL UPDATE of a run-time table is classified', () => {
   );
   assert.deepEqual(emitting, [
     'db/migrations/0088_document_transition_occurrence.sql',
+    'db/migrations/0093_ledger_cost_objects.sql',
   ]);
   assert.deepEqual(
     found,
