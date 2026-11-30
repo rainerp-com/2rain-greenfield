@@ -164,7 +164,7 @@ export async function readBookingWindow(
     const {
       rows: [value],
     } = await client.query<{ answer: unknown }>(
-      'SELECT platform.booking_resource_window($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) AS answer',
+      'SELECT platform.booking_resource_window($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) AS answer',
       [
         req.view.release.releaseId,
         req.view.pointer.fence,
@@ -184,6 +184,7 @@ export async function readBookingWindow(
         ask.ownerFields,
         JSON.stringify(ask.filters),
         req.windowAuthority!.detail,
+        req.windowAuthority!.owner,
       ],
     );
     return BookingWindowAnswerSchema.parse(value?.answer);

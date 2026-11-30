@@ -217,6 +217,24 @@
           "expected": "typed diaries disagreed about the page read instant"
         }
       ]
+    },
+    {
+      "name": "dispatch-owner",
+      "claim": "Booking-detail access still requires a readable job before returning its identity and facts.",
+      "file": "db/migrations/0098_booking_resource_window.sql",
+      "original": "AND $8 AND $9 AND u.owner_type",
+      "replacement": "AND $8 AND ($9 OR NOT $9) AND u.owner_type",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "a job read revoked"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "a job read revoked independently of booking detail yields anonymous occupancy",
+          "expected": "booking detail bypassed the separate job read grant"
+        }
+      ]
     }
   ]
 }

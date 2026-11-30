@@ -66,6 +66,28 @@ test('a readable job with only booking detail denied yields one anonymous busy i
     );
   });
 });
+test('a job read revoked independently of booking detail yields anonymous occupancy', async () => {
+  await useDiary(async ({ window, definition, admin }) => {
+    const permission = id('permission', definition.job + '_read');
+    const result = await admin.query<{ role_id: string }>(
+      'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE permission_id=$1 AND revoked_at IS NULL RETURNING role_id',
+      [permission],
+    );
+    assert.ok(result.rowCount);
+    try {
+      assert.equal(
+        (await window()).segments[0]?.kind,
+        'busy',
+        'booking detail bypassed the separate job read grant',
+      );
+    } finally {
+      await admin.query(
+        'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE permission_id=$1 AND role_id=ANY($2::uuid[])',
+        [permission, result.rows.map((r) => r.role_id)],
+      );
+    }
+  });
+});
 test('the diary includes unselected slots and keeps the half-open end', async () => {
   await useDiary(async ({ window, definition }) => {
     const result = await window({ slots: [definition.sources[1]!.slotId] });

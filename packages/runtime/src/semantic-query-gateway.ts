@@ -309,7 +309,7 @@ export interface SemanticQueryExecutionContext {
 }
 
 export interface SemanticQueryExecutionRequest {
-  readonly windowAuthority?: { detail: boolean };
+  readonly windowAuthority?: { owner: boolean; detail: boolean };
   readonly arguments: ImmutableJsonValue;
   readonly companyListScope?: Readonly<{
     legalEntityIds: readonly string[];
@@ -1387,7 +1387,8 @@ export class SemanticQueryGateway {
       )
         throw new SemanticQueryPolicyDeniedError(request.queryId, view);
       windowAuthority = {
-        detail: await allowed('owner', [
+        detail: await allowed('detail', []),
+        owner: await allowed('owner', [
           ...windowAsk.ownerFields,
           ...Object.keys(windowAsk.filters),
         ]),

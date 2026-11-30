@@ -10,7 +10,7 @@ CREATE FUNCTION platform.booking_resource_window(
   r uuid, fence_number bigint, qid text, working_company uuid, ids uuid[], slots text[],
   from_time timestamptz, until_time timestamptz, after_record uuid, after_start timestamptz,
   after_segment text, page_size integer, resource_after uuid, row_limit integer,
-  resource_label text, owner_fields text[], display_filters jsonb, permit_detail boolean)
+  resource_label text, owner_fields text[], display_filters jsonb, permit_detail boolean, permit_owner boolean)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
 DECLARE
   t uuid := north_star_internal.trusted_tenant_id();
@@ -169,9 +169,9 @@ DECLARE
       'next',CASE WHEN (SELECT count(*) FROM page)>$16 THEN (SELECT jsonb_build_object('recordId',resource_id,'at',at,'key',key)
         FROM emitted ORDER BY resource_id DESC,at DESC,key DESC LIMIT 1) END)
   $window$,owner_table,owner_values,filter_sql) INTO candidate_count,payload
-    USING t,e,entity,ids,horizon,slots,decision,(detail_allowed AND permit_detail),owner_allowed,job_type,working_company,owner_get->>'permissionId',
+    USING t,e,entity,ids,horizon,slots,decision,(detail_allowed AND permit_detail),(owner_allowed AND permit_owner),job_type,working_company,owner_get->>'permissionId',
       after_record,after_start,after_segment,page_size,display_filters;
   IF candidate_count>1024 THEN payload := jsonb_build_object('segments','[]'::jsonb,'next',NULL,'partial',true); END IF;
   RETURN payload || jsonb_build_object('schemaVersion','booking.resourceWindow/v1','resources',statuses,'moreResources',has_more,'asOf',decision); END $$;
-REVOKE ALL ON FUNCTION platform.booking_resource_window(uuid,bigint,text,uuid,uuid[],text[],timestamptz,timestamptz,uuid,timestamptz,text,integer,uuid,integer,text,text[],jsonb,boolean) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.booking_resource_window(uuid,bigint,text,uuid,uuid[],text[],timestamptz,timestamptz,uuid,timestamptz,text,integer,uuid,integer,text,text[],jsonb,boolean) TO north_star_runtime;
+REVOKE ALL ON FUNCTION platform.booking_resource_window(uuid,bigint,text,uuid,uuid[],text[],timestamptz,timestamptz,uuid,timestamptz,text,integer,uuid,integer,text,text[],jsonb,boolean,boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.booking_resource_window(uuid,bigint,text,uuid,uuid[],text[],timestamptz,timestamptz,uuid,timestamptz,text,integer,uuid,integer,text,text[],jsonb,boolean,boolean) TO north_star_runtime;
