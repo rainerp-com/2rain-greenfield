@@ -4,15 +4,24 @@ import {
   hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
 import {
+  hasTransitionGuards,
+  isTransitionGuard,
+  TRANSITION_GUARD_OPERATION_READER,
+} from '../../canonical-model/src/formula-validation-bindings.js';
+import {
   DOCUMENT_TAX_OPERATION_READER,
   hasDocumentTaxes,
 } from '../../canonical-model/src/document-tax.js';
 import {
   lineTotalsReaderFloors,
+  DATE_MATHS_OPERATION_READER,
+  DERIVED_CHAIN_OPERATION_READER,
+  DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
   ROLLUP_QUERY_READER,
 } from '../../canonical-model/src/line-totals.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
+import type { FormulaValidationRule } from '../../canonical-model/src/formula-validation-schema.js';
 import {
   declaresOpenItems,
   openItemPostingReaderFloors,
@@ -53,6 +62,8 @@ import {
   hasBookingAvailability,
   hasBookingUsage,
   bookingReaderFloor,
+  BOOKING_CLASS_OPERATION_READER,
+  hasBookingClasses,
 } from '@north-star/canonical-model';
 import { layoutBindingsProblem } from './layout-admission.js';
 import { servingPointersSql } from './verified-release-generation.js';
@@ -1111,10 +1122,23 @@ function definitionFromSnapshotRows(
     throw malformedProjection(
       'Open item posting disagrees with its declaration.',
     );
+  const transitionGuards = hasTransitionGuards(declarations.definition);
+  const concurrentFloor = lineTotals.dateMaths
+    ? DATE_MATHS_OPERATION_READER
+    : hasBookingClasses(operation.payload)
+      ? BOOKING_CLASS_OPERATION_READER
+      : transitionGuards
+        ? TRANSITION_GUARD_OPERATION_READER
+        : lineTotals.chained
+          ? DERIVED_CHAIN_OPERATION_READER
+          : 0;
   const postingFloors = openItemPostingReaderFloors(declarations.definition);
+  const highFloors = postingFloors.length
+    ? postingFloors.map((floor) => Math.max(floor, concurrentFloor))
+    : [concurrentFloor];
   if (
-    postingFloors.length > 0
-      ? !postingFloors.includes(operationFloor)
+    concurrentFloor > 0 || postingFloors.length > 0
+      ? !highFloors.includes(operationFloor)
       : documentTaxes
         ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
         : lineTransitions
@@ -1135,6 +1159,7 @@ function definitionFromSnapshotRows(
       'booking operations and the mandatory reader floor disagree',
     );
   const consumesRules = operationConsumesRules({
+    transitionGuards,
     lineTransitions,
     otherFeature:
       documentPosting ||
@@ -1153,15 +1178,18 @@ function definitionFromSnapshotRows(
   const optionalDependencies = declaresOptionalReadModelDependency(
     isRecord(query.payload) ? query.payload.queries : undefined,
   );
-  const featureFloor = hasBookingAvailability(query.payload)
-    ? BOOKING_AVAILABILITY_QUERY_READER
-    : lineTotals.query
-      ? ROLLUP_QUERY_READER
-      : optionalDependencies
-        ? OPTIONAL_DEPENDENCY_QUERY_READER
-        : usage
-          ? BOOKING_USAGE_QUERY_READER
-          : 0;
+  // X12: the derived-total reader tops the query ladder.
+  const featureFloor = lineTotals.derivedTotals
+    ? DERIVED_TOTAL_QUERY_READER
+    : hasBookingAvailability(query.payload)
+      ? BOOKING_AVAILABILITY_QUERY_READER
+      : lineTotals.query
+        ? ROLLUP_QUERY_READER
+        : optionalDependencies
+          ? OPTIONAL_DEPENDENCY_QUERY_READER
+          : usage
+            ? BOOKING_USAGE_QUERY_READER
+            : 0;
   if (
     featureFloor
       ? queryFloor !== featureFloor
@@ -1184,14 +1212,18 @@ function definitionFromSnapshotRows(
   const consumesFormula =
     consumesRules ||
     consumesDisplays ||
-    ((lineTransitions ||
-      documentPosting ||
-      templates ||
-      booking ||
-      usage ||
-      lineTotals.operation ||
-      lineTotals.query) &&
-      declaresRuleProjection);
+    formulaDeclaredAboveRuleRungs({
+      lineTransitions,
+      documentPosting,
+      openItems,
+      otherFeature:
+        templates ||
+        booking ||
+        usage ||
+        lineTotals.operation ||
+        lineTotals.query,
+      declaresRuleProjection,
+    });
   if (
     declaresRuleProjection !== consumesFormula ||
     hasRuleProjectionLink !== consumesFormula
@@ -1208,14 +1240,30 @@ function definitionFromSnapshotRows(
       const rules = parseFormulaValidationBindings(formulaRule.payload).map(
         ({ rule }) => rule,
       );
+      // FLOOR-EQUALITY-AUDIT: a guarded release serves a non-empty rule
+      // projection that carries a guard binding, whatever other feature
+      // (line transitions, booking, ...) is also declared; otherwise its
+      // moves would commit unguarded.
+      if (
+        transitionGuardBindingMissing({
+          definition: declarations.definition,
+          rules,
+          transitionGuards,
+        })
+      )
+        throw new Error('transition guards have no guard binding');
       if (
         (!lineTransitions &&
           !documentPosting &&
+          !openItems &&
           !templates &&
           !booking &&
           !lineTotals.operation &&
           Boolean(rules.length) !== consumesRules) ||
+        // X3: a guarded release's floor is the transition-guard reader,
+        // which claims every validation reader below it.
         (consumesRules &&
+          !transitionGuards &&
           operationFloor !== requiredFormulaValidationOperationReader(rules))
       )
         throw new Error('operation floor does not match bound operands');
@@ -1288,14 +1336,67 @@ function definitionFromSnapshotRows(
  * higher feature (a line transition, or any other feature) accounts for it.
  */
 export function operationConsumesRules(features: {
+  /** X3: a guarded release consumes its rules whatever else rides along. */
+  readonly transitionGuards?: boolean;
   readonly lineTransitions: boolean;
   readonly otherFeature: boolean;
   readonly operationFloor: number;
 }): boolean {
+  // FLOOR-EQUALITY-AUDIT: the feature predicate, never the floor. Once a
+  // higher rung (booking classes, date maths) rides along, the floor no longer
+  // equals the guard reader, yet the guards still need their rule projection.
+  if (features.transitionGuards) return true;
   return (
     !features.lineTransitions &&
     !features.otherFeature &&
     features.operationFloor >= LITERAL_VALIDATION_OPERATION_READER
+  );
+}
+
+/**
+ * Above the rule rungs (line transitions, document posting, open items, line
+ * totals, templates, booking) the operation floor no longer says whether rules
+ * are declared, so the formula projection's own declaration does: a release
+ * with any of these features and a declared rule projection consumes it (an
+ * open-item release with a validation rule: OPEN-ITEM-1 s3; a line lifecycle:
+ * LINE-ROWS-1).
+ */
+export function formulaDeclaredAboveRuleRungs(features: {
+  readonly lineTransitions: boolean;
+  readonly documentPosting: boolean;
+  readonly openItems: boolean;
+  readonly otherFeature: boolean;
+  readonly declaresRuleProjection: boolean;
+}): boolean {
+  return (
+    (features.lineTransitions ||
+      features.documentPosting ||
+      features.openItems ||
+      features.otherFeature) &&
+    features.declaresRuleProjection
+  );
+}
+
+/**
+ * FLOOR-EQUALITY-AUDIT: whether a guarded release's served rule projection
+ * lacks a guard binding (empty, or no rule bound to a lifecycle move). Decided
+ * on the feature alone, never on the floor or on other declared features.
+ */
+export function transitionGuardBindingMissing(input: {
+  readonly definition: unknown;
+  readonly rules: readonly Pick<FormulaValidationRule, 'boundOperationIds'>[];
+  readonly transitionGuards: boolean;
+}): boolean {
+  if (!input.transitionGuards) return false;
+  const operations = (input.definition as { operations?: unknown } | null)
+    ?.operations;
+  if (!Array.isArray(operations) || input.rules.length === 0) return true;
+  return !input.rules.some((rule) =>
+    isTransitionGuard(rule, {
+      operations: operations as Parameters<
+        typeof isTransitionGuard
+      >[1]['operations'],
+    }),
   );
 }
 

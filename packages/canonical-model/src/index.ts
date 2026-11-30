@@ -1,4 +1,5 @@
 export * from './board.js';
+export * from './unique-scope.js';
 export * from './record-template.js';
 export * from './layout.js';
 export * from './read-model-dependencies.js';
@@ -193,6 +194,7 @@ export {
   ReportRevisionSchema,
   ReportBodyV1Schema,
   ReportBodyV2Schema,
+  ReportBodyV3Schema,
   ReportFilterV2Schema,
   MeasureRevisionSchema,
   ReportDimensionSchema,
@@ -201,6 +203,8 @@ export {
   type MeasureRevision,
   type ReportBodyV1,
   type ReportBodyV2,
+  type ReportBodyV3,
+  type LinkedReportBody,
   type ReportDimension,
   type ReportOperator,
   type ReportLink,

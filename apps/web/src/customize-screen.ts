@@ -760,6 +760,14 @@ function customizeTable(
   return `<table class="customize-table" role="table"><thead role="rowgroup"><tr role="row">${header}</tr></thead><tbody role="rowgroup">${body}</tbody></table>`;
 }
 
+function uniqueSelect(
+  name: string,
+  label: string,
+  allowParent: boolean,
+): string {
+  return `<select name="${name}" aria-label="${label}"><option value="">Allow duplicates</option><option value="everywhere">Across all companies</option><option value="company">Within each company</option>${allowParent ? '<option value="parent">Within each parent record</option>' : ''}</select>`;
+}
+
 function fieldRows(prefix = 'field', firstNamesRecord = false): string {
   const rows = Array.from({ length: FIELD_ROWS }, (_, index) => {
     const n = String(index + 1);
@@ -770,10 +778,18 @@ function fieldRows(prefix = 'field', firstNamesRecord = false): string {
         typeSelect(`${prefix}_${n}_type`, `Field ${n} type`, first),
         `<input type="checkbox" name="${prefix}_${n}_required" aria-label="Field ${n} required"${first ? ' checked disabled' : ''}>`,
         `<input name="${prefix}_${n}_options" aria-label="Field ${n} choices" placeholder="For a choice, enter comma-separated options">`,
+        uniqueSelect(
+          `${prefix}_${n}_unique`,
+          `Field ${n} uniqueness`,
+          prefix === 'line',
+        ),
       ],
     };
   });
-  return customizeTable(['Field', 'Type', 'Required', 'Choices'], rows);
+  return customizeTable(
+    ['Field', 'Type', 'Required', 'Choices', 'Unique value'],
+    rows,
+  );
 }
 
 function recordTypeForm(targets: CustomizationTargets): string {
@@ -842,7 +858,7 @@ function fieldForm(targets: CustomizationTargets): string {
     .join('');
   return (
     postingForms(targets) +
-    `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>A new field</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button class="primary-action" type="submit">Draft this field</button></p></fieldset></form>`
+    `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>A new field</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button class="primary-action" type="submit">Draft this field</button></p></fieldset></form>`
   );
 }
 
@@ -1174,6 +1190,7 @@ export function patchFromForm(
     return {
       label,
       type,
+      ...(form[`${key}_unique`] ? { unique: form[`${key}_unique`] } : {}),
       ...(form[`${key}_required`] === 'on' ? { required: true } : {}),
       ...(type === 'choice' ? { options } : {}),
     };

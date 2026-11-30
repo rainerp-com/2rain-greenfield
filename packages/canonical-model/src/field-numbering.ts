@@ -49,6 +49,8 @@ export function validateFieldNumbering(
     const id = String(field.fieldId);
     if (field.fieldType.kind !== 'textFieldType')
       fail(id, 'a document number is a text field');
+    if (typeof field.businessKey === 'object')
+      fail(id, 'a document number cannot declare a scoped unique key');
     if (numbering.assignOn) {
       // OPEN-ITEM-1: assigned at issue, counted per company. A draft has no
       // number, so the field is optional; uniqueness is the issued-number
@@ -59,7 +61,7 @@ export function validateFieldNumbering(
         fail(id, 'a number assigned at issue is counted per company');
       if (field.presence === 'required')
         fail(id, 'a number assigned at issue is absent on a draft');
-      if (field.businessKey === 'tenantEnvironmentCaseInsensitiveUnique')
+      if (field.businessKey && field.businessKey !== 'none')
         fail(id, 'a number assigned at issue carries no business key');
     } else {
       if (numbering.scope !== undefined)

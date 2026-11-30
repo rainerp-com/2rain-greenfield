@@ -288,7 +288,10 @@ export function bindToneCondition(
         ruleId,
         'A tone rule cannot read a linked record in this release',
       );
-    if (operand.kind === 'literal')
+    if (operand.kind === 'literal') {
+      // A date-time is never an authored literal (X7).
+      if (operand.scalar.kind === 'dateTime')
+        return fail(ruleId, 'A tone rule cannot compare date-times');
       return operand.scalar.kind === 'decimal'
         ? {
             kind: 'decimal',
@@ -298,6 +301,7 @@ export function bindToneCondition(
             unit: operand.scalar.unit,
           }
         : { kind: operand.scalar.kind };
+    }
     if (
       operand.fieldId === BUSINESS_DATE_FIELD_ID ||
       CONTEXT_OPERANDS.has(operand.fieldId)

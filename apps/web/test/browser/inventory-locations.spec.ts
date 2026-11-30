@@ -115,13 +115,8 @@ test('a quarantined location keeps its stock on hand but neither usable nor avai
     );
     await capture(page, testInfo, 'location-page');
     // The generic form edits the code, name and type, never the status.
-    const recordActions = page.locator(
-      '[data-platform-slot="record:commandBar"] details.composition-record-actions',
-    );
-    await recordActions.locator(':scope > summary').click();
-    await recordActions
-      .getByRole('link', { name: 'Edit', exact: true })
-      .click();
+    const commandBar = page.locator('[data-platform-slot="record:commandBar"]');
+    await commandBar.getByRole('link', { name: 'Edit', exact: true }).click();
     await expect(
       page.getByRole('heading', { level: 1, name: 'Edit Location' }),
     ).toBeVisible();

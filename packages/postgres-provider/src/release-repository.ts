@@ -1,6 +1,11 @@
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
+  bindLineTotals,
   lineTotalsReaderFloors,
+  readsRollups,
+  DATE_MATHS_OPERATION_READER,
+  DERIVED_CHAIN_OPERATION_READER,
+  DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
   ROLLUP_QUERY_READER,
 } from '../../canonical-model/src/line-totals.js';
@@ -30,6 +35,7 @@ import { lowerDeclaredReports } from '../../compiler/src/declared-reports.js';
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
 import {
   REPORT_ANALYSIS_READER,
+  REPORT_LINK_GROUP_SURFACE_READER,
   REPORT_MEASURE_READER,
 } from '../../canonical-model/src/declared-report-v2.js';
 import { PRESENTATION_READER } from '../../canonical-model/src/surface-presentation-schema.js';
@@ -70,6 +76,8 @@ import {
   hasBookingAvailability,
   hasBookingUsage,
   bookingReaderFloor,
+  BOOKING_CLASS_OPERATION_READER,
+  hasBookingClasses,
   bookingCatalogTerms,
   bookingUsageCatalogTerms,
   bookingDeclarationProblem,
@@ -85,6 +93,7 @@ import { createHash } from 'node:crypto';
 import {
   CANONICALIZATION_PROFILE_VERSION,
   COMPANY_ACCESS_INDEX_READER,
+  UNIQUE_SCOPE_SURFACE_READER,
   REPORT_SOURCE_READER,
   CONTENT_HASH_ALGORITHM,
   CONTENT_HASH_DOMAIN,
@@ -122,7 +131,11 @@ import {
   parseCalculatedDisplayProjection,
   projectCalculatedDisplay,
 } from '../../canonical-model/src/calculated-display-projection.js';
-import { bindLiteralValidation } from '../../canonical-model/src/formula-validation-bindings.js';
+import {
+  bindLiteralValidation,
+  hasTransitionGuards,
+  TRANSITION_GUARD_OPERATION_READER,
+} from '../../canonical-model/src/formula-validation-bindings.js';
 import { parseFormulaValidationBindings } from '../../canonical-model/src/formula-validation-projection.js';
 import {
   LITERAL_VALIDATION_OPERATION_READER,
@@ -681,6 +694,21 @@ function verifyCompiledRelease(
     );
   const surfaceFloor =
     surfaceReference?.requiredRuntimeCapability.minimumVersion ?? 0;
+  const hasScopedKey =
+    isRecord(layoutDefinition) &&
+    Array.isArray(layoutDefinition.fields) &&
+    layoutDefinition.fields.some(
+      (f: unknown) => isRecord(f) && isRecord(f.businessKey),
+    );
+  if (
+    hasScopedKey
+      ? surfaceFloor < UNIQUE_SCOPE_SURFACE_READER
+      : surfaceFloor === UNIQUE_SCOPE_SURFACE_READER
+  )
+    throw integrity(
+      'UNIQUE_SCOPE_READER_MISMATCH',
+      'The scoped unique field declaration and surface reader floor disagree.',
+    );
   if (
     (indexedType && surfaceFloor < COMPANY_ACCESS_INDEX_READER) ||
     (!indexedType && surfaceFloor === COMPANY_ACCESS_INDEX_READER)
@@ -716,7 +744,7 @@ function verifyCompiledRelease(
       isRecord(s) &&
       isRecord(s.report) &&
       isRecord(s.report.body) &&
-      s.report.body.version === 'grouped-report/v2',
+      s.report.body.version !== 'grouped-report/v1',
   );
   if (
     hasAnalysis
@@ -726,6 +754,22 @@ function verifyCompiledRelease(
     throw integrity(
       'REPORT_ANALYSIS_READER_MISMATCH',
       'Analysed reports and the surface reader floor disagree.',
+    );
+  const hasLinkGroup = declaredSurfaces.some(
+    (s) =>
+      isRecord(s) &&
+      isRecord(s.report) &&
+      isRecord(s.report.body) &&
+      s.report.body.version === 'grouped-report/v3',
+  );
+  if (
+    hasLinkGroup
+      ? surfaceFloor < REPORT_LINK_GROUP_SURFACE_READER
+      : surfaceFloor === REPORT_LINK_GROUP_SURFACE_READER
+  )
+    throw integrity(
+      'REPORT_ANALYSIS_READER_MISMATCH',
+      'Link-grouped reports and the surface reader floor disagree.',
     );
   const hasMeasure = declaredSurfaces.some((s) => isRecord(s) && s.measure);
   if (
@@ -928,6 +972,7 @@ function verifyCompiledRelease(
     if (
       revision.languageVersion === 'v6' &&
       (reference.familyId === PROJECTION_FAMILY_IDS.operationCatalog ||
+        reference.familyId === PROJECTION_FAMILY_IDS.queryCatalog ||
         reference.familyId === PROJECTION_FAMILY_IDS.storageTarget)
     )
       documentPostingPayloads.set(
@@ -1194,6 +1239,21 @@ function verifyCompiledRelease(
         'LINE_TRANSITION_PROJECTION_CONTRACT_MISMATCH',
         'line transition header guards disagree with the released declarations',
       );
+    // X12 fix round 2: every create/update's pinned `derivedFields` and every
+    // get's pinned `derivedTotals` (evaluation order and absence defaults
+    // included) are exactly what the binder derives from the stored
+    // definition, both ways: hash-consistent catalog bytes can neither
+    // substitute an operand, default an absent total, nor reorder a chain.
+    const derivedMismatch = derivedPinsMismatch(
+      parseNormalizedApplicationPackageJson(revision.desiredState),
+      catalog,
+      documentPostingPayloads.get(PROJECTION_FAMILY_IDS.queryCatalog),
+    );
+    if (derivedMismatch)
+      throw integrity(
+        'DERIVED_VALUE_PROJECTION_CONTRACT_MISMATCH',
+        `derived values or derived totals disagree with the released declarations (${derivedMismatch})`,
+      );
   }
   if (hasReports) {
     const def = parseNormalizedApplicationPackageJson(revision.desiredState);
@@ -1355,13 +1415,23 @@ function verifyFormulaProjectionReference(
   // ADR-0094: the line-totals readers are the highest floors present.
   const lineTotals =
     isRecord(normalized) &&
-    ['derivedDecimals', 'rollups', 'createOnlyFields', 'formulaRules'].some(
-      (key) => Object.hasOwn(normalized, key),
-    )
+    [
+      'derivedDecimals',
+      'rollups',
+      'derivedTotals',
+      'createOnlyFields',
+      'formulaRules',
+    ].some((key) => Object.hasOwn(normalized, key))
       ? lineTotalsFloors(
           parseNormalizedApplicationPackageJson(revision.desiredState),
         )
-      : { operation: false, query: false };
+      : {
+          operation: false,
+          query: false,
+          chained: false,
+          derivedTotals: false,
+          dateMaths: false,
+        };
   // OPEN-ITEM-1: the open-item reader is the operation floor below the
   // document-posting reader.
   const openItems =
@@ -1372,14 +1442,27 @@ function verifyFormulaProjectionReference(
     declaresOpenItems(
       parseNormalizedApplicationPackageJson(revision.desiredState),
     );
+  const concurrentFloor = lineTotals.dateMaths
+    ? DATE_MATHS_OPERATION_READER
+    : hasBookingClasses(normalized)
+      ? BOOKING_CLASS_OPERATION_READER
+      : hasTransitionGuards(normalized)
+        ? TRANSITION_GUARD_OPERATION_READER
+        : lineTotals.chained
+          ? DERIVED_CHAIN_OPERATION_READER
+          : 0;
   const postingFloors = openItemPostingReaderFloors(normalized);
+  const highFloors = postingFloors.length
+    ? postingFloors.map((floor) => Math.max(floor, concurrentFloor))
+    : [concurrentFloor];
   if (
     references.length !== Number(Boolean(declaring)) ||
-    // G12: the open-item posting reader tops the ladder, then the document-tax
+    // X12: a derived chain's reader tops the ladder, then (G12) the open-item
+    // posting reader, then the document-tax
     // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
     // document-posting reader (DOCUMENT-POSTING).
-    (postingFloors.length > 0
-      ? !postingFloors.includes(operationFloor)
+    (concurrentFloor > 0 || postingFloors.length > 0
+      ? !highFloors.includes(operationFloor)
       : hasDocumentTaxes(normalized)
         ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
         : lineTransitionGuards(
@@ -1402,19 +1485,22 @@ function verifyFormulaProjectionReference(
                       : operationFloor >=
                         LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
-    (hasBookingAvailability(normalized)
-      ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
-      : lineTotals.query
-        ? queryFloor !== ROLLUP_QUERY_READER
-        : declaresOptionalReadModelDependency(
-              isRecord(normalized) ? normalized.queries : undefined,
-            )
-          ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
-          : hasBookingUsage(normalized)
-            ? queryFloor !== BOOKING_USAGE_QUERY_READER
-            : displays.length
-              ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
-              : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
+    // X12: the derived-total reader tops it.
+    (lineTotals.derivedTotals
+      ? queryFloor !== DERIVED_TOTAL_QUERY_READER
+      : hasBookingAvailability(normalized)
+        ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
+        : lineTotals.query
+          ? queryFloor !== ROLLUP_QUERY_READER
+          : declaresOptionalReadModelDependency(
+                isRecord(normalized) ? normalized.queries : undefined,
+              )
+            ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
+            : hasBookingUsage(normalized)
+              ? queryFloor !== BOOKING_USAGE_QUERY_READER
+              : displays.length
+                ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
+                : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
     (declaring &&
       (reference?.instanceId !==
         `${declaring.package.namespace}:projection.formula-rule` ||
@@ -2006,7 +2092,13 @@ function integrity(
 /** Which floors a revision's ADR-0094 declarations raise. */
 function lineTotalsFloors(
   definition: ReturnType<typeof parseNormalizedApplicationPackageJson>,
-): { readonly operation: boolean; readonly query: boolean } {
+): {
+  readonly operation: boolean;
+  readonly query: boolean;
+  readonly chained: boolean;
+  readonly derivedTotals: boolean;
+  readonly dateMaths: boolean;
+} {
   const floors = lineTotalsReaderFloors(definition);
   if (!floors)
     throw integrity(
@@ -2049,4 +2141,70 @@ function storageRelationCarriesCompany(
     owned(relation.sourceEntityId) &&
     owned(relation.targetEntityId)
   );
+}
+
+/**
+ * X12 fix round 2: the first operation or query whose pinned derived values
+ * or derived totals differ from the binder's output for its entity, by ID;
+ * `null` when every pin matches (absent on both sides included).
+ */
+export function derivedPinsMismatch(
+  definition: VersionedNormalizedApplicationPackage,
+  operationCatalog: Record<string, unknown> | undefined,
+  queryCatalog: Record<string, unknown> | undefined,
+): string | null {
+  const bound = bindLineTotals(definition);
+  const binding = bound.status === 'bound' ? bound.binding : null;
+  const pinned = (catalog: Record<string, unknown> | undefined, key: string) =>
+    new Map(
+      (Array.isArray(catalog?.[key]) ? (catalog[key] as unknown[]) : [])
+        .filter(isRecord)
+        .map((entry) => [String(entry.operationId ?? entry.queryId), entry]),
+    );
+  const operations = pinned(operationCatalog, 'operations');
+  const queries = pinned(queryCatalog, 'queries');
+  const differs = (expected: unknown, actual: unknown) =>
+    canonicalize(
+      (expected as unknown[] | undefined)?.length ? expected : null,
+    ) !== canonicalize(actual === undefined ? null : actual);
+  const declaredOperations = new Set<string>();
+  for (const operation of definition.operations) {
+    declaredOperations.add(operation.operationId);
+    const effect = operation.effect as {
+      readonly kind: string;
+      readonly entity?: { readonly targetId: string };
+    };
+    const writes =
+      effect.entity !== undefined &&
+      (effect.kind === 'createRecordEffect' ||
+        effect.kind === 'updateRecordEffect');
+    const expected = writes
+      ? binding?.derived.get(effect.entity!.targetId)
+      : undefined;
+    const contract = operations.get(operation.operationId)?.inputContract;
+    const actual = isRecord(contract) ? contract.derivedFields : undefined;
+    if (differs(expected, actual)) return operation.operationId;
+  }
+  for (const [operationId, operation] of operations)
+    if (
+      !declaredOperations.has(operationId) &&
+      isRecord(operation.inputContract) &&
+      Object.hasOwn(operation.inputContract, 'derivedFields')
+    )
+      return operationId;
+  const declaredQueries = new Set<string>();
+  for (const query of definition.queries) {
+    declaredQueries.add(query.queryId);
+    const entityId = query.sourceEntity.targetId;
+    const expected =
+      readsRollups(query) && binding?.rollups.get(entityId)?.length
+        ? binding.derivedTotals.get(entityId)
+        : undefined;
+    if (differs(expected, queries.get(query.queryId)?.derivedTotals))
+      return query.queryId;
+  }
+  for (const [queryId, query] of queries)
+    if (!declaredQueries.has(queryId) && Object.hasOwn(query, 'derivedTotals'))
+      return queryId;
+  return null;
 }

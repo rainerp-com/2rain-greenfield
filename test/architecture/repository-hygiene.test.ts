@@ -53,15 +53,21 @@ const suiteDefinitions = [
       'test/unit/customization-display-limits.test.ts',
       'test/unit/customization-map.test.ts',
       'test/unit/customization-sandbox-step-cache.test.ts',
+      'test/unit/customization-two-stage-draft.test.ts',
       'test/unit/customization-upgrade.test.ts',
       'test/unit/customization.test.ts',
       'test/unit/customize-screen.test.ts',
+      'test/unit/date-maths-member.test.ts',
+      'test/unit/date-maths.test.ts',
       'test/unit/date-time-field.test.ts',
+      'test/unit/derived-chains.test.ts',
+      'test/unit/derived-value-member.test.ts',
       'test/unit/dev-environment.test.ts',
       'test/unit/document-tax-customize.test.ts',
       'test/unit/field-validation.test.ts',
       'test/unit/fixture-process.test.ts',
       'test/unit/formula-validation.test.ts',
+      'test/unit/g16-linked-reads.test.ts',
       'test/unit/inventory-definition.test.ts',
       'test/unit/inventory-valuation.test.ts',
       'test/unit/language-conformance-ledger.test.ts',
@@ -75,6 +81,7 @@ const suiteDefinitions = [
       'test/unit/merge-queue.test.ts',
       'test/unit/module-provider-error-mappings.test.ts',
       'test/unit/observability.test.ts',
+      'test/unit/open-item-customize.test.ts',
       'test/unit/open-item-posting-customize.test.ts',
       'test/unit/openai-model.test.ts',
       'test/unit/party-definition.test.ts',
@@ -88,9 +95,11 @@ const suiteDefinitions = [
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
       'test/unit/tax-catalog-bindings.test.ts',
+      'test/unit/unique-scope.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
       'test/unit/workflow-triggers.test.ts',
       'test/unit/workspace-contract.test.ts',
+      'test/unit/x3-guarded-moves.test.ts',
     ],
     script: 'test:unit',
   },
@@ -170,6 +179,7 @@ const suiteDefinitions = [
       'test/architecture/customization-sandbox-boundary.test.ts',
       'test/architecture/dependency-boundaries.test.ts',
       'test/architecture/evidence-on-demand.test.ts',
+      'test/architecture/expected-red-live-target.test.ts',
       'test/architecture/ledger-journal-core.test.ts',
       'test/architecture/main-push.test.ts',
       'test/architecture/module-conformance-runtime.test.ts',
@@ -827,6 +837,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:composed-relation-install',
     'corepack pnpm test:postgres:composed-advancement',
     'corepack pnpm test:postgres:commercial',
+    'corepack pnpm test:postgres:commercial-2',
     'corepack pnpm test:postgres:sales',
     'corepack pnpm test:postgres:inventory:balances',
     'corepack pnpm test:postgres:inventory:counts',
@@ -855,6 +866,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}postgres-composed-relation-install:$/mu);
   assert.match(workflow, /^ {2}postgres-composed-advancement:$/mu);
   assert.match(workflow, /^ {2}postgres-commercial:$/mu);
+  assert.match(workflow, /^ {2}postgres-commercial-2:$/mu);
   assert.match(workflow, /^ {2}postgres-sales:$/mu);
   assert.match(workflow, /^ {2}postgres-inventory:$/mu);
   assert.match(workflow, /^ {2}postgres-inventory-counts:$/mu);

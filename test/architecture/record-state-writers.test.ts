@@ -9,7 +9,11 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { workflowTransitionTargets } from '../../packages/compiler/src/workflows.js';
+import {
+  KERNEL_MOVED_MACHINES,
+  guardableMachineIds,
+  workflowTransitionTargets,
+} from '../../packages/compiler/src/workflows.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 
 const UPDATE = /UPDATE\s+(?:north_star_module\.|\$\{)/giu;
@@ -372,6 +376,25 @@ test('every machine another writer moves is refused by recordTransitioned admiss
       `${machineId} is moved outside the generic writer but admission admits it`,
     );
   }
+});
+
+// X3 A2: a transition guard binds only a machine no kernel writer moves; the
+// compiler's list is this census, exactly, so the two cannot drift.
+test('the compiler refuses a guard on exactly the machines the census lists as kernel-moved', () => {
+  const moved = new Set(
+    [
+      ...Object.values(RECORD_STATE_WRITERS),
+      ...Object.values(SQL_STATE_WRITERS),
+    ].flatMap((writer) => writer.machines ?? []),
+  );
+  assert.deepEqual([...KERNEL_MOVED_MACHINES].sort(), [...moved].sort());
+  const guardable = guardableMachineIds(authored);
+  for (const local of moved)
+    assert.equal(
+      guardable.has(`${authored.package.namespace}:machine.${local}`),
+      false,
+      `${local} is moved outside the generic writer but a guard may bind it`,
+    );
 });
 
 test('each admitted TypeScript writer names its moves at one call site', () => {
