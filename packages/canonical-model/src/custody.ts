@@ -3,7 +3,7 @@ import { CustodyBinding } from './custody-schema.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
-export const CUSTODY_OPERATION_READER = 24;
+export const CUSTODY_OPERATION_READER = 26;
 export const CUSTODY_CAPABILITY = 'northstar.custody:capability.record';
 export { CustodyBinding } from './custody-schema.js';
 
