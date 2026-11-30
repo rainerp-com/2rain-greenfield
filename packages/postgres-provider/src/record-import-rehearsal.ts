@@ -224,22 +224,14 @@ export async function evaluateScalarRecordRows(
           error instanceof ImportTargetUnavailableError
             ? error.code
             : stableFailureCode(error);
-        throw new RecordImportRefusal(code, undefined, error, undefined, [
-          {
-            row,
-            outcome: 'refused',
-            code,
-            column: null,
-            fieldAnchors: [],
-            message: 'The row could not be created.',
-          },
-        ]);
+        throw childRefusal(row, code, error);
       });
-      if (
-        result.outcome !== 'succeeded' ||
-        !result.trust ||
-        result.readBack?.recordId !== recordId
-      )
+      if (result.outcome === 'unsupported')
+        throw childRefusal(
+          row,
+          result.unsupportedReason ?? 'import.targetUnavailable',
+        );
+      if (!result.trust || result.readBack?.recordId !== recordId)
         throw new ImportTargetUnavailableError();
       const readBack = await read();
       if (
@@ -351,6 +343,19 @@ export async function evaluateScalarRecordRows(
       }
     : null;
   return { rows, commitInput, links };
+}
+
+function childRefusal(row: number, code: string, cause?: unknown) {
+  return new RecordImportRefusal(code, undefined, cause, undefined, [
+    {
+      row,
+      outcome: 'refused',
+      code,
+      column: null,
+      fieldAnchors: [],
+      message: 'The row could not be created.',
+    },
+  ]);
 }
 
 /** Resolve the same exact, currently authorized Get for row evaluation and receipt links. */

@@ -147,8 +147,8 @@ test('a declaration cannot bind a scalar from a different entity', () => {
   );
 });
 
-test('the installable release binds both tenant-declared company types', async () => {
-  const { importApplication, customer, keyless, taskId } =
+test('the installable release binds company-owned and tenant-shared imports', async () => {
+  const { importApplication, customer, keyless, shared, taskId } =
     await import('../helpers/record-import-fixture.js');
   const { parseCompiledApplication } =
     await import('../../packages/postgres-provider/src/composed-application-runtime.js');
@@ -179,7 +179,7 @@ test('the installable release binds both tenant-declared company types', async (
     assert.deepEqual(
       catalog.recordImportCapabilities,
       recordImportCapabilities(
-        [taskId(customer), taskId(keyless)].sort(),
+        [taskId(customer), taskId(keyless), taskId(shared)].sort(),
         family,
       ),
     );
@@ -190,12 +190,15 @@ test('the installable release binds both tenant-declared company types', async (
   const { operations } = projectionPayload<{
     operations: { operationId: string; importProvisional?: string[][] }[];
   }>(release.application.compiled, PROJECTION_FAMILY_IDS.operationCatalog);
-  for (const local of [customer, keyless]) {
+  for (const local of [customer, keyless, shared]) {
     const target = ReleasedRecordImportSchema.parse(
       manifest.surfaces.find((s) => s.surfaceId === taskId(local))
         ?.recordImport,
     );
-    assert.equal(target.ownership, 'entityOwned');
+    assert.equal(
+      target.ownership,
+      local === shared ? 'tenantShared' : 'entityOwned',
+    );
     assert.ok(target.fields.length);
     const create = operations.find((o) => o.operationId === target.operationId);
     assert.ok(create?.importProvisional?.length);

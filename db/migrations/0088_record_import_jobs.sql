@@ -23,11 +23,11 @@ CREATE TABLE platform.record_import_artifacts (
 );
 CREATE INDEX record_import_upload_rate ON platform.record_import_jobs(tenant_id,environment_id,company_id,principal_id,uploaded_at);
 CREATE FUNCTION platform.limit_record_import_upload() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended(jsonb_build_array(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.principal_id)::text,0));
   IF (SELECT count(*) FROM platform.record_import_jobs j WHERE
       (j.tenant_id,j.environment_id,j.company_id,j.principal_id)=(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.principal_id)
-      AND j.uploaded_at>=date_trunc('minute',NEW.uploaded_at))>=10 THEN RAISE EXCEPTION 'import.rateLimited'; END IF;
+      AND j.uploaded_at>=date_trunc('minute',NEW.uploaded_at) AND j.uploaded_at<date_trunc('minute',NEW.uploaded_at)+interval '1 minute')>=10 THEN RAISE EXCEPTION 'import.rateLimited'; END IF;
   RETURN NEW; END $$;
 REVOKE ALL ON FUNCTION platform.limit_record_import_upload() FROM PUBLIC;
 CREATE TRIGGER limit_record_import_upload BEFORE INSERT ON platform.record_import_jobs
