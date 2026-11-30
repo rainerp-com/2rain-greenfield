@@ -93,14 +93,7 @@ export async function hostedActions(
     );
   return (
     actions
-      .filter(
-        ({ binding, allowed }) =>
-          allowed.prepare &&
-          [
-            binding.target.states.open,
-            binding.target.states.partiallySettled,
-          ].includes(String(record.values[binding.target.stateFieldId])),
-      )
+      .filter(({ allowed }) => allowed.prepare)
       .map(({ operation }) =>
         button(
           'cardPrepare',

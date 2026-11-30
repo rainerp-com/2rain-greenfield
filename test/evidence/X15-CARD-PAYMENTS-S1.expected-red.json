@@ -150,8 +150,8 @@
       "name": "hosted-card-retry-key",
       "claim": "A lost response retains the original provider idempotency key.",
       "file": "db/migrations/0098_hosted_card_collection.sql",
-      "original": "'providerKey',col.occurrence",
-      "replacement": "'providerKey',gen_random_uuid()",
+      "original": "'providerKey',col.occurrence,'generation'",
+      "replacement": "'providerKey',gen_random_uuid(),'generation'",
       "test": {
         "files": ["test/postgres/hosted-card-collection.test.ts"],
         "namePattern": "^hosted card collection settles a declared invoice$"

@@ -78,6 +78,48 @@ export async function dispatchHostedLink(
   return true;
 }
 
+export async function reconcileHostedLink(
+  worker: Pool,
+  scope: CardInstallation,
+  occurrence: string,
+  provider: Pick<FakeHostedCardProvider, 'lookup'>,
+) {
+  const terms = await scopedWorker(
+    worker,
+    scope,
+    async (client) =>
+      (
+        await client.query<{
+          request: Parameters<FakeHostedCardProvider['lookup']>[0] | null;
+        }>('SELECT platform.card_original($1,$2,$3) AS request', [
+          scope.company,
+          scope.installation,
+          occurrence,
+        ])
+      ).rows[0]!.request,
+  );
+  if (!terms) return false;
+  const found = await provider.lookup(terms);
+  if (!found) return false;
+  return scopedWorker(
+    worker,
+    scope,
+    async (client) =>
+      (
+        await client.query<{ noted: boolean }>(
+          'SELECT platform.card_reconciled($1,$2,$3,$4,$5) AS noted',
+          [
+            scope.company,
+            scope.installation,
+            occurrence,
+            found.session,
+            found.payment,
+          ],
+        )
+      ).rows[0]!.noted,
+  );
+}
+
 /** The route, merchant and verification key come from host registration. The
  * attestation commits before returning the acknowledgement to the provider. */
 export async function acceptHostedCapture(

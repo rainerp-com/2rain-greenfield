@@ -9,6 +9,7 @@ import {
 import {
   acceptHostedCapture,
   dispatchHostedLink,
+  reconcileHostedLink,
   settleNextHostedCapture,
 } from '../../../packages/postgres-provider/src/hosted-card-service.js';
 
@@ -22,7 +23,7 @@ function setting(name: string) {
 // payer signs a synthetic event and crosses the same verifier as redelivery.
 async function main() {
   const mode = process.argv[2];
-  if (!['dispatch', 'checkout', 'settle'].includes(mode ?? ''))
+  if (!['dispatch', 'reconcile', 'checkout', 'settle'].includes(mode ?? ''))
     throw new Error('card.command');
   const scope = {
     tenant: setting('STAFF_TENANT_ID'),
@@ -43,6 +44,7 @@ async function main() {
       (
         {
           dispatch: 'north_star_workflow_worker',
+          reconcile: 'north_star_workflow_worker',
           checkout: 'north_star_card_verifier',
           settle: 'north_star_card_settlement',
         } as Record<string, string>
@@ -58,6 +60,15 @@ async function main() {
       directory,
       origin: setting('FAKE_CARD_ORIGIN'),
     });
+    if (mode === 'reconcile') {
+      await reconcileHostedLink(
+        pool,
+        scope,
+        setting('FAKE_CARD_OCCURRENCE'),
+        provider,
+      );
+      return;
+    }
     if (mode === 'dispatch') {
       await dispatchHostedLink(pool, scope, provider);
       return;

@@ -24,6 +24,7 @@ import {
   acceptHostedCapture,
   completeHostedCapture,
   dispatchHostedLink,
+  reconcileHostedLink,
 } from '../../packages/postgres-provider/src/hosted-card-service.js';
 import { hostedCardGateway } from '../../packages/postgres-provider/src/hosted-card-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
@@ -659,6 +660,17 @@ test('hosted card collection settles a declared invoice', async () => {
                 (r) =>
                   r.reference === expired.id &&
                   r.reason === 'card.uncertainDelivery',
+              ),
+            );
+            assert.ok(
+              await reconcileHostedLink(pools[1]!, scope, expired.id, provider),
+              'company exception did not recover the existing session',
+            );
+            assert.ok(
+              (await queue()).some(
+                (r) =>
+                  r.reference === expired.id &&
+                  r.reason === 'card.sessionKnown',
               ),
             );
             const edited = await sent();
