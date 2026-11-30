@@ -218,6 +218,17 @@ test(
         1,
         'a delivered PDF has no committed access event',
       );
+      const proof = await f.pool.query(
+        `SELECT k.account_id FROM platform.contact_access_events ev JOIN platform.contact_sessions s USING(authentication_id)
+        JOIN platform.contact_ceremonies c USING(authentication_id) JOIN platform.contact_credentials k ON k.credential_id=s.credential_id
+        WHERE ev.event_id=$1 AND c.grant_id=ev.grant_id AND c.consumed_at IS NOT NULL`,
+        [allowed.receipt],
+      );
+      assert.equal(
+        proof.rows[0]?.account_id,
+        recipient,
+        'the disclosure has no verified named-contact credential',
+      );
       await assert.rejects(
         f.reader.query('SELECT * FROM platform.staff_sessions'),
         { code: '42501' },

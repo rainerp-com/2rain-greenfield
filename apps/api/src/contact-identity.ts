@@ -1,7 +1,6 @@
 import {
   createHash,
   createPublicKey,
-  randomUUID,
   sign,
   verify,
   type KeyObject,
@@ -276,6 +275,7 @@ export class ContactIdentity {
       await scoped(this.pool, this.staff, (c) =>
         c.query<{
           challenge: string;
+          authentication_id: string;
           enrollment_digest: Buffer | null;
           grant_id: string | null;
           expires_at: Date;
@@ -376,7 +376,7 @@ export class ContactIdentity {
           claims.kid,
           claims.exp,
           digest(session),
-          randomUUID(),
+          tx.authentication_id,
           tx.expires_at,
         ],
       );

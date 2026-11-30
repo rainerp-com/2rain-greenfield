@@ -42,8 +42,8 @@
       "name": "x14-one-redemption",
       "claim": "Concurrent redemptions create one session.",
       "file": "db/migrations/0098_customer_link_views.sql",
-      "original": "grant_id uuid NOT NULL UNIQUE, handle_digest bytea PRIMARY KEY",
-      "replacement": "grant_id uuid NOT NULL, handle_digest bytea PRIMARY KEY",
+      "original": "CREATE UNIQUE INDEX contact_single_redemption ON platform.contact_sessions(grant_id);",
+      "replacement": "CREATE INDEX contact_single_redemption ON platform.contact_sessions(grant_id);",
       "test": {
         "files": ["test/postgres/customer-link-views.test.ts"],
         "namePattern": "^one named contact reads one published version$"
@@ -251,6 +251,24 @@
           "file": "test/postgres/customer-link-views.test.ts",
           "name": "one named contact reads one published version",
           "expected": "a fenced predecessor was reissued"
+        }
+      ]
+    },
+    {
+      "name": "x14-signed-invitation",
+      "claim": "Editing signed View invitation terms invalidates their identity signature.",
+      "file": "apps/api/src/contact-identity.ts",
+      "original": "    check(\n      parts &&\n        verify(\n          null,\n          Buffer.from('contact-view-v1.' + parts[1]),\n          createPublicKey(this.privateKey),\n          Buffer.from(parts[2]!, 'base64url'),\n        ),\n    );\n",
+      "replacement": "    check(parts);\n",
+      "test": {
+        "files": ["test/unit/customer-link-protocol.test.ts"],
+        "namePattern": "^only the permitted identity key and exact audience verify a View invitation$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-link-protocol.test.ts",
+          "name": "only the permitted identity key and exact audience verify a View invitation",
+          "expected": "edited invitation terms verified"
         }
       ]
     }

@@ -56,6 +56,7 @@ CREATE TABLE platform.contact_grants (
 );
 CREATE TABLE platform.contact_ceremonies (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
+  authentication_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
   browser_digest bytea PRIMARY KEY CHECK(octet_length(browser_digest)=32),
   challenge text NOT NULL UNIQUE, enrollment_digest bytea REFERENCES platform.contact_enrollments(token_digest),
   grant_id uuid REFERENCES platform.contact_grants(grant_id), restore_generation uuid NOT NULL,
@@ -65,11 +66,13 @@ CREATE TABLE platform.contact_ceremonies (
 );
 CREATE TABLE platform.contact_sessions (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
-  grant_id uuid NOT NULL UNIQUE, handle_digest bytea PRIMARY KEY CHECK(octet_length(handle_digest)=32),
-  authenticated_at timestamptz NOT NULL, expires_at timestamptz NOT NULL, authentication_id uuid NOT NULL UNIQUE,
+  grant_id uuid NOT NULL, handle_digest bytea PRIMARY KEY CHECK(octet_length(handle_digest)=32),
+  authenticated_at timestamptz NOT NULL, expires_at timestamptz NOT NULL, authentication_id uuid NOT NULL UNIQUE REFERENCES platform.contact_ceremonies(authentication_id),
+  credential_id text NOT NULL REFERENCES platform.contact_credentials(credential_id),
   FOREIGN KEY(tenant_id,environment_id,company_id,grant_id) REFERENCES platform.contact_grants,
   CHECK(expires_at>authenticated_at)
 );
+CREATE UNIQUE INDEX contact_single_redemption ON platform.contact_sessions(grant_id);
 CREATE TABLE platform.contact_access_events (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
   event_id uuid PRIMARY KEY DEFAULT gen_random_uuid(), event_type text NOT NULL CHECK(event_type IN
@@ -187,7 +190,7 @@ DECLARE g platform.contact_grants; a platform.contact_accounts; binding record; 
 CREATE FUNCTION platform.contact_redeem(t uuid,e uuid,co uuid,subject uuid,locator uuid,epoch uuid,
   issuer uuid,audience text,kid text,deadline timestamptz,handle bytea,auth uuid) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE g platform.contact_grants; observed timestamptz; BEGIN
+DECLARE g platform.contact_grants; observed timestamptz; credential text; BEGIN
   IF subject IS NULL OR (t,e) IS DISTINCT FROM (nullif(current_setting('north_star.tenant_id',true),'')::uuid,
     nullif(current_setting('north_star.environment_id',true),'')::uuid) THEN RETURN false; END IF;
   g:=platform.contact_live_grant(locator,epoch,subject);
@@ -198,7 +201,14 @@ DECLARE g platform.contact_grants; observed timestamptz; BEGIN
     RETURN false; END IF;
   observed:=platform.staff_observed_time();
   IF observed IS NULL OR observed<g.issued_at OR observed>=g.expires_at THEN RETURN false; END IF;
-  INSERT INTO platform.contact_sessions VALUES(t,e,co,locator,handle,observed,g.expires_at,auth)
+  SELECT k.credential_id INTO credential FROM platform.contact_ceremonies challenge
+    JOIN platform.contact_credentials k ON (k.tenant_id,k.environment_id,k.company_id,k.account_id)=(t,e,co,subject)
+    JOIN platform.contact_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id,a.generation)=
+      (k.tenant_id,k.environment_id,k.company_id,k.account_id,k.generation)
+    WHERE (challenge.tenant_id,challenge.environment_id,challenge.grant_id,challenge.restore_generation,challenge.authentication_id)=(t,e,locator,epoch,auth)
+      AND challenge.consumed_at IS NOT NULL AND observed>=challenge.consumed_at AND observed<challenge.expires_at;
+  IF NOT FOUND THEN RETURN false; END IF;
+  INSERT INTO platform.contact_sessions VALUES(t,e,co,locator,handle,observed,g.expires_at,auth,credential)
     ON CONFLICT DO NOTHING;
   IF NOT FOUND THEN PERFORM platform.contact_grant_event(g,'refuse',subject,auth); RETURN false; END IF;
   PERFORM platform.contact_grant_event(g,'redeem',subject,auth);

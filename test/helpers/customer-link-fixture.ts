@@ -541,8 +541,20 @@ async function prepare(
   ) => {
     const h = secret(),
       g = invite.claims;
-    const result = await scoped(identityPool, staff, (c) =>
-      c.query(
+    const result = await scoped(identityPool, staff, async (c) => {
+      const challenge = await c.query<{ authentication_id: string }>(
+        `INSERT INTO platform.contact_ceremonies(tenant_id,environment_id,browser_digest,challenge,grant_id,restore_generation,issued_at,expires_at,consumed_at)
+        VALUES($1,$2,$3,$4,$5,$6,now(),now()+interval '5 minutes',now()) RETURNING authentication_id`,
+        [
+          tenantId,
+          environmentId,
+          digest(secret()),
+          secret(),
+          g.grant,
+          realm.generation,
+        ],
+      );
+      return c.query(
         `SELECT platform.contact_redeem($1,$2,$3,$4,$5,$6,$7,$8,$9,to_timestamp($10),$11,$12) AS ok`,
         [
           tenantId,
@@ -556,10 +568,10 @@ async function prepare(
           g.kid,
           g.exp,
           digest(h),
-          randomUUID(),
+          challenge.rows[0]!.authentication_id,
         ],
-      ),
-    );
+      );
+    });
     return result.rows[0]?.ok ? h : null;
   };
   const read = (handle: string, epoch: string = realm.generation) =>
