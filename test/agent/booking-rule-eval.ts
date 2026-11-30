@@ -11,6 +11,7 @@ import {
   type AgentWorld,
   type AgentWorlds,
 } from './agent-world.js';
+import { openItemApplication } from '../helpers/open-item-fixture.js';
 import type { BuildCase, Expectation } from './build-eval-cases.js';
 
 export function freshBuildWorld(
@@ -18,6 +19,15 @@ export function freshBuildWorld(
   c: BuildCase,
   name: string,
 ) {
+  if (c.issueFixture)
+    return worlds.fresh(
+      name,
+      openItemApplication({
+        posting: c.issueFixture === 'posted' ? ['fee_note'] : [],
+        ...(c.issueFixture === 'payable' ? { tax: 'payable' as const } : {}),
+      }),
+      { freshInstall: true },
+    );
   return worlds.fresh(
     name,
     c.expect.outcome === 'resourceBlock' ||

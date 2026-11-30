@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "packet": "G12-S3-PAYABLES",
+  "entries": [
+    {
+      "name": "g12-s3-payable-side",
+      "claim": "The bill credits supplier control and the supplier credit debits it.",
+      "file": "db/migrations/0094_open_item_payable_posting.sql",
+      "original": "IF payable THEN control := CASE control WHEN 'D' THEN 'C' WHEN 'C' THEN 'D' END; END IF;",
+      "replacement": "-- Use the document side directly for supplier control.",
+      "test": {
+        "files": ["test/postgres/open-item-payable-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-payable-posting.test.ts",
+          "name": "the registered supplier bill and credit post opposite legs and both voids mirror their issue",
+          "expected": "incorrect supplier journal legs"
+        },
+        {
+          "file": "test/postgres/open-item-payable-posting.test.ts",
+          "name": "the unregistered company expenses both taxes without binding recovery",
+          "expected": "incorrect unregistered supplier journal legs"
+        },
+        {
+          "file": "test/postgres/open-item-payable-posting.test.ts",
+          "name": "two residual PST cents reach the costs of the lowest line UUIDs",
+          "expected": "incorrect residual supplier journal legs"
+        }
+      ]
+    },
+    {
+      "name": "g12-s3-recoverable-component",
+      "claim": "Positive input recovery needs a qualified component binding.",
+      "file": "db/migrations/0094_open_item_payable_posting.sql",
+      "original": "      IF account IS NULL AND leg.qualifier IS NULL THEN",
+      "replacement": "      IF account IS NULL AND leg.role_id='northstar.ledger:role.tax_recoverable' THEN\n        SELECT b.account_id INTO account FROM platform.ledger_account_bindings b\n          WHERE (b.tenant_id,b.environment_id,b.company_id,b.role_id)=(t,e,company,leg.role_id) AND b.qualifier IS NULL\n          AND (b.currency_code=currency OR b.currency_code IS NULL) ORDER BY b.currency_code NULLS LAST LIMIT 1; END IF;\n      IF account IS NULL AND leg.qualifier IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/open-item-payable-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-payable-posting.test.ts",
+          "name": "a recoverable claim requires its exact component binding",
+          "expected": "unqualified input tax received GST"
+        }
+      ]
+    },
+    {
+      "name": "g12-s3-stored-cost",
+      "claim": "The poster reads each stored line cost, including the awarded residual cent.",
+      "file": "db/migrations/0094_open_item_payable_posting.sql",
+      "original": "'nonRecoverable',p.non_recoverable::text",
+      "replacement": "'nonRecoverable',(CASE WHEN p.non_recoverable IS NOT NULL AND p.recoverable_percent=0 THEN round(p.unrounded,assessment.scale) ELSE p.non_recoverable END)::text",
+      "test": {
+        "files": ["test/postgres/open-item-payable-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-payable-posting.test.ts",
+          "name": "two residual PST cents reach the costs of the lowest line UUIDs",
+          "expected": "stored residual cents did not post"
+        },
+        {
+          "file": "test/postgres/open-item-payable-posting.test.ts",
+          "name": "issue reads the stored split even when the component total agrees",
+          "expected": "issue recomputed the confirmed split instead of reading the assessment"
+        }
+      ]
+    },
+    {
+      "name": "g12-s3-missing-allocation",
+      "claim": "A historical NULL cannot silently become a zero-cost allocation.",
+      "file": "db/migrations/0094_open_item_payable_posting.sql",
+      "original": "'nonRecoverable',p.non_recoverable::text",
+      "replacement": "'nonRecoverable',coalesce(p.non_recoverable,0)::text",
+      "test": {
+        "files": ["test/postgres/open-item-payable-posting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-payable-posting.test.ts",
+          "name": "historical NULL on a fully recoverable component refuses the entire issue",
+          "expected": "historical missing allocation was read as zero"
+        }
+      ]
+    },
+    {
+      "name": "g12-s3-inventory-role",
+      "claim": "Payable posting rules cannot select either inventory counter role.",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "original": "      if (inventoryRole)",
+      "replacement": "      if (inventoryRole && postingFloor < PAYABLE_POSTING_OPERATION_READER)",
+      "test": {
+        "files": ["test/compiler/document-posting.test.ts"],
+        "namePattern": "G12-S3 payable declarations refuse both inventory counter roles"
+      },
+      "kills": [
+        {
+          "file": "test/compiler/document-posting.test.ts",
+          "name": "G12-S3 payable declarations refuse both inventory counter roles",
+          "expected": "a payable declaration admitted an inventory counter role"
+        }
+      ]
+    }
+  ]
+}

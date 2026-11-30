@@ -15,6 +15,7 @@ export const LEDGER_GENERAL_LEDGER_CAPABILITY =
 export const LEDGER_DOCUMENT_POSTING_ENGINE: DocumentPostingEngine =
   Object.freeze({
     capabilityId: LEDGER_GENERAL_LEDGER_CAPABILITY,
+    recordsTransitions: true,
     roles: Object.freeze({
       kind: Object.freeze({
         scope: 'header',

@@ -8,6 +8,7 @@ import {
 } from '../../canonical-model/src/billing.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import {
+  isOpenItemIssue,
   bindOpenItems,
   type OpenItemTypeBinding,
 } from '../../canonical-model/src/open-item.js';
@@ -320,11 +321,10 @@ function billingDraftProblem(
   if (bound.status !== 'bound') return invalid;
   const item = [...bound.binding.operations.values()].find(
     (binding) =>
-      binding.bindingVersion === 'openItem.issue/v1' &&
+      isOpenItemIssue(binding) &&
       binding.item.entityId === drafts.documentEntityId,
   );
-  const document =
-    item?.bindingVersion === 'openItem.issue/v1' ? item.item : undefined;
+  const document = isOpenItemIssue(item) ? item.item : undefined;
   if (
     !document ||
     document.direction !== 'receivable' ||
@@ -337,7 +337,7 @@ function billingDraftProblem(
     def,
     p,
     document,
-    item?.bindingVersion === 'openItem.issue/v1' ? item.tax : undefined,
+    isOpenItemIssue(item) ? item.tax : undefined,
   );
   if ('message' in classified) return `${invalid}: ${classified.message}`;
   const counterparty = def.relations.find(

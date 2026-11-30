@@ -11,6 +11,7 @@ import {
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   parsePinnedOperationCatalog,
+  requiresIssueReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
@@ -383,6 +384,9 @@ export async function loadSurfaceComposition(
       .map(async (action) => {
         try {
           if (
+            action.steps.every(
+              (step) => !requiresIssueReview(view, step.operation.targetId),
+            ) &&
             (await gateways.operationGateway.previewTaskEligibility(
               view,
               action.steps.map((step) => step.operation.targetId),
@@ -3066,7 +3070,7 @@ export async function submitCompositionAction(
         }
         const grant =
           operation.confirmation === 'humanRequired'
-            ? gateways.operationMediation.issueConfirmationGrant(
+            ? gateways.operationMediation.issueOrdinaryGrant(
                 view,
                 operation.operationId,
                 input,
