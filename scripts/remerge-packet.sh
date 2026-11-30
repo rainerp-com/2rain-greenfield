@@ -132,13 +132,15 @@ wait_run() {
   [[ $conclusion == success ]] || exit 1
 }
 
-# Filter by workflow, branch, event, exact head and the workflow's tested-SHA title.
-find_full() {
-  local sha=$1
-  shift
-  gh run list -R "$repo" --workflow ci.yml --branch "$branch" --event workflow_dispatch \
-    --commit "$sha" "$@" --limit 100 --json displayTitle,databaseId,status,conclusion \
-    --jq "map(select(.displayTitle == \"CI full · $sha\" and (.status != \"completed\" or .conclusion == \"success\"))) | first // empty | .databaseId"
+# Reuse the latest full for this exact tip. A newer red supersedes an older green.
+locate_full() {
+  local latest
+  latest=$(gh run list -R "$repo" --workflow ci.yml --branch "$branch" --event workflow_dispatch \
+    --commit "$published" --limit 100 --json displayTitle,databaseId,status,conclusion \
+    --jq "map(select(.displayTitle == \"CI full · $published\")) | first // empty |
+          [.databaseId, (if .status == \"completed\" then .conclusion else \"pending\" end)] | @tsv")
+  IFS=$'\t' read -r run_id full_result <<< "$latest"
+  case $full_result in success|pending) ;; *) run_id= ;; esac
 }
 
 full_ci() {
@@ -150,7 +152,7 @@ full_ci() {
 }
 
 refresh_snapshots() {
-  local report paths path
+  local report paths path run_id= state artifact="schema-snapshots-$published"
   report=$(sed -n 's/^regenerate \(.*\) from CI .*$/\1/p' "$tmp/renumber-migrations")
   if [[ -n $report ]]; then
     paths=${report// and /$'\n'}
@@ -161,9 +163,18 @@ refresh_snapshots() {
        git diff --quiet HEAD^1 HEAD -- db/migrations; then return; fi
     paths=$(node --input-type=module -e 'import { SNAPSHOTS } from "./scripts/renumber-migrations.mjs"; console.log(SNAPSHOTS.join("\n"))')
   fi
-  dispatch evidence.yml --ref main -f mode=snapshots -f "ref=$published"
+  # A retry can resume a finished evidence dispatch even before full CI finishes.
+  if [[ $initial == "$published" ]]; then
+    run_id=$(gh api --method GET "repos/$repo/actions/artifacts" -f "name=$artifact" \
+      --jq '.artifacts | map(select(.expired == false and .workflow_run.head_branch == "main")) | first // empty | .workflow_run.id')
+    if [[ -n $run_id ]]; then
+      state=$(run_state "$run_id")
+      if [[ $state != $'completed\tsuccess\t.github/workflows/evidence.yml\tworkflow_dispatch\tmain\t'* ]]; then run_id=; fi
+    fi
+  fi
+  if [[ -z $run_id ]]; then dispatch evidence.yml --ref main -f mode=snapshots -f "ref=$published"; fi
   wait_run SNAPSHOTS
-  gh run download "$run_id" -R "$repo" -n "schema-snapshots-$published" -D "$tmp/artifact"
+  gh run download "$run_id" -R "$repo" -n "$artifact" -D "$tmp/artifact"
   while IFS= read -r path; do
     case $path in db/schema.snapshot.json|test/postgres/fresh-tenant-full-replay-schema.snapshot.json) ;; *) die "Unknown snapshot: $path" ;; esac
     [[ -f "$tmp/artifact/$path" && ! -L "$tmp/artifact/$path" && ! -L $path ]] || die "Missing or invalid snapshot: $path"
@@ -218,7 +229,7 @@ update_record() {
   git add -- "$record"
   git commit -m 'docs(execution): cite the re-merge full' -m "Packet: ${branch##*/}"
   push_head
-  run_id=$(find_full "$published")
+  locate_full
   full_ci
 }
 
@@ -253,10 +264,11 @@ main() {
   # An unchanged, already green tip needs no additional snapshot or CI dispatch.
   # An automatic full may already be running after a push. It cannot establish
   # that snapshots are current until it succeeds.
-  run_id=$(find_full "$published" --status success)
-  if [[ $published != "$initial" || -z $run_id ]]; then
+  locate_full
+  if [[ $published != "$initial" || $full_result != success ]]; then
+    local before_snapshots=$published
     refresh_snapshots
-    run_id=$(find_full "$published")
+    if [[ $published != "$before_snapshots" ]]; then locate_full; fi
   fi
   full_ci
   update_record

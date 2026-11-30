@@ -165,9 +165,10 @@ Run `scripts/remerge-packet.sh packet/<ID> [--pr <n>]` with Git, Node and an aut
 head branch in this repository. The bot merges main in a detached worktree under
 `$TMPDIR` (default `/tmp`), renumbers migrations and reader rungs, and pushes the packet.
 For migration changes it downloads the SHA-specific PostgreSQL snapshot artifact and
-commits any differences. It waits for full CI, updates an existing standalone full
-citation, then obtains a full on the citation commit. A repeat on the same green head
-reuses its run. The final line gives the branch, head SHA and full URL.
+commits any differences. If the record has a standalone full citation, the bot replaces
+it with the successful run URL and obtains a second full on that citation commit.
+The final line gives the branch, final SHA and its full URL. Repeating the command
+with the same packet and main heads reuses the green run.
 
 `CONFLICT <files>` (exit 10) needs a merge resolution. Exit 11 reports a renumbering
 refusal or a required edit to a protected file. A failed workflow prints its URL and
