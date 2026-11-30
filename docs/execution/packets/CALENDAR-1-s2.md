@@ -2,7 +2,7 @@
 
 Built on `packet/CALENDAR-1-s2`. Surface reader 75 follows the reader at `55b430f36` (surface reader 74).
 - **Rule change (UX grammar):** the closed archetype set grows from seven to eight with Calendar (slots title, savedViews, dateNavigator, calendarEntries; compact = date-grouped agenda). Reason: ADR-0086 slice 2 ships the Calendar archetype and requires the grammar pin to change in the same commit as its renderer. Applied by the lane lead to .agents/skills/ux-grammar/SKILL.md (Codex cannot write .agents).
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46443014163
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46469200144
 PR: #172 https://github.com/rainerp-com/2rain-greenfield/pull/172
 
 - A tenant can compose a read-only Calendar over any governed record collection whose query selects its title, time source and up to three facts and supports its scope, filtering, ordering and paging.
