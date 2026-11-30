@@ -3933,6 +3933,7 @@ function plan(
     if (
       row.record &&
       !row.removed &&
+      !row.enteredValues?.size &&
       written.every(
         (field) =>
           computed.has(field.fieldId) ||
