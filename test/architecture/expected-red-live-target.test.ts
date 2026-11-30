@@ -781,6 +781,7 @@ const PINNED_UNCLASSIFIED = [
   'booking-class-outage-overlap', // unnamed ADD EXCLUDE (0088 booking_commitments)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
+  'g12-s2-company-account', // unnamed FOREIGN KEY (0089 ledger_account_bindings)
   'ledger-balanced-definer', // ALTER FUNCTION ... SECURITY DEFINER (0074)
   'ledger-chart-execute', // GRANT (0074)
   'ledger-core-role-pin', // INSERT seed (0071)
