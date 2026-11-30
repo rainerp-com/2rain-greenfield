@@ -158,7 +158,7 @@ DECLARE t uuid:=NEW.tenant_id; e uuid:=NEW.environment_id; c uuid:=NEW.legal_ent
       WHERE (m.tenant_id,m.environment_id,m.company_id,m.movement_id,m.business_day)=(t,e,c,NEW.record_id,NEW.business_period)
         AND to_regclass(format('north_star_module.%I',p.movement_table))=coalesce(pg_partition_root(TG_RELID),TG_RELID)
         AND p.written_xact=pg_current_xact_id() AND m.effect IN ('transferIn','transferOut')
-        AND m.disposition='quantityOnly' AND o.disposition='neutralTransfer')
+        AND m.disposition='quantityOnly')
     THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;
   RETURN NULL; END $$;
 -- Install on already materialized parents. PostgreSQL clones row triggers to their partitions.
@@ -187,6 +187,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       AND approval.attested_at>=clock_timestamp()-interval '15 minutes' FOR SHARE OF p;
   IF NOT FOUND THEN RAISE EXCEPTION 'stockAccounting.approvalRequired'; END IF;
   image:=a.reviewed;
+  IF image->>'policyVersion' IS DISTINCT FROM 'northstar.current-policy/'||platform.lock_current_policy_epoch(t,e)
+    THEN RAISE EXCEPTION 'stockAccounting.approvalRequired'; END IF;
   SELECT op INTO route FROM jsonb_array_elements(north_star_internal.ledger_release_projection(a.release_id,
     'northstar.compiler:projection-family.operation-catalog')->'operations') op WHERE op->>'operationId'=a.operation_id
       AND op->>'lifecycle'='active' AND op#>>'{stockBinding,bindingVersion}'='stockAccounting/v1'

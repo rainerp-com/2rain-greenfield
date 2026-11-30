@@ -1377,6 +1377,8 @@ export class PostgresInventoryPostingService {
     assertTrustedActorEnvelope(actorEnvelope);
     assertActorContext(context, actorEnvelope);
     const parsed = posting.command;
+    const legacyApproval =
+      approval?.binding.effect === posting.postingRole ? approval : undefined;
     const action = isDocumentPosting(posting)
       ? posting.request.operationId
       : this.registration.capabilityId;
@@ -1434,6 +1436,14 @@ export class PostgresInventoryPostingService {
         action,
         parsed.idempotencyKey,
       );
+      if (legacyApproval)
+        await lockReviewedStockRelease(
+          client,
+          context,
+          this.registration.releaseId,
+          legacyApproval.fence,
+          parsed.authorization.policyVersion,
+        );
       let costPlan: string | undefined;
       let documentImage: DocumentStockImage | undefined;
       if (isDocumentPosting(posting)) {
@@ -1455,19 +1465,14 @@ export class PostgresInventoryPostingService {
               r.humanId,
             ],
           );
-        const pointer = await client.query(
-          'SELECT 1 FROM platform.active_release_pointers WHERE (tenant_id,environment_id,release_id,fence)=($1,$2,$3,$4) FOR SHARE',
-          [context.tenantId, context.environmentId, r.releaseId, r.fence],
+        await lockReviewedStockRelease(
+          client,
+          context,
+          r.releaseId,
+          r.fence,
+          r.policyVersion,
         );
-        if (pointer.rowCount !== 1) return unavailable();
-        const epoch = await client.query<{ epoch: string }>(
-          'SELECT platform.lock_current_policy_epoch($1,$2) AS epoch',
-          [context.tenantId, context.environmentId],
-        );
-        if (
-          currentPolicyVersionOf(epoch.rows[0]?.epoch) !== r.policyVersion ||
-          r.policyVersion !== r.authorization.policyVersion
-        )
+        if (r.policyVersion !== r.authorization.policyVersion)
           return unavailable();
         // Bind the reading authority and the storage resolution to the same live
         // pointer, locked epoch and stored company on fresh posts and replays.
@@ -1768,8 +1773,6 @@ export class PostgresInventoryPostingService {
         parsed.effectiveAt,
       );
 
-      const legacyApproval =
-        approval?.binding.effect === posting.postingRole ? approval : undefined;
       await client.query('SELECT platform.stock_check_fresh($1,$2,$3)', [
         parsed.legalEntityId,
         posting.postingRole,
@@ -1807,6 +1810,7 @@ export class PostgresInventoryPostingService {
           effectiveAt: parsed.effectiveAt,
           entity: legacyApproval.binding.familyId,
           lineEntity: family.sourceLineEntityId,
+          policyVersion: parsed.authorization.policyVersion,
           roleOption: movementPostingRole(this.#binding, posting.postingRole),
           transactionColumn: this.#binding.movementRelationToTransactionColumn,
           lineColumn: this.#binding.movementRelationToLineColumn,
@@ -2224,6 +2228,26 @@ export class PostgresInventoryPostingService {
       }
     }
   }
+}
+
+async function lockReviewedStockRelease(
+  client: PoolClient,
+  context: TrustedRequestContext,
+  releaseId: string,
+  fence: number,
+  policyVersion: string,
+) {
+  const pointer = await client.query(
+    'SELECT 1 FROM platform.active_release_pointers WHERE (tenant_id,environment_id,release_id,fence)=($1,$2,$3,$4) FOR SHARE',
+    [context.tenantId, context.environmentId, releaseId, fence],
+  );
+  if (pointer.rowCount !== 1) return unavailable();
+  const epoch = await client.query<{ epoch: string }>(
+    'SELECT platform.lock_current_policy_epoch($1,$2) AS epoch',
+    [context.tenantId, context.environmentId],
+  );
+  if (currentPolicyVersionOf(epoch.rows[0]?.epoch) !== policyVersion)
+    return unavailable();
 }
 
 async function acquirePostingRequestKeyLock(
@@ -10672,6 +10696,14 @@ function baseUnitImmutableDetails(
 export function translateInventoryPostingError(error: unknown): unknown {
   if (error instanceof InventoryPostingError) return error;
   const code = postgresCode(error);
+  if (
+    code === 'P0001' &&
+    postgresErrorProperty(error, 'message') === 'stockAccounting.incomplete'
+  )
+    return postingError(
+      'INVENTORY_STOCK_ACCOUNTING_INCOMPLETE',
+      'The movement has incomplete stock accounting evidence.',
+    );
   if (
     code === 'P0001' &&
     postgresErrorProperty(error, 'message') === 'stockAccounting.valuedRefused'

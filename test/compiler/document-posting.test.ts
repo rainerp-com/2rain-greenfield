@@ -622,3 +622,21 @@ test('G12-S3 payable declarations refuse both inventory counter roles', () => {
     );
   }
 });
+
+test('receivable posting refuses both protected stock counter roles', () => {
+  const { authored, bindings } = openItemAuthored({ posting: true });
+  for (const name of ['inventory_asset', 'cost_of_sales']) {
+    const changed = structuredClone(authored);
+    const role = 'northstar.ledger:role.' + name;
+    changed.openItemPostings[0].counterRole.allowedRoleIds.push(role);
+    const result = compileOpenItems(changed, bindings);
+    assert.ok(
+      result.status === 'failed' &&
+        result.diagnostics.some(
+          (d) =>
+            d.rule ===
+            `Receivable counter role ${role} requires inventory posting.`,
+        ),
+    );
+  }
+});

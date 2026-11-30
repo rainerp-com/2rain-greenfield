@@ -218,28 +218,58 @@ test(
               );
             },
           );
+          const second = composedApplicationSeed('distributor').find(
+            (r) =>
+              r.operationId === ns + 'operation.location_create' &&
+              r.recordId !== location,
+          )!;
+          assert.equal(
+            (
+              await world.invoke('location_create', {
+                recordId: second.recordId,
+                values: second.values,
+                relations: {},
+              })
+            ).outcome,
+            'succeeded',
+          );
+          await db.query(
+            "UPDATE platform.inventory_posting_configurations SET negative_stock='allowWithFlag',revision=revision+1 WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3)",
+            keys,
+          );
+
+          await t.test(
+            'a transfer with two facts and no outcome rolls back',
+            async () => {
+              const post = await command('transfer', second.recordId);
+              await db.query(
+                'CREATE FUNCTION north_star_internal.test_skip_outcome() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$',
+              );
+              await db.query(
+                'CREATE TRIGGER suppress_outcome BEFORE INSERT ON platform.stock_accounting_outcomes FOR EACH ROW EXECUTE FUNCTION north_star_internal.test_skip_outcome()',
+              );
+              try {
+                await assert.rejects(
+                  post(),
+                  { code: 'INVENTORY_STOCK_ACCOUNTING_INCOMPLETE' },
+                  'a transfer committed without its outcome',
+                );
+                const result = await db.query(
+                  'SELECT (SELECT count(*) FROM platform.inventory_legacy_posts) AS posts,(SELECT count(*) FROM platform.stock_accounting_obligations) AS obligations',
+                );
+                assert.deepEqual(result.rows, [
+                  { posts: '0', obligations: '0' },
+                ]);
+              } finally {
+                await db.query(
+                  'DROP TRIGGER suppress_outcome ON platform.stock_accounting_outcomes',
+                );
+              }
+            },
+          );
           await t.test(
             'a confirmed internal transfer has two facts and one neutral outcome',
             async () => {
-              const second = composedApplicationSeed('distributor').find(
-                (r) =>
-                  r.operationId === ns + 'operation.location_create' &&
-                  r.recordId !== location,
-              )!;
-              assert.equal(
-                (
-                  await world.invoke('location_create', {
-                    recordId: second.recordId,
-                    values: second.values,
-                    relations: {},
-                  })
-                ).outcome,
-                'succeeded',
-              );
-              await db.query(
-                "UPDATE platform.inventory_posting_configurations SET negative_stock='allowWithFlag',revision=revision+1 WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3)",
-                keys,
-              );
               const post = await command('transfer', second.recordId);
               assert.equal((await post()).outcome, 'succeeded');
               assert.equal((await post()).outcome, 'succeeded');
