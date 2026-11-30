@@ -1470,7 +1470,8 @@ const editorField = z.strictObject({
   /**
    * A never-saved document's starting value for a UTC date-time field: that
    * many civil days after the row is created, in the company's calendar.
-   * A UTC control shows the instant that day starts. A saved record keeps what it
+   * UTC pricing controls use the start of that company day. Other UTC controls
+   * keep the midnight-UTC carrier. A saved record keeps what it
    * stores. Optional v6 key (ADR-0047 §7).
    */
   defaultDaysFromToday: z.number().int().min(0).max(366).optional(),

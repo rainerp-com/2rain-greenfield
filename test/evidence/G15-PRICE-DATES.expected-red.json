@@ -240,8 +240,8 @@
       "name": "g15-default-civil-day",
       "claim": "The untouched preview and saved order use the company day at the request instant.",
       "file": "apps/web/src/document-editor.ts",
-      "original": "const value = declaredDefault(field, now, dates);",
-      "replacement": "const value = declaredDefault(field, now);",
+      "original": "        dates,\n        pricingDates.has(field.fieldId),",
+      "replacement": "        undefined,\n        pricingDates.has(field.fieldId),",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
@@ -310,10 +310,10 @@
     },
     {
       "name": "g15-default-date-input",
-      "claim": "A pricing-day default reaches the writer as the previewed civil day even when dateOnly is omitted.",
+      "claim": "A UTC pricing default displays an instant on the company day that preview and save use.",
       "file": "apps/web/src/control-semantics.ts",
-      "original": "return field.dateOnly ? date?.day : date?.start;",
-      "replacement": "return field.dateOnly ? date?.day : date?.day + 'T00:00:00.000Z';",
+      "original": "return pricingDate ? date.start : date.day + 'T00:00:00.000Z';",
+      "replacement": "return date.day + 'T00:00:00.000Z';",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
@@ -330,8 +330,8 @@
       "name": "g15-delivery-interval",
       "claim": "The delivery offset starts from the same company civil day as the order.",
       "file": "apps/web/src/document-editor.ts",
-      "original": "const value = declaredDefault(field, now, dates);",
-      "replacement": "const value = declaredDefault(field, now, field.defaultDaysFromToday === 0 ? dates : undefined);",
+      "original": "        dates,\n        pricingDates.has(field.fieldId),",
+      "replacement": "        field.defaultDaysFromToday === 0 ? dates : undefined,\n        pricingDates.has(field.fieldId),",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
@@ -395,6 +395,42 @@
           "file": "test/postgres/price-lists.test.ts",
           "name": "G15 prices and evidence follow the declared sources through the generic record effect",
           "expected": "create read-back did not supply the source revision for northstar.app:field.sales_order_line_price_source_revision"
+        }
+      ]
+    },
+    {
+      "name": "g15-explicit-utc-midnight",
+      "claim": "Midnight UTC and the following second both freeze the company day of the entered instant.",
+      "file": "apps/web/src/document-editor.ts",
+      "original": "value = utcControlValue(value, temporal.precision);",
+      "replacement": "value = utcControlValue(value, temporal.precision);\n        if (value.endsWith('T00:00:00.000Z') && dated.some(r => r.selectionPolicy?.headerDateFieldId === field.fieldId)) value = value.slice(0, 10);",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "saved order lost its company civil day"
+        }
+      ]
+    },
+    {
+      "name": "g15-added-line-day",
+      "claim": "Adding a line after company midnight samples its own creation day.",
+      "file": "apps/web/src/document-editor.ts",
+      "original": "const added = await newRow(definition.lineFields);",
+      "replacement": "const added = await newRow(definition.lineFields);\n              for (const f of definition.lineFields) if (f.defaultDaysFromToday !== undefined) added.values[f.fieldId] = buffer.lines[0]?.values[f.fieldId] ?? null;",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^a line takes its day when added across Edmonton midnight in either date control$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "a line takes its day when added across Edmonton midnight in either date control",
+          "expected": "added line retained the editor opening day"
         }
       ]
     }

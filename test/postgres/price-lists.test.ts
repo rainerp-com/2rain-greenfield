@@ -185,6 +185,7 @@ async function renderEditor(
         head = entity('sales_order');
       const result = await fixture.pool.query(
         `SELECT h.${quote(fulfillmentColumn(head, 'sales_order_pricing_date'))}::text AS day,
+          h.${quote(fulfillmentColumn(head, 'sales_order_order_date'))} AS entered,
           (h.${quote(fulfillmentColumn(head, 'sales_order_requested_date'))} AT TIME ZONE 'UTC')::date - h.${quote(fulfillmentColumn(head, 'sales_order_pricing_date'))} AS delivery_days,
           l.${quote(fulfillmentColumn(line, 'sales_order_line_unit_price'))}::text AS price
          FROM ${fulfillmentTable(head)} h JOIN ${fulfillmentTable(line)} l ON
@@ -202,6 +203,12 @@ async function renderEditor(
         ],
         'saved order lost its company civil day',
       );
+      if (selection.enteredDate)
+        assert.equal(
+          result.rows[0]?.entered.toISOString(),
+          new Date(selection.enteredDate + 'Z').toISOString(),
+          'explicit UTC input lost its instant',
+        );
       if (!selection.enteredDate)
         assert.equal(
           result.rows[0]?.delivery_days,
@@ -1688,13 +1695,14 @@ test(
               )![1]!,
             });
             const first = dateOnly ? '2020-04-17' : '2020-04-17T06:00:00';
-            const next = dateOnly ? '2020-04-18' : '2020-04-18T06:00:00';
+            const firstLine = dateOnly ? '2020-04-17' : '2020-04-17T00:00:00';
+            const next = dateOnly ? '2020-04-18' : '2020-04-18T00:00:00';
             assert.deepEqual(dates(opened, headerDate), [first]);
-            assert.deepEqual(dates(opened, lineDate), [first]);
+            assert.deepEqual(dates(opened, lineDate), [firstLine]);
             assert.deepEqual(dates(added, headerDate), [first]);
             assert.deepEqual(
               dates(added, lineDate),
-              [first, next],
+              [firstLine, next],
               'added line retained the editor opening day',
             );
           }

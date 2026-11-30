@@ -43,11 +43,15 @@ export function declaredDefault(
   },
   now: Date = new Date(),
   calendar?: CompanyCivilDays,
+  pricingDate = false,
 ): ImmutableJsonValue | undefined {
   if (field.defaultDaysFromToday !== undefined) {
     const offset = field.defaultDaysFromToday;
     const date = (calendar ?? utcCivilDays(now, [offset])).get(offset);
-    return field.dateOnly ? date?.day : date?.start;
+    if (!date || field.dateOnly) return date?.day;
+    // An explicit-UTC pricing control must show an instant on the chosen
+    // company day. Other day offsets retain their declared midnight-UTC carrier.
+    return pricingDate ? date.start : date.day + 'T00:00:00.000Z';
   }
   if (field.defaultNow)
     // The instant itself, to the second the editor's control shows: a stock

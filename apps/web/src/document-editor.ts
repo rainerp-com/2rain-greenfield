@@ -425,6 +425,9 @@ async function editorResponse(
       ? (lineCreate.inputContract?.resolvedValues ?? [])
       : [];
   const dated = resolved.filter((rule) => rule.selectionPolicy);
+  const pricingDates = new Set(
+    dated.map((r) => r.selectionPolicy!.headerDateFieldId),
+  );
   // One calendar read per instant per request. Header and initial lines share
   // their creation instant; an Add line request has its own clock and cache.
   const offsets = [
@@ -453,7 +456,12 @@ async function editorResponse(
       : undefined;
     for (const field of fields) {
       if (field.defaultDaysFromToday !== undefined && !dates) continue;
-      const value = declaredDefault(field, now, dates);
+      const value = declaredDefault(
+        field,
+        now,
+        dates,
+        pricingDates.has(field.fieldId),
+      );
       if (value !== undefined) draft.values[field.fieldId] = value;
     }
     return draft;
