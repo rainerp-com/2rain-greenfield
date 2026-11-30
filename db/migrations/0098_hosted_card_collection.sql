@@ -147,6 +147,12 @@ DECLARE b jsonb; l jsonb; src jsonb; dst jsonb; preview jsonb; posted boolean; B
     (col.tenant_id,col.environment_id,col.release_id,col.fence) FOR SHARE;
   IF NOT FOUND THEN RAISE EXCEPTION 'card.releaseChanged'; END IF;
   PERFORM platform.lock_current_policy_epoch(col.tenant_id,col.environment_id);
+  IF north_star_internal.ledger_company_live(col.company_id,true) IS NULL OR NOT EXISTS(
+    SELECT FROM platform.document_app(col.tenant_id,col.environment_id) app,
+      jsonb_array_elements(app->'operations') op, jsonb_array_elements(app->'permissions') perm
+    WHERE op->>'operationId'=col.apply_operation AND perm->>'permissionId'=op#>>'{permission,targetId}'
+      AND perm->>'lifecycle'='active' AND north_star_internal.ledger_may(col.company_id,perm->>'permissionId',perm#>>'{resource,targetId}'))
+    THEN RAISE EXCEPTION 'card.authorityChanged'; END IF;
   IF NOT north_star_internal.card_authorized(col.tenant_id,col.environment_id,col.actor,col.company_id,'northstar.runtime:permission.card_collect') OR
     NOT north_star_internal.card_readable(col.tenant_id,col.environment_id,col.company_id,col.binding) THEN RAISE EXCEPTION 'card.authorityChanged'; END IF;
   PERFORM FROM platform.card_merchants m WHERE (m.tenant_id,m.environment_id,m.company_id,m.installation)=
@@ -386,7 +392,6 @@ DECLARE b jsonb:=col.binding; l jsonb; source_cols jsonb; target_cols jsonb; app
   apply_grant uuid:=gen_random_uuid(); issue_grant uuid:=gen_random_uuid(); issue_inv uuid:=gen_random_uuid(); apply_inv uuid:=gen_random_uuid(); service uuid:='00000000-0000-4000-8000-000000000001';
   issue_input jsonb; number text; src jsonb; dst jsonb; before_target jsonb; stored record; BEGIN
   PERFORM set_config('north_star.principal_id',col.actor::text,true);
-  PERFORM north_star_internal.card_check_terms(col);
   IF col.proof IS NULL OR NOT EXISTS(SELECT FROM platform.staff_decision_receipts d JOIN platform.staff_decision_proofs p USING(proof_id) WHERE
       (d.tenant_id,d.environment_id,d.proof_id,p.company_id,p.principal_id,p.decision_kind,p.target_ids)=
       (col.tenant_id,col.environment_id,col.proof,col.company_id,col.actor,'cardCollection',ARRAY[col.occurrence]))
@@ -396,6 +401,7 @@ DECLARE b jsonb:=col.binding; l jsonb; source_cols jsonb; target_cols jsonb; app
     THEN RAISE EXCEPTION 'card.captureMismatch'; END IF;
   IF ev.captured_at<col.first_send OR (ev.captured_at>=col.expires_at AND col.recovery_inbox IS DISTINCT FROM ev.inbox_id) THEN RAISE EXCEPTION 'card.captureExpired'; END IF;
   IF north_star_internal.ledger_business_day(col.company_id,ev.captured_at) IS DISTINCT FROM col.posting_day THEN RAISE EXCEPTION 'card.postingDayChanged'; END IF;
+  PERFORM north_star_internal.card_check_terms(col);
   l:=north_star_internal.card_layout(col.release_id,b); source_cols:=l#>'{source,columns}'; target_cols:=l#>'{target,columns}'; app_cols:=l#>'{application,columns}';
   before_target:=north_star_internal.card_item(l->'target',col.invoice,col.company_id);
   INSERT INTO platform.card_settlements VALUES(col.tenant_id,col.environment_id,col.company_id,col.installation,col.occurrence,ev.inbox_id,ev.merchant,
@@ -420,7 +426,7 @@ DECLARE b jsonb:=col.binding; l jsonb; source_cols jsonb; target_cols jsonb; app
   INSERT INTO platform.open_item_approval_grants(tenant_id,environment_id,grant_id,capability_id,principal_id,human_id,release_id,fence,operation_id,request_key,input,channel)
     VALUES(col.tenant_id,col.environment_id,apply_grant,'northstar.openitem:capability.open_item_apply',service,col.actor,col.release_id,col.fence,col.apply_operation,
       ev.inbox_id,jsonb_build_object('recordId',col.receipt,'expectedRevision',col.receipt_revision+1,'arguments',
-        jsonb_build_object('lines',jsonb_build_array(jsonb_build_object('target',col.invoice,'amount',amount::text)))),'SYSTEM');
+        jsonb_build_object('lines',jsonb_build_array(jsonb_build_object('applicationId',app_id,'target',col.invoice,'amount',amount::text)))),'SYSTEM');
   UPDATE platform.open_item_approval_grants SET consumed_at=clock_timestamp(),invocation_id=apply_inv,consumed_xact=pg_current_xact_id() WHERE grant_id=apply_grant;
   PERFORM set_config('north_star.creation_action',col.apply_operation,true);
   EXECUTE format('INSERT INTO north_star_module.%I(tenant_id,environment_id,legal_entity_id,record_id,revision,%I,%I,%I)

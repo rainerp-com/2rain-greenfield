@@ -817,3 +817,49 @@ export function openItemApplication(options: OpenItemOptions = {}) {
     bootstrap: customization.serializeRelease(bootstrap),
   };
 }
+
+/** A roles-only parent and a distinct hosted-collection child. */
+export function hostedCardLineage() {
+  const { authored, bindings } = openItemAuthored({
+    posting: true,
+    hostedCollection: true,
+  });
+  const { cardCollections, ...parentDefinition } = authored;
+  assert.ok(cardCollections);
+  const parent = compileOpenItems(parentDefinition, bindings);
+  assert.ok(
+    parent.status === 'compiled',
+    JSON.stringify(parent.status === 'compiled' ? [] : parent.diagnostics),
+  );
+  const child = compileOpenItems(authored, bindings, parent);
+  assert.ok(
+    child.status === 'compiled',
+    JSON.stringify(child.status === 'compiled' ? [] : child.diagnostics),
+  );
+  const serialize = (definition: Authored, compiled: typeof parent) =>
+    customization.serializeRelease({
+      compiled,
+      normalizedDefinitionBytes: new TextEncoder().encode(
+        canonicalize(
+          normalizeApplicationPackage({
+            ...definition,
+            package: { ...definition.package, provenance: 'firstParty' },
+          }),
+        ),
+      ),
+    });
+  const { bootstrap } = parseCompiledApplication(
+    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  );
+  return {
+    parentRoot: parent.releaseRoot,
+    envelope: {
+      schemaVersion: 'northstar.web:compiled-application-release/v2',
+      bootstrap: customization.serializeRelease(bootstrap),
+      applications: [
+        serialize(parentDefinition, parent),
+        serialize(authored, child),
+      ],
+    },
+  };
+}

@@ -32,7 +32,7 @@ import {
   NOTE_LINES_PARENT,
   note,
   line,
-  openItemApplication,
+  hostedCardLineage,
 } from '../helpers/open-item-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -54,20 +54,19 @@ test('hosted card collection settles a declared invoice', async (t) => {
         String(connection.port) +
         '/' +
         String(connection.database);
-      const runtime = await createComposedApplicationRuntime({
+      const lineage = hostedCardLineage();
+      const runtimeOptions = {
         databaseUrl: url,
         tenantSlug: slug,
-        compiledApplication: openItemApplication({
-          posting: true,
-          hostedCollection: true,
-        }),
+        compiledApplication: lineage.envelope,
         migrationsDirectory,
         providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
         writeInvariants: INVENTORY_WRITE_INVARIANTS,
         inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
-        localDemoIdentity: true,
+        localDemoIdentity: true as const,
         capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
-      });
+      };
+      const runtime = await createComposedApplicationRuntime(runtimeOptions);
       const world = worldOver(runtime, String(connection.database), url, slug);
       const roles = [
         'north_star_runtime',
@@ -98,7 +97,6 @@ test('hosted card collection settles a declared invoice', async (t) => {
             [slug],
           )
         ).rows[0]!;
-        const scope = [tenant, environment, COMPANY];
         const party = randomUUID();
         async function ok(result: ReturnType<typeof world.invoke>) {
           const out = await result;
@@ -111,30 +109,34 @@ test('hosted card collection settles a declared invoice', async (t) => {
             relations: {},
           }),
         );
-        await pool.query(
-          "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES($1,$2,$3,'2000-01-01')",
-          scope,
-        );
-        await pool.query(
-          'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES($1,$2,$3)',
-          scope,
-        );
-        for (const [code, role] of [
-          ['1100', 'receivable'],
-          ['1050', 'undeposited_funds'],
-          ['4000', 'revenue'],
-        ])
+        async function books(company: string) {
+          const scope = [tenant, environment, company];
           await pool.query(
-            'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,label) VALUES($1,$2,$3,gen_random_uuid(),$4,$5,$4)',
-            [...scope, code, 'northstar.ledger:role.' + role],
+            "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES($1,$2,$3,'2000-01-01') ON CONFLICT(tenant_id,environment_id,company_id) DO UPDATE SET books_start=excluded.books_start",
+            scope,
           );
-        async function invoice() {
+          await pool.query(
+            'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',
+            scope,
+          );
+          for (const [code, role] of [
+            ['1100', 'receivable'],
+            ['1050', 'undeposited_funds'],
+            ['4000', 'revenue'],
+          ])
+            await pool.query(
+              'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,label) VALUES($1,$2,$3,gen_random_uuid(),$4,$5,$4)',
+              [...scope, code, 'northstar.ledger:role.' + role],
+            );
+        }
+        await books(COMPANY);
+        async function invoice(company = COMPANY) {
           const id = randomUUID(),
             child = randomUUID();
           await ok(
             world.invoke('custom_fee_note_create', {
               recordId: id,
-              legalEntityId: COMPANY,
+              legalEntityId: company,
               values: {
                 [note('name')]: 'Invoice',
                 [note('currency')]: 'CAD',
@@ -146,7 +148,7 @@ test('hosted card collection settles a declared invoice', async (t) => {
           await ok(
             world.invoke('custom_fee_note_lines_create', {
               recordId: child,
-              legalEntityId: COMPANY,
+              legalEntityId: company,
               values: {
                 [line('line_number')]: '1',
                 [line('item')]: 'northstar.ledger:role.revenue',
@@ -160,7 +162,7 @@ test('hosted card collection settles a declared invoice', async (t) => {
             world,
             'custom_fee_note_action_issue',
             id,
-            COMPANY,
+            company,
           );
           await ok(
             world.invoke('custom_fee_note_action_issue', {
@@ -194,8 +196,12 @@ test('hosted card collection settles a declared invoice', async (t) => {
           CROSS JOIN unnest(ARRAY['northstar.runtime:permission.card_collect','northstar.runtime:permission.card_merchant_enable']) x WHERE membership_id=$1`,
               [account.membership],
             );
-            async function confirm(kind: string, id: string) {
-              const choice = { kind, company: COMPANY, targets: [id] };
+            async function confirm(
+              kind: string,
+              id: string,
+              company = COMPANY,
+            ) {
+              const choice = { kind, company, targets: [id] };
               const reviewed = await account.identity.review(
                 choice,
                 account.handle,
@@ -212,7 +218,7 @@ test('hosted card collection settles a declared invoice', async (t) => {
                         environment,
                         digest(account.handle),
                         actor,
-                        COMPANY,
+                        company,
                         kind,
                         [id],
                         reviewed.digest,
@@ -223,7 +229,7 @@ test('hosted card collection settles a declared invoice', async (t) => {
               await applyStaffDecision(account.verifier, account.realm, {
                 proof_id: proof,
                 decision_kind: kind,
-                company_id: COMPANY,
+                company_id: company,
               });
             }
             const installation = await run((v) =>
@@ -603,6 +609,210 @@ test('hosted card collection settles a declared invoice', async (t) => {
               )[0]?.status,
               'booked',
             );
+            const b = randomUUID();
+            await ok(
+              world.invoke('legal_entity_create', {
+                recordId: b,
+                relations: {},
+                values: {
+                  'northstar.app:field.legal_entity_name': 'Branch',
+                  'northstar.app:field.legal_entity_code': 'CARDB',
+                  'northstar.app:field.legal_entity_is_default': false,
+                  'northstar.app:field.legal_entity_status':
+                    'northstar.app:option.legal_entity_status_active',
+                },
+              }),
+            );
+            const membershipB = randomUUID();
+            await pool.query(
+              'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) SELECT tenant_id,environment_id,$2,principal_id,role_id,$3 FROM platform.current_policy_memberships WHERE membership_id=$1',
+              [account.membership, membershipB, b],
+            );
+            const installationB = await run((v) =>
+              gateway.proposeMerchant(v, b),
+            );
+            await confirm('cardMerchant', installationB, b);
+            const beforeBooks = await invoice(b);
+            await books(b);
+            assert.equal(
+              (await run((v) => gateway.options(v, b, APPLY, beforeBooks)))
+                .prepare,
+              false,
+              'collection offered across incompatible issue dispositions',
+            );
+            await assert.rejects(
+              run((v) =>
+                gateway.prepare(v, b, APPLY, beforeBooks, 2, randomUUID()),
+              ),
+              /card.incompatibleBooks/u,
+              'pre-books debt obtained a payable draft',
+            );
+            const another = await invoice(b);
+            const second = await run((v) =>
+              gateway.prepare(v, b, APPLY, another, 2, clientKey),
+            );
+            assert.notEqual(
+              second,
+              occurrence,
+              'company request key returned another company occurrence',
+            );
+            assert.equal(
+              await run((v) =>
+                gateway.prepare(v, b, APPLY, another, 2, clientKey),
+              ),
+              second,
+            );
+            assert.equal(
+              (await run((v) => gateway.statuses(v, COMPANY, another))).length,
+              0,
+              'another company exposed a payment status',
+            );
+            await pool.query(
+              'UPDATE platform.current_policy_memberships SET revoked_at=clock_timestamp() WHERE membership_id=$1',
+              [membershipB],
+            );
+            await assert.rejects(
+              run((v) => gateway.prepare(v, b, APPLY, another, 2, clientKey)),
+              /card.unavailable/u,
+              'revoked company returned a saved occurrence',
+            );
+            assert.equal(
+              await run((v) =>
+                gateway.prepare(v, COMPANY, APPLY, target, 2, clientKey),
+              ),
+              occurrence,
+            );
+
+            const midnight = await sent();
+            const observed = await scoped(
+              pool,
+              account.realm,
+              async (client) =>
+                (
+                  await client.query<{ at: Date }>(
+                    "SELECT min(at) AS at FROM generate_series(clock_timestamp(),clock_timestamp()+interval '25 hours',interval '1 minute') at,platform.card_collections col WHERE col.occurrence=$1 AND north_star_internal.ledger_business_day(col.company_id,at)>col.posting_day",
+                    [midnight.id],
+                  )
+                ).rows[0]!.at,
+            );
+            // Allow the deterministic fake instant even if the fixture starts within
+            // an hour of its company's midnight and the next day is 24 hours away.
+            await pool.query(
+              "UPDATE platform.card_collections SET expires_at=$2::timestamptz+interval '1 hour' WHERE occurrence=$1",
+              [midnight.id, observed],
+            );
+            const laterEvent = {
+              ...midnight.event,
+              capturedAt: observed.toISOString(),
+            };
+            const lateClock = new FakeHostedCardProvider(files, () =>
+              observed.getTime(),
+            );
+            const signed = lateClock.sign(laterEvent, route);
+            const later = await acceptHostedCapture(
+              pools[2]!,
+              installation,
+              route,
+              signed.body,
+              signed.signature,
+              observed.getTime(),
+            );
+            await pool.query(
+              'UPDATE platform.ledger_companies SET closed_through=(SELECT posting_day FROM platform.card_collections WHERE occurrence=$1) WHERE (tenant_id,environment_id,company_id)=($2,$3,$4)',
+              [midnight.id, tenant, environment, COMPANY],
+            );
+            assert.equal(
+              await completeHostedCapture(pools[3]!, later),
+              'review',
+              'next-day capture booked on the old civil date',
+            );
+            assert.ok(
+              (await queue()).some(
+                (r) =>
+                  r.inbox === later && r.reason === 'card.postingDayChanged',
+              ),
+              'capture day change escaped review',
+            );
+            await run((v) => gateway.recover(v, COMPANY, later));
+            await confirm('cardCollection', midnight.id);
+            assert.equal(
+              await completeHostedCapture(pools[3]!, later),
+              'booked',
+              'review on the open capture day failed',
+            );
+            assert.equal(
+              (
+                await pool.query(
+                  'SELECT j.accounting_date=c.posting_day AND j.accounting_date>books.closed_through AS fresh FROM platform.card_collections c JOIN platform.ledger_companies books USING(tenant_id,environment_id,company_id) JOIN platform.ledger_entries j ON j.record_id=c.receipt WHERE c.occurrence=$1',
+                  [midnight.id],
+                )
+              ).rows[0].fresh,
+              true,
+            );
+            await pool.query(
+              'UPDATE platform.ledger_companies SET closed_through=NULL WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)',
+              [tenant, environment, COMPANY],
+            );
+            const rolled = await sent();
+            const oldInbox = await incoming(rolled.event);
+            const parent = await createComposedApplicationRuntime({
+              ...runtimeOptions,
+              releaseSelection: {
+                kind: 'rollback',
+                targetReleaseRoot: lineage.parentRoot,
+              },
+            });
+            try {
+              assert.equal(parent.releaseRoot, lineage.parentRoot);
+              assert.equal(
+                await completeHostedCapture(pools[3]!, oldInbox),
+                'review',
+                'rollback allowed an old collection to book',
+              );
+              assert.ok(
+                (await queue()).some(
+                  (r) =>
+                    r.inbox === oldInbox && r.reason === 'card.releaseChanged',
+                ),
+                'rollback hid pending funds',
+              );
+              const { receipt: funded } = (
+                await pool.query<{ receipt: string }>(
+                  'SELECT receipt FROM platform.card_collections WHERE occurrence=$1',
+                  [rolled.id],
+                )
+              ).rows[0]!;
+              const priorWorld = worldOver(
+                parent,
+                String(connection.database),
+                url,
+                slug,
+              );
+              const plan = await previewPosting(
+                pool,
+                priorWorld,
+                'custom_receipt_action_issue',
+                funded,
+                COMPANY,
+              );
+              const issue = await priorWorld
+                .invoke('custom_receipt_action_issue', {
+                  recordId: funded,
+                  expectedRevision: 1,
+                  arguments: {
+                    total: '168',
+                    postingDigest: plan.postingDigest,
+                  },
+                })
+                .catch((err: unknown) => String(err));
+              assert.match(
+                JSON.stringify(issue),
+                /card.protectedReceipt/u,
+                'rollback admitted an unfunded receipt',
+              );
+            } finally {
+              await parent.close();
+            }
             await pool.query(
               'UPDATE platform.current_policy_memberships SET revoked_at=clock_timestamp() WHERE membership_id=$1',
               [account.membership],
