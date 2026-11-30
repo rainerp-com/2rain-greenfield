@@ -11,7 +11,7 @@ import type {
 import { unsupported } from '../patch.js';
 import {
   appendEditorLink,
-  isLineEntity,
+  lineTableHeader,
   linkTarget,
   recordComposition,
 } from './editor.js';
@@ -51,25 +51,33 @@ export function addLinkLaterRefusal(): UnsupportedCustomization {
  */
 export function checkCreateTimeLinks(
   change: CustomizationPatch,
+  existingLineHeaders: Iterable<string> = [],
 ): UnsupportedCustomization | null {
   const members = change.kind === 'changeSet' ? change.patches : [change];
-  const newTypes: string[] = [];
+  const headers = new Set(existingLineHeaders);
+  const newTypes = new Set<string>();
+  const newLabels = new Set<string>();
   for (const member of members) {
-    if (member.kind === 'addRecordType') newTypes.push(`label:${member.label}`);
-    if (member.kind === 'addLineTable')
-      newTypes.push(`entity:${lineTableEntityId(member.entity)}`);
-    if (member.kind === 'addLink') {
-      const namespace = member.entity.split(':', 1)[0]!;
-      if (
-        !newTypes.some((created) =>
-          created.startsWith('entity:')
-            ? created.slice('entity:'.length) === member.entity
-            : recordTypeEntityId(namespace, created.slice('label:'.length)) ===
-              member.entity,
-        )
-      )
-        return addLinkLaterRefusal();
+    if (member.kind === 'addRecordType') newLabels.add(member.label);
+    if (member.kind === 'addLineTable') {
+      newTypes.add(
+        lineTableEntityId(
+          member.entity,
+          headers.has(member.entity) ? member.label : undefined,
+        ),
+      );
+      headers.add(member.entity);
     }
+    if (
+      member.kind === 'addLink' &&
+      !newTypes.has(member.entity) &&
+      ![...newLabels].some(
+        (label) =>
+          recordTypeEntityId(member.entity.split(':', 1)[0]!, label) ===
+          member.entity,
+      )
+    )
+      return addLinkLaterRefusal();
   }
   return null;
 }
@@ -88,8 +96,8 @@ export function addLink(
     );
   const namespace = namespaceOf(authored);
   const local = localOf(patch.entity);
-  if (isTenantId(patch.entity) && isLineEntity(authored, patch.entity))
-    return addLineLink(authored, patch);
+  const header = lineTableHeader(authored, patch.entity);
+  if (header) return addLineLink(authored, patch, header);
   const surfaces = list(authored, 'surfaces');
   const surface = (role: string) =>
     surfaces.find(
@@ -234,36 +242,12 @@ export function addLink(
 function addLineLink(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'addLink' }>,
+  { editor, dataset }: NonNullable<ReturnType<typeof lineTableHeader>>,
 ): Outcome | null {
   const namespace = namespaceOf(authored);
   const lineLocal = localOf(patch.entity);
   const relations = list(authored, 'relations');
-  const parentRelation = relations.find(
-    (relation) =>
-      relation.ownership === 'parentScopedChild' &&
-      (relation.sourceEntity as Json).targetId === patch.entity,
-  )!;
-  const parentRelationId = String(parentRelation.relationId);
-  const headerLocal = localOf(
-    String((parentRelation.targetEntity as Json).targetId),
-  );
-  const surfaces = list(authored, 'surfaces');
-  const form = surfaces.find(
-    (surface) =>
-      surface.surfaceId === `${namespace}:surface.${headerLocal}_form`,
-  );
-  const detail = surfaces.find(
-    (surface) =>
-      surface.surfaceId === `${namespace}:surface.${headerLocal}_detail`,
-  );
-  const editor = form?.documentEditor as Json | undefined;
-  const dataset = (
-    (detail?.composition as Json | undefined)?.children as Json[] | undefined
-  )?.find(
-    (child) =>
-      (child.parent as Json | undefined)?.relationId === parentRelationId,
-  );
-  if (!editor || !dataset)
+  if (!dataset)
     return unsupported(
       'links on this source record type',
       'Choose a tenant record type with its own list and record page.',
@@ -300,7 +284,11 @@ function addLineLink(
     cardinality: 'manyToOne',
     joinEligibility: 'query',
     kind: 'relationDefinition',
-    orderKey: nextOrder([parentRelation, ...existing]),
+    orderKey: nextOrder(
+      relations.filter(
+        (relation) => (relation.sourceEntity as Json).targetId === patch.entity,
+      ),
+    ),
     ownership: 'reference',
     relationId,
     required: patch.required ?? false,
@@ -316,18 +304,19 @@ function addLineLink(
       targetId: patch.target,
     },
   });
-  editor.lineRelations = [
-    ...((editor.lineRelations as Json[] | undefined) ?? []),
-    {
-      fieldId: relationId,
-      label: patch.label,
-      reference: {
-        queryId: targetLabel.queryId,
-        getQueryId: targetLabel.getQueryId,
-        labelFieldIds: [targetLabel.fieldId],
+  if (editor)
+    editor.lineRelations = [
+      ...((editor.lineRelations as Json[] | undefined) ?? []),
+      {
+        fieldId: relationId,
+        label: patch.label,
+        reference: {
+          queryId: targetLabel.queryId,
+          getQueryId: targetLabel.getQueryId,
+          labelFieldIds: [targetLabel.fieldId],
+        },
       },
-    },
-  ];
+    ];
   const columns = dataset.columns as Json[];
   columns.push({
     columnId: `${namespace}:column.${lineLocal}_link_${slug(patch.label)}`,
