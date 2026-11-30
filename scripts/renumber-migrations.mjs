@@ -6,11 +6,11 @@
 //   node scripts/renumber-migrations.mjs [--base origin/main] [--check]
 //
 // Every db/migrations/*.sql that is not on <base> is renamed, in its current
-// order, to <base>'s count + 1, + 2, ... Exact stem references in text files are rewritten in one pass. SQL bodies
-// and generated snapshots keep their bytes. Expected-red manifests move only
-// their target paths. Bare numbers (`0080` without its slug)
-// in changed files are listed, never rewritten. The schema snapshots to
-// regenerate are named.
+// order, to <base>'s count + 1, + 2, ... Exact stem references in text files are
+// rewritten in one pass. SQL bodies and generated snapshots keep their bytes.
+// Expected-red manifests move only their target paths. Bare numbers (`0080`
+// without its slug) in changed files are listed, and the report names the
+// schema snapshots to regenerate.
 //
 // REFUSES (exit 3, nothing written) when a migration on <base> is missing,
 // renamed or edited on disk, when <base>'s own stream is not contiguous, or when

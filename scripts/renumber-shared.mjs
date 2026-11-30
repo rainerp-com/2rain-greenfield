@@ -10,6 +10,7 @@ import console from 'node:console';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
+import { TextDecoder } from 'node:util';
 
 import { buildModeSwitch } from './build-mode.mjs';
 
@@ -26,17 +27,32 @@ export const EXIT = Object.freeze({
 
 export class RenumberRefusal extends Error {}
 
-export function git(root, ...args) {
+function gitBytes(root, ...args) {
   const result = spawnSync('git', ['-C', root, ...args], {
-    encoding: 'utf8',
     maxBuffer: 256 * 1024 * 1024,
   });
   if (result.status !== 0) {
     throw new RenumberRefusal(
-      `git ${args.join(' ')} failed${result.stderr ? `: ${result.stderr.trim()}` : ''}`,
+      `git ${args.join(' ')} failed${result.stderr?.length ? `: ${result.stderr.toString('utf8').trim()}` : ''}`,
     );
   }
   return result.stdout;
+}
+
+export function git(root, ...args) {
+  return gitBytes(root, ...args).toString('utf8');
+}
+
+export function gitPaths(root, ...args) {
+  const bytes = gitBytes(root, ...args);
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+      .decode(bytes)
+      .split('\0')
+      .filter(Boolean);
+  } catch {
+    throw new RenumberRefusal(`invalid UTF-8 path in git ${args.join(' ')}`);
+  }
 }
 
 /** Strict mode (build mode off) never reaches the planner. */
@@ -81,9 +97,15 @@ export function branchTip(root, base = 'origin/main') {
 }
 
 export function baseFiles(root, base, directory) {
-  return git(root, 'ls-tree', '-r', '--name-only', base, '--', `${directory}/`)
-    .split('\n')
-    .filter((name) => name !== '');
+  return gitPaths(
+    root,
+    'ls-tree',
+    '-rz',
+    '--name-only',
+    base,
+    '--',
+    `${directory}/`,
+  );
 }
 
 export function baseFile(root, base, path) {
@@ -93,14 +115,11 @@ export function baseFile(root, base, path) {
 /** Tracked and new (untracked, not ignored) files that exist and are text. */
 export function textFiles(root) {
   const names = new Set([
-    ...git(root, 'ls-files', '-z').split('\0'),
-    ...git(root, 'ls-files', '-z', '--others', '--exclude-standard').split(
-      '\0',
-    ),
+    ...gitPaths(root, 'ls-files', '-z'),
+    ...gitPaths(root, 'ls-files', '-z', '--others', '--exclude-standard'),
   ]);
   return [...names]
     .filter((name) => {
-      if (name === '') return false;
       const path = join(root, name);
       return existsSync(path) && statSync(path).isFile();
     })
@@ -110,12 +129,10 @@ export function textFiles(root) {
 /** Files that differ from base in the working tree, plus new files. */
 export function changedFiles(root, base) {
   const names = new Set([
-    ...git(root, 'diff', '--name-only', '--diff-filter=d', base).split('\n'),
-    ...git(root, 'ls-files', '--others', '--exclude-standard').split('\n'),
+    ...gitPaths(root, 'diff', '-z', '--name-only', '--diff-filter=d', base),
+    ...gitPaths(root, 'ls-files', '-z', '--others', '--exclude-standard'),
   ]);
-  return [...names]
-    .filter((name) => name !== '' && existsSync(join(root, name)))
-    .sort();
+  return [...names].filter((name) => existsSync(join(root, name))).sort();
 }
 
 export function readText(root, name) {
@@ -150,10 +167,7 @@ export function rewriteExact(root, files, replacements, boundary, moves = []) {
     let next = text.replace(pattern, (whole, key) =>
       whole.replace(key, replacements.get(key)),
     );
-    if (
-      next !== text &&
-      /^test\/evidence\/[^/]+\.expected-red\.json$/u.test(name)
-    ) {
+    if (/^test\/evidence\/[^/]+\.expected-red\.json$/u.test(name)) {
       const manifest = JSON.parse(text);
       const before = JSON.stringify(manifest);
       for (const entry of manifest.entries) {
@@ -163,16 +177,18 @@ export function rewriteExact(root, files, replacements, boundary, moves = []) {
         if (stem && replacements.has(stem))
           entry.file = `db/migrations/${replacements.get(stem)}.sql`;
         for (const move of moves) {
-          if (
-            entry.file === move.file &&
-            entry.original === `export const ${move.name} = ${move.value};`
-          )
-            entry.original = replacements.get(entry.original);
+          const declaration = `export const ${move.name} = ${move.value};`;
+          if (entry.file === move.file && typeof entry.original === 'string')
+            entry.original = entry.original.replaceAll(
+              declaration,
+              replacements.get(declaration),
+            );
         }
       }
-      if (JSON.stringify(manifest) === before) continue;
-      // Keep the original formatting when the text rewrite has precisely these semantics.
-      if (JSON.stringify(manifest) !== JSON.stringify(JSON.parse(next)))
+      const after = JSON.stringify(manifest);
+      if (after === before) continue;
+      // Keep the formatting when the text rewrite makes exactly these edits.
+      if (next === text || after !== JSON.stringify(JSON.parse(next)))
         next = JSON.stringify(manifest, null, 2) + '\n';
     }
     if (next !== text) {

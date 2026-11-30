@@ -160,33 +160,22 @@ from current main with a fresh full run. Watch the main push through completion.
 
 ## Re-merging a packet
 
-Run `scripts/remerge-packet.sh packet/<ID> [--pr <n>] [--requeue-ready]` from the
-tooling checkout with Git 2.38+, the repository's Node version and an authenticated
-`gh` that returns dispatch URLs. The bot merges main in a detached worktree under
-`$TMPDIR`, runs both renumberers, checks moved expected-red targets and pushes the
-packet. Migration changes use the SHA-specific PostgreSQL snapshot artifact.
+Run `scripts/remerge-packet.sh packet/<ID> [--pr <n>]` with the repository's Node
+version and an authenticated `gh` that returns dispatch URLs. Invoke the script
+from a trusted tooling checkout or by its absolute path. It finds the open PR to
+main, requires a packet record with a CI tier declaration and uses a detached
+worktree under `$TMPDIR` with Git hooks disabled.
 
-At readiness, `node scripts/check-record-ci-tier.mjs --remerge-full <branch> <head-sha> [record-path]`
-checks the published branch head and requires the latest packet full and its
-reachability job to have succeeded on the cited attempt. For an older tested head,
-`node scripts/check-mechanical-update.mjs <tested-sha> <head-sha> [packet-branch]`
-reconstructs clean main merges. Migration renames preserve the exact SQL blob.
-The verifier checks planned reader declarations with the tooling checkout's TypeScript
-installation. Re-pointed controls preserve the mutation and each expected failure.
-Snapshots require a separate commit matching both files in its parent's CI artifact.
-Only the identified packet record's CI citation line can change under this exemption.
+The bot merges main, renumbers migrations and reader rungs, re-points controls
+and checks that their mutations are present, unique and effective. When migrations
+change, it dispatches `evidence.yml` in snapshots mode at the pushed SHA and
+commits any changed snapshots. It dispatches fresh full CI, cites that run in the
+packet record, then dispatches fresh full CI on the resulting record commit.
 
-Queue admission resolves each packet parent of the cumulative merge to its open PR
-and checks the cited run against the actual published PR head. A quick citation
-requires a quick-eligible, non-Critical diff and successful reachability on the
-cited attempt. Full citations use the verified branch full. The merge group also
-runs full CI on its own SHA.
-
-After an ejection, `--requeue-ready` verifies the open PR and prints
-`REQUEUE_READY <number>` for the orchestrator. The last line gives the packet
-branch, final SHA and verified full URL. A retry reuses valid evidence.
-`CONFLICT <files>` (exit 10) needs a merge resolution. Exit 11 reports a refused
-renumber, protected rewrite or stale control. A failed workflow prints its URL.
+After both runs pass, the bot prints `REQUEUE_READY <number>` and a summary with
+the branch, final SHA and final full URL. The orchestrator can use that PR number
+for queueing. A merge conflict prints `CONFLICT <files>` and exits 10. A refused
+renumber, invalid path or invalid control exits 11. A failed workflow prints its URL.
 
 ## Full history for every control (CI-8)
 
