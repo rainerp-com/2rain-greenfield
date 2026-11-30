@@ -1,3 +1,8 @@
+import {
+  hasLineFills,
+  LINE_FILL_OPERATION_READER,
+  lineFillCatalogMatches,
+} from '../../canonical-model/src/line-fill.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
   bindLineTotals,
@@ -1180,6 +1185,16 @@ function verifyCompiledRelease(
     const catalog = documentPostingPayloads.get(
       PROJECTION_FAMILY_IDS.operationCatalog,
     );
+    if (
+      !lineFillCatalogMatches(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        catalog,
+      )
+    )
+      throw integrity(
+        'LINE_FILL_DECLARATION_MISMATCH',
+        'Line fill disagrees with its declaration.',
+      );
     const declared = documentPostingCatalogTerms(layoutDefinition);
     if (
       !openItemPostingCatalogMatches(
@@ -1453,45 +1468,47 @@ function verifyFormulaProjectionReference(
     // X3: the transition-guard reader tops the ladder (A11).
     // G19: a booking class tops the ladder.
     // X7: date maths tops the ladder; G13 (an aggregate gate) tops it.
-    (lineTotals.aggregateGates
-      ? operationFloor !== FILTERED_AGGREGATE_OPERATION_READER
-      : lineTotals.dateMaths
-        ? operationFloor !== DATE_MATHS_OPERATION_READER
-        : hasBookingClasses(normalized)
-          ? operationFloor !== BOOKING_CLASS_OPERATION_READER
-          : hasTransitionGuards(normalized)
-            ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
-            : lineTotals.chained
-              ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-              : hasOpenItemPostings(normalized)
-                ? operationFloor !== OPEN_ITEM_POSTING_READER
-                : hasDocumentTaxes(normalized)
-                  ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-                  : lineTransitionGuards(
-                        parseNormalizedApplicationPackageJson(
-                          revision.desiredState,
-                        ),
-                      ).size > 0
-                    ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-                    : hasDocumentPosting(normalized)
-                      ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-                      : openItems
-                        ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                        : lineTotals.operation
-                          ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                          : hasRecordTemplateBinding(normalized)
-                            ? operationFloor !==
-                              RECORD_TEMPLATE_OPERATION_READER
-                            : hasBookingOperations(normalized)
+    (hasLineFills(normalized)
+      ? operationFloor !== LINE_FILL_OPERATION_READER
+      : lineTotals.aggregateGates
+        ? operationFloor !== FILTERED_AGGREGATE_OPERATION_READER
+        : lineTotals.dateMaths
+          ? operationFloor !== DATE_MATHS_OPERATION_READER
+          : hasBookingClasses(normalized)
+            ? operationFloor !== BOOKING_CLASS_OPERATION_READER
+            : hasTransitionGuards(normalized)
+              ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
+              : lineTotals.chained
+                ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+                : hasOpenItemPostings(normalized)
+                  ? operationFloor !== OPEN_ITEM_POSTING_READER
+                  : hasDocumentTaxes(normalized)
+                    ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+                    : lineTransitionGuards(
+                          parseNormalizedApplicationPackageJson(
+                            revision.desiredState,
+                          ),
+                        ).size > 0
+                      ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+                      : hasDocumentPosting(normalized)
+                        ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                        : openItems
+                          ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                          : lineTotals.operation
+                            ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                            : hasRecordTemplateBinding(normalized)
                               ? operationFloor !==
-                                bookingReaderFloor(normalized)
-                              : rules.length
+                                RECORD_TEMPLATE_OPERATION_READER
+                              : hasBookingOperations(normalized)
                                 ? operationFloor !==
-                                  requiredFormulaValidationOperationReader(
-                                    rules,
-                                  )
-                                : operationFloor >=
-                                  LITERAL_VALIDATION_OPERATION_READER) ||
+                                  bookingReaderFloor(normalized)
+                                : rules.length
+                                  ? operationFloor !==
+                                    requiredFormulaValidationOperationReader(
+                                      rules,
+                                    )
+                                  : operationFloor >=
+                                    LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     // X12: the derived-total reader tops it.
     // G13: a widened aggregate tops it.
