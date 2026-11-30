@@ -67,7 +67,7 @@ export interface CreateOnlyFieldDeclaration {
   readonly entityId: string;
 }
 
-export function rankedSourceSchemas(id: z.ZodType<string>, stored = false) {
+export function rankedSourceSchemas(id: z.ZodType<string>) {
   /**
    * A source field chosen by the value a header field holds, such as the item
    * price in the order's currency. With none matching there is no value -- a
@@ -113,15 +113,6 @@ export function rankedSourceSchemas(id: z.ZodType<string>, stored = false) {
             z.strictObject({
               fieldId: id,
               headerFieldId: id,
-              ...(stored
-                ? {
-                    allowedValues: z
-                      .array(z.string().min(1).max(64))
-                      .min(1)
-                      .max(64)
-                      .optional(),
-                  }
-                : {}),
             }),
             z.strictObject({
               fieldId: id,
@@ -149,7 +140,17 @@ export function rankedSourceSchemas(id: z.ZodType<string>, stored = false) {
 }
 
 function resolvedValueParts(id: z.ZodType<string>) {
-  const { sourceByHeader, tieredSource } = rankedSourceSchemas(id, true);
+  const { sourceByHeader, tieredSource } = rankedSourceSchemas(id);
+  const [byHeader, byValue] =
+    tieredSource.shape.tables.shape.match.element.options;
+  const allowedValues = z
+    .array(z.string().min(1).max(64))
+    .min(1)
+    .max(64)
+    .optional();
+  const storedMatch = z
+    .array(z.union([byHeader.extend({ allowedValues }), byValue]))
+    .max(3);
   const range = z.strictObject({ fromFieldId: id, toFieldId: id });
   const refusal = z.string().regex(/^[A-Z][A-Z0-9_]{1,79}$/u);
   const fields = {
@@ -192,10 +193,9 @@ function resolvedValueParts(id: z.ZodType<string>) {
     entityId: id,
     referenceQueryId: id,
     tiers: tieredSource.omit({ pick: true }).extend({
-      tables: tieredSource.shape.tables.omit({
-        getQueryId: true,
-        labelFieldId: true,
-      }),
+      tables: tieredSource.shape.tables
+        .omit({ getQueryId: true, labelFieldId: true })
+        .extend({ match: storedMatch }),
     }),
   });
   const match = z.union([
@@ -203,11 +203,7 @@ function resolvedValueParts(id: z.ZodType<string>) {
     z.strictObject({
       fieldId: id,
       headerFieldId: id,
-      allowedValues: z
-        .array(z.string().min(1).max(64))
-        .min(1)
-        .max(64)
-        .optional(),
+      allowedValues,
       options: z
         .array(z.strictObject({ label: z.string(), optionId: id }))
         .optional(),
