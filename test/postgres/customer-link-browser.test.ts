@@ -375,22 +375,37 @@ test(
             );
             try {
               checkpoint('reading with the audit store unavailable');
-              const unavailable = first.page.waitForResponse(
-                (r) => r.url() === origin + '/read',
-              );
-              await first.page
-                .getByRole('button', { name: 'Read published update' })
-                .click();
-              checkpoint('observing the refused PDF response');
-              const result = await unavailable;
-              assert.equal(result.status(), 403);
-              assert.equal(result.headers()['x-access-receipt'], undefined);
+              const refusal = await first.page.evaluate(async () => {
+                const csrf =
+                  document.querySelector<HTMLMetaElement>(
+                    'meta[name="csrf"]',
+                  )!.content;
+                const response = await fetch('/read', {
+                  method: 'POST',
+                  credentials: 'same-origin',
+                  signal: AbortSignal.timeout(10000),
+                  headers: {
+                    'content-type': 'application/json',
+                    'x-contact-csrf': csrf,
+                  },
+                  body: '{}',
+                });
+                return {
+                  status: response.status,
+                  receipt: response.headers.get('x-access-receipt'),
+                  body: await response.text(),
+                };
+              });
+              assert.equal(refusal.status, 403);
+              assert.equal(refusal.receipt, null);
               assert.ok(
-                !(await result.body()).includes(Buffer.from('%PDF-')),
+                !refusal.body.includes('%PDF-'),
                 'audit failure delivered PDF bytes',
               );
+              checkpoint('checking the audit count after the refused read');
               assert.equal(await f.events(invited.claims.grant, 'disclose'), 0);
             } finally {
+              checkpoint('restoring the audit store');
               await f.pool.query(
                 'DROP TRIGGER deny_disclosure ON platform.contact_access_events',
               );

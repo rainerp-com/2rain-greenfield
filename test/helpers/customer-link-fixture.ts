@@ -91,6 +91,7 @@ export async function withCustomerLink<T>(
       });
       const reader = new pg.Pool({
         connectionString: db('north_star_contact'),
+        statement_timeout: 10000,
       });
       try {
         return await run(
