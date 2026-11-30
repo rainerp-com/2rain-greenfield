@@ -8,6 +8,7 @@ export declare const FAMILY_SUFFIXES: readonly (readonly [
 export declare const FAMILY_EXCEPTIONS: Readonly<Record<string, RungFamily>>;
 export interface RungLadder {
   readonly literal: number | undefined;
+  readonly registeredSurfaces: ReadonlySet<string>;
   readonly rungs: ReadonlyMap<string, { file: string; value: number }>;
   readonly surfaceMinimum: number;
   readonly top: ReadonlyMap<RungFamily, number>;

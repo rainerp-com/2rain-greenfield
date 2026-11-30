@@ -212,6 +212,12 @@ export function familyOf(name, value, base) {
   // A plain _READER/_FLOOR: surface by the historical convention, but only
   // when its value can only be a surface rung; otherwise name the family.
   if (base === undefined) return 'surface';
+  // Another family's maximum may grow past an already registered surface.
+  if (
+    base.rungs.get(name)?.value === value &&
+    base.registeredSurfaces.has(name)
+  )
+    return 'surface';
   const others = Math.max(
     0,
     ...['operation', 'query', 'agent'].map(
@@ -225,10 +231,15 @@ export function familyOf(name, value, base) {
 }
 
 function baseLadder(root, base) {
-  const rungs = scan(
-    baseFiles(root, base, RUNG_DIRECTORY).filter(rungSource),
-    (file) => baseFile(root, base, file),
-  );
+  const files = baseFiles(root, base, RUNG_DIRECTORY).filter(rungSource);
+  const registry = `${RUNG_DIRECTORY}/reader-rungs.ts`;
+  const source = files.includes(registry) ? baseFile(root, base, registry) : '';
+  const entries =
+    /^export const SURFACE_READER_RUNGS = rungTable\(\{\n((?: {2}[A-Z][A-Z0-9_]*,\n)+)\}\);$/mu.exec(
+      source,
+    );
+  const registeredSurfaces = new Set(entries?.[1].match(/[A-Z][A-Z0-9_]*/gu));
+  const rungs = scan(files, (file) => baseFile(root, base, file));
   const top = new Map();
   let surfaceMinimum = Infinity;
   for (const [name, { value }] of rungs) {
@@ -240,7 +251,7 @@ function baseLadder(root, base) {
   if (literal !== undefined) {
     top.set('surface', Math.max(top.get('surface') ?? 0, literal));
   }
-  return { literal, rungs, surfaceMinimum, top };
+  return { literal, registeredSurfaces, rungs, surfaceMinimum, top };
 }
 
 /** Pure plan. Throws RenumberRefusal; writes nothing. */
