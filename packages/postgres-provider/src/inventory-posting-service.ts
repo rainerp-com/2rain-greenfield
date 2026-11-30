@@ -1773,11 +1773,14 @@ export class PostgresInventoryPostingService {
         parsed.effectiveAt,
       );
 
-      await client.query('SELECT platform.stock_check_fresh($1,$2,$3)', [
-        parsed.legalEntityId,
-        posting.postingRole,
-        legacyApproval?.grantId ?? null,
-      ]);
+      await client.query(
+        'SELECT north_star_internal.stock_check_fresh($1,$2,$3)',
+        [
+          parsed.legalEntityId,
+          posting.postingRole,
+          legacyApproval?.grantId ?? null,
+        ],
+      );
       if (legacyApproval && !isDocumentPosting(posting)) {
         const human =
           actorEnvelope.actor.approvingHumanId ??
@@ -1809,7 +1812,8 @@ export class PostgresInventoryPostingService {
           effect: posting.postingRole,
           effectiveAt: parsed.effectiveAt,
           entity: legacyApproval.binding.familyId,
-          lineEntity: family.sourceLineEntityId,
+          lineEntity:
+            family.sourceLineEntityId ?? this.#binding.transactionLine.entityId,
           policyVersion: parsed.authorization.policyVersion,
           roleOption: movementPostingRole(this.#binding, posting.postingRole),
           transactionColumn: this.#binding.movementRelationToTransactionColumn,
@@ -3134,14 +3138,16 @@ function resolvePostingFamilies(
     // The legacy approval carries the released source and line types.
     uniqueEntity(declaration.sourceEntitySuffix);
     const companionDeclaration = declaration.companion;
-    const sourceLineEntityId = uniqueEntity(
-      companionDeclaration?.sourceLineEntitySuffix ??
-        'inventory_transaction_line',
-    ).entityId;
     families.set(
       key,
       Object.freeze({
-        sourceLineEntityId,
+        ...(companionDeclaration
+          ? {
+              sourceLineEntityId: uniqueEntity(
+                companionDeclaration.sourceLineEntitySuffix,
+              ).entityId,
+            }
+          : {}),
         capabilityId: declaration.capabilityId,
         companion:
           companionDeclaration === null

@@ -134,7 +134,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
           AND m.revoked_at IS NULL AND role.revoked_at IS NULL AND g.revoked_at IS NULL
           AND (g.permission_id,g.resource_id)=(need,op#>>'{stockBinding,familyId}'))))
 $$;
-CREATE FUNCTION platform.stock_check_fresh(c uuid,effect text,grant_key uuid) RETURNS void
+CREATE FUNCTION north_star_internal.stock_check_fresh(c uuid,effect text,grant_key uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   IF EXISTS (SELECT FROM platform.stock_accounting_companies b WHERE (tenant_id,environment_id,company_id)=
     (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)
@@ -197,7 +197,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   IF route IS NULL OR NOT north_star_internal.stock_route_permitted(a.release_id,route,a.company_id) OR (image->>'transaction')::uuid IS DISTINCT FROM tx OR jsonb_typeof(image->'lines') IS DISTINCT FROM 'object'
     THEN RAISE EXCEPTION 'stockAccounting.approvalRequired'; END IF;
   effect:=route#>>'{stockBinding,effect}';
-  PERFORM platform.stock_check_fresh(a.company_id,effect,g);
+  PERFORM north_star_internal.stock_check_fresh(a.company_id,effect,g);
   SELECT EXISTS (SELECT FROM platform.stock_accounting_companies WHERE (tenant_id,environment_id,company_id)=(t,e,a.company_id)) INTO enrolled;
   storage:=north_star_internal.ledger_release_projection(a.release_id,'northstar.compiler:projection-family.storage-target');
   SELECT v->>'physicalTableName' INTO STRICT header_table FROM jsonb_array_elements(storage->'entities') v WHERE v->>'entityId'=route#>>'{stockBinding,familyId}';
@@ -279,9 +279,9 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   RETURN CASE WHEN answer IS NOT NULL THEN jsonb_build_object('facts',answer,'minorUnits',
     (SELECT jsonb_object_agg(currency_code,minor_unit) FROM platform.ledger_currencies)) END; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.stock_route_permitted(uuid,jsonb,uuid),north_star_internal.stock_cutover_key(uuid,uuid,uuid),north_star_internal.stock_enrol_company(uuid,uuid,uuid),
-  north_star_internal.stock_movement_complete(),north_star_internal.stock_legacy_receipt(),platform.stock_check_fresh(uuid,text,uuid),
+  north_star_internal.stock_movement_complete(),north_star_internal.stock_legacy_receipt(),north_star_internal.stock_check_fresh(uuid,text,uuid),
   platform.stock_attest_legacy(uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,text,jsonb),platform.stock_finish_legacy(uuid,uuid,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.stock_movement_complete() TO north_star_module_materializer;
-GRANT EXECUTE ON FUNCTION platform.stock_check_fresh(uuid,text,uuid) TO north_star_module_runtime;
+GRANT EXECUTE ON FUNCTION north_star_internal.stock_check_fresh(uuid,text,uuid) TO north_star_module_runtime;
 GRANT EXECUTE ON FUNCTION platform.stock_finish_legacy(uuid,uuid,uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.stock_attest_legacy(uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,text,jsonb) TO north_star_approval_issuer;

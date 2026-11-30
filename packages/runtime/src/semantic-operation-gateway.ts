@@ -130,8 +130,8 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   readonly booking?: BookingOperationBinding;
   /** OPEN-ITEM-1: the compiled binding an issue or apply executes by. */
   readonly openItem?: OpenItemOperationBinding;
-  /** DOCUMENT-POSTING: the released document-posting binding. */
   readonly stockBinding?: StockAccountingBinding;
+  /** DOCUMENT-POSTING: the released document-posting binding. */
   readonly documentPosting?: DocumentPostingBinding;
   readonly effect: {
     readonly capability: {
@@ -566,7 +566,8 @@ export class SemanticOperationMediationAuthority {
         : {}),
       grantId:
         isRegisteredCapabilityOperation(definition) &&
-        (declaresDocumentStock(definition) ||
+        (definition.stockBinding !== undefined ||
+          declaresDocumentStock(definition) ||
           this.singleUseCapabilities.has(definition.effect.capability.targetId))
           ? randomUUID()
           : null,
