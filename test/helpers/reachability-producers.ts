@@ -65,6 +65,7 @@ export const reachabilityProducers = [
     'test/unit/language-coverage-credit.test.ts',
     'test/unit/line-logical-field.test.ts',
     'test/unit/line-rows.test.ts',
+    'test/unit/line-fill.test.ts',
     'test/unit/line-totals.test.ts',
     'test/unit/derived-chains.test.ts',
     'test/unit/derived-value-member.test.ts',

@@ -42,6 +42,7 @@ import {
 } from './constants.js';
 import { calculatedDisplayFieldSchema } from './calculated-display-schema.js';
 import { formulaValidationRuleSchema } from './formula-validation-schema.js';
+import { lineFillSchema } from './line-fill-schema.js';
 import { lineTotalsSchemas } from './line-totals-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
@@ -3446,6 +3447,11 @@ const v6NormalizedShape = {
   workflows,
   formulaRules,
   calculatedDisplayFields,
+  lineFills: z
+    .array(lineFillSchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...lineTotals,
   ...openItems,
   ...documentTaxes,
@@ -3598,6 +3604,11 @@ const v6AuthoredShape = {
   workflows,
   formulaRules,
   calculatedDisplayFields,
+  lineFills: z
+    .array(lineFillSchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...lineTotals,
   ...openItems,
   ...documentTaxes,
