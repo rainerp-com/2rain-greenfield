@@ -251,13 +251,8 @@ test(
             'succeeded',
             JSON.stringify(northLine),
           );
-          // Naming South, the company policy refuses; naming North under
-          // South's order, the parent relation contract refuses.
-          for (const [company, code] of [
-            [south, 'SEMANTIC_OPERATION_POLICY_DENIED'],
-            [COMPANY, 'MODULE_RELATION_VIOLATION'],
-          ] as const) {
-            const crossedWrite = await createLine(company, southern, {
+          const refusedLine = (company: string, parent: string) =>
+            createLine(company, parent, {
               number: '4',
               task: 'Crossed line',
               rate: '1',
@@ -266,12 +261,16 @@ test(
               (error: Error & { code?: string }) =>
                 `${String(error.code)} ${error.message}`,
             );
-            assert.match(
-              crossedWrite,
-              new RegExp(`^${code} `, 'u'),
-              `a North line was written under South's order (${company})`,
-            );
-          }
+          assert.match(
+            await refusedLine(south, southern),
+            /^SEMANTIC_OPERATION_POLICY_DENIED /u,
+          );
+          const missingParent = await refusedLine(COMPANY, randomUUID());
+          assert.equal(
+            missingParent,
+            'MODULE_RELATION_TARGET_NOT_FOUND relation target was not found',
+          );
+          assert.equal(await refusedLine(COMPANY, southern), missingParent);
 
           // Reading: the work order's page lists its lines with the header's
           // code, and only North's.
