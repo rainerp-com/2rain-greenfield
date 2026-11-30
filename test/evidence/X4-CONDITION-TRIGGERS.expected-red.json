@@ -286,12 +286,12 @@
         {
           "file": "test/postgres/workflow-condition.test.ts",
           "name": "F3: a backfill under an unrelated write is a visible gap, never an edge at that write",
-          "expected": "Expected values to be strictly deep-equal:"
+          "expected": "a backfilled value fired as an unrelated write"
         },
         {
           "file": "test/unit/workflow-condition-replay.test.ts",
           "name": "A3/F3: a value that changed with no document recording it is a gap, never an edge at an unrelated write",
-          "expected": "Expected values to be strictly deep-equal:"
+          "expected": "a backfilled value fired as an unrelated write"
         },
         {
           "file": "test/unit/workflow-condition-replay.test.ts",
