@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "REMERGE-BOT",
+  "entries": [
+    {
+      "name": "remerge-sql-body-unchecked",
+      "claim": "A renumber carrying a change to migration SQL requires a new packet full.",
+      "file": "scripts/check-mechanical-update.mjs",
+      "original": "if (expected !== blob(change.blob))",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/architecture/renumber.test.ts"],
+        "namePattern": "the mechanical exemption refuses an edited SQL body"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/renumber.test.ts",
+          "name": "the mechanical exemption refuses an edited SQL body in a renamed migration",
+          "expected": "an edited SQL body was granted the mechanical exemption"
+        }
+      ]
+    }
+  ]
+}

@@ -1,9 +1,110 @@
+import { execFileSync } from 'node:child_process';
+import { checkMechanicalUpdate } from './check-mechanical-update.mjs';
+import { exactFull } from './check-merge-window.mjs';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import console from 'node:console';
 import { git } from '../.github/scripts/ci-selection.mjs';
 import { buildModeSwitch } from './build-mode.mjs';
+
+// The ordinary CI call checks declarations (including pending on queue refs).
+// At packet readiness we can also authenticate the completed run, without
+// asking a running full to prove its own future conclusion.
+function remergeFull(branch, head, record) {
+  if (!branch || branch.startsWith('-') || !/^[0-9a-f]{40}$/u.test(head ?? ''))
+    throw new Error(
+      'usage: --remerge-full <branch> <head SHA> [packet record path]',
+    );
+  const repo = 'rainerp-com/2rain-greenfield';
+  const gh = (...args) =>
+    JSON.parse(
+      execFileSync('gh', args, {
+        encoding: 'utf8',
+        maxBuffer: 32 * 1024 * 1024,
+      }),
+    );
+  // Include non-green runs. A superseded green must never mask a newer failure.
+  // A PR promotion can share the branch but tests a synthetic merge SHA.
+  const runs = gh(
+    'run',
+    'list',
+    '-R',
+    repo,
+    '--workflow',
+    'ci.yml',
+    '--branch',
+    branch,
+    '--event',
+    'workflow_dispatch',
+    '--limit',
+    '100',
+    '--json',
+    'databaseId,headSha,displayTitle',
+  );
+  const candidate = runs.find(
+    (run) => run.displayTitle === `CI full · ${run.headSha}`,
+  );
+  if (!candidate) throw new Error('No full dispatch for this packet');
+  const endpoint = `repos/${repo}/actions/runs/${candidate.databaseId}`;
+  const run = gh('api', endpoint);
+  if (
+    run.path !== '.github/workflows/ci.yml' ||
+    run.head_branch !== branch ||
+    run.display_title !== `CI full · ${run.head_sha}` ||
+    run.conclusion !== 'success'
+  )
+    throw new Error(
+      `Latest packet full is ${run.conclusion ?? run.status}: ${run.html_url}`,
+    );
+  const jobs = gh(
+    'api',
+    '--paginate',
+    '--slurp',
+    `${endpoint}/attempts/${run.run_attempt}/jobs?per_page=100`,
+  ).flatMap((page) => page.jobs);
+  if (!exactFull(run, candidate.headSha, jobs))
+    throw new Error(
+      'Missing successful full reachability on the cited attempt',
+    );
+  if (record !== undefined) {
+    if (!/^docs\/execution\/packets\/[^/]+\.md$/u.test(record))
+      throw new Error('Expected a packet record path');
+    const text = git('show', `${head}:${record}`);
+    const declarations = text
+      .split('\n')
+      .filter((line) => line.startsWith('CI tier:'));
+    const citation =
+      /^CI tier: full https:\/\/github\.com\/(?:AnserBeg|rainerp-com)\/2rain-greenfield\/actions\/runs\/([1-9]\d*)(?:\/attempts\/([1-9]\d*))?$/u.exec(
+        declarations[0],
+      );
+    if (
+      declarations.length !== 1 ||
+      citation?.[1] !== String(run.id) ||
+      (citation[2] && citation[2] !== String(run.run_attempt))
+    )
+      throw new Error(`${record} does not cite the verified full run`);
+  }
+  if (head !== run.head_sha) checkMechanicalUpdate(run.head_sha, head);
+  return run.html_url;
+}
+
+if (process.argv.length > 2) {
+  try {
+    if (
+      process.argv[2] !== '--remerge-full' ||
+      ![5, 6].includes(process.argv.length)
+    )
+      throw new Error(
+        'Expected --remerge-full <branch> <head SHA> [packet record path]',
+      );
+    console.log(remergeFull(...process.argv.slice(3)));
+    process.exit(0);
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+}
 
 // The repository moved from AnserBeg to rainerp-com; run URLs under either owner
 // (exactly those two) are valid, and rainerp-com is the canonical form.

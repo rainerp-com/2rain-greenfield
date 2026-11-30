@@ -32,7 +32,7 @@ cleanup() {
 
 # Keep the merge and both renumberers in one commit. A refusal discards all edits.
 prepare_merge() {
-  local before path status
+  local before path status moved=false
   git -c rerere.enabled=false merge --no-edit --no-commit --no-ff "$base" || {
     status=$?
     git diff --name-only --diff-filter=U -z > "$tmp/conflicts"
@@ -45,13 +45,19 @@ prepare_merge() {
     exit 10
   }
   before=$(git write-tree)
+  # The renumberers scan and rewrite text files. Never follow a packet symlink
+  # out of the detached worktree, or execute a renumberer supplied by the packet.
+  if git ls-tree -r "$before" | sed -n '/^120000 /p' | grep . >&2; then
+    echo 'Renumbering a tree containing symlinks requires review.' >&2
+    exit 11
+  fi
   local tool
   local -a args
   for tool in renumber-migrations renumber-rungs; do
     args=(--base origin/main)
     # On an already up-to-date branch there may be no prior merge into the packet.
     if [[ $tool == renumber-rungs ]]; then args+=(--branch "$published"); fi
-    if node "scripts/$tool.mjs" "${args[@]}" > "$tmp/$tool"; then
+    if node "$root/scripts/$tool.mjs" "${args[@]}" > "$tmp/$tool"; then
       cat "$tmp/$tool"
     else
       status=$?
@@ -67,6 +73,12 @@ prepare_merge() {
       exit 11
     fi
   done < "$tmp/edits"
+  if grep -q '^renamed:' "$tmp/renumber-migrations" || grep -q '^moved:' "$tmp/renumber-rungs"; then
+    moved=true
+    # Both renumberers rewrite the exact stems/declarations in the manifests.
+    # The live-target test reads migrations and controls relative to cwd.
+    node --experimental-strip-types --test "$root/test/architecture/expected-red-live-target.test.ts" || exit 11
+  fi
   # git mv has already staged renames. Stage just the remaining tracked rewrites.
   git diff --name-only -z > "$tmp/unstaged"
   if [[ -s "$tmp/unstaged" ]]; then
@@ -74,6 +86,15 @@ prepare_merge() {
   fi
   if git rev-parse -q --verify MERGE_HEAD >/dev/null || ! git diff --cached --quiet; then
     git commit -m "merge(main): re-merge $(git rev-parse --short "$base"); renumber migrations/rungs (remerge bot)" -m "Packet: ${branch##*/}"
+    if $moved; then
+      # Validate all mutation subjects at the committed filenames before pushing.
+      node --input-type=module -e '
+        const { loadManifests } = await import(process.argv[1])
+        const { problems } = loadManifests(process.cwd())
+        for (const problem of problems) console.error(problem)
+        process.exitCode = Number(problems.length > 0)
+      ' "$root/test/helpers/expected-red.mjs" || exit 11
+    fi
     push_head
   fi
 }
@@ -151,8 +172,32 @@ full_ci() {
   wait_run FULL
 }
 
+copy_snapshots() {
+  local dir=$1 path
+  gh run download "$run_id" -R "$repo" -n "$artifact" -D "$dir"
+  while IFS= read -r path; do
+    case $path in db/schema.snapshot.json|test/postgres/fresh-tenant-full-replay-schema.snapshot.json) ;; *) die "Unknown snapshot: $path" ;; esac
+    [[ -f "$dir/$path" && ! -L "$dir/$path" && ! -L $path ]] || die "Missing or invalid snapshot: $path"
+    cp -- "$dir/$path" "$path"
+    git add -- "$path"
+  done <<< "$paths"
+}
+
 refresh_snapshots() {
-  local report paths path run_id= state artifact="schema-snapshots-$published"
+  local report paths run_id= state source=$published parent subject artifact
+  # A citation or snapshot commit does not change the generator's inputs.
+  # On retry, recover the evidence for the SHA actually dispatched.
+  while [[ $(git rev-list --parents -1 "$source" | wc -w) == 2 ]]; do
+    parent=$(git rev-parse "$source^")
+    subject=$(git log -1 --format=%s "$source")
+    if [[ $subject == 'chore(db): regenerate re-merge schema snapshots' ]]; then
+      git diff --quiet "$parent" "$source" -- . ':(exclude)db/schema.snapshot.json' ':(exclude)test/postgres/fresh-tenant-full-replay-schema.snapshot.json' || break
+    else
+      git diff --quiet "$parent" "$source" -- . ':(exclude)docs/execution/packets/*.md' || break
+    fi
+    source=$parent
+  done
+  artifact="schema-snapshots-$source"
   report=$(sed -n 's/^regenerate \(.*\) from CI .*$/\1/p' "$tmp/renumber-migrations")
   if [[ -n $report ]]; then
     paths=${report// and /$'\n'}
@@ -160,8 +205,8 @@ refresh_snapshots() {
     # The CLI omits its regenerate line when migration names already follow main.
     # Also cover a retry after the merge was pushed but before snapshot download.
     if git diff --quiet "$base" HEAD -- db/migrations &&
-       git diff --quiet HEAD^1 HEAD -- db/migrations; then return; fi
-    paths=$(node --input-type=module -e 'import { SNAPSHOTS } from "./scripts/renumber-migrations.mjs"; console.log(SNAPSHOTS.join("\n"))')
+       git diff --quiet "$source^1" "$source" -- db/migrations; then return; fi
+    paths=$(cd "$root" && node --input-type=module -e 'import { SNAPSHOTS } from "./scripts/renumber-migrations.mjs"; console.log(SNAPSHOTS.join("\n"))')
   fi
   # A retry can resume a finished evidence dispatch even before full CI finishes.
   if [[ $initial == "$published" ]]; then
@@ -172,15 +217,16 @@ refresh_snapshots() {
       if [[ $state != $'completed\tsuccess\t.github/workflows/evidence.yml\tworkflow_dispatch\tmain\t'* ]]; then run_id=; fi
     fi
   fi
-  if [[ -z $run_id ]]; then dispatch evidence.yml --ref main -f mode=snapshots -f "ref=$published"; fi
+  if [[ -z $run_id ]]; then dispatch evidence.yml --ref main -f mode=snapshots -f "ref=$source"; fi
   wait_run SNAPSHOTS
-  gh run download "$run_id" -R "$repo" -n "$artifact" -D "$tmp/artifact"
-  while IFS= read -r path; do
-    case $path in db/schema.snapshot.json|test/postgres/fresh-tenant-full-replay-schema.snapshot.json) ;; *) die "Unknown snapshot: $path" ;; esac
-    [[ -f "$tmp/artifact/$path" && ! -L "$tmp/artifact/$path" && ! -L $path ]] || die "Missing or invalid snapshot: $path"
-    cp -- "$tmp/artifact/$path" "$path"
-    git add -- "$path"
-  done <<< "$paths"
+  copy_snapshots "$tmp/artifact"
+  if [[ $source != "$published" ]] && ! git diff --cached --quiet; then
+    # A snapshot change must be reproducible from its immediate parent.
+    artifact="schema-snapshots-$published"
+    dispatch evidence.yml --ref main -f mode=snapshots -f "ref=$published"
+    wait_run SNAPSHOTS
+    copy_snapshots "$tmp/current-artifact"
+  fi
   if ! git diff --cached --quiet; then
     git commit -m 'chore(db): regenerate re-merge schema snapshots' -m "Packet: ${branch##*/}"
     push_head
@@ -211,47 +257,65 @@ update_record() {
   find_record
   [[ -n $record ]] || return 0
   [[ ! -L $record ]] && ! protected_path "$record" || die "Protected record path: $record"
-  local lines=() cited state
+  local lines=()
   mapfile -t lines < <(grep -E "$full_line" "$record")
   (( ${#lines[@]} )) || return 0
   (( ${#lines[@]} == 1 )) || die "Multiple full citations in $record"
-  [[ ${lines[0]} != "CI tier: full $url" ]] || return 0
-  # A citation commit points to the preceding full. Its own full cannot be
-  # cited in its contents without changing its SHA again.
-  if [[ $(git log -1 --format=%s) == 'docs(execution): cite the re-merge full' &&
-        $(git diff --name-only HEAD^ HEAD) == "$record" ]]; then
-    cited=${lines[0]%%/attempts/*}
-    state=$(run_state "${cited##*/}")
-    if [[ $state == $'completed\tsuccess\t'"$(full_binding "$branch" "$(git rev-parse HEAD^)")" ]]; then return 0; fi
+  if [[ ${lines[0]} == "CI tier: full $url" ]]; then
+    url=$(verify_full "$record")
+    return
   fi
   replace_full_line "$url" < "$record" > "$tmp/record.md"
   cat "$tmp/record.md" > "$record"
   git add -- "$record"
   git commit -m 'docs(execution): cite the re-merge full' -m "Packet: ${branch##*/}"
   push_head
-  locate_full
-  full_ci
+  # The citation-only commit is itself in the verified first-parent range.
+  url=$(verify_full "$record")
+}
+
+verify_full() {
+  node "$root/scripts/check-record-ci-tier.mjs" --remerge-full "$branch" "$published" "$@"
+}
+
+check_pr() {
+  local current
+  current=$(gh pr view "$pr" -R "$repo" --json headRefName,headRefOid,isCrossRepository,state,baseRefName \
+    --jq 'select(.state == "OPEN" and (.isCrossRepository | not) and .baseRefName == "main") | [.headRefName,.headRefOid] | @tsv')
+  [[ $current == "$branch"$'\t'"$published" ]] || die "PR #$pr no longer targets main from $branch at $published"
 }
 
 main() {
-  if ! { [[ $# == 1 ]] || [[ $# == 3 && $2 == --pr && $3 =~ ^[1-9][0-9]*$ ]]; }; then
-    die 'usage: scripts/remerge-packet.sh <packet-branch> [--pr <n>]'
-  fi
-  branch=$1
+  local usage='usage: scripts/remerge-packet.sh <packet-branch> [--pr <n>] [--requeue-ready]'
+  local pr= ready=false
+  branch=
+  while (($#)); do
+    case $1 in
+      --requeue-ready) ready=true ;;
+      --pr)
+        [[ -z $pr && ${2:-} =~ ^[1-9][0-9]*$ ]] || die "$usage"
+        pr=$2
+        shift ;;
+      *) [[ -z $branch && $1 != -* ]] || die "$usage"; branch=$1 ;;
+    esac
+    shift
+  done
   valid_target "$branch" || die "Invalid packet branch: $branch"
   root=$(git rev-parse --show-toplevel)
   # Hooks may export checkout/index overrides. Let each worktree select its own.
   unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
   cd "$root"
   repo=$(gh repo view "$(git remote get-url origin)" --json nameWithOwner --jq .nameWithOwner)
-  if [[ $# == 3 ]]; then
-    local pr_branch
-    pr_branch=$(gh pr view "$3" -R "$repo" --json headRefName,isCrossRepository,state --jq 'select(.state == "OPEN" and (.isCrossRepository | not)) | .headRefName')
-    [[ $pr_branch == "$branch" ]] || die "PR #$3 does not have $repo:$branch as its open head"
-  fi
+  [[ $repo == rainerp-com/2rain-greenfield ]] || die "Unexpected origin repository: $repo"
   git fetch --no-tags origin "refs/heads/main:refs/remotes/origin/main" "refs/heads/$branch:refs/remotes/origin/$branch"
   base=$(git rev-parse refs/remotes/origin/main)
   published=$(git rev-parse "refs/remotes/origin/$branch")
+  if $ready && [[ -z $pr ]]; then
+    pr=$(gh pr list -R "$repo" --state open --base main --head "$branch" --json number,isCrossRepository \
+      --jq 'map(select(.isCrossRepository | not)) | if length == 1 then .[0].number else empty end')
+    [[ -n $pr ]] || die "Expected one open PR from $branch to main"
+  fi
+  if [[ -n $pr ]]; then check_pr; fi
   local initial=$published
   tmp=$(mktemp -d -- "$(realpath "${TMPDIR:-/tmp}")/remerge-packet.XXXXXXXX")
   trap cleanup EXIT
@@ -270,9 +334,28 @@ main() {
     # The artifact may have changed HEAD, or a full may have started during regeneration.
     locate_full
   fi
-  full_ci
+  if [[ -n $run_id && $full_result == pending ]]; then
+    full_ci
+    url=$(verify_full)
+  elif url=$(verify_full); then
+    printf 'FULL %s success\n' "$url"
+  else
+    # An exact run with insufficient evidence cannot certify a retry.
+    run_id=
+    full_ci
+    url=$(verify_full)
+  fi
   update_record
   assert_remote_head "$published"
+  if $ready; then
+    check_pr
+    [[ -n $record ]] && ! grep -Eq '^CI tier: pending ' "$record" || die "Queue requires a packet record with a run URL"
+    [[ $(grep -Ec "^CI tier: (quick|full) https://github\.com/(AnserBeg|rainerp-com)/2rain-greenfield/actions/runs/[1-9][0-9]*(/attempts/[1-9][0-9]*)?$" "$record") == 1 ]] || die "Queue requires exactly one CI citation"
+    local remote_main
+    remote_main=$(git ls-remote --exit-code --heads origin refs/heads/main)
+    [[ ${remote_main%%$'\t'*} == "$base" ]] || die 'Main advanced during the re-merge. Retry.'
+    printf 'REQUEUE_READY %s\n' "$pr"
+  fi
   printf '%s %s %s\n' "$branch" "$published" "$url"
 }
 

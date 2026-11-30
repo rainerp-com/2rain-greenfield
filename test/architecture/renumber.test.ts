@@ -80,6 +80,8 @@ const sql = (body: string) => `CREATE TABLE ${body} (id int);\n`;
 /** main gained 0003_main_side while the packet carried 0003_packet + 0004_packet_two. */
 function migrationCollision(t: { after: (fn: () => void) => void }) {
   const fixture = tree(t, {
+    [RUNTIME_FILE]: '// No legacy surface maximum.\n',
+    [`${RUNG_DIRECTORY}/registry.ts`]: 'export {};\n',
     'db/migrations/0001_a.sql': sql('a'),
     'db/migrations/0002_b.sql': sql('b'),
   });
@@ -528,5 +530,100 @@ test('BUILD-MODE-2 rungs: every rung on this tree has a family, and the ladder n
   assert.match(
     readFileSync('packages/runtime/src/request-runtime-view.ts', 'utf8'),
     /maximumSupportedVersion: SURFACE_READER_MAXIMUM,/u,
+  );
+});
+
+test('a re-merge replays both parents and the exact migration and control rewrites', (t) => {
+  const fixture = migrationCollision(t);
+  const tested = fixture.run('rev-parse', 'HEAD^1');
+  fixture.run(
+    'update-ref',
+    'refs/remotes/origin/main',
+    fixture.run('rev-parse', 'main'),
+  );
+  const verify = (head: string) =>
+    spawnSync(
+      process.execPath,
+      [resolve('scripts/check-mechanical-update.mjs'), tested, head],
+      { cwd: fixture.root, encoding: 'utf8' },
+    );
+  assert.equal(fixture.cli(MIGRATIONS).status, 0);
+  const renumbered = fixture.commit(
+    'renumber the packet and re-point its control',
+  );
+  const pass = verify(renumbered);
+  assert.equal(pass.status, 0, pass.stderr);
+  // The bot puts the renumbering in the merge itself.
+  const merged = fixture.run(
+    'commit-tree',
+    `${renumbered}^{tree}`,
+    '-p',
+    tested,
+    '-p',
+    'main',
+    '-m',
+    'merge and renumber',
+  );
+  assert.equal(verify(merged).status, 0);
+  for (const [path, contents] of Object.entries({
+    [RUNTIME_FILE]: 'export const changed = true;\n',
+    'test/architecture/census.test.ts': '// deleted assertion\n',
+    'test/evidence/P.expected-red.json': '{"entries":[]}\n',
+  })) {
+    fixture.write({ [path]: contents });
+    const edit = fixture.commit('unrelated edit');
+    assert.equal(verify(edit).status, 1, `must require a new full for ${path}`);
+    fixture.run('checkout', '-q', '--detach', renumbered);
+  }
+  // A conflicting merge with a manual resolution is never mechanical.
+  fixture.run('checkout', '-qb', 'next-main', 'main');
+  fixture.write({ [RUNTIME_FILE]: '// changed on main\n' });
+  const nextMain = fixture.commit('change main');
+  fixture.run('update-ref', 'refs/remotes/origin/main', nextMain);
+  fixture.run('checkout', '-q', '--detach', tested);
+  fixture.write({ [RUNTIME_FILE]: '// changed on packet\n' });
+  const conflictHead = fixture.commit('packet edit before full');
+  const manual = fixture.run(
+    'commit-tree',
+    `${conflictHead}^{tree}`,
+    '-p',
+    conflictHead,
+    '-p',
+    nextMain,
+    '-m',
+    'manual resolution',
+  );
+  const conflict = spawnSync(
+    process.execPath,
+    [resolve('scripts/check-mechanical-update.mjs'), conflictHead, manual],
+    { cwd: fixture.root, encoding: 'utf8' },
+  );
+  assert.notEqual(conflict.status, 0);
+});
+
+test('the mechanical exemption refuses an edited SQL body in a renamed migration', (t) => {
+  const fixture = migrationCollision(t);
+  const tested = fixture.run('rev-parse', 'HEAD^1');
+  fixture.run(
+    'update-ref',
+    'refs/remotes/origin/main',
+    fixture.run('rev-parse', 'main'),
+  );
+  assert.equal(fixture.cli(MIGRATIONS).status, 0);
+  fixture.write({ 'db/migrations/0004_packet.sql': sql('different_table') });
+  const edit = fixture.commit('rename with a changed SQL body');
+  const result = spawnSync(
+    process.execPath,
+    [resolve('scripts/check-mechanical-update.mjs'), tested, edit],
+    { cwd: fixture.root, encoding: 'utf8' },
+  );
+  assert.notEqual(
+    result.status,
+    0,
+    'an edited SQL body was granted the mechanical exemption',
+  );
+  assert.match(
+    result.stderr,
+    /Migration body differs: db\/migrations\/0004_packet.sql/u,
   );
 });

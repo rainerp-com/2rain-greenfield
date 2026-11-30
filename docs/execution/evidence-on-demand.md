@@ -160,19 +160,25 @@ from current main with a fresh full run. Watch the main push through completion.
 
 ## Re-merging a packet
 
-Run `scripts/remerge-packet.sh packet/<ID> [--pr <n>]` with Git, Node and an authenticated
-`gh` that returns workflow dispatch URLs. The optional PR number verifies the open PR's
-head branch in this repository. The bot merges main in a detached worktree under
-`$TMPDIR` (default `/tmp`), renumbers migrations and reader rungs, and pushes the packet.
-For migration changes it downloads the SHA-specific PostgreSQL snapshot artifact and
-commits any differences. If the record has a standalone full citation, the bot replaces
-it with the successful run URL and obtains a second full on that citation commit.
-The final line gives the branch, final SHA and its full URL. Repeating the command
-with the same packet and main heads reuses the green run.
+Run `scripts/remerge-packet.sh packet/<ID> [--pr <n>] [--requeue-ready]` from the
+tooling checkout with Git 2.38+, the repository's Node version and an authenticated
+`gh` that returns dispatch URLs. The bot merges main in a detached worktree under
+`$TMPDIR`, runs both renumberers, checks moved expected-red targets and pushes the
+packet. Migration changes use the SHA-specific PostgreSQL snapshot artifact.
 
-`CONFLICT <files>` (exit 10) needs a merge resolution. Exit 11 reports a renumbering
-refusal or a required edit to a protected file. A failed workflow prints its URL and
-returns nonzero. After correcting the cause, rerun the command on the pushed branch.
+At readiness, `node scripts/check-record-ci-tier.mjs --remerge-full <branch> <head-sha> [record-path]`
+checks the latest packet full and its successful reachability job. For an older tested
+head, `node scripts/check-mechanical-update.mjs <tested-sha> <head-sha>` replays each clean
+main merge and renumber, compares SQL bytes modulo exact stems, and checks changed
+snapshots against the artifact for their parent. Record-only updates can cite that
+same run. An unproven change needs a fresh packet full. The queue runs full on its
+own cumulative SHA.
+
+After an ejection, `--requeue-ready` verifies the open PR and prints
+`REQUEUE_READY <number>` for the orchestrator. The last line gives the packet
+branch, final SHA and verified full URL. A retry reuses valid evidence.
+`CONFLICT <files>` (exit 10) needs a merge resolution. Exit 11 reports a refused
+renumber, protected rewrite or stale control. A failed workflow prints its URL.
 
 ## Full history for every control (CI-8)
 
