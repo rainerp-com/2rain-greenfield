@@ -130,7 +130,7 @@ test('hosted card collection settles a declared invoice', async (t) => {
             );
         }
         await books(COMPANY);
-        async function invoice(company = COMPANY) {
+        async function invoice(company: string = COMPANY) {
           const id = randomUUID(),
             child = randomUUID();
           await ok(
@@ -832,6 +832,23 @@ test('hosted card collection settles a declared invoice', async (t) => {
                   [rolled.id],
                 )
               ).rows[0]!;
+              const creditTable = await layout(rolled.id, 'source');
+              assert.match(creditTable, /^[a-z0-9_]+$/u);
+              await assert.rejects(
+                scoped(pools[0]!, account.realm, async (client) => {
+                  await client.query(
+                    'SET LOCAL ROLE north_star_module_runtime',
+                  );
+                  await client.query(
+                    'UPDATE north_star_module."' +
+                      creditTable +
+                      '" SET revision=revision+1 WHERE record_id=$1',
+                    [funded],
+                  );
+                }),
+                /card.protectedReceipt/u,
+                'raw update reached the funded draft after rollback',
+              );
               const priorWorld = worldOver(
                 parent,
                 String(connection.database),

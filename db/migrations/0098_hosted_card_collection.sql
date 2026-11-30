@@ -16,6 +16,7 @@ CREATE TABLE platform.card_collections (
   installation uuid NOT NULL, occurrence uuid PRIMARY KEY DEFAULT gen_random_uuid(), client_key uuid NOT NULL,
   actor uuid NOT NULL, release_id uuid NOT NULL, fence bigint NOT NULL, apply_operation text NOT NULL,
   binding jsonb NOT NULL, invoice uuid NOT NULL, invoice_revision bigint NOT NULL,
+  receipt_table name NOT NULL, recovery_xact xid8,
   receipt uuid NOT NULL DEFAULT gen_random_uuid(), receipt_revision bigint NOT NULL DEFAULT 1,
   party uuid NOT NULL, currency text NOT NULL CHECK(currency='CAD'), minor bigint NOT NULL CHECK(minor BETWEEN 1 AND 99999999),
   posting_day date NOT NULL, posting_digest text NOT NULL CHECK(posting_digest ~ '^[a-f0-9]{64}$'),
@@ -251,8 +252,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     USING t,e,c,col.receipt,(dst->>'counterpartyRelationId')::uuid,amount,'CAD',b#>>'{source,states,draft}',col.posting_day;
   terms:=platform.open_item_post_preview(col.release_id,b#>>'{cardCollection,receiptIssue}',col.receipt,c);
   INSERT INTO platform.card_collections(tenant_id,environment_id,company_id,installation,client_key,actor,release_id,fence,apply_operation,binding,
-    invoice,invoice_revision,receipt,party,currency,minor,posting_day,posting_digest)
-    VALUES(t,e,c,col.installation,client_request,p,col.release_id,col.fence,operation,b,target,rev,col.receipt,(dst->>'counterpartyRelationId')::uuid,
+    invoice,invoice_revision,receipt,receipt_table,party,currency,minor,posting_day,posting_digest)
+    VALUES(t,e,c,col.installation,client_request,p,col.release_id,col.fence,operation,b,target,rev,col.receipt,l#>>'{source,table}',(dst->>'counterpartyRelationId')::uuid,
       'CAD',(amount*100)::bigint,col.posting_day,terms->>'postingDigest') RETURNING * INTO col;
   PERFORM north_star_internal.card_check_terms(col);
   RETURN col.occurrence; END $$;
@@ -546,6 +547,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   IF src IS NULL THEN src:=north_star_internal.card_item(l->'source',col.receipt,c); END IF;
   day:=north_star_internal.ledger_business_day(c,ev.captured_at);
   IF day IS DISTINCT FROM (src->>'date')::date THEN
+    UPDATE platform.card_collections SET recovery_xact=pg_current_xact_id() WHERE occurrence=col.occurrence;
     EXECUTE format('UPDATE north_star_module.%I SET %I=$5,revision=revision+1 WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4)',
       l#>>'{source,table}',l#>>'{source,day}') USING t,e,c,col.receipt,day; END IF;
   src:=north_star_internal.card_item(l->'source',col.receipt,c);
@@ -575,11 +577,58 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     WHERE (d.tenant_id,d.environment_id,d.company_id,d.entity_id,d.record_id,d.reason_code)=(t,e,c,b#>>'{target,entityId}',target,'openItem.issue');
   RETURN jsonb_build_object('prepare',enabled AND collect AND coalesce(compatible,false),'merchant',manage AND NOT enabled,'queue',collect); END $$;
 
+-- A conditional draft keeps its storage guard when the serving pointer rolls
+-- back to its roles-only parent. Only participating credit tables acquire it.
+CREATE TABLE north_star_internal.card_guard_registry (table_name name PRIMARY KEY);
+REVOKE ALL ON north_star_internal.card_guard_registry FROM PUBLIC;
+CREATE TRIGGER immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON north_star_internal.card_guard_registry
+  FOR EACH STATEMENT EXECUTE FUNCTION platform.refuse_staff_audit_change();
+CREATE FUNCTION north_star_internal.card_guard_tables() RETURNS SETOF name
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT table_name FROM north_star_internal.card_guard_registry ORDER BY table_name
+$$;
+CREATE FUNCTION north_star_internal.card_guard_row() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE col platform.card_collections; BEGIN
+  SELECT * INTO col FROM platform.card_collections WHERE (tenant_id,environment_id,receipt_table,receipt)=(OLD.tenant_id,OLD.environment_id,TG_TABLE_NAME,OLD.record_id);
+  IF NOT FOUND THEN IF TG_OP='DELETE' THEN RETURN OLD; END IF; RETURN NEW; END IF;
+  IF TG_OP='UPDATE' AND (OLD.tenant_id,OLD.environment_id,OLD.legal_entity_id,OLD.record_id,OLD.archived_at)
+    IS NOT DISTINCT FROM (NEW.tenant_id,NEW.environment_id,NEW.legal_entity_id,NEW.record_id,NEW.archived_at) AND (
+    col.recovery_xact=pg_current_xact_id() OR EXISTS(SELECT FROM platform.card_settlements s
+      WHERE s.occurrence=col.occurrence AND s.xmin=pg_current_xact_id()::xid)
+    OR (col.status='booked' AND EXISTS(SELECT FROM platform.open_item_approval_grants g WHERE
+      (g.tenant_id,g.environment_id,g.consumed_xact,g.input->>'recordId')=(col.tenant_id,col.environment_id,pg_current_xact_id(),col.receipt::text)
+      AND g.capability_id IN ('northstar.openitem:capability.open_item_unapply','northstar.openitem:capability.open_item_apply'))))
+    THEN RETURN NEW; END IF;
+  RAISE EXCEPTION 'card.protectedReceipt'; END $$;
+
+CREATE FUNCTION north_star_internal.card_install_guards() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE b jsonb; predecessor uuid; physical name; enrolled name; prior jsonb; BEGIN
+  IF NOT coalesce(jsonb_array_length(platform.document_app(NEW.tenant_id,NEW.environment_id,NEW.activated_release_id)->'cardCollections')>0,false)
+    THEN RETURN NEW; END IF;
+  SELECT previous_release_id INTO STRICT predecessor FROM platform.release_activation_swap_receipts
+    WHERE (tenant_id,environment_id,activation_attempt_id,pointer_id,fence,activated_release_id)=
+    (NEW.tenant_id,NEW.environment_id,NEW.activation_attempt_id,NEW.pointer_id,NEW.fence,NEW.activated_release_id);
+  FOR b IN SELECT op FROM jsonb_array_elements(north_star_internal.ledger_release_projection(NEW.activated_release_id,
+    'northstar.compiler:projection-family.operation-catalog')->'operations') op WHERE op->'openItem' ? 'cardCollection' LOOP
+    prior:=north_star_internal.open_item_post_binding(predecessor,b->>'operationId','northstar.openitem:capability.open_item_apply');
+    IF ((b->'openItem')-'cardCollection') IS DISTINCT FROM (prior-'cardCollection') THEN RAISE EXCEPTION 'card.rolesParentRequired'; END IF;
+    physical:=north_star_internal.card_layout(NEW.activated_release_id,b->'openItem')#>>'{source,table}';
+    INSERT INTO north_star_internal.card_guard_registry VALUES(physical) ON CONFLICT DO NOTHING RETURNING table_name INTO enrolled;
+    IF enrolled IS NOT NULL THEN
+      EXECUTE format('CREATE TRIGGER card_funded_receipt BEFORE DELETE OR UPDATE ON north_star_module.%I
+        FOR EACH ROW EXECUTE FUNCTION north_star_internal.card_guard_row()',physical); END IF; END LOOP;
+  RETURN NEW; END $$;
+CREATE TRIGGER card_install_guards AFTER INSERT ON platform.release_activation_verification_receipts
+  FOR EACH ROW WHEN (NEW.status='SWAPPED_VERIFIED') EXECUTE FUNCTION north_star_internal.card_install_guards();
+
 -- Only the verifier may attest, and only the settlement service may redeem.
 DO $$ DECLARE f regprocedure; BEGIN
   FOR f IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
     WHERE n.nspname IN ('platform','north_star_internal') AND left(p.proname,5)='card_' LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',f); END LOOP; END $$;
+GRANT EXECUTE ON FUNCTION north_star_internal.card_guard_tables() TO north_star_module_materializer,north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.card_recover(uuid,uuid),platform.card_options(uuid,text,uuid),platform.card_propose_merchant(uuid),platform.card_prepare(uuid,text,uuid,bigint,uuid),platform.card_status(uuid,uuid),
   platform.card_review_queue(uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.card_claim(uuid,uuid,uuid,uuid),platform.card_sent(uuid,uuid,uuid,integer,uuid,uuid) TO north_star_workflow_worker;
