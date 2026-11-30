@@ -5211,7 +5211,8 @@ export function assertSalesVerificationCoverage(
     sales_order_line: 17,
     sales_order_shipped: 10,
     // SALES-PARITY: carrier, reference type and reference, then six ship-to lines.
-    shipment: 29,
+    // X14 also verifies the archive restriction on the named consignee.
+    shipment: 30,
     shipment_line: 14,
     // SALES-PARITY (ruling C): the receivables documents.
     customer_invoice: 23,
@@ -5227,6 +5228,14 @@ export function assertSalesVerificationCoverage(
       `the Sales entity ${local} contributes its measured verifier scenarios`,
     );
   }
+  assert.ok(
+    plan.scenarios.some(
+      (scenario) =>
+        scenario.kind === 'archiveRestrict' &&
+        scenario.subjectId === 'northstar.app:relation.shipment_consignee',
+    ),
+    'the Shipment verifier exercises the stored consignee relation',
+  );
   assert.equal(
     plan.scenarios.some(
       (scenario) => scenario.subjectId === APPLICATION_IDS.sales.stateFieldId,
