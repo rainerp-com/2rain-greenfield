@@ -418,61 +418,58 @@ export function lowerBaseProjectionPayloads(
   // G19: a booking class tops the operation ladder.
   // X7: date maths (a derived date, date-time or duration, or two
   // date-times compared) tops it.
-  // X30: a move approval tops the ladder (the compiled effect carries it).
-  // X30 (X17): a declared capability move tops it; then G13's aggregates.
+  // X30 (X17): a declared capability move tops it, then the move approval;
+  // below them, the ladder as before.
+  // G13: a widened aggregate, or a validation reading a total, tops it.
+  const belowApprovals =
+    lineTotals.filteredAggregates ||
+    validatesAggregates(verificationPackageRevision)
+      ? FILTERED_AGGREGATE_OPERATION_READER
+      : lineTotals.dateMaths || comparesDateTimes(verificationPackageRevision)
+        ? DATE_MATHS_OPERATION_READER
+        : hasBookingClasses(verificationPackageRevision)
+          ? BOOKING_CLASS_OPERATION_READER
+          : hasTransitionGuards(verificationPackageRevision)
+            ? TRANSITION_GUARD_OPERATION_READER
+            : lineTotals.chained
+              ? DERIVED_CHAIN_OPERATION_READER
+              : hasOpenItemPostings(verificationPackageRevision)
+                ? OPEN_ITEM_POSTING_READER
+                : declaresDocumentTaxes(verificationPackageRevision)
+                  ? DOCUMENT_TAX_OPERATION_READER
+                  : lineTransitionGuards(verificationPackageRevision).size > 0
+                    ? LINE_TRANSITION_OPERATION_READER
+                    : hasDocumentPosting(verificationPackageRevision)
+                      ? DOCUMENT_POSTING_OPERATION_READER
+                      : declaresOpenItems(verificationPackageRevision)
+                        ? OPEN_ITEM_OPERATION_READER
+                        : lineTotals.derived.size ||
+                            lineTotals.createOnly.size ||
+                            lineTotals.totalled.size ||
+                            zeroComparesStoredMoney(verificationPackageRevision)
+                          ? LINE_TOTALS_OPERATION_READER
+                          : hasRecordTemplateBinding(
+                                verificationPackageRevision,
+                              )
+                            ? RECORD_TEMPLATE_OPERATION_READER
+                            : hasBookingOperations(verificationPackageRevision)
+                              ? bookingReaderFloor(verificationPackageRevision)
+                              : formulaRules
+                                ? requiredFormulaValidationOperationReader(
+                                    formulaRules.bindings.map(
+                                      ({ rule }) => rule,
+                                    ),
+                                  )
+                                : 'operationRoleNarrowings' in
+                                      verificationPackageRevision &&
+                                    verificationPackageRevision.operationRoleNarrowings
+                                  ? 2
+                                  : 1;
   const operationFloor = declaresCapabilityMoves(verificationPackageRevision)
     ? CAPABILITY_MOVE_OPERATION_READER
     : declaresMoveApprovals(verificationPackageRevision)
       ? MOVE_APPROVAL_OPERATION_READER
-      : lineTotals.filteredAggregates ||
-          validatesAggregates(verificationPackageRevision)
-        ? FILTERED_AGGREGATE_OPERATION_READER
-        : lineTotals.dateMaths || comparesDateTimes(verificationPackageRevision)
-          ? DATE_MATHS_OPERATION_READER
-          : hasBookingClasses(verificationPackageRevision)
-            ? BOOKING_CLASS_OPERATION_READER
-            : hasTransitionGuards(verificationPackageRevision)
-              ? TRANSITION_GUARD_OPERATION_READER
-              : lineTotals.chained
-                ? DERIVED_CHAIN_OPERATION_READER
-                : hasOpenItemPostings(verificationPackageRevision)
-                  ? OPEN_ITEM_POSTING_READER
-                  : declaresDocumentTaxes(verificationPackageRevision)
-                    ? DOCUMENT_TAX_OPERATION_READER
-                    : lineTransitionGuards(verificationPackageRevision).size > 0
-                      ? LINE_TRANSITION_OPERATION_READER
-                      : hasDocumentPosting(verificationPackageRevision)
-                        ? DOCUMENT_POSTING_OPERATION_READER
-                        : declaresOpenItems(verificationPackageRevision)
-                          ? OPEN_ITEM_OPERATION_READER
-                          : lineTotals.derived.size ||
-                              lineTotals.createOnly.size ||
-                              lineTotals.totalled.size ||
-                              zeroComparesStoredMoney(
-                                verificationPackageRevision,
-                              )
-                            ? LINE_TOTALS_OPERATION_READER
-                            : hasRecordTemplateBinding(
-                                  verificationPackageRevision,
-                                )
-                              ? RECORD_TEMPLATE_OPERATION_READER
-                              : hasBookingOperations(
-                                    verificationPackageRevision,
-                                  )
-                                ? bookingReaderFloor(
-                                    verificationPackageRevision,
-                                  )
-                                : formulaRules
-                                  ? requiredFormulaValidationOperationReader(
-                                      formulaRules.bindings.map(
-                                        ({ rule }) => rule,
-                                      ),
-                                    )
-                                  : 'operationRoleNarrowings' in
-                                        verificationPackageRevision &&
-                                      verificationPackageRevision.operationRoleNarrowings
-                                    ? 2
-                                    : 1;
+      : belowApprovals;
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
