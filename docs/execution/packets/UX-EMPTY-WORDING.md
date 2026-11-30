@@ -11,8 +11,10 @@
 - Targeted check (Fable, UX-EMPTY-WORDING-check.result.txt): finding 5 was only half fixed. The currency suffix now accepts only stored currency codes (CAD/USD/EUR), so money fields like `charge_per_cup` and `fee_all` keep their words.
 - SPEED-1 fix: the "own list" check behind New now asks the record workspace owner first (that Record surface is bound for row links anyway); the all-Lists scan runs only when the owner does not settle it. Same answer for every List in the app, no ceiling raised.
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46393866772
-Full passed on `f46963438` after merging main `49c9d1e9b` (PR #158). The merge kept both packets’ unit test registrations. TypeScript, lint and all 11 expected-red live-target checks passed locally. No migrations or reader rungs moved.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46425034449
+Full passed on `03b7d9d11` after merging main through `51ce39750` (PR #161). The merge kept the UX-EMPTY-WORDING and re-merge bot unit-test registrations. TypeScript, lint, and all 12 expected-red live-target checks passed locally. The packet adds no migrations or reader rungs.
+
+Catalog and table-behavior browser runs hit fixture shutdown timeouts. The Catalog, table-behavior, and Location fixtures now close their HTTP sockets with the shared helper. All three passed in the 93-test browser job. [Browser job](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46425034449/job/141870030950)
 
 The saved Location view case passed in 1.9 minutes. The three cases in its spec took 6.0 minutes combined, matching the pre-G13 run. The earlier queue timeout did not recur. [Playwright job](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46393866772/job/141763229926) · [Pre-G13 Playwright job](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46350024022/job/141621281007)
 
