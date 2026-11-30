@@ -236,7 +236,7 @@ export function summarizeOpenItems(
 }
 
 export const OPEN_ITEM_DETAIL_QUERY_READER = 13;
-export const OPEN_ITEM_ACCOUNT_SURFACE_READER = 75;
+export const OPEN_ITEM_ACCOUNT_SURFACE_READER = 76;
 export interface RegisteredOpenItemDetail extends OpenItemDetailBinding {
   surfaceId: string;
   queryId: string;
