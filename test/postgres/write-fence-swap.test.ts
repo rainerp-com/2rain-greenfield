@@ -256,6 +256,72 @@ test(
             }
             assert.equal(await fence(), before + 1);
 
+            // G2: the swap acknowledgment and all same-attempt activation
+            // retries are lost. Only the receipt read can reach the kernel.
+            const proven = await createOnly('daily_rate');
+            const beforeProven = await fence();
+            await withSwapAcknowledgmentLost(
+              Number(connection.port),
+              async (proxyPort, cut) => {
+                const disconnected = new pg.Pool({
+                  ...connection,
+                  host: '127.0.0.1',
+                  port: proxyPort,
+                  user: 'north_star_runtime',
+                });
+                disconnected.on('error', () => undefined);
+                disconnected.on('connect', (client) =>
+                  client.on('error', () => undefined),
+                );
+                let sawReceipt = false;
+                const retrying = await openCustomizeService({
+                  databaseUrl,
+                  tenantSlug: 'write-fence-swap',
+                  compiledApplication: compiledApplication as never,
+                  activationKernel: (runtimePool) =>
+                    new (class extends PostgresReleaseActivationService {
+                      override async readSwapEvidence(
+                        ...args: Parameters<
+                          PostgresReleaseActivationService['readSwapEvidence']
+                        >
+                      ) {
+                        const evidence =
+                          await new PostgresReleaseActivationService(
+                            runtimePool,
+                          ).readSwapEvidence(...args);
+                        sawReceipt = evidence === 'SWAPPED';
+                        assert.equal(
+                          args[1].activationAttemptId,
+                          proven.activationAttemptId,
+                        );
+                        // An actual same-ID retry over the cut connection cannot
+                        // confirm; the durable receipt is still decisive.
+                        const retry = await super.activate(...args);
+                        assert.equal(retry.status, 'RECONCILING');
+                        return evidence;
+                      }
+                    })(disconnected),
+                });
+                try {
+                  const outcome = await retrying.service.activate(
+                    proven.change.patchId,
+                  );
+                  assert.ok(
+                    cut() && sawReceipt,
+                    'the lost-ack recovery never saw its swap receipt',
+                  );
+                  assert.deepEqual(outcome, {
+                    status: 'activated',
+                    releaseId: proven.change.releaseId,
+                    releaseRoot: proven.change.releaseRoot,
+                  });
+                  assert.equal(await fence(), beforeProven + 1);
+                } finally {
+                  await retrying.close();
+                  await disconnected.end();
+                }
+              },
+            );
             // (F4) the swap commits; its acknowledgment is lost and the
             // kernel stays unreachable through every retry.
             const lostAcknowledgment = await createOnly('days');
@@ -313,13 +379,14 @@ test(
             for (let i = 0; i < 50 && (await fence()) === beforeLost; i += 1)
               await new Promise((resolve) => setTimeout(resolve, 100));
             assert.equal(await fence(), beforeLost + 1);
-            const confirmed = await settle(
-              service.activate(lostAcknowledgment.change.patchId),
-            );
-            assert.notEqual(
-              codeOf(confirmed),
-              'CUSTOMIZE_ACTIVATION_WAITING',
-              JSON.stringify(confirmed),
+            assert.deepEqual(
+              await service.activate(lostAcknowledgment.change.patchId),
+              {
+                status: 'activated',
+                releaseId: lostAcknowledgment.change.releaseId,
+                releaseRoot: lostAcknowledgment.change.releaseRoot,
+              },
+              'the lost acknowledgment did not recover the exact approved release',
             );
           } finally {
             await opened.close();

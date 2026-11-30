@@ -119,12 +119,12 @@ swapped, the kernel answers `RECONCILING`/retryable and keeps the durable
 five-minute age alarm. Customize retries `activate` with the SAME attempt id at
 250/500/1000/2000 ms. RECONCILING also answers a swap that committed and whose
 acknowledgment was lost (F4), so Customize then reads the attempt's durable
-record (`readSwapEvidence`, under the attempt lock, which an in-flight swap
-holds to its end): only a record with no swap receipt refuses
+record (`readSwapEvidence` locks the attempt at asserted READ COMMITTED, then
+reads its receipt in a later statement): only a record with no swap receipt refuses
 `CUSTOMIZE_ACTIVATION_WAITING` ("Waiting for in-flight changes to finish.
 Nothing was switched yet; activate this change again in a moment."). A swap
-receipt resumes the same attempt; a record that cannot be read, or a resumed
-attempt still reconciling, refuses `CUSTOMIZE_ACTIVATION_UNCONFIRMED` ("We could
+receipt identifies the switched attempt. Customize finishes verification of that
+attempt on its scoped runtime connection. Only an unreadable record refuses `CUSTOMIZE_ACTIVATION_UNCONFIRMED` ("We could
 not confirm whether the switch happened; checking again. ..."). Activating the
 same change again reuses the approval's attempt id.
 

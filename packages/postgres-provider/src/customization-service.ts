@@ -2666,18 +2666,17 @@ export class PostgresCustomizationService {
           'CUSTOMIZE_ACTIVATION_WAITING',
           'Waiting for in-flight changes to finish. Nothing was switched yet; activate this change again in a moment.',
         );
-      if (evidence === 'SWAPPED')
-        activated = await activateWithExactSwapTrigger(
-          admin,
-          kernel,
-          system,
-          activationAttemptId,
-        ).catch(refuseStoredComputationOnRows);
-      if (activated.status === 'RECONCILING')
+      if (evidence === 'UNREADABLE')
         throw new CustomizationServiceRefusal(
           'CUSTOMIZE_ACTIVATION_UNCONFIRMED',
           'We could not confirm whether the switch happened; checking again. Activate this change again in a moment to see its outcome.',
         );
+      // The attempt already switched. Finish its verification through the
+      // scoped runtime connection, as recover() does. Resubmitting the swap
+      // here could lose another acknowledgment and discard the known outcome.
+      activated = await new PostgresReleaseActivationService(
+        this.connection.runtimePool,
+      ).verifyActivation(system, { activationAttemptId });
     }
     if (activated.status !== 'SWAPPED_VERIFIED') {
       throw new CustomizationServiceRefusal(
