@@ -287,6 +287,7 @@ test(
                   orderIds.set(local, created.recordId);
                   const relationId =
                     NS + ':relation.' + local + '_' + spec.target;
+                  const southTarget = targets.get('South' + spec.target)!;
                   const scopedInput = {
                     values: Object.fromEntries(
                       Object.entries(values).map(([key, value]) => [
@@ -295,7 +296,7 @@ test(
                       ]),
                     ),
                     relations: {
-                      [relationId]: targets.get('South' + spec.target)!,
+                      [relationId]: southTarget,
                     },
                   };
                   const peer = await world.invoke(local + '_create', {
@@ -308,18 +309,22 @@ test(
                     'succeeded',
                     'same manager can create the other company’s linked order',
                   );
-                  await assert.rejects(
-                    () =>
-                      world.invoke(local + '_create', {
-                        ...scopedInput,
-                        recordId: randomUUID(),
-                        legalEntityId: COMPANY,
-                      }),
-                    {
-                      code: 'MODULE_RELATION_VIOLATION',
-                      subjectId: relationId,
-                    },
-                  );
+                  for (const targetId of [southTarget, randomUUID()]) {
+                    await assert.rejects(
+                      () =>
+                        world.invoke(local + '_create', {
+                          ...scopedInput,
+                          relations: { [relationId]: targetId },
+                          recordId: randomUUID(),
+                          legalEntityId: COMPANY,
+                        }),
+                      {
+                        code: 'MODULE_RELATION_TARGET_NOT_FOUND',
+                        subjectId: relationId,
+                        message: 'relation target was not found',
+                      },
+                    );
+                  }
                 }
                 if (local === 'customer_invoice')
                   assert.ok(
