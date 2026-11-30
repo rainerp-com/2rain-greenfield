@@ -199,6 +199,24 @@
           "expected": "a job display filter erased occupied time"
         }
       ]
+    },
+    {
+      "name": "dispatch-read-instant",
+      "claim": "The typed diaries use one Booking decision time when a clock step puts a persisted floor ahead of the database clock.",
+      "file": "db/migrations/0098_booking_resource_window.sql",
+      "original": "WHERE (x.tenant_id,x.environment_id)=(t,e) ORDER BY x.decision_floor",
+      "replacement": "WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.entity_id=entity ORDER BY x.decision_floor",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "hold deadline equality"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "hold deadline equality releases occupancy and overdue possession reaches tomorrow",
+          "expected": "typed diaries disagreed about the page read instant"
+        }
+      ]
     }
   ]
 }

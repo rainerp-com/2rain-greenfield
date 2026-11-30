@@ -1,5 +1,6 @@
 CREATE INDEX booking_window_agreed ON platform.booking_commitments USING gist (resource_key,agreed_interval)
   WHERE state IN ('hold','confirmed','inUse','completed','returned');
+CREATE INDEX booking_window_decision_floor ON platform.booking_resources (tenant_id,environment_id,decision_floor DESC);
 CREATE INDEX booking_window_overdue ON platform.booking_commitments (resource_key,upper(occupied_interval))
   WHERE state='inUse';
 
@@ -104,11 +105,10 @@ DECLARE
         WHERE (g->>0 IS NULL OR (g->>0)::uuid=resource_company) AND g->>1=permission AND g->>2=entity)
     ) THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF; END LOOP;
   horizon := tstzrange(from_time,until_time,'[)');
-  SELECT greatest(transaction_timestamp(),max(x.decision_floor)) INTO decision
-    FROM platform.booking_resources x WHERE (x.tenant_id,x.environment_id)=(t,e) AND
-      ((x.entity_id=entity AND x.record_id=ANY(ids)) OR x.resource_key IN
-        (SELECT m.class_key FROM platform.booking_class_members m JOIN platform.booking_resources u ON u.resource_key=m.unit_key
-         WHERE (u.tenant_id,u.environment_id,u.entity_id)=(t,e,entity) AND u.record_id=ANY(ids)));
+  -- All typed queries in this page share one snapshot and one observed Booking time.
+  -- The highest persisted floor handles a backward database clock step.
+  SELECT greatest(transaction_timestamp(),(SELECT x.decision_floor FROM platform.booking_resources x
+    WHERE (x.tenant_id,x.environment_id)=(t,e) ORDER BY x.decision_floor DESC LIMIT 1)) INTO decision;
   blocked_operand := north_star_internal.booking_block_operand(t,e,r,entity);
   statuses := '[]';
   FOREACH rid IN ARRAY ids LOOP

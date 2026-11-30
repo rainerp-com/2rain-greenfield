@@ -253,6 +253,11 @@ test('hold deadline equality releases occupancy and overdue possession reaches t
       slots: [definition.sources[1]!.slotId],
     });
     assert.equal(
+      (await window({}, 2)).readInstant,
+      next.readInstant,
+      'typed diaries disagreed about the page read instant',
+    );
+    assert.equal(
       next.segments[0]?.kind,
       'busy',
       'overdue possession disappeared on the following day',

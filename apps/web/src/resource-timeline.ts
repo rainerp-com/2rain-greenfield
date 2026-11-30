@@ -2,6 +2,7 @@ import {
   type ImmutableJsonValue,
   type RequestRuntimeView,
 } from '@north-star/runtime/request-runtime-view';
+import { CivilCalendar } from '../../../packages/canonical-model/src/civil-calendar.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import type { SurfaceRuntimeGateways } from './surface-runtime.js';
 import type { CompiledSurfaceDefinition } from './surface-contract.js';
@@ -124,14 +125,28 @@ export async function timelineSlots(
     '"></label><button>Go</button></form></nav>';
   const rangeStart = Date.parse(page.start),
     rangeEnd = Date.parse(page.end);
-  const position = (s: string) =>
+  const civilAxis = new CivilCalendar(page.zone);
+  const boundaryOffset = Date.parse('1970-01-01T' + page.boundary + 'Z');
+  const position = (instant: number) =>
     Math.max(
       0,
-      Math.min(
-        1000,
-        (1000 * (Date.parse(s) - rangeStart)) / (rangeEnd - rangeStart),
-      ),
+      Math.min(1000, (1000 * (instant - rangeStart)) / (rangeEnd - rangeStart)),
     );
+  const rectangle = (start: number, end: number, occupied = false) => {
+    if (end <= rangeStart || start >= rangeEnd || end <= start) return '';
+    const left = position(start);
+    return (
+      '<rect x="' +
+      left +
+      '" width="' +
+      Math.max(1, position(end) - left) +
+      '" y="' +
+      (occupied ? 6 : 0) +
+      '" height="' +
+      (occupied ? 3 : 6) +
+      '"/>'
+    );
+  };
   const role = new Map(
     body.sources.flatMap((s) =>
       s.kind === 'bookingSlot' ? [[s.slotId, s.roleLabel] as const] : [],
@@ -150,14 +165,41 @@ export async function timelineSlots(
             label = busy
               ? 'Busy'
               : (entry.facts[body.title.fieldId] ?? entry.ownerId);
-          const start = position(entry.start),
-            end = position(entry.end);
+          const civil = entry.kind === 'interval' && entry.allDay;
+          const start = civil
+            ? civilAxis.resolveBoundary(
+                Date.parse(entry.start + 'T00:00:00Z') + boundaryOffset,
+              )
+            : Date.parse(entry.start);
+          const source = body.sources[0];
+          const inclusive =
+            civil &&
+            source?.kind === 'relatedInterval' &&
+            source.interval.endConvention === 'inclusiveCivil';
+          const end = civil
+            ? civilAxis.resolveBoundary(
+                Date.parse(entry.end + 'T00:00:00Z') +
+                  boundaryOffset +
+                  (inclusive ? 86400000 : 0),
+              )
+            : Date.parse(entry.end);
+          const occupiedRange =
+            entry.kind === 'booking' &&
+            entry.occupiedStart &&
+            (entry.overdue ||
+              entry.occupiedStart !== entry.start ||
+              entry.occupiedEnd !== entry.end)
+              ? rectangle(
+                  Date.parse(entry.occupiedStart),
+                  entry.occupiedEnd ? Date.parse(entry.occupiedEnd) : rangeEnd,
+                  true,
+                )
+              : '';
           const bar =
-            '<svg class="timeline-track" viewBox="0 0 1000 6" preserveAspectRatio="none" aria-hidden="true"><rect x="' +
-            start +
-            '" width="' +
-            Math.max(1, end - start) +
-            '" height="6"/></svg>';
+            '<svg class="timeline-track" viewBox="0 0 1000 9" preserveAspectRatio="none" aria-hidden="true">' +
+            rectangle(start, end) +
+            occupiedRange +
+            '</svg>';
           const details = busy
             ? ''
             : entry.kind === 'booking'
