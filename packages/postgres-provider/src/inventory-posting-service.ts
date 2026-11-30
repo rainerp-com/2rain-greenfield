@@ -1780,12 +1780,15 @@ export class PostgresInventoryPostingService {
         parsed.effectiveAt,
       );
 
+      // The function scan checks cutover before setting write provenance.
       await client.query(
-        'SELECT north_star_internal.stock_check_fresh($1,$2,$3)',
+        `SELECT set_config('north_star.creation_action', $4, true)
+           FROM north_star_internal.stock_check_fresh($1,$2,$3)`,
         [
           parsed.legalEntityId,
           posting.postingRole,
           legacyApproval?.grantId ?? null,
+          action,
         ],
       );
       if (legacyApproval && !isDocumentPosting(posting)) {
@@ -1874,10 +1877,6 @@ export class PostgresInventoryPostingService {
             ordered,
           )
         : null;
-      await client.query(
-        "SELECT set_config('north_star.creation_action', $1, true)",
-        [action],
-      );
       if (!isDocumentPosting(posting))
         await client.query('SAVEPOINT inventory_posting_write');
       let transactionRevision = -1;
