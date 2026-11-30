@@ -11,11 +11,14 @@ export const version = 'v6' as const;
 export const TENANT_LOCAL_PREFIX = 'custom_' as const;
 
 export type CustomizationRefusalCode =
+  | 'CUSTOMIZE_BOOKING_RULE_CONFLICT'
+  | 'CUSTOMIZE_BOOKING_CLASS_CONFLICT'
   | 'CUSTOMIZE_CHOICE_PLATFORM_OWNED'
   | 'CUSTOMIZE_DUPLICATE_LABEL'
   | 'CUSTOMIZE_RECORD_TYPE_EXISTS'
   | 'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET'
   | 'CUSTOMIZE_TARGET_NOT_CHOICE'
+  | 'CUSTOMIZE_POSTING_CONFLICT'
   | 'CUSTOMIZE_TARGET_NOT_FOUND'
   | 'CUSTOMIZE_LIST_VIEW_INVALID'
   | 'CUSTOMIZE_FIELD_NOT_ON_LIST'
@@ -58,14 +61,19 @@ export const LIST_COLUMN_DISPLAY_LIMIT = 16;
 export const RECORD_FIELD_DISPLAY_LIMIT = 48;
 export const RECORD_ACTION_DISPLAY_LIMIT = 24;
 export const RECORD_RELATED_DISPLAY_LIMIT = 4;
+/** SurfaceCompositionSchema.children bounds the datasets on one record page. */
+export const LINE_TABLE_LIMIT = 12;
 
 export function recordTypeEntityId(namespace: string, label: string): string {
   return `${namespace}:entity.${TENANT_LOCAL_PREFIX}${slug(label)}`;
 }
 
 /** The record type `addLineTable` creates for a header's lines. */
-export function lineTableEntityId(headerEntityId: string): string {
-  return `${headerEntityId}_lines`;
+export function lineTableEntityId(
+  headerEntityId: string,
+  additionalLabel?: string,
+): string {
+  return `${headerEntityId}_${additionalLabel === undefined ? 'lines' : slug(additionalLabel)}`;
 }
 
 export function nextOrder(entries: Json[]): number {

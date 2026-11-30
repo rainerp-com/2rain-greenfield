@@ -8,6 +8,18 @@ import {
   type ValidationScalar,
 } from './formula-validation.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
+import {
+  aggregateChildFieldIds,
+  aggregateDeclaration,
+  aggregateReadQuery,
+  aggregateShape,
+  aggregateValueOverNoChildren,
+  bindAggregateFilter,
+  bindAggregateWindow,
+  windowAnchorIds,
+  type CompiledAggregateFilter,
+  type CompiledAggregateWindow,
+} from './filtered-aggregates.js';
 
 export const BUSINESS_DATE_FIELD_ID = 'northstar.runtime:field.business_date';
 export const VALIDATION_KERNEL_VERSION = 'northstar.formula-validation/v1';
@@ -40,6 +52,42 @@ export interface BoundValidationPath {
   readonly readPermissionId: string;
 }
 
+/**
+ * G13: an aggregate of the rule's own record (a total) read as an operand,
+ * with everything the write path needs to compute it in the write: where its
+ * children are, what it computes, its filter and window, and the query whose
+ * grant (in the record's company) decides whether it is readable at all.
+ */
+export interface BoundValidationAggregate {
+  readonly fieldId: string;
+  readonly valueType: FormulaValidationFieldType;
+  readonly childEntityId: string;
+  readonly relationId: string;
+  readonly source: 'lines' | 'link';
+  readonly operator: 'sum' | 'count' | 'min' | 'max';
+  readonly aggregandFieldId?: string;
+  readonly precision: number;
+  readonly scale: number;
+  readonly filter?: CompiledAggregateFilter;
+  readonly window?: CompiledAggregateWindow;
+  readonly readQueryId: string;
+  readonly readPermissionId: string;
+}
+
+/**
+ * X3 A9: evidence present = a published version of a governed `files` field
+ * on the guarded record itself (its declared slot, in its company scope).
+ * `definition` is the field's compiled file policy (field plus categories),
+ * so a version the current policy no longer admits never counts.
+ */
+export interface BoundGuardEvidence {
+  readonly fieldId: string;
+  readonly definition: {
+    readonly fields: readonly unknown[];
+    readonly categories: readonly unknown[];
+  };
+}
+
 export interface BoundFormulaValidation {
   readonly rule: FormulaValidationRule;
   readonly bindingPosition: 'validation';
@@ -55,7 +103,18 @@ export interface BoundFormulaValidation {
   readonly watchedFields: Readonly<Record<string, FormulaValidationFieldType>>;
   readonly watchedRelationIds?: readonly string[];
   readonly paths?: readonly BoundValidationPath[];
+  /** G13: the totals of the record the rule reads (never watched). */
+  readonly aggregates?: readonly BoundValidationAggregate[];
   readonly contextDependencies: readonly string[];
+  /**
+   * X3 A1: a transition guard admits only TRUE; unknown (an absent operand)
+   * refuses. Create and update rules carry no policy and keep three-valued
+   * acceptance. Readers below the transition-guard rung ignore the key, so
+   * the operation floor rises with it (A11).
+   */
+  readonly resultPolicy?: 'trueOnly';
+  /** X3 A9: governed file evidence the guard reads, by field. */
+  readonly evidence?: readonly BoundGuardEvidence[];
 }
 
 export type FormulaValidationBinding =
@@ -346,6 +405,41 @@ export function zeroComparesStoredMoney(
   return revision.formulaRules.some((rule) => visit(rule.predicate));
 }
 
+/**
+ * X7: a revision's validations compare two logical date-times. An older
+ * reader reads them as text and refuses every ordered comparison, so the
+ * operation floor rises to the date-maths reader.
+ */
+export function comparesDateTimes(
+  revision: VersionedNormalizedApplicationPackage,
+): boolean {
+  if (revision.languageVersion !== 'v6' || !revision.formulaRules) return false;
+  const dateTimes = new Set(
+    (
+      (revision as { dateTimeFields?: readonly { fieldId: string }[] })
+        .dateTimeFields ?? []
+    ).map(({ fieldId }) => fieldId),
+  );
+  if (!dateTimes.size) return false;
+  const visit = (predicate: ValidationPredicate): boolean => {
+    switch (predicate.kind) {
+      case 'all':
+      case 'any':
+        return predicate.terms.some(visit);
+      case 'not':
+        return visit(predicate.term);
+      case 'required':
+        return false;
+      case 'comparison':
+        return (
+          predicate.left.kind === 'field' &&
+          dateTimes.has(predicate.left.fieldId)
+        );
+    }
+  };
+  return revision.formulaRules.some((rule) => visit(rule.predicate));
+}
+
 function sameType(
   left: FormulaValidationFieldType,
   right: ValidationScalar | FormulaValidationFieldType,
@@ -359,12 +453,250 @@ function sameType(
   );
 }
 
+type AggregateRevision = Pick<
+  Revision,
+  'entities' | 'fields' | 'operations' | 'permissions' | 'relations' | 'queries'
+>;
+
+/**
+ * G13: a field operand that names a total of the rule's own record, bound
+ * for a validation; `null` when the ID names no total, a message when the
+ * total cannot be read by a rule. A rule reads a total computed in the
+ * write, so its window runs between REQUIRED dates of the record (a
+ * date-time window is read only on a page), and a total whose amounts store
+ * their currency per record has no single currency to compare in.
+ */
+export function bindValidationAggregate(
+  revision: AggregateRevision,
+  entityId: string,
+  fieldId: string,
+): BoundValidationAggregate | string | null {
+  const declaration = aggregateDeclaration(
+    revision as Revision,
+    entityId,
+    fieldId,
+  );
+  if (!declaration) return null;
+  const shape = aggregateShape(revision, declaration);
+  if ('status' in shape) return shape.message;
+  const fieldsOf = (owner: string) =>
+    new Map<string, Field>(
+      revision.fields
+        .filter(
+          (field) =>
+            field.entity.targetId === owner &&
+            field.lifecycle === 'active' &&
+            (field.classification === 'public' ||
+              field.classification === 'internal'),
+        )
+        .map((field) => [field.fieldId, field]),
+    );
+  const childFields = fieldsOf(shape.childEntityId);
+  const dateTimeIds = new Set(
+    (
+      (revision as { dateTimeFields?: readonly { fieldId: string }[] })
+        .dateTimeFields ?? []
+    ).map((entry) => entry.fieldId),
+  );
+  let valueType: FormulaValidationFieldType;
+  let precision: number;
+  let scale = 0;
+  if (shape.operator === 'count') {
+    valueType = { kind: 'integer' };
+    precision = String(declaration.maximumLines).length;
+  } else {
+    const aggregand =
+      declaration.aggregandFieldId === undefined
+        ? undefined
+        : childFields.get(declaration.aggregandFieldId);
+    const type = aggregand && formulaFieldType(aggregand, revision as Revision);
+    if (!type || type.kind !== 'decimal')
+      return 'A rule reads a total of numbers or money in one currency.';
+    precision = Math.min(
+      38,
+      shape.operator === 'sum'
+        ? type.precision + String(declaration.maximumLines).length
+        : type.precision,
+    );
+    scale = type.scale;
+    valueType = { ...type, precision };
+  }
+  let filter: CompiledAggregateFilter | undefined;
+  if (declaration.filter) {
+    const bound = bindAggregateFilter(
+      declaration.filter,
+      childFields,
+      dateTimeIds,
+      (field) => formulaFieldType(field, revision as Revision),
+    );
+    if (bound.status === 'refused') return bound.message;
+    filter = bound.filter;
+  }
+  let window: CompiledAggregateWindow | undefined;
+  if (declaration.window) {
+    const recordFields = fieldsOf(entityId);
+    const bound = bindAggregateWindow(
+      declaration.window,
+      childFields,
+      recordFields,
+      dateTimeIds,
+    );
+    if (bound.status === 'refused') return bound.message;
+    window = bound.window;
+    if (
+      window.valueType !== 'date' ||
+      [window.from, window.to].some(
+        (end) =>
+          end !== undefined &&
+          recordFields.get(end.fieldId)?.presence !== 'required',
+      )
+    )
+      return 'A rule reads a total whose window runs between required dates of this record.';
+  }
+  const reader = aggregateReadQuery(
+    revision,
+    shape.childEntityId,
+    aggregateChildFieldIds(declaration),
+  );
+  if ('status' in reader) return reader.message;
+  return Object.freeze({
+    fieldId,
+    valueType,
+    childEntityId: shape.childEntityId,
+    relationId: declaration.relationId,
+    source: shape.source,
+    operator: shape.operator,
+    ...(declaration.aggregandFieldId !== undefined && shape.operator !== 'count'
+      ? { aggregandFieldId: declaration.aggregandFieldId }
+      : {}),
+    precision,
+    scale,
+    ...(filter ? { filter } : {}),
+    ...(window ? { window } : {}),
+    readQueryId: reader.queryId,
+    readPermissionId: reader.permission.targetId,
+  });
+}
+
+/** The value a bound aggregate takes over no children, as a scalar. */
+export function aggregateScalarOverNoChildren(
+  aggregate: BoundValidationAggregate,
+): ValidationScalar | null {
+  if (aggregateValueOverNoChildren(aggregate.operator) === 'absent')
+    return null;
+  return aggregate.valueType.kind === 'decimal'
+    ? { ...aggregate.valueType, value: '0' }
+    : { kind: 'integer', value: '0' };
+}
+
+/**
+ * G13: a revision's validations read a total. An older operation reader
+ * would read the total's ID as an unwatched field and refuse every write as
+ * unreadable, so the operation floor rises to the aggregate reader.
+ */
+export function validatesAggregates(
+  revision: VersionedNormalizedApplicationPackage,
+): boolean {
+  if (revision.languageVersion !== 'v6' || !revision.formulaRules) return false;
+  const v6 = revision as Revision;
+  const visit = (predicate: ValidationPredicate, targetId: string): boolean => {
+    switch (predicate.kind) {
+      case 'all':
+      case 'any':
+        return predicate.terms.some((term) => visit(term, targetId));
+      case 'not':
+        return visit(predicate.term, targetId);
+      case 'required':
+        return (
+          predicate.operand.kind === 'field' &&
+          aggregateDeclaration(v6, targetId, predicate.operand.fieldId) !==
+            undefined
+        );
+      case 'comparison':
+        return [predicate.left, predicate.right].some(
+          (operand) =>
+            operand.kind === 'field' &&
+            aggregateDeclaration(v6, targetId, operand.fieldId) !== undefined,
+        );
+    }
+  };
+  return revision.formulaRules.some((rule) =>
+    visit(rule.predicate, rule.targetId),
+  );
+}
+
+/**
+ * X3 A11: operation catalog reader 17 decides transition guards (TRUE-only,
+ * on the stored row, with governed file evidence). An older reader parses
+ * the binding and never evaluates it on a move (a silent pass), so a release
+ * with any guard requires it. It tops the operation ladder and claims every
+ * reader below. Numbered on the branch; renumbered at merge (17 if X12 lands
+ * first).
+ */
+export const TRANSITION_GUARD_OPERATION_READER = 17;
+
+/** X3 A11: whether a normalized definition binds any transition guard. */
+export function hasTransitionGuards(definition: unknown): boolean {
+  if (
+    typeof definition !== 'object' ||
+    definition === null ||
+    (definition as { languageVersion?: unknown }).languageVersion !== 'v6'
+  )
+    return false;
+  const { formulaRules, operations } = definition as {
+    formulaRules?: unknown;
+    operations?: unknown;
+  };
+  if (!Array.isArray(formulaRules) || !Array.isArray(operations)) return false;
+  return formulaRules.some(
+    (rule: { boundOperationIds?: unknown }) =>
+      Array.isArray(rule?.boundOperationIds) &&
+      isTransitionGuard(
+        { boundOperationIds: rule.boundOperationIds as string[] },
+        { operations } as Pick<Revision, 'operations'>,
+      ),
+  );
+}
+
+/** The active (not retired) state machines of one record type. */
+function activeMachines(
+  revision: Partial<Pick<Revision, 'stateMachines'>>,
+  entityId: string,
+) {
+  return (revision.stateMachines ?? []).filter(
+    (machine) =>
+      machine.lifecycle !== 'retired' && machine.entity.targetId === entityId,
+  );
+}
+
+/**
+ * X3: whether a rule guards lifecycle moves. It does when any operation it
+ * binds is a transition; the binder then requires that every one is.
+ */
+export function isTransitionGuard(
+  rule: Pick<FormulaValidationRule, 'boundOperationIds'>,
+  revision: Pick<Revision, 'operations'>,
+): boolean {
+  const ids = new Set(rule.boundOperationIds);
+  return revision.operations.some(
+    (operation) =>
+      ids.has(operation.operationId) &&
+      operation.effect.kind === 'transitionStateEffect',
+  );
+}
+
 export function bindLiteralValidation(
   rule: FormulaValidationRule,
   revision: Pick<
     Revision,
-    'entities' | 'fields' | 'operations' | 'relations' | 'queries'
-  >,
+    | 'entities'
+    | 'fields'
+    | 'operations'
+    | 'permissions'
+    | 'relations'
+    | 'queries'
+  > &
+    Partial<Pick<Revision, 'stateMachines'>>,
 ): FormulaValidationBinding {
   if (
     !revision.entities.some(
@@ -381,39 +713,140 @@ export function bindLiteralValidation(
       message: 'Bind each create or update operation once.',
     };
   }
+  // X3: a rule bound to lifecycle moves is a transition guard (`requires`).
+  // It binds moves only, never a write as well, so each rule keeps one
+  // meaning: a write rule checks a changed candidate, a guard the stored row.
+  const guard = isTransitionGuard(rule, revision);
+  // A move belongs to the record type whose active machine declares it.
+  const guardedEntity = (transitionId: string) =>
+    activeMachines(revision, rule.targetId).some((machine) =>
+      machine.transitions.some(
+        (transition) => transition.transitionId === transitionId,
+      ),
+    );
   const operations = revision.operations.filter(
     (operation) =>
       operationIds.has(operation.operationId) &&
       operation.lifecycle === 'active' &&
       operation.tier === 'o0' &&
-      (operation.effect.kind === 'createRecordEffect' ||
-        operation.effect.kind === 'updateRecordEffect') &&
-      operation.effect.entity.targetId === rule.targetId,
+      (operation.effect.kind === 'transitionStateEffect'
+        ? guard && guardedEntity(operation.effect.transition.targetId)
+        : !guard &&
+          (operation.effect.kind === 'createRecordEffect' ||
+            operation.effect.kind === 'updateRecordEffect') &&
+          operation.effect.entity.targetId === rule.targetId),
   );
   if (operations.length !== operationIds.size) {
     return {
       status: 'refused',
-      message:
-        'Bind the rule to active create and update operations for this record type.',
+      message: guard
+        ? 'Bind a transition guard to active moves of this record type only.'
+        : 'Bind the rule to active create and update operations for this record type.',
     };
   }
+  // X3 A3: a guard covers the state it gates, not one button. Every active
+  // move into a guarded target state of the same machine (an alias of the
+  // same transition, or another edge into that state) must be bound, or one
+  // of them would enter the state with zero guards.
+  const guardedMachines = new Map<string, Set<string>>();
+  if (guard) {
+    for (const operation of operations) {
+      if (operation.effect.kind !== 'transitionStateEffect') continue;
+      const transitionId = operation.effect.transition.targetId;
+      const machine = activeMachines(revision, rule.targetId).find(
+        (candidate) =>
+          candidate.transitions.some(
+            (transition) => transition.transitionId === transitionId,
+          ),
+      )!;
+      const states = guardedMachines.get(machine.machineId) ?? new Set();
+      states.add(
+        machine.transitions.find(
+          (transition) => transition.transitionId === transitionId,
+        )!.toState.targetId,
+      );
+      guardedMachines.set(machine.machineId, states);
+    }
+    for (const machine of activeMachines(revision, rule.targetId)) {
+      const states = guardedMachines.get(machine.machineId);
+      if (!states) continue;
+      const entering = new Set(
+        machine.transitions
+          .filter(({ toState }) => states.has(toState.targetId))
+          .map(({ transitionId }) => transitionId),
+      );
+      if (
+        revision.operations.some(
+          (operation) =>
+            operation.lifecycle === 'active' &&
+            operation.effect.kind === 'transitionStateEffect' &&
+            entering.has(operation.effect.transition.targetId) &&
+            !operationIds.has(operation.operationId),
+        )
+      )
+        return {
+          status: 'refused',
+          message:
+            'Bind the guard to every action that moves the record into the guarded state.',
+        };
+    }
+  }
 
-  const bound = bindValidationPredicate(
-    rule.predicate,
-    rule.targetId,
-    revision,
-  );
+  const bound = bindPredicate(rule.predicate, rule.targetId, revision, {
+    guard,
+    bindAggregate: (fieldId) =>
+      bindValidationAggregate(revision, rule.targetId, fieldId),
+  });
   if (bound.status === 'refused') return bound;
-  const { dependencies, contextDependencies, paths } = bound;
+  const {
+    fields,
+    dependencies,
+    contextDependencies,
+    paths,
+    aggregates,
+    evidence,
+  } = bound;
+  // G13: a rule over totals alone would run on create only (a total is never
+  // in a patch), so it also checks a field of the record it can watch.
+  if (aggregates.size && dependencies.size === 0)
+    return {
+      status: 'refused',
+      message:
+        'A rule that reads a total also checks a field of this record, so it runs when that field changes.',
+    };
+  // X3 A8: a guard may anchor its message on a link it reads through or on
+  // the evidence slot it checks, so a path-only guard needs no dummy field.
+  const anchors = new Set<string>(dependencies.keys());
+  if (guard) {
+    for (const path of paths.values()) anchors.add(path.relationId);
+    for (const fieldId of evidence.keys()) anchors.add(fieldId);
+  }
   if (
     new Set(rule.fieldAnchors).size !== rule.fieldAnchors.length ||
-    rule.fieldAnchors.some((fieldId) => !dependencies.has(fieldId))
+    rule.fieldAnchors.some((fieldId) => !anchors.has(fieldId))
   ) {
     return {
       status: 'refused',
       message: 'Anchor the message to a field that the rule checks.',
     };
   }
+
+  // G13 fix round (B1): a total's window runs between dates of this record,
+  // so changing either end changes the total: each end is watched, and an
+  // update that moves it runs the rule.
+  const watched = new Map(dependencies);
+  for (const aggregate of aggregates.values())
+    for (const end of windowAnchorIds(aggregate.window)) {
+      const field = fields.get(end);
+      const type = field && formulaFieldType(field, revision);
+      if (!type)
+        return {
+          status: 'refused',
+          message:
+            'A rule reads a total whose window runs between required dates of this record.',
+        };
+      watched.set(end, type);
+    }
 
   return {
     status: 'bound',
@@ -430,11 +863,28 @@ export function bindLiteralValidation(
       allowedSinks: ['operationRefusal'],
       explanation: 'configuredMessageAndFieldAnchors',
       watchedFields: Object.fromEntries(
-        [...dependencies].sort(([left], [right]) =>
+        [...watched].sort(([left], [right]) =>
           left < right ? -1 : left > right ? 1 : 0,
         ),
       ),
       contextDependencies: [...contextDependencies].sort(),
+      ...(aggregates.size
+        ? {
+            aggregates: [...aggregates]
+              .sort(([left], [right]) =>
+                left < right ? -1 : left > right ? 1 : 0,
+              )
+              .map(([, aggregate]) => aggregate),
+          }
+        : {}),
+      ...(guard ? { resultPolicy: 'trueOnly' as const } : {}),
+      ...(evidence.size
+        ? {
+            evidence: [...evidence.values()].sort((left, right) =>
+              left.fieldId < right.fieldId ? -1 : 1,
+            ),
+          }
+        : {}),
       ...(paths.size
         ? {
             paths: [...paths]
@@ -453,16 +903,17 @@ export function bindLiteralValidation(
   };
 }
 
-/**
- * The typing of one v6 predicate over a record type's own fields (and one
- * declared relation's), shared by validation rules and the conditionOnRecord
- * workflow trigger (X4-CONDITION-TRIGGERS): the same refusals, the same watched
- * fields, the same context dependencies.
- */
+type PredicateRevision = Pick<
+  Revision,
+  'entities' | 'fields' | 'relations' | 'queries'
+> &
+  Partial<Pick<Revision, 'stateMachines'>>;
+
+/** Type a workflow condition with the validation predicate checker. */
 export function bindValidationPredicate(
   predicate: ValidationPredicate,
   targetId: string,
-  revision: Pick<Revision, 'entities' | 'fields' | 'relations' | 'queries'>,
+  revision: PredicateRevision,
 ):
   | { readonly status: 'refused'; readonly message: string }
   | {
@@ -471,6 +922,21 @@ export function bindValidationPredicate(
       readonly contextDependencies: ReadonlySet<string>;
       readonly paths: ReadonlyMap<string, BoundValidationPath>;
     } {
+  return bindPredicate(predicate, targetId, revision);
+}
+
+function bindPredicate(
+  predicate: ValidationPredicate,
+  targetId: string,
+  revision: PredicateRevision,
+  validation?: {
+    readonly guard: boolean;
+    readonly bindAggregate: (
+      fieldId: string,
+    ) => BoundValidationAggregate | string | null;
+  },
+) {
+  const guard = validation?.guard ?? false;
   const fields = new Map<string, Field>(
     revision.fields
       .filter(
@@ -492,10 +958,25 @@ export function bindValidationPredicate(
   const dependencies = new Map<string, FormulaValidationFieldType>();
   const contextDependencies = new Set<string>();
   const paths = new Map<string, BoundValidationPath>();
+  const aggregates = new Map<string, BoundValidationAggregate>();
+  let aggregateRefusal: string | null = null;
   const fieldType = (
     operand: ValidationOperand,
   ): FormulaValidationFieldType | null => {
     if (operand.kind !== 'field') return null;
+    // G13: a total of this record, computed in the write; never watched.
+    const aggregate = fields.has(operand.fieldId)
+      ? null
+      : validation?.bindAggregate(operand.fieldId);
+    if (typeof aggregate === 'string') {
+      aggregateRefusal ??= aggregate;
+      return null;
+    }
+    if (aggregate) {
+      if (operand.select !== 'value') return null;
+      aggregates.set(aggregate.fieldId, aggregate);
+      return aggregate.valueType;
+    }
     const field = fields.get(operand.fieldId);
     const type =
       field &&
@@ -508,9 +989,178 @@ export function bindValidationPredicate(
     return operand.select === 'textLength' ? { kind: 'integer' } : type;
   };
 
+  const registerPath = (
+    {
+      field,
+      reader,
+      relation,
+    }: NonNullable<ReturnType<typeof resolveValidationPath>>,
+    type: FormulaValidationFieldType,
+  ) => {
+    paths.set(`${relation.relationId}/${field.fieldId}`, {
+      relationId: relation.relationId,
+      targetEntityId: relation.targetEntity.targetId,
+      fieldId: field.fieldId,
+      fieldType: type,
+      fieldClassification:
+        field.classification === 'public' ? 'public' : 'internal',
+      readQueryId: reader.queryId,
+      readPermissionId: reader.permission.targetId,
+    });
+  };
+  // X3 A9: the governed files fields declared on this record type.
+  const documents = revision as {
+    readonly documentFields?: readonly {
+      readonly entityId: string;
+      readonly fieldId: string;
+      readonly allowedCategoryIds: readonly string[];
+    }[];
+    readonly documentCategories?: readonly {
+      readonly entityId: string;
+      readonly fieldId: string;
+    }[];
+  };
+  const evidenceFields = new Map<string, BoundGuardEvidence>(
+    (documents.documentFields ?? [])
+      .filter(({ entityId }) => entityId === targetId)
+      .map((field) => [
+        field.fieldId,
+        {
+          fieldId: field.fieldId,
+          definition: {
+            fields: [field],
+            categories: (documents.documentCategories ?? []).filter(
+              (category) =>
+                category.entityId === targetId &&
+                category.fieldId === field.fieldId,
+            ),
+          },
+        },
+      ]),
+  );
+  const evidence = new Map<string, BoundGuardEvidence>();
+  // X3 A8: a lifecycle state is an enum of declared state IDs. In a guard it
+  // compares (equal / not equal) with one of its own machine's state IDs.
+  const stateIds = (
+    fieldId: string,
+    entityId: string,
+  ): ReadonlySet<string> | null => {
+    const machine = activeMachines(revision, entityId).find(
+      (candidate) => candidate.stateField?.fieldId === fieldId,
+    );
+    return machine
+      ? new Set(machine.states.map(({ stateId }) => stateId))
+      : null;
+  };
+  interface GuardSide {
+    readonly type: FormulaValidationFieldType | ValidationScalar;
+    readonly literal?: ValidationScalar;
+    readonly states?: ReadonlySet<string>;
+    readonly businessDate?: true;
+  }
+  const guardSide = (operand: ValidationOperand): GuardSide | null => {
+    if (operand.kind === 'literal')
+      return { type: operand.scalar, literal: operand.scalar };
+    if (operand.kind === 'field') {
+      if (operand.fieldId === BUSINESS_DATE_FIELD_ID)
+        return operand.select === 'value'
+          ? { type: { kind: 'date' }, businessDate: true }
+          : null;
+      const states = stateIds(operand.fieldId, targetId);
+      if (states) {
+        if (operand.select !== 'value') return null;
+        dependencies.set(operand.fieldId, { kind: 'text' });
+        return { type: { kind: 'text' }, states };
+      }
+      const type = fieldType(operand);
+      return type ? { type } : null;
+    }
+    const resolved = resolveValidationPath(operand, targetId, revision);
+    if (!resolved) return null;
+    const states = stateIds(
+      resolved.field.fieldId,
+      resolved.relation.targetEntity.targetId,
+    );
+    const type: FormulaValidationFieldType | null = states
+      ? { kind: 'text' }
+      : formulaFieldType(resolved.field, revision);
+    if (!type) return null;
+    registerPath(resolved, type);
+    return states ? { type, states } : { type };
+  };
+  // X3 A8: a guard compares typed operands on EITHER side: an own field, a
+  // field read through one declared link (G16's resolver), a state, a
+  // literal or the business date; at least one side is read from a record.
+  const guardComparison = (
+    predicate: Extract<ValidationPredicate, { kind: 'comparison' }>,
+  ): string | null => {
+    const left = guardSide(predicate.left);
+    const right = guardSide(predicate.right);
+    if (!left || !right || (left.literal && right.literal))
+      return 'Compare a supported field of this record or of one linked record with a typed value.';
+    if (left.states || right.states) {
+      const [state, other] = left.states ? [left, right] : [right, left];
+      if (predicate.operator !== 'equal' && predicate.operator !== 'notEqual')
+        return 'A state is equal or not equal to one of its states.';
+      if (other.states)
+        return canonicalize([...other.states].sort()) ===
+          canonicalize([...state.states!].sort())
+          ? null
+          : 'Compare a state with a state of the same lifecycle.';
+      return other.literal?.kind === 'text' &&
+        state.states!.has(other.literal.value)
+        ? null
+        : 'Compare a state with one of its declared states.';
+    }
+    if (left.businessDate || right.businessDate) {
+      const other = left.businessDate ? right : left;
+      if (other.type.kind !== 'date' || other.businessDate)
+        return 'Use a calendar date field with the business date.';
+      contextDependencies.add(BUSINESS_DATE_FIELD_ID);
+      return null;
+    }
+    const kind = left.type.kind;
+    if (kind === 'address' || kind === 'dateTime')
+      return 'Compare a supported field of this record or of one linked record with a typed value.';
+    if (
+      predicate.operator !== 'equal' &&
+      predicate.operator !== 'notEqual' &&
+      (kind === 'text' || kind === 'boolean')
+    )
+      return 'Use a number, calendar date or text length for an ordered comparison.';
+    if (!sameType(left.type as FormulaValidationFieldType, right.type))
+      return 'Compare values with the same type, currency and unit.';
+    for (const [side, literal] of [
+      [predicate.left, right.literal],
+      [predicate.right, left.literal],
+    ] as const)
+      if (
+        side.kind === 'field' &&
+        side.select === 'textLength' &&
+        literal?.kind === 'integer' &&
+        literal.value.startsWith('-')
+      )
+        return 'Use a nonnegative text length.';
+    return null;
+  };
+
   const check = (predicate: ValidationPredicate): string | null => {
     switch (predicate.kind) {
       case 'required':
+        // X3 A9: in a guard, `required` on a governed files field is
+        // "evidence present": a published version in this record's slot.
+        if (
+          guard &&
+          predicate.operand.kind === 'field' &&
+          predicate.operand.select === 'value' &&
+          evidenceFields.has(predicate.operand.fieldId)
+        ) {
+          evidence.set(
+            predicate.operand.fieldId,
+            evidenceFields.get(predicate.operand.fieldId)!,
+          );
+          return null;
+        }
         return predicate.operand.kind === 'field' &&
           predicate.operand.select === 'value' &&
           fieldType(predicate.operand)
@@ -530,14 +1180,32 @@ export function bindValidationPredicate(
         // compares against the literal ZERO only, with an ordered operator.
         // It has no single currency, so any other bound or field still
         // refuses below.
-        const zero = storedMoneyZeroComparison(predicate, fields, revision);
+        const zero =
+          validation && storedMoneyZeroComparison(predicate, fields, revision);
         if (zero) {
           dependencies.set(zero.fieldId, zero.type);
           return null;
         }
+        if (guard) return guardComparison(predicate);
         const left = fieldType(predicate.left);
-        if (!left || left.kind === 'address' || left.kind === 'dateTime')
+        if (!left || left.kind === 'address')
           return 'Compare a supported field on this record with a typed value.';
+        // X7: a date-time compares with another date-time field of this
+        // record, by instant. No literal, no business date, no conversion.
+        if (left.kind === 'dateTime') {
+          const right = predicate.right;
+          if (
+            predicate.left.kind !== 'field' ||
+            predicate.left.select !== 'value' ||
+            right.kind !== 'field' ||
+            right.select !== 'value' ||
+            right.fieldId === BUSINESS_DATE_FIELD_ID
+          )
+            return 'Compare a date-time with another date-time field of this record.';
+          return fieldType(right)?.kind === 'dateTime'
+            ? null
+            : 'Compare a date-time with another date-time field of this record; a date and a date-time are never converted.';
+        }
         if (
           predicate.operator !== 'equal' &&
           predicate.operator !== 'notEqual' &&
@@ -566,17 +1234,7 @@ export function bindValidationPredicate(
           const right = resolved && formulaFieldType(resolved.field, revision);
           if (!resolved || !right || !sameType(left, right))
             return 'Choose a visible field of the same type, currency and unit through one declared relation.';
-          const { field, reader, relation } = resolved;
-          paths.set(`${relation.relationId}/${field.fieldId}`, {
-            relationId: relation.relationId,
-            targetEntityId: relation.targetEntity.targetId,
-            fieldId: field.fieldId,
-            fieldType: right,
-            fieldClassification:
-              field.classification === 'public' ? 'public' : 'internal',
-            readQueryId: reader.queryId,
-            readPermissionId: reader.permission.targetId,
-          });
+          registerPath(resolved, right);
           return null;
         }
         if (!sameType(left, operand.scalar))
@@ -593,6 +1251,15 @@ export function bindValidationPredicate(
     }
   };
   const refusal = check(predicate);
-  if (refusal) return { status: 'refused', message: refusal };
-  return { status: 'bound', dependencies, contextDependencies, paths };
+  if (refusal)
+    return { status: 'refused' as const, message: aggregateRefusal ?? refusal };
+  return {
+    status: 'bound' as const,
+    fields,
+    dependencies,
+    contextDependencies,
+    paths,
+    aggregates,
+    evidence,
+  };
 }

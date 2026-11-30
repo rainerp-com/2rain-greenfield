@@ -1,3 +1,4 @@
+import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { previewReportIndexes } from './report-index-build.js';
 import { projectionBinding } from './serving-gateways.js';
@@ -1436,8 +1437,10 @@ export class PostgresCustomizationService {
               workflowTransitionTargets: [
                 ...workflowTransitionTargets(
                   definition as Parameters<typeof workflowTransitionTargets>[0],
+                  engineTransitionMoves(view.projections.operation.payload),
                 ),
-              ].map(([recordTypeId, { states }]) => ({
+              ].map(([recordTypeId, { states, engineMoved }]) => ({
+                engineMoved,
                 recordTypeId,
                 states: [...states].map(([stateId, state]) => ({
                   stateId,
@@ -1752,6 +1755,16 @@ export class PostgresCustomizationService {
     const active = await this.#active(context);
     const change = parsed.patch;
     if (
+      (change.kind === 'changeSet' ? change.patches : [change]).some(
+        (m) => m.kind === 'declareOpenItemPosting' && m.shape,
+      )
+    )
+      return {
+        status: 'invalid',
+        message: 'The server binds the posting target.',
+        issues: ['shape is a recorded choice.'],
+      };
+    if (
       change.kind === 'addPopupActionRevision' &&
       change.target.kind !== 'workflowStart' &&
       !(
@@ -1809,9 +1822,14 @@ export class PostgresCustomizationService {
           message: 'Choose an active role to restrict.',
         });
     }
-    const patch = preparePatchForRecording(parsed.patch);
     await this.#assertCurrentBase(context, active);
     const reproduced = await this.#reproduce(context, active);
+    const patch = preparePatchForRecording(
+      parsed.patch,
+      parseNormalizedApplicationPackageJson(
+        reproduced.candidate.normalizedDefinitionBytes,
+      ),
+    );
     const compiled = await this.#compile(
       [...(await this.#readPatches(context, active.chain)), patch],
       await this.#loadRelease(context, active.baseReleaseId),
@@ -3594,6 +3612,7 @@ function parseUpgradeRecord(row: UpgradeRow): UpgradeRecord | null {
  */
 export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_CHOICE_PLATFORM_OWNED',
+  'CUSTOMIZE_POSTING_CONFLICT',
   'CUSTOMIZE_DUPLICATE_LABEL',
   'CUSTOMIZE_RECORD_TYPE_EXISTS',
   'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET',
@@ -3609,6 +3628,8 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_PRESENTATION_CONFLICT',
   // OPEN-ITEM-1 s3: a role naming a field, state or action the type lacks.
   'CUSTOMIZE_OPEN_ITEM_CONFLICT',
+  'CUSTOMIZE_BOOKING_RULE_CONFLICT',
+  'CUSTOMIZE_BOOKING_CLASS_CONFLICT',
 ] satisfies readonly PatchRefusalCode[]);
 
 export function classifyDraftOutcome(

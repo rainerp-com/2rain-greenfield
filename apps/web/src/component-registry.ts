@@ -25,8 +25,10 @@ import {
   SavedAddressSchema,
 } from '@north-star/canonical-model';
 import type { LayoutBody } from '@north-star/canonical-model';
+import { STORED_CURRENCY_CODES } from '@north-star/canonical-model';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
 import {
+  compositionNextStep,
   renderCompositionAlerts,
   renderCompositionFields,
   renderCompositionActions,
@@ -53,6 +55,7 @@ import {
   SHARED_LIST_QUERY_VERSION,
 } from '../../../packages/runtime/src/list-behavior/index.js';
 
+import { compactCardFacts } from './compact-card.js';
 import { escapeHtml, shortIdentity } from './html.js';
 import {
   presentRow,
@@ -91,6 +94,7 @@ import type { SharedListCoverage } from '../../../packages/runtime/src/list-beha
 import type { QueryDiagnosticCode } from './message-catalog.js';
 import {
   messageAttributes,
+  diagnosticEyebrow,
   messageBody,
   type SurfaceMessageRef,
 } from './message-render.js';
@@ -594,6 +598,26 @@ function surfaceSlotClassName(
   return surfaceSlotRegistry[`${surface.archetype}:${slot.slot}`]?.className;
 }
 
+export function renderViewTabs(
+  className: string,
+  label: string,
+  tabs: readonly {
+    readonly href: string;
+    readonly label: string;
+    readonly current?: 'page' | 'true';
+    readonly viewId?: string;
+    readonly count?: number | undefined;
+  }[],
+): string {
+  if (tabs.length === 0) return '';
+  return `<nav class="${escapeHtml(className)} view-tabs" aria-label="${escapeHtml(label)}"><ul>${tabs
+    .map(
+      (tab) =>
+        `<li><a class="list-view" href="${escapeHtml(tab.href)}"${tab.viewId === undefined ? '' : ` data-view-id="${escapeHtml(tab.viewId)}"`}${tab.current ? ` aria-current="${tab.current}"` : ''}><span>${escapeHtml(tab.label)}</span>${tab.count === undefined ? '' : `<span class="list-view__count" data-view-count="${String(tab.count)}">${escapeHtml(String(tab.count))}</span>`}</a></li>`,
+    )
+    .join('')}</ul></nav>`;
+}
+
 function collectionSwitcher(context: SurfaceComponentContext) {
   const owner =
     context.surface.map?.body.listSurfaceId ??
@@ -615,11 +639,10 @@ function collectionSwitcher(context: SurfaceComponentContext) {
     context.data?.status === 'READY'
       ? (context.data.boardListState ?? context.data.declaredList?.state)
       : undefined;
-  return `<nav class="collection-views" aria-label="Collection views">${[
-    list,
-    ...boards,
-  ]
-    .map((s) => {
+  return renderViewTabs(
+    'collection-views',
+    'Collection views',
+    [list, ...boards].map((s) => {
       const params = new URL(
         surfaceHref(s, undefined, false, context),
         'http://surface-runtime.local',
@@ -650,10 +673,13 @@ function collectionSwitcher(context: SurfaceComponentContext) {
         for (const [key, value] of Object.entries(state.filterValues))
           params.set(key, value);
       }
-      const href = '/?' + params.toString();
-      return `<a href="${escapeHtml(href)}"${context.surface.surfaceId === s.surfaceId ? ' aria-current="page"' : ''}>${escapeHtml(s === list ? 'List' : s.label)}</a>`;
-    })
-    .join(' ')}</nav>`;
+      return {
+        href: '/?' + params.toString(),
+        label: s === list ? 'List' : s.label,
+        ...(context.surface.surfaceId === s.surfaceId && { current: 'page' }),
+      };
+    }),
+  );
 }
 function renderMapSlot(context: SurfaceComponentContext) {
   const slot = context.slot.slot;
@@ -685,6 +711,52 @@ function renderBoardSlot(context: SurfaceComponentContext) {
     surfaceSlotRegistry['board:' + context.slot.slot]?.className ?? '',
   );
 }
+function listCreateLink(
+  context: SurfaceComponentContext,
+): { readonly href: string; readonly label: string } | null {
+  if (!operationForIntent(context, 'create')) return null;
+  if (!isRecordTypesOwnList(context)) return null;
+  const form = relatedSurface(context, 'form');
+  if (
+    !form ||
+    !surfaceSupportsRuntimeIntent(
+      context.view,
+      form,
+      context.surfaces ?? [],
+      'create',
+    )
+  )
+    return null;
+  return {
+    href: surfaceHref(form, undefined, false, context),
+    label: entityLabel(form),
+  };
+}
+
+/**
+ * Whether this List is its record type's own, not a worklist beside it. The
+ * record's workspace owner answers first -- its Record surface is bound for
+ * the row links anyway -- so the scan of every List that might read the
+ * entity runs only when the owner does not settle it (SPEED-1).
+ */
+function isRecordTypesOwnList(context: SurfaceComponentContext): boolean {
+  const current = context.surface;
+  const ownerId = relatedSurface(context, 'record')?.workspace?.ownerSurfaceId;
+  if (ownerId === current.surfaceId) return true;
+  const owner = ownerId
+    ? (context.surfaces ?? []).find((surface) => surface.surfaceId === ownerId)
+    : undefined;
+  if (
+    owner?.lifecycle === 'active' &&
+    owner.surfaceRole === 'list' &&
+    surfaceSourceEntityId(context.view, owner) ===
+      surfaceSourceEntityId(context.view, current)
+  )
+    return false;
+  const own = relatedSurface(context, 'list');
+  return !own || own.surfaceId === current.surfaceId;
+}
+
 function renderListTitle(context: SurfaceComponentContext): string {
   if (context.surface.report)
     return slotPanel(
@@ -695,11 +767,14 @@ function renderListTitle(context: SurfaceComponentContext): string {
         collectionSwitcher(context),
       'surface-title-slot',
     );
-  const form = relatedSurface(context, 'form');
-  const archiveToggle = renderArchiveToggle(context);
+  const create = listCreateLink(context);
+  // List and search queries can include archived rows even when this page
+  // has no archive action of its own (for example, Inventory value).
+  const archiveToggle =
+    context.surface.surfaceRole === 'list' ? renderArchiveToggle(context) : '';
   return slotPanel(
     context,
-    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${form ? `<a class="primary-action" href="${escapeHtml(surfaceHref(form, undefined, false, context))}">New</a>` : ''}</div></header>` +
+    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
       collectionSwitcher(context),
     'surface-title-slot',
   );
@@ -711,6 +786,68 @@ function declaredListBase(context: SurfaceComponentContext): URLSearchParams {
   });
   appendLegalEntitySelection(parameters, context.surface, context);
   return parameters;
+}
+
+function viewIsUnfiltered(view: SurfaceList['views'][number]): boolean {
+  return (
+    view.filters.length === 0 &&
+    !view.open &&
+    !view.before &&
+    !view.band &&
+    !view.supply
+  );
+}
+
+function allRecordsHref(base: URLSearchParams, list?: SurfaceList): string {
+  const parameters = new URLSearchParams(base);
+  if (list?.views.length)
+    parameters.set(
+      'view',
+      orderedViews(list).find(viewIsUnfiltered)?.viewId ?? 'all',
+    );
+  return `/?${parameters}`;
+}
+
+/** A worklist with only filtered tabs leads back to its record type's list. */
+function unfilteredListHref(
+  context: SurfaceComponentContext,
+): string | undefined {
+  const current = context.surface;
+  let target = current;
+  if (
+    readCompiledSurfaceDataBinding(context.view, current).query.queryType ===
+    'search'
+  ) {
+    // A search-only query requires text. Clearing it must open a list query.
+    const list = findRelatedSurface(
+      context.view,
+      current,
+      (context.surfaces ?? []).filter(
+        (surface) =>
+          !surface.report &&
+          registeredSemanticQueryFromPinnedView(
+            context.view,
+            surface.dataSourceQueryId,
+          )?.queryType === 'list',
+      ),
+      'list',
+    );
+    if (!list) return undefined;
+    target = list;
+  } else if (
+    current.list?.views.length &&
+    !current.list.views.some(viewIsUnfiltered)
+  ) {
+    target = relatedSurface(context, 'list') ?? current;
+  }
+  const includeArchived =
+    context.data?.status === 'READY'
+      ? context.data.result?.listCoverage?.includeArchived === true
+      : context.queryParameterValues?.archived === 'yes';
+  return allRecordsHref(
+    listParameters(target, '', includeArchived, context),
+    target.list,
+  );
 }
 
 function renderSavedViews(context: SurfaceComponentContext): string {
@@ -762,12 +899,16 @@ function renderDataGrid(context: SurfaceComponentContext): string {
       context,
       `${feedbackHtml(context.feedback)}${renderDeclaredList({
         base: declaredListBase(context),
+        ...(data.result.listCoverage.totalCount === 0 && {
+          unfilteredHref: unfilteredListHref(context),
+        }),
         coverage: data.result.listCoverage,
         detailHref,
         exportLimit:
           'exportMaximumResultCount' in binding.query
             ? (binding.query.exportMaximumResultCount ?? null)
             : null,
+        createLink: listCreateLink(context),
         list: context.surface.list,
         ...(context.surface.presentation
           ? { presentation: context.surface.presentation }
@@ -819,13 +960,16 @@ function renderDataGrid(context: SurfaceComponentContext): string {
   const records = data.status === 'READY' ? data.records : [];
   const html =
     data.status === 'EMPTY'
-      ? emptyDataPanel()
+      ? context.queryParameterValues?.q
+        ? `<section class="panel data-empty" data-data-state="empty">${narrowedListBody(unfilteredListHref(context))}</section>`
+        : emptyDataPanel(listCreateLink(context))
       : renderListSurfaceContent(
           context.surface,
           records,
           data.status === 'READY' ? data.result : undefined,
           relatedSurface(context, 'record'),
           context,
+          listCreateLink(context),
         );
   return slotPanel(
     context,
@@ -1058,36 +1202,83 @@ function renderBreadcrumb(context: SurfaceComponentContext): string {
   );
 }
 
+function recordCommands(
+  context: SurfaceComponentContext,
+  record: SemanticRecordDto,
+) {
+  return (context.operations ?? []).filter(
+    (command) =>
+      command.intent === 'command' &&
+      operationAvailableForRecord(command, record) &&
+      (!command.transition ||
+        record.values[command.transition.stateFieldId] ===
+          command.transition.fromStateId) &&
+      !taskOwnsCommand(context, command),
+  );
+}
+
+function progressionSlot(context: SurfaceComponentContext) {
+  const detail = context.surface.layouts?.find(
+    (layout) => layout.body.mode === 'detail',
+  );
+  const layout =
+    detail?.body ??
+    (context.data?.status === 'READY' ? context.data.addressLayout : undefined);
+  if (
+    layout?.blocks.some(
+      (block) =>
+        block.kind === 'progression' && layout.order.includes(block.id),
+    )
+  )
+    return 'sections';
+  return detail ? undefined : 'titleStatus';
+}
+
+function recordNextStep(
+  context: SurfaceComponentContext,
+  data: CompositionData,
+  available?: readonly CompiledSurfaceOperationBinding[],
+) {
+  const progression = context.surface.composition?.presentation?.progression;
+  if (
+    !progression ||
+    (context.data?.status === 'READY' && context.data.compositionTask)
+  )
+    return;
+  const slot = progressionSlot(context);
+  if (!slot || !hasSurfaceSlot(context, slot)) return;
+  const commands = available ?? recordCommands(context, data.record);
+  const operationControl = (id: string) => {
+    const operation = commands.find((command) => command.operationId === id);
+    return operation
+      ? () =>
+          renderCapabilityCommand(context, data.record, operation, {
+            name: `Next action: ${operation.label}`,
+          })
+      : undefined;
+  };
+  return compositionNextStep(
+    context.surface,
+    data,
+    operationControl,
+    // The pinned binding orders its operations by ID. An authored next list supplies its own order.
+    progression.next.length
+      ? []
+      : commands
+          .filter((command) => visibleTransition(context, command))
+          .map((command) => command.operationId),
+  );
+}
+
 function composedProgression(
   context: SurfaceComponentContext,
-  composition: Parameters<typeof renderCompositionProgression>[1],
+  data: CompositionData,
 ) {
-  const record = composition.record;
-  // The progression's next operation is a command this page offers now,
-  // rendered as the command bar renders it, under its own name.
-  const operationControl = (operationId: string, prefix: string) => {
-    const operation = (context.operations ?? []).find(
-      (candidate) =>
-        candidate.operationId === operationId &&
-        candidate.intent === 'command' &&
-        evaluateRegisteredOperationPrecondition(
-          candidate.precondition,
-          record.values,
-        ).outcome === 'holds',
-    );
-    return operation
-      ? renderCapabilityCommand(context, record, operation, {
-          name: `${prefix}: ${operation.label}`,
-        })
-      : null;
-  };
   return renderCompositionProgression(
     context.surface,
-    composition,
+    data,
     context.view,
-    operationControl,
-    // Nothing else is started while a Task is open.
-    !(context.data?.status === 'READY' && context.data.compositionTask),
+    recordNextStep(context, data),
   );
 }
 
@@ -1098,7 +1289,6 @@ function renderTitleStatus(context: SurfaceComponentContext): string {
     context.surface.composition?.presentation
   ) {
     const composition = context.data.composition;
-    const progression = composedProgression(context, composition);
     return slotPanel(
       context,
       renderCompositionHeader(
@@ -1108,9 +1298,9 @@ function renderTitleStatus(context: SurfaceComponentContext): string {
       ) +
         feedbackHtml(context.feedback) +
         renderCompositionAlerts(context.surface, composition) +
-        (context.surface.layouts?.some((l) => l.body.mode === 'detail')
-          ? ''
-          : progression),
+        (progressionSlot(context) === 'titleStatus'
+          ? composedProgression(context, composition)
+          : ''),
       'title-status-slot',
     );
   }
@@ -1157,6 +1347,14 @@ function compositionStatusRole(
     ? record.values[field]
     : (record.relationLabels?.[field]?.recordId ?? null);
   if (raw === null || raw === undefined) return null;
+  return stateRole(context, field, raw);
+}
+
+function stateRole(
+  context: SurfaceComponentContext,
+  field: string,
+  raw: unknown,
+): string | null {
   // A state field belongs to one entity, so the List whose status column
   // reads that same field is that entity's List.
   for (const surface of context.surfaces ?? []) {
@@ -1173,7 +1371,9 @@ function renderArchiveToggle(context: SurfaceComponentContext): string {
     context.data?.status === 'READY'
       ? context.data.result?.listCoverage
       : undefined;
-  const includeArchived = coverage?.includeArchived ?? false;
+  const includeArchived =
+    coverage?.includeArchived ??
+    context.queryParameterValues?.archived === 'yes';
   const declared =
     context.data?.status === 'READY' ? context.data.declaredList : undefined;
   if (declared) {
@@ -1184,9 +1384,8 @@ function renderArchiveToggle(context: SurfaceComponentContext): string {
     surface: context.surface.surfaceId,
   });
   appendLegalEntitySelection(parameters, context.surface, context);
-  if ((coverage?.search ?? '').length > 0) {
-    parameters.set('q', coverage?.search ?? '');
-  }
+  const search = coverage?.search ?? context.queryParameterValues?.q;
+  if (search) parameters.set('q', search);
   if (!includeArchived) parameters.set('archived', 'yes');
   return `<a class="secondary-action" data-archive-view="${includeArchived ? 'shown' : 'hidden'}" href="/?${escapeHtml(parameters.toString())}">${includeArchived ? 'Hide archived' : 'Show archived'}</a>`;
 }
@@ -1211,38 +1410,25 @@ function listRecordTitle(
     : Object.values(record.displayValues ?? {}).find(
         (value) => typeof value === 'string' && value.trim().length > 0,
       );
-  return typeof displayValue === 'string' && displayValue.trim().length > 0
-    ? displayValue
+  if (typeof displayValue === 'string' && displayValue.trim().length > 0)
+    return displayValue;
+  // UX-FORM-QUIET: a declared title field left blank names the kind of
+  // record, not its storage id; with no title field the id still names it.
+  return displayFieldId
+    ? `Untitled ${entityLabel(surface)}`
     : shortIdentity(record.recordId);
 }
 
 function renderCommandBar(context: SurfaceComponentContext): string {
   if (context.data?.status === 'READY' && context.data.compositionTask)
     return slotPanel(context, '', 'command-bar-slot');
-  const compositionActions =
-    context.data?.status === 'READY' && context.data.composition
-      ? renderCompositionActions(
-          context.surface,
-          context.data.composition,
-          context.view,
-        )
-      : '';
-  // A document's other tasks and its print link (LOOK-1 round 2).
-  const menu =
-    context.data?.status === 'READY' && context.data.composition
-      ? renderCompositionMenu(
-          context.surface,
-          context.data.composition,
-          context.view,
-        )
-      : '';
   const record = recordFrom(context.data);
   if (context.surface.surfaceRole === 'form') {
     const admission = resolveFormAdmission(context, record);
     return slotPanel(
       context,
       admission.status === 'admitted'
-        ? `<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form">Save</button></div>`
+        ? `<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save>Save</button></div>`
         : '',
       'command-bar-slot',
     );
@@ -1250,21 +1436,28 @@ function renderCommandBar(context: SurfaceComponentContext): string {
 
   const form = relatedSurface(context, 'form');
   const update = operationForIntent(context, 'update');
-  // EVERY granted command, not the first one. The binding may now carry more
-  // than one (`INTENT_RENDERED_ARITY` in surface-contract.ts), and a `find`
-  // here would render one operable control while the rest bound invisibly --
-  // which is the shape of concealing an action the user is entitled to.
-  const commands = record
-    ? (context.operations ?? []).filter(
-        (operation) =>
-          operation.intent === 'command' &&
-          evaluateRegisteredOperationPrecondition(
-            operation.precondition,
-            record.values,
-          ).outcome === 'holds',
+  const commands = record ? recordCommands(context, record) : [];
+  const composition =
+    context.data?.status === 'READY' ? context.data.composition : undefined;
+  const next = composition && recordNextStep(context, composition, commands);
+  const nextActionId =
+    next && 'action' in next ? next.action.actionId : undefined;
+  const compositionActions = composition
+    ? renderCompositionActions(
+        context.surface,
+        composition,
+        context.view,
+        nextActionId,
       )
-    : [];
-  const orderedCommands = [...commands].sort(commandPresentationOrder);
+    : '';
+  const menu = composition
+    ? renderCompositionMenu(
+        context.surface,
+        composition,
+        context.view,
+        nextActionId,
+      )
+    : '';
   const progressiveActions =
     context.surface.composition?.presentation?.recordActions === 'progressive';
   const technical =
@@ -1278,37 +1471,80 @@ function renderCommandBar(context: SurfaceComponentContext): string {
       editor.editableStateIds?.some(
         (state) => record.values[editor.stateFieldId!] === state,
       ));
-  const actions = [
-    context.data?.status === 'READY' ? (context.data.popupButtons ?? '') : '',
+  const edit =
     record &&
     form &&
     update &&
     documentEditable &&
     operationAvailableForRecord(update, record)
       ? `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, record.recordId, false, context))}">Edit</a>`
-      : '',
-    form
-      ? `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, undefined, false, context))}">New</a>`
-      : '',
-    record
-      ? orderedCommands
-          .map((command) => renderCapabilityCommand(context, record, command))
-          .join('')
-      : '',
-    record && !progressiveActions
-      ? renderLifecycleOverflow(context, record, technical)
-      : record
-        ? renderLifecycleOverflow(context, record)
-        : '',
-  ].join('');
-  // Progressive record actions disclose what the record offers; a record that
-  // offers none -- the period lock, whose commands are its composition's --
-  // shows no empty disclosure.
+      : '';
+  const create = form
+    ? `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, undefined, false, context))}">New</a>`
+    : '';
+  const popups =
+    context.data?.status === 'READY' ? (context.data.popupButtons ?? '') : '';
+  if (progressiveActions) {
+    const secondary: string[] = [];
+    const overflow = [popups, create];
+    for (const command of commands) {
+      if (
+        next &&
+        'operationId' in next &&
+        command.operationId === next.operationId
+      )
+        continue;
+      const destination =
+        secondary.length < 2 && visibleTransition(context, command)
+          ? secondary
+          : overflow;
+      destination.push(renderCapabilityCommand(context, record!, command));
+    }
+    overflow.push(record ? renderLifecycleForm(context, record) : '', menu);
+    const otherActions = overflow.join('');
+    const more = otherActions + technical;
+    const controls =
+      edit +
+      secondary.join('') +
+      (more
+        ? `<details class="${otherActions ? 'composition-record-actions' : 'action-overflow'}"><summary aria-label="More record actions"><span aria-hidden="true">…</span> More</summary><div class="action-overflow__menu">${more}</div></details>`
+        : '');
+    return slotPanel(
+      context,
+      compositionActions +
+        (controls
+          ? `<div class="record-header-commands" aria-label="Record commands" role="group">${controls}</div>`
+          : ''),
+      'command-bar-slot',
+    );
+  }
+  const actions = commands
+    .sort(commandPresentationOrder)
+    .map((command) => renderCapabilityCommand(context, record!, command))
+    .join('');
+  const lifecycle = record
+    ? renderLifecycleOverflow(context, record, technical)
+    : '';
   return slotPanel(
     context,
-    `${compositionActions}${progressiveActions ? (actions || menu ? `<details class="composition-record-actions"><summary aria-label="Record actions">…</summary><div class="command-bar" aria-label="Record commands">${actions}${menu}${technical}</div></details>` : technical ? `<div class="command-bar" aria-label="Record commands"><details class="action-overflow"><summary aria-label="More actions">…</summary><div class="action-overflow__menu">${technical}</div></details></div>` : '') : `<div class="command-bar" aria-label="Record commands">${actions}${menu}</div>`}`,
+    `${compositionActions}<div class="command-bar" aria-label="Record commands">${popups}${edit}${create}${actions}${lifecycle}${menu}</div>`,
     'command-bar-slot',
   );
+}
+
+/** Unclassified and blocked destinations stay in More. */
+function visibleTransition(
+  context: SurfaceComponentContext,
+  command: CompiledSurfaceOperationBinding,
+): boolean {
+  const transition = command.transition;
+  if (!transition) return false;
+  const role = stateRole(
+    context,
+    transition.stateFieldId,
+    transition.toStateId,
+  );
+  return role !== null && role !== 'blocked';
 }
 
 /**
@@ -1335,6 +1571,35 @@ function commandPresentationRank(
   return 1;
 }
 
+function taskOwnsCommand(
+  context: SurfaceComponentContext,
+  operation: CompiledSurfaceOperationBinding,
+): boolean {
+  // A declared Task owns its operation's input/conditions. A bare command
+  // must not offer a second route which omits those inputs or conditions.
+  // Only a Task of that one step owns it (Place order, Approve, Void): a Task
+  // chaining it with other work -- a counter sale confirms, then reserves,
+  // ships, invoices and takes payment (SALES-EXTRAS) -- is a different piece
+  // of work, and the order's own Confirm stays offered (INTEGRATION).
+  return (
+    context.surface.composition?.actions.some(
+      (action) =>
+        action.steps.length === 1 &&
+        action.steps.some(
+          (step) =>
+            step.operation.targetId === operation.operationId &&
+            step.bindings.some(
+              (binding) =>
+                binding.path.length === 1 &&
+                binding.path[0] === 'recordId' &&
+                binding.value.source === 'record' &&
+                binding.value.field === 'recordId',
+            ),
+        ),
+    ) ?? false
+  );
+}
+
 /**
  * Two effects bind to the `command` intent and they post identical arguments:
  * a registered capability, and a record transition. The FORM is therefore the
@@ -1354,30 +1619,6 @@ function renderCapabilityCommand(
    */
   next?: { readonly name: string },
 ): string {
-  // A declared Task owns its operation's input/conditions. A bare command
-  // must not offer a second route which omits those inputs or conditions.
-  // Only a Task of that one step owns it (Place order, Approve, Void): a Task
-  // chaining it with other work -- a counter sale confirms, then reserves,
-  // ships, invoices and takes payment (SALES-EXTRAS) -- is a different piece
-  // of work, and the order's own Confirm stays offered (INTEGRATION).
-  if (
-    context.surface.composition?.actions.some(
-      (action) =>
-        action.steps.length === 1 &&
-        action.steps.some(
-          (step) =>
-            step.operation.targetId === operation.operationId &&
-            step.bindings.some(
-              (binding) =>
-                binding.path.length === 1 &&
-                binding.path[0] === 'recordId' &&
-                binding.value.source === 'record' &&
-                binding.value.field === 'recordId',
-            ),
-        ),
-    )
-  )
-    return '';
   // Both sides of the merge are load-bearing and they compose exactly.
   // `5g3-sm` distinguishes the standing explanation by effect kind; this
   // packet replaces the `intent=command` hidden input with the operation's own
@@ -1406,12 +1647,10 @@ function renderKeyFacts(context: SurfaceComponentContext): string {
     return slotPanel(context, dataDiagnostic(data.code), 'key-facts-slot');
   }
   const record = recordFrom(data);
+  // A new record has no facts yet; its title and Draft badge already say
+  // what it is (UX-FORM-QUIET), so the slot is ready and empty.
   if (!record && context.surface.surfaceRole === 'form') {
-    return slotPanel(
-      context,
-      `<section class="panel key-facts-panel" data-data-state="empty"><div class="panel__heading"><div><h2>New ${escapeHtml(entityLabel(context.surface))}</h2></div></div><dl class="key-fact-grid"><div><dt>Mode</dt><dd>New record</dd></div><div><dt>Fields</dt><dd>${String(formFieldIds(context.surface).length)} ready</dd></div><div><dt>State</dt><dd><span class="status-pill" data-status-role="inProgress">Draft</span></dd></div></dl></section>`,
-      'key-facts-slot',
-    );
+    return slotPanel(context, '', 'key-facts-slot');
   }
   // A record page whose title already names the record and its state keeps
   // its identity and revision in its menu (LOOK-1 round 3).
@@ -1566,7 +1805,7 @@ function renderSections(context: SurfaceComponentContext): string {
       slotPanel(
         context,
         record
-          ? `${data.status === 'READY' && data.receivingNavigation ? renderReceivingNavigation(data.receivingNavigation) : ''}${layout ? layout.sections.map((section) => renderLayoutDetailSection(context, section, record, undefined, maps?.[section.id])).join('') : `<section class="panel data-panel" data-data-state="exact"><details class="record-section-group" open><summary><h2>Details</h2></summary><dl class="record-fields">${context.surface.fieldIds.map((fieldId) => `<div data-field-id="${escapeHtml(fieldId)}"><dt>${escapeHtml(labels.get(fieldId) ?? fieldLabel(fieldId, surfaceEntityId(context)))}</dt><dd>${recordFieldValue(context, record, fieldId)}</dd></div>`).join('')}</dl></details></section>`}`
+          ? `${data.status === 'READY' && data.receivingNavigation ? renderReceivingNavigation(data.receivingNavigation) : ''}${layout ? layout.sections.map((section) => renderLayoutDetailSection(context, section, record, undefined, maps?.[section.id])).join('') : `<section class="panel data-panel" data-data-state="exact"><details class="record-section-group" open><summary><h2>Details</h2></summary><dl class="record-fields">${context.surface.fieldIds.map((fieldId) => `<div data-field-id="${escapeHtml(fieldId)}"><dt>${escapeHtml(labels.get(fieldId) ?? fieldLabel(fieldId, surfaceEntityId(context), context.surface))}</dt><dd>${recordFieldValue(context, record, fieldId)}</dd></div>`).join('')}</dl></details></section>`}`
           : dataDiagnostic('QUERY_NOT_FOUND'),
         'sections-slot',
       ) + documents
@@ -1596,7 +1835,7 @@ function renderSections(context: SurfaceComponentContext): string {
     : feedbackHtml(context.feedback);
   return slotPanel(
     context,
-    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}"><div class="panel__heading"><div><h2>${record ? 'Update the record' : 'Create a record'}</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${record.revision}">` : ''}<div class="form-fields">${context.surface.layouts?.some((l) => l.body.mode === (record ? 'edit' : 'create')) ? '' : relationContent.controls}${renderFormFields(context, operation, record)}</div></form></section>`,
+    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}"><div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${record.revision}">` : ''}<div class="form-fields">${context.surface.layouts?.some((l) => l.body.mode === (record ? 'edit' : 'create')) ? '' : relationContent.controls}${renderFormFields(context, operation, record)}</div></form></section>`,
     'sections-slot',
   );
 }
@@ -1781,6 +2020,7 @@ function renderListSurfaceContent(
   result: SemanticQueryResultEnvelope | undefined,
   detail?: CompiledSurfaceDefinition,
   linkContext?: Pick<SurfaceComponentContext, 'legalEntitySelection' | 'view'>,
+  create?: { readonly href: string; readonly label: string } | null,
 ): string {
   const sourceEntityId = linkContext
     ? readCompiledSurfaceDataBinding(linkContext.view, surface).query
@@ -1793,18 +2033,20 @@ function renderListSurfaceContent(
       sourceEntityId,
       detail,
       linkContext,
+      create,
     );
   }
   if (records.length === 0) {
-    return emptyDataPanel();
+    return emptyDataPanel(create);
   }
   const selectable = hasNamedSlot(surface, 'bulkActions');
   const formId = bulkSelectionFormId(surface);
   const recordLabel = entityLabel(surface);
-  return `<section class="panel data-panel" data-data-state="exact"><div class="panel__heading"><div><h2>${escapeHtml(recordLabel)}</h2></div><span class="status-pill">${records.length} visible</span></div><div class="data-table-wrap" data-list-rendering="responsive-single"><table><thead><tr>${selectable ? '<th scope="col">Select</th>' : ''}<th scope="col">${escapeHtml(recordLabel)}</th>${surface.fieldIds.map((fieldId) => `<th scope="col">${escapeHtml(fieldLabel(fieldId, sourceEntityId))}</th>`).join('')}<th scope="col">Status</th></tr></thead><tbody>${records
+  const cardFact = compactCardFacts(surface.fieldIds);
+  return `<section class="panel data-panel" data-data-state="exact"><div class="panel__heading"><div><h2>${escapeHtml(recordLabel)}</h2></div><span class="status-pill">${records.length} visible</span></div><div class="data-table-wrap" data-list-rendering="responsive-single"><table><thead><tr>${selectable ? '<th scope="col">Select</th>' : ''}<th scope="col">${escapeHtml(recordLabel)}</th>${surface.fieldIds.map((fieldId) => `<th scope="col">${escapeHtml(fieldLabel(fieldId, sourceEntityId, surface))}</th>`).join('')}<th scope="col">Status</th></tr></thead><tbody>${records
     .map((record) => {
       const title = listRecordTitle(surface, record, linkContext);
-      return `<tr data-compact-card="true" data-record-id="${escapeHtml(record.recordId)}">${selectable ? selectionCell(formId, record, recordLabel, title) : ''}<td data-column-label="${escapeHtml(recordLabel)}" data-column-priority="0">${detail ? `<a class="record-link" href="${escapeHtml(surfaceHref(detail, record.recordId, record.archived, linkContext))}" aria-label="Open ${escapeHtml(recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title)}</td>${surface.fieldIds.map((fieldId, index) => `<td data-column-label="${escapeHtml(fieldLabel(fieldId, sourceEntityId))}" data-column-priority="${String(index + 1)}" data-field-id="${escapeHtml(fieldId)}">${renderValue(record.values[fieldId])}</td>`).join('')}<td data-column-label="Status" data-column-priority="${String(surface.fieldIds.length + 1)}">${record.archived ? 'Archived' : 'Active'}</td></tr>`;
+      return `<tr data-compact-card="true" data-record-id="${escapeHtml(record.recordId)}">${selectable ? selectionCell(formId, record, recordLabel, title) : ''}<td data-column-label="${escapeHtml(recordLabel)}" data-column-priority="0" data-cell-role="title">${detail ? `<a class="record-link" href="${escapeHtml(surfaceHref(detail, record.recordId, record.archived, linkContext))}" aria-label="Open ${escapeHtml(recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title)}</td>${surface.fieldIds.map((fieldId, index) => `<td data-column-label="${escapeHtml(fieldLabel(fieldId, sourceEntityId, surface))}" data-column-priority="${String(index + 1)}"${cardFact(fieldId)} data-field-id="${escapeHtml(fieldId)}">${renderValue(record.values[fieldId])}</td>`).join('')}<td data-column-label="Status" data-cell-role="status" data-column-priority="${String(surface.fieldIds.length + 1)}">${record.archived ? 'Archived' : 'Active'}</td></tr>`;
     })
     .join('')}</tbody></table></div></section>`;
 }
@@ -1815,6 +2057,7 @@ function renderSharedListSurface(
   sourceEntityId: string,
   detail?: CompiledSurfaceDefinition,
   linkContext?: Pick<SurfaceComponentContext, 'legalEntitySelection' | 'view'>,
+  create?: DeclaredListRenderInput['createLink'],
 ): string {
   const view = sharedListView(result);
   const firstVisible =
@@ -1838,13 +2081,20 @@ function renderSharedListSurface(
   const selectable = hasNamedSlot(surface, 'bulkActions');
   const formId = bulkSelectionFormId(surface);
   const recordLabel = entityLabel(surface);
+  const allRows = surfaceHref(
+    surface,
+    undefined,
+    view.listCoverage.includeArchived,
+    linkContext,
+  );
+  const cardFact = compactCardFacts(columns);
   const body =
     view.rows.length === 0
-      ? `<div class="data-empty" data-data-state="empty" data-list-zero-input="true"><h3>No records yet</h3><p>This search has zero visible records for the current tenant, environment, and principal.</p></div>`
-      : `<div class="data-table-wrap" data-list-rendering="responsive-single"><table><thead><tr>${selectable ? '<th scope="col">Select</th>' : ''}<th scope="col">${escapeHtml(recordLabel)}</th>${columns.map((column) => `<th scope="col">${escapeHtml(fieldLabel(column.columnId, sourceEntityId))}</th>`).join('')}<th scope="col">Status</th></tr></thead><tbody>${view.rows
+      ? `<div class="data-empty" data-data-state="empty" data-list-zero-input="true">${view.listCoverage.totalCount > 0 ? `<h3>No records on this page.</h3><a href="${escapeHtml(allRows)}">Show all records</a>` : view.listCoverage.search ? narrowedListBody(allRows) : emptyListBody(create)}</div>`
+      : `<div class="data-table-wrap" data-list-rendering="responsive-single"><table><thead><tr>${selectable ? '<th scope="col">Select</th>' : ''}<th scope="col">${escapeHtml(recordLabel)}</th>${columns.map((column) => `<th scope="col">${escapeHtml(fieldLabel(column.columnId, sourceEntityId, surface))}</th>`).join('')}<th scope="col">Status</th></tr></thead><tbody>${view.rows
           .map((row) => {
             const title = listRecordTitle(surface, row.record, linkContext);
-            return `<tr data-compact-card="true" data-record-id="${escapeHtml(row.record.recordId)}">${selectable ? selectionCell(formId, row.record, recordLabel, title) : ''}<td data-column-label="${escapeHtml(recordLabel)}" data-column-priority="0">${detail ? `<a class="record-link" href="${escapeHtml(surfaceHref(detail, row.record.recordId, row.archived, linkContext))}" aria-label="Open ${escapeHtml(recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title)}</td>${columns.map((column, index) => `<td data-column-label="${escapeHtml(fieldLabel(column.columnId, sourceEntityId))}" data-column-priority="${String(index + 1)}" ${column.kind === 'relation' ? 'data-relation-id' : 'data-field-id'}="${escapeHtml(column.columnId)}">${renderValue(row.cells[column.columnId])}</td>`).join('')}<td data-column-label="Status" data-column-priority="${String(columns.length + 1)}"><span class="status-pill" data-status-role="${row.archived ? 'attention' : 'success'}">${row.archived ? 'Archived' : 'Active'}</span></td></tr>`;
+            return `<tr data-compact-card="true" data-record-id="${escapeHtml(row.record.recordId)}">${selectable ? selectionCell(formId, row.record, recordLabel, title) : ''}<td data-column-label="${escapeHtml(recordLabel)}" data-column-priority="0" data-cell-role="title">${detail ? `<a class="record-link" href="${escapeHtml(surfaceHref(detail, row.record.recordId, row.archived, linkContext))}" aria-label="Open ${escapeHtml(recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title)}</td>${columns.map((column, index) => `<td data-column-label="${escapeHtml(fieldLabel(column.columnId, sourceEntityId, surface))}" data-column-priority="${String(index + 1)}"${cardFact(column)} ${column.kind === 'relation' ? 'data-relation-id' : 'data-field-id'}="${escapeHtml(column.columnId)}">${renderValue(row.cells[column.columnId])}</td>`).join('')}<td data-column-label="Status" data-cell-role="status" data-column-priority="${String(columns.length + 1)}"><span class="status-pill" data-status-role="${row.archived ? 'attention' : 'success'}">${row.archived ? 'Archived' : 'Active'}</span></td></tr>`;
           })
           .join('')}</tbody></table></div>`;
   const search = renderListSearch(surface, view.listCoverage, linkContext);
@@ -2018,14 +2268,28 @@ function dataDiagnostic(
   return diagnostic({ code });
 }
 
-function fieldLabel(fieldId: string, entityId = ''): string {
+function fieldLabel(
+  fieldId: string,
+  entityId: string,
+  surface?: CompiledSurfaceDefinition,
+): string {
+  const column = surface?.list?.columns.find(
+    (entry) => entry.field === fieldId,
+  );
+  if (column) return column.label;
   const local = fieldId.slice(fieldId.lastIndexOf('.') + 1);
   const entityPrefix = entityId.slice(entityId.lastIndexOf('.') + 1);
   const withoutEntity =
     entityPrefix.length > 0 && local.startsWith(`${entityPrefix}_`)
       ? local.slice(entityPrefix.length + 1)
       : local;
-  return identifierLabel(withoutEntity.replace(/_id$/u, ''));
+  const declared = surface?.fields?.find((field) => field.fieldId === fieldId);
+  const money =
+    declared?.kind === 'moneyFieldType' ||
+    declared?.logical?.logicalType === 'money' ||
+    declared?.logical?.logicalType === 'currencyCode' ||
+    declared?.logical?.currency !== undefined;
+  return identifierLabel(withoutEntity.replace(/_id$/u, ''), money);
 }
 
 const BUSINESS_ACRONYMS: Readonly<Record<string, string>> = Object.freeze({
@@ -2037,7 +2301,7 @@ const BUSINESS_ACRONYMS: Readonly<Record<string, string>> = Object.freeze({
   url: 'URL',
 });
 
-function identifierLabel(value: string): string {
+function identifierLabel(value: string, currencyField: boolean): string {
   const words = value
     .trim()
     .replaceAll(/[^A-Za-z0-9]+/g, ' ')
@@ -2045,15 +2309,34 @@ function identifierLabel(value: string): string {
     .filter(Boolean)
     .map((word) => word.toLowerCase());
   if (words.length === 0) return 'Record';
-  return words
-    .map((word, index) => {
-      const acronym = BUSINESS_ACRONYMS[word];
-      if (acronym) return acronym;
-      return index === 0
-        ? word.slice(0, 1).toUpperCase() + word.slice(1)
-        : word;
-    })
-    .join(' ');
+  // A trailing currency code reads as lists present it -- "Price (CAD)" --
+  // not as a lower-case word.
+  const last = words.at(-1)!;
+  const suffix =
+    currencyField && words.length > 1 && isCurrencyCodeWord(last)
+      ? ` (${last.toUpperCase()})`
+      : '';
+  if (suffix) words.pop();
+  return (
+    words
+      .map((word, index) => {
+        const acronym = BUSINESS_ACRONYMS[word];
+        if (acronym) return acronym;
+        return index === 0
+          ? word.slice(0, 1).toUpperCase() + word.slice(1)
+          : word;
+      })
+      .join(' ') + suffix
+  );
+}
+
+// Only the currencies the platform can store read as a code: an Intl-wide set
+// would turn "cost_per_cup" into "Cost per (CUP)" or "fee_all" into "(ALL)".
+const CURRENCY_CODE_WORDS: ReadonlySet<string> = new Set(
+  STORED_CURRENCY_CODES.map((code) => code.toLowerCase()),
+);
+function isCurrencyCodeWord(word: string): boolean {
+  return CURRENCY_CODE_WORDS.has(word);
 }
 
 function slotPanel(
@@ -2078,8 +2361,28 @@ function feedbackHtml(
     : '';
 }
 
-function emptyDataPanel(): string {
-  return `<section class="panel data-empty" data-data-state="empty"><h2>No records yet</h2><p class="lede">This view has no visible records for the current tenant, environment, and principal.</p></section>`;
+function emptyCreateLink(create: {
+  readonly href: string;
+  readonly label: string;
+}): string {
+  return `<a class="primary-action" data-empty-create href="${escapeHtml(create.href)}">New ${escapeHtml(create.label.toLowerCase())}</a>`;
+}
+
+function narrowedListBody(unfilteredHref: string | undefined): string {
+  const next = unfilteredHref
+    ? `<a href="${escapeHtml(unfilteredHref)}">Show all records</a>`
+    : 'Try another search.';
+  return `<h3>No records match this view.</h3><p>${next}</p>`;
+}
+
+function emptyListBody(create: DeclaredListRenderInput['createLink']): string {
+  return `<h3>No records yet</h3>${create ? `<p>Start the first one now.</p>${emptyCreateLink(create)}` : ''}`;
+}
+
+function emptyDataPanel(
+  create?: { readonly href: string; readonly label: string } | null,
+): string {
+  return `<section class="panel data-empty" data-data-state="empty"><h2>No records yet</h2><p class="lede">This view has no visible records for the current tenant, environment, and principal.</p>${create ? emptyCreateLink(create) : ''}</section>`;
 }
 
 function recordFrom(
@@ -2255,7 +2558,7 @@ function appendLegalEntitySelection(
   }
 }
 
-function entityLabel(surface: CompiledSurfaceDefinition): string {
+export function entityLabel(surface: CompiledSurfaceDefinition): string {
   return surface.label.replace(/\s+(?:detail|form|list)$/i, '');
 }
 
@@ -2359,6 +2662,11 @@ function renderFormFields(
   const presentation = new Map(
     (surface.form?.fields ?? []).map((field) => [String(field.fieldId), field]),
   );
+  const recordLabels = new Map(
+    relatedSurface(context, 'record')
+      ?.composition?.fields.filter((column) => column.format === 'money')
+      .map((column) => [String(column.field), column.label]),
+  );
   const validation =
     context.feedback && 'validation' in context.feedback
       ? context.feedback.validation
@@ -2399,7 +2707,8 @@ function renderFormFields(
       const label =
         labels.get(fieldId) ??
         declared?.label ??
-        fieldLabel(fieldId, surfaceEntityId(context));
+        recordLabels.get(fieldId) ??
+        fieldLabel(fieldId, surfaceEntityId(context), context.surface);
       const value =
         validation && Object.hasOwn(validation.proposedValues, fieldId)
           ? validation.proposedValues[fieldId]
@@ -2437,19 +2746,14 @@ function renderFormFields(
           }
         : choices?.status === 'ready'
           ? renderFormReferenceControl(choices.options, fieldId, value)
-          : renderFormControl(
-              field,
-              inputField,
-              fieldId,
-              index,
-              shown,
-              invalid.has(fieldId)
-                ? {
-                    attributes: ' aria-invalid="true"',
-                    describedBy: validationMessageId,
-                  }
-                : {},
-            );
+          : renderFormControl(field, inputField, fieldId, index, shown, {
+              // Required means not blank on create (UX-FORM-QUIET); an
+              // update keeps its stored value through the companion.
+              attributes: `${invalid.has(fieldId) ? ' aria-invalid="true"' : ''}${!record && nativeRequiredAdmissible(field, inputField) ? ' required' : ''}`,
+              ...(invalid.has(fieldId)
+                ? { describedBy: validationMessageId }
+                : {}),
+            });
       const emptyIntent = renderEmptyIntentControl(
         inputField,
         fieldId,
@@ -2461,7 +2765,13 @@ function renderFormFields(
       const unavailableValue = control.storedValueUnavailable
         ? renderUnavailableStoredValue(fieldId, index, inputField, value)
         : '';
-      const html = `<div class="form-field"><label><span>${escapeHtml(label)}</span>${control.html}</label>${unavailableValue}${emptyIntent}</div>`;
+      // The document editor's required marker, drawn by the stylesheet with
+      // empty alternative text: the native attribute names it to assistive
+      // technology, and the label's text stays the field's name.
+      const marker = inputField?.required
+        ? '<span class="form-field__required" aria-hidden="true"></span>'
+        : '';
+      const html = `<div class="form-field"><label><span>${escapeHtml(label)}${marker}</span>${control.html}</label>${unavailableValue}${emptyIntent}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';
@@ -2526,17 +2836,20 @@ function renderFormReferenceControl(
  * - `clear` emits JSON null, and
  * - `emptyText` emits the real text value `""`.
  *
- * All are native server-rendered choices. On update, `nothing` is the safe
- * default for every non-empty stored value: a non-empty primary control still
- * wins as `set`, while a blank control cannot clear anything unless the
- * operator explicitly chooses `clear`. Stored empty text selects `emptyText`.
- * Every required text update gets the explicit `nothing | emptyText` choice,
- * so the submission reader can require the companion from the pinned
- * operation contract without knowing the record state that caused the render.
- * `nothing` safely preserves an unavailable value; `emptyText` keeps ordinary
- * required text intentionally blankable. An unavailable required non-text
- * value needs only the hidden preservation marker. No field value is invented
- * or destroyed by a control default.
+ * UX-FORM-QUIET: the companion is platform behaviour, not a second control
+ * beside every field. It travels as a hidden `nothing` -- on create for every
+ * optional field, and on update for every field without a stored value and
+ * for every required text field -- so the submission contract the reader
+ * enforces from the pinned operation is unchanged while the form shows only
+ * its fields. An optional field that HAS a stored value (available or not)
+ * offers the existing native choice inside one collapsed "Clear" disclosure,
+ * still defaulting to `nothing` (stored empty text: `emptyText`): a non-empty
+ * primary control wins as `set`, and a blank control clears nothing unless
+ * the operator explicitly chooses `clear`. A required text update can no
+ * longer be blanked from the form -- `nothing` leaves it as stored, which
+ * also preserves an unavailable value. An unavailable required non-text value
+ * keeps its hidden preservation marker. No field value is invented or
+ * destroyed by a control default.
  */
 function renderEmptyIntentControl(
   field: CompiledSurfaceInputField | undefined,
@@ -2547,44 +2860,48 @@ function renderEmptyIntentControl(
   storedValueUnavailable: boolean,
 ): string {
   if (!field) return '';
+  const name = `${FORM_EMPTY_INTENT_PREFIX}${escapeHtml(fieldId)}`;
+  const quiet = `<input type="hidden" name="${name}" value="nothing" data-empty-intent-for="${escapeHtml(fieldId)}">`;
+  if (field.required) {
+    if (!updating) return '';
+    if (field.kind === 'textFieldType') return quiet;
+    if (!storedValueUnavailable) return '';
+    return `<input type="hidden" name="${name}" value="nothing" data-preserve-unavailable-for="${escapeHtml(fieldId)}">`;
+  }
+  if (!updating || value === null || value === undefined) return quiet;
+  const selected =
+    field.kind === 'textFieldType' && value === '' ? 'emptyText' : 'nothing';
   const option = (
     intent: 'clear' | 'emptyText' | 'nothing',
     label: string,
-    selectedIntent: 'clear' | 'emptyText' | 'nothing',
   ): string =>
-    `<option value="${intent}"${selectedIntent === intent ? ' selected' : ''}>${label}</option>`;
-  const select = (options: readonly string[]): string =>
-    `<label class="form-empty-intent"><span>When ${escapeHtml(fieldLabelText)} is blank</span><select name="${FORM_EMPTY_INTENT_PREFIX}${escapeHtml(fieldId)}" data-empty-intent-for="${escapeHtml(fieldId)}" autocomplete="off">${options.join('')}</select></label>`;
-  if (field.required) {
-    if (!updating) return '';
-    if (field.kind === 'textFieldType') {
-      const selected =
-        storedValueUnavailable || value === null || value === undefined
-          ? 'nothing'
-          : 'emptyText';
-      return select([
-        option('nothing', 'Leave unchanged', selected),
-        option('emptyText', 'Save an empty text value', selected),
-      ]);
-    }
-    if (!storedValueUnavailable) return '';
-    return `<input type="hidden" name="${FORM_EMPTY_INTENT_PREFIX}${escapeHtml(fieldId)}" value="nothing" data-preserve-unavailable-for="${escapeHtml(fieldId)}">`;
-  }
-  const selected =
-    !updating || value === null || value === undefined
-      ? 'nothing'
-      : field.kind === 'textFieldType' && value === ''
-        ? 'emptyText'
-        : 'nothing';
-  const options = [
-    option('nothing', updating ? 'Leave unchanged' : 'No value', selected),
-    ...(updating ? [option('clear', 'Clear stored value', selected)] : []),
-    ...(field.kind === 'textFieldType'
-      ? [option('emptyText', 'Save an empty text value', selected)]
-      : []),
-  ];
-  return select(options);
+    `<option value="${intent}"${selected === intent ? ' selected' : ''}>${label}</option>`;
+  return `<details class="form-empty-intent"><summary>Clear</summary><label><span>When ${escapeHtml(fieldLabelText)} is blank</span><select name="${name}" data-empty-intent-for="${escapeHtml(fieldId)}" autocomplete="off">${option('nothing', 'Leave unchanged')}${option('clear', 'Clear stored value')}${field.kind === 'textFieldType' ? option('emptyText', 'Save an empty text value') : ''}</select></label></details>`;
 }
+
+/**
+ * The kinds whose one native control can carry `required` without changing
+ * what it submits: a choice, a checkbox, an address group or a split
+ * date-time keeps its existing refusal path instead.
+ */
+function nativeRequiredAdmissible(
+  field: CompiledSurfaceField | undefined,
+  inputField: CompiledSurfaceInputField | undefined,
+): boolean {
+  if (inputField?.required !== true || field?.logical?.currencyCodes)
+    return false;
+  return NATIVE_REQUIRED_KINDS.has(field?.kind ?? inputField.kind);
+}
+
+const NATIVE_REQUIRED_KINDS: ReadonlySet<string> = new Set([
+  'textFieldType',
+  'integerFieldType',
+  'exactDecimalFieldType',
+  'moneyFieldType',
+  'quantityFieldType',
+  'dateFieldType',
+  'timeFieldType',
+]);
 
 export interface RenderedFormControl {
   readonly html: string;
@@ -2999,7 +3316,7 @@ function renderValue(value: unknown): string {
 function diagnostic(ref: SurfaceMessageRef): string {
   return `<section class="diagnostic" role="alert" ${messageAttributes(ref)}>
     <div class="diagnostic__mark" aria-hidden="true">!</div>
-    <div>${messageBody(ref, 'Release diagnostic', 'h2')}</div>
+    <div>${messageBody(ref, diagnosticEyebrow(), 'h2', true)}</div>
   </section>`;
 }
 
@@ -3031,6 +3348,7 @@ function declaredStatusRole(
 
 export interface DeclaredListRenderInput {
   readonly base: URLSearchParams;
+  readonly unfilteredHref?: string | undefined;
   /** UI-CUSTOM-1: the surface's declared tones and sizing. */
   readonly presentation?: CompiledPresentation;
   readonly coverage: SharedListCoverage;
@@ -3044,6 +3362,11 @@ export interface DeclaredListRenderInput {
   readonly progressWithheld: string | null;
   /** The supply query current policy withheld; its figures read "—". */
   readonly supplyWithheld: string | null;
+  /** The record type's own "New" link, when creation is offered here. */
+  readonly createLink?: {
+    readonly href: string;
+    readonly label: string;
+  } | null;
   readonly recordLabel: string;
   readonly records: readonly SemanticRecordDto[];
   /** Where a row's action leads, or `null` when it cannot be linked. */
@@ -3125,20 +3448,21 @@ function renderDeclaredListViews(
   base: URLSearchParams,
   counts: Readonly<Record<string, number>>,
 ): string {
-  const views = orderedViews(list);
-  if (views.length === 0) return '';
-  return `<nav class="list-views" aria-label="Views"><ul>${views
-    .map((view) => {
-      const current = view.viewId === state.viewId;
-      const count = counts[view.viewId];
-      const href = `/?${declaredListParameters(state, base, {
+  return renderViewTabs(
+    'list-views',
+    'Views',
+    orderedViews(list).map((view) => ({
+      href: `/?${declaredListParameters(state, base, {
         page: 1,
         viewId: view.viewId,
         ...(view.layout ? { sortIsExplicit: false } : {}),
-      }).toString()}`;
-      return `<li><a class="list-view" href="${escapeHtml(href)}" data-view-id="${escapeHtml(view.viewId)}"${current ? ' aria-current="page"' : ''}><span>${escapeHtml(view.label)}</span>${count === undefined ? '' : `<span class="list-view__count" data-view-count="${String(count)}">${escapeHtml(String(count))}</span>`}</a></li>`;
-    })
-    .join('')}</ul></nav>`;
+      }).toString()}`,
+      label: view.label,
+      viewId: view.viewId,
+      count: counts[view.viewId],
+      ...(view.viewId === state.viewId && { current: 'page' }),
+    })),
+  );
 }
 
 /**
@@ -3158,10 +3482,11 @@ function tonePill(applied: AppliedTone): string {
 export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const { list, state, coverage, base } = input;
   const columns = orderedColumns(list, state.viewId);
+  const activeView = list.views.find((view) => view.viewId === state.viewId);
+  const titleColumn =
+    columns.find((column) => column.role === 'title') ?? columns[0]!;
   const fixed = new Map(
-    list.views
-      .find((view) => view.viewId === state.viewId)
-      ?.filters.map((filter) => [filter.field, filter.value]),
+    activeView?.filters.map((filter) => [filter.field, filter.value]),
   );
   const filters = orderedFilters(list);
   const adjustableFilters = filters.filter(
@@ -3325,11 +3650,32 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       const judged = tones.length ? presentRow(tones, record.values) : null;
       for (const ruleId of judged?.unavailable ?? [])
         if (declaredRuleIds.has(ruleId)) unavailable.add(ruleId);
-      const cells = columns
-        .map((column) => {
+      const values = columns.map((column) => {
+        const late = overdueDays(list, column, record, input.now);
+        const tone = judged?.cells.get(column.field);
+        const role =
+          column === titleColumn
+            ? 'title'
+            : column.role === 'status' || tone || late !== null
+              ? 'status'
+              : null;
+        return { column, late, tone, role };
+      });
+      const cardFact = compactCardFacts(
+        values.filter(({ role }) => !role),
+        ({ column }) => column.priority,
+      );
+      const cells = values
+        .map((value) => {
+          const { column, late, tone, role } = value;
           const text = declaredCellText(column, record, input.present);
-          const cellTone = judged?.cells.get(column.field);
-          const pill = cellTone ? tonePill(cellTone) : '';
+          const pill = tone ? tonePill(tone) : '';
+          const card =
+            list.compact === 'scrollTable'
+              ? ''
+              : role
+                ? ` data-cell-role="${role}"`
+                : cardFact(value);
           // The label leads and the column id ends the cell's attributes, as
           // readers of the List's markup expect; the kind sits between.
           // A zero figure reads faint, so the figures that matter stand out
@@ -3338,8 +3684,8 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
             text !== null &&
             kind(column) !== '' &&
             /^-?0(?:\.0+)?$/u.test(text);
-          const label = `data-column-label="${escapeHtml(column.label)}"${kind(column)}${zero ? ' data-zero' : ''}${sized(column)} data-column-priority="${String(column.priority)}" data-column-id="${escapeHtml(column.columnId)}"`;
-          if (column.role === 'title') {
+          const label = `data-column-label="${escapeHtml(column.label)}"${column.format === 'date' && !list.compact ? ' data-cell-kind="date"' : kind(column)}${zero ? ' data-zero' : ''}${sized(column)}${card} data-column-priority="${String(column.priority)}" data-column-id="${escapeHtml(column.columnId)}"`;
+          if (column === titleColumn) {
             const title = text ?? record.recordId.slice(0, 8);
             const href = input.detailHref(record);
             return `<td ${label}>${clipped(column, href ? `<a class="record-link" href="${escapeHtml(href)}" aria-label="Open ${escapeHtml(input.recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title))}${record.archived ? ' <span class="status-pill" data-status-role="attention">Archived</span>' : ''}${judged?.row ? tonePill(judged.row) : ''}${pill}</td>`;
@@ -3357,7 +3703,6 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           }
           // A declared overdue date reads "N days late" when the row meets its
           // view's conditions -- the same ones its tab was counted by.
-          const late = overdueDays(list, column, record, input.now);
           // A holding tone rule follows -- among them what the row is short
           // of now, which the List's supply declares (SUPPLY-WARNINGS).
 
@@ -3365,20 +3710,21 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
         })
         .join('');
       const title =
-        declaredCellText(
-          columns.find((column) => column.role === 'title')!,
-          record,
-          input.present,
-        ) ?? record.recordId.slice(0, 8);
+        declaredCellText(titleColumn, record, input.present) ??
+        record.recordId.slice(0, 8);
       const rowTone = judged?.row
         ? ` data-row-tone="${judged.row.tone}" data-tone-rule="${escapeHtml(judged.row.ruleId)}"`
         : '';
       return `<tr data-compact-card="true"${rowTone} data-record-id="${escapeHtml(record.recordId)}">${input.selectionCell ? input.selectionCell(record, title) : ''}${cells}${actionCell(record, title)}</tr>`;
     })
     .join('');
+  const emptyViewHref =
+    narrowed || (activeView && !viewIsUnfiltered(activeView))
+      ? (input.unfilteredHref ?? allRecordsHref(base, list))
+      : null;
   const empty =
     coverage.totalCount === 0
-      ? `<div class="data-empty" data-data-state="empty" data-list-empty="${narrowed ? 'narrowed' : 'view'}"><h3>${narrowed ? `No ${escapeHtml(input.recordLabel.toLowerCase())} match` : `No ${escapeHtml(input.recordLabel.toLowerCase())} here yet`}</h3><p>${narrowed ? `Nothing in this view matches the search or filters. <a href="${escapeHtml(clearHref)}">Clear them</a> to see every record in the view.` : 'Records appear here as soon as they are saved.'}</p></div>`
+      ? `<div class="data-empty" data-data-state="empty" data-list-empty="${emptyViewHref ? 'narrowed' : 'view'}">${emptyViewHref ? narrowedListBody(emptyViewHref) : emptyListBody(input.createLink)}</div>`
       : '';
   const pageLink = (target: number, text: string, rel?: string) =>
     `<a class="list-page-link" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: target }).toString()}`)}"${rel ? ` rel="${rel}"` : ''}>${text}</a>`;
@@ -3741,7 +4087,7 @@ export function groupedReportHtml(
             ? i === 0
               ? 'All groups'
               : ''
-            : displayGroupKey(report, i, r.keys[i] ?? null),
+            : displayGroupKey(report, i, r.keys[i] ?? null, r.keyLabels?.[i]),
         ),
       )
       .join('') +

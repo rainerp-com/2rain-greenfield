@@ -110,7 +110,7 @@
     {
       "name": "x4c-gap-persisted",
       "claim": "A4: a revision range no committed document explains is persisted as a visible gap row that later polls keep.",
-      "file": "db/migrations/0088_condition_trigger_states.sql",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
       "original": "  FOR gap IN SELECT value FROM jsonb_array_elements(coalesce(outcome->'gaps', '[]'::jsonb)) LOOP",
       "replacement": "  FOR gap IN SELECT value FROM jsonb_array_elements('[]'::jsonb) LOOP",
       "test": {
@@ -157,7 +157,7 @@
     {
       "name": "x4c-attribution-frozen",
       "claim": "A5: an occurrence is committed only with the document AT its edge revision (the very one the replay proved), so a later write never attributes, or re-attributes, generation 0.",
-      "file": "db/migrations/0088_condition_trigger_states.sql",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
       "original": "c.revision) = ($1, $2, $5, $4::text, $6)",
       "replacement": "c.revision) = ($1, $2, $5, $4::text, $7)",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "x4c-lock-then-read",
       "claim": "A2: the commit locks the state, then the record, and names nothing when a newer revision won; the next poll replays from the unchanged cursor.",
-      "file": "db/migrations/0088_condition_trigger_states.sql",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
       "original": "     OR stored_revision IS DISTINCT FROM (observed->>'revision')::bigint\n",
       "replacement": "",
       "test": {
@@ -256,7 +256,7 @@
     {
       "name": "x4c-operands-compared",
       "claim": "A3: stored operand values, not only the revision, are compared while paging, so a change with no revision (a storage backfill) is seen and recorded, never silently kept stale.",
-      "file": "db/migrations/0088_condition_trigger_states.sql",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
       "original": "             OR s.cursor_operands IS DISTINCT FROM o.operands\n",
       "replacement": "",
       "test": {
@@ -350,7 +350,7 @@
     {
       "name": "x4c-archive-replayed",
       "claim": "F6: the archive state is part of the replayed state (documents' archiveStatus), so a restore of a true record is an edge.",
-      "file": "db/migrations/0088_condition_trigger_states.sql",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
       "original": "           || jsonb_build_object('archiveStatus', '#archived') INTO audit",
       "replacement": "           INTO audit",
       "test": {
@@ -394,7 +394,7 @@
     {
       "name": "x4c-twin-same-statement",
       "claim": "F7: the company-twin check runs in the same statement that selects the edge's document, so a twin committed after the replay declines the commit instead of lending its write.",
-      "file": "db/migrations/0088_condition_trigger_states.sql",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
       "original": "                             AND twin.legal_entity_id <> $3)\n        LIMIT 1'",
       "replacement": "                             AND twin.legal_entity_id <> $3 AND false)\n        LIMIT 1'",
       "test": {
@@ -411,7 +411,7 @@
     {
       "name": "x4c-twin-visible-gap",
       "claim": "F8: a company twin makes the record id's documents no company's, so the row commits as a visible gap and is never deferred or stuck on every poll.",
-      "file": "db/migrations/0088_condition_trigger_states.sql",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
       "original": "  IF NOT own THEN RETURN; END IF;\n  SELECT jsonb_object_agg(",
       "replacement": "  SELECT jsonb_object_agg(",
       "test": {
@@ -433,7 +433,7 @@
     {
       "name": "x4c-state-keyed-by-type",
       "claim": "F9: the record type is part of the state key and its lookups, so a workflow retargeted to another type never inherits a record id's consumed state.",
-      "file": "db/migrations/0088_condition_trigger_states.sql",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
       "original": "         ON (s.tenant_id, s.environment_id, s.company_id, s.workflow_id, s.record_type, s.record_id) =\n            (r.tenant_id, r.environment_id, r.legal_entity_id, $3, $7, r.%1$I)",
       "replacement": "         ON (s.tenant_id, s.environment_id, s.company_id, s.workflow_id, $7, s.record_id) =\n            (r.tenant_id, r.environment_id, r.legal_entity_id, $3, $7, r.%1$I)",
       "test": {
@@ -450,7 +450,7 @@
     {
       "name": "x4c-trigger-continuity",
       "claim": "F10: a cursor is reused only within the trigger's unbroken run of activations, so a crossing while the trigger was gone never fires after it comes back.",
-      "file": "db/migrations/0088_condition_trigger_states.sql",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
       "original": "    EXIT WHEN earlier.fence <> first_fence - 1 OR NOT earlier.declares;",
       "replacement": "    EXIT WHEN earlier.fence <> first_fence - 1;",
       "test": {
@@ -503,7 +503,7 @@
     {
       "name": "x4c-deferred-start-live-record",
       "claim": "R3: the actual capacity admission rechecks the locked company record and records a terminal skip if it has been archived.",
-      "file": "db/migrations/0088_condition_trigger_states.sql",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
       "original": "  IF live THEN RETURN NEW; END IF;",
       "replacement": "  IF live IS NOT NULL THEN RETURN NEW; END IF;",
       "test": {

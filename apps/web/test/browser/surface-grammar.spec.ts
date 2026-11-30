@@ -951,12 +951,10 @@ test('alignment red: removing the compact override returns the cell to left whil
   page,
 }) => {
   await page.goto(baseUrl);
-  // Same specificity as the shipped rule and later in order, so it wins — which
-  // reproduces the pre-fix cascade exactly: the 0-2-2 card rule deciding the
-  // cell and the 0-2-1 numeric override losing.
+  // Override the marked compact fact while the desktop table keeps its alignment.
   await addTestStyle(
     page,
-    '@media(max-width:800px){.data-table-wrap tr[data-compact-card=true] td:has(.cell-numeric){text-align:left}}',
+    '@container ledger (max-width:900px){.data-table-wrap:not([data-compact=scrollTable]) tr[data-compact-card=true]>td:has(.cell-numeric){text-align:left}}',
   );
 
   const wide = await readNumericCellAlignment(page, 1280);
@@ -992,16 +990,17 @@ async function readNumericCellAlignment(
     wrap.setAttribute('data-alignment-probe', '');
     wrap.innerHTML =
       '<table><tbody><tr data-compact-card="true">' +
-      '<td data-column-label="Quantity"><span class="cell-numeric">1,250.00</span></td>' +
+      '<td data-cell-role="title">Example</td>' +
+      '<td data-column-label="Quantity" data-card-slot="fact-1"><span class="cell-numeric">1,250.00</span></td>' +
       '</tr></tbody></table>';
     document.body.append(wrap);
-    const cell = wrap.querySelector('td');
+    const cell = wrap.querySelector('td[data-card-slot="fact-1"]');
     if (!cell) throw new Error('numeric probe cell was not created');
     const cellStyle = getComputedStyle(cell);
     const labelStyle = getComputedStyle(cell, '::before');
     const observed = {
       cell: cellStyle.textAlign,
-      isCard: cellStyle.display === 'grid',
+      isCard: getComputedStyle(cell.closest('tr')!).display === 'flex',
       label: labelStyle.textAlign,
     };
     wrap.remove();

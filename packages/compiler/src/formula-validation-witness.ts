@@ -1,4 +1,5 @@
 import {
+  aggregateScalarOverNoChildren,
   BUSINESS_DATE_FIELD_ID,
   type BoundFormulaValidation,
 } from '../../canonical-model/src/formula-validation-bindings.js';
@@ -80,7 +81,19 @@ export function lowerFormulaVerificationFixtures(
 function readWitnessOperand(
   witness: ValidationWitness,
   operand: Exclude<ValidationOperand, { kind: 'literal' }>,
+  binding?: BoundFormulaValidation,
 ): ResolvedOperand {
+  // G13: a witness record has no children, so a total it reads takes its
+  // value over none (a count or sum is zero, a min or max absent); the
+  // verifier writes exactly such a record, and the runtime computes the same.
+  const aggregate =
+    operand.kind === 'field'
+      ? binding?.aggregates?.find(({ fieldId }) => fieldId === operand.fieldId)
+      : undefined;
+  if (aggregate) {
+    const scalar = aggregateScalarOverNoChildren(aggregate);
+    return scalar ? { status: 'present', scalar } : { status: 'absent' };
+  }
   if (operand.kind === 'path') {
     const [relationId] = operand.relationIds;
     const row = relationId && witness.relatedValues?.[relationId];
@@ -130,7 +143,7 @@ export function proveJointValidationWitnesses(
     const witness = { ...input, invocation };
     const results = applicable.map((binding) =>
       inspectValidation(binding.rule.predicate, (operand) =>
-        readWitnessOperand(witness, operand),
+        readWitnessOperand(witness, operand, binding),
       ),
     );
     if (results.some((result) => result.status === 'refused')) continue;

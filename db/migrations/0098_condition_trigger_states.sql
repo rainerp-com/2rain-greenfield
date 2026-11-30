@@ -1,5 +1,4 @@
--- X4-CONDITION-TRIGGERS (ADR-0073 A1 conditionOnRecord). Number provisional:
--- renumbered at merge by scripts/renumber-migrations.mjs.
+-- X4-CONDITION-TRIGGERS (ADR-0073 A1 conditionOnRecord).
 --
 -- A workflow fires when a condition over a record's own stored fields turns
 -- from not-true to true in a committed write (design note
@@ -35,7 +34,7 @@ CREATE TRIGGER trust_change_document_writer_xid BEFORE INSERT ON platform.trust_
 
 -- A definition names its condition, its re-arm rule and the fields it reads.
 -- Earlier members keep their digest and binding bytes (appended only when
--- present, as 0087 did for the schedule).
+-- present, as 0097 did for the schedule).
 ALTER TABLE platform.workflow_definitions
   ADD COLUMN condition jsonb CHECK (
     condition IS NULL OR (jsonb_typeof(condition) = 'object'

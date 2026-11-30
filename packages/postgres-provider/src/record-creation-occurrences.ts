@@ -46,8 +46,8 @@ export async function recordCreations(
  * stored row in that company and requires it to be in `toStateId` (B2). The
  * from-state is the compiled constant the UPDATE pinned in its WHERE (B3).
  *
- * Only the generic writer calls this. A machine any other writer moves is
- * refused at admission (compiler workflows.ts); the writers are listed in
+ * The open-item writer supplies its locked pre-image and returned state at
+ * the tail of the command. The admitted writers are listed in
  * `test/architecture/record-state-writers.test.ts`.
  */
 export async function recordTransitions(

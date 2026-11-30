@@ -1,3 +1,12 @@
+import { postingRoles, targetPostingShape } from './open-item-posting.js';
+import {
+  bookingRuleTargets,
+  type BookingRuleTargets,
+} from './booking-rules.js';
+import {
+  bookingClassTargets,
+  type BookingClassTarget,
+} from './booking-class.js';
 import { mapTargets, type MapTarget } from './map-revision.js';
 import type {
   WorkflowEngineFactTarget,
@@ -30,7 +39,10 @@ import {
   isNarrowableOperationId,
   type LayoutDefinition,
 } from '@north-star/canonical-model';
-import { formulaFieldType } from '../../canonical-model/src/formula-validation-bindings.js';
+import {
+  bindValidationAggregate,
+  formulaFieldType,
+} from '../../canonical-model/src/formula-validation-bindings.js';
 import { resolveValidationPath } from '../../canonical-model/src/formula-validation-path.js';
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
 import {
@@ -71,6 +83,8 @@ export interface DocumentTemplateTarget {
 }
 
 export interface CustomizationTargets {
+  readonly bookingRules?: BookingRuleTargets;
+  readonly bookingClasses?: readonly BookingClassTarget[];
   readonly maps?: readonly MapTarget[];
   readonly presentation?: readonly PresentationTarget[];
   readonly reports?: readonly ReportTarget[];
@@ -94,6 +108,12 @@ export interface CustomizationTargets {
    * TAX-2: document types declareDocumentTax may tax: an open item with lines
    * and a document date, not taxed yet. A credit-side one needs a tax point.
    */
+  readonly postingTargets?: readonly {
+    entityId: string;
+    label: string;
+    lined: boolean;
+    roleIds: readonly string[];
+  }[];
   readonly documentTaxTargets?: readonly DocumentTaxTarget[];
   readonly validationTargets?: readonly LiteralValidationTarget[];
   readonly workflowSdk?: string;
@@ -175,6 +195,10 @@ export interface CustomizationTargets {
     };
   }[];
   readonly recordTypes: readonly {
+    readonly parent?: {
+      readonly entityId: string;
+      readonly relationId: string;
+    };
     readonly entityId: string;
     readonly label: string;
     readonly tenantAuthored: boolean;
@@ -210,6 +234,10 @@ export function customizationTargets(definition: {
     readonly DocumentTemplateRevision[] | undefined;
   readonly calculatedDisplayFields?: LayoutDefinition['calculatedDisplayFields'];
   readonly documentFields?: readonly Json[] | undefined;
+  readonly openItemPostings?:
+    readonly { readonly openItemEntityId: string }[] | undefined;
+  readonly postingRules?:
+    readonly { readonly sourceTypeId: string }[] | undefined;
   readonly documentTaxes?: readonly { readonly entityId: string }[] | undefined;
   readonly openItems?:
     | readonly {
@@ -224,6 +252,7 @@ export function customizationTargets(definition: {
   readonly fields: readonly Json[];
   readonly languageVersion?: string;
   readonly operations?: readonly Json[];
+  readonly permissions?: readonly Json[] | undefined;
   readonly operationRoleNarrowings?: CustomizationTargets['permissionRestrictions'];
   readonly queries: readonly Json[];
   readonly relations?: readonly Json[];
@@ -240,12 +269,28 @@ export function customizationTargets(definition: {
       String(entity.label),
     ]),
   );
+  const parents = new Map(
+    (definition.relations ?? [])
+      .filter(
+        (r) => r.ownership === 'parentScopedChild' && r.lifecycle !== 'retired',
+      )
+      .map((r) => [
+        (r.sourceEntity as Json).targetId,
+        {
+          entityId: String((r.targetEntity as Json).targetId),
+          relationId: String(r.relationId),
+        },
+      ]),
+  );
   const recordTypes = definition.entities
     .filter((entity) => eligible(String(entity.entityId)))
     .map((entity) => ({
       entityId: String(entity.entityId),
       label: String(entity.label),
       tenantAuthored: isTenantId(String(entity.entityId)),
+      ...(parents.has(entity.entityId)
+        ? { parent: parents.get(entity.entityId)! }
+        : {}),
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
   const recordQueryIds = new Set(
@@ -462,6 +507,29 @@ export function customizationTargets(definition: {
               });
             },
           );
+          // G13: the record's totals a rule can compare a field with.
+          const totals = (
+            ((definition as { rollups?: readonly Json[] }).rollups ??
+              []) as readonly Json[]
+          ).flatMap((rollup) => {
+            if (rollup.entityId !== entityId) return [];
+            const bound = bindValidationAggregate(
+              definition as unknown as Parameters<
+                typeof bindValidationAggregate
+              >[0],
+              entityId,
+              String(rollup.fieldId),
+            );
+            return bound && typeof bound !== 'string'
+              ? [
+                  {
+                    fieldId: bound.fieldId,
+                    label: String(rollup.label),
+                    valueType: bound.valueType,
+                  },
+                ]
+              : [];
+          });
           return fields.length
             ? [
                 {
@@ -470,6 +538,7 @@ export function customizationTargets(definition: {
                   operationIds,
                   fields,
                   ...(relatedFields.length ? { relatedFields } : {}),
+                  ...(totals.length ? { totals } : {}),
                 },
               ]
             : [];
@@ -479,24 +548,9 @@ export function customizationTargets(definition: {
   if (definition.languageVersion === 'v6') {
     const surfaces = definition.surfaces.flatMap((surface) => {
       const kind = surface.surfaceRole;
-      const columns =
-        kind === 'list'
-          ? (surface.list as Json | undefined)?.columns
-          : (surface.composition as Json | undefined)?.fields;
       if (
         (kind !== 'list' && kind !== 'record') ||
-        !Array.isArray(columns) ||
         surface.lifecycle !== 'active'
-      )
-        return [];
-      const surfaceId = String(surface.surfaceId);
-      const used = (definition.calculatedDisplayFields ?? []).filter(
-        ({ displaySinks }) =>
-          displaySinks.some((sink) => sink.surfaceId === surfaceId),
-      ).length;
-      if (
-        columns.length + used >= (kind === 'list' ? 16 : 48) ||
-        columns.some(({ orderKey }) => Number(orderKey) + used >= 1_000_000)
       )
         return [];
       const query = definition.queries.find(
@@ -509,6 +563,27 @@ export function customizationTargets(definition: {
           query.queryType === (kind === 'record' ? 'get' : 'list'),
       );
       if (!query) return [];
+      const entityId = String((query.sourceEntity as Json).targetId);
+      const declared =
+        kind === 'list'
+          ? (surface.list as Json | undefined)?.columns
+          : (surface.composition as Json | undefined)?.fields;
+      const columns =
+        declared ??
+        (isTenantId(entityId) && parents.has(entityId)
+          ? query.selections
+          : undefined);
+      if (!Array.isArray(columns)) return [];
+      const surfaceId = String(surface.surfaceId);
+      const used = (definition.calculatedDisplayFields ?? []).filter(
+        ({ displaySinks }) =>
+          displaySinks.some((sink) => sink.surfaceId === surfaceId),
+      ).length;
+      if (
+        columns.length + used >= (kind === 'list' ? 16 : 48) ||
+        columns.some(({ orderKey }) => Number(orderKey) + used >= 1_000_000)
+      )
+        return [];
       const fields = (
         query.selections as readonly { field: { targetId: string } }[]
       ).map(({ field }) => field.targetId);
@@ -752,6 +827,34 @@ export function customizationTargets(definition: {
         })
         .sort((left, right) => left.label.localeCompare(right.label))
     : [];
+  const postingTargets = (definition.openItems ?? []).flatMap((item) => {
+    const shape = targetPostingShape(definition, item.entityId);
+    if (
+      !shape ||
+      !eligible(item.entityId) ||
+      !definition.entities.some(
+        (e) => e.entityId === item.entityId && e.lifecycle !== 'retired',
+      ) ||
+      definition.openItemPostings?.some(
+        (p) => p.openItemEntityId === item.entityId,
+      ) ||
+      definition.postingRules?.some((p) => p.sourceTypeId === item.entityId) ||
+      definition.operations?.some(
+        (o) =>
+          ((o.documentPosting as Json | undefined)?.header as Json | undefined)
+            ?.entity === item.entityId,
+      )
+    )
+      return [];
+    return [
+      {
+        entityId: item.entityId,
+        label: entityLabel.get(item.entityId) ?? item.entityId,
+        lined: shape.lineEntityId !== null,
+        roleIds: postingRoles(shape),
+      },
+    ];
+  });
   const taxed = new Set(
     (definition.documentTaxes ?? []).map((tax) => String(tax.entityId)),
   );
@@ -777,6 +880,9 @@ export function customizationTargets(definition: {
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
   return Object.freeze({
+    ...(postingTargets.length ? { postingTargets } : {}),
+    bookingRules: bookingRuleTargets(definition),
+    bookingClasses: bookingClassTargets(definition),
     ...(documentTaxTargets.length ? { documentTaxTargets } : {}),
     ...(validationTargets.length ? { validationTargets } : {}),
     ...(calculatedDisplayTargets.length ? { calculatedDisplayTargets } : {}),

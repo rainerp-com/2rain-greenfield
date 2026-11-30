@@ -1,4 +1,9 @@
+import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
+import {
+  civilDateText,
+  civilDayNumber,
+} from '../../canonical-model/src/date-maths.js';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
 import {
   assertWorkflowEvidence,
@@ -876,7 +881,10 @@ export function releaseVerificationBinding(
     if (
       surfaceFloor < WORKFLOW_SURFACE_FLOOR ||
       surfaceFloor <
-        workflowTriggerReaderFloor(workflows.map(({ trigger }) => trigger)) ||
+        workflowTriggerReaderFloor(
+          workflows.map(({ trigger }) => trigger),
+          engineTransitionMoves(operations),
+        ) ||
       workflows.some(
         ({ grants, sdkDigest }) =>
           workflowSdkBindingDigest(grants, operations, queries) !== sdkDigest,
@@ -1490,8 +1498,16 @@ function assertFormulaScenarioCoverage(
       'VERIFICATION_FORMULA_RULE_MISMATCH',
       `Verification requires the compiled satisfying example and every bound rule's refusal for ${subject}.`,
     );
+  // X3: a transition guard's moves carry no write witness (guard witnesses
+  // are owed by the finish lane); every other bound operation still needs one.
   const expected = new Set(
-    bindings.flatMap(({ rule }) => rule.boundOperationIds),
+    bindings
+      .flatMap(({ rule }) => rule.boundOperationIds)
+      .filter(
+        (operationId) =>
+          (operations.find((entry) => entry.operationId === operationId)?.effect
+            .kind as string | undefined) !== 'transitionStateEffect',
+      ),
   );
   if (expected.size !== scenarios.length || expected.size !== proofs.length)
     throw invalid('the bound operations');
@@ -1932,10 +1948,19 @@ class SemanticVerificationExecutor {
         fixture.previousValues,
         relations,
       );
+      // X7: an update witness's civil text is a whole typed date-time
+      // entry, exactly as a create's is (a date-time compared with another
+      // is witnessed on update too).
+      const storageEntity = this.#requiredStorageEntity(entityId);
       return {
         recordId: prior.recordId,
         expectedRevision: 1,
-        patch: fixture.values,
+        patch: Object.fromEntries(
+          Object.entries(fixture.values).map(([fieldId, value]) => [
+            fieldId,
+            dateTimeFixtureValue(storageEntity, fieldId, value),
+          ]),
+        ),
       };
     };
     const positiveProbe =
@@ -2593,8 +2618,13 @@ class SemanticVerificationExecutor {
     const defaultFixture = this.#formulaFixtures.get(
       operation.operationId,
     )?.satisfying;
+    const ends = durationEnds(operation.inputContract.derivedFields);
     const inputOverrides = {
-      ...defaultFixture?.values,
+      ...Object.fromEntries(
+        Object.entries(defaultFixture?.values ?? {}).filter(
+          ([fieldId]) => !ends.has(fieldId),
+        ),
+      ),
       ...overrides,
     };
     const writable = operation.inputContract.fields.filter(
@@ -2629,7 +2659,11 @@ class SemanticVerificationExecutor {
               inputOverrides[field.fieldId],
             )
           : operands.has(field.fieldId)
-            ? operands.get(field.fieldId)
+            ? dateTimeFixtureValue(
+                storageEntity,
+                field.fieldId,
+                operands.get(field.fieldId),
+              )
             : verificationFieldValue(field, token, storageEntity),
       ]),
     );
@@ -3511,6 +3545,34 @@ function verificationNumericValue(fieldId: string, token: string): string {
  * target, its operands get `1`, which keeps any product, sum or difference as
  * small as the declaration's own literals.
  */
+/**
+ * X7: the stored date or date-time fields that end a duration (its `to`
+ * operand, when that is a plain field other than its start). Verification
+ * arranges each far after its start; a validation's default witness does not
+ * replace it (a probe that names it explicitly still does), so a duration is
+ * never the "1" of two witness dates a day apart.
+ */
+function durationEnds(
+  derived: readonly CompiledDerivedField[] | undefined,
+): ReadonlySet<string> {
+  const derivedIds = new Set((derived ?? []).map(({ fieldId }) => fieldId));
+  const ends = new Set<string>();
+  const visit = (term: CompiledDerivedField['expression']): void => {
+    if (
+      term.kind === 'duration' &&
+      term.to.kind === 'field' &&
+      !derivedIds.has(term.to.fieldId) &&
+      !(term.from.kind === 'field' && term.from.fieldId === term.to.fieldId)
+    )
+      ends.add(term.to.fieldId);
+    if (term.kind === 'arithmetic') [term.left, term.right].forEach(visit);
+    if (term.kind === 'duration') [term.from, term.to].forEach(visit);
+    if (term.kind === 'shift') [term.from, term.amount].forEach(visit);
+  };
+  for (const field of derived ?? []) visit(field.expression);
+  return ends;
+}
+
 function derivedOperandValues(
   derived: readonly CompiledDerivedField[] | undefined,
   fields: readonly VerificationFieldContract[],
@@ -3542,9 +3604,29 @@ function derivedOperandValues(
       return inner ? bound(inner.expression) : largest(term.fieldId);
     }
     if (term.kind === 'decimalLiteral') return Math.abs(Number(term.value));
+    // X7: every date gets one day and every date-time one time (and a
+    // witness moves them by a day or an hour or two), so a duration stays
+    // well inside this bound in any unit.
+    if (term.kind === 'duration')
+      return { days: 10_000, hours: 240_000, minutes: 15_000_000 }[term.unit];
+    if (term.kind === 'shift') return 0;
     const left = bound(term.left);
     const right = bound(term.right);
     return term.operator === 'multiply' ? left * right : left + right;
+  };
+  // X7: a date or date-time operand keeps its own probe value; only the
+  // numbers that move it (a shift's amount) are arranged.
+  const temporalOperandsOf = (
+    term: CompiledDerivedField['expression'],
+    into: Set<string>,
+  ): void => {
+    if (term.kind === 'field') {
+      const inner = derivedById.get(term.fieldId);
+      if (inner) operandsOf(inner.expression, into);
+    } else if (term.kind === 'shift') {
+      temporalOperandsOf(term.from, into);
+      operandsOf(term.amount, into);
+    }
   };
   const operandsOf = (
     term: CompiledDerivedField['expression'],
@@ -3552,18 +3634,32 @@ function derivedOperandValues(
   ): Set<string> => {
     if (term.kind === 'field') {
       const inner = derivedById.get(term.fieldId);
-      if (inner) operandsOf(inner.expression, into);
-      else into.add(term.fieldId);
+      if (inner) {
+        if (inner.valueType) temporalOperandsOf(inner.expression, into);
+        else operandsOf(inner.expression, into);
+      } else into.add(term.fieldId);
     } else if (term.kind === 'arithmetic') {
       operandsOf(term.left, into);
       operandsOf(term.right, into);
+    } else if (term.kind === 'duration') {
+      temporalOperandsOf(term.from, into);
+      temporalOperandsOf(term.to, into);
+    } else if (term.kind === 'shift') {
+      temporalOperandsOf(term, into);
     }
     return into;
   };
   const fallback = new Set<string>();
   for (const field of derived) {
-    const operands = operandsOf(field.expression, new Set());
+    const operands = field.valueType
+      ? (() => {
+          const into = new Set<string>();
+          temporalOperandsOf(field.expression, into);
+          return into;
+        })()
+      : operandsOf(field.expression, new Set());
     const fits =
+      field.valueType !== undefined ||
       bound(field.expression) < 10 ** (field.precision - field.scale);
     for (const fieldId of operands) {
       if (!fits) fallback.add(fieldId);
@@ -3571,6 +3667,20 @@ function derivedOperandValues(
     }
   }
   for (const fieldId of fallback) out.set(fieldId, '1');
+  // X7: a duration's end is 1000 to 9999 days after its start (every date
+  // gets 2026-01-01 and every date-time 12:34 that day), so the derived value
+  // is as token-distinct as a scale-0 operand above, never the "0" a search
+  // probe would find inside other sentinel text.
+  for (const fieldId of durationEnds(derived)) {
+    const kind = fields.find((field) => field.fieldId === fieldId)?.fieldKind;
+    const date = civilDateText(
+      civilDayNumber('2026-01-01')! +
+        1000 +
+        (digest(fieldId).readUInt16BE(2) % 9000),
+    )!;
+    if (kind === 'dateFieldType') out.set(fieldId, date);
+    else if (kind === 'dateTimeFieldType') out.set(fieldId, `${date}T12:34`);
+  }
   return out;
 }
 

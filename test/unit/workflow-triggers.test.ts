@@ -1,3 +1,7 @@
+import { releaseVerificationBinding } from '../../packages/postgres-provider/src/release-verification-service.js';
+import { workflowServingBindingsMatch } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
+import { engineTransitionMoves } from '../../packages/canonical-model/src/engine-transition-moves.js';
+import { projectionPayload } from '../compiler/helpers.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -24,6 +28,7 @@ import {
 } from '../../packages/canonical-model/src/workflow-trigger-events.js';
 import {
   ENGINE_FACT_TRIGGER_READER,
+  ENGINE_TRANSITION_TRIGGER_READER,
   RECORD_CREATED_TRIGGER_READER,
   RECORD_TRANSITIONED_TRIGGER_READER,
   SCHEDULED_FIELD_EVENT_TYPE,
@@ -1037,55 +1042,141 @@ test("Booking's SQL emit maps exactly the seven stored states to the declared va
   assert.match(emit, new RegExp(`'${fact}'`, 'u'));
 });
 
-// TRAIN-Z (OPEN-ITEM-1 s1): the census classifies the open-item executor by
-// reading only, because no recordTransitioned workflow can be admitted on an
-// open item's machine: the core's issue is not a generic transition (and
-// normalization refuses an active generic one), so admission refuses it.
-test('a recordTransitioned workflow on an open item machine is refused at compile', () => {
-  const workflow = (trigger: unknown) => ({
+test('an open-item machine admits all nine bound moves, and offers every source for the chosen state', () => {
+  const { authored, bindings } = openItemAuthored();
+  const state = (suffix: string) =>
+    `${OPEN_ITEM_NS}:state.custom_fee_note_${suffix}`;
+  const workflow = {
     schemaVersion: 'v6',
     workflowId: 'fee-note-follow-up',
-    trigger,
+    trigger: {
+      kind: 'recordTransitioned',
+      triggerVersion: 'v1',
+      recordTypeId: NOTE,
+      toStateId: state('open'),
+    },
     bodyDigest: 'a'.repeat(64),
     grants: { queries: [], operations: [] },
-  });
-  const compileWith = (trigger: unknown) => {
-    const { authored, bindings } = openItemAuthored();
-    return compileOpenItems(
-      { ...authored, workflows: [workflow(trigger)] },
-      bindings,
-    );
   };
-  const machine = `${OPEN_ITEM_NS}:machine.custom_fee_note`;
-  const refused = compileWith({
-    kind: 'recordTransitioned',
-    triggerVersion: 'v1',
-    recordTypeId: NOTE,
-    toStateId: `${OPEN_ITEM_NS}:state.custom_fee_note_open`,
-  });
-  assert.notEqual(refused.status, 'compiled', 'an open item move was admitted');
-  assert.match(
-    JSON.stringify(refused),
-    /Workflow trigger machine has a transition no generic transition operation performs/u,
-    'the refusal is the generic-writer rule',
+  const compiled = compileOpenItems(
+    { ...authored, workflows: [workflow] },
+    bindings,
   );
-  assert.match(
-    JSON.stringify(refused),
-    new RegExp(machine.replaceAll('.', '\\.'), 'u'),
-    'the refusal names the open item machine',
+  assert.ok(
+    compiled.status === 'compiled',
+    JSON.stringify(compiled.status === 'failed' && compiled.diagnostics),
   );
-  // The same workflow on the same type's creations compiles, so the refusal
-  // is the machine's, not the workflow's shape.
-  const created = compileWith({
-    kind: 'recordCreated',
-    triggerVersion: 'v1',
-    recordTypeId: NOTE,
-  });
   assert.equal(
-    created.status,
-    'compiled',
-    JSON.stringify(created.status === 'compiled' ? [] : created.diagnostics),
+    compiled.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )?.requiredRuntimeCapability.minimumVersion,
+    ENGINE_TRANSITION_TRIGGER_READER,
   );
+  const revision = normalizeApplicationPackage(authored);
+  const operations = projectionPayload(
+    compiled,
+    PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  const workflowPayload = projectionPayload<
+    Parameters<typeof workflowServingBindingsMatch>[0]
+  >(compiled, PROJECTION_FAMILY_IDS.workflow);
+  const queries = projectionPayload(
+    compiled,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  assert.equal(
+    workflowServingBindingsMatch(
+      workflowPayload,
+      ENGINE_TRANSITION_TRIGGER_READER,
+      operations,
+      queries,
+    ),
+    true,
+  );
+  assert.equal(
+    workflowServingBindingsMatch(
+      workflowPayload,
+      RECORD_TRANSITIONED_TRIGGER_READER,
+      operations,
+      queries,
+    ),
+    false,
+    'serving accepted an engine subscription at the generic transition floor',
+  );
+  assert.doesNotThrow(() => releaseVerificationBinding(compiled));
+  const manifest = compiled.bundle.releaseManifest;
+  assert.throws(
+    () =>
+      releaseVerificationBinding({
+        ...compiled,
+        bundle: {
+          ...compiled.bundle,
+          releaseManifest: {
+            ...manifest,
+            projections: manifest.projections.map((ref) =>
+              ref.familyId === PROJECTION_FAMILY_IDS.surfaceManifest
+                ? {
+                    ...ref,
+                    requiredRuntimeCapability: {
+                      ...ref.requiredRuntimeCapability,
+                      minimumVersion: RECORD_TRANSITIONED_TRIGGER_READER,
+                    },
+                  }
+                : ref,
+            ),
+          },
+        },
+      }),
+    { code: 'WORKFLOW_PROJECTION_MISMATCH' },
+    'verification accepted an engine subscription at the generic transition floor',
+  );
+  const moves = engineTransitionMoves(operations);
+  const offered = workflowTransitionTargets(revision, moves).get(NOTE)!;
+  const expected = {
+    open: ['draft', 'partially_settled', 'settled'],
+    settled: ['draft', 'open', 'partially_settled'],
+    void: ['open'],
+    partially_settled: ['open', 'settled'],
+  };
+  assert.deepEqual(
+    [...offered.states.keys()].sort(),
+    Object.keys(expected).map(state).sort(),
+  );
+  for (const [to, from] of Object.entries(expected))
+    assert.deepEqual(
+      [...offered.states.get(state(to))!.fromStateIds].sort(),
+      from.map(state).sort(),
+      to,
+    );
+  assert.equal(
+    workflowTransitionTargets(
+      revision,
+      moves.filter((m) => m.to !== state('void')),
+    ).has(NOTE),
+    false,
+    'an uncovered machine edge refuses the entire machine',
+  );
+  assert.equal(
+    workflowTransitionTargets(revision, [
+      ...moves,
+      { ...moves.find((m) => m.to === state('open'))!, via: 'timer' },
+    ])
+      .get(NOTE)
+      ?.states.has(state('open')),
+    false,
+    'a timer entering a destination excludes every source',
+  );
+  const lines = workflowTriggerDrafterLines(
+    [NOTE],
+    [
+      {
+        recordTypeId: NOTE,
+        engineMoved: offered.engineMoved,
+        states: [...offered.states].map(([stateId, s]) => ({ stateId, ...s })),
+      },
+    ],
+  );
+  assert.match(lines.join(' '), /pin fromStateId by default/u);
 });
 
 // ---- X4-DATE-TRIGGERS: scheduledOnField ----

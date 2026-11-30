@@ -24,13 +24,8 @@ export const ENGINE_FACT_TRIGGER_READER = 58;
 /** The platform event type an engineFactChanged definition persists. */
 export const ENGINE_FACT_CHANGED_EVENT_TYPE =
   'northstar.runtime:event.engine-fact-changed';
-/**
- * ADR-0073 A1 scheduledOnField (X4-DATE-TRIGGERS). Its own rung, never
- * reserved: 69 on the packet branch (main's highest was BILLING_DRAFT_READER 68);
- * renumbered to 71 at its post-TRAIN-AN merge (main's top was
- * UNIQUE_SCOPE_SURFACE_READER 70) by scripts/renumber-rungs.mjs.
- */
-export const SCHEDULED_FIELD_TRIGGER_READER = 71;
+/** Minimum surface reader for the ADR-0073 A1 scheduledOnField trigger. */
+export const SCHEDULED_FIELD_TRIGGER_READER = 74;
 /** The platform event type a scheduledOnField definition persists. */
 export const SCHEDULED_FIELD_EVENT_TYPE =
   'northstar.runtime:event.field-date-reached';
@@ -41,7 +36,7 @@ export const SCHEDULED_FIELD_EVENT_TYPE =
  * scripts/renumber-rungs.mjs. Whether a release uses the member is read from
  * its declaration (a trigger of that kind), never from an exact floor.
  */
-export const CONDITION_TRIGGER_READER = 72;
+export const CONDITION_TRIGGER_READER = 75;
 /** The platform event type a conditionOnRecord definition persists. */
 export const CONDITION_TRUE_EVENT_TYPE =
   'northstar.runtime:event.record-condition-true';
@@ -50,3 +45,5 @@ export const WORKFLOW_PROJECTION_FAMILY =
   'northstar.compiler:projection-family.workflow';
 export const WORKFLOW_RUNTIME_CAPABILITY =
   'northstar.runtime:capability.workflow';
+/** A subscribed machine can also be moved by a governed engine writer. */
+export const ENGINE_TRANSITION_TRIGGER_READER = 73;

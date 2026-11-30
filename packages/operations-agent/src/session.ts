@@ -22,6 +22,8 @@ import type {
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
+  requiresIssueReview,
+  type OperationReview,
   evaluateRegisteredOperationPrecondition,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type RegisteredOperationDefinition,
@@ -92,6 +94,7 @@ export interface PlanForApproval {
      */
     readonly operationLabel: string | null;
     readonly fieldKinds?: Readonly<Record<string, string>>;
+    readonly review?: Pick<OperationReview, 'columns' | 'rows'>;
     readonly effect: string;
     readonly target: string;
     /** The target's number or name as the host read it at planning. */
@@ -187,6 +190,8 @@ export type UndoOutcome =
 type StepRef = string | { readonly fromStep: number };
 
 interface PlanStep {
+  readonly issue?: { grant: string; review: OperationReview };
+  readonly lineFillReview?: string;
   readonly templateRequest?: { key: string; label: string };
   readonly step: number;
   readonly operation: RegisteredOperationDefinition;
@@ -1449,6 +1454,9 @@ export class OperationsAgentSession {
     operation: RegisteredOperationDefinition,
     recordId: string | null,
   ): Promise<ChildSnapshot[]> {
+    // Issue carries the reviewed line-set digest in its grant. The executor
+    // verifies that set under the header lock when the person confirms.
+    if (requiresIssueReview(view, operation.operationId)) return [];
     const snapshots: ChildSnapshot[] = [];
     const namespace = operation.operationId.split(':')[0];
     for (const read of capabilityChildren(localName(operation.operationId))) {
@@ -1665,10 +1673,34 @@ export class OperationsAgentSession {
           },
         };
       }
+      for (const [index, step] of steps.entries()) {
+        if (!requiresIssueReview(view, step.operation.operationId)) continue;
+        if (
+          typeof step.recordId !== 'string' ||
+          step.pinnedRevision === null ||
+          step.arguments !== undefined
+        )
+          throw new ToolInputError(
+            'Issue needs an existing draft. Its amounts and accounts are read for approval.',
+          );
+        const issue =
+          await this.#options.runtime.operationGateway.prepareIssueConfirmation(
+            view,
+            step.operation.operationId,
+            step.recordId,
+            this.#options.companyId,
+          );
+        if (issue.review.input.expectedRevision !== step.pinnedRevision)
+          throw new ToolInputError(
+            'The draft changed during review. Read it and plan again.',
+          );
+        steps[index] = { ...step, issue };
+      }
       const release = releaseOf(view);
       const digest = planDigest(steps, release, this.#options.companyId);
       const only = steps.length === 1 ? steps[0] : undefined;
       const riskClass: RiskClass =
+        !only?.issue &&
         only?.risk.riskClass === 'reversible' &&
         only.prior &&
         Object.keys(only.prior).length
@@ -1708,15 +1740,25 @@ export class OperationsAgentSession {
                 referenceTargets.has(fieldId) ? 'reference' : fieldKind,
               ]),
           ),
+          ...(step.issue
+            ? {
+                review: {
+                  columns: step.issue.review.columns,
+                  rows: step.issue.review.rows,
+                },
+              }
+            : {}),
           effect:
+            step.issue?.review.summary ??
+            step.lineFillReview ??
             (step.templateRequest ? step.templateRequest.label + ' · ' : '') +
-            businessEffect(
-              words,
-              step.operation,
-              step.entity,
-              step.noun ?? null,
-              step.values ?? {},
-            ),
+              businessEffect(
+                words,
+                step.operation,
+                step.entity,
+                step.noun ?? null,
+                step.values ?? {},
+              ),
           target: refText(step.recordId),
           targetLabel: step.targetLabel ?? null,
           confirmation: step.operation.confirmation,
@@ -1945,6 +1987,10 @@ export class OperationsAgentSession {
     }
     const target = refValue(intent.target, step, `${where} target`);
     if (typeof target !== 'string') {
+      if ('lineFill' in operation && operation.lineFill)
+        throw new ToolInputError(
+          'Save the target record before reviewing its lines.',
+        );
       let origin = earlier[(target as { fromStep: number }).fromStep - 1]!;
       while (typeof origin.recordId !== 'string')
         origin = earlier[origin.recordId.fromStep - 1]!;
@@ -1993,6 +2039,32 @@ export class OperationsAgentSession {
         `${where}: no ${localName(entity)} ${target} is visible to the person`,
       );
     this.#identities.set(`${entity}/${target}`, 'exact');
+    if ('lineFill' in operation && operation.lineFill) {
+      const preview =
+        await this.#options.runtime.operationGateway.previewLineFill(
+          view,
+          operation.operationId,
+          target,
+        );
+      const cells = preview.rows.map((row, index) => {
+        const mapped = Object.entries({ ...row.values, ...row.relations }).map(
+          ([key, value]) => localName(key) + ' = ' + String(value ?? ''),
+        );
+        return String(index + 1) + '. ' + mapped.join(', ');
+      });
+      return {
+        step: {
+          ...base,
+          recordId: target,
+          pinnedRevision: preview.input.expectedRevision,
+          arguments: preview.input.arguments,
+          lineFillReview:
+            'Add ' + String(cells.length) + ' lines. ' + cells.join(' · '),
+          targetLabel: recordLabel(record),
+        },
+        check: 'The reviewed lines will be checked again at confirmation.',
+      };
+    }
     const parentStates = new Map<
       string,
       Readonly<Record<string, ImmutableJsonValue>> | null
@@ -2153,7 +2225,8 @@ export class OperationsAgentSession {
         const keys = new Set(
           step.operation.inputContract?.closedArgumentKeys ?? [],
         );
-        const operationInput: Record<string, ImmutableJsonValue> = {
+        const operationInput: Record<string, ImmutableJsonValue> = step.issue
+          ?.review.input ?? {
           recordId,
           ...(keys.has('legalEntityId')
             ? { legalEntityId: this.#options.companyId }
@@ -2234,13 +2307,14 @@ export class OperationsAgentSession {
               idempotencyKey:
                 step.templateRequest?.key ?? derivedKey(planId, key, step.step),
               confirmationGrant:
-                step.operation.confirmation === 'humanRequired'
-                  ? this.#options.runtime.operationMediation.issueConfirmationGrant(
+                step.issue?.grant ??
+                (step.operation.confirmation === 'humanRequired'
+                  ? this.#options.runtime.operationMediation.issueOrdinaryGrant(
                       view,
                       step.operation.operationId,
                       operationInput,
                     )
-                  : null,
+                  : null),
             },
             this.#options.runtime.operationMediation.issueInvocation(
               view,
@@ -2955,6 +3029,12 @@ function planDigest(
           operationId: step.operation.operationId,
           recordId: step.recordId,
           pinnedRevision: step.pinnedRevision,
+          ...(step.issue
+            ? {
+                reviewedInput: step.issue.review.input,
+                grant: step.issue.grant,
+              }
+            : {}),
           values: step.values ?? null,
           relations: step.relations ?? null,
           patch: step.patch ?? null,

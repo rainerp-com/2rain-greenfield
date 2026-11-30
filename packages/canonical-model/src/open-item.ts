@@ -59,6 +59,25 @@ export const OPEN_ITEM_EVENT_SCHEMA_VERSION = 'northstar.open-item-event/v1';
 // reader below.
 export const OPEN_ITEM_OPERATION_READER = 10;
 export const OPEN_ITEM_POSTING_READER = 15;
+export const MAPPED_POSTING_OPERATION_READER = 24;
+export const PAYABLE_POSTING_OPERATION_READER = 25;
+export const LEDGER_MAP_PUT_CAPABILITY =
+  'northstar.ledger:capability.ledger_map_put';
+
+export function hasAccountMapOperation(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    Array.isArray(definition.operations) &&
+    definition.operations.some(
+      (op: unknown) =>
+        isRecord(op) &&
+        op.lifecycle !== 'retired' &&
+        isRecord(op.effect) &&
+        isRecord(op.effect.capability) &&
+        op.effect.capability.targetId === LEDGER_MAP_PUT_CAPABILITY,
+    )
+  );
+}
 
 export function hasOpenItemPostings(definition: unknown): boolean {
   return (
@@ -66,6 +85,39 @@ export function hasOpenItemPostings(definition: unknown): boolean {
     Array.isArray(definition.openItemPostings) &&
     definition.openItemPostings.length > 0
   );
+}
+
+/** Admissible released floors, newest first. Only a posting-declared payable
+ * needs input-tax translation. Each floor also covers the other catalog features. */
+export function openItemPostingReaderFloors(
+  definition: unknown,
+  otherFloor = 0,
+): readonly number[] {
+  if (isRecord(definition) && Array.isArray(definition.openItemPostings)) {
+    const postedTypes = new Set(
+      definition.openItemPostings
+        .filter(isRecord)
+        .map((rule) => rule.openItemEntityId),
+    );
+    if (
+      Array.isArray(definition.openItems) &&
+      definition.openItems.some(
+        (item) =>
+          isRecord(item) &&
+          item.direction === 'payable' &&
+          postedTypes.has(item.entityId),
+      )
+    )
+      return [Math.max(otherFloor, PAYABLE_POSTING_OPERATION_READER)];
+  }
+  if (hasAccountMapOperation(definition))
+    return [Math.max(otherFloor, MAPPED_POSTING_OPERATION_READER)];
+  if (hasOpenItemPostings(definition))
+    return [
+      Math.max(otherFloor, MAPPED_POSTING_OPERATION_READER),
+      Math.max(otherFloor, OPEN_ITEM_POSTING_READER),
+    ];
+  return otherFloor > 0 ? [otherFloor] : [];
 }
 
 // ADR-0093 §3 core account kinds available to the counter leg. Tax and
@@ -203,6 +255,11 @@ export const OpenItemOperationBinding = z.discriminatedUnion('bindingVersion', [
     tax: DocumentTaxBinding.optional(),
   }),
   z.strictObject({
+    bindingVersion: z.literal('openItem.issue/v2'),
+    item: itemBinding,
+    tax: DocumentTaxBinding.optional(),
+  }),
+  z.strictObject({
     bindingVersion: z.literal('openItem.apply/v1'),
     application: applicationBinding,
     source: itemBinding,
@@ -229,11 +286,24 @@ export const OPEN_ITEM_BINDING_CAPABILITY: Readonly<
   Record<OpenItemOperationBinding['bindingVersion'], string>
 > = Object.freeze({
   'openItem.issue/v1': OPEN_ITEM_ISSUE_CAPABILITY,
+  'openItem.issue/v2': OPEN_ITEM_ISSUE_CAPABILITY,
   'openItem.apply/v1': OPEN_ITEM_APPLY_CAPABILITY,
   'openItem.void/v1': OPEN_ITEM_VOID_CAPABILITY,
   'openItem.unapply/v1': OPEN_ITEM_UNAPPLY_CAPABILITY,
 });
 export type OpenItemOperationBinding = z.infer<typeof OpenItemOperationBinding>;
+
+export function isOpenItemIssue(
+  binding: OpenItemOperationBinding | undefined,
+): binding is Extract<
+  OpenItemOperationBinding,
+  { bindingVersion: 'openItem.issue/v1' | 'openItem.issue/v2' }
+> {
+  return (
+    binding?.bindingVersion === 'openItem.issue/v1' ||
+    binding?.bindingVersion === 'openItem.issue/v2'
+  );
+}
 
 export interface BoundOpenItems {
   readonly declared: boolean;
@@ -309,6 +379,7 @@ function draftOnly(
  */
 export function bindOpenItems(
   revision: VersionedNormalizedApplicationPackage,
+  postingFloor: number = PAYABLE_POSTING_OPERATION_READER,
 ): OpenItemsBinding {
   const empty: BoundOpenItems = {
     declared: false,
@@ -481,10 +552,25 @@ export function bindOpenItems(
     const role = rule.counterRole;
     const reject = (message: string) =>
       refuse('$.openItemPostings', rule.id, message);
-    if (!item || item.direction !== 'receivable' || !item.documentDateFieldId)
+    if (!item || !item.documentDateFieldId)
       return reject(
-        'Untaxed receivable posting requires an open item with a document date.',
+        'Document posting requires an open item with a document date.',
       );
+    if (item.direction === 'payable') {
+      if (postingFloor < PAYABLE_POSTING_OPERATION_READER)
+        return reject(
+          'This posting version does not support payable documents.',
+        );
+      const inventoryRole = role.allowedRoleIds.find(
+        (id) =>
+          id === 'northstar.ledger:role.cost_of_sales' ||
+          id === 'northstar.ledger:role.inventory_asset',
+      );
+      if (inventoryRole)
+        return reject(
+          `Payable counter role ${inventoryRole} requires inventory posting.`,
+        );
+    }
     if (seenTypes.has(type) || seenRules.has(rule.id))
       return reject('One distinct posting rule issues each open item type.');
     seenTypes.add(type);
@@ -496,7 +582,10 @@ export function bindOpenItems(
       return reject(
         'An open item posting owns all posting for its record type.',
       );
-    if (siblings.documentTaxes?.some((tax) => tax.entityId === type))
+    if (
+      postingFloor < MAPPED_POSTING_OPERATION_READER &&
+      siblings.documentTaxes?.some((tax) => tax.entityId === type)
+    )
       return reject('This posting version requires an untaxed document.');
     if (
       new Set(role.allowedRoleIds).size !== role.allowedRoleIds.length ||
@@ -873,7 +962,10 @@ export function bindOpenItems(
       scale: scale!,
     });
     operationBindings.set(item.issue.operationId, {
-      bindingVersion: 'openItem.issue/v1',
+      bindingVersion:
+        binding.posting && postingFloor >= MAPPED_POSTING_OPERATION_READER
+          ? 'openItem.issue/v2'
+          : 'openItem.issue/v1',
       item: binding,
     });
   }
@@ -1071,8 +1163,22 @@ export function bindOpenItems(
       item: bound.get(entityId)!,
       ledger: ledgerOf(entityId),
     });
+  // TAX-2: each taxed type's issue carries its tax block; its tax total is
+  // core-written, so it leaves every create and update.
+  const taxes = bindDocumentTaxes(revision, issuers);
+  if (taxes.status === 'refused') return taxes;
+  for (const [entityId, tax] of taxes.taxes) {
+    for (const [operationId, operation] of operationBindings)
+      if (isOpenItemIssue(operation) && operation.item.entityId === entityId)
+        operationBindings.set(operationId, { ...operation, tax });
+    protectedFields.set(
+      entityId,
+      new Set([...(protectedFields.get(entityId) ?? []), tax.taxTotalFieldId]),
+    );
+  }
   // A rule binds to create and update, but the core writes these figures at
-  // issue and apply: a rule on one would be accepted and never fire.
+  // issue and apply (the tax total included, so this runs after TAX-2 adds it):
+  // a rule on one would be accepted and never fire.
   const written = new Set(
     [...protectedFields.values()].flatMap((set) => [...set]),
   );
@@ -1084,22 +1190,6 @@ export function bindOpenItems(
           rule.ruleId,
           'The core writes this figure when the item is issued or settled: validate what a person enters, not the figure the core writes.',
         );
-  // TAX-2: each taxed type's issue carries its tax block; its tax total is
-  // core-written, so it leaves every create and update.
-  const taxes = bindDocumentTaxes(revision, issuers);
-  if (taxes.status === 'refused') return taxes;
-  for (const [entityId, tax] of taxes.taxes) {
-    for (const [operationId, operation] of operationBindings)
-      if (
-        operation.bindingVersion === 'openItem.issue/v1' &&
-        operation.item.entityId === entityId
-      )
-        operationBindings.set(operationId, { ...operation, tax });
-    protectedFields.set(
-      entityId,
-      new Set([...(protectedFields.get(entityId) ?? []), tax.taxTotalFieldId]),
-    );
-  }
   // A core operation is bound by exactly one declaration.
   for (const operation of v6.operations)
     if (
@@ -1209,6 +1299,7 @@ export function openItemRoleChange(
 export function openItemPostingCatalogMatches(
   definition: VersionedNormalizedApplicationPackage,
   catalog: unknown,
+  postingFloor: number = PAYABLE_POSTING_OPERATION_READER,
 ): boolean {
   const operations =
     isRecord(catalog) && Array.isArray(catalog.operations)
@@ -1219,11 +1310,14 @@ export function openItemPostingCatalogMatches(
   if (!hasOpenItemPostings(definition))
     return operations.every((op) => {
       const binding = op.openItem as Record<string, unknown>;
-      return [binding.item, binding.source, binding.target].every(
-        (item) => !isRecord(item) || !('posting' in item),
+      return (
+        binding.bindingVersion !== 'openItem.issue/v2' &&
+        [binding.item, binding.source, binding.target].every(
+          (item) => !isRecord(item) || !('posting' in item),
+        )
       );
     });
-  const expected = bindOpenItems(definition);
+  const expected = bindOpenItems(definition, postingFloor);
   if (
     expected.status !== 'bound' ||
     expected.binding.operations.size !== operations.length

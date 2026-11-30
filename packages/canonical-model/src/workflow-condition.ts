@@ -374,7 +374,7 @@ export interface ConditionDocument {
   readonly revision: number;
   readonly changeDocumentId: string;
   readonly recordedAt: Date;
-  /** The writing transaction (A1); null for a document written before 0088. */
+  /** The writing transaction (A1); null for a document written before 0098. */
   readonly writerXid: string | null;
   /** The record's creation (its lifecycle moved from absent to created). */
   readonly creation: boolean;

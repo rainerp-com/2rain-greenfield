@@ -475,7 +475,7 @@ const openItem = (
 });
 
 export interface OpenItemOptions {
-  readonly posting?: boolean;
+  readonly posting?: boolean | readonly (typeof ITEMS)[number][];
   /** Leave the generated issue transition generic (amendment 7's refusal). */
   readonly genericIssue?: boolean;
   /** Leave archive and restore without the draft-only precondition. */
@@ -692,26 +692,35 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
       );
     }
     const role = (name: string) => `northstar.ledger:role.${name}`;
-    authored.openItemPostings = ITEMS.map((local) => ({
-      id: `${NS}:posting.custom_${local}`,
-      version: 1,
-      openItemEntityId: entity(local),
-      counterRole:
-        local === 'fee_note'
-          ? {
-              lineRoleFieldId: line('item'),
-              defaultRoleId: role('revenue'),
-              allowedRoleIds: [role('other_income'), role('revenue')],
-            }
-          : {
-              defaultRoleId: role(
-                local === 'receipt' ? 'undeposited_funds' : 'revenue',
-              ),
-              allowedRoleIds: [
-                role(local === 'receipt' ? 'undeposited_funds' : 'revenue'),
-              ],
-            },
-    }));
+    const postingItems = options.posting === true ? ITEMS : options.posting;
+    if (postingItems.length)
+      authored.openItemPostings = postingItems.map((local) => ({
+        id: `${NS}:posting.custom_${local}`,
+        version: 1,
+        openItemEntityId: entity(local),
+        counterRole:
+          options.tax === 'payable' && local !== 'receipt'
+            ? {
+                lineRoleFieldId:
+                  local === 'fee_note' ? line('item') : creditLine('item'),
+                defaultRoleId: role('expense'),
+                allowedRoleIds: [role('expense'), role('other_expense')],
+              }
+            : local === 'fee_note'
+              ? {
+                  lineRoleFieldId: line('item'),
+                  defaultRoleId: role('revenue'),
+                  allowedRoleIds: [role('other_income'), role('revenue')],
+                }
+              : {
+                  defaultRoleId: role(
+                    local === 'receipt' ? 'undeposited_funds' : 'revenue',
+                  ),
+                  allowedRoleIds: [
+                    role(local === 'receipt' ? 'undeposited_funds' : 'revenue'),
+                  ],
+                },
+      }));
   }
   return { authored, bindings };
 }
