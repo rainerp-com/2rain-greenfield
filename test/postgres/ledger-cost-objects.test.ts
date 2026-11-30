@@ -156,8 +156,7 @@ test(
                     'northstar.app:field.bookkeeping_draft_line_side':
                       'northstar.app:option.bookkeeping_draft_line_side_' +
                       side,
-                    'northstar.app:field.bookkeeping_draft_line_amount':
-                      '350.00',
+                    'northstar.app:field.bookkeeping_draft_line_amount': '350',
                   },
                 }),
               ),
@@ -208,6 +207,17 @@ test(
             'Unit 17 expense ties to CAD ledger balances',
             async () => {
               const pl = await report();
+              const visible = (await world.read('custom_unit', unit))
+                .costObjectProfitAndLoss;
+              assert.equal(visible?.status, 'available');
+              assert.deepEqual(visible.months, [
+                {
+                  month: '2026-03-01',
+                  currency: 'CAD',
+                  income: '0.00',
+                  expense: '350.00',
+                },
+              ]);
               assert.deepEqual(pl.rows, [
                 {
                   currency: 'CAD',

@@ -662,3 +662,31 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN jsonb_build_object('status','available','cutover',cutover,'rows',result); END $$;
 REVOKE ALL ON FUNCTION platform.ledger_read_cost_object_pl(uuid,date,date) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.ledger_read_cost_object_pl(uuid,date,date) TO north_star_runtime;
+
+-- The released exact get can show this record's monthly figures. The company
+-- read remains the sole aggregator; none of its other rows cross this boundary.
+CREATE FUNCTION north_star_internal.ledger_record_pl(released uuid, company uuid, entity text, record_id uuid, query_id text)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  catalog jsonb; storage jsonb; target_sql text; visible boolean; report jsonb; months jsonb; BEGIN
+  IF NOT north_star_internal.ledger_may_read(company) OR NOT EXISTS (SELECT FROM platform.active_release_pointers p
+      WHERE (p.tenant_id,p.environment_id,p.release_id)=(t,e,released)) THEN RETURN NULL; END IF;
+  catalog := north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.query-catalog')->'ledgerCostObjects';
+  IF NOT EXISTS (SELECT FROM jsonb_array_elements(catalog->'types') d WHERE d->>'entityId'=entity AND d#>>'{read,queryId}'=query_id)
+    THEN RETURN NULL; END IF;
+  storage := north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.storage-target');
+  target_sql := north_star_internal.ledger_cost_target_sql(catalog,storage,company,entity);
+  IF target_sql IS NULL THEN RETURN NULL; END IF;
+  EXECUTE 'SELECT EXISTS (' || target_sql || ')' INTO visible USING t,e,company,record_id;
+  IF NOT visible THEN RETURN NULL; END IF;
+  report := platform.ledger_read_cost_object_pl(company,'0001-01-01','9999-12-01');
+  IF report->>'status' <> 'available' THEN RETURN jsonb_build_object('status','withheld'); END IF;
+  SELECT coalesce(jsonb_agg(jsonb_build_object('month',v->>'month','currency',v->>'currency',
+      'income',round((v->>'incomeMinor')::numeric / power(10::numeric,c.minor_unit),c.minor_unit)::text,
+      'expense',round((v->>'expenseMinor')::numeric / power(10::numeric,c.minor_unit),c.minor_unit)::text)
+      ORDER BY v->>'month',v->>'currency'),'[]') INTO months
+    FROM jsonb_array_elements(report->'rows') v JOIN platform.ledger_currencies c ON c.currency_code=v->>'currency'
+    WHERE v#>>'{costObject,entityId}'=entity AND v#>>'{costObject,recordId}'=record_id::text;
+  RETURN jsonb_build_object('status','available','cutover',report->>'cutover','months',months); END $$;
+REVOKE ALL ON FUNCTION north_star_internal.ledger_record_pl(uuid,uuid,text,uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.ledger_record_pl(uuid,uuid,text,uuid,text) TO north_star_module_runtime;

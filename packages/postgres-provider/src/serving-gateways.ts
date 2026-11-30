@@ -1,3 +1,4 @@
+import { readCostObjectProfitAndLoss } from './ledger-cost-object-read.js';
 import { readDocumentStockFacts } from './document-stock-cost-inputs.js';
 import {
   PostgresRecordTemplateLibrary,
@@ -128,7 +129,33 @@ export function composeServingGateways(
       {
         ...(options.reportLimits && { reportLimits: options.reportLimits }),
         ...(options.reportClock && { reportClock: options.reportClock }),
-        recordFactReader: readDocumentStockFacts,
+        recordFactReader: async (
+          client,
+          storage,
+          query,
+          record,
+          company,
+          release,
+          catalog,
+        ) => {
+          const withStock = await readDocumentStockFacts(
+            client,
+            storage,
+            query,
+            record,
+            company,
+            release,
+            catalog,
+          );
+          return readCostObjectProfitAndLoss(
+            client,
+            query,
+            withStock,
+            company,
+            release,
+            catalog,
+          );
+        },
         validationReadPolicy: async (releaseId) =>
           (await servingFor(releaseId)).policy,
         writeInvariants: options.writeInvariants,

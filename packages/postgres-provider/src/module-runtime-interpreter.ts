@@ -313,6 +313,7 @@ export type RecordFactReader = (
   record: SemanticRecordDto,
   company: string,
   release: string,
+  queryCatalog: unknown,
 ) => Promise<SemanticRecordDto>;
 
 /**
@@ -3365,6 +3366,7 @@ async function executeQueryOnClient(
               dto,
               company[0]!,
               request.view.release.releaseId,
+              request.view.projections.query.payload,
             )
           : dto;
       return queryResult(

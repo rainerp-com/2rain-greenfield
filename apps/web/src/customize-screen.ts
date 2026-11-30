@@ -96,6 +96,9 @@ interface CustomizationStatus {
   readonly patches: readonly ScreenPatch[];
 }
 interface CustomizationTargets {
+  readonly journalCostObjectTargets?: NonNullable<
+    ServiceTargets['journalCostObjectTargets']
+  >;
   readonly postingTargets?: NonNullable<ServiceTargets['postingTargets']>;
   readonly maps?: readonly MapTarget[];
   readonly reports?: readonly ReportTarget[];
@@ -816,6 +819,23 @@ function recordTypeDetails(
   return `<details><summary>Line table</summary><label>Table name <input name="lines_label"></label>${fieldRows('line')}</details>${linkTargets?.length ? `<details><summary>Links</summary>${links}</details>` : ''}<details><summary>States and actions</summary><label>Initial state <input name="initial"></label>${states}${actions}</details>`;
 }
 
+function journalCostObjectForms(targets: CustomizationTargets): string {
+  const choices = (targets.linkTargets ?? [])
+    .filter((t) => t.companyOwned)
+    .map(
+      (t) =>
+        `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`,
+    )
+    .join('');
+  if (!choices) return '';
+  return (targets.journalCostObjectTargets ?? [])
+    .map(
+      (t) =>
+        `<form method="post" data-customize-form="declareJournalCostObject"><fieldset class="panel"><legend>Cost object for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareJournalCostObject"><input type="hidden" name="operationId" value="${escapeHtml(t.operationId)}"><label>Record type<select name="entityId">${choices}</select></label><label>Apply to<select name="scope"><option value="line">Each journal line</option><option value="header">The whole journal</option></select></label><button class="primary-action">Review journal link</button></fieldset></form>`,
+    )
+    .join('');
+}
+
 function postingForms(targets: CustomizationTargets): string {
   return (targets.postingTargets ?? [])
     .map((t) => {
@@ -841,6 +861,7 @@ function fieldForm(targets: CustomizationTargets): string {
     )
     .join('');
   return (
+    journalCostObjectForms(targets) +
     postingForms(targets) +
     `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>A new field</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button class="primary-action" type="submit">Draft this field</button></p></fieldset></form>`
   );
@@ -1179,6 +1200,18 @@ export function patchFromForm(
     };
   };
   switch (form.kind) {
+    case 'declareJournalCostObject': {
+      const operationId = String(form.operationId ?? '');
+      const [namespace, local] = operationId.split(':operation.');
+      return {
+        kind: form.kind,
+        operationId,
+        scope: form.scope,
+        entityId: form.entityId,
+        relationId:
+          namespace + ':relation.custom_' + String(local) + '_cost_object',
+      };
+    }
     case 'declareOpenItemPosting': {
       const defaultRoleId = String(form.defaultRoleId ?? '');
       const allowedRoleIds = [
@@ -1521,6 +1554,8 @@ async function liveLinks(loadTargets: LoadTargets): Promise<string> {
 function describe(patch: PatchSummary): string {
   const label = patch.displayLabel ?? patch.patchId;
   switch (patch.kind) {
+    case 'declareJournalCostObject':
+      return 'Journal cost object';
     case 'declareOpenItemPosting':
       return 'Issue posting rule';
     case 'addRecordType':
