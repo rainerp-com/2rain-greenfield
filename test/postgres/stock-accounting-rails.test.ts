@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { COMPANY } from '../agent/agent-world.js';
+import { COMPANY, type AgentWorld } from '../agent/agent-world.js';
 import { composedApplicationSeed } from '../../packages/domain/src/app/seed.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 
@@ -232,7 +232,6 @@ test(
               }
             },
           );
-          const now = new Date().toISOString();
           const op = ns + 'operation.inventory_transaction_post';
           const confirm = (record: string, company: string = COMPANY) =>
             review(record, op, company);
@@ -240,41 +239,7 @@ test(
             r: Awaited<ReturnType<typeof confirm>>,
             key = randomUUID(),
           ) => post(r, key, r.grant, op);
-          const command = async (
-            kind: 'adjustment' | 'transfer',
-            to: string,
-          ) => {
-            const id = randomUUID();
-            await world.create(
-              'inventory_transaction',
-              {
-                actor_id: 'fixture',
-                effective_at: now,
-                recorded_at: now,
-                reason_code: 'SETUP',
-                reason_narrative: 'Accounting rails',
-                source_id: id,
-                source_type: 'inventoryTransaction',
-                state: ns + 'option.inventory_transaction_state_draft',
-                type: ns + 'option.inventory_transaction_type_' + kind,
-              },
-              {},
-              id,
-            );
-            await world.create(
-              'inventory_transaction_line',
-              {
-                item_id: item,
-                ...(kind === 'transfer' ? { from_location_id: location } : {}),
-                to_location_id: to,
-                line_number: '1',
-                quantity: '1',
-                unit_id: 'EA',
-              },
-              { transaction: id },
-            );
-            return id;
-          };
+          const { command, addLine } = stockDrafts(world, ns, item, location);
           await t.test(
             'an enrolled company refuses a valued adjustment before append',
             async () => {
@@ -425,18 +390,7 @@ test(
                   /confirmation/i,
                 ),
               );
-              await world.create(
-                'inventory_transaction_line',
-                {
-                  item_id: item,
-                  from_location_id: location,
-                  to_location_id: second.recordId,
-                  line_number: '2',
-                  quantity: '9',
-                  unit_id: 'EA',
-                },
-                { transaction: record },
-              );
+              await addLine(record, 'transfer', second.recordId, '2', '9');
               await assert.rejects(
                 submit(reviewed),
                 { code: 'INVENTORY_DOCUMENT_REVIEW_CHANGED' },
@@ -451,6 +405,36 @@ test(
                 ).rowCount,
                 0,
               );
+            },
+          );
+          await t.test(
+            'a same-key retry refuses the earlier one-unit transfer confirmation',
+            async () => {
+              const record = await command('transfer', second.recordId);
+              const one = await confirm(record);
+              await addLine(record, 'transfer', second.recordId, '2', '9');
+              const ten = await confirm(record);
+              assert.equal(
+                one.review.input.expectedRevision,
+                ten.review.input.expectedRevision,
+              );
+              assert.deepEqual(
+                one.review.rows.map((row) => row[4]),
+                ['1'],
+              );
+              assert.deepEqual(
+                ten.review.rows.map((row) => row[4]),
+                ['1', '9'],
+              );
+              const key = randomUUID();
+              const posted = await submit(ten, key);
+              assert.equal(posted.outcome, 'succeeded');
+              await assert.rejects(
+                submit(one, key),
+                { code: 'INVENTORY_DOCUMENT_REVIEW_CHANGED' },
+                'a one-unit confirmation replayed the ten-unit receipt',
+              );
+              assert.deepEqual((await submit(ten, key)).trust, posted.trust);
             },
           );
           await t.test(
@@ -573,4 +557,104 @@ test(
       'enrol',
     );
   },
+);
+
+function stockDrafts(
+  world: AgentWorld,
+  ns: string,
+  item: string,
+  location: string,
+) {
+  const now = new Date().toISOString();
+  const addLine = (
+    id: string,
+    kind: 'adjustment' | 'transfer',
+    to: string,
+    number: string,
+    quantity: string,
+  ) =>
+    world.create(
+      'inventory_transaction_line',
+      {
+        item_id: item,
+        ...(kind === 'transfer' ? { from_location_id: location } : {}),
+        to_location_id: to,
+        line_number: number,
+        quantity,
+        unit_id: 'EA',
+      },
+      { transaction: id },
+    );
+  const command = async (kind: 'adjustment' | 'transfer', to: string) => {
+    const id = randomUUID();
+    await world.create(
+      'inventory_transaction',
+      {
+        actor_id: 'fixture',
+        effective_at: now,
+        recorded_at: now,
+        reason_code: 'SETUP',
+        reason_narrative: 'Accounting rails',
+        source_id: id,
+        source_type: 'inventoryTransaction',
+        state: ns + 'option.inventory_transaction_state_draft',
+        type: ns + 'option.inventory_transaction_type_' + kind,
+      },
+      {},
+      id,
+    );
+    await addLine(id, kind, to, '1', '1');
+    return id;
+  };
+
+  return { command, addLine };
+}
+
+test(
+  'an unenrolled adjustment refuses a line added at the same header revision',
+  { timeout: 600_000 },
+  async () =>
+    withStockDocuments(
+      false,
+      async ({ world, ns, item, location, review, post, pool }) => {
+        const { command, addLine } = stockDrafts(world, ns, item, location);
+        const op = ns + 'operation.inventory_transaction_post';
+        const record = await command('adjustment', location);
+        const one = await review(record, op);
+        assert.deepEqual(one.review.rows, [
+          ['1', item, '', location, '1', 'EA'],
+        ]);
+        await addLine(record, 'adjustment', location, '2', '9');
+        const ten = await review(record, op);
+        assert.equal(
+          one.review.input.expectedRevision,
+          ten.review.input.expectedRevision,
+        );
+        assert.deepEqual(
+          ten.review.rows.map((row) => row[4]),
+          ['1', '9'],
+        );
+        const key = randomUUID();
+        await assert.rejects(
+          post(one, key, one.grant, op),
+          { code: 'INVENTORY_DOCUMENT_REVIEW_CHANGED' },
+          'an unreviewed adjustment line posted',
+        );
+        assert.equal(
+          (
+            await pool.query(
+              'SELECT FROM platform.semantic_operation_receipts WHERE idempotency_key=$1',
+              [key],
+            )
+          ).rowCount,
+          0,
+        );
+        assert.equal(
+          (await post(ten, key, ten.grant, op)).outcome,
+          'succeeded',
+        );
+      },
+      false,
+      'unmanaged',
+    ),
 );
