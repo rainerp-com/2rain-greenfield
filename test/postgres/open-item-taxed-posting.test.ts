@@ -120,7 +120,7 @@ test('G12-S2 company map and output tax', { timeout: 1_800_000 }, async (t) => {
         accountId: string,
         expectedVersion: number,
         currency?: string,
-        company = COMPANY,
+        company: string = COMPANY,
       ) =>
         outcome(
           world.invoke('bookkeeping_map_put', {

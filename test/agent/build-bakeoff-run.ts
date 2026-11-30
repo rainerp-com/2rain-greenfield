@@ -187,7 +187,9 @@ export function requestType(c: BuildCase): RequestType {
     expect.outcome === 'presentation' ||
     expect.outcome === 'templateBinding' ||
     expect.outcome === 'report' ||
-    expect.outcome === 'documentTax'
+    expect.outcome === 'documentTax' ||
+    expect.outcome === 'journalCostObject' ||
+    expect.outcome === 'openItemPosting'
   )
     return 'single change';
   if (expect.types.some((t) => t.board)) return 'module + lines + board';

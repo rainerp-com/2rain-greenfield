@@ -8,6 +8,7 @@ import {
   openComposedApplicationRuntime,
   openCustomizeService,
 } from '../../apps/api/src/composition-root.js';
+import { CanonicalIdSchema } from '../../packages/canonical-model/src/index.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import {
   rolePool,
@@ -31,7 +32,7 @@ import {
 } from '../helpers/postgres.js';
 
 const ns = 'northstar.app:';
-const state = (local: string) => ns + 'state.' + local;
+const state = (local: string) => CanonicalIdSchema.parse(ns + 'state.' + local);
 const posting = { posting: ['receipt'] } as const;
 
 test(
@@ -71,7 +72,7 @@ test(
           const grants = { operations: [], queries: [] };
           // A no-effect body isolates the start. Each definition still goes through
           // the production SDK, verification, approval and activation watermark.
-          for (const [workflowId, recordTypeId, from, to] of [
+          for (const [workflowId, entityId, from, to] of [
             [
               'fee-issued',
               NOTE,
@@ -91,6 +92,7 @@ test(
               'bookkeeping_draft_state_posted',
             ],
           ] as const) {
+            const recordTypeId = CanonicalIdSchema.parse(entityId);
             const trigger = {
               kind: 'recordTransitioned',
               triggerVersion: 'v1',
@@ -212,7 +214,7 @@ test(
           const draft = async (
             kind: 'fee_note' | 'receipt' | 'credit_note',
             total: string,
-            company = COMPANY,
+            company: string = COMPANY,
           ) => {
             const id = randomUUID(),
               lineId = randomUUID();
@@ -539,7 +541,7 @@ test(
               for (const [index, side, code] of [
                 ['1', 'debit', '1000'],
                 ['2', 'credit', '3000'],
-              ])
+              ] as const)
                 await ok(
                   world.invoke('bookkeeping_draft_line_create', {
                     recordId: randomUUID(),

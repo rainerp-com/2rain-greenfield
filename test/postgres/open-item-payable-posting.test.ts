@@ -180,7 +180,7 @@ test(
             );
           const draft = async (
             kind: Kind = 'fee_note',
-            company = COMPANY,
+            company: string = COMPANY,
             lines = purchase,
           ) => {
             const id = randomUUID();
@@ -259,7 +259,7 @@ test(
           };
           const journal = async (
             id: string,
-            company = COMPANY,
+            company: string = COMPANY,
             reason = 'openItem.issue',
           ) =>
             (

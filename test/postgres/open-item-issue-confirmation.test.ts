@@ -26,14 +26,15 @@ function task(
   w: BillingDraftsWorld,
   recordId: string,
   form: Record<string, string> = {},
-  company = COMPANY,
+  company: string = COMPANY,
 ) {
   const params = new URLSearchParams({
     surface: 'northstar.app:surface.custom_fee_note_detail',
     recordId,
     'northstar.app:parameter.custom_fee_note_get_legal_entity_scope': company,
   });
-  return w.world.runtime.entry.run(
+  const { documents, ...gateways } = w.world.runtime;
+  return gateways.entry.run(
     { headers: { cookie: 'northstar-demo-actor=manager' } },
     (view) =>
       submitSurfaceRuntimeIntent(
@@ -45,7 +46,7 @@ function task(
           idempotencyKey: randomUUID(),
           ...form,
         },
-        w.world.runtime,
+        { ...gateways, ...(documents && { documents }) },
       ),
   );
 }

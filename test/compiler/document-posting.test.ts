@@ -88,6 +88,7 @@ const context = (companyScoped = true): DocumentPostingContext => ({
   companyOwnedEntity: () => companyScoped,
   storedLink: () => true,
   companyScopedRelation: () => companyScoped,
+  targetFamily: () => null,
 });
 function problem(
   mutate: (app: Json) => void,

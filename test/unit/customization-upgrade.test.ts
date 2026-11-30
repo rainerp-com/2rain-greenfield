@@ -380,6 +380,9 @@ const flippedFeeNotes = structuredClone(taxableFeeNotes);
 (flippedFeeNotes.openItems as Base[]).find(
   (i) => i.entityId === FEE_NOTE,
 )!.side = 'credit';
+const retiredEquipment = structuredClone(extended);
+declaration(retiredEquipment, 'entities', 'entityId', equipment).lifecycle =
+  'retired';
 const cases = {
   addRecordTemplateBindingRevision: {
     source: collectionBase,
@@ -661,6 +664,19 @@ const cases = {
     ),
     code: 'INCOMPATIBLE_TYPE',
     subject: FEE_NOTE,
+  },
+  declareJournalCostObject: {
+    source: extended,
+    conflict: retiredEquipment,
+    change: {
+      kind: 'declareJournalCostObject',
+      entityId: equipment,
+      scope: 'line',
+      relationId: id('relation.custom_journal_equipment'),
+      operationId: id('operation.bookkeeping_draft_post'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: equipment,
   },
   declareDocumentTax: {
     source: taxableFeeNotes,
