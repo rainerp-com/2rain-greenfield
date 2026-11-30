@@ -25,6 +25,7 @@ import {
 import * as customization from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { withoutDocumentPosting } from './without-document-posting.js';
+import { withoutCommerceReaders } from './without-stated-total.js';
 
 export const NS = 'northstar.app';
 export const ORDER = `${NS}:entity.custom_work_order`;
@@ -148,10 +149,12 @@ export const hoursRule = {
 
 let bindings: readonly unknown[] = [];
 const base = () =>
-  withoutDocumentPosting(
-    JSON.parse(
-      readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
-    ) as Record<string, unknown>,
+  withoutCommerceReaders(
+    withoutDocumentPosting(
+      JSON.parse(
+        readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+      ) as Record<string, unknown>,
+    ),
   );
 
 /** The base with the patches applied, as a tenant builds it. */
