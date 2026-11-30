@@ -427,22 +427,17 @@ test(
             const denial = await retry;
             assert.equal(denial.status(), 403);
             assert.equal(denial.headers()['x-access-receipt'], undefined);
-            assert.equal(
-              (await first.page.request.get(origin + '/task')).status(),
-              403,
-            );
-            assert.equal(
-              (
-                await first.page.request.get(origin + '/customer-links')
-              ).status(),
-              403,
-            );
-            assert.equal(
-              (
-                await first.page.request.get(staffOrigin + '/customer-links')
-              ).status(),
-              403,
-            );
+            // Navigate with the contact's browser, cookie jar and pinned TLS origin.
+            const probe = await first.ctx.newPage();
+            for (const path of [
+              origin + '/task',
+              origin + '/customer-links',
+              staffOrigin + '/customer-links',
+            ]) {
+              const denied = await probe.goto(path);
+              assert.equal(denied?.status(), 403);
+            }
+            await probe.close();
             // Recovery is a later attended visit. Advance only the fixture's rate windows.
             await f.pool.query(
               "UPDATE platform.staff_attempts SET window_start=window_start-interval '1 day' WHERE tenant_id=$1 AND environment_id=$2",
