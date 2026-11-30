@@ -36,6 +36,7 @@ interface CompiledApplication {
     readonly projections: readonly {
       familyId: string;
       artifactRoot: string;
+      payloadSchemaVersion: string;
     }[];
   };
 }
@@ -64,7 +65,7 @@ export function compiledAppView(
         Buffer.from(artifact.canonicalBytesBase64, 'base64').toString('utf8'),
       ) as unknown;
     };
-    const payload = (family: string): ImmutableJsonValue => {
+    const projection = (family: string) => {
       const reference = application.releaseManifest.projections.find(
         (candidate) =>
           candidate.familyId ===
@@ -74,9 +75,11 @@ export function compiledAppView(
       const manifest = decode(reference.artifactRoot) as {
         chunks: readonly { contentHash: string }[];
       };
-      return decode(manifest.chunks[0]!.contentHash) as ImmutableJsonValue;
+      return {
+        ...reference,
+        payload: decode(manifest.chunks[0]!.contentHash) as ImmutableJsonValue,
+      };
     };
-    const projection = (family: string) => ({ payload: payload(family) });
     loaded = {
       projections: {
         agent: projection('agent-discovery'),
@@ -187,6 +190,7 @@ export function compiledAppViewV3(principalId = 'test-principal'): {
         chunks: readonly { contentHash: string }[];
       };
       return {
+        ...reference,
         payload: decode(manifest.chunks[0]!.contentHash) as ImmutableJsonValue,
       };
     };
@@ -249,7 +253,7 @@ export async function authenticatedCompiledAppEntry() {
     familyId: family[key],
     instanceId: `northstar.test:projection.${key}`,
     payload: view.projections[key].payload,
-    payloadSchemaVersion: 'test-payload/v1',
+    payloadSchemaVersion: view.projections[key].payloadSchemaVersion,
     semanticDigest: 'd'.repeat(64),
   });
   return new AuthenticatedRequestRuntimeEntryAdapter(

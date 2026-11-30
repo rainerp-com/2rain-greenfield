@@ -150,6 +150,7 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
   await withEphemeralPostgres(
     'assistant-panel-browser',
     async ({ connection }) => {
+      let draftingCalls = 0;
       const application = await startComposedApplication({
         databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
         port: 0,
@@ -157,29 +158,11 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
         assistantModel: () => Promise.resolve(model),
         draftingProvider: async () => ({
           modelId: 'scripted-draft',
-          next: async (request) => {
-            expect(request.signal).toBeDefined();
-            expect(request.maxOutputTokens).toBeGreaterThan(0);
-            return {
-              text: '',
-              stop: 'tools',
-              toolCalls: [
-                {
-                  id: 'd',
-                  name: 'draft_customization',
-                  input: {
-                    kind: 'unsupported',
-                    missingCapability: 'workflow automation',
-                  },
-                },
-              ],
-              usage: {
-                inputTokens: 10000,
-                cacheReadTokens: 0,
-                cacheWriteTokens: 0,
-                outputTokens: 0,
-              },
-            };
+          next: async () => {
+            draftingCalls += 1;
+            throw new Error(
+              'the full drafting context exceeds the panel budget',
+            );
           },
         }),
       });
@@ -301,13 +284,14 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
         await panel.locator('[data-assistant-stop]').click();
         await expect(third.locator('[data-assistant-yes]')).toBeDisabled();
         await expect(third.locator('[data-assistant-no]')).toBeDisabled();
+        const spend = panel.locator('[data-assistant-spend]');
+        const beforeHandoff = await spend.textContent();
         await say('Add a custom workflow');
         await expect(
           panel.locator('[data-assistant-stop-reason="handoff"]'),
-        ).toContainText('could not be drafted');
-        await expect(panel.locator('[data-assistant-spend]')).toContainText(
-          'USD 0.04',
-        );
+        ).toContainText('spend cap reached. Nothing was changed.');
+        expect(draftingCalls).toBe(0);
+        await expect(spend).toHaveText(beforeHandoff ?? '');
         // A timed-out card settles while the host is still composing its answer.
         // Feed those stream events separately to observe the client between them.
         const finishEvent = await page.evaluateHandle(() => {
