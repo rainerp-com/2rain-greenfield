@@ -25,6 +25,8 @@ const runUrl = `https://github.com/${repository}/actions/runs`;
 const declaration = 'export const PACKET_FEATURE_READER = 61;';
 const moved = declaration.replace('61', '62');
 const migration = "SELECT '0002_packet';\n";
+const classified = 'test/architecture/expected-red-live-target.test.ts';
+const tenantManifest = 'test/architecture/tenant-completeness.manifest.json';
 const snapshots = [
   'db/schema.snapshot.json',
   'test/postgres/fresh-tenant-full-replay-schema.snapshot.json',
@@ -75,6 +77,11 @@ function fixture(
     replacement?: string;
     extraRungText?: string;
     conflict?: boolean;
+    counters?: {
+      packet: number;
+      main: number;
+      packetComment?: string;
+    };
     invalidPath?: boolean;
     redFinal?: boolean;
   } = {},
@@ -100,6 +107,27 @@ function fixture(
   };
   const put = (path: string, body: string, mode?: number) =>
     write(join(tooling, path), body, mode);
+  const putCounters = (
+    count: number,
+    comment = 'base explanation',
+    mainEntries = ['main placeholder'],
+    packetEntries = ['packet placeholder'],
+  ) => {
+    put(classified, `// ${comment}\nconst CLASSIFIED = ${count};\n`);
+    const tables = [
+      ...mainEntries,
+      'common 1',
+      'common 2',
+      'common 3',
+      ...packetEntries,
+    ];
+    put(
+      tenantManifest,
+      JSON.stringify({ expectedTableCount: tables.length, tables }, null, 2) +
+        '\n',
+    );
+  };
+  const counters = options.counters;
   const commit = (message: string) => {
     git(tooling, 'add', '.');
     git(tooling, 'commit', '-qm', message);
@@ -118,6 +146,7 @@ function fixture(
   put('packages/runtime/src/request-runtime-view.ts', 'export {};\n');
   for (const path of snapshots) put(path, '{}\n');
   put('shared.txt', 'base\n');
+  if (counters) putCounters(10);
   commit('base');
 
   git(tooling, 'checkout', '-qb', branch);
@@ -164,6 +193,13 @@ function fixture(
     put(`callbacks/${hook}`, '#!/bin/sh\necho "hook" >> "$BOT_PROBE"\n', 0o755);
   }
   if (options.conflict) put('shared.txt', 'packet\n');
+  if (counters) {
+    putCounters(counters.packet, counters.packetComment, undefined, [
+      'packet 1',
+      'packet 2',
+      'packet 3',
+    ]);
+  }
   if (options.invalidPath) {
     writeFileSync(
       Buffer.concat([Buffer.from(`${tooling}/invalid-`), Buffer.from([0xff])]),
@@ -178,6 +214,8 @@ function fixture(
   );
   put('db/migrations/0002_main.sql', 'SELECT 2;\n');
   if (options.conflict) put('shared.txt', 'main\n');
+  if (counters)
+    putCounters(counters.main, undefined, ['main placeholder', 'main table']);
   const mainHead = commit('main advances');
 
   git(scratch, 'clone', '-q', '--bare', tooling, origin);
@@ -185,6 +223,7 @@ function fixture(
   git(tooling, 'config', 'core.hooksPath', 'callbacks');
   git(scratch, 'clone', '-q', '--branch', branch, origin, caller);
   for (const path of [
+    'scripts/remerge-counters.mjs',
     'scripts/remerge-packet.sh',
     'scripts/renumber-migrations.mjs',
     'scripts/renumber-rungs.mjs',
@@ -290,6 +329,65 @@ test('re-merge reports conflict paths and preserves the published head', (t) => 
   const result = repo.run(branch, '--pr', '165');
   assert.equal(result.status, 10, result.stdout + result.stderr);
   assert.match(result.stdout, /^CONFLICT shared\.txt$/mu);
+  assert.equal(repo.head(), repo.packetHead);
+  assert.deepEqual(repo.dispatches(), []);
+});
+
+test('re-merge adds the packet deltas and keeps clean edits in the same file', (t) => {
+  const repo = fixture(t, { counters: { packet: 12, main: 13 } });
+  const result = repo.run();
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(
+    repo.show(`${repo.head()}:${classified}`),
+    '// base explanation\nconst CLASSIFIED = 15;',
+  );
+  const merged = JSON.parse(repo.show(`${repo.head()}:${tenantManifest}`));
+  assert.deepEqual(merged.tables, [
+    'main placeholder',
+    'main table',
+    'common 1',
+    'common 2',
+    'common 3',
+    'packet 1',
+    'packet 2',
+    'packet 3',
+  ]);
+  assert.equal(merged.expectedTableCount, merged.tables.length);
+  assert.match(result.stdout, /^COUNTER MERGE /mu);
+});
+
+test('re-merge subtracts a negative packet counter delta', (t) => {
+  const repo = fixture(t, { counters: { packet: 8, main: 13 } });
+  const result = repo.run();
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(
+    repo.show(`${repo.head()}:${classified}`),
+    /^const CLASSIFIED = 11;$/mu,
+  );
+});
+
+test('re-merge refuses a counter hunk with another changed line', (t) => {
+  const repo = fixture(t, {
+    counters: { packet: 12, main: 13, packetComment: 'changed explanation' },
+  });
+  const result = repo.run();
+  assert.equal(result.status, 10, result.stdout + result.stderr);
+  assert.match(
+    result.stdout,
+    /^CONFLICT .*expected-red-live-target\.test\.ts/mu,
+  );
+  assert.equal(repo.head(), repo.packetHead);
+  assert.deepEqual(repo.dispatches(), []);
+});
+
+test('re-merge refuses an unrelated conflict alongside resolvable counters', (t) => {
+  const repo = fixture(t, {
+    conflict: true,
+    counters: { packet: 12, main: 13 },
+  });
+  const result = repo.run();
+  assert.equal(result.status, 10, result.stdout + result.stderr);
+  assert.match(result.stdout, /^CONFLICT shared\.txt /mu);
   assert.equal(repo.head(), repo.packetHead);
   assert.deepEqual(repo.dispatches(), []);
 });
