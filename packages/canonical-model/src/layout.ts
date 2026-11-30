@@ -9,13 +9,27 @@ import type {
 
 export const LAYOUT_READER = 28;
 export const REPLAYED_LAYOUT_READER = 34;
+const masters = ['item', 'location'] as const;
+const orders = ['purchase_order', 'sales_order'] as const;
+const BUILTIN_LINK_SOURCE_LOCALS = new Set<string>([...masters, ...orders]);
 export const CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS = [
-  'item',
-  'location',
+  ...masters,
   'party',
-  'purchase_order',
-  'sales_order',
+  ...orders,
 ] as const;
+export function isBuiltinLinkSource(entityId: string): boolean {
+  return BUILTIN_LINK_SOURCE_LOCALS.has(entityId.split(':entity.')[1] ?? '');
+}
+export function isCustomizableRecordType(entityId: string): boolean {
+  const local = entityId.split(':entity.')[1] ?? '';
+  return (
+    local.startsWith('custom_') ||
+    (CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS as readonly string[]).includes(
+      local,
+    )
+  );
+}
+
 export const LayoutModeSchema = z.enum(['create', 'edit', 'detail']);
 export const LayoutTextSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
@@ -104,14 +118,7 @@ export function baseLayout(
   const query = def.queries.find((q) => q.queryId === ref(surface.dataSource));
   const entity = ref(query?.sourceEntity);
   if (!entity || query?.queryType !== 'get') return null;
-  const local = entity.split(':entity.')[1] ?? '';
-  if (
-    !(CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS as readonly string[]).includes(
-      local,
-    ) &&
-    !local.startsWith('custom_')
-  )
-    return null;
+  if (!isCustomizableRecordType(entity)) return null;
   if (
     def.relations?.some(
       (r) =>

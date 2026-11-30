@@ -2,7 +2,10 @@
  * Customize patch application, link (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
-import { MAXIMUM_LINE_RELATIONS } from '@north-star/canonical-model';
+import {
+  isBuiltinLinkSource,
+  MAXIMUM_LINE_RELATIONS,
+} from '@north-star/canonical-model';
 import type {
   CustomizationPatch,
   SingleCustomizationPatch,
@@ -11,6 +14,7 @@ import type {
 import { unsupported } from '../patch.js';
 import {
   appendEditorLink,
+  isLineEntity,
   lineTableHeader,
   linkTarget,
   recordComposition,
@@ -45,9 +49,8 @@ export function addLinkLaterRefusal(): UnsupportedCustomization {
 }
 
 /**
- * A link starts from a record type created in the same change: a new record
- * type, or a new line table (LINE-ROWS-1). Links stay create-time only, so a
- * published table never gains a relation column.
+ * A tenant source must be created in this change. Built-in sources are
+ * checked against their header allowlist during application.
  */
 export function checkCreateTimeLinks(
   change: CustomizationPatch,
@@ -70,6 +73,7 @@ export function checkCreateTimeLinks(
     }
     if (
       member.kind === 'addLink' &&
+      isTenantId(member.entity) &&
       !newTypes.has(member.entity) &&
       ![...newLabels].some(
         (label) =>
@@ -94,6 +98,11 @@ export function addLink(
       'CUSTOMIZE_TARGET_NOT_FOUND',
       'Both record types must exist before adding a link.',
     );
+  if (isLineEntity(authored, patch.target))
+    return unsupported(
+      'links to a line row',
+      'Links to line rows are not supported. Choose the header or another independent record type as the link target.',
+    );
   const namespace = namespaceOf(authored);
   const local = localOf(patch.entity);
   const header = lineTableHeader(authored, patch.entity);
@@ -107,10 +116,21 @@ export function addLink(
   const form = surface('form');
   const detail = surface('detail');
   const listing = surface('list')?.list as Json | undefined;
-  if (!isTenantId(patch.entity) || !form || !detail || !listing)
+  const builtin = isBuiltinLinkSource(patch.entity);
+  if ((!isTenantId(patch.entity) && !builtin) || !form || !detail || !listing)
     return unsupported(
       'links on this source record type',
       'Choose a tenant record type with its own list and record page.',
+    );
+  if (builtin && !isTenantId(patch.target))
+    return unsupported(
+      'built-in links to built-in targets',
+      'Choose a tenant record type as the target.',
+    );
+  if (builtin && patch.required)
+    return unsupported(
+      'required links on built-in record types',
+      'Make the link optional.',
     );
   if (patch.required && patch.entity === patch.target)
     return unsupported(
@@ -182,11 +202,22 @@ export function addLink(
   // The record's get states each shown related record in one read, so the
   // schema allows four per record page; links past four stay stored and are
   // still picked on the form, and are not added to the page's default view.
-  const showOnPage =
-    fields.filter((field) => field.reference).length <
-      RECORD_RELATED_DISPLAY_LIMIT &&
-    fields.length < RECORD_FIELD_DISPLAY_LIMIT;
   const actions = composition.actions as Json[];
+  const displayed = new Set([
+    ...fields.map((field) => field.field),
+    ...actions.flatMap((action) => {
+      const record = (action.navigate as Json | undefined)?.record as
+        Json | undefined;
+      return record?.source === 'record' ? [record.field] : [];
+    }),
+  ]);
+  // Scalar reference fields resolve their own labels, outside the get's relationTargets.
+  const shownRelations = existing.filter((relation) =>
+    displayed.has(relation.relationId),
+  );
+  const showOnPage =
+    shownRelations.length < RECORD_RELATED_DISPLAY_LIMIT &&
+    fields.length < RECORD_FIELD_DISPLAY_LIMIT;
   if (showOnPage)
     fields.push({ ...column, reference: reference(targetLabel.getQueryId) });
   if (showOnPage && actions.length < RECORD_ACTION_DISPLAY_LIMIT)

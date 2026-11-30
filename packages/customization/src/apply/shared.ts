@@ -2,7 +2,7 @@
  * Customize patch application, shared (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
-import { CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS } from '@north-star/canonical-model';
+import { isCustomizableRecordType } from '@north-star/canonical-model';
 import type { UnsupportedCustomization } from '../patch.js';
 
 export const version = 'v6' as const;
@@ -12,6 +12,7 @@ export const TENANT_LOCAL_PREFIX = 'custom_' as const;
 
 export type CustomizationRefusalCode =
   | 'CUSTOMIZE_CHOICE_PLATFORM_OWNED'
+  | 'CUSTOMIZE_BUILTIN_COMPANY_OWNERSHIP'
   | 'CUSTOMIZE_DUPLICATE_LABEL'
   | 'CUSTOMIZE_RECORD_TYPE_EXISTS'
   | 'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET'
@@ -78,14 +79,7 @@ export function nextOrder(entries: Json[]): number {
 }
 
 export function tierBoundary(entityId: string): Outcome | null {
-  if (isTenantId(entityId)) return null;
-  if (
-    (CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS as readonly string[]).includes(
-      localOf(entityId),
-    )
-  ) {
-    return null;
-  }
+  if (isCustomizableRecordType(entityId)) return null;
   return refusal(
     'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET',
     `${entityId} is read or written as a whole by a platform capability (plan §10.6), so it cannot be customized.`,

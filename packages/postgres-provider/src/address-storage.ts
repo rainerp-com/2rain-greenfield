@@ -43,6 +43,10 @@ function fieldsFor(entity: Entity): AddressFieldSets {
   return fields;
 }
 
+export function hasAddressFields(entity: Entity): boolean {
+  return fieldsFor(entity).logical.size > 0;
+}
+
 export function hasAddress(entity: Entity, id: string) {
   return fieldsFor(entity).logical.has(id);
 }

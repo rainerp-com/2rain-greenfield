@@ -25,6 +25,8 @@ import { currentLayout, type LayoutTarget } from './layout-revision.js';
 import { displayTypeForField } from '../../canonical-model/src/calculated-display-bindings.js';
 import type { CalculatedDisplayTarget } from './calculated-display-draft.js';
 import {
+  isCustomizableRecordType,
+  isBuiltinLinkSource,
   isNarrowableOperationId,
   type LayoutDefinition,
 } from '@north-star/canonical-model';
@@ -34,12 +36,7 @@ import {
 } from '../../canonical-model/src/formula-validation-bindings.js';
 import { resolveValidationPath } from '../../canonical-model/src/formula-validation-path.js';
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
-import {
-  CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS,
-  isTenantId,
-  linkTarget,
-  listColumnId,
-} from './apply.js';
+import { isTenantId, linkTarget, listColumnId } from './apply.js';
 import type { LiteralValidationTarget } from './validation-draft.js';
 
 /**
@@ -115,6 +112,7 @@ export interface CustomizationTargets {
     readonly entityId: string;
     readonly label: string;
     readonly companyOwned: boolean;
+    readonly builtinLinkSource?: true;
   }[];
   readonly metricLists?: readonly MetricListTarget[];
   readonly permissionRoleKeys?: readonly string[];
@@ -164,6 +162,7 @@ export interface CustomizationTargets {
     };
   }[];
   readonly recordTypes: readonly {
+    readonly lineAddressEligible?: true;
     readonly parent?: {
       readonly entityId: string;
       readonly relationId: string;
@@ -222,11 +221,6 @@ export function customizationTargets(definition: {
   readonly relations?: readonly Json[];
   readonly surfaces: readonly Json[];
 }): CustomizationTargets {
-  const eligible = (entityId: string) =>
-    isTenantId(entityId) ||
-    (CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS as readonly string[]).includes(
-      (entityId.split(':')[1] ?? '').split('.').slice(1).join('.'),
-    );
   const entityLabel = new Map(
     definition.entities.map((entity) => [
       String(entity.entityId),
@@ -247,11 +241,21 @@ export function customizationTargets(definition: {
       ]),
   );
   const recordTypes = definition.entities
-    .filter((entity) => eligible(String(entity.entityId)))
+    .filter((entity) => isCustomizableRecordType(String(entity.entityId)))
     .map((entity) => ({
       entityId: String(entity.entityId),
       label: String(entity.label),
       tenantAuthored: isTenantId(String(entity.entityId)),
+      ...(parents.has(entity.entityId) &&
+      entity.companyOwnership === 'entityOwned' &&
+      isTenantId(String(entity.entityId)) &&
+      definition.entities.some(
+        (header) =>
+          header.entityId === parents.get(entity.entityId)?.entityId &&
+          header.companyOwnership === 'entityOwned',
+      )
+        ? { lineAddressEligible: true as const }
+        : {}),
       ...(parents.has(entity.entityId)
         ? { parent: parents.get(entity.entityId)! }
         : {}),
@@ -677,7 +681,7 @@ export function customizationTargets(definition: {
     .filter(
       (surface) =>
         surface.surfaceRole === 'list' &&
-        eligible(
+        isCustomizableRecordType(
           queryEntity.get(String((surface.dataSource as Json).targetId)) ?? '',
         ),
     )
@@ -730,6 +734,7 @@ export function customizationTargets(definition: {
   const linkTargets = definition.entities
     .flatMap((entity) => {
       const entityId = String(entity.entityId);
+      if (parents.has(entityId)) return [];
       const target = linkTarget(definition, entityId);
       return target
         ? [
@@ -737,6 +742,15 @@ export function customizationTargets(definition: {
               entityId,
               label: String(entity.label),
               companyOwned: target.companyOwned,
+              ...(isBuiltinLinkSource(entityId) &&
+              definition.surfaces.some(
+                (s) =>
+                  s.surfaceId ===
+                    entityId.replace(':entity.', ':surface.') + '_list' &&
+                  s.list,
+              )
+                ? { builtinLinkSource: true as const }
+                : {}),
             },
           ]
         : [];

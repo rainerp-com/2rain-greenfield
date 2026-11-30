@@ -119,6 +119,20 @@ export function applyCustomizationPatches(
   checkLinksOnLastChange = false,
 ): CustomizationApplication {
   const authored = structuredClone(base) as Json;
+  if (
+    patches.length &&
+    list(authored, 'entities').some(
+      (entity) =>
+        !isTenantId(String(entity.entityId)) &&
+        Object.hasOwn(entity, 'companyOwnership'),
+    )
+  )
+    return {
+      status: 'refused',
+      code: 'CUSTOMIZE_BUILTIN_COMPANY_OWNERSHIP',
+      message: 'Company ownership on built-in record types is fixed.',
+      patchIndex: 0,
+    };
   const previous: SingleCustomizationPatch[] = [];
   const superseded = {
     addBoardViewRevision: supersededBoardRevisions(patches),

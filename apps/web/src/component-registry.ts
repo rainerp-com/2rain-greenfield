@@ -21,7 +21,7 @@ import {
   type DateTimeBinding,
 } from '@north-star/canonical-model';
 import {
-  AddressInputSchema,
+  AddressWriteSchema,
   SavedAddressSchema,
 } from '@north-star/canonical-model';
 import type { LayoutBody } from '@north-star/canonical-model';
@@ -2734,6 +2734,7 @@ export function renderFormControl(
   value: unknown,
   control: {
     readonly name?: string;
+    readonly lineAddress?: LineAddressControl;
     readonly attributes?: string;
     readonly describedBy?: string;
     /**
@@ -2810,7 +2811,12 @@ export function renderFormControl(
     }
     switch (field.kind) {
       case 'addressFieldType':
-        return renderAddressField(name, renderedValue, kind);
+        return renderAddressField(
+          name,
+          renderedValue,
+          kind,
+          control.lineAddress,
+        );
       case 'enumFieldType':
         return renderEnumControl(
           field.options,
@@ -2901,7 +2907,7 @@ function typedControlPreservesValue(
     case 'addressFieldType':
       return (
         SavedAddressSchema.safeParse(value).success ||
-        AddressInputSchema.safeParse(value).success
+        AddressWriteSchema.safeParse(value).success
       );
     case 'textFieldType':
       // A text area carries paragraphs whole; a currency code only one it offers.
@@ -3647,19 +3653,36 @@ export function renderDocumentSection(
   return `<section class="panel data-panel"><details data-documents="${escapeHtml(path)}"><summary><h2>Files</h2></summary>${scannerLabel ? `<p>${escapeHtml(scannerLabel)}</p>` : ''}<p role="status" data-documents-status></p>${actions}${section()}${fields.map((field) => section(field)).join('')}<button type="button" data-documents-more hidden>Show more files</button></details></section>`;
 }
 
-function renderAddressField(name: string, value: unknown, attributes: string) {
+interface LineAddressControl {
+  recordId: string;
+  parentRecordId: string;
+  draftRowId: string;
+  companyId: string | null;
+  frozen: boolean;
+}
+
+function renderAddressField(
+  name: string,
+  value: unknown,
+  attributes: string,
+  line?: LineAddressControl,
+) {
   const context = addressEditor.getStore();
   const binding = context?.projection.bindings.find((b) =>
     name.endsWith(b.fieldId),
   );
   const session = randomUUID();
-  const accounts = context?.accounts ?? [];
+  const accounts = (context?.accounts ?? []).filter(
+    (a) => !line || a.companyId === line.companyId,
+  );
+  const form = name.startsWith('draft:') ? ' form="draft-editor-form"' : '';
+  const extra = form + (line?.frozen ? ' disabled' : '');
   const lookup =
     binding && accounts.length
-      ? `<label>Map provider<select name="${name}.installation"><option value="">Save text only</option>${accounts.map((a) => `<option value="${a.installationId}" data-company="${a.companyId}"${accounts.length === 1 && a.enrichment ? ' selected' : ''}>${escapeHtml(a.account)} · ${a.provider === 'fake' ? 'Demo Maps' : 'Google Maps'}</option>`).join('')}</select></label><input type="hidden" name="${name}.session" value="${session}"><input type="hidden" name="${name}.choice"><span data-address-results aria-live="polite"></span><template data-address-option><button type="button"></button></template>`
+      ? `<label>Map provider<select${extra} name="${name}.installation"><option value="">Save text only</option>${accounts.map((a) => `<option value="${a.installationId}" data-company="${a.companyId}"${accounts.length === 1 && a.enrichment ? ' selected' : ''}>${escapeHtml(a.account)} · ${a.provider === 'fake' ? 'Demo Maps' : 'Google Maps'}</option>`).join('')}</select></label><input type="hidden"${extra} name="${name}.session" value="${session}"><input type="hidden"${extra} name="${name}.choice"><span data-address-results aria-live="polite"></span><template data-address-option><button type="button"></button></template>`
       : '';
   const address = SavedAddressSchema.safeParse(value);
-  const draft = AddressInputSchema.safeParse(value);
+  const draft = AddressWriteSchema.safeParse(value);
   const current = address.success ? address.data : draft.data;
   const component = (
     key: string,
@@ -3669,7 +3692,9 @@ function renderAddressField(name: string, value: unknown, attributes: string) {
   ) =>
     '<label>' +
     label +
-    '<input name="' +
+    '<input' +
+    extra +
+    ' name="' +
     name +
     '.' +
     key +
@@ -3679,7 +3704,7 @@ function renderAddressField(name: string, value: unknown, attributes: string) {
     escapeHtml(text ?? '') +
     '"></label>';
   return (
-    `<span data-address-editor data-field="${escapeHtml(binding?.fieldId ?? '')}" data-query="${escapeHtml(binding?.suggestQueryId ?? '')}" data-record="${escapeHtml(context?.recordId ?? '')}">` +
+    `<span data-address-editor data-field="${escapeHtml(binding?.fieldId ?? '')}" data-query="${escapeHtml(binding?.suggestQueryId ?? '')}" data-record="${escapeHtml(line?.recordId ?? context?.recordId ?? '')}"${line ? ` data-parent="${escapeHtml(line.parentRecordId)}" data-row="${escapeHtml(line.draftRowId)}"` : ''}>` +
     '<input type="text" autocomplete="street-address" maxlength="512" name="' +
     name +
     '"' +
@@ -3690,7 +3715,9 @@ function renderAddressField(name: string, value: unknown, attributes: string) {
     lookup +
     '</span>' +
     '<details><summary>Address details and pin</summary>' +
-    '<label>Street lines<textarea name="' +
+    '<label>Street lines<textarea' +
+    extra +
+    ' name="' +
     name +
     '.lines" maxlength="643">' +
     escapeHtml(current?.lines?.join('\n') ?? '') +

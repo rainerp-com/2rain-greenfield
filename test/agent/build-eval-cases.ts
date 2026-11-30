@@ -1526,6 +1526,103 @@ export const BUILD_CASES: readonly BuildCase[] = [
     request: 'Highlight rentals that are overdue: return date before today.',
     expect: { outcome: 'unsupported', capabilities: ['today'] },
   },
+  {
+    id: 'G4S1A',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'On the built-in item record, add Thickness as a decimal with three decimal places.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['addField'],
+      types: [
+        {
+          names: ['item'],
+          existing: 'item',
+          fields: [decimal(3, 'thickness')],
+        },
+      ],
+    },
+  },
+  {
+    id: 'G4S1B',
+    split: 'test',
+    category: 'follow-up',
+    request:
+      'On each purchase order header, store an over-receipt tolerance in kg to two decimal places.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['addField'],
+      types: [
+        {
+          names: ['purchase order'],
+          existing: 'purchase_order',
+          fields: [
+            quantity(
+              ['kg', 'kilograms'],
+              2,
+              'over-receipt tolerance',
+              'over receipt tolerance',
+            ),
+          ],
+        },
+      ],
+    },
+  },
+  {
+    id: 'G4S2A',
+    split: 'dev',
+    category: 'follow-up',
+    base: [
+      {
+        kind: 'addRecordType',
+        label: 'Job',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+    ],
+    request:
+      'Let a buyer choose one of our company’s Jobs on a purchase order when creating it. The job is optional.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['addLink'],
+      types: [
+        {
+          names: ['purchase order'],
+          existing: 'purchase_order',
+          fields: [],
+          links: ['custom_job'],
+        },
+      ],
+    },
+  },
+  {
+    id: 'G4S2B',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      {
+        kind: 'addRecordType',
+        label: 'Deposit record',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+    ],
+    request:
+      'When entering a sales order, let me select a Deposit record for that company. Orders without a deposit are fine.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['addLink'],
+      types: [
+        {
+          names: ['sales order'],
+          existing: 'sales_order',
+          fields: [],
+          links: ['custom_deposit_record'],
+        },
+      ],
+    },
+  },
   // CUSTOMIZE-6 slice 1 (rule 12): decimal, money (fixed and stored),
   // quantity and long text, across rentals, logistics, clinics and
   // distribution. Written by hand from the request text before any run.
@@ -1672,6 +1769,68 @@ export const BUILD_CASES: readonly BuildCase[] = [
               decimal(2, 'discount percent', 'discount'),
             ],
           },
+        },
+      ],
+    },
+  },
+  {
+    id: 'LA01',
+    split: 'dev',
+    category: 'module',
+    request:
+      'Create a company-owned Visit record with a Name. Give it Stop lines with a Description and a postal Address field called Arrival address.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: [
+        'changeSet',
+        'addRecordType',
+        'addLineTable',
+        'addAddressField',
+      ],
+      requiredKinds: ['addAddressField'],
+      types: [
+        {
+          names: ['visit'],
+          fields: [text('name')],
+          lines: {
+            fields: [
+              text('description'),
+              { names: ['arrival address'], type: 'address' },
+            ],
+          },
+        },
+      ],
+    },
+  },
+  {
+    id: 'LA02',
+    split: 'test',
+    category: 'multi-step',
+    request:
+      'Create a company-owned Shipment record with a Name. It has two separate line tables: Packages with a Package name, and Stops with a Stop name and a postal Address field called Stop address.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: [
+        'changeSet',
+        'addRecordType',
+        'addLineTable',
+        'addAddressField',
+      ],
+      requiredKinds: ['addAddressField'],
+      types: [
+        {
+          names: ['shipment'],
+          fields: [text('name')],
+          lineTables: [
+            { names: ['packages'], fields: [text('package name')] },
+            {
+              names: ['stops'],
+              fields: [
+                text('stop name'),
+                { names: ['stop address'], type: 'address' },
+              ],
+            },
+          ],
         },
       ],
     },

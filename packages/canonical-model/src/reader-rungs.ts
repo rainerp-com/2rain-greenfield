@@ -19,7 +19,11 @@
  * A rung number with no constant here either predates constants (recorded
  * where it was introduced) or was never taken.
  */
-import { ADDRESS_FIELD_READER, ADDRESS_MAP_READER } from './address.js';
+import {
+  ADDRESS_FIELD_READER,
+  ADDRESS_MAP_READER,
+  LINE_ADDRESS_READER,
+} from './address.js';
 import {
   BILLING_ADVANCE_TIME_READER,
   BILLING_ALLOCATION_READER,
@@ -141,6 +145,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
   ENGINE_FACT_TRIGGER_READER,
   LAYOUT_READER,
+  LINE_ADDRESS_READER,
   LINE_CREATE_VALUES_SURFACE_FLOOR,
   LINE_DATE_TIME_FIELD_READER,
   LINE_LOGICAL_FIELD_READER,

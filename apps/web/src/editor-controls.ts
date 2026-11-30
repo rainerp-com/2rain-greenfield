@@ -196,6 +196,7 @@ interface RenderContext {
    * time in the record's zone, never as a UTC instant.
    */
   readonly logicalDateTime?: boolean;
+  readonly companyId?: string | null;
 }
 
 /** A non-reference field, routed through the platform's typed controls. */
@@ -273,6 +274,17 @@ export function renderValueControl(context: RenderContext): string {
       name,
       attributes: shared,
       currencyRecord: row,
+      ...(context.header && input.kind === 'addressFieldType'
+        ? {
+            lineAddress: {
+              recordId: row.record?.recordId ?? '',
+              parentRecordId: context.header.record?.recordId ?? '',
+              draftRowId: row.id,
+              companyId: context.companyId ?? null,
+              frozen,
+            },
+          }
+        : {}),
       ...(context.header ? { currencyHeader: context.header } : {}),
     },
   );

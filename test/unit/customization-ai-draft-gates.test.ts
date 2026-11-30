@@ -79,6 +79,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   Record<keyof typeof AUTHORING_RULES, boolean>
 > = {
   CUSTOMIZE_CHOICE_PLATFORM_OWNED: true,
+  CUSTOMIZE_BUILTIN_COMPANY_OWNERSHIP: false, // Only the base definition can carry this invalid declaration.
   CUSTOMIZE_DUPLICATE_LABEL: true,
   CUSTOMIZE_RECORD_TYPE_EXISTS: true,
   CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET: true,

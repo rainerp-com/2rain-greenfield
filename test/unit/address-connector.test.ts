@@ -3,7 +3,12 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import {
+  addressFromForm,
+  unchangedAddress,
+} from '../../apps/web/src/address-field.js';
+import {
   AddressInputSchema,
+  AddressWriteSchema,
   addressColumnId,
   addressComponents,
   normalizeApplicationPackage,
@@ -30,7 +35,7 @@ function patch(local: string) {
     required: false,
   } as const;
 }
-test('Address patches admit the five office types and a tenant type, and refuse receipt and line records', () => {
+test('Address patches admit the five office types and a tenant type, and refuse receipt and first-party line records', () => {
   for (const local of ['goods_receipt', 'purchase_order_line']) {
     const parsed = parseCustomizationPatch(patch(local));
     assert.equal(parsed.status, 'parsed');
@@ -251,4 +256,39 @@ test('the loader refuses a consumer that pins different Address bindings', () =>
     'Address bindings or surface floor are invalid.',
     'a consumer with different Address bindings was served',
   );
+});
+
+test('ordinary line form submission keeps components, user pins and a previously selected place across an unrelated edit', () => {
+  const name = 'draft:line:arrival';
+  const saved = {
+    schemaVersion: 'northstar.address-value/v1',
+    revision: randomUUID(),
+    text: 'River Road',
+    city: 'Calgary',
+    pin: { kind: 'user', latitude: '50', longitude: '-114' },
+    place: { namespace: 'demo.places', id: 'river' },
+  };
+  const form = {
+    [name]: saved.text,
+    [name + '.city']: 'Calgary',
+    [name + '.latitude']: '50',
+    [name + '.longitude']: '-114',
+  };
+  const submitted = addressFromForm(name, form, undefined, saved);
+  assert.ok(unchangedAddress(saved, submitted));
+  assert.equal(
+    unchangedAddress(saved, {
+      ...AddressWriteSchema.parse(submitted),
+      locateFor: { companyId: randomUUID(), installationId: randomUUID() },
+    }),
+    true,
+  );
+  const changed = addressFromForm(
+    name,
+    { ...form, [name + '.city']: 'Edmonton' },
+    undefined,
+    saved,
+  );
+  assert.ok(!unchangedAddress(saved, changed));
+  assert.equal(AddressWriteSchema.parse(changed).place, undefined);
 });

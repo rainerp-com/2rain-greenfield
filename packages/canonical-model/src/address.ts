@@ -49,6 +49,27 @@ export type AddressInput = z.infer<typeof AddressInputSchema>;
 export type SavedAddress = z.infer<typeof SavedAddressSchema>;
 export type Coordinates = z.infer<typeof CoordinatesSchema>;
 
+export const LINE_ADDRESS_READER = 73;
+
+export function hasLineAddress(definition: {
+  fields: readonly {
+    fieldType?: { kind: string };
+    entity: { targetId: string };
+  }[];
+  relations?:
+    | readonly { ownership: string; sourceEntity: { targetId: string } }[]
+    | undefined;
+}): boolean {
+  const lines = new Set(
+    definition.relations
+      ?.filter((r) => r.ownership === 'parentScopedChild')
+      .map((r) => r.sourceEntity.targetId),
+  );
+  return definition.fields.some(
+    (f) =>
+      f.fieldType?.kind === 'addressFieldType' && lines.has(f.entity.targetId),
+  );
+}
 export const ADDRESS_FIELD_READER = 31;
 export const ADDRESS_MAP_READER = 32;
 export const CONNECTOR_FAMILY =

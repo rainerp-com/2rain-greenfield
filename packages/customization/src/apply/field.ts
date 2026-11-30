@@ -17,7 +17,6 @@ import {
   longTextFields,
 } from './editor.js';
 import {
-  LOGICAL_TYPES,
   declareLogicalFields,
   fieldDefinition,
   uniqueFieldProblem,
@@ -115,15 +114,6 @@ export function addField(
   }
   const boundary = tierBoundary(entityId);
   if (boundary) return boundary;
-  if (field.type in LOGICAL_TYPES) {
-    // CUSTOMIZE-6 named gaps: a first-party record type's amounts are bound
-    // by its own report source and storage, and line fields follow lines.
-    if (!isTenantId(entityId))
-      return unsupported(
-        'decimal, money, quantity, currency and long-text fields on built-in record types',
-        'Add these fields to your own record types for now.',
-      );
-  }
   const lineHeader = lineTableHeader(authored, entityId);
   const problem = uniqueFieldProblem(
     [field],
@@ -179,12 +169,19 @@ export function addField(
     list(authored, 'relations').some(
       (r) =>
         r.ownership === 'parentScopedChild' &&
-        (r.sourceEntity as Json).targetId === entityId,
+        (r.sourceEntity as Json).targetId === entityId &&
+        (!lineHeader ||
+          entity.companyOwnership !== 'entityOwned' ||
+          !list(authored, 'entities').some(
+            (e) =>
+              e.entityId === (r.targetEntity as Json).targetId &&
+              e.companyOwnership === 'entityOwned',
+          )),
     )
   )
     return refusal(
       'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET',
-      'Lines cannot have Address fields.',
+      'Address fields on lines require a company-owned tenant line table and a company-owned header.',
     );
   const siblings = list(authored, 'fields').filter(
     (candidate) => (candidate.entity as Json).targetId === entityId,
@@ -294,6 +291,17 @@ export function addField(
   // A tenant record type's own list shows the new field as a column.
   if (!bindExisting && (address || isTenantId(entityId))) {
     for (const surface of list(authored, 'surfaces')) {
+      if (
+        address &&
+        lineHeader &&
+        surface.surfaceId === `${namespace}:surface.${entityLocal}_list` &&
+        !surface.list
+      ) {
+        const query = list(authored, 'queries').find(
+          (q) => q.queryId === (surface.dataSource as Json).targetId,
+        )!;
+        declareDefaultList(authored, surface, query, entityId);
+      }
       const declared = surface.list as Json | undefined;
       if (
         surface.surfaceId !== `${namespace}:surface.${entityLocal}_list` ||

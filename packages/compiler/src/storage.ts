@@ -15,12 +15,14 @@ import {
   addressComponents,
   addressColumnId,
   languageHasMaterializedStateFields,
+  isBuiltinLinkSource,
   type NormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 
 import {
   isPinnedInventoryBaseUnitField,
   isPinnedLegalEntityMaster,
+  isTenantRecordFamily,
   resolvePinnedInventoryFactStorage,
   resolvePinnedInventoryMovementFieldRole,
   resolvePinnedInventoryPeriodLockStorage,
@@ -586,6 +588,40 @@ export interface TransitionBinding {
   toNormalizedDefinitionDigest: string;
   toStorageTargetArtifactRoot: string;
   toStorageTargetSemanticDigest: string;
+}
+
+/** A declared company relation must prove its scope before emitting the physical tuple.
+ * The inventory contract's field-origin references retain their pinned key shapes. */
+export function relationUsesCompanyKey(input: {
+  origin: 'declaredRelation' | 'field';
+  source: Pick<StorageEntityTarget, 'entityId' | 'legalEntity'>;
+  targetEntityId: string;
+  targetLegalEntityScoped: boolean;
+  semantics: 'crossEntityAllowed' | 'sameEntity' | null;
+  relationId: string;
+}): boolean {
+  const scoped =
+    input.semantics === 'sameEntity' &&
+    input.source.legalEntity !== undefined &&
+    input.targetLegalEntityScoped;
+  if (input.origin === 'declaredRelation') {
+    const tenantLink =
+      isTenantRecordFamily(input.source.entityId) ||
+      isTenantRecordFamily(input.targetEntityId);
+    const needsClassification =
+      tenantLink ||
+      input.source.legalEntity !== undefined ||
+      isBuiltinLinkSource(input.source.entityId);
+    if (
+      (input.semantics === null && needsClassification) ||
+      (input.semantics === 'sameEntity' && !scoped && tenantLink)
+    ) {
+      throw new Error(
+        `INVENTORY_RELATION_ENTITY_SEMANTICS_UNDECLARED: ${input.relationId}`,
+      );
+    }
+  }
+  return scoped;
 }
 
 export function buildStorageTransitionEnvelopeFromLegacyTargets(
@@ -1257,10 +1293,7 @@ export function lowerStorageTargetV1(
     targetLegalEntityScoped: boolean;
     targetRecordIdentityColumn: string;
   }): void => {
-    const entityScoped =
-      input.semantics === 'sameEntity' &&
-      input.source.legalEntity !== undefined &&
-      input.targetLegalEntityScoped;
+    const entityScoped = relationUsesCompanyKey(input);
     const sourceColumns = [
       'tenant_id',
       'environment_id',

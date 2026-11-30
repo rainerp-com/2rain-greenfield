@@ -1,4 +1,5 @@
-import { addressFromForm } from './address-field.js';
+import { addressEditor } from './address-context.js';
+import { addressFromForm, unchangedAddress } from './address-field.js';
 import { renderLayoutSection } from './component-registry.js';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -2132,6 +2133,7 @@ async function editorResponse(
         draft.id === buffer.header.id && lineSourceIds.has(field.fieldId),
       // A line amount reads the currency its header stores.
       header: draft.id === buffer.header.id ? undefined : buffer.header,
+      companyId: buffer.scope,
       logicalDateTime: logicalDateTimes.has(field.fieldId),
     };
   };
@@ -2613,6 +2615,7 @@ async function editorResponse(
                   lineFieldsOf(line),
                   lineInputs,
                   submission,
+                  buffer.header.record?.recordId ?? '',
                 ),
               );
           if (refusedLabels.length) {
@@ -3076,10 +3079,39 @@ async function editorResponse(
         );
       }
       if (field.reference) return legacyReference(draft, field, locked);
-      return renderValueControl({
+      const html = renderValueControl({
         ...base,
         display: await tableDisplay(field, draft),
       });
+      if (
+        base.header &&
+        base.input.kind === 'addressFieldType' &&
+        draft.record?.values[field.fieldId] &&
+        scope &&
+        gateways.addresses
+      ) {
+        const binding = addressEditor
+          .getStore()
+          ?.projection.bindings.find((b) => b.fieldId === field.fieldId);
+        if (binding) {
+          const pin = await gateways.addresses
+            .pin(
+              view,
+              {
+                fieldId: field.fieldId,
+                recordId: draft.record.recordId,
+                companyId: scope,
+              },
+              binding.mapQueryId,
+            )
+            .catch(() => ({ status: 'unavailable' as const }));
+          if (pin.status === 'ready')
+            return html + '<small role="status">Pinned</small>';
+          if (pin.status === 'unavailable')
+            return html + '<small role="status">Map unavailable</small>';
+        }
+      }
+      return html;
     };
     /**
      * An older release in the lineage may declare a reference without an exact
@@ -3342,6 +3374,7 @@ export function captureDraftFields(
   fields: SurfaceDocumentEditor['headerFields'],
   inputs: ReadonlyMap<string, CompiledSurfaceInputField>,
   submission: SurfaceRuntimeSubmission,
+  parentRecordId?: string,
 ): string[] {
   const refused: string[] = [];
   for (const field of fields) {
@@ -3360,6 +3393,14 @@ export function captureDraftFields(
         row.values[field.fieldId] = addressFromForm(
           inputName(row, field.fieldId),
           submission,
+          parentRecordId !== undefined
+            ? JSON.stringify([
+                parentRecordId,
+                row.record?.recordId ?? '',
+                row.id,
+              ])
+            : undefined,
+          row.values[field.fieldId],
         );
       } catch {
         refused.push(field.label);
@@ -3555,11 +3596,18 @@ function plan(
     // ADR-0087 logical date-times (LINE-ROWS-1): written whole as a civil
     // entry the server resolves; a saved value whose civil time is unchanged
     // is not sent, so it keeps its capture.
-    const untouchedDateTimes = new Set<string>();
+    const untouchedFields = new Set<string>();
     for (const field of written) {
       let value = row.values[field.fieldId] ?? null;
       if (allowed.get(field.fieldId)!.required && value === null)
         throw new Error('Required editor field absent');
+      if (
+        allowed.get(field.fieldId)?.kind === 'addressFieldType' &&
+        unchangedAddress(row.record?.values[field.fieldId], value)
+      ) {
+        untouchedFields.add(field.fieldId);
+        continue;
+      }
       if (logicalDateTimes.has(field.fieldId)) {
         const saved = SavedDateTimeSchema.safeParse(
           row.record?.values[field.fieldId],
@@ -3570,7 +3618,7 @@ function plan(
             ? value.slice(0, 16)
             : null;
         if (saved.success && saved.data.civil.slice(0, 16) === civil) {
-          untouchedDateTimes.add(field.fieldId);
+          untouchedFields.add(field.fieldId);
           continue;
         }
         values[field.fieldId] =
@@ -3653,7 +3701,7 @@ function plan(
       !row.removed &&
       written.every(
         (field) =>
-          untouchedDateTimes.has(field.fieldId) ||
+          untouchedFields.has(field.fieldId) ||
           sameValue(
             allowed.get(field.fieldId)!.kind,
             row.record!.values[field.fieldId],

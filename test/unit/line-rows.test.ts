@@ -14,6 +14,8 @@ import test from 'node:test';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   canonicalize,
+  VersionedNormalizedApplicationPackageSchema,
+  LINE_ADDRESS_READER,
   LINE_DATE_TIME_FIELD_READER,
   LINE_RELATION_READER,
   LINE_TRANSITION_OPERATION_READER,
@@ -32,11 +34,13 @@ import {
   checkCreateTimeLinks,
   compileInSandbox,
   customPermissionBindings,
+  customizationTargets,
   parseCustomizationPatch,
   parseSerializedRelease,
   serializeRelease,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { compileAddressBindings } from '../../packages/compiler/src/address.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
@@ -279,6 +283,29 @@ test('a line link is created with its line table; a later one stays refused', ()
     checkCreateTimeLinks(change(asset(), assetLink))?.missingCapability,
     'links on a published record type',
   );
+});
+
+test('line rows are refused by name as link targets from headers and lines', () => {
+  for (const source of [JOB, TASKS]) {
+    assert.deepEqual(
+      applyCustomizationPatches(authored, [
+        change(job(), tasks, { ...assetLink, entity: source, target: TASKS }),
+      ]),
+      {
+        status: 'unsupported',
+        missingCapability: 'links to a line row',
+        message:
+          'Links to line rows are not supported. Choose the header or another independent record type as the link target.',
+        patchIndex: 0,
+      },
+    );
+  }
+  const targets = customizationTargets(
+    apply(change(job(), tasks)) as Parameters<typeof customizationTargets>[0],
+  ).linkTargets;
+  assert.ok(targets);
+  assert.ok(targets.some(({ entityId }) => entityId === JOB));
+  assert.ok(!targets.some(({ entityId }) => entityId === TASKS));
 });
 
 test('a required line link must be offered by the editor', () => {
@@ -1002,4 +1029,135 @@ test('line tables refuse duplicate labels, existing entity IDs and the thirteent
       over.missingCapability === 'line table limit',
   );
   assert.match(over.message, /12/u);
+});
+
+test('company-owned line addresses compile on either published table, survive relabelling and require their own reader', () => {
+  const first = change(job(), tasks, { ...tasks, label: 'Parts' });
+  const before = apply(first);
+  const renamed = structuredClone(before);
+  renamed.entities.find((e: Json) => e.entityId === JOB).label =
+    'Renamed dispatch';
+  renamed.entities.find((e: Json) => e.entityId === TASKS).label = 'Visits';
+  const addresses = [TASKS, JOB + '_parts'].map((entity, index) =>
+    patch({
+      kind: 'addAddressField',
+      schemaVersion: 'v6',
+      entity,
+      label: 'Arrival',
+      fieldId: NS + ':field.custom_arrival_' + index,
+      required: false,
+    }),
+  );
+  for (const chain of [[addresses[0]!], [addresses[1]!], addresses]) {
+    const replay = replayCustomizationPatches(renamed, chain, [
+      { parent: before, patchId: 'rename', differentBase: true },
+    ]);
+    assert.equal(
+      replay.status,
+      'applied',
+      JSON.stringify(replay.status === 'applied' ? null : replay),
+    );
+    if (replay.status !== 'applied') continue;
+    const result = compileApplied(replay.authored) as Json;
+    assert.equal(result.status, 'compiled', JSON.stringify(result.diagnostics));
+    assert.equal(
+      result.bundle.releaseManifest.projections.find(
+        (p: Json) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+      ).requiredRuntimeCapability.minimumVersion,
+      LINE_ADDRESS_READER,
+    );
+    const connector = result.bundle.artifacts
+      .map((a: Json) => JSON.parse(new TextDecoder().decode(a.canonicalBytes)))
+      .find((p: Json) => p.kind === 'connectorPayload');
+    assert.equal(connector.bindings.length, chain.length);
+    for (const b of connector.bindings) {
+      const local = b.entityId.split(':entity.')[1];
+      assert.equal(b.recordQueryId, NS + ':query.' + local + '_get');
+      assert.deepEqual(
+        b.editOperationIds,
+        ['create', 'update'].map(
+          (action) => NS + ':operation.' + local + '_' + action,
+        ),
+      );
+    }
+    assert.deepEqual(connector.layouts, []);
+  }
+  const shared = applyCustomizationPatches(authored, [
+    change(job('tenantShared'), tasks),
+    addresses[0]!,
+  ]);
+  assert.equal(
+    shared.status === 'refused' && shared.code,
+    'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET',
+  );
+});
+
+test('a line address needs its scoped exact read, active create and update, and cannot host a map placement', () => {
+  const fieldId = NS + ':field.custom_stop_address';
+  const definition = VersionedNormalizedApplicationPackageSchema.parse(
+    normalizeApplicationPackage(
+      apply(
+        change(job(), tasks, {
+          kind: 'addAddressField',
+          schemaVersion: 'v6',
+          entity: TASKS,
+          label: 'Site',
+          fieldId,
+          required: false,
+        }),
+      ),
+    ),
+  );
+  assert.equal(definition.languageVersion, 'v6');
+  if (definition.languageVersion !== 'v6') return;
+  for (const effect of ['createRecordEffect', 'updateRecordEffect']) {
+    const bad = {
+      ...definition,
+      operations: definition.operations.filter(
+        (op) =>
+          !(
+            op.effect.kind === effect &&
+            'entity' in op.effect &&
+            op.effect.entity.targetId === TASKS
+          ),
+      ),
+    };
+    const result = compileAddressBindings(bad);
+    assert.ok(result && 'message' in result);
+  }
+  const missing = {
+    ...definition,
+    queries: definition.queries.filter(
+      (q) =>
+        !(
+          q.queryType === 'get' &&
+          q.sourceEntity.targetId === TASKS &&
+          q.legalEntityScope
+        ),
+    ),
+  };
+  const noRead = compileAddressBindings(missing);
+  assert.ok(noRead && 'message' in noRead);
+  const map = compileAddressBindings({
+    ...definition,
+    mapPlacements: [
+      {
+        schemaVersion: 'v6',
+        placementId: NS + ':placement.custom_bad_map',
+        fieldId,
+        surfaceId: NS + ':surface.custom_job_lines_detail',
+        sectionId: 'details',
+      },
+    ],
+  });
+  assert.ok(map && 'message' in map);
+  assert.match(map.message, /map must name/u);
+  const interval = parseCustomizationPatch({
+    kind: 'addIntervalField',
+    entity: TASKS,
+  });
+  assert.equal(
+    interval.status === 'unsupported' && interval.missingCapability,
+    'addIntervalField',
+  );
 });

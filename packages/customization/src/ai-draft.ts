@@ -259,12 +259,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     'Record types you can add a field to:',
     ...targets.recordTypes.map(
       (entity) =>
-        `- ${entity.entityId} — ${entity.label}${entity.parent ? ` (line table on ${entity.parent.entityId})` : ''}`,
+        `- ${entity.entityId} — ${entity.label}${entity.tenantAuthored ? '' : ' (built-in; optional scalar fields)'}${entity.parent ? ` (line table on ${entity.parent.entityId}${entity.lineAddressEligible ? '; accepts addAddressField' : '; Address requires company ownership'})` : ''}`,
     ),
     'Linkable record types:',
     ...(targets.linkTargets ?? []).map(
       (target) =>
-        `- ${target.entityId} — ${target.label}${target.companyOwned ? ' (company owned)' : ''}`,
+        `- ${target.entityId} — ${target.label}${target.companyOwned ? ' (company owned)' : ''}${target.builtinLinkSource ? ' (built-in link source)' : ''}`,
     ),
     'Choice fields you can add a choice to:',
     ...(targets.choiceFields.length === 0

@@ -1,6 +1,7 @@
 import {
   LANGUAGE_VERSION,
   canonicalizeAndHash,
+  isBuiltinLinkSource,
   languageHasMaterializedStateFields,
   type NormalizedApplicationPackage,
   type VersionedNormalizedApplicationPackage,
@@ -1028,7 +1029,7 @@ type OwnershipEntity = NormalizedApplicationPackage['entities'][number] & {
   companyOwnership?: LegalEntityFamilyClassification | undefined;
 };
 
-function isTenantRecordFamily(entityId: string): boolean {
+export function isTenantRecordFamily(entityId: string): boolean {
   return canonicalFamilyId(entityId)?.startsWith('custom_') ?? false;
 }
 
@@ -1052,23 +1053,31 @@ export function resolveLegalEntityFamily(
   };
 }
 
+function linkEndpointOwnership(
+  packageId: string,
+  entity: OwnershipEntity,
+): LegalEntityFamilyClassification | null {
+  if (isTenantRecordFamily(entity.entityId))
+    return declaredTenantOwnership(entity);
+  const pinned = resolvePinnedLegalEntityFamily(packageId, entity.entityId);
+  return pinned.status === 'classified' ? pinned.classification : null;
+}
+
 export function resolveLegalEntityRelationSemantics(
   packageId: string,
   source: OwnershipEntity,
   target: OwnershipEntity,
 ): LegalEntityRelationSemantics | null {
-  if (isTenantRecordFamily(source.entityId)) {
-    const targetFamily = resolveLegalEntityFamily(packageId, target);
-    const targetOwnership = isTenantRecordFamily(target.entityId)
-      ? declaredTenantOwnership(target)
-      : targetFamily.status === 'classified'
-        ? targetFamily.classification
-        : null;
+  const tenantSource = isTenantRecordFamily(source.entityId);
+  const builtinLink =
+    isBuiltinLinkSource(source.entityId) &&
+    isTenantRecordFamily(target.entityId);
+  if (tenantSource || builtinLink) {
+    const sourceOwnership = linkEndpointOwnership(packageId, source);
+    const targetOwnership = linkEndpointOwnership(packageId, target);
+    if (sourceOwnership === null) return null;
     if (targetOwnership === 'tenantShared') return 'crossEntityAllowed';
-    if (
-      targetOwnership === 'entityOwned' &&
-      declaredTenantOwnership(source) === 'entityOwned'
-    )
+    if (targetOwnership === 'entityOwned' && sourceOwnership === 'entityOwned')
       return 'sameEntity';
     return null;
   }
@@ -2842,7 +2851,8 @@ export function validateModuleConformance(
     if (
       sourceEntity &&
       targetEntity &&
-      isTenantRecordFamily(sourceEntity.entityId)
+      (isTenantRecordFamily(sourceEntity.entityId) ||
+        isTenantRecordFamily(targetEntity.entityId))
     ) {
       const semantics = resolveLegalEntityRelationSemantics(
         packageRevision.package.packageId,
@@ -2851,6 +2861,8 @@ export function validateModuleConformance(
       );
       if (
         semantics === null ||
+        (!isTenantRecordFamily(sourceEntity.entityId) &&
+          (relation.required || relation.ownership !== 'reference')) ||
         (relation.ownership === 'parentScopedChild' &&
           (!isTenantRecordFamily(targetEntity.entityId) ||
             declaredTenantOwnership(sourceEntity) !==

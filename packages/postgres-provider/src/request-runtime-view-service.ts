@@ -52,6 +52,8 @@ import {
 } from './date-time-admission.js';
 import {
   CONTENT_HASH_DOMAIN,
+  LINE_ADDRESS_READER,
+  hasLineAddress,
   ADDRESS_FIELD_READER,
   ADDRESS_MAP_READER,
   MAP_VIEW_READER,
@@ -974,6 +976,14 @@ function definitionFromSnapshotRows(
   } catch {
     throw malformedProjection('invalid dateTime field declaration');
   }
+  if (
+    hasLineAddress(declarations.definition) &&
+    (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+      LINE_ADDRESS_READER
+  )
+    throw malformedProjection(
+      'A line Address requires the line Address surface reader.',
+    );
   const templateProblem = recordTemplateDeclarationProblem(
     declarations.definition,
     surface.payload,

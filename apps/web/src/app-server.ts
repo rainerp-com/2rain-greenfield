@@ -369,6 +369,9 @@ async function handleRequest(
           const t = {
             companyId: account.companyId,
             recordId: form.recordId ?? '',
+            ...(form.parentRecordId
+              ? { parentRecordId: form.parentRecordId }
+              : {}),
             fieldId: form.fieldId ?? '',
           };
           const session = form.session ?? '';
@@ -383,7 +386,13 @@ async function handleRequest(
             attribution: result.attribution,
             suggestions: offerPlaces(
               view,
-              t.recordId,
+              t.parentRecordId
+                ? JSON.stringify([
+                    t.parentRecordId,
+                    t.recordId,
+                    form.draftRowId ?? '',
+                  ])
+                : t.recordId,
               t.fieldId,
               account,
               session,

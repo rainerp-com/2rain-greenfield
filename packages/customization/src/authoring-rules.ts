@@ -15,6 +15,9 @@ import {
 export const AUTHORING_RULES: Readonly<
   Record<CustomizationRefusalCode, readonly string[]>
 > = Object.freeze({
+  CUSTOMIZE_BUILTIN_COMPANY_OWNERSHIP: [
+    'Company ownership on a built-in record type is fixed. A shared header can only link to a shared target. A company-owned header can also link to a record of its own company.',
+  ],
   CUSTOMIZE_DUPLICATE_LABEL: [
     'Within one lifecycle every state label is distinct and every action (transition) label is distinct: when several states move to the same state, give each move its own action label (for example "Mark lost from lead" and "Mark lost from proposal"), never one label on several transitions.',
     'Field labels are distinct within one record type and within one line table; a new field must not reuse an existing field label of that record type.',
@@ -25,10 +28,10 @@ export const AUTHORING_RULES: Readonly<
   ],
   CUSTOMIZE_TARGET_NOT_FOUND: [
     'Every ID you use is listed below or is the predictable ID of a record type created earlier in the same change set; never invent other IDs.',
-    'A link is created in the same change set as the record type it starts from; both record types must exist.',
+    'Both ends of a link must exist. Create a tenant source in the same change set. A listed built-in link source accepts an optional link to a tenant record type.',
   ],
   CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET: [
-    'Only the record types listed as targets can be customized. Line tables cannot have Address fields.',
+    'Every listed field target takes the scalar addField kinds. Fields added to built-in types are optional. For money, choose a fixed currency or a currency field added by customization on that record. A company-owned tenant line table takes an Address via addAddressField.',
   ],
   CUSTOMIZE_TARGET_NOT_CHOICE: ['addChoice targets a choice field only.'],
   CUSTOMIZE_CHOICE_PLATFORM_OWNED: [
@@ -80,7 +83,7 @@ export const COMPILER_AUTHORING_RULES: readonly string[] = Object.freeze([
   'A link from a line table is added in the change set that creates the line table; a line carries at most four links, and its date-time fields are added with addDateTimeField on the line record type.',
   'A line table includes a text field that names a row.',
   'A link to the same record type must be optional. A record type holds any number of links; a list shows its first 16 columns, a record page its first 48 entries and four related records by default; the rest stay stored and are reached through Arrange and the form.',
-  'An Address field goes on a record type with a record page; a map placement names an Address field and an existing section of that record page.',
+  'An Address field goes on an eligible record page or a company-owned tenant line table; a map placement names an Address field and an existing section of that record page.',
   'arrangeLayout with upFront names added fields of one listed form; order, hide and relabel arrange list columns only. Today has at most eight metric cards.',
   'declareDocumentTax names a listed taxable document type; a credit-side one sets taxPoint true, since a credit reverses at the rate of the original document.',
 ]);

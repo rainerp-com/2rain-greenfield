@@ -5,6 +5,8 @@ import {
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 
+import { isTenantRecordFamily } from './conformance.js';
+
 export function compileAddressBindings(
   def: VersionedNormalizedApplicationPackage,
 ):
@@ -53,6 +55,32 @@ export function compileAddressBindings(
         ),
     );
     const layout = detail && baseLayout(def, detail, 'detail');
+    const parent = def.relations.find(
+      (r) =>
+        r.ownership === 'parentScopedChild' &&
+        r.sourceEntity.targetId === entityId,
+    );
+    const lineGet =
+      parent?.lifecycle === 'active' &&
+      isTenantRecordFamily(entityId) &&
+      [entityId, parent.targetEntity.targetId].every((id) =>
+        def.entities.some(
+          (entity) =>
+            entity.entityId === id &&
+            entity.lifecycle === 'active' &&
+            entity.companyOwnership === 'entityOwned',
+        ),
+      ) &&
+      def.queries.find(
+        (q) =>
+          q.lifecycle === 'active' &&
+          q.tier === 'q0' &&
+          q.queryType === 'get' &&
+          !q.readModel &&
+          q.sourceEntity.targetId === entityId &&
+          q.legalEntityScope?.cardinality === 'exactlyOne' &&
+          q.selections.some((s) => s.field.targetId === fieldId),
+      );
     const operations = def.operations.filter(
       (op) =>
         op.tier === 'o0' &&
@@ -61,10 +89,16 @@ export function compileAddressBindings(
           op.effect.kind === 'updateRecordEffect') &&
         op.effect.entity.targetId === entityId,
     );
+    const recordQueryId = parent
+      ? lineGet &&
+        ['createRecordEffect', 'updateRecordEffect'].every((kind) =>
+          operations.some((op) => op.effect.kind === kind),
+        ) &&
+        lineGet.queryId
+      : layout && detail?.dataSource.targetId;
     if (
       field.classification !== 'internal' ||
-      !detail ||
-      !layout ||
+      !recordQueryId ||
       !operations.length
     )
       return {
@@ -76,7 +110,7 @@ export function compileAddressBindings(
     const ns = def.package.namespace;
     bindings.push({
       ...declaration,
-      recordQueryId: detail.dataSource.targetId,
+      recordQueryId,
       editOperationIds: operations.map((op) => op.operationId).sort(),
       suggestQueryId: ns + ':query.address_suggest_' + local,
       mapQueryId: ns + ':query.address_map_' + local,

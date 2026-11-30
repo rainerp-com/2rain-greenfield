@@ -632,6 +632,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     const installation = editor.querySelector('select');
     const option = editor.querySelector('template[data-address-option]')?.content.firstElementChild;
     if (!input || !installation || !option) continue;
+    if (editor.hasAttribute('data-parent') && !editor.dataset.parent) continue;
     const results = editor.querySelector('[data-address-results]');
     const choice = editor.querySelector('input[name$=".choice"]');
     const session = editor.querySelector('input[name$=".session"]').value;
@@ -648,7 +649,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
         try {
           const body = new URLSearchParams({
             fieldId: editor.dataset.field, queryId: editor.dataset.query,
-            recordId: editor.dataset.record, installationId: installation.value, text, session,
+            recordId: editor.dataset.record, parentRecordId: editor.dataset.parent ?? '', draftRowId: editor.dataset.row ?? '', installationId: installation.value, text, session,
           });
           const csrf = input.closest('form')?.querySelector('input[name="csrf"]')?.value;
           if (csrf) body.set('csrf', csrf);
