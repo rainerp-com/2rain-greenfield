@@ -1,0 +1,409 @@
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import pg from 'pg';
+import {
+  COMPOSED_APPLICATION_INVENTORY_SCOPE,
+  openCustomizeService,
+  startComposedApplication,
+} from '../../apps/api/src/composition-root.js';
+import {
+  ContactIdentity,
+  ContactInvitations,
+  type StaffContactChoice,
+} from '../../apps/api/src/contact-identity.js';
+import { scoped } from '../../apps/api/src/staff-identity.js';
+import { digest, secret } from '../../apps/api/src/staff-protocol.js';
+import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
+import { worldOver } from '../agent/agent-world.js';
+import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
+
+const id = (suffix: string) => 'northstar.app:' + suffix;
+export const company = COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId;
+export async function withCustomerLink<T>(
+  name: string,
+  run: (fixture: Awaited<ReturnType<typeof prepare>>) => Promise<T>,
+  origin = 'https://contact.customer.test',
+  identityOrigin = 'https://login.staff.test',
+) {
+  return withEphemeralPostgres(
+    name,
+    async ({ connection, pool }) => {
+      const db = (role: string) =>
+        'postgresql://' +
+        role +
+        '@' +
+        String(connection.host) +
+        ':' +
+        String(connection.port) +
+        '/' +
+        String(connection.database);
+      const options = {
+        databaseUrl: db(String(connection.user)),
+        tenantSlug: name,
+        port: 0,
+      };
+      await pool.query(
+        "ALTER DATABASE postgres SET north_star.isolated_document_demo = 'on'",
+      );
+      const app = await startComposedApplication({
+        ...options,
+        documentDemoScanner: true,
+      });
+      const customize = await openCustomizeService(options);
+      const identityPool = new pg.Pool({
+        connectionString: db('north_star_identity'),
+      });
+      const reader = new pg.Pool({
+        connectionString: db('north_star_contact'),
+      });
+      try {
+        return await run(
+          await prepare(
+            app,
+            customize,
+            pool,
+            identityPool,
+            reader,
+            String(connection.database),
+            origin,
+            identityOrigin,
+          ),
+        );
+      } finally {
+        await Promise.all([
+          reader.end(),
+          identityPool.end(),
+          customize.close(),
+          app.close(),
+        ]);
+      }
+    },
+    LINEAGE_INSTALL_VOLUME,
+  );
+}
+
+async function prepare(
+  app: Awaited<ReturnType<typeof startComposedApplication>>,
+  customize: Awaited<ReturnType<typeof openCustomizeService>>,
+  pool: pg.Pool,
+  identityPool: pg.Pool,
+  reader: pg.Pool,
+  db: string,
+  origin: string,
+  identityOrigin: string,
+) {
+  const { tenantId, environmentId, principalId } = app.runtime.identity;
+  const staff = {
+    tenantId,
+    environmentId,
+    rpId:
+      new URL(identityOrigin).hostname === 'localhost'
+        ? 'localhost'
+        : 'staff.test',
+    identityOrigin,
+    erpOrigin: 'https://erp.business.test',
+  };
+  const realm = { origin, rpId: 'customer.test', generation: randomUUID() };
+  const identity = new ContactIdentity(
+    identityPool,
+    staff,
+    realm,
+    new ContactInvitations(generateKeyPairSync('ed25519').privateKey),
+  );
+  const world = worldOver(app.runtime, db);
+  const local = 'custom_bench_card',
+    entity = id('entity.' + local);
+  const live = async (change: unknown) => {
+    const draft = await customize.service.draft(change, 'visualBuilder');
+    assert.equal(draft.status, 'drafted', JSON.stringify(draft));
+    await customize.service.approve(draft.patchId);
+    await customize.service.activate(draft.patchId);
+    return draft.patchId;
+  };
+  const statusField = id('field.' + local + '_name');
+  const template = {
+    kind: 'addDocumentTemplateRevision',
+    schemaVersion: 'northstar.document-template-revision/v1',
+    templateId: id('template.custom_bench_sheet'),
+    revisionId: id('revision.custom_bench_sheet_1'),
+    previousRevisionId: null,
+    entityId: entity,
+    label: 'Dated bench sheet',
+    documentKind: 'workOrder',
+    headerQueryId: id('query.' + local + '_get'),
+    identityFieldId: statusField,
+    currencyFieldId: null,
+    format: {
+      locale: 'en-CA',
+      timeZone: 'America/Edmonton',
+      currency: 'CAD',
+      dateStyle: 'medium',
+      numberGrouping: true,
+      pageSize: 'LETTER',
+    },
+    layout: [
+      { kind: 'heading', text: 'Workshop update' },
+      { kind: 'field', label: 'Progress', fieldId: statusField },
+    ],
+    pageNumbers: true,
+  };
+  await live({
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Bench Card',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+      {
+        kind: 'addLink',
+        entity,
+        target: id('entity.party'),
+        label: 'Recipient',
+        required: false,
+      },
+      template,
+    ],
+  });
+  const targets = (await customize.service.targets()).customerLinkTargets ?? [];
+  const link = draftCustomerLink(targets, {
+    kind: 'declareCustomerLink',
+    revisionId: template.revisionId,
+    label: 'Workshop dispatch',
+    contactRelationId: id('relation.' + local + '_recipient'),
+    maximumLifetimeHours: 2,
+  });
+  await live(link);
+  const person = async (name: string) => {
+    const recordId = randomUUID();
+    const result = await world.invoke('party_create', {
+      recordId,
+      values: {
+        [id('field.party_name')]: name,
+        [id('field.party_contact_summary')]: 'Verified in person',
+      },
+    });
+    assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+    return recordId;
+  };
+  const morgan = await person('Morgan Ellison'),
+    taylor = await person('Taylor Brooks');
+  const marker = 'Seal kit due Thursday';
+  const job = await world.create(
+      local,
+      { name: marker },
+      { recipient: morgan },
+    ),
+    other = await world.create(
+      local,
+      { name: 'Unrelated second repair' },
+      { recipient: taylor },
+    );
+  const publish = (recordId: string) =>
+    app.runtime.entry.run({}, (v) =>
+      app.runtime.documents!.generate!(
+        v,
+        {
+          surfaceId: id('surface.' + local + '_detail'),
+          recordId,
+          companyId: company,
+        },
+        template.templateId,
+        randomUUID(),
+        new AbortController().signal,
+      ),
+    );
+  const publication = await publish(job.recordId);
+  const otherPublication = await publish(other.recordId);
+  await pool.query(
+    'INSERT INTO platform.contact_realms VALUES($1,$2,$3,$4,$5)',
+    [tenantId, environmentId, realm.origin, realm.rpId, realm.generation],
+  );
+  const staffSession = secret();
+  await pool.query(
+    "INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status) VALUES($1,$2,$3,$4,'Attending staff','Attended','active')",
+    [tenantId, environmentId, principalId, randomBytes(32)],
+  );
+  await pool.query(
+    `INSERT INTO platform.staff_sessions(tenant_id,environment_id,principal_id,family_id,method,assurance,authenticated_at,last_activity,absolute_deadline,identity_digest,handoff_deadline,browser_binding)
+    VALUES($1,$2,$3,$4,'passkey','verified',now(),now(),now()+interval '1 hour',$5,now()+interval '5 minutes',$6)`,
+    [
+      tenantId,
+      environmentId,
+      principalId,
+      randomUUID(),
+      digest(staffSession),
+      randomBytes(32),
+    ],
+  );
+  // The installer grants the test issuer precisely the additional sharing permissions for this publication.
+  const permissions = [
+    [
+      'northstar.contacts:permission.issue',
+      'northstar.contacts:resource.links',
+    ],
+    [
+      'northstar.contacts:permission.enroll',
+      'northstar.contacts:resource.links',
+    ],
+    ...[statusField, id('field.legal_entity_name')].map((f) => [
+      f.replace(':field.', ':permission.customer_disclose_'),
+      f,
+    ]),
+  ];
+  for (const [permission, resource] of permissions)
+    await pool.query(
+      `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+    SELECT DISTINCT tenant_id,environment_id,role_id,$4,$5 FROM platform.current_policy_memberships WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND revoked_at IS NULL
+    ON CONFLICT DO NOTHING`,
+      [tenantId, environmentId, principalId, permission, resource],
+    );
+  const staffAction = (
+    action: StaffContactChoice['action'],
+    record = job.recordId,
+    version: string | null = null,
+    predecessor: string | null = null,
+    co = company,
+  ) =>
+    scoped(identityPool, staff, async (c) => {
+      const choice = {
+        action,
+        record,
+        version,
+        predecessor,
+        company: co,
+        definition: link.definitionId,
+      };
+      const review = await identity.review(c, staffSession, choice);
+      return identity.confirm(
+        c,
+        staffSession,
+        choice,
+        review.deadline,
+        review.reviewed,
+      );
+    });
+  const enroll = async (
+    record = job.recordId,
+    action: 'enroll-start' | 'recover' = 'enroll-start',
+  ) => {
+    const result = await staffAction(action, record);
+    assert.ok(result.contactEnrollment);
+    const token = new URLSearchParams(
+      new URL(result.contactEnrollment).hash.slice(1),
+    ).get('enroll')!;
+    // The database suite supplies a simulated verifier result. The browser suite uses a real ceremony on a virtual authenticator.
+    const ok = await scoped(identityPool, staff, (c) =>
+      c.query(
+        'SELECT platform.contact_complete_enrollment($1,$2,$3,$4,$5,$6,0,false) AS ok',
+        [
+          tenantId,
+          environmentId,
+          digest(token),
+          realm.generation,
+          randomUUID(),
+          randomBytes(32),
+        ],
+      ),
+    );
+    assert.equal(ok.rows[0]?.ok, true);
+  };
+  const issue = async (
+    record = job.recordId,
+    version = publication.versionId,
+    prior: string | null = null,
+  ) => {
+    const result = await staffAction(
+      prior ? 'reissue' : 'issue',
+      record,
+      version,
+      prior,
+    );
+    assert.ok(result.contactInvitation);
+    const token = new URLSearchParams(
+      new URL(result.contactInvitation).hash.slice(1),
+    ).get('invite')!;
+    return {
+      url: result.contactInvitation,
+      claims: identity.invitations.read(token, realm.origin),
+    };
+  };
+  const account = async (contactId: string, co = company) =>
+    (
+      await pool.query<{ account_id: string }>(
+        'SELECT account_id FROM platform.contact_accounts WHERE company_id=$1 AND contact_id=$2',
+        [co, contactId],
+      )
+    ).rows[0]!.account_id;
+  const redeem = async (
+    invite: Awaited<ReturnType<typeof issue>>,
+    subject: string,
+    co = company,
+  ) => {
+    const h = secret(),
+      g = invite.claims;
+    const result = await scoped(identityPool, staff, (c) =>
+      c.query(
+        `SELECT platform.contact_redeem($1,$2,$3,$4,$5,$6,$7,$8,$9,to_timestamp($10),$11,$12) AS ok`,
+        [
+          tenantId,
+          environmentId,
+          co,
+          subject,
+          g.grant,
+          realm.generation,
+          g.issuer,
+          g.aud,
+          g.kid,
+          g.exp,
+          digest(h),
+          randomUUID(),
+        ],
+      ),
+    );
+    return result.rows[0]?.ok ? h : null;
+  };
+  const read = (handle: string, epoch = realm.generation) =>
+    reader.query<{ bytes: Buffer; receipt: string; version: string }>(
+      'SELECT * FROM platform.contact_read($1,$2)',
+      [digest(handle), epoch],
+    );
+  const events = (grant: string, event: string) =>
+    pool
+      .query<{ count: number }>(
+        'SELECT count(*)::int AS count FROM platform.contact_access_events WHERE grant_id=$1 AND event_type=$2',
+        [grant, event],
+      )
+      .then((r) => r.rows[0]!.count);
+  return {
+    pool,
+    reader,
+    identityPool,
+    realm,
+    staff,
+    identity,
+    job,
+    other,
+    morgan,
+    taylor,
+    publication,
+    otherPublication,
+    link,
+    local,
+    statusField,
+    marker,
+    staffSession,
+    enroll,
+    staffAction,
+    issue,
+    account,
+    redeem,
+    read,
+    events,
+    world,
+    principalId,
+    live,
+    customize,
+  };
+}

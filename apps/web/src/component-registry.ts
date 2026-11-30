@@ -1,3 +1,4 @@
+import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
 import { calendarRecordDates } from '../../../packages/runtime/src/calendar-window.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
 import {
@@ -228,7 +229,7 @@ export type SurfaceDataRenderState =
       readonly addressMaps?: Readonly<Record<string, string>>;
       readonly documentsSection?: string;
       readonly contactCommands?: string;
-      readonly contactEvents?: readonly import('../../../packages/runtime/src/document-gateway.js').ContactRecordEvent[];
+      readonly contactEvents?: readonly ContactRecordEvent[];
       readonly receivingNavigation?: ReceivingNavigation;
       readonly composition?: CompositionData;
       readonly popupButtons?: string;
