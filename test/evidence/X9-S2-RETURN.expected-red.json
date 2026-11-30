@@ -62,8 +62,8 @@
       "name": "x9-return-grant",
       "claim": "Only a server-reviewed return can mint its own human grant.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "declaresDocumentStock(definition) &&\n      reviewed !== reviewedGrant",
-      "replacement": "definition.documentPosting?.bindingVersion === 'documentStock/v1' &&\n      reviewed !== reviewedGrant",
+      "original": "declaresDocumentStock(definition)) &&\n      reviewed !== reviewedGrant",
+      "replacement": "definition.documentPosting?.bindingVersion === 'documentStock/v1') &&\n      reviewed !== reviewedGrant",
       "test": {
         "files": ["test/postgres/document-stock-return.test.ts"]
       },

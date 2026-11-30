@@ -16,6 +16,11 @@
           "file": "test/postgres/ledger-cost-objects.test.ts",
           "name": "foreign and denied assignments answer as unknown",
           "expected": "foreign assignment disclosed or admitted"
+        },
+        {
+          "file": "test/postgres/ledger-cost-objects.test.ts",
+          "name": "only an authorized target reaches the NOWAIT probe",
+          "expected": "foreign lock disclosed"
         }
       ]
     },
@@ -33,6 +38,16 @@
           "file": "test/postgres/ledger-cost-objects.test.ts",
           "name": "foreign and denied assignments answer as unknown",
           "expected": "denied assignment disclosed or admitted"
+        },
+        {
+          "file": "test/postgres/ledger-cost-objects.test.ts",
+          "name": "Unit 17 expense ties to CAD ledger balances",
+          "expected": "denied unit disclosed in report"
+        },
+        {
+          "file": "test/postgres/ledger-cost-objects.test.ts",
+          "name": "only an authorized target reaches the NOWAIT probe",
+          "expected": "denied lock disclosed"
         }
       ]
     },
@@ -57,8 +72,8 @@
       "name": "x21-retained-digest",
       "claim": "An unassigned leg preserves every legacy digest byte.",
       "file": "db/migrations/0093_ledger_cost_objects.sql",
-      "original": "ELSE '{}'::jsonb END); END LOOP;",
-      "replacement": "ELSE jsonb_build_object('costObject',NULL) END); END LOOP;",
+      "original": "'lines', accepted,",
+      "replacement": "'lines', (SELECT jsonb_agg(jsonb_build_object('costObject',NULL) || value ORDER BY ordinality) FROM jsonb_array_elements(accepted) WITH ORDINALITY),",
       "test": {
         "files": ["test/postgres/ledger-journal-core.test.ts"]
       },
