@@ -343,7 +343,7 @@
         {
           "file": "test/postgres/workflow-condition.test.ts",
           "name": "F5: every document of a busy record is replayed, page after page",
-          "expected": "a documented edge of a busy record was dropped"
+          "expected": "a busy record’s documents were cut off"
         }
       ]
     },
