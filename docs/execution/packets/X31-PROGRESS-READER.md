@@ -1,6 +1,7 @@
 # X31 PROGRESS-QTY s1b · company-scoped staging reader · migration 0100 · query rung 13
 
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46447514322
+PR: #173 https://github.com/rainerp-com/2rain-greenfield/pull/173
 
 - checklist: pass. Staging subtracts live consumption from stored cap. Issue repeats the bounds check. Parent archive checks every consumed line under lock.
 - Test it yourself with `node --import tsx --test test/postgres/progress-quantity.test.ts`. With either retired visit grant missing, an untouched source gets the same serialized refusal in a company with no visits and one with a fully reversed visit on another source.

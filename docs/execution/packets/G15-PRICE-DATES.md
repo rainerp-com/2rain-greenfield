@@ -1,5 +1,6 @@
 # G15 price selection s2 · operation reader 29 · migrations 0097–0098
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46447514322
+PR: #173 https://github.com/rainerp-com/2rain-greenfield/pull/173
 The [pre-fix full run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46363403674) covers `391ab1a6d`. The shipped composite lookup used 0.56 ms p95 (0.42 ms median) over 20 warm reads of 1.8M rows and two assigned lists, within the 5 ms budget. [Five-file run and measurement](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46359492000) · [14 mutation controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46359638906)
 **Test it yourself** — Date a CAD order inside its assigned contract, add a line, and change its quantity across a break. Check the saved price and source. A customer, currency or date change is refused once a line exists, including an archived line, so saved prices and overrides stay with their original terms.
 1. **checklist: pass** — Tenant, environment and declared company ownership constrain reads. Foreign and unknown records give byte-identical refusals. Catalog retains its existing tenant-shared ownership.
