@@ -893,6 +893,12 @@
     },
     {
       "schema": "platform",
+      "table": "ledger_origin_accounts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "ledger_dimension_sets",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"

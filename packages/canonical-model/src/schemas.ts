@@ -3034,6 +3034,8 @@ export type FieldNumbering = z.infer<typeof FieldNumberingSchema>;
  * the renderer derives a label from the id as before.
  */
 const operationLabel = LabelSchema.optional();
+// One posting binding per operation. The strict authored and normalized schemas
+// must reject a second writer binding, including on retained document posts.
 const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   label: operationLabel,
   booking: BookingOperationBinding.optional(),

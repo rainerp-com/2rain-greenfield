@@ -22,7 +22,7 @@
     {
       "name": "g12-mirror",
       "claim": "A void cancels the actual issued lines.",
-      "file": "db/migrations/0093_ledger_cost_objects.sql",
+      "file": "db/migrations/0094_ledger_stock_gates.sql",
       "original": "CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END",
       "replacement": "l.side",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "g12-closed",
       "claim": "A closed-period issue refuses even without journal legs.",
-      "file": "db/migrations/0087_open_item_payable_posting.sql",
+      "file": "db/migrations/0094_ledger_stock_gates.sql",
       "original": "IF day <= period.closed_through THEN",
       "replacement": "IF false THEN",
       "test": {

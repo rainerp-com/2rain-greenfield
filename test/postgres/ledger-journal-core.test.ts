@@ -34,6 +34,7 @@ const TENANT_TABLES = [
   'ledger_lines',
   'ledger_balances',
   'ledger_dimension_sets',
+  'ledger_origin_accounts',
   'ledger_approval_grants',
 ];
 const TABLES = [...GLOBAL_TABLES, ...TENANT_TABLES];

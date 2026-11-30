@@ -16,7 +16,7 @@ admission. It is self-contained: the charter is cited for reasons, never for a b
 
 **Owner answers (2026-11-24/25), binding:** QBO receives journal entries only. Receivable and payable go to QBO
 clearing accounts (option A, question N1). Canada first, GST+PST provinces (BC, SK, MB) first (question N2). No
-inventory value and no cost of goods sold (COGS) in v1. Currencies stay separate in v1, with no conversion.
+inventory value and no cost of goods sold (COGS) by default. The 2026-11-29 amendment admits both for an enrolled company. Currencies stay separate in v1, with no conversion.
 
 ## Decision
 
@@ -98,7 +98,7 @@ Normal balance drives display sign and the "abnormal balance" warning; class dri
 | Liability | payable* (Cr), tax_payable (Cr), deferred_revenue (Cr), customer_deposits* (Cr), customer_credit* (Cr), accrued_liability (Cr), other_current_liability (Cr), loan (Cr) |
 | Equity | owner_equity (Cr), retained_earnings (Cr), opening_balance (either sign) |
 | Income | revenue (Cr), other_income (Cr), discounts_given (Dr, contra-income) |
-| Expense | expense (Dr), cost_of_sales (Dr; manual journal only in v1), other_expense (Dr), bank_fees (Dr), rounding_difference (either sign) |
+| Expense | expense (Dr), cost_of_sales (Dr; manual journal or declared stock relief in enrolled books), other_expense (Dr), bank_fees (Dr), rounding_difference (either sign) |
 
 Control owners: receivable, customer_credit and customer_deposits belong to Receivables and its customer balance;
 payable, supplier_prepayments and supplier_credit belong to Payables and its supplier mirror. Manual journals cannot
@@ -107,7 +107,7 @@ post to a control role. Qualifiers come from a stored field: `tax_payable[compon
 **Canadian starter (owner N2).** The 1a starter chart and tax codes cover GST plus PST for BC, SK and MB (Manitoba's
 RST). Starter default: GST is recoverable only for a GST-registered company (registration is tax-lane company data),
 posting to `tax_recoverable`; for an unregistered small supplier it is a cost. PST/RST is not recoverable and posts to
-**the line's own debit role** (expense, or `inventory_asset` on a first-party stock bill). The poster posts the frozen
+**the line's own eligible debit role**. A stock bill can match original receipt clearing only under the 2026-11-29 amendment. The poster posts the frozen
 recoverable amount per component (§10), so a partial claim such as 50% on meals needs no arithmetic here. Rates and
 recoverability are tax-lane data, not this ADR, and a company can change them. HST and QST provinces follow.
 
@@ -417,3 +417,9 @@ Void reverses the stored lines on the later of the business day and the issue da
 Both refuse closed books and record their posting disposition. Apply requires both ends
 to have the same issue-entry status. No additional posting rule may target that type.
 Billing-origin advance periods retain §1's deferral treatment and await the deferral slice.
+
+### 2026-11-29 amendment to §§1, 3 and 6 · Stock-origin journal entries
+
+- **§1.** A company may opt in after books start with zero movements and zero balances on its designated asset and receipt-clearing accounts. Only enrolled companies may automatically recognize inventory value and cost of sales. Stock quantities and immutable book-cost facts remain separate. QuickBooks receives the resulting journal entries only.
+- **§3.** The dedicated clearing account is designated by account ID within the company. Receipts debit the asset and credit clearing. An issue may debit cost of sales and credit the asset. Direct payable counters for inventory asset and cost of sales are refused in every company. A matched bill may debit only the original clearing entitlement for its exact base plus frozen non-recoverable tax, including PST/RST. A difference requires separate confirmed resolution.
+- **§6.** One stock transaction owes one auditable disposition. An entry uses the complete frozen evidence and the common writer. A full reversal mirrors the original stored lines. Every writer touching a designated asset or clearing account in either direction must read a matching obligation or entitlement claimed in that transaction. Outstanding entitlements protect the original account through remaps.

@@ -18,6 +18,7 @@ import {
 import { DOCUMENT_POSTING_ENGINES } from '../../packages/canonical-model/src/document-posting-engines.js';
 import {
   bindOpenItems,
+  canonicalize,
   MAPPED_POSTING_OPERATION_READER,
   OPEN_ITEM_POSTING_READER,
   PAYABLE_POSTING_OPERATION_READER,
@@ -135,6 +136,38 @@ test('DOCUMENT-POSTING: the product post compiles, its catalog carries the block
         documentPosting: declared.documentPosting,
       }),
     /document-posting operation requires its engine capability/u,
+  );
+});
+
+test('X22 refuses a journal operation carrying a second stock binding', () => {
+  const app = source();
+  const clean = normalizedBytes(app);
+  const input = compilerInput(clean);
+  mustCompile(input);
+  // 1a admits no stock-to-books declaration. Keep this pair exclusive when
+  // 1b admits the single stock binding on its own operation.
+  const stockBinding = {
+    familyId: 'example.parts:family.receive',
+    effect: 'receive',
+    assetRole: 'northstar.ledger:role.inventory_asset',
+    counterRole: 'northstar.ledger:role.accrued_liability',
+  };
+  post(app).stockBinding = stockBinding;
+  assert.throws(
+    () => compileApplication(compilerInput(normalizedBytes(app))),
+    CanonicalModelError,
+    'an authored journal silently discarded the stock binding',
+  );
+  const stored = JSON.parse(new TextDecoder().decode(clean)) as Json;
+  post(stored).stockBinding = stockBinding;
+  const result = compileApplication({
+    ...input,
+    normalizedDefinitionBytes: new TextEncoder().encode(canonicalize(stored)),
+  });
+  assert.equal(
+    result.status,
+    'failed',
+    'a stored dual-writer operation compiled',
   );
 });
 

@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "X22-S1A-GATES",
+  "entries": [
+    {
+      "name": "x22-bill-counters",
+      "claim": "SQL refuses both direct payable counters even if a declaration permits them.",
+      "file": "db/migrations/0094_ledger_stock_gates.sql",
+      "original": "IF payable AND EXISTS (SELECT FROM jsonb_array_elements(facts->'lines') l",
+      "replacement": "IF false AND payable AND EXISTS (SELECT FROM jsonb_array_elements(facts->'lines') l",
+      "test": {
+        "files": ["test/postgres/stock-ledger-gates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-ledger-gates.test.ts",
+          "name": "a payable cannot select inventory_asset in the shared plan",
+          "expected": "a payable admitted inventory_asset"
+        },
+        {
+          "file": "test/postgres/stock-ledger-gates.test.ts",
+          "name": "a payable cannot select cost_of_sales in the shared plan",
+          "expected": "a payable admitted cost_of_sales"
+        }
+      ]
+    },
+    {
+      "name": "x22-manual-origin",
+      "claim": "A designated asset requires the same origin for an ordinary manual journal.",
+      "file": "db/migrations/0094_ledger_stock_gates.sql",
+      "original": "IF EXISTS (SELECT FROM jsonb_array_elements(accepted) l JOIN platform.ledger_origin_accounts d",
+      "replacement": "IF (kind <> 'manual' OR provenance ? 'reasonCode') AND EXISTS (SELECT FROM jsonb_array_elements(accepted) l JOIN platform.ledger_origin_accounts d",
+      "test": {
+        "files": ["test/postgres/stock-ledger-gates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-ledger-gates.test.ts",
+          "name": "all journal kinds and stored mirrors require an origin on either side",
+          "expected": "unclaimed manual reached a designated account"
+        }
+      ]
+    },
+    {
+      "name": "x22-receivable-origin",
+      "claim": "Both receivable directions must present proof for a designated counter.",
+      "file": "db/migrations/0094_ledger_stock_gates.sql",
+      "original": "IF EXISTS (SELECT FROM jsonb_array_elements(accepted) l JOIN platform.ledger_origin_accounts d",
+      "replacement": "IF provenance->>'reasonCode' IS DISTINCT FROM 'openItem.issue' AND EXISTS (SELECT FROM jsonb_array_elements(accepted) l JOIN platform.ledger_origin_accounts d",
+      "test": {
+        "files": ["test/postgres/stock-ledger-gates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-ledger-gates.test.ts",
+          "name": "receivable counters require a claim even on a released posting route",
+          "expected": "a receivable counter reached a designated account"
+        }
+      ]
+    },
+    {
+      "name": "x22-origin-label",
+      "claim": "A caller-supplied reason never proves a claim.",
+      "file": "db/migrations/0094_ledger_stock_gates.sql",
+      "original": "IF EXISTS (SELECT FROM jsonb_array_elements(accepted) l JOIN platform.ledger_origin_accounts d",
+      "replacement": "IF provenance->>'reasonCode' IS DISTINCT FROM 'stock.receipt' AND EXISTS (SELECT FROM jsonb_array_elements(accepted) l JOIN platform.ledger_origin_accounts d",
+      "test": {
+        "files": ["test/postgres/stock-ledger-gates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-ledger-gates.test.ts",
+          "name": "a stock reason code cannot stand in for an origin claim",
+          "expected": "a reason code authorized an unclaimed journal"
+        }
+      ]
+    },
+    {
+      "name": "x22-claim-transaction",
+      "claim": "An exact origin claimed in an earlier transaction confers no authority.",
+      "file": "db/migrations/0094_ledger_stock_gates.sql",
+      "original": "(t,e,company,released,pg_current_xact_id(),digest)",
+      "replacement": "(t,e,company,released,c.claimed_xact,digest)",
+      "test": {
+        "files": ["test/postgres/stock-ledger-gates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-ledger-gates.test.ts",
+          "name": "a matching origin from an earlier transaction cannot authorize this writer",
+          "expected": "the writer accepted a prior transaction claim"
+        }
+      ]
+    },
+    {
+      "name": "x22-single-binding",
+      "claim": "Authoring a second binding on a document-posting operation must refuse the release.",
+      "file": "packages/canonical-model/src/schemas.ts",
+      "original": "const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({\n  label: operationLabel,\n  booking: BookingOperationBinding.optional(),\n  documentPosting: DocumentPostingBinding.optional(),\n});",
+      "replacement": "const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({\n  label: operationLabel,\n  booking: BookingOperationBinding.optional(),\n  documentPosting: DocumentPostingBinding.optional(),\n}).strip();",
+      "test": {
+        "files": ["test/compiler/document-posting.test.ts"],
+        "namePattern": "X22 refuses a journal operation carrying a second stock binding"
+      },
+      "kills": [
+        {
+          "file": "test/compiler/document-posting.test.ts",
+          "name": "X22 refuses a journal operation carrying a second stock binding",
+          "expected": "an authored journal silently discarded the stock binding"
+        }
+      ]
+    }
+  ]
+}
