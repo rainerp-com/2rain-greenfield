@@ -229,6 +229,29 @@ test(
         recipient,
         'the disclosure has no verified named-contact credential',
       );
+      await verify(
+        'two jobs for the same contact have independent versions and receipts',
+        async () => {
+          const sibling = await f.world.create(
+            f.local,
+            { name: 'Other repair for Morgan' },
+            { recipient: f.morgan },
+          );
+          const published = await f.publish(sibling.recordId);
+          await assert.rejects(f.issue(f.job.recordId, published.versionId));
+          await assert.rejects(
+            f.issue(sibling.recordId, f.publication.versionId),
+          );
+          const separate = await f.issue(sibling.recordId, published.versionId);
+          const secondHandle = await f.redeem(separate, recipient);
+          assert.ok(secondHandle);
+          const own = (await f.read(secondHandle)).rows[0]!;
+          assert.equal(own.version, published.versionId);
+          assert.match(documentPdfText(own.bytes), /Other repair for Morgan/u);
+          assert.equal(await f.events(separate.claims.grant, 'disclose'), 1);
+          assert.equal(await f.events(invitation.claims.grant, 'disclose'), 1);
+        },
+      );
       await assert.rejects(
         f.reader.query('SELECT * FROM platform.staff_sessions'),
         { code: '42501' },
