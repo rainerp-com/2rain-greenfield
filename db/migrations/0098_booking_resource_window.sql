@@ -25,8 +25,7 @@ DECLARE
   page_rows jsonb; has_more boolean; requested uuid[] := ids; row_scope text; BEGIN
   IF actor IS NULL OR NOT EXISTS (SELECT FROM platform.active_release_pointers
       WHERE (tenant_id,environment_id,release_id,fence)=(t,e,r,fence_number)) THEN
-    RAISE EXCEPTION 'booking.staleRelease';
-  END IF;
+    RAISE EXCEPTION 'booking.staleRelease'; END IF;
   IF working_company IS NULL OR (ids IS NOT NULL AND cardinality(ids) NOT BETWEEN 1 AND 20)
     OR (SELECT count(DISTINCT id) FROM unnest(ids) id) <> cardinality(ids)
     OR row_limit IS NULL OR row_limit NOT BETWEEN 1 AND 20 OR resource_label IS NULL
@@ -63,15 +62,13 @@ DECLARE
     SELECT c->>'physicalName' INTO STRICT owner_column FROM jsonb_array_elements(owner_spec->'columns') c
       WHERE c->>'canonicalFieldId'=field_id AND EXISTS (
         SELECT FROM jsonb_array_elements(owner_get->'selections') sel WHERE sel->>'fieldId'=field_id);
-    owner_values := owner_values || format('%L,j.%I::text,',field_id,owner_column);
-  END LOOP;
+    owner_values := owner_values || format('%L,j.%I::text,',field_id,owner_column); END LOOP;
   owner_values := rtrim(owner_values,',') || ')';
   FOR field_id IN SELECT jsonb_object_keys(display_filters) LOOP
     SELECT c->>'physicalName' INTO STRICT owner_column FROM jsonb_array_elements(owner_spec->'columns') c
       WHERE c->>'canonicalFieldId'=field_id AND EXISTS (
         SELECT FROM jsonb_array_elements(owner_get->'selections') sel WHERE sel->>'fieldId'=field_id);
-    filter_sql := filter_sql || format(' AND j.%I::text=($17->>%L)',owner_column,field_id);
-  END LOOP;
+    filter_sql := filter_sql || format(' AND j.%I::text=($17->>%L)',owner_column,field_id); END LOOP;
   -- All dependent grants at the persisted scope, once for the set.
   SELECT coalesce(jsonb_agg(jsonb_build_array(m.legal_entity_id,g.permission_id,g.resource_id)),'[]'::jsonb)
     INTO grants FROM platform.current_policy_memberships m
@@ -105,8 +102,7 @@ DECLARE
       SELECT FROM unnest(ARRAY[q->>'permissionId',resource_list->>'permissionId',resource_get->>'permissionId']) permission
       WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(grants) g
         WHERE (g->>0 IS NULL OR (g->>0)::uuid=resource_company) AND g->>1=permission AND g->>2=entity)
-    ) THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
-  END LOOP;
+    ) THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF; END LOOP;
   horizon := tstzrange(from_time,until_time,'[)');
   SELECT greatest(north_star_internal.booking_now(),max(x.decision_floor)) INTO decision
     FROM platform.booking_resources x WHERE (x.tenant_id,x.environment_id)=(t,e) AND
@@ -128,11 +124,8 @@ DECLARE
         0,NULL,horizon,unit_key,prior_short=>CASE WHEN prior_fit.exact THEN
           north_star_internal.booking_missing_places(prior_fit.place_claims,prior_fit.place_units) END);
       IF next_fit.deficiency IS DISTINCT FROM 0 THEN
-        capacity := CASE WHEN prior_fit.exact AND next_fit.exact THEN 'unavailable' ELSE 'unchecked' END;
-      END IF;
-    END IF;
-    SELECT statuses || jsonb_build_array(jsonb_build_object('recordId',rid,'capacity',capacity,'label',j->>'label','revision',(j->>'revision')::int)) INTO statuses FROM jsonb_array_elements(page_rows) j WHERE j->>'id'=rid::text;
-  END LOOP;
+        capacity := CASE WHEN prior_fit.exact AND next_fit.exact THEN 'unavailable' ELSE 'unchecked' END; END IF; END IF;
+    SELECT statuses || jsonb_build_array(jsonb_build_object('recordId',rid,'capacity',capacity,'label',j->>'label','revision',(j->>'revision')::int)) INTO statuses FROM jsonb_array_elements(page_rows) j WHERE j->>'id'=rid::text; END LOOP;
   -- The job join validates the persisted company and archived state. Select all
   -- diary uses before applying the slot/owner visibility predicate. Range union
   -- removes touching anonymous boundaries before either limit or cursor.
@@ -179,7 +172,6 @@ DECLARE
     USING t,e,entity,ids,horizon,slots,decision,(detail_allowed AND permit_detail),owner_allowed,job_type,working_company,owner_get->>'permissionId',
       after_record,after_start,after_segment,page_size,display_filters;
   IF candidate_count>1024 THEN payload := jsonb_build_object('segments','[]'::jsonb,'next',NULL,'partial',true); END IF;
-  RETURN payload || jsonb_build_object('schemaVersion','booking.resourceWindow/v1','resources',statuses,'moreResources',has_more,'asOf',decision);
-END $$;
+  RETURN payload || jsonb_build_object('schemaVersion','booking.resourceWindow/v1','resources',statuses,'moreResources',has_more,'asOf',decision); END $$;
 REVOKE ALL ON FUNCTION platform.booking_resource_window(uuid,bigint,text,uuid,uuid[],text[],timestamptz,timestamptz,uuid,timestamptz,text,integer,uuid,integer,text,text[],jsonb,boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.booking_resource_window(uuid,bigint,text,uuid,uuid[],text[],timestamptz,timestamptz,uuid,timestamptz,text,integer,uuid,integer,text,text[],jsonb,boolean) TO north_star_runtime;
