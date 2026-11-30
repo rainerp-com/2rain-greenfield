@@ -17,7 +17,7 @@ CREATE TABLE platform.inventory_legacy_grants (
 -- Consumption is an insert. The issuer cannot update a review and runtime cannot issue one.
 CREATE TABLE platform.inventory_legacy_posts (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, transaction_id uuid NOT NULL,
-  movement_table name NOT NULL, grant_id uuid NOT NULL UNIQUE, invocation_id uuid NOT NULL UNIQUE, written_xact xid8 NOT NULL DEFAULT pg_current_xact_id(),
+  movement_table name NOT NULL, action_id text NOT NULL, grant_id uuid NOT NULL UNIQUE, invocation_id uuid NOT NULL UNIQUE, written_xact xid8 NOT NULL DEFAULT pg_current_xact_id(),
   PRIMARY KEY (tenant_id,environment_id,company_id,transaction_id),
   FOREIGN KEY (tenant_id,environment_id,company_id,grant_id) REFERENCES platform.inventory_legacy_grants(tenant_id,environment_id,company_id,grant_id)
 );
@@ -206,8 +206,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   IF NOT source_live THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;
   SELECT v INTO STRICT ent FROM jsonb_array_elements(storage->'entities') v WHERE v ? 'factStorage';
   cols:=ent#>'{factStorage,fieldColumns}';
-  INSERT INTO platform.inventory_legacy_posts(tenant_id,environment_id,company_id,transaction_id,movement_table,grant_id,invocation_id)
-    VALUES(t,e,a.company_id,tx,ent->>'physicalTableName',g,inv);
+  INSERT INTO platform.inventory_legacy_posts(tenant_id,environment_id,company_id,transaction_id,movement_table,action_id,grant_id,invocation_id)
+    VALUES(t,e,a.company_id,tx,ent->>'physicalTableName',route#>>'{effect,capability,targetId}',g,inv);
   FOR row_image IN EXECUTE format('SELECT to_jsonb(m) FROM north_star_module.%I m WHERE
     (tenant_id,environment_id,legal_entity_id) = ($1,$2,$3) AND %I=$4',ent->>'physicalTableName',image->>'transactionColumn')
     USING t,e,a.company_id,tx LOOP
@@ -249,7 +249,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   IF NOT EXISTS (SELECT FROM platform.inventory_legacy_grants a JOIN platform.semantic_operation_receipts s
       USING (tenant_id,environment_id,principal_id,release_id) JOIN platform.trust_action_invocations i USING(tenant_id,environment_id,invocation_id)
     WHERE (a.grant_id,s.invocation_id,s.action_id,s.mutation_result->>'transactionId')=
-      (NEW.grant_id,NEW.invocation_id,current_setting('north_star.creation_action',true),NEW.transaction_id::text)
+      (NEW.grant_id,NEW.invocation_id,NEW.action_id,NEW.transaction_id::text)
       AND EXISTS (SELECT FROM platform.trust_business_change_documents d WHERE
         (d.tenant_id,d.environment_id,d.invocation_id,d.record_id,d.revision)=(a.tenant_id,a.environment_id,s.invocation_id,
           a.reviewed->>'record',(a.reviewed->>'revision')::bigint+1))
