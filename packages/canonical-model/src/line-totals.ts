@@ -40,6 +40,17 @@ export const ROLLUP_QUERY_READER = 7;
 // reader would evaluate a dependent against its operand's PRIOR value.
 export const DERIVED_CHAIN_OPERATION_READER = 16;
 export const RESOLVED_VALUE_OPERATION_READER = 17;
+export const DATED_RESOLUTION_OPERATION_READER = 20;
+
+export function declaresDatedResolution(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    Array.isArray(definition.resolvedValues) &&
+    definition.resolvedValues.some(
+      (r: unknown) => isRecord(r) && r.selectionPolicy !== undefined,
+    )
+  );
+}
 // Query catalog reader 9 (X12): a get's derived totals, computed on read from
 // its totals, stored decimals and other derived totals.
 export const DERIVED_TOTAL_QUERY_READER = 9;
@@ -1121,6 +1132,39 @@ export function bindLineTotals(
       return invalid(
         'Resolved value inputs, evidence and source fields must have compatible stored types.',
       );
+    const policy = binding.selectionPolicy;
+    if (policy) {
+      const date = (owner: string, id: string) =>
+        fieldOf(owner, id)?.fieldType.kind === 'dateFieldType';
+      const validRange = (owner: string, range: typeof policy.rowRange) =>
+        range.fromFieldId !== range.toFieldId &&
+        date(owner, range.fromFieldId) &&
+        date(owner, range.toFieldId);
+      const headerDate = fieldOf(headerId, policy.headerDateFieldId);
+      if (
+        !headerDate ||
+        headerDate.presence !== 'required' ||
+        !(
+          headerDate.fieldType.kind === 'dateFieldType' ||
+          (headerDate.fieldType.kind === 'dateTimeFieldType' &&
+            headerDate.fieldType.timezoneSemantics === 'utcInstant')
+        ) ||
+        !date(headerId, policy.frozenDateFieldId) ||
+        !validRange(rowId, policy.rowRange) ||
+        !validRange(assignmentId, policy.assignmentRange) ||
+        fieldOf(policy.companyEntityId, policy.restrictFallbackFieldId)
+          ?.fieldType.kind !== 'booleanFieldType' ||
+        !v6.permissions.some(
+          (p) =>
+            p.permissionId === policy.overridePermissionId &&
+            p.resource.targetId === entityId &&
+            p.action === 'update',
+        )
+      )
+        return invalid(
+          'Dated selection requires civil date ranges, a company switch and a declared override permission.',
+        );
+    }
     const match: CompiledResolvedValue['tables']['match'] = [];
     for (const m of tiers.tables.match) {
       const type = fieldOf(tableId, m.fieldId)?.fieldType;
@@ -1139,6 +1183,8 @@ export function bindLineTotals(
         !type.options.some((o) => o.optionId === m.value)
       )
         return invalid('A fixed match must name an option of its enumeration.');
+      if (policy && 'headerFieldId' in m && type.kind !== 'textFieldType')
+        return invalid('Dated selection matches stored codes on both sides.');
       match.push(
         'headerFieldId' in m && type.kind === 'enumFieldType'
           ? {
@@ -1159,8 +1205,12 @@ export function bindLineTotals(
         tiers.tables.rankFieldId,
         ...match.map((m) => m.fieldId),
       ]) ||
-      !selected(assignment, [tiers.tables.assignment.fieldId]) ||
+      !selected(assignment, [
+        tiers.tables.assignment.fieldId,
+        ...(policy ? Object.values(policy.assignmentRange) : []),
+      ]) ||
       !selected(row, [
+        ...(policy ? Object.values(policy.rowRange) : []),
         tiers.rows.referenceFieldId,
         tiers.rows.minimumFieldId,
         tiers.rows.valueFieldId,
@@ -1177,6 +1227,7 @@ export function bindLineTotals(
     resolvedReads.add(tiers.rows.quantityFieldId);
     const entries = resolved.get(entityId) ?? [];
     entries.push({
+      ...(policy ? { selectionPolicy: policy } : {}),
       fieldId: binding.fieldId,
       parentRelationId: binding.parentRelationId,
       referenceFieldId: binding.referenceFieldId,

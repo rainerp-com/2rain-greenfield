@@ -141,7 +141,27 @@ export function rankedSourceSchemas(id: z.ZodType<string>) {
 
 function resolvedValueParts(id: z.ZodType<string>) {
   const { sourceByHeader, tieredSource } = rankedSourceSchemas(id);
+  const range = z.strictObject({ fromFieldId: id, toFieldId: id });
+  const refusal = z.string().regex(/^[A-Z][A-Z0-9_]{1,79}$/u);
   const fields = {
+    selectionPolicy: z
+      .strictObject({
+        headerDateFieldId: id,
+        frozenDateFieldId: id,
+        rowRange: range,
+        assignmentRange: range,
+        companyEntityId: id,
+        restrictFallbackFieldId: id,
+        overridePermissionId: id,
+        maximumReductionPercent: z.int().min(0).max(100),
+        refusals: z.strictObject({
+          overlap: refusal,
+          ambiguous: refusal,
+          belowFloor: refusal,
+          unresolved: refusal,
+        }),
+      })
+      .optional(),
     fieldId: id,
     referenceFieldId: id,
     parentRelationId: id,

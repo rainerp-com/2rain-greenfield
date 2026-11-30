@@ -16,6 +16,7 @@ import {
   addressColumnId,
   languageHasMaterializedStateFields,
   type NormalizedApplicationPackage,
+  type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 
 import {
@@ -896,6 +897,25 @@ export function lowerStorageTargetV1(
         reportKeys.set(columns.join('/'), columns);
       if ('companyAccessIndex' in entity && entity.companyAccessIndex)
         retainReportKey([...businessKeyScopeColumns, 'record_id']);
+      const revision = packageRevision as VersionedNormalizedApplicationPackage;
+      for (const rule of revision.languageVersion === 'v6'
+        ? (revision.resolvedValues ?? [])
+        : []) {
+        if (!rule.selectionPolicy) continue;
+        const rows = rule.tiers.rows;
+        const link = revision.relations.find(
+          (r) => r.relationId === rows.relationId,
+        );
+        if (link?.sourceEntity.targetId !== entity.entityId) continue;
+        const lookupColumns = [rows.referenceFieldId, rows.minimumFieldId].map(
+          (id) => columns.find((c) => c.canonicalFieldId === id)!.physicalName,
+        );
+        retainReportKey([
+          ...businessKeyScopeColumns,
+          physicalNameFor('column', rows.relationId + '/target-record-id'),
+          ...lookupColumns,
+        ]);
+      }
       for (const surface of packageRevision.surfaces) {
         const declared =
           ('report' in surface && surface.report) ||

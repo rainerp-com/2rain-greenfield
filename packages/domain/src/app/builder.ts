@@ -102,6 +102,7 @@ const MODULE_REGISTRY = Object.freeze([
     create: (namespace: string) =>
       inventoryModuleDefinition(namespace, {
         companyReorderRule: true,
+        listPricingPolicy: true,
         documentEntry: true,
       }),
     moduleName: 'inventory',

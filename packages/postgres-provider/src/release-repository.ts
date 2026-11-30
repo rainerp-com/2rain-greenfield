@@ -7,6 +7,8 @@ import {
   bindLineTotals,
   lineTotalsReaderFloors,
   readsRollups,
+  declaresDatedResolution,
+  DATED_RESOLUTION_OPERATION_READER,
   RESOLVED_VALUE_OPERATION_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
@@ -1465,39 +1467,45 @@ function verifyFormulaProjectionReference(
     // posting reader, then the document-tax
     // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
     // document-posting reader (DOCUMENT-POSTING).
-    (declaresStatedTotal(normalized)
-      ? operationFloor !== STATED_TOTAL_OPERATION_READER
-      : declaresProgress(normalized)
-        ? operationFloor !== PROGRESS_OPERATION_READER
-        : lineTotals.resolved
-          ? operationFloor !== RESOLVED_VALUE_OPERATION_READER
-          : lineTotals.chained
-            ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-            : hasOpenItemPostings(normalized)
-              ? operationFloor !== OPEN_ITEM_POSTING_READER
-              : hasDocumentTaxes(normalized)
-                ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-                : lineTransitionGuards(
-                      parseNormalizedApplicationPackageJson(
-                        revision.desiredState,
-                      ),
-                    ).size > 0
-                  ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-                  : hasDocumentPosting(normalized)
-                    ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-                    : openItems
-                      ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                      : lineTotals.operation
-                        ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                        : hasRecordTemplateBinding(normalized)
-                          ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                          : hasBookingOperations(normalized)
-                            ? operationFloor !== bookingReaderFloor(normalized)
-                            : rules.length
+    (declaresDatedResolution(normalized)
+      ? operationFloor !== DATED_RESOLUTION_OPERATION_READER
+      : declaresStatedTotal(normalized)
+        ? operationFloor !== STATED_TOTAL_OPERATION_READER
+        : declaresProgress(normalized)
+          ? operationFloor !== PROGRESS_OPERATION_READER
+          : lineTotals.resolved
+            ? operationFloor !== RESOLVED_VALUE_OPERATION_READER
+            : lineTotals.chained
+              ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+              : hasOpenItemPostings(normalized)
+                ? operationFloor !== OPEN_ITEM_POSTING_READER
+                : hasDocumentTaxes(normalized)
+                  ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+                  : lineTransitionGuards(
+                        parseNormalizedApplicationPackageJson(
+                          revision.desiredState,
+                        ),
+                      ).size > 0
+                    ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+                    : hasDocumentPosting(normalized)
+                      ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                      : openItems
+                        ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                        : lineTotals.operation
+                          ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                          : hasRecordTemplateBinding(normalized)
+                            ? operationFloor !==
+                              RECORD_TEMPLATE_OPERATION_READER
+                            : hasBookingOperations(normalized)
                               ? operationFloor !==
-                                requiredFormulaValidationOperationReader(rules)
-                              : operationFloor >=
-                                LITERAL_VALIDATION_OPERATION_READER) ||
+                                bookingReaderFloor(normalized)
+                              : rules.length
+                                ? operationFloor !==
+                                  requiredFormulaValidationOperationReader(
+                                    rules,
+                                  )
+                                : operationFloor >=
+                                  LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     // X12: the derived-total reader tops it.
     (lineTotals.derivedTotals

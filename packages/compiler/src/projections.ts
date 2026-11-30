@@ -13,6 +13,8 @@ import {
 } from '../../canonical-model/src/document-posting.js';
 import {
   bindLineTotals,
+  declaresDatedResolution,
+  DATED_RESOLUTION_OPERATION_READER,
   RESOLVED_VALUE_OPERATION_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
@@ -404,42 +406,44 @@ export function lowerBaseProjectionPayloads(
   // reader (TAX-2, an issue's tax block), then the line-transition reader
   // (LINE-ROWS-1), then the document-posting reader (DOCUMENT-POSTING), then
   // the open-item reader (OPEN-ITEM-1).
-  const operationFloor = declaresStatedTotal(verificationPackageRevision)
-    ? STATED_TOTAL_OPERATION_READER
-    : declaresProgress(verificationPackageRevision)
-      ? PROGRESS_OPERATION_READER
-      : lineTotals.resolved.size
-        ? RESOLVED_VALUE_OPERATION_READER
-        : lineTotals.chained
-          ? DERIVED_CHAIN_OPERATION_READER
-          : hasOpenItemPostings(verificationPackageRevision)
-            ? OPEN_ITEM_POSTING_READER
-            : declaresDocumentTaxes(verificationPackageRevision)
-              ? DOCUMENT_TAX_OPERATION_READER
-              : lineTransitionGuards(verificationPackageRevision).size > 0
-                ? LINE_TRANSITION_OPERATION_READER
-                : hasDocumentPosting(verificationPackageRevision)
-                  ? DOCUMENT_POSTING_OPERATION_READER
-                  : declaresOpenItems(verificationPackageRevision)
-                    ? OPEN_ITEM_OPERATION_READER
-                    : lineTotals.derived.size ||
-                        lineTotals.createOnly.size ||
-                        lineTotals.totalled.size ||
-                        zeroComparesStoredMoney(verificationPackageRevision)
-                      ? LINE_TOTALS_OPERATION_READER
-                      : hasRecordTemplateBinding(verificationPackageRevision)
-                        ? RECORD_TEMPLATE_OPERATION_READER
-                        : hasBookingOperations(verificationPackageRevision)
-                          ? bookingReaderFloor(verificationPackageRevision)
-                          : formulaRules
-                            ? requiredFormulaValidationOperationReader(
-                                formulaRules.bindings.map(({ rule }) => rule),
-                              )
-                            : 'operationRoleNarrowings' in
-                                  verificationPackageRevision &&
-                                verificationPackageRevision.operationRoleNarrowings
-                              ? 2
-                              : 1;
+  const operationFloor = declaresDatedResolution(verificationPackageRevision)
+    ? DATED_RESOLUTION_OPERATION_READER
+    : declaresStatedTotal(verificationPackageRevision)
+      ? STATED_TOTAL_OPERATION_READER
+      : declaresProgress(verificationPackageRevision)
+        ? PROGRESS_OPERATION_READER
+        : lineTotals.resolved.size
+          ? RESOLVED_VALUE_OPERATION_READER
+          : lineTotals.chained
+            ? DERIVED_CHAIN_OPERATION_READER
+            : hasOpenItemPostings(verificationPackageRevision)
+              ? OPEN_ITEM_POSTING_READER
+              : declaresDocumentTaxes(verificationPackageRevision)
+                ? DOCUMENT_TAX_OPERATION_READER
+                : lineTransitionGuards(verificationPackageRevision).size > 0
+                  ? LINE_TRANSITION_OPERATION_READER
+                  : hasDocumentPosting(verificationPackageRevision)
+                    ? DOCUMENT_POSTING_OPERATION_READER
+                    : declaresOpenItems(verificationPackageRevision)
+                      ? OPEN_ITEM_OPERATION_READER
+                      : lineTotals.derived.size ||
+                          lineTotals.createOnly.size ||
+                          lineTotals.totalled.size ||
+                          zeroComparesStoredMoney(verificationPackageRevision)
+                        ? LINE_TOTALS_OPERATION_READER
+                        : hasRecordTemplateBinding(verificationPackageRevision)
+                          ? RECORD_TEMPLATE_OPERATION_READER
+                          : hasBookingOperations(verificationPackageRevision)
+                            ? bookingReaderFloor(verificationPackageRevision)
+                            : formulaRules
+                              ? requiredFormulaValidationOperationReader(
+                                  formulaRules.bindings.map(({ rule }) => rule),
+                                )
+                              : 'operationRoleNarrowings' in
+                                    verificationPackageRevision &&
+                                  verificationPackageRevision.operationRoleNarrowings
+                                ? 2
+                                : 1;
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,

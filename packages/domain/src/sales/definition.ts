@@ -134,6 +134,7 @@ function ids(namespace: string) {
         notes: field('sales_order', 'notes'),
         number: field('sales_order', 'number'),
         orderDate: field('sales_order', 'order_date'),
+        pricingDate: field('sales_order', 'pricing_date'),
         requestedDate: field('sales_order', 'requested_date'),
         salespersonPartyId: field('sales_order', 'salesperson_party_id'),
         paymentTerms: field('sales_order', 'payment_terms'),
@@ -285,6 +286,28 @@ export function salesResolvedValues(namespace: string) {
       referenceQueryId: `${namespace}:query.item_get`,
       sourceByHeader: priceInCurrency,
       tiers: priceLists(),
+      selectionPolicy: {
+        headerDateFieldId: `${namespace}:field.sales_order_order_date`,
+        frozenDateFieldId: `${namespace}:field.sales_order_pricing_date`,
+        rowRange: {
+          fromFieldId: `${namespace}:field.price_list_entry_valid_from`,
+          toFieldId: `${namespace}:field.price_list_entry_valid_to`,
+        },
+        assignmentRange: {
+          fromFieldId: `${namespace}:field.price_list_assignment_valid_from`,
+          toFieldId: `${namespace}:field.price_list_assignment_valid_to`,
+        },
+        companyEntityId: `${namespace}:entity.legal_entity`,
+        restrictFallbackFieldId: `${namespace}:field.legal_entity_lists_only`,
+        overridePermissionId: `${namespace}:permission.price_override`,
+        maximumReductionPercent: 0,
+        refusals: {
+          overlap: 'PRICE_ROW_OVERLAP',
+          ambiguous: 'PRICE_ROW_AMBIGUOUS',
+          belowFloor: 'PRICE_BELOW_FLOOR',
+          unresolved: 'PRICE_UNRESOLVED',
+        },
+      },
       basisFieldId: line.priceBasis,
       sourceRowFieldId: line.priceSourceRowId,
       actorFieldId: line.priceOverrideActor,
@@ -433,6 +456,20 @@ export function salesModuleDefinition(
         'Requested date',
         40,
         instant(),
+        { optional: true },
+      ),
+      field(
+        definitionIds,
+        entityIds.salesOrder,
+        fieldIds.salesOrder.pricingDate,
+        'Pricing date',
+        900,
+        {
+          calendar: 'iso8601',
+          kind: 'dateFieldType',
+          schemaVersion: version,
+          timezoneSemantics: 'calendarDate',
+        },
         { optional: true },
       ),
       ...fulfillmentFields(definitionIds),
@@ -832,6 +869,14 @@ export function salesModuleDefinition(
       version: '1.0.0',
     },
     permissions: [
+      {
+        action: 'update',
+        kind: 'permissionDefinition',
+        label: 'Override price',
+        permissionId: `${namespace}:permission.price_override`,
+        resource: reference('entityReference', entityIds.salesOrderLine),
+        schemaVersion: version,
+      },
       ...entities.flatMap(([local, , entityId]) =>
         permissions(definitionIds, local, entityId).filter(
           (permission) =>
