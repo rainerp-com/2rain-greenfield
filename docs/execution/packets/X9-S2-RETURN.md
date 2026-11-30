@@ -3,7 +3,7 @@ A separately confirmed return restores every stored movement and its original co
 **Test it yourself.** Run `node --import tsx --test test/postgres/document-stock-return.test.ts` against the test database. Edit the original lines, submit two returns, and retry the winner. [Compiler and posting evidence](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307312975)
 Executable `ff145914b`. Migration 0099 and operation reader 27. The platform snapshot changed and the fresh-tenant replay snapshot was byte-identical. [Generated snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307320837) · [Migrations and posting passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307658470)
 [Six return controls passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307316451) · [Seven issue controls passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307329722) · [Language and architecture](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307386060). Local build, touched-file lint and format, and ten unit cases passed.
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46499119636
 checklist: pass
 - 1. The stored company and current read grants scope the original and its references. Unknown, foreign and unreadable references share the same Unavailable response. An archived location refuses the whole return.
 - 2. The declaration selects the route. documentStock/v2 admits issue and return. The v1 fixture keeps its slice 1b release digest. The kernel uses the pinned movement entity and roles, and reconciliation recognizes both effects.

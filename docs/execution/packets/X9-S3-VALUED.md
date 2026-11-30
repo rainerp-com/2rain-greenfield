@@ -2,7 +2,7 @@
 Any company-owned stock document can declare moving-average relief on the inventory engine, through any governed channel. The shared exact pool and currency allocator serve all such declarations. Journal enrollment, posting and explicit revaluation of poisoned pools belong to X22. Migration 0100 and operation reader 28.
 **Test it yourself.** Run `node --import tsx --test test/unit/inventory-valuation.test.ts` to follow a rounding cent through the last unit and a return through a price change. [Posting and compiler evidence](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46317691756) · [Mutation evidence](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46317703752)
 CI supplied the platform schema. The fresh-tenant replay snapshot was byte-identical. [Generated snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311972550) · [Migration, tenant scope, language and name checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46316559909)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46499119636
 checklist: pass
 - 1. The stored company and current grants scope all references. The compiler requires every cost operand in the dependency query’s selection. Archived stored masters can be returned to their original location. Foreign and unknown IDs share the Unavailable response.
 - 2. The declaration selects movingAverage. documentStock/v3 adds the cost dependencies and reversal member. Existing v1/v2 declarations keep their release encodings.
