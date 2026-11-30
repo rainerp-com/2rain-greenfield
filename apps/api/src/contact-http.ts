@@ -1,5 +1,6 @@
 import { escapeHtml } from '../../web/src/html.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { finished } from 'node:stream/promises';
 import type pg from 'pg';
 import { ContactTaskSchema } from '../../../packages/canonical-model/src/document-template-schema.js';
 import {
@@ -146,7 +147,10 @@ export function contactHandler(
             'attachment; filename="published-update.pdf"',
           );
           res.setHeader('x-access-receipt', row.receipt);
+          if (res.destroyed) return;
+          res.setTimeout(30000, () => res.destroy());
           res.end(row.bytes);
+          await finished(res, { cleanup: true });
         } finally {
           reads--;
         }
