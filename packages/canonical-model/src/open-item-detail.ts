@@ -245,9 +245,10 @@ export function summarizeOpenItems(
 
 /** REPORTS receives the same partitioned amounts, detail coverage and civil horizon
  * as the clerk's List, including exact band totals per currency. */
-export function accountAgingReport(
-  result: Extract<OpenItemAccountsResult, { kind: 'accounts' }>,
-) {
+export function accountAgingReport(result: {
+  accounts: ReturnType<typeof summarizeOpenItems>;
+  horizon: OpenItemAccountHorizon;
+}) {
   const fields = [
     ['debit', 'Open charges'],
     ['credit', 'Unapplied credit'],
@@ -393,6 +394,7 @@ export type OpenItemAccountsResult =
   | {
       kind: 'accounts';
       horizon: OpenItemAccountHorizon;
+      aging: ReturnType<typeof accountAgingReport>;
       coverage: {
         kind: 'releasedPopulation';
         company: string;

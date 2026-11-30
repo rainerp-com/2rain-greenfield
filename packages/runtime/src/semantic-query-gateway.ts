@@ -1,7 +1,4 @@
-import {
-  accountAgingReport,
-  OPEN_ITEM_AGING_PROFILE,
-} from '../../canonical-model/src/open-item-detail.js';
+import { OPEN_ITEM_AGING_PROFILE } from '../../canonical-model/src/open-item-detail.js';
 import type {
   RegisteredOpenItemDetail,
   OpenItemAccountsResult,
@@ -825,6 +822,105 @@ export class SemanticQueryGateway {
     return { report, list, args, scope, linkLists };
   }
 
+  async #authorizeOpenItemDetail(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+    company: string,
+  ) {
+    assertRequestRuntimeView(view);
+    const catalog = view.projections.query.payload;
+    if (
+      !isRecord(catalog) ||
+      !Array.isArray(catalog.openItemDetails) ||
+      !this.executor?.executeOpenItemDetail
+    )
+      return null;
+    const binding = (
+      catalog.openItemDetails as unknown as RegisteredOpenItemDetail[]
+    ).find((r) => r.queryId === queryId);
+    if (!binding) return null;
+    const scope = await issueLegalEntityReadScope(this.currentPolicy, view, [
+      company,
+    ]);
+    const inputs = [
+      {
+        queryId: binding.population.partyQueryId,
+        entityId: binding.population.counterpartyEntityId,
+        fields: [binding.population.titleFieldId],
+        party: true,
+      },
+      ...binding.sources.map((s) => ({
+        queryId: s.queryId,
+        entityId: s.item.entityId,
+        fields: s.fieldIds,
+        party: false,
+      })),
+    ];
+    let maximumFacts: number = REPORT_READER_POLICY.facts;
+    for (const input of inputs) {
+      const list = registeredQueryFromPinnedView(view, input.queryId);
+      if (
+        !list ||
+        list.queryType !== 'list' ||
+        list.tier !== 'q0' ||
+        list.readModel ||
+        list.lifecycle !== 'active' ||
+        list.sourceEntityId !== input.entityId ||
+        list.filter.kind !== 'booleanPredicate' ||
+        !list.filter.value ||
+        (!input.party && list.legalEntityScope?.cardinality !== 'exactlyOne')
+      )
+        return null;
+      const args = {
+        legalEntityId: company,
+        ...(list.legalEntityScope && {
+          [list.legalEntityScope.operand.parameterId]: company,
+        }),
+      };
+      const permissions = [
+        list.permissionId,
+        ...input.fields.map(reportColumnPermission),
+        ...(input.party ? [QUERY_BOUNDARY_PERMISSION_ID, queryId] : []),
+      ];
+      for (const permissionId of permissions) {
+        const decision = await authorizeCurrentPolicy(
+          this.currentPolicy,
+          view,
+          permissionId,
+          {
+            arguments: args,
+            queryId: list.queryId,
+            requestId: view.requestId,
+            schemaVersion: QUERY_POLICY_INPUT_VERSION,
+            kind:
+              permissionId === QUERY_BOUNDARY_PERMISSION_ID
+                ? 'semanticQueryPolicyInput'
+                : 'registeredSemanticQueryPolicyInput',
+          },
+        );
+        if (
+          decision.decision !== 'ALLOW' ||
+          decision.policyVersion !== view.entryPolicyVersion
+        )
+          return null;
+      }
+      if (this.policyNarrowing) {
+        const { root } = parsePolicyNarrowing(
+          await this.policyNarrowing.narrow({
+            view,
+            definition: list,
+            arguments: args,
+          }),
+          list,
+        );
+        if (root.kind !== 'booleanPredicate' || !root.value) return null;
+      }
+      if (!input.party)
+        maximumFacts = Math.min(maximumFacts, list.maximumResultCount);
+    }
+    return { binding, scope, maximumFacts };
+  }
+
   /** A whole-population read refuses a filtered or narrowed collection. Even
    * the existence or amount of a withheld credit cannot enter the answer. */
   async invokeOpenItemDetail(
@@ -841,106 +937,17 @@ export class SemanticQueryGateway {
     };
     return requestDeadline.run(remaining, async () => {
       try {
-        const catalog = view.projections.query.payload;
-        if (
-          !isRecord(catalog) ||
-          !Array.isArray(catalog.openItemDetails) ||
-          !this.executor?.executeOpenItemDetail
-        )
-          return { kind: 'unavailable' };
-        const binding = (
-          catalog.openItemDetails as unknown as RegisteredOpenItemDetail[]
-        ).find((r) => r.queryId === queryId);
-        if (!binding) return { kind: 'unavailable' };
-        const scope = await issueLegalEntityReadScope(
-          this.currentPolicy,
+        const authorized = await this.#authorizeOpenItemDetail(
           view,
-          [company],
-        );
-        const inputs = [
-          {
-            queryId: binding.population.partyQueryId,
-            entityId: binding.population.counterpartyEntityId,
-            fields: [binding.population.titleFieldId],
-            party: true,
-          },
-          ...binding.sources.map((s) => ({
-            queryId: s.queryId,
-            entityId: s.item.entityId,
-            fields: s.fieldIds,
-            party: false,
-          })),
-        ];
-        let maximumFacts: number = REPORT_READER_POLICY.facts;
-        for (const input of inputs) {
-          const list = registeredQueryFromPinnedView(view, input.queryId);
-          if (
-            !list ||
-            list.queryType !== 'list' ||
-            list.tier !== 'q0' ||
-            list.readModel ||
-            list.lifecycle !== 'active' ||
-            list.sourceEntityId !== input.entityId ||
-            list.filter.kind !== 'booleanPredicate' ||
-            !list.filter.value ||
-            (!input.party &&
-              list.legalEntityScope?.cardinality !== 'exactlyOne')
-          )
-            return { kind: 'unavailable' };
-          const args = {
-            legalEntityId: company,
-            ...(list.legalEntityScope && {
-              [list.legalEntityScope.operand.parameterId]: company,
-            }),
-          };
-          const permissions = [
-            list.permissionId,
-            ...input.fields.map(reportColumnPermission),
-            ...(input.party ? [QUERY_BOUNDARY_PERMISSION_ID, queryId] : []),
-          ];
-          for (const permissionId of permissions) {
-            const decision = await authorizeCurrentPolicy(
-              this.currentPolicy,
-              view,
-              permissionId,
-              {
-                arguments: args,
-                queryId: list.queryId,
-                requestId: view.requestId,
-                schemaVersion: QUERY_POLICY_INPUT_VERSION,
-                kind:
-                  permissionId === QUERY_BOUNDARY_PERMISSION_ID
-                    ? 'semanticQueryPolicyInput'
-                    : 'registeredSemanticQueryPolicyInput',
-              },
-            );
-            if (
-              decision.decision !== 'ALLOW' ||
-              decision.policyVersion !== view.entryPolicyVersion
-            )
-              return { kind: 'unavailable' };
-          }
-          if (this.policyNarrowing) {
-            const { root } = parsePolicyNarrowing(
-              await this.policyNarrowing.narrow({
-                view,
-                definition: list,
-                arguments: args,
-              }),
-              list,
-            );
-            if (root.kind !== 'booleanPredicate' || !root.value)
-              return { kind: 'unavailable' };
-          }
-          if (!input.party)
-            maximumFacts = Math.min(maximumFacts, list.maximumResultCount);
-        }
-        return await this.executor.executeOpenItemDetail({
-          binding,
-          view,
-          scope,
+          queryId,
           company,
-          maximumFacts,
+        );
+        if (!authorized || !this.executor?.executeOpenItemDetail)
+          return { kind: 'unavailable' };
+        return await this.executor.executeOpenItemDetail({
+          ...authorized,
+          view,
+          company,
           remaining,
         });
       } catch (error) {
@@ -963,6 +970,17 @@ export class SemanticQueryGateway {
     exporting = false,
   ): Promise<boolean> {
     try {
+      const source = registeredReportReadModelFromPinnedView(view, queryId);
+      if (source)
+        return (
+          !exporting &&
+          source.profile === OPEN_ITEM_AGING_PROFILE &&
+          !!(await this.#authorizeOpenItemDetail(
+            view,
+            source.sourceQueryId,
+            company,
+          ))
+        );
       return !!(await this.#authorizeReport(view, queryId, company, exporting));
     } catch {
       return false;
@@ -1013,7 +1031,7 @@ export class SemanticQueryGateway {
               req.company,
             );
             if (detail.kind !== 'accounts') return detail;
-            const snapshot = accountAgingReport(detail);
+            const snapshot = detail.aging;
             return groupedReportPage(
               view,
               req,

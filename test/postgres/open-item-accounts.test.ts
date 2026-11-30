@@ -7,7 +7,6 @@ import { chromium } from '@playwright/test';
 import { escapeIdentifier } from 'pg';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import {
-  accountAgingReport,
   agingReportSource,
   declaredOpenItemDetails,
   openItemDetailQueryId,
@@ -147,7 +146,7 @@ test(
           for (const [id, code] of [
             [northCompany, 'NORTH'],
             [south, 'SOUTH'],
-          ]) {
+          ] as const) {
             const other = await world.invoke('legal_entity_create', {
               recordId: id,
               relations: {},
@@ -279,7 +278,7 @@ test(
               );
               assert.equal(usd.coverage.kind, 'releasedPopulation');
               assert.equal(usd.coverage.company, northCompany);
-              const snapshot = accountAgingReport(usd);
+              const snapshot = usd.aging;
               assert.equal(
                 snapshot.horizon.readInstant,
                 usd.horizon.readInstant,

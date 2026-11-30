@@ -4,6 +4,7 @@ import {
 } from './open-item-detail.js';
 import {
   summarizeOpenItems,
+  accountAgingReport,
   type OpenItemAccountsResult,
 } from '../../canonical-model/src/open-item-detail.js';
 import type { OpenItemDetailExecution } from '../../runtime/src/semantic-query-gateway.js';
@@ -566,13 +567,16 @@ export class PostgresModuleRuntimeInterpreter
                 detail.rows,
                 horizon.businessDate,
               );
+              const aging = accountAgingReport({ accounts, horizon });
               if (
                 accounts.length > limits.groups ||
-                Buffer.byteLength(JSON.stringify(accounts)) > limits.bytes
+                Buffer.byteLength(JSON.stringify({ accounts, aging })) >
+                  limits.bytes
               )
                 return { kind: 'narrow' };
               return {
                 kind: 'accounts',
+                aging,
                 horizon,
                 accounts,
                 coverage: {

@@ -1,3 +1,7 @@
+import {
+  REPORT_READER_POLICY,
+  reportHash,
+} from '../../../packages/runtime/src/declared-report.js';
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import { escapeHtml as h } from './html.js';
@@ -28,7 +32,14 @@ export function openItemAccountsHtml(
     overdue: boolean,
   ) => {
     const p = new URLSearchParams(url.searchParams);
-    for (const name of ['account', 'currency', 'overdue']) p.delete(name);
+    for (const name of [
+      'account',
+      'currency',
+      'overdue',
+      'balancePage',
+      'balanceRevision',
+    ])
+      p.delete(name);
     if (party) {
       p.set('account', party);
       p.set('currency', currency ?? '');
@@ -118,6 +129,42 @@ export function openItemAccountsHtml(
   }
   const overdue = url.searchParams.get('overdue') === 'yes';
   const visible = accounts.filter((a) => !overdue || /[1-9]/u.test(a.overdue));
+  const size = REPORT_READER_POLICY.page;
+  const revision = reportHash([
+    result.coverage,
+    horizon.calendarId,
+    horizon.calendarVersion,
+    horizon.businessDate,
+    overdue,
+    visible,
+  ]);
+  const page = Number(url.searchParams.get('balancePage') ?? 1);
+  if (
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    (page > 1 &&
+      ((page - 1) * size >= visible.length ||
+        url.searchParams.get('balanceRevision') !== revision))
+  )
+    return (
+      context +
+      '<p role="alert">Balances changed. <a href="' +
+      href(null, null, overdue) +
+      '">Refresh balances</a></p>'
+    );
+  const pageLink = (n: number, text: string) => {
+    const params = new URLSearchParams(url.searchParams);
+    params.set('balancePage', String(n));
+    params.set('balanceRevision', revision);
+    return '<a href="?' + h(params.toString()) + '">' + text + '</a>';
+  };
+  const pager =
+    visible.length > size
+      ? '<nav aria-label="Balance pages">' +
+        (page > 1 ? pageLink(page - 1, 'Previous') + ' ' : '') +
+        (page * size < visible.length ? pageLink(page + 1, 'Next') : '') +
+        '</nav>'
+      : '';
   return (
     context +
     '<nav aria-label="Balance views"><a href="' +
@@ -128,6 +175,7 @@ export function openItemAccountsHtml(
     (visible.length
       ? '<table><thead><tr><th>Customer</th><th>Currency</th><th>Open charges</th><th>Unapplied credit</th><th>Net owed</th><th>Overdue charges</th></tr></thead><tbody>' +
         visible
+          .slice((page - 1) * size, page * size)
           .map(
             (a) =>
               '<tr><th scope="row"><a href="' +
@@ -148,7 +196,8 @@ export function openItemAccountsHtml(
               '</td></tr>',
           )
           .join('') +
-        '</tbody></table>'
+        '</tbody></table>' +
+        pager
       : '<p>No open items in this view.</p>')
   );
 }

@@ -266,7 +266,7 @@ export function worldOver(
             queryId,
             arguments: {
               includeArchived: false,
-              [`${NS}:parameter.${local}_legal_entity_scope`]: COMPANY,
+              [`${NS}:parameter.${local}_legal_entity_scope`]: companyId,
               list: {
                 cursor,
                 matchMode: 'substring',

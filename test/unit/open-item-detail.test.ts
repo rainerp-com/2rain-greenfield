@@ -1,3 +1,4 @@
+import { openItemAccountsHtml } from '../../apps/web/src/open-item-accounts.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -5,6 +6,7 @@ import {
   type V6AuthoredApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import {
+  accountAgingReport,
   bindOpenItemDetail,
   declaredOpenItemDetails,
   openItemCatalogMatches,
@@ -253,4 +255,58 @@ test('the released population includes every receivable for its typed counterpar
       ),
     );
   }
+});
+
+test('a balance list continuation refreshes when the underlying account changes', () => {
+  const horizon = {
+    readInstant: '2026-11-30T13:00:00Z',
+    businessDate: day,
+    calendarId: 'calendar',
+    calendarVersion: 1,
+    zone: 'UTC',
+    boundary: '00:00:00',
+  };
+  const coverage = {
+    kind: 'releasedPopulation' as const,
+    company: 'north',
+    counterpartyEntityId: 'party',
+    sourceEntityIds: ['charge'],
+  };
+  const accounts = summarizeOpenItems(
+    Array.from({ length: 51 }, (_, i) =>
+      row({
+        partyId: String(i),
+        partyTitle: 'Client ' + String(i).padStart(2, '0'),
+      }),
+    ),
+    day,
+  );
+  const result = {
+    kind: 'accounts' as const,
+    accounts,
+    horizon,
+    coverage,
+    aging: accountAgingReport({ accounts, horizon }),
+  };
+  const first = openItemAccountsHtml(
+    result,
+    new URL('https://example.invalid'),
+    () => null,
+  );
+  assert.match(first, /Client 49/u);
+  assert.doesNotMatch(first, /Client 50/u);
+  const next = /<a href="([^"]+)">Next<\/a>/u.exec(first)![1]!;
+  const page = new URL(
+    next.replaceAll('&amp;', '&'),
+    'https://example.invalid',
+  );
+  assert.match(
+    openItemAccountsHtml(result, page, () => null),
+    /Client 50/u,
+  );
+  const revised = { ...result, accounts: accounts.slice(1) };
+  assert.match(
+    openItemAccountsHtml(revised, page, () => null),
+    /Refresh balances/u,
+  );
 });
