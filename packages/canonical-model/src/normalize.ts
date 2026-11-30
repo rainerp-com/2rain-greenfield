@@ -300,6 +300,15 @@ export function normalizeApplicationPackage(
 
   const normalizedCandidate = {
     ...(authored.languageVersion === 'v6' &&
+      authored.lineFills && {
+        lineFills: authored.lineFills
+          .map((fill) => ({
+            ...fill,
+            allowedStates: sortedStrings(fill.allowedStates),
+          }))
+          .sort((a, b) => compareCodeUnits(a.id, b.id)),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.connectorBindings && {
         connectorBindings: [...authored.connectorBindings].sort((a, b) =>
           compareCodeUnits(a.fieldId, b.fieldId),

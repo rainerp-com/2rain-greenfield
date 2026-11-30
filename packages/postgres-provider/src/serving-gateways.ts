@@ -52,6 +52,7 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   SemanticQueryGateway,
+  type QueryPolicyNarrowingGateway,
   type RegisteredQueryLatencyInstrumentation,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
@@ -110,6 +111,15 @@ export function composeServingGateways(
     readonly monotonicMilliseconds?: () => number;
     readonly reportLimits?: Partial<Omit<ReportLimits, 'deadlineMs'>>;
     readonly reportClock?: () => Date;
+    /**
+     * G13 fix round 2 (B3): the read ingress's query policy narrowing. The
+     * query gateway hands it to the interpreter, so a rule's read of a total
+     * and the get's withholding decide from this one source. Fix round 4:
+     * left out, the narrowing stays UNSTATED and a rule's read of a total is
+     * unreadable (fail closed); `'none'` is stated only by a deployment whose
+     * configuration says it narrows nothing.
+     */
+    readonly queryPolicyNarrowing?: QueryPolicyNarrowingGateway | 'none';
   },
   documentOptions?: {
     scanner?: DocumentScanner | undefined;
@@ -132,6 +142,16 @@ export function composeServingGateways(
         writeInvariants: options.writeInvariants,
       },
     );
+  // G13 fix round 4 (B3): this composition is the interpreter's read ingress.
+  // It states only the narrowing its configuration gives: never "none" by
+  // default, so a composition given none (the terminal agent beside a server
+  // that narrows) leaves it unstated and a rule's read of a total fails closed.
+  const narrowing =
+    options.queryPolicyNarrowing === 'none'
+      ? undefined
+      : options.queryPolicyNarrowing;
+  if (options.queryPolicyNarrowing !== undefined)
+    interpreter.observeQueryPolicyNarrowing(narrowing ?? null);
   const operationMediation = capabilityMediationAuthority(
     options.capabilityOperationExecutorFactories ?? [],
   );
@@ -195,7 +215,7 @@ export function composeServingGateways(
       policy,
       interpreter,
       undefined,
-      undefined,
+      narrowing,
       latency,
       denialRecorder,
       readModels,
@@ -561,6 +581,12 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     ...args: Parameters<SemanticOperationGateway['previewEligibility']>
   ): ReturnType<SemanticOperationGateway['previewEligibility']> {
     return (await this.#gateway(args[0])).previewEligibility(...args);
+  }
+
+  override async previewLineFill(
+    ...args: Parameters<SemanticOperationGateway['previewLineFill']>
+  ) {
+    return (await this.#gateway(args[0])).previewLineFill(...args);
   }
 
   override async previewTaskEligibility(

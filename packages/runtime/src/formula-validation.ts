@@ -21,7 +21,23 @@ interface ValidationMutation {
   readonly previousRelationKeys?: Readonly<Record<string, string | null>>;
   readonly relationKeys?: Readonly<Record<string, string | null>>;
   readonly pathValues?: Readonly<Record<string, RawValues | null>>;
+  /**
+   * G13: each total a rule reads, as computed in the write: a decimal text,
+   * `null` when absent, `MALFORMED_AGGREGATE_VALUE` when a child it counts
+   * holds a value outside the evaluator's bound (fix round B5), and missing
+   * when the writer may not read it.
+   */
+  readonly aggregateValues?: Readonly<Record<string, ValidationAggregateValue>>;
+  /** X3 A9: per evidence field, whether a published version is present. */
+  readonly evidence?: Readonly<Record<string, boolean>>;
 }
+
+/** G13 fix round (B5): a total computed over a malformed child. */
+export const MALFORMED_AGGREGATE_VALUE = Object.freeze({
+  malformed: true,
+} as const);
+export type ValidationAggregateValue =
+  string | null | typeof MALFORMED_AGGREGATE_VALUE;
 
 interface RuleRefusal {
   readonly ruleId: string;
@@ -37,6 +53,8 @@ const unreadable = {
   status: 'refused',
   code: 'VALIDATION_OPERAND_UNREADABLE',
 } as const;
+// G13: a total the write could not read in full is unreadable, never absent.
+const unreadableTotal = unreadable;
 const malformed = {
   status: 'refused',
   code: 'VALIDATION_OPERAND_MALFORMED',
@@ -51,13 +69,14 @@ function readField(
   const value = values[fieldId];
   if (value === null) return { status: 'absent' };
   if (type.kind === 'dateTime') {
-    // Presence on the whole logical value; its capture is never compared.
+    // Presence on the whole logical value, and (X7) its stored instant
+    // compared with another date-time's; its capture is never compared.
     const instant =
       value && typeof value === 'object' && 'instant' in value
         ? value.instant
         : null;
     return typeof instant === 'string'
-      ? { status: 'present', scalar: { kind: 'text', value: instant } }
+      ? { status: 'present', scalar: { kind: 'dateTime', value: instant } }
       : malformed;
   }
   if (type.kind === 'address') {
@@ -140,6 +159,34 @@ export function observeValidationRefusals(
           ? readField(related, path.fieldId, path.fieldType)
           : unreadable;
       }
+      // G13: a total of this record, never partial: unreadable when the
+      // write could not read every child it counts.
+      const aggregate = binding.aggregates?.find(
+        (candidate) => candidate.fieldId === operand.fieldId,
+      );
+      if (aggregate) {
+        if (operand.select !== 'value') return malformed;
+        const totals = mutation.aggregateValues ?? {};
+        if (!Object.hasOwn(totals, aggregate.fieldId)) return unreadableTotal;
+        const total = totals[aggregate.fieldId];
+        // B5: a total over a malformed child is malformed, never a count.
+        if (total === MALFORMED_AGGREGATE_VALUE) return malformed;
+        return readField(
+          { [aggregate.fieldId]: total ?? null },
+          aggregate.fieldId,
+          aggregate.valueType,
+        );
+      }
+      if (
+        binding.evidence?.some(({ fieldId }) => fieldId === operand.fieldId)
+      ) {
+        const present = mutation.evidence?.[operand.fieldId];
+        return present === undefined
+          ? unreadable
+          : present
+            ? { status: 'present', scalar: { kind: 'boolean', value: true } }
+            : { status: 'absent' };
+      }
       if (operand.fieldId === BUSINESS_DATE_FIELD_ID) {
         return mutation.businessDate === null
           ? unreadable
@@ -150,7 +197,14 @@ export function observeValidationRefusals(
       }
       return resolved.get(operand.fieldId) ?? unreadable;
     });
-    if (evaluated.status === 'evaluated' && evaluated.value !== 'false')
+    // X3 A1: a guard (TRUE-only) admits only TRUE; unknown refuses. Every
+    // other rule keeps three-valued acceptance (unknown admits).
+    if (
+      evaluated.status === 'evaluated' &&
+      (binding.resultPolicy === 'trueOnly'
+        ? evaluated.value === 'true'
+        : evaluated.value !== 'false')
+    )
       continue;
     refusals.push({
       ruleId: rule.ruleId,

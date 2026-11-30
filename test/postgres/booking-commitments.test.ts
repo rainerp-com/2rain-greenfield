@@ -9,8 +9,10 @@ import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/req
 import { withIdempotentTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import {
   BOOKING_USAGE_BINDING,
+  BOOKING_RESOURCE_BLOCK_OPERATION_READER,
   bookingServiceUse,
 } from '../../packages/canonical-model/src/booking.js';
+import { FILTERED_AGGREGATE_OPERATION_READER } from '../../packages/canonical-model/src/line-totals.js';
 import { serviceUseCoverage } from '../../packages/domain/src/billing/service-use.js';
 import { bookingOwnerCursorFence } from '../../packages/postgres-provider/src/booking-owner-usage.js';
 import { serviceUseFence } from '../../packages/postgres-provider/src/service-use-fence.js';
@@ -1418,11 +1420,36 @@ test('booking commitment writer', async (t) => {
           FROM platform.tenant_releases WHERE release_id=$1`,
             [release, alternate],
           );
-          for (const target of [alternate, release]) {
-            const moved = await admin.query(
+          const activate = (target: string) =>
+            admin.query(
               'UPDATE platform.active_release_pointers SET release_id=$3,fence=fence+1 WHERE tenant_id=$1 AND environment_id=$2 RETURNING fence',
               [tenant, environment, target],
             );
+          for (const target of [alternate, release]) {
+            if (target === release) {
+              await admin.query(
+                "SELECT set_config('north_star.operation_reader',$1,false)",
+                [String(FILTERED_AGGREGATE_OPERATION_READER)],
+              );
+              await assert.rejects(
+                activate(target),
+                /booking\.operationReaderRequired/u,
+              );
+              assert.deepEqual(
+                (
+                  await admin.query(
+                    'SELECT release_id,fence::int FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2',
+                    [tenant, environment],
+                  )
+                ).rows,
+                [{ release_id: alternate, fence: 2 }],
+              );
+              await admin.query(
+                "SELECT set_config('north_star.operation_reader',$1,false)",
+                [String(BOOKING_RESOURCE_BLOCK_OPERATION_READER)],
+              );
+            }
+            const moved = await activate(target);
             activeFence = Number(moved.rows[0]!.fence);
           }
           assert.equal(activeFence, 3);

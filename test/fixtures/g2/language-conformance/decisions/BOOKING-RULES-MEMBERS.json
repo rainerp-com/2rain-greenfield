@@ -1,0 +1,12 @@
+{
+  "packet": "BOOKING-RULES-MEMBERS",
+  "rationale": {
+    "unobserved": "The booking-serving compiler cases exercise resource block and eligibility declarations. The booking rules PostgreSQL evals exercise a stored status block, required candidate matching and advisory related-row matching through activation, availability and holds."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].booking.resourceBlocks.$presence",
+    "authoredLanguage:$.operations[].booking.resourceEligibility.$presence",
+    "authoredLanguage:$.operations[].booking.resourceEligibility.required",
+    "authoredLanguage:$.operations[].booking.resourceEligibility.source"
+  ]
+}

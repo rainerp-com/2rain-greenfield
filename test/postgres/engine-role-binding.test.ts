@@ -1,4 +1,4 @@
-// postgres-suite: postgres-commercial
+// postgres-suite: postgres-commercial-2
 /**
  * G1-ENGINE-ROLE-BINDING on PostgreSQL: a tenant-built agreement, billed on
  * its customer LINK and its Customize logical date-times, quotes through the
@@ -420,21 +420,16 @@ test(
                 company: companyB,
               }).then(
                 (result) => result,
-                (error: Error & { code?: string }) => error,
+                (error: Error & { code?: string; subjectId?: string }) => error,
               );
-              if (stray instanceof Error)
-                assert.equal(stray.code, 'MODULE_RELATION_VIOLATION');
-              else if (stray.outcome === 'succeeded')
-                await assert.rejects(
-                  () =>
-                    explained(
-                      'agreement_line',
-                      'agreement_lines',
-                      stray.readBack!.recordId,
-                      companyB,
-                    ),
-                  "a line in company B billed from company A's agreement",
-                );
+              // G16 A3: refused as an unknown agreement id would be, by the
+              // line's parent link; a written cross-company line is a defect.
+              assert.ok(
+                stray instanceof Error,
+                "a line in company B was written under company A's agreement",
+              );
+              assert.equal(stray.code, 'MODULE_RELATION_TARGET_NOT_FOUND');
+              assert.equal(stray.subjectId, PARENT);
             },
           );
         } finally {

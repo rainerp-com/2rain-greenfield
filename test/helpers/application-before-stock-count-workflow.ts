@@ -17,6 +17,7 @@ import {
   expectedActiveReleaseFrom,
   MODULE_COMPILER_PROFILE,
 } from '../../packages/compiler/src/index.js';
+import type { CustomPermissionBinding } from '../../packages/customization/src/apply.js';
 import { serializeRelease } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 
@@ -164,6 +165,7 @@ export function singleTransitionApplication(authored: Record<string, unknown>) {
 export function nextPlatformRelease(
   previous: unknown,
   authored: Record<string, unknown>,
+  extraBindings: readonly CustomPermissionBinding[] = [],
 ) {
   const { application, applications, bootstrap } =
     parseCompiledApplication(previous);
@@ -171,7 +173,7 @@ export function nextPlatformRelease(
     schemaVersion: 'northstar.web:compiled-application-release/v2',
     applications: [
       ...applications.map(serializeRelease),
-      compileAfter(authored, application),
+      compileAfter(authored, application, extraBindings),
     ],
     bootstrap: serializeRelease(bootstrap),
   };
@@ -180,11 +182,19 @@ export function nextPlatformRelease(
 function compileAfter(
   authored: Record<string, unknown>,
   parent: ReturnType<typeof parseCompiledApplication>['bootstrap'],
+  extraBindings: readonly CustomPermissionBinding[] = [],
 ) {
   const authoredPath = resolve('apps/web/release/app.authored.json');
   const normalized = normalizeApplicationPackage(authored);
   const normalizedDefinitionBytes = new TextEncoder().encode(
     canonicalize(normalized),
+  );
+  const acknowledgement = narrowAcknowledgementToDeclared(
+    readUnboundPermissionAcknowledgementFor(
+      authoredPath,
+      normalized.package.packageId,
+    ),
+    new Set(normalized.permissions.map((p) => p.permissionId)),
   );
   const compiled = compileApplicationRelease(
     {
@@ -200,13 +210,13 @@ function compileAfter(
       },
     },
     // Narrowed to what this first party declares (it may leave Books out).
-    narrowAcknowledgementToDeclared(
-      readUnboundPermissionAcknowledgementFor(
-        authoredPath,
-        normalized.package.packageId,
-      ),
-      new Set(normalized.permissions.map((p) => p.permissionId)),
-    ),
+    {
+      ...acknowledgement,
+      evaluatorBindings: [
+        ...(acknowledgement.evaluatorBindings ?? []),
+        ...extraBindings,
+      ],
+    },
   );
   assert.ok(
     compiled.status === 'compiled',

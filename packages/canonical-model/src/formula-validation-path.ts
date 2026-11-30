@@ -22,13 +22,22 @@ export function resolveValidationPath(
   );
   if (!relation) return null;
   const targetEntityId = relation.targetEntity.targetId;
-  if (
-    !revision.entities.some(
+  const target = revision.entities.find(
+    (entity) =>
+      entity.entityId === targetEntityId && entity.lifecycle === 'active',
+  );
+  if (!target) return null;
+  // G16: a company-owned target is read through its company-scoped get, and
+  // only from a company-owned source, so the link's foreign key carries the
+  // company (compiler `sameEntity`) and the runtime reads in the source's
+  // company. Every other target must be readable without a company scope.
+  const companyScoped =
+    target.companyOwnership === 'entityOwned' &&
+    revision.entities.some(
       (entity) =>
-        entity.entityId === targetEntityId && entity.lifecycle === 'active',
-    )
-  )
-    return null;
+        entity.entityId === sourceEntityId &&
+        entity.companyOwnership === 'entityOwned',
+    );
   const field = revision.fields.find(
     (entry) =>
       entry.fieldId === operand.fieldId &&
@@ -45,7 +54,9 @@ export function resolveValidationPath(
       query.queryType === 'get' &&
       query.filter?.kind === 'booleanPredicate' &&
       query.filter.value &&
-      query.legalEntityScope === undefined &&
+      (companyScoped
+        ? query.legalEntityScope?.cardinality === 'exactlyOne'
+        : query.legalEntityScope === undefined) &&
       query.sourceEntity.targetId === targetEntityId &&
       query.selections.some(
         ({ field: selection }) => selection.targetId === operand.fieldId,

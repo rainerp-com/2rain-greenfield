@@ -5,7 +5,7 @@
     {
       "name": "workflow-approval-company",
       "claim": "A company-scoped approver cannot decide a shared plan.",
-      "file": "db/migrations/0046_workflow_approval_target_scope.sql",
+      "file": "db/migrations/0070_record_creation_occurrences.sql",
       "original": "          AND (membership.legal_entity_id IS NULL OR membership.legal_entity_id = target_scope.company_id)\n",
       "replacement": "          AND (target_scope.company_id IS NULL OR membership.legal_entity_id IS NULL OR membership.legal_entity_id = target_scope.company_id)\n",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "workflow-approval-operation",
       "claim": "A release approver without the pinned operation grant cannot decide the plan.",
-      "file": "db/migrations/0046_workflow_approval_target_scope.sql",
+      "file": "db/migrations/0070_record_creation_occurrences.sql",
       "original": "          AND grant_row.permission_id = operation.value->>'permissionId'\n",
       "replacement": "",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "workflow-approval-stored-owner",
       "claim": "Approval visibility and decisions follow the existing record owner.",
-      "file": "db/migrations/0046_workflow_approval_target_scope.sql",
+      "file": "db/migrations/0070_record_creation_occurrences.sql",
       "original": "          AND (membership.legal_entity_id IS NULL OR membership.legal_entity_id = target_scope.company_id)\n",
       "replacement": "          AND (membership.legal_entity_id IS NULL OR membership.legal_entity_id = CASE WHEN target_scope.company_id IS NOT NULL THEN binding.company::uuid END)\n",
       "test": {

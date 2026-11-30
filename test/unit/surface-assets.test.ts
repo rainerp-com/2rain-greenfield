@@ -6,10 +6,34 @@ import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 
 import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import { FONT_STYLESHEET_HREF } from '../../apps/web/src/surface-assets.js';
-import { SURFACE_STYLESHEET } from '../../apps/web/src/surface-runtime.js';
+import {
+  renderSurfaceRuntime,
+  SURFACE_STYLESHEET,
+} from '../../apps/web/src/surface-runtime.js';
+import { demoEntry } from '../../apps/web/test/helpers.js';
 
 // SPEED-1 slice 5: the stylesheet is served once from its content-hash route,
 // immutable and precompressed; pages link it; the CSP admits no inline style.
+
+test('the shell skip link is visually hidden until focused', async () => {
+  const html = await demoEntry().run(
+    {},
+    (view) => renderSurfaceRuntime(view, '/').html,
+  );
+  assert.match(
+    html,
+    /<a class="skip-link" href="#surface-content">Skip to content<\/a>/u,
+  );
+  assert.match(html, /<main id="surface-content" tabindex="-1">/u);
+  assert.doesNotMatch(
+    html,
+    /<a[^>]*class="skip-link"[^>]*(?:hidden|tabindex|autofocus)/u,
+  );
+  assert.match(
+    SURFACE_STYLESHEET.css,
+    /\.skip-link:not\(:focus\)\{clip-path:inset\(50%\)\}/u,
+  );
+});
 
 test('SPEED-1 assets: the stylesheet route is immutable and compressed; pages link it under style-src self', async () => {
   const server = createSurfaceRuntimeServer(
