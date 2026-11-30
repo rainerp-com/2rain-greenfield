@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
-  cpSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -192,9 +192,7 @@ test('a stale language-coverage digest, decision or observation snapshot is name
   const basePath = join(dir, 'base.json');
   const digestsPath = join(dir, 'digests.json');
   const packets = join(dir, 'decisions');
-  cpSync('test/fixtures/g2/language-conformance/decisions', packets, {
-    recursive: true,
-  });
+  mkdirSync(packets);
   const run = (buildMode: 'off' | 'on', extra: Record<string, string> = {}) => {
     const env: Record<string, string | undefined> = {
       ...process.env,
