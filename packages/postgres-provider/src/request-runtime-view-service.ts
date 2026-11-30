@@ -4,6 +4,7 @@ import {
   COST_OBJECT_QUERY_READER,
 } from '../../canonical-model/src/ledger-cost-object.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
+import { calendarBindingsProblem } from './calendar-admission.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
   hasLineFills,
@@ -1346,6 +1347,11 @@ function definitionFromSnapshotRows(
       surface.requiredRuntimeCapability?.minimumVersion ?? 0,
       query.payload,
       connector?.payload,
+    ) ??
+    calendarBindingsProblem(
+      surface.payload,
+      surface.requiredRuntimeCapability?.minimumVersion ?? 0,
+      query.payload,
     ) ??
     boardBindingsProblem(
       surface.payload,

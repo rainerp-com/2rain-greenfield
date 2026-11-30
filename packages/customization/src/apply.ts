@@ -16,6 +16,7 @@ import type {
   SingleCustomizationPatch,
   UnsupportedCustomization,
 } from './patch.js';
+import { addCalendarViewRevision } from './apply/calendar.js';
 import { addBoardViewRevision } from './apply/board.js';
 import { declareBookingClass } from './apply/booking-class.js';
 import { addCalculatedDisplayField } from './apply/calculated-display.js';
@@ -127,6 +128,7 @@ export function applyCustomizationPatches(
   const authored = structuredClone(base) as Json;
   const previous: SingleCustomizationPatch[] = [];
   const superseded = {
+    addCalendarViewRevision: supersededBoardRevisions(patches),
     addBoardViewRevision: supersededBoardRevisions(patches),
     addMapViewRevision: supersededBoardRevisions(patches),
     addRecordTemplateBindingRevision: supersededBoardRevisions(
@@ -165,6 +167,7 @@ export function applyCustomizationPatches(
           };
       }
       const board =
+        patch.kind === 'addCalendarViewRevision' ||
         patch.kind === 'addBoardViewRevision' ||
         patch.kind === 'addRecordTemplateBindingRevision' ||
         patch.kind === 'addMapViewRevision'
@@ -284,6 +287,8 @@ export function applyOne(
       return addPresentationRevision(authored, patch, previous, identityOnly);
     case 'addPopupActionRevision':
       return addPopupActionRevision(authored, patch, previous);
+    case 'addCalendarViewRevision':
+      return addCalendarViewRevision(authored, patch, previous, board);
     case 'addBoardViewRevision':
       return addBoardViewRevision(authored, patch, previous, board);
     case 'addLayoutRevision':
