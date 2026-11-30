@@ -57,6 +57,7 @@ test('the checked manifest classifies every current table exactly once', () => {
       'platform.ledger_currencies',
       'platform.release_activation_write_guard',
       'platform.release_artifact_blobs',
+      'platform.staff_decision_kinds',
       'platform.tax_jurisdictions',
       'platform.tax_starter_codes',
       'platform.tax_starter_components',
