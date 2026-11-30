@@ -270,7 +270,7 @@ test('hosted card collection settles a declared invoice', async () => {
               '/?' +
               new URLSearchParams({
                 surface: 'northstar.app:surface.custom_fee_note_detail',
-                recordId: target,
+                record: target,
                 'northstar.app:parameter.custom_fee_note_get_legal_entity_scope':
                   COMPANY,
               });

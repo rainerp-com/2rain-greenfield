@@ -383,13 +383,17 @@ DECLARE m platform.card_merchants; id uuid; col platform.card_collections; why t
     UPDATE platform.card_collections SET session_id=session_ref,payment_id=payment_ref WHERE occurrence=col.occurrence AND session_id IS NULL; END IF;
   RETURN id; END $$;
 
+CREATE FUNCTION north_star_internal.card_funding(t uuid,e uuid,id uuid) RETURNS SETOF platform.card_collections
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT col.* FROM platform.card_collections col WHERE (col.tenant_id,col.environment_id,col.receipt)=(t,e,id)
+$$;
 -- A normal open-item approval cannot issue this draft, including after a
 -- rollback. Only a settlement inserted in this transaction supplies funding.
 CREATE FUNCTION north_star_internal.card_funding_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE col platform.card_collections; BEGIN
   IF NEW.capability_id NOT IN ('northstar.openitem:capability.open_item_issue','northstar.openitem:capability.open_item_void') THEN RETURN NEW; END IF;
-  SELECT * INTO col FROM platform.card_collections WHERE (tenant_id,environment_id,receipt)=(NEW.tenant_id,NEW.environment_id,(NEW.input->>'recordId')::uuid);
+  SELECT * INTO col FROM north_star_internal.card_funding(NEW.tenant_id,NEW.environment_id,(NEW.input->>'recordId')::uuid);
   IF NOT FOUND THEN RETURN NEW; END IF;
   IF NEW.capability_id='northstar.openitem:capability.open_item_void' OR NOT EXISTS(SELECT FROM platform.card_settlements s WHERE
     s.occurrence=col.occurrence AND s.invocation_id=NEW.invocation_id AND s.xmin=pg_current_xact_id()::xid) THEN RAISE EXCEPTION 'card.protectedReceipt'; END IF;
@@ -617,7 +621,7 @@ $$;
 CREATE FUNCTION north_star_internal.card_guard_row() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE col platform.card_collections; BEGIN
-  SELECT * INTO col FROM platform.card_collections WHERE (tenant_id,environment_id,receipt_table,receipt)=(OLD.tenant_id,OLD.environment_id,TG_TABLE_NAME,OLD.record_id);
+  SELECT * INTO col FROM north_star_internal.card_funding(OLD.tenant_id,OLD.environment_id,OLD.record_id) f WHERE f.receipt_table=TG_TABLE_NAME;
   IF NOT FOUND THEN IF TG_OP='DELETE' THEN RETURN OLD; END IF; RETURN NEW; END IF;
   IF TG_OP='UPDATE' AND (OLD.tenant_id,OLD.environment_id,OLD.legal_entity_id,OLD.record_id,OLD.archived_at)
     IS NOT DISTINCT FROM (NEW.tenant_id,NEW.environment_id,NEW.legal_entity_id,NEW.record_id,NEW.archived_at) AND (
