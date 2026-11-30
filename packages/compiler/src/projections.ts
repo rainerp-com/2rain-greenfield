@@ -95,7 +95,7 @@ import {
   hasBookingClasses,
   hasBookingResourceBlocks,
   hasBookingEligibility,
-  LAYOUT_READER,
+  LAYOUT_SURFACE_READER,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
   hasBookingOperations,
@@ -1633,7 +1633,7 @@ function surfaceManifestPayload(
         : replayedLayout
           ? REPLAYED_LAYOUT_READER
           : original.surfaces.some((s) => 'layouts' in s && s.layouts)
-            ? LAYOUT_READER
+            ? LAYOUT_SURFACE_READER
             : extendedEditor || declaredRelationList
               ? 26
               : hasMetrics(original)
