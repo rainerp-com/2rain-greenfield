@@ -1,6 +1,10 @@
 # G15 price selection, slice 1 · operation rung 17 · no migration
 
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46326436323
+
+- Lead ruling — When a scoped lookup finds no price source, a typed price is saved as “Manual price” with override basis, the actor and a null reference amount, table and source row. Omitting the price still returns `MODULE_RESOLVED_VALUE_UNAVAILABLE`.
+- Lead ruling — Pricing finds the item by record ID and reads its currency-specific price. The agent dependency declaration follows those operands, so an item rename keeps its prior confirmation behavior.
+
 The bootstrap drops `resolvedValues` with the sales-line fields, storage mappings and operations, so it cannot write an unpriced line.
 The full release retains the declaration and binds its item, list, assignment and entry queries before enabling sales-line writes.
 Critical fix round passed at executable tip `29be22f3b577008dfeb18116021960f0018b3d19`. [PostgreSQL, 2/2 passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305797770) · [Mutation controls, 7/7 passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305797760)
