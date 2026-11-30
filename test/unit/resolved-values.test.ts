@@ -20,7 +20,10 @@ import { withoutStatedTotal } from '../helpers/without-stated-total.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
-import { governedProjection } from '../helpers/governed-storage-target.js';
+import {
+  governedProjection,
+  governedStorageTarget,
+} from '../helpers/governed-storage-target.js';
 
 const authored = JSON.parse(
   readFileSync('apps/web/release/app.authored.json', 'utf8'),
@@ -191,6 +194,31 @@ test('G15 storage declarations reject editor-only table selection and display bi
       key,
     );
   }
+});
+
+test('the shipped entry lookup index leads with list, item and minimum inside the storage scope', async () => {
+  const target = await governedStorageTarget();
+  const rule = authored.resolvedValues[0].tiers.rows;
+  const link = target.relations.find((r) => r.relationId === rule.relationId)!;
+  const entry = target.entities.find(
+    (e) => e.entityId === link.sourceEntityId,
+  )!;
+  const columns = [
+    'tenant_id',
+    'environment_id',
+    ...(entry.legalEntity ? [entry.legalEntity.column] : []),
+    link.relationColumn.physicalName,
+    ...[rule.referenceFieldId, rule.minimumFieldId].map(
+      (id) =>
+        entry.columns.find((c) => c.canonicalFieldId === id)!.physicalName,
+    ),
+  ];
+  assert.ok(
+    entry.indexes.some(
+      (index) => index.columnNames.join('/') === columns.join('/'),
+    ),
+    'the shipped release has no composite lookup index',
+  );
 });
 
 test('dated selection requires native civil bounds, a declared permission and its own reader even at the default floor', () => {

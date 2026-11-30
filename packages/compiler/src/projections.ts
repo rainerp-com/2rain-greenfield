@@ -323,6 +323,9 @@ export function lowerBaseProjectionPayloads(
         packageRevision,
         previousStorageTarget,
         materializedStateFields,
+        verificationPackageRevision.languageVersion === 'v6'
+          ? verificationPackageRevision.resolvedValues
+          : undefined,
       )
     : null;
   const surfaceManifest = surfaceManifestPayload(
