@@ -1,4 +1,9 @@
 import {
+  calendarBindingsProblem,
+  calendarDeclarationProblem,
+  hasCalendarDeclaration,
+} from './calendar-admission.js';
+import {
   hasLineFills,
   LINE_FILL_OPERATION_READER,
   lineFillCatalogMatches,
@@ -689,6 +694,7 @@ function verifyCompiledRelease(
           (Object.hasOwn(s, 'popupActions') ||
             Object.hasOwn(s, 'presentation')),
       )) ||
+    hasCalendarDeclaration(layoutDefinition) ||
     hasBoardDeclaration(layoutDefinition) ||
     declaredLayouts(isRecord(layoutDefinition) ? layoutDefinition.surfaces : [])
       .length > 0;
@@ -1130,6 +1136,11 @@ function verifyCompiledRelease(
           reference.requiredRuntimeCapability.minimumVersion,
         ) ??
         mapDeclarationProblem(layoutDefinition, payload) ??
+        calendarDeclarationProblem(
+          layoutDefinition,
+          payload,
+          reference.requiredRuntimeCapability.minimumVersion,
+        ) ??
         boardDeclarationProblem(
           layoutDefinition,
           payload,
@@ -1363,6 +1374,11 @@ function verifyCompiledRelease(
         surfaceReference!.requiredRuntimeCapability.minimumVersion,
         payload(PROJECTION_FAMILY_IDS.queryCatalog),
         payload(PROJECTION_FAMILY_IDS.connector),
+      ) ??
+      calendarBindingsProblem(
+        payload(PROJECTION_FAMILY_IDS.surfaceManifest),
+        surfaceReference!.requiredRuntimeCapability.minimumVersion,
+        payload(PROJECTION_FAMILY_IDS.queryCatalog),
       ) ??
       boardBindingsProblem(
         payload(PROJECTION_FAMILY_IDS.surfaceManifest),

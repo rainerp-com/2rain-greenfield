@@ -110,6 +110,7 @@ import {
 import { REVERSIBILITY_AGENT_READER } from './reversibility.js';
 import { PRESENTATION_READER } from './surface-presentation-schema.js';
 import { LINE_CREATE_VALUES_SURFACE_FLOOR } from './surface-workspace.js';
+import { CALENDAR_READER } from './calendar-view.js';
 import { UNIQUE_SCOPE_SURFACE_READER } from './unique-scope.js';
 import {
   ENGINE_FACT_TRIGGER_READER,
@@ -143,6 +144,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   BILLING_RULES_READER,
   BILLING_TIMING_READER,
   BOARD_READER,
+  CALENDAR_READER,
   COMPANY_ACCESS_INDEX_READER,
   DATE_TIME_FIELD_READER,
   DECLARED_REPORT_READER,

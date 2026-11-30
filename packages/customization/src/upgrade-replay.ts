@@ -479,6 +479,7 @@ export function replayCustomizationPatches(
   const applied: SingleCustomizationPatch[] = [];
   const historical: SingleCustomizationPatch[] = [];
   const superseded = {
+    addCalendarViewRevision: supersededBoardRevisions(chain),
     addBoardViewRevision: supersededBoardRevisions(chain),
     addMapViewRevision: supersededBoardRevisions(chain),
     addRecordTemplateBindingRevision: supersededBoardRevisions(
@@ -585,6 +586,7 @@ export function replayCustomizationPatches(
         // A Board checks its own bindings by stable ID, and only on the last
         // revision of each Board surface (ADR-0086 items 4 and 5).
         const board =
+          patch.kind === 'addCalendarViewRevision' ||
           patch.kind === 'addBoardViewRevision' ||
           patch.kind === 'addRecordTemplateBindingRevision' ||
           patch.kind === 'addMapViewRevision'
