@@ -28,10 +28,16 @@ export {
  * monospace for identifiers, codes and hashes, so an identifier inside prose was
  * already the wrong typography.
  */
+/** The one plain heading above a page-level fault a worker can meet. */
+export function diagnosticEyebrow(): string {
+  return 'Something went wrong';
+}
+
 export function messageBody(
   ref: SurfaceMessageRef,
   eyebrow: string,
   headingTag: 'h1' | 'h2',
+  reference = false,
 ): string {
   const message = surfaceMessage(ref.code);
   // Both of these are observed per element by the gate, not merely concatenated
@@ -45,9 +51,14 @@ export function messageBody(
     message.nextAction === null
       ? ''
       : `<p data-message-next-action>${escapeHtml(message.nextAction)}</p>`;
-  // The code stays in the page for support and the gates, never in the text a
-  // person reads (LOOP-1): plain words only.
-  return `${eyebrow ? `<p class="eyebrow">${escapeHtml(eyebrow)}</p>` : ''}<${headingTag} data-message-sentence>${escapeHtml(message.sentence)}</${headingTag}><p data-message-detail>${escapeHtml(message.detail)}</p>${nextAction}${subject}<code data-message-code hidden>${escapeHtml(ref.code)}</code>`;
+  // A known refusal code is the support reference. Keep its catalog subject
+  // attached to the visible code and keep the catalog identity in the page.
+  const refusalReference =
+    reference && message.subject === 'refusalCode' && ref.subject !== undefined;
+  const referenceLine = reference
+    ? `<p class="message-reference" data-message-reference>Reference: ${refusalReference ? subject : escapeHtml(ref.code)}</p>`
+    : '';
+  return `${eyebrow ? `<p class="eyebrow">${escapeHtml(eyebrow)}</p>` : ''}<${headingTag} data-message-sentence>${escapeHtml(message.sentence)}</${headingTag}><p data-message-detail>${escapeHtml(message.detail)}</p>${nextAction}${refusalReference ? '' : subject}<code data-message-code hidden>${escapeHtml(ref.code)}</code>${referenceLine}`;
 }
 
 /**
