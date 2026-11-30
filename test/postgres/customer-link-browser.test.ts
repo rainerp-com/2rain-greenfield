@@ -1,4 +1,4 @@
-// postgres-suite: postgres-29 (estimate 250 s)
+// postgres-suite: postgres-30 (estimate 310 s)
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes, createHash, X509Certificate } from 'node:crypto';
@@ -35,21 +35,8 @@ const listen = async (server: Server) => {
 test(
   'contact passkeys enroll on their own origin and open only the addressed Task',
   { timeout: 600000 },
-  async (t) => {
-    let phase = 'preparing the released fixture';
-    const checkpoint = (next: string) => {
-      phase = next;
-      process.stderr.write('customer-link browser · ' + phase + '\n');
-    };
-    t.signal.addEventListener(
-      'abort',
-      () => {
-        process.stderr.write(
-          'customer-link browser stopped during ' + phase + '\n',
-        );
-      },
-      { once: true },
-    );
+  async () => {
+    let phase = 'registering the attending staff passkey';
     const dir = await mkdtemp(join(tmpdir(), 'contact-browser-'));
     const servers: Server[] = [];
     try {
@@ -82,15 +69,10 @@ test(
       await withCustomerLink(
         'contact-browser',
         async (f) => {
-          checkpoint('installing the preceding reader');
           await withArchivedCustomizationRuntime(
             'aee8e3f216b12cf2fe289d0fc78549f6dec518f8',
             async (run) => {
-              checkpoint('compiling the declaration-free envelope');
               await assertArchivedTenantEnvelope(run);
-              checkpoint(
-                'loading the released customer Task on the preceding reader',
-              );
               const result = await run(archivedServingQuery, {
                 databaseUrl: f.databaseUrl,
                 identity: f.app.runtime.identity,
@@ -111,7 +93,6 @@ test(
               );
             },
           );
-          checkpoint('starting the ERP and the passkey browser');
           const erp = createSurfaceRuntimeServer(f.app.runtime.entry, {
             contactStaffOrigin: staffOrigin,
             documents: f.app.runtime.documents!,
@@ -194,7 +175,6 @@ test(
               });
               return { ctx, page };
             };
-            checkpoint('registering the attending staff passkey');
             const attending = await passkeyBrowser();
             const register = secret();
             await f.pool.query(
@@ -238,7 +218,7 @@ test(
               previous?: string,
               definition = f.link.definitionId,
             ) => {
-              checkpoint('staff ' + action);
+              phase = 'confirming ' + action + ' on the staff origin';
               const fragment = new URLSearchParams({
                 action,
                 company,
@@ -314,7 +294,6 @@ test(
               record: string,
               action = 'enroll-start',
             ) => {
-              checkpoint('attending contact enrollment');
               const { ctx, page } = await passkeyBrowser();
               const enrollment = await confirm(action, record);
               assert.ok(enrollment.contactEnrollment);
@@ -353,7 +332,7 @@ test(
                 origin,
               ),
             };
-            checkpoint('trying the forwarded invitation');
+            phase = 'trying the forwarded invitation';
             await second.page.goto(invited.url);
             const refused = second.page.waitForResponse(
               (r) => r.url() === origin + '/finish',
@@ -367,7 +346,7 @@ test(
                 .rowCount,
               0,
             );
-            checkpoint('redeeming the invitation as its named contact');
+            phase = 'redeeming the invitation as its named contact';
             await first.page.goto(invited.url);
             await first.page
               .getByRole('button', { name: 'Continue with passkey' })
@@ -375,7 +354,6 @@ test(
             await first.page
               .getByRole('heading', { name: f.link.label })
               .waitFor();
-            checkpoint('installing the simulated audit outage');
             await f.pool.query(
               "CREATE FUNCTION public.reject_customer_read() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'simulated audit outage'; END $$",
             );
@@ -383,7 +361,7 @@ test(
               "CREATE TRIGGER deny_disclosure BEFORE INSERT ON platform.contact_access_events FOR EACH ROW WHEN(NEW.event_type='disclose') EXECUTE FUNCTION public.reject_customer_read()",
             );
             try {
-              checkpoint('reading with the audit store unavailable');
+              phase = 'reading with the audit store unavailable';
               const refusal = await first.page.evaluate(async () => {
                 const csrf =
                   document.querySelector<HTMLMetaElement>(
@@ -411,23 +389,20 @@ test(
                 !refusal.body.includes('%PDF-'),
                 'audit failure delivered PDF bytes',
               );
-              checkpoint('checking the audit count after the refused read');
               assert.equal(await f.events(invited.claims.grant, 'disclose'), 0);
             } finally {
-              checkpoint('restoring the audit store');
               await f.pool.query(
                 'DROP TRIGGER deny_disclosure ON platform.contact_access_events',
               );
               await f.pool.query('DROP FUNCTION public.reject_customer_read()');
             }
-            checkpoint('reading after restoration of the audit store');
+            phase = 'reading after restoration of the audit store';
             const read = first.page.waitForResponse(
               (r) => r.url() === origin + '/read',
             );
             await first.page
               .getByRole('button', { name: 'Read published update' })
               .click();
-            checkpoint('observing the delivered PDF response');
             const response = await read;
             assert.ok(response.ok());
             assert.equal(response.headers()['content-type'], 'application/pdf');
@@ -528,19 +503,6 @@ test(
               assert.equal(event.rows[0]?.version_id, publication.version);
             }
           } catch (error) {
-            process.stderr.write(
-              'customer-link browser failed during ' +
-                phase +
-                ': ' +
-                (error instanceof Error
-                  ? error.name +
-                    ' ' +
-                    error.message
-                      .split('\n')[0]
-                      ?.replace(/https?:\/\/\S+/gu, '[URL]')
-                  : 'failure') +
-                '\n',
-            );
             throw new Error('Browser journey failed during ' + phase, {
               cause: error,
             });
