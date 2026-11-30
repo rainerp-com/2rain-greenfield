@@ -228,6 +228,11 @@
           "file": "test/unit/workflow-condition-replay.test.ts",
           "name": "A7: the baseline replays forward from creation and owes only writes after activation",
           "expected": "activation fired a burst for a record already true"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "R2: an engine creation without archive history exposes the unprovable rise after activation",
+          "expected": "an unknown historical archive status silently consumed the rise"
         }
       ]
     },
@@ -361,6 +366,11 @@
           "file": "test/postgres/workflow-condition.test.ts",
           "name": "R3: rearchiving a capacity-deferred restore closes it with a visible skip",
           "expected": "the restore did not reach capacity admission"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F4: a documented crossing between two undocumented writes fires, attributed to its writer",
+          "expected": "a provable rise inside a gap was dropped"
         }
       ]
     },
