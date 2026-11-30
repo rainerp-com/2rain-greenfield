@@ -7004,6 +7004,7 @@ async function loadInventoryDefinition(): Promise<Record<string, unknown>> {
       namespace: string,
       options: {
         readonly companyReorderRule: boolean;
+        readonly listPricingPolicy: boolean;
         readonly documentEntry: boolean;
       },
     ) => unknown

@@ -1,5 +1,6 @@
 // postgres-suite: postgres-49 (estimate 182 s)
-import { DATED_RESOLUTION_OPERATION_READER } from '../../packages/canonical-model/src/line-totals.js';
+import { STATED_TOTAL_OPERATION_READER } from '../../packages/canonical-model/src/stated-total.js';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
@@ -231,7 +232,20 @@ test(
                   )
                 ).rows;
               const beforeBinding = await patchBytes();
+              // This proof upgrades a persisted customization. Use the last
+              // compatible release before the pre-tenant currency re-baseline.
+              const compatible = JSON.parse(
+                execFileSync(
+                  'git',
+                  [
+                    'show',
+                    '938eb86314ec59d634e6e8fc2f67e5e07cca9d0c:apps/web/release/app.compiled.json',
+                  ],
+                  { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+                ),
+              );
               const current = {
+                compiledApplication: compatible,
                 databaseUrl: options.databaseUrl,
                 tenantSlug: options.tenantSlug,
               };
@@ -253,7 +267,7 @@ test(
                   phase: 'load',
                   code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
                   // The composed release’s stated-total reader is refused first.
-                  message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DATED_RESOLUTION_OPERATION_READER} and this runtime supports 6`,
+                  message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${STATED_TOTAL_OPERATION_READER} and this runtime supports 6`,
                 });
                 await assertStoredBytes(pool, app.runtime.activeReleaseId, tip);
               } finally {
