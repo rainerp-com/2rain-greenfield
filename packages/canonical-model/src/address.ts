@@ -49,7 +49,7 @@ export type AddressInput = z.infer<typeof AddressInputSchema>;
 export type SavedAddress = z.infer<typeof SavedAddressSchema>;
 export type Coordinates = z.infer<typeof CoordinatesSchema>;
 
-export const LINE_ADDRESS_READER = 71;
+export const LINE_ADDRESS_READER = 73;
 
 export function hasLineAddress(definition: {
   fields: readonly {
