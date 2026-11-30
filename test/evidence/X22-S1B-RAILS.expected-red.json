@@ -159,8 +159,8 @@
       "name": "x22-confirmed-transfer-lines",
       "claim": "Only confirmed transfer lines can post.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "legacyApproval &&\n          posting.postingRole === 'transfer' &&\n          canonicalizeAndHash",
-      "replacement": "false && legacyApproval &&\n          posting.postingRole === 'transfer' &&\n          canonicalizeAndHash",
+      "original": "signedLineSetDigest !== confirmedLineSetDigest ||",
+      "replacement": "(!receipt && posting.postingRole === 'transfer' ? false : signedLineSetDigest !== confirmedLineSetDigest) ||",
       "test": {
         "files": ["test/postgres/stock-accounting-rails.test.ts"]
       },
@@ -203,6 +203,40 @@
           "file": "test/postgres/stock-accounting-rails.test.ts",
           "name": "enrolment rejects a CAD 1 balance against clearing",
           "expected": "a CAD 1 balance passed cutover"
+        }
+      ]
+    },
+    {
+      "name": "x22-confirmed-adjustment-lines",
+      "claim": "The confirmation binds adjustment lines even under the shared transfer binding.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "signedLineSetDigest !== confirmedLineSetDigest ||",
+      "replacement": "(!receipt && posting.postingRole === 'adjustment' ? false : signedLineSetDigest !== confirmedLineSetDigest) ||",
+      "test": {
+        "files": ["test/postgres/stock-accounting-rails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-accounting-rails.test.ts",
+          "name": "an unenrolled adjustment refuses a line added at the same header revision",
+          "expected": "an unreviewed adjustment line posted"
+        }
+      ]
+    },
+    {
+      "name": "x22-confirmed-replay-lines",
+      "claim": "A same-key retry must present the line digest accepted under that key.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "receipt?.mutation_result.confirmedLineSetDigest ??",
+      "replacement": "receipt ? signedLineSetDigest :",
+      "test": {
+        "files": ["test/postgres/stock-accounting-rails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-accounting-rails.test.ts",
+          "name": "a same-key retry refuses the earlier one-unit transfer confirmation",
+          "expected": "a one-unit confirmation replayed the ten-unit receipt"
         }
       ]
     }

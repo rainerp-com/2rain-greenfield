@@ -435,6 +435,21 @@ test(
                 'a one-unit confirmation replayed the ten-unit receipt',
               );
               assert.deepEqual((await submit(ten, key)).trust, posted.trust);
+              const otherKey = randomUUID();
+              assert.deepEqual(
+                (await submit(ten, otherKey)).trust,
+                posted.trust,
+              );
+              await assert.rejects(submit(one, otherKey), {
+                code: 'INVENTORY_DOCUMENT_REVIEW_CHANGED',
+              });
+              const matching = await db.query(
+                `SELECT idempotency_key FROM platform.semantic_operation_receipts
+                  WHERE idempotency_key=ANY($1::text[])
+                    AND mutation_result->>'confirmedLineSetDigest' = ($2::jsonb)->>'lineSetDigest'`,
+                [[key, otherKey], JSON.stringify(ten.review.input.arguments)],
+              );
+              assert.equal(matching.rowCount, 2);
             },
           );
           await t.test(

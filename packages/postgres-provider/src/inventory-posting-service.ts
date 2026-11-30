@@ -601,6 +601,7 @@ type RecordedInventoryPostingResult = Omit<
   InventoryPostingResultV1,
   'movements' | 'stockCountEvidence'
 > & {
+  readonly confirmedLineSetDigest?: string;
   readonly stockCountEvidence?: PostedStockCountEvidenceV1 | null;
   readonly movements: readonly (Omit<
     PostedInventoryMovementV1,
@@ -909,6 +910,7 @@ interface StockCountEvidenceCapture {
 }
 
 interface VersionedInputDigest {
+  readonly confirmedLineSetDigest?: string;
   readonly value: string;
   readonly version:
     | typeof standardInventoryPostingInputDigestVersion
@@ -1382,7 +1384,6 @@ export class PostgresInventoryPostingService {
     const action = isDocumentPosting(posting)
       ? posting.request.operationId
       : this.registration.capabilityId;
-    const inputDigest = currentCommandDigest(posting);
     const movements = plannedMovements(posting, this.mintUuid);
     const identities = movements.map((movement) =>
       stockIdentity(context, parsed.legalEntityId, movement),
@@ -1436,12 +1437,12 @@ export class PostgresInventoryPostingService {
         action,
         parsed.idempotencyKey,
       );
-      if (legacyApproval)
+      if (approval)
         await lockReviewedStockRelease(
           client,
           context,
           this.registration.releaseId,
-          legacyApproval.fence,
+          approval.fence,
           parsed.authorization.policyVersion,
         );
       let costPlan: string | undefined;
@@ -1511,13 +1512,28 @@ export class PostgresInventoryPostingService {
         )
           throw new DocumentReferenceChanged();
         if (
-          documentImage.digest !== r.image.digest ||
           canonicalize(documentImage.lines) !== canonicalize(r.image.lines) ||
           documentImage.effectiveAt !== r.image.effectiveAt
         )
           return stale();
         await resetModuleRole(client);
       }
+      // The accounting binding selects which effect it can attest. The signed
+      // lines bind every effect of the operation, including a retry under its key.
+      const signedLineSetDigest = isDocumentPosting(posting)
+        ? posting.request.image.digest
+        : approval?.lineSetDigest;
+      const confirmedLineSetDigest =
+        receipt?.mutation_result.confirmedLineSetDigest ??
+        documentImage?.digest ??
+        (signedLineSetDigest === undefined
+          ? undefined
+          : canonicalizeAndHash(parsed.lines).contentHash);
+      if (
+        signedLineSetDigest !== confirmedLineSetDigest ||
+        (documentImage && documentImage.digest !== confirmedLineSetDigest)
+      )
+        return stale();
       if (receipt) {
         const replay = await validateReceiptReplay(
           receipt,
@@ -1533,6 +1549,12 @@ export class PostgresInventoryPostingService {
         return replay;
       }
 
+      const inputDigest: VersionedInputDigest = {
+        ...currentCommandDigest(posting),
+        ...(confirmedLineSetDigest !== undefined
+          ? { confirmedLineSetDigest }
+          : {}),
+      };
       if (!isDocumentPosting(posting))
         await assertActiveRelease(client, context, this.registration);
       const recordedAt = canonicalInstant(
@@ -1615,13 +1637,6 @@ export class PostgresInventoryPostingService {
           parsed,
         );
         await assertInventoryLineSet(client, this.#binding, context, posting);
-        if (
-          legacyApproval &&
-          posting.postingRole === 'transfer' &&
-          canonicalizeAndHash(posting.command.lines).contentHash !==
-            legacyApproval.lineSetDigest
-        )
-          return stale();
       }
       const countEvidence = isStockCountPosting(posting)
         ? await lockAndAssertStockCountEvidence(
@@ -9716,6 +9731,7 @@ async function persistAdditionalReceipt(
   // duplicate of this key after a policy change could never match it.
   const storedDigest = digestCoversAuthorization(inputDigest.version, posting)
     ? Object.freeze({
+        ...inputDigest,
         value: digestCommand(
           await withRecordedAuthorization(
             client,
@@ -9725,7 +9741,6 @@ async function persistAdditionalReceipt(
           ),
           inputDigest.version,
         ),
-        version: inputDigest.version,
       })
     : inputDigest;
   await insertReceipt(
@@ -9831,7 +9846,10 @@ async function insertReceipt(
       idempotencyKey,
       inputDigest.value,
       inputDigest.version,
-      JSON.stringify(result),
+      JSON.stringify({
+        ...result,
+        confirmedLineSetDigest: inputDigest.confirmedLineSetDigest,
+      }),
       result.trust.invocationId,
       result.trust.correlationId,
       result.trust.changeDocumentId,
@@ -10368,7 +10386,9 @@ function recordedResultForReplay(
   ) {
     return unsupportedReceiptVersion(version);
   }
-  const movements = receipt.mutation_result.movements.map((movement) =>
+  const { confirmedLineSetDigest, ...recorded } = receipt.mutation_result;
+  void confirmedLineSetDigest;
+  const movements = recorded.movements.map((movement) =>
     Object.freeze({
       ...movement,
       postingRole:
@@ -10378,7 +10398,7 @@ function recordedResultForReplay(
     }),
   );
   return Object.freeze({
-    ...receipt.mutation_result,
+    ...recorded,
     movements,
     replayed: true,
     // Every stock-count version decodes its stored evidence by its own version.

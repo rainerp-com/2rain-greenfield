@@ -173,7 +173,9 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         arguments: {
           company: draft.legalEntityId,
           lineSetDigest: canonicalizeAndHash(
-            draft.kind === 'transfer' ? transferLines(draft) : draft.lines,
+            draft.kind === 'transfer'
+              ? transferLines(draft)
+              : adjustmentLines(draft),
           ).contentHash,
         },
       },
@@ -712,26 +714,30 @@ function adjustmentCommand(
 ): InventoryAdjustmentPostingCommandV1 {
   return Object.freeze({
     ...commandEnvelope(request, input, draft),
-    lines: Object.freeze(
-      draft.lines.map((line) => {
-        const negative = line.quantity.startsWith('-');
-        const locationId = negative ? line.fromLocationId : line.toLocationId;
-        if (!locationId) {
-          throw inputError(
-            'an adjustment line does not name the location implied by its sign',
-          );
-        }
-        return Object.freeze({
-          itemId: line.itemId,
-          locationId,
-          quantityDelta: line.quantity,
-          sourceLine: line.lineNumber,
-          transactionLineId: line.transactionLineId,
-          unitId: line.unitId,
-        });
-      }),
-    ),
+    lines: adjustmentLines(draft),
   });
+}
+
+function adjustmentLines(draft: HydratedAdjustmentDraft) {
+  return Object.freeze(
+    draft.lines.map((line) => {
+      const negative = line.quantity.startsWith('-');
+      const locationId = negative ? line.fromLocationId : line.toLocationId;
+      if (!locationId) {
+        throw inputError(
+          'an adjustment line does not name the location implied by its sign',
+        );
+      }
+      return Object.freeze({
+        itemId: line.itemId,
+        locationId,
+        quantityDelta: line.quantity,
+        sourceLine: line.lineNumber,
+        transactionLineId: line.transactionLineId,
+        unitId: line.unitId,
+      });
+    }),
+  );
 }
 
 /** Each line moves its quantity out of From and into To, in one posting. */

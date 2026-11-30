@@ -26,6 +26,8 @@ export function legacyStockApproval(
     args && typeof args === 'object' && 'lineSetDigest' in args
       ? args.lineSetDigest
       : undefined;
+  if (lineSetDigest !== undefined && typeof lineSetDigest !== 'string')
+    return approvalRequired();
   return {
     lineSetDigest,
     grantId,
