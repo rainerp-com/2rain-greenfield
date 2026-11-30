@@ -2019,7 +2019,7 @@ async function readResolvedValue(
   input: MutationInput,
   values: Readonly<Record<string, ImmutableJsonValue>>,
   company: string | null,
-  retainingOverride = false,
+  allowUnpricedOverride = input.patch[rule.fieldId] != null,
 ) {
   const unreadable = () =>
     failure(
@@ -2185,8 +2185,7 @@ async function readResolvedValue(
       rule.fieldId,
     );
   if (row.source_id === null && row.fallback === null) {
-    if (input.patch[rule.fieldId] == null && !retainingOverride)
-      throw unavailable();
+    if (!allowUnpricedOverride) throw unavailable();
     return null;
   }
   const ranked = row.source_id !== null;
@@ -2272,6 +2271,10 @@ async function resolveStoredValues(
       }
       const retain =
         !!old && wasOverride && !changedReference && supplied == null;
+      // Older callers echo the previous automatic value with a new quantity.
+      // Changing a resolver input still takes the new source on that path.
+      const offered =
+        old && !wasOverride && changedInput && !changedPrice ? null : supplied;
       const winner = await readResolvedValue(
         client,
         storage,
@@ -2280,7 +2283,7 @@ async function resolveStoredValues(
         input,
         values,
         company,
-        retain,
+        retain || offered != null,
       );
       patch[rule.tableFieldId] = winner?.table ?? null;
       patch[rule.sourceRowFieldId] = winner?.source ?? null;
@@ -2289,13 +2292,13 @@ async function resolveStoredValues(
         patch[rule.fieldId] = old[rule.fieldId] ?? null;
         continue;
       }
-      const manual = supplied != null && !sameDecimal(supplied, winner?.value);
+      const manual = offered != null && !sameDecimal(offered, winner?.value);
       if (manual) {
         await authorizeOverride(policy.overridePermissionId, company);
         if (winner) {
           const floor = await client.query<{ below: boolean }>(
             'SELECT $1::numeric * 100 < $2::numeric * (100 - $3::int) AS below',
-            [supplied, winner.value, policy.maximumReductionPercent],
+            [offered, winner.value, policy.maximumReductionPercent],
           );
           if (floor.rows[0]?.below)
             throw failure(
@@ -2305,7 +2308,7 @@ async function resolveStoredValues(
             );
         }
       }
-      patch[rule.fieldId] = manual ? supplied : winner!.value;
+      patch[rule.fieldId] = manual ? offered : winner!.value;
       patch[rule.basisFieldId] = manual ? rule.basis.override : winner!.basis;
       patch[rule.actorFieldId] = manual ? actor : null;
       continue;

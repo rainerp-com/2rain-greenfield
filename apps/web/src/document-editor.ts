@@ -70,6 +70,7 @@ import {
   DATE_TIME_VALUE_VERSION,
   SavedDateTimeSchema,
 } from '@north-star/canonical-model';
+import type { CompiledResolvedValue } from '../../../packages/canonical-model/src/line-totals.js';
 import { figuresArgument } from './list-declaration.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
 import { operationMessageRef } from './gateway-error-codes.js';
@@ -3771,7 +3772,7 @@ function plan(
   view: RequestRuntimeView,
   surfaces: readonly CompiledSurfaceDefinition[],
   buffer: Buffer,
-  dated: readonly import('../../../packages/canonical-model/src/line-totals.js').CompiledResolvedValue[],
+  dated: readonly CompiledResolvedValue[],
 ): SaveStep[] {
   const definition = buffer.definition;
   const steps: SaveStep[] = [];

@@ -25,6 +25,7 @@ import {
 } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 
 const ns = 'northstar.app';
@@ -457,7 +458,9 @@ test(
         bulk,
       );
       assert.deepEqual(
-        evidence(await update(first, { ordered_quantity: '12' })),
+        evidence(
+          await update(first, { ordered_quantity: '12', unit_price: '11.00' }),
+        ),
         bulk,
       );
       for (const [field, value] of [
@@ -592,6 +595,22 @@ test(
       );
       const later = await header('CAD', '2020-04-18');
       assert.equal(evidence(await create(later.recordId, '4'))[0], '11');
+      await seedBusinessCalendar(fixture.pool, {
+        tenantId: fixture.app.runtime.identity.tenantId,
+        timeZone: 'America/Edmonton',
+        boundary: '04:00',
+      });
+      for (const [utc, expected] of [
+        ['2020-04-18T05:59:59.000Z', '7'],
+        ['2020-04-18T06:00:00.000Z', '11'],
+      ] as const) {
+        const datedOrder = await header('CAD', utc);
+        assert.equal(
+          evidence(await create(datedOrder.recordId, '4'))[0],
+          expected,
+          'instant was not captured as the company civil date',
+        );
+      }
       const twin = await list(
         'TWIN',
         'cad',

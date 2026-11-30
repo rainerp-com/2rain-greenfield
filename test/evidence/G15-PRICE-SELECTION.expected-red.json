@@ -78,8 +78,8 @@
       "name": "g15-header-preview-echo",
       "claim": "Typing the resolved price on an override restores its automatic basis.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "const manual = supplied != null && !sameDecimal(supplied, winner?.value);",
-      "replacement": "const manual = supplied != null && (wasOverride || !sameDecimal(supplied, winner?.value));",
+      "original": "const manual = offered != null && !sameDecimal(offered, winner?.value);",
+      "replacement": "const manual = offered != null && (wasOverride || !sameDecimal(offered, winner?.value));",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
