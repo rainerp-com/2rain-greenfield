@@ -3107,12 +3107,7 @@ function resolvePostingFamilies(
         `posting family ${key} declares no posting role`,
       );
     }
-    // The source entity and, for a companion family, the source LINE entity
-    // must exist in the compiled release even though execution does not read
-    // their ids: a family naming a source the release does not carry is not
-    // executable. These are assertions, not stored values -- an earlier version
-    // stored both and consumed neither, which implied a generic source port
-    // that does not exist. Building one is `PUR-2b`'s work, not a field here.
+    // The legacy approval carries the released source and line types.
     uniqueEntity(declaration.sourceEntitySuffix);
     const companionDeclaration = declaration.companion;
     const sourceLineEntityId = uniqueEntity(

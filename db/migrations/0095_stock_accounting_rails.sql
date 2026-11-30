@@ -39,8 +39,7 @@ DO $$ DECLARE tab text; BEGIN
     EXECUTE format('ALTER TABLE platform.%I FORCE ROW LEVEL SECURITY',tab);
     EXECUTE format('REVOKE ALL ON platform.%I FROM PUBLIC,north_star_runtime,north_star_module_runtime',tab);
     EXECUTE format('CREATE TRIGGER immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.%I
-      FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.inventory_document_immutable()',tab);
-  END LOOP; END $$;
+      FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.inventory_document_immutable()',tab); END LOOP; END $$;
 
 -- Legacy compensation can refer to a physical movement that predates facts, and can be partial.
 -- X9 full returns retain their own scoped FK and single-use constraint.
@@ -56,6 +55,10 @@ ALTER TABLE platform.inventory_movement_facts
     OR (effect='return' AND reversal_of_movement_id IS NOT NULL AND quantity_delta>0)
     OR (effect IN ('receipt','shipment','adjustment','count','correction','transferIn','transferOut') AND disposition='quantityOnly'
       AND cost_object_record_id IS NULL AND (quantity_delta<>0 OR effect IN ('count','correction'))));
+-- A transfer alone has two effects on the same source line. Preserve the original
+-- source-line uniqueness for documents and for each other legacy family.
+CREATE UNIQUE INDEX inventory_one_source_line ON platform.inventory_movement_facts
+  (tenant_id,environment_id,company_id,transaction_id,source_line_id) WHERE effect<>'transferIn';
 DROP INDEX platform.inventory_one_movement_return;
 CREATE UNIQUE INDEX inventory_one_movement_return ON platform.inventory_movement_facts
   (tenant_id,environment_id,company_id,reversal_of_movement_id) WHERE effect='return';
@@ -85,6 +88,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   PERFORM FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c) AND books_start IS NOT NULL FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'stockAccounting.unavailable'; END IF;
   PERFORM pg_advisory_xact_lock(north_star_internal.stock_cutover_key(t,e,c));
+  IF EXISTS (SELECT FROM platform.stock_accounting_companies b WHERE
+    (b.tenant_id,b.environment_id,b.company_id,b.asset_account,b.clearing_account)=(t,e,c,asset,clearing)) THEN RETURN; END IF;
   IF NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid=format('north_star_module.%I',movement_table)::regclass
     AND tgfoid='north_star_internal.stock_movement_complete()'::regprocedure AND tgdeferrable AND tginitdeferred AND tgenabled IN ('O','A'))
     THEN RAISE EXCEPTION 'stockAccounting.unavailable'; END IF;
@@ -94,8 +99,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       AND cl.relnamespace='north_star_module'::regnamespace LOOP
     EXECUTE format('SELECT EXISTS (SELECT FROM north_star_module.%I WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3))',
       movement_table) INTO used USING t,e,c;
-    IF used THEN RAISE EXCEPTION 'stockAccounting.nonEmpty'; END IF;
-  END LOOP;
+    IF used THEN RAISE EXCEPTION 'stockAccounting.nonEmpty'; END IF; END LOOP;
   PERFORM FROM platform.ledger_accounts WHERE (tenant_id,environment_id,company_id)=(t,e,c)
     AND account_id IN (asset,clearing) ORDER BY account_id FOR SHARE;
   IF (SELECT count(*) FROM platform.ledger_accounts a WHERE (a.tenant_id,a.environment_id,a.company_id)=(t,e,c)
@@ -115,8 +119,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   INSERT INTO platform.ledger_origin_accounts VALUES(t,e,c,asset),(t,e,c,clearing);
   INSERT INTO platform.stock_accounting_companies VALUES(t,e,c,asset,clearing,r);
   -- A lock alone is invisible to a writer on an older repeatable snapshot.
-  UPDATE platform.ledger_companies SET books_start=books_start WHERE (tenant_id,environment_id,company_id)=(t,e,c);
-END $$;
+  UPDATE platform.ledger_companies SET books_start=books_start WHERE (tenant_id,environment_id,company_id)=(t,e,c); END $$;
 
 CREATE FUNCTION north_star_internal.stock_route_permitted(r uuid,op jsonb,c uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -132,17 +135,14 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
           AND (g.permission_id,g.resource_id)=(need,op#>>'{stockBinding,familyId}'))))
 $$;
 CREATE FUNCTION platform.stock_check_fresh(c uuid,effect text,grant_key uuid) RETURNS void
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-BEGIN
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   IF EXISTS (SELECT FROM platform.stock_accounting_companies b WHERE (tenant_id,environment_id,company_id)=
     (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)
     AND EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(b.release_id,
       'northstar.compiler:projection-family.operation-catalog')->'operations') op WHERE op ? 'stockBinding'
       AND north_star_internal.stock_route_permitted(b.release_id,op,c))) THEN
     IF effect IS DISTINCT FROM 'transfer' THEN RAISE EXCEPTION 'stockAccounting.valuedRefused'; END IF;
-    IF grant_key IS NULL THEN RAISE EXCEPTION 'stockAccounting.approvalRequired'; END IF;
-  END IF;
-END $$;
+    IF grant_key IS NULL THEN RAISE EXCEPTION 'stockAccounting.approvalRequired'; END IF; END IF; END $$;
 
 CREATE FUNCTION north_star_internal.stock_movement_complete() RETURNS trigger
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -160,16 +160,14 @@ DECLARE t uuid:=NEW.tenant_id; e uuid:=NEW.environment_id; c uuid:=NEW.legal_ent
         AND p.written_xact=pg_current_xact_id() AND m.effect IN ('transferIn','transferOut')
         AND m.disposition='quantityOnly' AND o.disposition='neutralTransfer')
     THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;
-  RETURN NULL;
-END $$;
+  RETURN NULL; END $$;
 -- Install on already materialized parents. PostgreSQL clones row triggers to their partitions.
 DO $$ DECLARE rel regclass; BEGIN
   FOR rel IN SELECT tr.tgrelid FROM pg_trigger tr JOIN pg_class cl ON cl.oid=tr.tgrelid
     WHERE tr.tgfoid='north_star_internal.reserve_inventory_movement_effect()'::regprocedure
       AND NOT cl.relispartition AND cl.relnamespace='north_star_module'::regnamespace LOOP
     EXECUTE format('CREATE CONSTRAINT TRIGGER stock_movement_complete AFTER INSERT ON %s DEFERRABLE INITIALLY DEFERRED
-      FOR EACH ROW EXECUTE FUNCTION north_star_internal.stock_movement_complete()',rel);
-  END LOOP; END $$;
+      FOR EACH ROW EXECUTE FUNCTION north_star_internal.stock_movement_complete()',rel); END LOOP; END $$;
 
 CREATE FUNCTION platform.stock_attest_legacy(g uuid,t uuid,e uuid,c uuid,p uuid,h uuid,r uuid,f bigint,op text,ch text,image jsonb)
 RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -181,7 +179,7 @@ CREATE FUNCTION platform.stock_finish_legacy(g uuid,inv uuid,tx uuid) RETURNS vo
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
   a platform.inventory_legacy_grants; route jsonb; storage jsonb; ent jsonb; cols jsonb; row_image jsonb;
-  image jsonb; line jsonb; source_key text; effect text; n integer:=0; enrolled boolean; BEGIN
+  header_table text; source_live boolean; image jsonb; line jsonb; source_key text; effect text; n integer:=0; enrolled boolean; BEGIN
   SELECT approval.* INTO a FROM platform.inventory_legacy_grants approval JOIN platform.active_release_pointers p
     USING (tenant_id,environment_id,release_id,fence)
     WHERE (approval.tenant_id,approval.environment_id,approval.grant_id,approval.principal_id)=
@@ -200,6 +198,10 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   PERFORM platform.stock_check_fresh(a.company_id,effect,g);
   SELECT EXISTS (SELECT FROM platform.stock_accounting_companies WHERE (tenant_id,environment_id,company_id)=(t,e,a.company_id)) INTO enrolled;
   storage:=north_star_internal.ledger_release_projection(a.release_id,'northstar.compiler:projection-family.storage-target');
+  SELECT v->>'physicalTableName' INTO STRICT header_table FROM jsonb_array_elements(storage->'entities') v WHERE v->>'entityId'=route#>>'{stockBinding,familyId}';
+  EXECUTE format('SELECT EXISTS (SELECT FROM north_star_module.%I WHERE (tenant_id,environment_id,legal_entity_id,record_id,revision)=($1,$2,$3,$4,$5)
+    AND archived_at IS NULL)',header_table) INTO source_live USING t,e,a.company_id,(image->>'record')::uuid,(image->>'revision')::bigint+1;
+  IF NOT source_live THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;
   SELECT v INTO STRICT ent FROM jsonb_array_elements(storage->'entities') v WHERE v ? 'factStorage';
   cols:=ent#>'{factStorage,fieldColumns}';
   INSERT INTO platform.inventory_legacy_posts(tenant_id,environment_id,company_id,transaction_id,movement_table,grant_id,invocation_id)
@@ -226,8 +228,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       (image->>'effectiveAt')::timestamptz,(row_image->>(cols->>'recordedAt'))::timestamptz,(row_image->>'business_period')::date,
       (line->>'reversal')::uuid);
     image:=jsonb_set(image,'{lines}',(image->'lines')-source_key);
-    n:=n+1;
-  END LOOP;
+    n:=n+1; END LOOP;
   IF n=0 OR image->'lines'<>'{}'::jsonb THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;
   IF enrolled THEN
     IF NOT EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id,c.environment_id,c.company_id)=(t,e,a.company_id)
@@ -239,9 +240,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
         OR count(DISTINCT m.location_id)<>2 OR count(m.reversal_of_movement_id)<>0)
       THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;
     INSERT INTO platform.stock_accounting_obligations VALUES(t,e,a.company_id,tx);
-    INSERT INTO platform.stock_accounting_outcomes VALUES(t,e,a.company_id,tx,'neutralTransfer');
-  END IF;
-END $$;
+    INSERT INTO platform.stock_accounting_outcomes VALUES(t,e,a.company_id,tx,'neutralTransfer'); END IF; END $$;
 
 CREATE FUNCTION north_star_internal.stock_legacy_receipt() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
@@ -249,7 +248,10 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
       USING (tenant_id,environment_id,principal_id,release_id) JOIN platform.trust_action_invocations i USING(tenant_id,environment_id,invocation_id)
     WHERE (a.grant_id,s.invocation_id,s.action_id,s.mutation_result->>'transactionId')=
       (NEW.grant_id,NEW.invocation_id,current_setting('north_star.creation_action',true),NEW.transaction_id::text)
-      AND i.outcome='SUCCEEDED' AND i.channel=a.channel AND i.execution_principal_id=a.principal_id AND a.human_id=
+      AND EXISTS (SELECT FROM platform.trust_business_change_documents d WHERE
+        (d.tenant_id,d.environment_id,d.invocation_id,d.record_id,d.revision)=(a.tenant_id,a.environment_id,s.invocation_id,
+          a.reviewed->>'record',(a.reviewed->>'revision')::bigint+1))
+      AND i.action_id=s.action_id AND i.outcome='SUCCEEDED' AND i.channel=a.channel AND i.execution_principal_id=a.principal_id AND a.human_id=
         coalesce(i.approving_human_id,CASE WHEN i.execution_principal_kind='HUMAN' THEN i.execution_principal_id END)
       AND (SELECT array_agg(m.movement_id ORDER BY m.movement_id) FROM platform.inventory_movement_facts m WHERE
         (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.transaction_id))
@@ -264,7 +266,7 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); answer jsonb; BEGIN
   IF north_star_internal.inventory_valued_route(op,c,r) IS NULL THEN RETURN NULL; END IF;
   SELECT CASE WHEN bool_or(CASE WHEN m.effect IN ('issue','return') THEN
-      a.grant_id IS NULL OR NOT north_star_internal.inventory_cost_matches(a,m)
+      a.grant_id IS NULL OR north_star_internal.inventory_cost_matches(a,m) IS DISTINCT FROM true
     ELSE legacy.grant_id IS NULL OR legacy.operation_id<>m.operation_id OR m.disposition<>'quantityOnly' END) THEN NULL ELSE
     coalesce(jsonb_object_agg(m.movement_id,CASE WHEN m.disposition='quantityOnly' THEN 'null'::jsonb ELSE north_star_internal.inventory_frozen_cost(m) END),'{}') END
     INTO answer FROM platform.inventory_movement_facts m LEFT JOIN platform.inventory_document_grants a

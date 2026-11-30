@@ -350,11 +350,17 @@ test(
         await t.test(
           'the fact table independently refuses a second mirror',
           async () => {
+            const {
+              rows: [{ columns }],
+            } = await pool.query(
+              `SELECT string_agg(quote_ident(attname),',' ORDER BY attnum) AS columns FROM pg_attribute
+                WHERE attrelid='platform.inventory_movement_facts'::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
+            );
             await assert.rejects(
-              pool.query(`INSERT INTO platform.inventory_movement_facts
-            SELECT (jsonb_populate_record(NULL::platform.inventory_movement_facts,to_jsonb(m)||jsonb_build_object(
-              'movement_id',gen_random_uuid(),'transaction_id',gen_random_uuid()))).*
-            FROM platform.inventory_movement_facts m WHERE effect='return' LIMIT 1`),
+              pool.query(`INSERT INTO platform.inventory_movement_facts (${columns})
+                SELECT ${columns} FROM (SELECT (jsonb_populate_record(NULL::platform.inventory_movement_facts,to_jsonb(m)||jsonb_build_object(
+                  'movement_id',gen_random_uuid(),'transaction_id',gen_random_uuid()))).*
+                FROM platform.inventory_movement_facts m WHERE effect='return' LIMIT 1) another_mirror`),
               { code: '23505', constraint: 'inventory_one_movement_return' },
               'duplicate movement mirror was accepted',
             );

@@ -97,7 +97,7 @@
       "claim": "Authoring a second binding on a document-posting operation must refuse the release.",
       "file": "packages/canonical-model/src/stock-accounting.ts",
       "original": "  if (op.documentPosting !== undefined) return 'exclusivePostingBinding';",
-      "replacement": "  // Fault: admit the sibling posting declaration.",
+      "replacement": "  if (op.documentPosting !== undefined) return;",
       "test": {
         "files": ["test/compiler/document-posting.test.ts"],
         "namePattern": "X22 refuses a journal operation carrying a second stock binding"
