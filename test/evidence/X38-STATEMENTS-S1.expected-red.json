@@ -163,6 +163,24 @@
           "expected": "an overflowing total must be withheld"
         }
       ]
+    },
+    {
+      "name": "x38-report-lineage",
+      "claim": "The grouped accounting source retains every verified originating query.",
+      "file": "packages/canonical-model/src/open-item-detail.ts",
+      "original": ") === canonicalize(details.map(agingReportSource))",
+      "replacement": ") !== ''",
+      "test": {
+        "files": ["test/unit/open-item-detail.test.ts"],
+        "namePattern": "the released population includes every receivable for its typed counterparty"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-detail.test.ts",
+          "name": "the released population includes every receivable for its typed counterparty",
+          "expected": "a report must retain complete released source lineage"
+        }
+      ]
     }
   ]
 }

@@ -796,32 +796,52 @@ async function renderSurfaceRuntimeWithDataInContext(
             reportCompany,
           )
         : ({ kind: 'unavailable' } as const);
+    const companyOption = workspaceContext?.options.find(
+      (option) => option.recordId === reportCompany,
+    );
+    const accountContext =
+      workspaceContext && companyOption
+        ? {
+            ...workspaceContext,
+            selectedRecordId: companyOption.recordId,
+            targetSurfaceId: selection.selected.surfaceId,
+            parameterId:
+              binding.query.legalEntityScope?.operand.parameterId ??
+              'collectionCompany',
+            preservedParameters: [],
+          }
+        : null;
     return renderSelectedSurface(
       view,
       selection,
       {
         status: 'READY',
         records: [],
-        reportHtml: openItemAccountsHtml(result, url, (entity, id) => {
-          const target = selection.surfaces.find(
-            (s) =>
-              s.surfaceRole === 'record' &&
-              s.lifecycle === 'active' &&
-              surfaceSourceEntityId(view, s) === entity,
-          );
-          return target && reportCompany
-            ? surfaceHref(target, id, false, {
-                view,
-                legalEntitySelection: [reportCompany],
-              })
-            : null;
-        }),
+        reportHtml: openItemAccountsHtml(
+          result,
+          url,
+          (entity, id) => {
+            const target = selection.surfaces.find(
+              (s) =>
+                s.surfaceRole === 'record' &&
+                s.lifecycle === 'active' &&
+                surfaceSourceEntityId(view, s) === entity,
+            );
+            return target && reportCompany
+              ? surfaceHref(target, id, false, {
+                  view,
+                  legalEntitySelection: [reportCompany],
+                })
+              : null;
+          },
+          companyOption?.label,
+        ),
       },
       feedback,
       [],
       result.kind === 'accounts' ? 200 : result.kind === 'narrow' ? 422 : 404,
       legalEntitySelection,
-      workspaceContext,
+      accountContext,
     );
   }
   if (selection.selected.report) {

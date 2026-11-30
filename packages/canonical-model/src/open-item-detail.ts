@@ -324,7 +324,7 @@ export function declaredOpenItemDetails(
 export const OPEN_ITEM_AGING_PROFILE = 'open-item-aging/v1';
 export function agingReportSource(binding: RegisteredOpenItemDetail) {
   return {
-    queryId: binding.surfaceId.replace(':surface.', ':query.open_item_aging_'),
+    queryId: openItemAgingQueryId(binding.surfaceId),
     profile: OPEN_ITEM_AGING_PROFILE,
     sourceQueryId: binding.queryId,
     sourceQueryIds: [
@@ -368,6 +368,9 @@ export function openItemCatalogMatches(def: unknown, catalog: unknown) {
 
 export function openItemDetailQueryId(surfaceId: string) {
   return surfaceId.replace(':surface.', ':query.open_item_detail_');
+}
+export function openItemAgingQueryId(surfaceId: string) {
+  return surfaceId.replace(':surface.', ':query.open_item_aging_');
 }
 export function hasOpenItemAccounts(def: unknown) {
   return (

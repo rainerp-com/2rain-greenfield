@@ -1,4 +1,8 @@
-import { bindOpenItemDetail } from './open-item-detail.js';
+import {
+  bindOpenItemDetail,
+  openItemDetailQueryId,
+  openItemAgingQueryId,
+} from './open-item-detail.js';
 import { reportBindingProblem } from './declared-report.js';
 import { normalizeBillingPlan } from './billing-normalization.js';
 import { dateTimeConsumerRefusal } from './date-time-field.js';
@@ -1472,6 +1476,14 @@ function validateSemantics(
             throw new Error(
               'An account List reads its counterparty collection.',
             );
+          if (
+            packageRevision.queries.some(
+              (q) =>
+                q.queryId === openItemDetailQueryId(surface.surfaceId) ||
+                q.queryId === openItemAgingQueryId(surface.surfaceId),
+            )
+          )
+            throw new Error('An account query ID is already registered.');
           bindOpenItemDetail(packageRevision, surface.openItemAccount);
         } catch (error) {
           diagnostics.push(

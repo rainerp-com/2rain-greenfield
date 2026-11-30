@@ -10,6 +10,7 @@ export function openItemAccountsHtml(
   result: OpenItemAccountsResult,
   url: URL,
   link: (entity: string, id: string) => string | null,
+  companyLabel?: string,
 ) {
   if (result.kind !== 'accounts')
     return (
@@ -19,7 +20,9 @@ export function openItemAccountsHtml(
     );
   const { accounts, horizon } = result;
   const context =
-    '<p>Declared open items · ' +
+    '<p>' +
+    h(companyLabel ?? result.coverage.company) +
+    ' · Declared open items · ' +
     h(horizon.businessDate) +
     ' · ' +
     h(horizon.zone) +
@@ -99,7 +102,7 @@ export function openItemAccountsHtml(
         )
         .join('') +
       '</dl>' +
-      '<table><caption>Items explaining the balance</caption><thead><tr><th>Document</th><th>Issued</th><th>Due</th><th>Original</th><th>Applied</th><th>Still open</th></tr></thead><tbody>' +
+      '<table><caption>Items explaining the balance</caption><thead><tr><th>Document</th><th>Document date</th><th>Due</th><th>Original</th><th>Applied</th><th>Still open</th></tr></thead><tbody>' +
       details
         .map((r) => {
           const target = link(r.entityId, r.recordId),

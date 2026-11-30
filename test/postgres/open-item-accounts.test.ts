@@ -305,6 +305,22 @@ test(
                   .map((c) => c.value),
                 ['690.00', '100.00', '590.00', '450.00'],
               );
+              const customerExport = await app.runtime.entry.run(
+                manager,
+                (view) =>
+                  app.runtime.queryGateway.invokeGrouped(view, {
+                    queryId: reportQueryId,
+                    company: northCompany,
+                    parameters: {},
+                    pageSize: 50,
+                    export: { resultDigest: report.resultDigest },
+                  }),
+              );
+              assert.deepEqual(
+                customerExport,
+                { kind: 'unavailable' },
+                'declared-only coverage cannot issue customer output',
+              );
               const url = new URL('/', app.baseUrl);
               url.searchParams.set('surface', balanceSurface);
               url.searchParams.set('collectionCompany', northCompany);
@@ -525,6 +541,16 @@ test(
                 await run(),
                 { kind: 'unavailable' },
                 'a hidden credit must withhold the account',
+              );
+              assert.equal(
+                await app.runtime.entry.run(manager, (view) =>
+                  app.runtime.queryGateway.previewReport(
+                    view,
+                    reportQueryId,
+                    northCompany,
+                  ),
+                ),
+                false,
               );
             },
           );
