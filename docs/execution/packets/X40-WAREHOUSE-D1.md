@@ -4,7 +4,8 @@
 - Review of `e98a34e67` returned **FIX**. [D1 review](/home/rvham/2rain-missions/X40-D1-review.result.txt)
 - F1 — An empty archived bin leaves figures intact. A fact or hold on an archived member withholds its dependent figures for that item and company. The `retain-archived-contributor` control drops archived members and exposes the understated total.
 - F1 fixture — The governed archive retires the empty bin. Stocked historical data is reproduced directly because the active movement reference restricts a governed archive.
-- F2 — The subtree declaration names the draft state that permits an empty related balance. A missing active balance withholds Reserved and Available.
+- F2 fix round 2 — Rooted and All stock reads exclude holds in the declared draft state before summing balances. With 6 usable and two balances of 2, one active and one stale draft, both reads show 2 Reserved and 4 Available. Removing the active balance withholds both figures.
+- Round 2 evidence at `2923df83c058edb953dd188bf16022179ebb1e2a` — [all five PostgreSQL locations tests passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46335352708). [All seven expected-red controls reproduced and restored](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46335352711), including `exclude-stale-draft-balance`.
 - F3 — The graph lock uses lowercase tenant and environment UUIDs across entry channels.
 - F4 — The company-directory SHARE lock held by a location writer can delay company writes in other tenants until commit.
 - F5 — A pre-D1 archive can race a move into its target and leave a live child under an archived parent.
