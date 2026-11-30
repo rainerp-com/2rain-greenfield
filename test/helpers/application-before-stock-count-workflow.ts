@@ -26,6 +26,17 @@ export const STOCK_COUNT_PRECEDING_READER =
 let fixture: ReturnType<typeof compileFixture> | undefined;
 let historical: Record<string, unknown> | undefined;
 
+// Last shipped first-party lineage before the Shipment recipient re-baseline.
+export function readBeforeCustomerLinks(path: string) {
+  return JSON.parse(
+    execFileSync(
+      'git',
+      ['show', '22d825a62b25f3e4efdb47db6b6375f409c8e9df:' + path],
+      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+    ),
+  );
+}
+
 /** Isolate earlier surface features on a base with the original stock-count evidence. */
 export function applicationBeforeStockCountWorkflow() {
   return (fixture ??= compileFixture());
@@ -35,16 +46,7 @@ function compileFixture() {
   // These witnesses exercise pre-X14 protocols. Their readers must see the
   // recorded base before Shipment gained a recipient relation and new forms.
   const authored = withoutStockCountWorkflow(
-    JSON.parse(
-      execFileSync(
-        'git',
-        [
-          'show',
-          '22d825a62b25f3e4efdb47db6b6375f409c8e9df:apps/web/release/app.authored.json',
-        ],
-        { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
-      ),
-    ),
+    readBeforeCustomerLinks('apps/web/release/app.authored.json'),
   );
   // The compatibility fixtures also predate DOCS-1's optional PO approval
   // dependencies. Keep those reads mandatory for their older query catalogs.

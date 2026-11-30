@@ -24,6 +24,7 @@ import {
   serializeRelease,
 } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { readBeforeCustomerLinks } from '../helpers/application-before-stock-count-workflow.js';
 import { recordedPatch } from '../helpers/customization-patch-record.js';
 import { withArchivedCustomizationRuntime } from '../helpers/archived-runtime-process.js';
 import {
@@ -231,7 +232,11 @@ test(
                   )
                 ).rows;
               const beforeBinding = await patchBytes();
+              // Exercise the Reports upgrade within its recorded lineage.
               const current = {
+                compiledApplication: readBeforeCustomerLinks(
+                  'apps/web/release/app.compiled.json',
+                ),
                 databaseUrl: options.databaseUrl,
                 tenantSlug: options.tenantSlug,
               };

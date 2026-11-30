@@ -6031,7 +6031,10 @@ function composedApplicationWithoutInventoryForTransition(): Record<
       ),
       'purchasing',
     ),
-    salesModuleDefinition(APPLICATION_NAMESPACE),
+    salesModuleDefinition(
+      APPLICATION_NAMESPACE,
+      `${APPLICATION_NAMESPACE}:entity.party`,
+    ),
     'sales',
   );
   // SALES-EXTRAS: a read model over a query Inventory took goes with it
