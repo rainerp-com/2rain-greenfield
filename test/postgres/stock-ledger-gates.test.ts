@@ -277,23 +277,31 @@ test('X22 stock-to-ledger admission', async (t) => {
               'SELECT pg_current_xact_id()::text AS xid',
             )
           ).rows[0]!.xid;
-          await assert.rejects(
+          const withClaim = (xid: string | null, planDigest: string) =>
             attempt(async () => {
               await db.query(
                 'CREATE TABLE north_star_internal.fixture_origin (LIKE north_star_internal.ledger_claimed_origins)',
               );
               await db.query(
-                'INSERT INTO north_star_internal.fixture_origin VALUES ($1,$2,$3,$4,$5,NULL,$6)',
-                [...scope, released, prior, digest],
+                'INSERT INTO north_star_internal.fixture_origin VALUES ($1,$2,$3,$4,coalesce($5::xid8,pg_current_xact_id()),NULL,$6)',
+                [...scope, released, xid, planDigest],
               );
               await db.query(
                 'CREATE OR REPLACE VIEW north_star_internal.ledger_claimed_origins AS SELECT * FROM north_star_internal.fixture_origin',
               );
               return write('posting', { instant }, lines, evidence);
-            }),
+            });
+          await assert.rejects(
+            withClaim(prior, digest),
             /ledger\.originClaimRequired/u,
             'the writer accepted a prior transaction claim',
           );
+          await assert.rejects(
+            withClaim(null, '0'.repeat(64)),
+            /ledger\.originClaimRequired/u,
+            'the writer accepted a claim for different legs',
+          );
+          assert.equal((await withClaim(null, digest)).rowCount, 1);
         },
       );
       assert.deepEqual(
