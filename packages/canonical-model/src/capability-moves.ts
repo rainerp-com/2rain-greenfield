@@ -13,13 +13,13 @@
  * refuses, as an early error, a capability-declared transition that shares an
  * approved transition's edge.
  *
- * Operation-catalog floor 21 (family top + 1 on this branch; renumbered at
+ * Operation-catalog floor 22 (family top + 1 on this branch; renumbered at
  * merge): an older reader would ignore the declaration and let an undeclared
  * capability move an approved lifecycle, so it refuses the release instead.
  * Presence is decided from the declaration (`declaresCapabilityMoves`), never
  * from a floor.
  */
-export const CAPABILITY_MOVE_OPERATION_READER = 21;
+export const CAPABILITY_MOVE_OPERATION_READER = 22;
 
 /** A capability moved a record by an edge its operation does not declare. */
 export const CAPABILITY_MOVE_UNDECLARED = 'MODULE_CAPABILITY_MOVE_UNDECLARED';

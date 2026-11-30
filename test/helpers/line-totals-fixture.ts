@@ -205,8 +205,8 @@ let bindings: readonly unknown[] = [];
  * The first-party base with the two patches applied, as a tenant builds it.
  * `shared`: the contract and its lines are shared by every company.
  */
-export function patchedAuthored(shared = false): Authored {
-  const key = shared ? 'shared' : 'owned';
+export function patchedAuthored(shared = false, counted = false): Authored {
+  const key = `${shared ? 'shared' : 'owned'}${counted ? '-counted' : ''}`;
   if (!applied.has(key)) {
     const base = withoutCapabilityMoves(
       withoutDocumentPosting(
@@ -218,9 +218,19 @@ export function patchedAuthored(shared = false): Authored {
     const result = customization.applyCustomizationPatches(
       base,
       [
-        shared
-          ? { ...contractType, companyOwnership: 'tenantShared' }
-          : contractType,
+        {
+          ...contractType,
+          ...(shared ? { companyOwnership: 'tenantShared' } : {}),
+          // G13 fix round (B2): how many lines a contract may hold.
+          ...(counted
+            ? {
+                fields: [
+                  ...contractType.fields,
+                  { label: 'Allowed lines', type: 'number' },
+                ],
+              }
+            : {}),
+        },
         lineTable,
       ].map((patch) => customization.CustomizationPatchSchema.parse(patch)),
     );
@@ -268,6 +278,11 @@ export interface RentalOptions {
   /** A line validation that reads the contract through its parent link. */
   readonly pathValidation?: boolean;
   /**
+   * G13 fix round (B2): the contract counts its lines and a rule holds the
+   * count within the contract's allowed lines (`allowed_lines >= line_count`).
+   */
+  readonly lineCount?: boolean;
+  /**
    * For a record-template test: template columns carry no decimal, so the
    * amount's operands default when blank (one day at 40.00) and a member line
    * still derives an amount. The binding itself is activated through the
@@ -293,8 +308,27 @@ export const itemNotContractName = rule(
 );
 
 /** The patched package with the ADR-0094 declarations injected. */
+export const LINE_COUNT = h('line_count');
+export const ALLOWED_LINES = h('allowed_lines');
+
+/** B2: the contract's line count stays within its allowed lines. */
+export const lineCountRule = {
+  ...rule(
+    'within_allowed',
+    ALLOWED_LINES,
+    'This contract holds more lines than it allows.',
+    comparison(field(ALLOWED_LINES), 'greaterThanOrEqual', field(LINE_COUNT)),
+  ),
+  ruleId: `${NS}:validation.custom_rental_contract_within_allowed`,
+  targetId: CONTRACT,
+  boundOperationIds: [op('create'), op('update')],
+};
+
 export function rentalContractAuthored(options: RentalOptions = {}): Authored {
-  const authored = patchedAuthored(options.shared === true);
+  const authored = patchedAuthored(
+    options.shared === true,
+    options.lineCount === true,
+  );
   if (options.createOnly !== false)
     authored.createOnlyFields = [currencyCreateOnly];
   if (options.derive !== false)
@@ -312,6 +346,25 @@ export function rentalContractAuthored(options: RentalOptions = {}): Authored {
     ];
   if (options.rollup !== false)
     authored.rollups = [totalRollup(options.maximumLines ?? 1_000)];
+  if (options.lineCount) {
+    authored.rollups = [
+      ...((authored.rollups as unknown[] | undefined) ?? []),
+      {
+        schemaVersion: 'v6',
+        fieldId: LINE_COUNT,
+        entityId: CONTRACT,
+        label: 'Line count',
+        relationId: PARENT,
+        operator: 'count',
+        maximumLines: options.maximumLines ?? 1_000,
+        materialize: 'onRead',
+      },
+    ];
+    authored.formulaRules = [
+      ...((authored.formulaRules as unknown[] | undefined) ?? []),
+      lineCountRule,
+    ];
+  }
   if (options.validations !== false)
     authored.formulaRules = [
       ...((authored.formulaRules as unknown[] | undefined) ?? []),

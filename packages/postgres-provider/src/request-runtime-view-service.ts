@@ -22,6 +22,8 @@ import {
 import {
   lineTotalsReaderFloors,
   DATE_MATHS_OPERATION_READER,
+  FILTERED_AGGREGATE_OPERATION_READER,
+  FILTERED_AGGREGATE_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
@@ -1142,40 +1144,41 @@ function definitionFromSnapshotRows(
   // X3: the transition-guard reader tops the ladder (A11).
   const transitionGuards = hasTransitionGuards(declarations.definition);
   if (
-    // X7: date maths tops the ladder.
-    // X30: a move approval tops the ladder.
-    // X30 (X17): a declared capability move tops it.
+    // X30: a move approval tops the ladder; X30 (X17): a declared capability move tops it.
+    // X7: date maths tops the ladder; G13 (an aggregate gate) tops it.
     declaresCapabilityMoves(declarations.definition)
       ? operationFloor !== CAPABILITY_MOVE_OPERATION_READER
       : moveApprovals
         ? operationFloor !== MOVE_APPROVAL_OPERATION_READER
-        : lineTotals.dateMaths
-          ? operationFloor !== DATE_MATHS_OPERATION_READER
-          : hasBookingClasses(operation.payload)
-            ? operationFloor !== BOOKING_CLASS_OPERATION_READER
-            : transitionGuards
-              ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
-              : // X12: a derived chain's reader is next.
-                lineTotals.chained
-                ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-                : hasOpenItemPostings(declarations.definition)
-                  ? operationFloor !== OPEN_ITEM_POSTING_READER
-                  : documentTaxes
-                    ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-                    : lineTransitions
-                      ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-                      : documentPosting
-                        ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-                        : openItems
-                          ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                          : lineTotals.operation
-                            ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                            : templates
-                              ? operationFloor !==
-                                RECORD_TEMPLATE_OPERATION_READER
-                              : booking
-                                ? operationFloor !== expectedBookingFloor
-                                : operationFloor >= BOOKING_OPERATION_READER
+        : lineTotals.aggregateGates
+          ? operationFloor !== FILTERED_AGGREGATE_OPERATION_READER
+          : lineTotals.dateMaths
+            ? operationFloor !== DATE_MATHS_OPERATION_READER
+            : hasBookingClasses(operation.payload)
+              ? operationFloor !== BOOKING_CLASS_OPERATION_READER
+              : transitionGuards
+                ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
+                : // X12: a derived chain's reader is next.
+                  lineTotals.chained
+                  ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+                  : hasOpenItemPostings(declarations.definition)
+                    ? operationFloor !== OPEN_ITEM_POSTING_READER
+                    : documentTaxes
+                      ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+                      : lineTransitions
+                        ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+                        : documentPosting
+                          ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                          : openItems
+                            ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                            : lineTotals.operation
+                              ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                              : templates
+                                ? operationFloor !==
+                                  RECORD_TEMPLATE_OPERATION_READER
+                                : booking
+                                  ? operationFloor !== expectedBookingFloor
+                                  : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
@@ -1202,17 +1205,20 @@ function definitionFromSnapshotRows(
     isRecord(query.payload) ? query.payload.queries : undefined,
   );
   // X12: the derived-total reader tops the query ladder.
-  const featureFloor = lineTotals.derivedTotals
-    ? DERIVED_TOTAL_QUERY_READER
-    : hasBookingAvailability(query.payload)
-      ? BOOKING_AVAILABILITY_QUERY_READER
-      : lineTotals.query
-        ? ROLLUP_QUERY_READER
-        : optionalDependencies
-          ? OPTIONAL_DEPENDENCY_QUERY_READER
-          : usage
-            ? BOOKING_USAGE_QUERY_READER
-            : 0;
+  // G13: a widened aggregate tops it.
+  const featureFloor = lineTotals.filteredAggregates
+    ? FILTERED_AGGREGATE_QUERY_READER
+    : lineTotals.derivedTotals
+      ? DERIVED_TOTAL_QUERY_READER
+      : hasBookingAvailability(query.payload)
+        ? BOOKING_AVAILABILITY_QUERY_READER
+        : lineTotals.query
+          ? ROLLUP_QUERY_READER
+          : optionalDependencies
+            ? OPTIONAL_DEPENDENCY_QUERY_READER
+            : usage
+              ? BOOKING_USAGE_QUERY_READER
+              : 0;
   if (
     featureFloor
       ? queryFloor !== featureFloor

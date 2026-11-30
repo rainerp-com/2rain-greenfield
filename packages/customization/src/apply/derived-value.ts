@@ -7,6 +7,7 @@ import {
   DEFAULT_MAXIMUM_LINES,
   MAXIMUM_ROLLUP_PRECISION,
 } from '../../../canonical-model/src/line-totals.js';
+import { formulaFieldType } from '../../../canonical-model/src/formula-validation-bindings.js';
 import type { DerivedValueTerm } from '../derived-value.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
@@ -157,16 +158,46 @@ export function addDerivedValue(
           'A field of this record already uses that name.',
         );
       if (value.kind === 'total') {
+        const operator = value.operator ?? 'sum';
+        if ((operator === 'count') !== (value.aggregandFieldId === undefined))
+          return refusal(
+            'CUSTOMIZE_TARGET_NOT_FOUND',
+            operator === 'count'
+              ? 'A count names no field to add up.'
+              : 'Choose the field of the lines to add up or compare.',
+          );
+        // G13: the conditions become the filter, in the validation language.
+        const filter = value.where
+          ? aggregateFilter(authored, value.where)
+          : null;
+        if (typeof filter === 'string')
+          return refusal('CUSTOMIZE_TARGET_NOT_FOUND', filter);
         append('rollups', {
           schemaVersion: 'v6',
           fieldId,
           entityId: patch.entity,
           label: value.label,
           relationId: value.relationId,
-          operator: 'sum',
-          aggregandFieldId: value.aggregandFieldId,
+          operator,
+          ...(value.aggregandFieldId !== undefined
+            ? { aggregandFieldId: value.aggregandFieldId }
+            : {}),
           maximumLines: value.maximumLines ?? DEFAULT_MAXIMUM_LINES,
           materialize: 'onRead',
+          ...(filter ? { filter } : {}),
+          ...(value.window
+            ? {
+                window: {
+                  fieldId: value.window.fieldId,
+                  ...(value.window.from
+                    ? { from: windowEnd(value.window.from) }
+                    : {}),
+                  ...(value.window.to
+                    ? { to: windowEnd(value.window.to) }
+                    : {}),
+                },
+              }
+            : {}),
         });
         return null;
       }
@@ -190,4 +221,103 @@ export function addDerivedValue(
       return null;
     }
   }
+}
+
+type Condition = NonNullable<
+  Extract<
+    Extract<SingleCustomizationPatch, { kind: 'addDerivedValue' }>['value'],
+    { kind: 'total' }
+  >['where']
+>[number];
+
+const node = { schemaVersion: 'v6' } as const;
+
+/**
+ * G13: a total's conditions as one canonical filter (all must hold), each
+ * value typed by the field it is compared with. The compiler's binder
+ * decides whether each field belongs to the counted records.
+ */
+function aggregateFilter(
+  authored: Json,
+  conditions: readonly Condition[],
+): Json | string {
+  const fields = list(authored, 'fields');
+  const field = (fieldId: string) => ({
+    ...node,
+    kind: 'field',
+    fieldId,
+    select: 'value',
+  });
+  const terms: Json[] = [];
+  for (const condition of conditions) {
+    const declared = fields.find(
+      (entry) => entry.fieldId === condition.fieldId,
+    );
+    if (!declared) return `No field ${condition.fieldId} to filter on.`;
+    if (condition.operator === 'present' || condition.operator === 'absent') {
+      const required = {
+        ...node,
+        kind: 'required',
+        operand: field(condition.fieldId),
+      };
+      terms.push(
+        condition.operator === 'present'
+          ? required
+          : { ...node, kind: 'not', term: required },
+      );
+      continue;
+    }
+    if (condition.otherFieldId !== undefined) {
+      terms.push({
+        ...node,
+        kind: 'comparison',
+        operator: condition.operator,
+        left: field(condition.fieldId),
+        right: field(condition.otherFieldId),
+      });
+      continue;
+    }
+    if (condition.value === undefined)
+      return 'A condition compares with a value or another field.';
+    const type = formulaFieldType(
+      declared as Parameters<typeof formulaFieldType>[0],
+      authored as unknown as Parameters<typeof formulaFieldType>[1],
+    );
+    const text = condition.value.trim();
+    const scalar =
+      type?.kind === 'decimal'
+        ? { ...type, value: text }
+        : type?.kind === 'boolean'
+          ? text === 'true' || text === 'false'
+            ? { kind: 'boolean', value: text === 'true' }
+            : null
+          : type?.kind === 'text'
+            ? { kind: 'text', value: condition.value }
+            : type?.kind === 'integer' || type?.kind === 'date'
+              ? { kind: type.kind, value: text }
+              : null;
+    if (!scalar)
+      return `A condition cannot compare ${condition.fieldId} with a value.`;
+    terms.push({
+      ...node,
+      kind: 'comparison',
+      operator: condition.operator,
+      left: field(condition.fieldId),
+      right: { ...node, kind: 'literal', scalar },
+    });
+  }
+  return terms.length === 1 ? terms[0]! : { ...node, kind: 'all', terms };
+}
+
+function windowEnd(end: {
+  readonly fieldId: string;
+  readonly shift?:
+    { readonly unit: string; readonly amount: number } | undefined;
+  readonly inclusive?: boolean | undefined;
+}): Json {
+  return {
+    fieldId: end.fieldId,
+    ...(end.shift && end.shift.amount !== 0 ? { shift: { ...end.shift } } : {}),
+    inclusive: end.inclusive ?? true,
+  };
 }

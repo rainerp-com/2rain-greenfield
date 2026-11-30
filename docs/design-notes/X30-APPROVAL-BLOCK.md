@@ -35,8 +35,8 @@ design read (PROCEED WITH AMENDMENTS) and the lead's rulings X1-X14
   next to the capability, on its operation (the record-state-writers census is a test, not release
   data). The compiled effect carries both resolved (`moves`: transition, record type, state field,
   from, to; `gatedWrites`: record type, field, bound); the catalog parser refuses a malformed one.
-  Presence is `declaresCapabilityMoves(definition)`, never a floor equality; operation rung 21 =
-  top (20) + 1, above the move approval, on all four ladders (renumbered at merge).
+  Presence is `declaresCapabilityMoves(definition)`, never a floor equality; operation rung 22 =
+  the move approval's (21) + 1, above it, on all four ladders (renumbered at merge).
 - **The single state writer (X15):** `assertRecordStateMove` (packages/postgres-provider/src/
   record-state-move.ts) runs under the record's lock in the move's transaction, before (generic: right
   after, same transaction) the UPDATE, for EVERY writer of a machine state column: the generic
@@ -153,7 +153,7 @@ F08-F10 (`test/agent/build-eval-cases.ts`).
 
 ## Reader rung, migration
 
-Operation rung 20 = top (19) + 1, renumbered at merge; tops all four ladders. Presence is
+Operation rung 21 = top (20, G13) + 1, renumbered at merge; tops all four ladders. Presence is
 `declaresMoveApprovals(definition)` (a transition approval or a change approval), never a floor
 equality. Migration 0089; pre-tenant (ADR-0066), no backfill.
 
@@ -166,7 +166,7 @@ declared operation (X9); preserve X10's behaviours; X12: a stored `purchasing_se
 becomes the carried declaration. Stage 3: delete the named code; the migration refuses loudly while
 pending PO approval or amendment rows exist; lower `first-party-names.baseline.json`.
 
-Stage 2 state (2026-11-30): main merged (PR #150 in; 0089, rung 20). X13 holds (accepted as owed for
+Stage 2 state (2026-11-30): main merged (PR #150 in; 0089, rung 20, re-merged after PR #162: rungs 21 and 22). X13 holds (accepted as owed for
 the request-time half: a guard at request time is UX only; the consume-time guard is binding): the move's X3 guard
 runs in the same `prepareMutation` as the consume, after it, so a guard that fails at consumption
 rolls the consumption back (the decision stays APPROVED and moves the record once the guard holds;
