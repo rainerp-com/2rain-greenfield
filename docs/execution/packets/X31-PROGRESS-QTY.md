@@ -1,6 +1,6 @@
 # X31 PROGRESS-QTY s1a · Critical · build tip `d48a8dc36` · migration 0087 · operation rung 18
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46326436323
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46334393458
 
 - Green on `d198b8dc9` for [five files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305221836), [all seven mutation controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305222426) and the [schema snapshot](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305222938). [Migration replay and inventories](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46306004281) passed on `d48a8dc36`.
 - Rule 17. Any declared line measure can supply capacity to multiple target types through their existing header transitions. Repair tickets, distribution and fabrication can use the same declaration. This slice admits stored caps and leaf targets. The scoped reader and first-party conversions follow separately.
