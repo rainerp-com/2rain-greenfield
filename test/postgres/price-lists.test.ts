@@ -1632,7 +1632,14 @@ test(
           timeZone: 'America/Edmonton',
           boundary: '04:00',
         });
-        await fixture.app.runtime.entry.run({ headers: {} }, async (view) => {
+        const {
+          entry,
+          operationGateway,
+          operationMediation,
+          queryGateway,
+          companyCivilDays,
+        } = fixture.app.runtime;
+        await entry.run({ headers: {} }, async (view) => {
           const surfaces = readCompiledSurfaceManifest(view).surfaces;
           const base = surfaces.find(
             (s) => s.surfaceId === ns + ':surface.sales_order_form',
@@ -1675,7 +1682,13 @@ test(
                 surfaces,
                 new URL('http://fixture.local/'),
                 fixture.scope,
-                { ...fixture.app.runtime, clock: () => new Date(at) },
+                {
+                  operationGateway,
+                  operationMediation,
+                  queryGateway,
+                  companyCivilDays,
+                  clock: () => new Date(at),
+                },
                 submission,
               );
               assert.ok(response?.slots, response?.html);
