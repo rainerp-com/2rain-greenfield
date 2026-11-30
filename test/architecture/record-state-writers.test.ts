@@ -18,7 +18,11 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { workflowTransitionTargets } from '../../packages/compiler/src/workflows.js';
+import {
+  KERNEL_MOVED_MACHINES,
+  guardableMachineIds,
+  workflowTransitionTargets,
+} from '../../packages/compiler/src/workflows.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 
 const UPDATE = /UPDATE\s+(?:north_star_module\.|\$\{)/giu;
@@ -87,10 +91,10 @@ interface StateWriter {
 export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
   Object.freeze({
     'packages/postgres-provider/src/module-runtime-interpreter.ts': {
-      updates: 3,
+      updates: 4,
       names: true,
       reason:
-        'transitionRecordState is the generic transition writer and names each move (recordTransitions); updateRecord cannot reach a state field (its input contract excludes it, asserted below); archive and restore write the archive column.',
+        'transitionRecordState names each move (recordTransitions). The updateRecord input contract excludes state fields. Archive and restore write the archive column. After rechecking the preview and live claims, executeLineFill increments only the locked header revision for the trusted tenant, environment and authorized company.',
     },
     'packages/postgres-provider/src/purchasing-order-lifecycle.ts': {
       updates: 2,
@@ -365,6 +369,25 @@ test('every machine another writer moves is refused by recordTransitioned admiss
       `${machineId} is moved outside the generic writer but admission admits it`,
     );
   }
+});
+
+// X3 A2: a transition guard binds only a machine no kernel writer moves; the
+// compiler's list is this census, exactly, so the two cannot drift.
+test('the compiler refuses a guard on exactly the machines the census lists as kernel-moved', () => {
+  const moved = new Set(
+    [
+      ...Object.values(RECORD_STATE_WRITERS),
+      ...Object.values(SQL_STATE_WRITERS),
+    ].flatMap((writer) => writer.machines ?? []),
+  );
+  assert.deepEqual([...KERNEL_MOVED_MACHINES].sort(), [...moved].sort());
+  const guardable = guardableMachineIds(authored);
+  for (const local of moved)
+    assert.equal(
+      guardable.has(`${authored.package.namespace}:machine.${local}`),
+      false,
+      `${local} is moved outside the generic writer but a guard may bind it`,
+    );
 });
 
 test('only the generic transition writer names a move', () => {

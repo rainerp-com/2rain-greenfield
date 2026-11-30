@@ -102,6 +102,17 @@ export interface WorkflowCallSpec {
 }
 
 export type Expectation =
+  | { readonly outcome: 'resourceBlock'; readonly blocked: readonly string[] }
+  | {
+      readonly outcome: 'resourceEligibility';
+      readonly source: 'candidate' | 'related';
+    }
+  | {
+      readonly outcome: 'bookingClass';
+      readonly resource: string;
+      readonly member: string;
+      readonly owner: string;
+    }
   | {
       readonly outcome: 'ratePlan';
       readonly kind: 'time' | 'meter' | 'fixed';
@@ -400,6 +411,18 @@ export const toolBase = {
   fields: [{ label: 'Name', type: 'text' }],
 } as const;
 
+const reservationTypes = (...labels: string[]) => [
+  {
+    kind: 'changeSet',
+    patches: labels.map((label) => ({
+      kind: 'addRecordType',
+      label,
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text' }],
+    })),
+  },
+];
+
 const serviceJobGroupingBase = {
   ...serviceJobAddressBase,
   patches: [
@@ -498,6 +521,65 @@ export const BUILD_CASES: readonly BuildCase[] = [
       dimensions: ['link'],
       groupLink: 'custom_service_job_technician',
       operators: ['count'],
+    },
+  },
+  {
+    id: 'RB01',
+    split: 'dev',
+    category: 'follow-up',
+    request: 'Equipment cannot be booked while its Status is Down.',
+    expect: { outcome: 'resourceBlock', blocked: ['down'] },
+  },
+  {
+    id: 'RB02',
+    split: 'test',
+    category: 'follow-up',
+    request:
+      'Keep equipment marked Down or Held out of new bookings. Ready equipment can still be reserved.',
+    expect: { outcome: 'resourceBlock', blocked: ['down', 'held'] },
+  },
+  {
+    id: 'RE01',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'Only reserve equipment for a visit if its Zone matches the visit’s Zone or Alternate. If both visit fields are blank, no candidate is eligible.',
+    expect: { outcome: 'resourceEligibility', source: 'candidate' },
+  },
+  {
+    id: 'RE02',
+    split: 'test',
+    category: 'follow-up',
+    request:
+      'Suggest equipment for a visit when one of its Qualifications rows has the visit’s Zone. Dispatch may still explicitly reserve a unit without a matching qualification.',
+    expect: { outcome: 'resourceEligibility', source: 'related' },
+  },
+  {
+    id: 'BC01',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'Make Room type a reservable class of Room records. Each Stay owns its reservation. We add individual rooms later.',
+    base: reservationTypes('Room type', 'Room', 'Stay'),
+    expect: {
+      outcome: 'bookingClass',
+      resource: 'custom_room_type',
+      member: 'custom_room',
+      owner: 'custom_stay',
+    },
+  },
+  {
+    id: 'BC02',
+    split: 'test',
+    category: 'follow-up',
+    request:
+      'Make Technician team a reservable class of Technician records. The team itself owns the reservation. Dispatch will enroll technicians after activation.',
+    base: reservationTypes('Technician team', 'Technician'),
+    expect: {
+      outcome: 'bookingClass',
+      resource: 'custom_technician_team',
+      member: 'custom_technician',
+      owner: 'custom_technician_team',
     },
   },
   {
@@ -1832,6 +1914,54 @@ export const VALIDATION_FOLLOWUP_CASES: readonly BuildCase[] = [
       relation: 'location_parent',
     },
   },
+  // G16-LINKED-READS slice 1 (rule 12): a related field on a COMPANY-OWNED
+  // link target, read in the job's own company. Written by hand before any
+  // run; not yet in BUILD_CASES (see the addValidation exception).
+  {
+    id: 'V04',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      {
+        kind: 'changeSet',
+        patches: [
+          {
+            kind: 'addRecordType',
+            label: 'Account',
+            companyOwnership: 'entityOwned',
+            fields: [
+              { label: 'Name', type: 'text' },
+              { label: 'Credit limit', type: 'number' },
+            ],
+          },
+          {
+            kind: 'addRecordType',
+            label: 'Job',
+            companyOwnership: 'entityOwned',
+            fields: [
+              { label: 'Name', type: 'text' },
+              { label: 'Amount', type: 'number' },
+            ],
+          },
+          {
+            kind: 'addLink',
+            entity: entity('custom_job'),
+            target: entity('custom_account'),
+            label: 'Account',
+          },
+        ],
+      },
+    ],
+    request: "A job's amount can't be more than its account's credit limit.",
+    expect: {
+      outcome: 'validation',
+      entity: 'custom_job',
+      field: 'custom_job_amount',
+      checks: ['compareFields'],
+      otherField: 'custom_account_credit_limit',
+      relation: 'custom_job_account',
+    },
+  },
 ];
 
 /**
@@ -1999,6 +2129,193 @@ export const DERIVED_CHAIN_CASES: readonly BuildCase[] = [
     ],
     request:
       'Each order line total is quantity times price. Show the order subtotal and an order total with freight added, and keep the order currency fixed once the order is created.',
+    expect: chainExpect,
+  },
+];
+
+/**
+ * Dated set (2026-11-29, X7-DATE-MATHS, MIGRATION-RULE rule 12): durations
+ * and moved dates in a derived value, for rental, field labour and a sold
+ * item's warranty, written by hand before any live run and NOT part of the
+ * 40 scored; run them with `--cases DM01,DM02,DM03`. Each base is the chain
+ * base (a line table named Lines) plus the line's company-zoned date-times.
+ */
+const dateMathsBase = (
+  type: string,
+  columns: Parameters<typeof chainBase>[3],
+  dateTimes: readonly string[],
+) => {
+  const local = 'custom_' + type.toLowerCase().replaceAll(' ', '_');
+  const base = chainBase(type, [], 'Lines', [
+    { label: 'Item', type: 'text' },
+    ...columns,
+  ]);
+  return {
+    ...base,
+    patches: [
+      ...base.patches,
+      ...dateTimes.map((label) => ({
+        kind: 'addDateTimeField',
+        schemaVersion: 'northstar.date-time-field/v1',
+        target: {
+          kind: 'tenantRecordType',
+          recordTypeId: entity(`${local}_lines`),
+        },
+        fieldId: `${NS}:field.${local}_lines_${label.toLowerCase().replaceAll(' ', '_')}`,
+        label,
+        required: false,
+        zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+      })),
+    ],
+  };
+};
+
+export const DATE_MATHS_CASES: readonly BuildCase[] = [
+  {
+    id: 'DM01',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      dateMathsBase(
+        'Rental contract',
+        [
+          { label: 'Days charged', type: 'decimal', scale: 0 },
+          storedMoney('Daily rate'),
+          storedMoney('Amount'),
+        ],
+        ['Out', 'Back'],
+      ),
+    ],
+    request:
+      'Rental lines record when the equipment goes out and comes back. Work out the days charged from out to back, where a part day counts as a full day, and the amount as days charged times the daily rate. Nobody should type these.',
+    expect: chainExpect,
+  },
+  {
+    id: 'DM02',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      dateMathsBase(
+        'Work order',
+        [
+          { label: 'Hours', type: 'decimal', scale: 2 },
+          storedMoney('Hourly rate'),
+          storedMoney('Labour cost'),
+        ],
+        ['Clock in', 'Clock out'],
+      ),
+    ],
+    request:
+      'Each labour line has a clock-in and a clock-out time. Compute the hours worked to two decimals and the labour cost as hours times the hourly rate.',
+    expect: chainExpect,
+  },
+  {
+    id: 'DM03',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      dateMathsBase(
+        'Sales order',
+        [
+          { label: 'Sold on', type: 'date' },
+          { label: 'Warranty days', type: 'decimal', scale: 0 },
+          { label: 'Warranty end', type: 'date' },
+        ],
+        [],
+      ),
+    ],
+    request:
+      'Each order line has the date it was sold and a number of warranty days. Fill in the warranty end date automatically as the sold date plus the warranty days.',
+    expect: chainExpect,
+  },
+];
+
+// G13: a record and the records that link to it, for filtered and windowed
+// aggregates (count, sum, min, max over a reverse link).
+const linkedBase = (
+  parent: string,
+  parentFields: readonly { label: string; type: string; scale?: number }[],
+  child: string,
+  childFields: readonly {
+    label: string;
+    type: string;
+    scale?: number;
+    required?: boolean;
+  }[],
+) => ({
+  kind: 'changeSet',
+  patches: [
+    {
+      kind: 'addRecordType',
+      label: parent,
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        ...parentFields,
+      ],
+    },
+    {
+      kind: 'addRecordType',
+      label: child,
+      companyOwnership: 'entityOwned',
+      fields: childFields,
+    },
+    {
+      kind: 'addLink',
+      entity: entity('custom_' + child.toLowerCase().replaceAll(' ', '_')),
+      label: parent,
+      target: entity('custom_' + parent.toLowerCase().replaceAll(' ', '_')),
+    },
+  ],
+});
+
+export const FILTERED_AGGREGATE_CASES: readonly BuildCase[] = [
+  {
+    id: 'FA01',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      linkedBase('Job', [], 'Checklist item', [
+        { label: 'Task', type: 'text', required: true },
+        { label: 'Done', type: 'boolean', required: true },
+      ]),
+    ],
+    request:
+      'Each job has checklist items linked to it. Show on the job how many of its checklist items are not done yet.',
+    expect: chainExpect,
+  },
+  {
+    id: 'FA02',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      linkedBase(
+        'Driver',
+        [{ label: 'Week start', type: 'date' }],
+        'Duty log',
+        [
+          { label: 'Status', type: 'text', required: true },
+          { label: 'Hours', type: 'decimal', scale: 2, required: true },
+          { label: 'Log date', type: 'date', required: true },
+        ],
+      ),
+    ],
+    request:
+      'Duty logs link to a driver. On the driver, add up the hours of the logs whose status is Driving and whose log date is in the 7 days from the week start.',
+    expect: chainExpect,
+  },
+  {
+    id: 'FA03',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      linkedBase('Load', [], 'Shipment', [
+        { label: 'Reference', type: 'text', required: true },
+        { label: 'Weight', type: 'decimal', scale: 2, required: true },
+      ]),
+    ],
+    request:
+      'Shipments are linked to a load. Show the load weight as the total weight of its shipments, and also the heaviest shipment.',
     expect: chainExpect,
   },
 ];
@@ -2720,6 +3037,10 @@ export function scoredKinds(c: BuildCase): readonly string[] {
     return [e.measure ? 'addMeasureRevision' : 'addReportRevision'];
   if (e.outcome === 'validation') return ['addValidation'];
   // B01-B06 score one activated rate-plan structure (build-eval: kinds[0]).
+  if (e.outcome === 'resourceBlock') return ['declareResourceBlock'];
+  if (e.outcome === 'resourceEligibility')
+    return ['declareResourceEligibility'];
+  if (e.outcome === 'bookingClass') return ['declareBookingClass'];
   if (e.outcome === 'ratePlan') return ['addRatePlanVersion'];
   if (e.outcome === 'presentation') return ['addPresentationRevision'];
   if (e.outcome === 'documentTax') return ['declareDocumentTax'];
@@ -2763,7 +3084,7 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
     saveListView: noCase('No request saves a filtered or sorted list view.'),
     addMetricCard: noCase('No request adds a metric card to Today.'),
     addValidation: noCase(
-      'V01-V03 are written (VALIDATION_FOLLOWUP_CASES) but not yet in BUILD_CASES.',
+      'V01-V04 are written (VALIDATION_FOLLOWUP_CASES) but not yet in BUILD_CASES.',
     ),
     addCalculatedDisplayField: noCase('No request adds a calculated field.'),
     addPopupActionRevision: noCase('No request adds a record-page button.'),
@@ -2786,7 +3107,7 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       since: '2026-11-29',
       owner: 'X12-DERIVED-CHAINS',
       reason:
-        'D01-D03 are written (DERIVED_CHAIN_CASES) but not yet in BUILD_CASES; they need a capped live run.',
+        'D01-D03 (DERIVED_CHAIN_CASES), DM01-DM03 (DATE_MATHS_CASES, X7) and FA01-FA03 (FILTERED_AGGREGATE_CASES, G13) are written but not yet in BUILD_CASES; they need a capped live run.',
     },
     declareOpenItem: {
       since: '2026-11-29',

@@ -8,7 +8,10 @@ import { z } from 'zod';
  *   computes from same-row inputs and other derived values of the row
  *   (a line amount, a line allowance, a line net).
  * - `total`: a header value that sums one stored decimal of its lines over
- *   one parent-scoped relation, computed on read (a subtotal).
+ *   one parent-scoped relation, computed on read (a subtotal). G13: or
+ *   counts, or takes the smallest or largest, over its lines or the records
+ *   that link to it, counting only those that meet `where` and fall inside
+ *   `window` (open checks, driving hours in the last 14 hours).
  * - `derivedTotal`: a header value computed on read from its totals, stored
  *   decimals and other derived totals (subtotal plus freight).
  * - `createOnly`: a stored field fixed at creation (the currency a total
@@ -41,7 +44,23 @@ export type DerivedValueTerm =
       readonly operator: 'add' | 'subtract' | 'multiply';
       readonly left: DerivedValueTerm;
       readonly right: DerivedValueTerm;
+    }
+  // X7: date maths, placed as the canonical terms (bindLineTotals types them).
+  | {
+      readonly kind: 'duration';
+      readonly unit: 'days' | 'hours' | 'minutes';
+      readonly from: DerivedValueTerm;
+      readonly to: DerivedValueTerm;
+      readonly scale: number;
+      readonly rounding: 'halfAwayFromZero' | 'ceiling' | 'floor';
+    }
+  | {
+      readonly kind: 'shift';
+      readonly unit: 'days' | 'hours' | 'minutes';
+      readonly from: DerivedValueTerm;
+      readonly amount: DerivedValueTerm;
     };
+const unit = z.enum(['days', 'hours', 'minutes']);
 
 export const DerivedValueTermSchema: z.ZodType<DerivedValueTerm> = z.lazy(() =>
   z.discriminatedUnion('kind', [
@@ -54,8 +73,56 @@ export const DerivedValueTermSchema: z.ZodType<DerivedValueTerm> = z.lazy(() =>
       left: DerivedValueTermSchema,
       right: DerivedValueTermSchema,
     }),
+    z.strictObject({
+      kind: z.literal('duration'),
+      unit,
+      from: DerivedValueTermSchema,
+      to: DerivedValueTermSchema,
+      scale: z.int().min(0).max(6),
+      rounding: z.enum(['halfAwayFromZero', 'ceiling', 'floor']),
+    }),
+    z.strictObject({
+      kind: z.literal('shift'),
+      unit,
+      from: DerivedValueTermSchema,
+      amount: DerivedValueTermSchema,
+    }),
   ]),
 );
+
+// G13: a total's filter, as conditions on the counted records' own fields
+// (all must hold), and its window over one of their dates.
+const AGGREGATE_CONDITIONS = [
+  'equal',
+  'notEqual',
+  'lessThan',
+  'lessThanOrEqual',
+  'greaterThan',
+  'greaterThanOrEqual',
+  'present',
+  'absent',
+] as const;
+export const AggregateConditionSchema = z.strictObject({
+  fieldId: canonicalId,
+  operator: z.enum(AGGREGATE_CONDITIONS),
+  value: z.string().max(4_000).optional(),
+  otherFieldId: canonicalId.optional(),
+});
+const windowEnd = z.strictObject({
+  fieldId: canonicalId,
+  shift: z
+    .strictObject({
+      unit: unit,
+      amount: z.int().min(-527_040).max(527_040),
+    })
+    .optional(),
+  inclusive: z.boolean().optional(),
+});
+export const AggregateWindowSchema = z.strictObject({
+  fieldId: canonicalId,
+  from: windowEnd.optional(),
+  to: windowEnd.optional(),
+});
 
 const absentAs = z
   .array(z.strictObject({ fieldId: canonicalId, value: decimal }))
@@ -78,8 +145,12 @@ export const AddDerivedValueSchema = z.strictObject({
       kind: z.literal('total'),
       label,
       relationId: canonicalId,
-      aggregandFieldId: canonicalId,
+      // G13: count names no field; sum, min and max name one.
+      operator: z.enum(['sum', 'count', 'min', 'max']).optional(),
+      aggregandFieldId: canonicalId.optional(),
       maximumLines: z.int().min(1).max(100_000).optional(),
+      where: z.array(AggregateConditionSchema).min(1).max(8).optional(),
+      window: AggregateWindowSchema.optional(),
     }),
     z.strictObject({
       kind: z.literal('derivedTotal'),
@@ -95,4 +166,4 @@ export const AddDerivedValueSchema = z.strictObject({
 export type AddDerivedValuePatch = z.infer<typeof AddDerivedValueSchema>;
 
 export const DERIVED_VALUE_DRAFTER_GUIDANCE =
-  'Use for a value the system computes instead of a person typing it. "derived": an EXISTING number or money field of the record computed from other number fields of the same record and other derived values (line amount = quantity x price; discount amount = amount x discount % x 0.01; net = amount - discount amount); the field is then never typed in. "total": a new value on a record that sums one number or money field of its lines (relationId is the line table\'s parent link). "derivedTotal": a new value on a record computed from its totals and its own number fields (total = subtotal + freight); name a total or derived total by { kind: "value", label }. "createOnly": a field fixed once the record is created; a total over amounts whose currency is a stored field needs that currency field createOnly and required. Put a whole chain in one changeSet, each value after the values it reads. Never divide; use multiply by a literal such as 0.01.';
+  'Use for a value the system computes instead of a person typing it: a number, a total, a date moved by days, or the time between two dates. "derived": an EXISTING number or money field of the record computed from other number fields of the same record and other derived values (line amount = quantity x price; discount amount = amount x discount % x 0.01; net = amount - discount amount); the field is then never typed in. "total": a new value on a record that sums one number or money field of its lines (relationId is the line table\'s parent link), or of the records linking to it (relationId is their link); operator "count" (no aggregandFieldId), "min" or "max" instead; where: conditions on those records\' own fields, all must hold (operator present/absent need no value); window: { fieldId: their required date, from/to: { fieldId: this record\'s date, shift: { unit, amount }, inclusive } } (last 30 days = from start shift -30 days). "derivedTotal": a new value on a record computed from its totals and its own number fields (total = subtotal + freight); name a total or derived total by { kind: "value", label }. "createOnly": a field fixed once the record is created; a total over amounts whose currency is a stored field needs that currency field createOnly and required. Put a whole chain in one changeSet, each value after the values it reads. Never divide; use multiply by a literal such as 0.01. Dates: { kind: "duration", unit, from, to, scale, rounding } is a number from one date or date-time field to another (days for dates; hours, minutes or civil days for date-times; rounding "ceiling" counts a part day as a whole); { kind: "shift", unit, from, amount } moves one by a whole number and fills a date or date-time field (warranty end = sold + 365 days).';

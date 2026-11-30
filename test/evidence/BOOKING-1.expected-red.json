@@ -5,9 +5,9 @@
     {
       "name": "unit-exclusion",
       "claim": "Overlapping occupied intervals on one unit exclude each other.",
-      "file": "db/migrations/0059_booking_fulfilment.sql",
-      "original": "WHERE (kind='unit' AND state IN ('hold','confirmed','inUse'))",
-      "replacement": "WHERE (kind='unit' AND state IN ('confirmed','inUse'))",
+      "file": "db/migrations/0088_booking_class_reservation.sql",
+      "original": "state IN ('hold','confirmed','inUse') AND binding->>'operation' IS DISTINCT FROM 'recordOutage'",
+      "replacement": "state IN ('confirmed','inUse') AND binding->>'operation' IS DISTINCT FROM 'recordOutage'",
       "test": {
         "files": ["test/postgres/booking-commitments.test.ts"]
       },
@@ -99,8 +99,8 @@
       "name": "booking-endpoint-lock-order",
       "claim": "A booking locks a child endpoint before its parent, the generic writer's order, even when the parent's entity id sorts first.",
       "file": "db/migrations/0059_booking_fulfilment.sql",
-      "original": "ORDER BY north_star_internal.booking_entity_height(storage,n.entity_id) DESC,n.entity_id,n.record_id",
-      "replacement": "ORDER BY n.entity_id,n.record_id",
+      "original": "ORDER BY north_star_internal.booking_entity_height(storage,entity_id) DESC,entity_id,record_id",
+      "replacement": "ORDER BY entity_id,record_id",
       "test": {
         "files": ["test/postgres/booking-commitments.test.ts"]
       },
@@ -120,9 +120,9 @@
     {
       "name": "booking-archive-lock-unscoped",
       "claim": "Archive locks an owner's allocation diaries whatever the archiving caller can see.",
-      "file": "db/migrations/0059_booking_fulfilment.sql",
-      "original": "AND f.resource_key=d.resource_key AND f.state IN ('hold','confirmed','inUse')))",
-      "replacement": "AND EXISTS (SELECT FROM platform.current_policy_memberships m JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id) WHERE (m.tenant_id,m.environment_id,m.principal_id,g.resource_id)=(o.tenant_id,o.environment_id,nullif(current_setting('north_star.principal_id',true),'')::uuid,o.entity_id) AND (m.legal_entity_id IS NULL OR m.legal_entity_id=o.company_id)) AND f.resource_key=d.resource_key AND f.state IN ('hold','confirmed','inUse')))",
+      "file": "db/migrations/0088_booking_class_reservation.sql",
+      "original": "AND f.resource_key=d.resource_key AND f.state IN ('hold','confirmed','inUse'))",
+      "replacement": "AND EXISTS (SELECT FROM platform.current_policy_memberships m JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id) WHERE (m.tenant_id,m.environment_id,m.principal_id,g.resource_id)=(o.tenant_id,o.environment_id,nullif(current_setting('north_star.principal_id',true),'')::uuid,o.entity_id) AND (m.legal_entity_id IS NULL OR m.legal_entity_id=o.company_id)) AND f.resource_key=d.resource_key AND f.state IN ('hold','confirmed','inUse'))",
       "test": {
         "files": ["test/postgres/booking-commitments.test.ts"]
       },
@@ -137,7 +137,7 @@
     {
       "name": "booking-archive-check-unscoped",
       "claim": "An active allocation refuses archive of its owner whatever the archiving caller can see.",
-      "file": "db/migrations/0059_booking_fulfilment.sql",
+      "file": "db/migrations/0088_booking_class_reservation.sql",
       "original": "AND ((d.entity_id,d.record_id)=(entity,record) OR (o.entity_id,o.record_id)=(entity,record))",
       "replacement": "AND ((d.entity_id,d.record_id)=(entity,record) OR ((o.entity_id,o.record_id)=(entity,record) AND EXISTS (SELECT FROM platform.current_policy_memberships m JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id) WHERE (m.tenant_id,m.environment_id,m.principal_id,g.resource_id)=(o.tenant_id,o.environment_id,nullif(current_setting('north_star.principal_id',true),'')::uuid,o.entity_id) AND (m.legal_entity_id IS NULL OR m.legal_entity_id=o.company_id))))",
       "test": {
@@ -159,7 +159,7 @@
     {
       "name": "booking-workflow-hold-grant",
       "claim": "A WORKFLOW-channel hold refuses without an attested human decision.",
-      "file": "db/migrations/0059_booking_fulfilment.sql",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
       "original": "IF op->>'confirmation'='humanRequired' OR actor->>'channel'='WORKFLOW' THEN",
       "replacement": "IF op->>'confirmation'='humanRequired' THEN",
       "test": {
@@ -193,7 +193,7 @@
     {
       "name": "swap-resource",
       "claim": "A swap moves physical possession to the replacement diary.",
-      "file": "db/migrations/0062_booking_recovery.sql",
+      "file": "db/migrations/0088_booking_class_reservation.sql",
       "original": "f.resource_key:=dest.resource_key; f.assigned_unit_key:=dest.resource_key;",
       "replacement": "f.resource_key:=d.resource_key; f.assigned_unit_key:=d.resource_key;",
       "test": {
@@ -204,13 +204,18 @@
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "tracked unit handover keeps both assignments, closes pauses and blocks an overdue second start",
           "expected": "booking.capacityTaken"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "opposing swaps and return versus reschedule serialize on the actual diaries",
+          "expected": "booking\\.endpointUnavailable"
         }
       ]
     },
     {
       "name": "pause-resume",
       "claim": "Pauses preserve their effective end at resume.",
-      "file": "db/migrations/0062_booking_recovery.sql",
+      "file": "db/migrations/0088_booking_class_reservation.sql",
       "original": "ev.effective_end:=effective; END IF;\n    PERFORM",
       "replacement": "ev.effective_end:=ev.effective_start; END IF;\n    PERFORM",
       "test": {
@@ -227,7 +232,7 @@
     {
       "name": "partial-quantity",
       "claim": "A partial return admits exactly the remaining quantity.",
-      "file": "db/migrations/0062_booking_recovery.sql",
+      "file": "db/migrations/0088_booking_class_reservation.sql",
       "original": "f.out_quantity:=f.out_quantity-amount;",
       "replacement": "f.out_quantity:=amount;",
       "test": {
@@ -244,7 +249,7 @@
     {
       "name": "change-quantity",
       "claim": "A pool quantity change consumes its new demand.",
-      "file": "db/migrations/0062_booking_recovery.sql",
+      "file": "db/migrations/0088_booking_class_reservation.sql",
       "original": "f.quantity:=amount;",
       "replacement": "NULL;",
       "test": {
@@ -261,7 +266,7 @@
     {
       "name": "manual-noshow",
       "claim": "A dispatcher can report absence only from the scheduled start.",
-      "file": "db/migrations/0062_booking_recovery.sql",
+      "file": "db/migrations/0088_booking_class_reservation.sql",
       "original": "f.state<>'confirmed' OR decision<lower(f.agreed_interval)",
       "replacement": "f.state<>'confirmed'",
       "test": {
@@ -278,7 +283,7 @@
     {
       "name": "steward",
       "claim": "A correction consumes a distinct steward grant in company scope.",
-      "file": "db/migrations/0059_booking_fulfilment.sql",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
       "original": "IF command IN ('correctActuals','recordExisting') THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -295,7 +300,7 @@
     {
       "name": "correction-age",
       "claim": "The separate steward correction horizon admits old evidence.",
-      "file": "db/migrations/0062_booking_recovery.sql",
+      "file": "db/migrations/0088_booking_class_reservation.sql",
       "original": "actual_day_limit integer:=(binding->>'maxCorrectionAgeDays')::integer",
       "replacement": "actual_day_limit integer:=(f.binding->>'maxBackdateDays')::integer",
       "test": {
@@ -380,7 +385,7 @@
     {
       "name": "kit-member-revision",
       "claim": "A stale final kit member leaves all original revisions and cursors intact.",
-      "file": "db/migrations/0062_booking_recovery.sql",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
       "original": "(m->>'bookingRevision')::integer)\n            AND (c.state",
       "replacement": "c.revision)\n            AND (c.state",
       "test": {
@@ -431,7 +436,7 @@
     {
       "name": "planned-history",
       "claim": "Backdated handover charges historical occupation even without a possession leg.",
-      "file": "db/migrations/0062_booking_recovery.sql",
+      "file": "db/migrations/0088_booking_class_reservation.sql",
       "original": "WHERE from_time<lower(f.occupied_interval)",
       "replacement": "WHERE false AND from_time<lower(f.occupied_interval)",
       "test": {
@@ -448,7 +453,7 @@
     {
       "name": "late-handover",
       "claim": "Late recovery refuses capacity already allocated for the new handover.",
-      "file": "db/migrations/0059_booking_fulfilment.sql",
+      "file": "db/migrations/0088_booking_class_reservation.sql",
       "original": "OR\n       (NOT planned AND b.state IN ('hold','confirmed')",
       "replacement": "OR\n       (false AND b.state IN ('hold','confirmed')",
       "test": {
@@ -482,7 +487,7 @@
     {
       "name": "recovery-gap",
       "claim": "A recovered Start charges a completed appointment after the original occupied end.",
-      "file": "db/migrations/0062_booking_recovery.sql",
+      "file": "db/migrations/0088_booking_class_reservation.sql",
       "original": "WHERE f.state='noShow' AND upper(f.occupied_interval)<until_time",
       "replacement": "WHERE false AND upper(f.occupied_interval)<until_time",
       "test": {
@@ -499,7 +504,7 @@
     {
       "name": "recovery-attendance",
       "claim": "Recovery supersedes the absence at the same owner cursor as the new use.",
-      "file": "db/migrations/0062_booking_recovery.sql",
+      "file": "db/migrations/0088_booking_class_reservation.sql",
       "original": "ev.voided:=true;\n      PERFORM north_star_internal.booking_write_evidence(f,ev,decision);",
       "replacement": "NULL;",
       "test": {
@@ -567,7 +572,7 @@
     {
       "name": "swap-target-company",
       "claim": "A readable replacement unit must belong to the booking company or be shared.",
-      "file": "db/migrations/0059_booking_fulfilment.sql",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
       "original": "OR target_company IS DISTINCT FROM locked_diary.company_id OR (target_company IS NOT NULL AND target_company IS DISTINCT FROM owner_company)",
       "replacement": "OR target_company IS DISTINCT FROM locked_diary.company_id",
       "test": {
@@ -584,7 +589,7 @@
     {
       "name": "correction-stored-age",
       "claim": "An out-of-age stored pause cannot be voided, even without proposed boundaries.",
-      "file": "db/migrations/0062_booking_recovery.sql",
+      "file": "db/migrations/0088_booking_class_reservation.sql",
       "original": "(ev.effective_start AT TIME ZONE zone_name)::date>actual_day_limit",
       "replacement": "(ev.effective_start AT TIME ZONE zone_name)::date>actual_day_limit AND false",
       "test": {
@@ -601,7 +606,7 @@
     {
       "name": "kit-company",
       "claim": "Every member of a kit must resolve to the same company.",
-      "file": "db/migrations/0062_booking_recovery.sql",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
       "original": "IF (company_set AND company IS DISTINCT FROM group_company) OR (d.company_id",
       "replacement": "IF (d.company_id",
       "test": {
