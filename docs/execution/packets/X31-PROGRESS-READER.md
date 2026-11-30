@@ -1,4 +1,4 @@
-# X31 PROGRESS-QTY s1b · company-scoped staging reader · migration 0106 · query rung 10
+# X31 PROGRESS-QTY s1b · company-scoped staging reader · migration 0090 · query rung 10
 
 CI tier: pending full
 
