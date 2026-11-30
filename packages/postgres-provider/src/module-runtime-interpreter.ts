@@ -8,6 +8,7 @@ import {
   derivedOperandIds,
   derivedOperandsChanged,
   evaluateDerivedField,
+  sameDecimal,
   sameDerivedValue,
   sameStoredOperand,
   type CompiledDerivedTotal,
