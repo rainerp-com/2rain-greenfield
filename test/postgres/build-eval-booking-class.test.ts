@@ -1,7 +1,7 @@
 // postgres-suite: postgres-33 (estimate 300 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { scriptedModel } from '../../packages/operations-agent/src/index.js';
+import { scriptedDrafter } from '../helpers/drafting-kind-choice.js';
 import { withAgentWorlds } from '../agent/agent-world.js';
 import { runBuildCase } from '../agent/build-eval.js';
 import { NS, byId, draft } from '../helpers/build-eval-suite.js';
@@ -27,7 +27,7 @@ test('drafted classes enroll members and reserve places through the released com
           const result = await runBuildCase(world, byId(id), {
             log: () => {},
             provider: () =>
-              scriptedModel([
+              scriptedDrafter([
                 draft({
                   kind: 'declareBookingClass',
                   bookingClass: { action: 'declare', ...endpoints },

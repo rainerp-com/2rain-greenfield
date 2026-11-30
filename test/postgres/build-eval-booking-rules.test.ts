@@ -1,7 +1,7 @@
 // postgres-suite: postgres-37 (estimate 506 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { scriptedModel } from '../../packages/operations-agent/src/index.js';
+import { scriptedDrafter } from '../helpers/drafting-kind-choice.js';
 import { withAgentWorlds } from '../agent/agent-world.js';
 import { freshBuildWorld } from '../agent/booking-rule-eval.js';
 import { runBuildCase } from '../agent/build-eval.js';
@@ -17,7 +17,7 @@ test('activated resource rules govern holds and work-aware availability', async 
         try {
           const result = await runBuildCase(world, c, {
             log: () => {},
-            provider: () => scriptedModel([draft(input)]),
+            provider: () => scriptedDrafter([draft(input)]),
           });
           assert.ok(result.e2e && result.behaviour, JSON.stringify(result));
         } finally {
