@@ -4,9 +4,9 @@ import type {
   VersionedNormalizedApplicationPackage,
 } from './schemas.js';
 
-export const RECORD_IMPORT_SURFACE_READER = 75;
+export const RECORD_IMPORT_SURFACE_READER = 77;
 export const RECORD_IMPORT_OPERATION_READER = 26;
-export const RECORD_IMPORT_QUERY_READER = 13;
+export const RECORD_IMPORT_QUERY_READER = 14;
 
 export function declaresRecordImport(model: unknown): boolean {
   return (

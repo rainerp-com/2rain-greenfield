@@ -5,7 +5,7 @@
     {
       "name": "report-company-grant",
       "claim": "A company-scoped journal grant cannot open a second book.",
-      "file": "db/migrations/0099_ledger_report_reads.sql",
+      "file": "db/migrations/0100_ledger_report_reads.sql",
       "original": "SELECT north_star_internal.ledger_may_read(company)",
       "replacement": "SELECT company IS NOT NULL",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "report-company-facts",
       "claim": "Same account IDs in two companies do not mix their posted figures.",
-      "file": "db/migrations/0099_ledger_report_reads.sql",
+      "file": "db/migrations/0100_ledger_report_reads.sql",
       "original": "(x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.accounting_date",
       "replacement": "(x.tenant_id,x.environment_id)=(t,e) AND company IS NOT NULL AND x.accounting_date",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "report-civil-end",
       "claim": "The start of the next business day is excluded.",
-      "file": "db/migrations/0099_ledger_report_reads.sql",
+      "file": "db/migrations/0100_ledger_report_reads.sql",
       "original": "edge_end := as_of;",
       "replacement": "edge_end := as_of+1;",
       "test": {
@@ -66,7 +66,7 @@
     {
       "name": "report-side",
       "claim": "Debits and credits stay on the account that carried each side.",
-      "file": "db/migrations/0099_ledger_report_reads.sql",
+      "file": "db/migrations/0100_ledger_report_reads.sql",
       "original": "greatest(debits-credits,0) AS dr,greatest(credits-debits,0) AS cr",
       "replacement": "greatest(credits-debits,0) AS dr,greatest(debits-credits,0) AS cr",
       "test": {
@@ -88,7 +88,7 @@
     {
       "name": "report-fiscal",
       "claim": "The company calendar decides when prior earnings move to equity.",
-      "file": "db/migrations/0099_ledger_report_reads.sql",
+      "file": "db/migrations/0100_ledger_report_reads.sql",
       "original": "v.business_day_boundary, v.fiscal_year_start_month",
       "replacement": "v.business_day_boundary, 1::smallint",
       "test": {
@@ -110,7 +110,7 @@
     {
       "name": "report-gl-fiscal-opening",
       "claim": "An ordinary income or expense opening excludes activity before the fiscal year of the range start.",
-      "file": "db/migrations/0099_ledger_report_reads.sql",
+      "file": "db/migrations/0100_ledger_report_reads.sql",
       "original": "day<since_day AND (NOT flow OR basis='earnings' OR day>=opening_fiscal)",
       "replacement": "day<since_day",
       "test": {
@@ -127,7 +127,7 @@
     {
       "name": "report-gl-opening-calendar",
       "claim": "The GL opening uses the fiscal calendar version effective on From.",
-      "file": "db/migrations/0099_ledger_report_reads.sql",
+      "file": "db/migrations/0100_ledger_report_reads.sql",
       "original": "calendar_for_civil_day(t,e,company,since_day) c",
       "replacement": "calendar_for_civil_day(t,e,company,as_of) c",
       "test": {
@@ -144,7 +144,7 @@
     {
       "name": "report-one-snapshot",
       "claim": "Every report operand sees the original statement snapshot.",
-      "file": "db/migrations/0099_ledger_report_reads.sql",
+      "file": "db/migrations/0100_ledger_report_reads.sql",
       "original": "RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER",
       "replacement": "RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER",
       "test": {

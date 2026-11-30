@@ -1337,7 +1337,7 @@ function definitionFromSnapshotRows(
         throw new Error('transition guards have no guard binding');
       if (
         (!imports &&
-        !custody &&
+          !custody &&
           !measured &&
           !hasLineFills(declarations.definition) &&
           !lineTransitions &&
