@@ -23,6 +23,7 @@ type Bound = {
 };
 
 const MAXIMUM_SYNTHESIZED_ROWS = 512;
+const DATE_TIME_WITNESS = '2026-01-01T12:34';
 
 function collectBounds(
   predicate: ValidationPredicate,
@@ -41,6 +42,20 @@ function collectBounds(
     case 'comparison': {
       const { left, right } = predicate;
       if (left.kind !== 'field') return;
+      // X7: two fields compared with each other. A date-time compared with
+      // another gets witnesses a day apart on both sides (the marker's
+      // value is unused; a non-date-time field ignores it).
+      if (right.kind === 'field' && right.fieldId !== BUSINESS_DATE_FIELD_ID) {
+        for (const fieldId of [left.fieldId, right.fieldId]) {
+          const fieldBounds = bounds.get(fieldId) ?? [];
+          fieldBounds.push({
+            select: 'value',
+            value: { kind: 'dateTime', value: DATE_TIME_WITNESS },
+          });
+          bounds.set(fieldId, fieldBounds);
+        }
+        return;
+      }
       const value =
         right.kind === 'literal'
           ? right.scalar
@@ -94,8 +109,15 @@ function syntheticScalars(
     case 'address':
       return [{ kind: 'text', value: '1 Main Street' }];
     case 'dateTime':
-      // Written as typed entry by the verifier (ADR-0087).
-      return [{ kind: 'text', value: '2026-01-01T12:34' }];
+      // Written as typed entry by the verifier (ADR-0087). X7: compared with
+      // another date-time, it takes a day either side as well. Two zones
+      // differ by under a day, so civil order is instant order whichever
+      // zone each field resolves in.
+      return bounds.some(({ value }) => value.kind === 'dateTime')
+        ? ['2026-01-01T12:34', '2025-12-31T12:34', '2026-01-02T12:34'].map(
+            (value) => ({ kind: 'dateTime', value }),
+          )
+        : [{ kind: 'text', value: DATE_TIME_WITNESS }];
     case 'boolean':
       return [true, false].map((value) => ({ kind: 'boolean', value }));
     case 'date': {
