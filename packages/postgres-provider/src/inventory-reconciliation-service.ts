@@ -299,6 +299,8 @@ interface ReconciliationStorageBinding {
   readonly movementPostingRoleAdjustment: string;
   readonly movementPostingRoleCorrection: string;
   readonly movementPostingRoleReceipt: string | null;
+  /** `null` when the release carries no shipment family (no fulfilment). */
+  readonly movementPostingRoleShipment: string | null;
   readonly movementPostingRoleCount: string;
   readonly movementPostingRoleTransfer: string;
   readonly movementQuantityColumn: string;
@@ -314,6 +316,7 @@ interface ReconciliationStorageBinding {
   readonly transactionAdjustmentType: string;
   readonly transactionCountCorrectionType: string;
   readonly transactionReceiptType: string | null;
+  readonly transactionShipmentType: string | null;
   readonly transactionEffectiveAtColumn: string;
   readonly transactionLine: EntityBinding;
   readonly transactionLineFromLocationColumn: string;
@@ -756,12 +759,9 @@ export class PostgresInventoryReconciliationService {
     if (!expected) {
       arm.unverifiable(subjectId, {
         axis: 'balance',
-        code:
-          line.transactionType === binding.transactionAdjustmentType ||
-          line.transactionType === binding.transactionCountCorrectionType ||
-          line.transactionType === binding.transactionTransferType
-            ? 'SOURCE_DOCUMENT_LINE_SHAPE_UNRECOGNIZED'
-            : 'SOURCE_DOCUMENT_TYPE_UNRECOGNIZED',
+        code: recognizedTransactionType(binding, line.transactionType)
+          ? 'SOURCE_DOCUMENT_LINE_SHAPE_UNRECOGNIZED'
+          : 'SOURCE_DOCUMENT_TYPE_UNRECOGNIZED',
         severity: 'unverifiable',
         declaredValue: declaredQuantity,
         detail: {
@@ -1724,7 +1724,8 @@ function expectedLineEffects(
   if (
     line.transactionType !== binding.transactionAdjustmentType &&
     line.transactionType !== binding.transactionCountCorrectionType &&
-    line.transactionType !== binding.transactionReceiptType
+    line.transactionType !== binding.transactionReceiptType &&
+    line.transactionType !== binding.transactionShipmentType
   ) {
     return null;
   }
@@ -1740,8 +1741,12 @@ function expectedLineEffects(
         declaredLocations[0]!,
         {
           quantity,
+          // A receipt or shipment movement files its source line under the
+          // source document LINE's record id, which the companion transaction
+          // line does not carry; the line number is not its counterpart.
           sourceLine:
-            line.transactionType === binding.transactionReceiptType
+            line.transactionType === binding.transactionReceiptType ||
+            line.transactionType === binding.transactionShipmentType
               ? null
               : line.lineNumber,
         },
@@ -1750,21 +1755,47 @@ function expectedLineEffects(
     movementCount: 1,
     // A count correction posts as either an initial count or a correction, and
     // which one is a fact about the stock-count session rather than about the
-    // transaction, so both are admissible from the document alone.
+    // transaction, so both are admissible from the document alone. A shipment
+    // posts every kind -- initial (outbound, negative, from the
+    // location), correction and reversal (inbound, positive, to it) -- under
+    // the one shipment role; the sign/side agreement above is the outbound
+    // check, and the per-location quantity comparison pins the sign.
     postingRoles:
-      line.transactionType === binding.transactionReceiptType &&
-      binding.movementPostingRoleReceipt
-        ? new Set([
-            binding.movementPostingRoleReceipt,
-            binding.movementPostingRoleCorrection,
-          ])
-        : line.transactionType === binding.transactionAdjustmentType
-          ? new Set([binding.movementPostingRoleAdjustment])
-          : new Set([
-              binding.movementPostingRoleCount,
+      line.transactionType === binding.transactionShipmentType &&
+      binding.movementPostingRoleShipment
+        ? new Set([binding.movementPostingRoleShipment])
+        : line.transactionType === binding.transactionReceiptType &&
+            binding.movementPostingRoleReceipt
+          ? new Set([
+              binding.movementPostingRoleReceipt,
               binding.movementPostingRoleCorrection,
-            ]),
+            ])
+          : line.transactionType === binding.transactionAdjustmentType
+            ? new Set([binding.movementPostingRoleAdjustment])
+            : new Set([
+                binding.movementPostingRoleCount,
+                binding.movementPostingRoleCorrection,
+              ]),
   };
+}
+
+/**
+ * Every transaction type a posting family on this platform writes and this arm
+ * derives an expected effect for. A type outside this set (on main: `opening`
+ * and `reBaseline`, which no writer posts) stays SOURCE_DOCUMENT_TYPE_UNRECOGNIZED;
+ * a type inside it whose line cannot be derived is a shape finding instead.
+ */
+function recognizedTransactionType(
+  binding: ReconciliationStorageBinding,
+  transactionType: string,
+): boolean {
+  return [
+    binding.transactionAdjustmentType,
+    binding.transactionCountCorrectionType,
+    binding.transactionReceiptType,
+    binding.transactionShipmentType,
+    binding.transactionTransferType,
+  ].includes(transactionType);
 }
 
 interface RecognizedAnchorParameters {
@@ -2378,6 +2409,24 @@ function resolveReconciliationStorage(
       ? (transactionType.find((option) => option.endsWith('_goods_receipt')) ??
         null)
       : null,
+    // RECONCILE-SHIPMENTS-1. The shipment family exists exactly when the
+    // release carries the shipment entity; both options are then required, so
+    // a release that ships but lost either option fails construction instead
+    // of silently reconciling every shipment as an unknown type.
+    ...(target.entities.some((entity) =>
+      entity.entityId.endsWith(':entity.shipment'),
+    )
+      ? {
+          movementPostingRoleShipment: uniqueEnumOption(
+            movementPostingRole,
+            'shipment',
+          ),
+          transactionShipmentType: uniqueEnumOption(
+            transactionType,
+            'shipment',
+          ),
+        }
+      : { movementPostingRoleShipment: null, transactionShipmentType: null }),
     movementPostingRoleAdjustment: uniqueEnumOption(
       movementPostingRole,
       'adjustment',

@@ -28,6 +28,8 @@ interface ValidationMutation {
    * when the writer may not read it.
    */
   readonly aggregateValues?: Readonly<Record<string, ValidationAggregateValue>>;
+  /** X3 A9: per evidence field, whether a published version is present. */
+  readonly evidence?: Readonly<Record<string, boolean>>;
 }
 
 /** G13 fix round (B5): a total computed over a malformed child. */
@@ -35,7 +37,9 @@ export const MALFORMED_AGGREGATE_VALUE = Object.freeze({
   malformed: true,
 } as const);
 export type ValidationAggregateValue =
-  string | null | typeof MALFORMED_AGGREGATE_VALUE;
+  | string
+  | null
+  | typeof MALFORMED_AGGREGATE_VALUE;
 
 interface RuleRefusal {
   readonly ruleId: string;
@@ -175,6 +179,16 @@ export function observeValidationRefusals(
           aggregate.valueType,
         );
       }
+      if (
+        binding.evidence?.some(({ fieldId }) => fieldId === operand.fieldId)
+      ) {
+        const present = mutation.evidence?.[operand.fieldId];
+        return present === undefined
+          ? unreadable
+          : present
+            ? { status: 'present', scalar: { kind: 'boolean', value: true } }
+            : { status: 'absent' };
+      }
       if (operand.fieldId === BUSINESS_DATE_FIELD_ID) {
         return mutation.businessDate === null
           ? unreadable
@@ -185,7 +199,14 @@ export function observeValidationRefusals(
       }
       return resolved.get(operand.fieldId) ?? unreadable;
     });
-    if (evaluated.status === 'evaluated' && evaluated.value !== 'false')
+    // X3 A1: a guard (TRUE-only) admits only TRUE; unknown refuses. Every
+    // other rule keeps three-valued acceptance (unknown admits).
+    if (
+      evaluated.status === 'evaluated' &&
+      (binding.resultPolicy === 'trueOnly'
+        ? evaluated.value === 'true'
+        : evaluated.value !== 'false')
+    )
       continue;
     refusals.push({
       ruleId: rule.ruleId,

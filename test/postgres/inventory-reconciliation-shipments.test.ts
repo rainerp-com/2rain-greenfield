@@ -1,0 +1,325 @@
+// postgres-suite: postgres-sales
+/**
+ * RECONCILE-SHIPMENTS-1. A shipment is an inventory-moving source document the
+ * platform posts every day, so the source-document reconciler must derive its
+ * expected effect from the document and check the ledger against it -- not
+ * read 'indeterminate' with SOURCE_DOCUMENT_TYPE_UNRECOGNIZED for every tenant
+ * that ships. Two companies (two tenants over one database), each receives and
+ * then ships through the governed operations, and each reconciles through the
+ * operator CLI against its own active release.
+ */
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import test from 'node:test';
+import { promisify } from 'node:util';
+
+import type pg from 'pg';
+
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import {
+  fulfillmentBinding,
+  fulfillmentColumn,
+  fulfillmentRelation,
+  fulfillmentTable,
+  quoteFulfillmentIdentifier as qi,
+} from '../../packages/postgres-provider/src/fulfillment.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import {
+  COMPANY,
+  NS,
+  worldOver,
+  type AgentWorld,
+} from '../agent/agent-world.js';
+import {
+  canonical,
+  ids,
+  purchaseOrder,
+  q,
+  salesOrder,
+  ship,
+} from '../agent/arrange.js';
+import { governedStorageTarget } from '../helpers/governed-storage-target.js';
+import { withEphemeralPostgres } from '../helpers/postgres.js';
+
+interface Finding {
+  readonly armId: string;
+  readonly code: string;
+  readonly declaredValue: string | null;
+  readonly observedValue: string | null;
+  readonly subjectId: string;
+}
+
+interface Report {
+  readonly outcome: string;
+  readonly findings: readonly Finding[];
+  readonly arms: readonly { armId: string; subjectIds: readonly string[] }[];
+  readonly balances: { consistentSubjectIds: readonly string[] };
+  readonly integrity: { consistentSubjectIds: readonly string[] };
+}
+
+/** Receive 7 into the location, then reserve and ship 3 of them. */
+async function receiveThenShip(world: AgentWorld): Promise<void> {
+  const { notebook: item, calgary: location, cascade, lethbridge } = ids();
+  const instant = new Date().toISOString();
+  const po = await purchaseOrder(
+    world,
+    cascade,
+    [{ item, quantity: '7', price: '3.25' }],
+    true,
+    location,
+  );
+  const receipt = await world.create(
+    'goods_receipt',
+    {
+      state: `${NS}:option.goods_receipt_state_draft`,
+      kind: `${NS}:option.goods_receipt_kind_initial`,
+      effective_at: instant,
+      location_id: location,
+      reason_code: 'RECEIVE',
+      reason_narrative: 'Received in full',
+    },
+    { order: po.recordId },
+  );
+  await world.create(
+    'goods_receipt_line',
+    {
+      line_number: '1',
+      item_id: item,
+      quantity: '7',
+      unit_id: 'EA',
+      cost_status: `${NS}:option.goods_receipt_line_cost_status_known`,
+      unit_cost: '3.25',
+      currency: 'CAD',
+    },
+    { receipt: receipt.recordId, order_line: po.lines[0]! },
+  );
+  const current = await world.read('goods_receipt', receipt.recordId);
+  const posted = await world.invoke('goods_receipt_post', {
+    recordId: receipt.recordId,
+    expectedRevision: current.revision,
+  });
+  assert.equal(posted.outcome, 'succeeded', JSON.stringify(posted));
+  const so = await salesOrder(world, lethbridge, [
+    { item, quantity: '3', price: '12.5' },
+  ]);
+  await ship(world, so, item, '3', location);
+  // The anchor arm needs a real aggregate anchor, or it is blind.
+  const horizon = new Date().toISOString();
+  const onHand = await world.runtime.entry.run(
+    { headers: { cookie: 'northstar-demo-actor=manager' } },
+    (view) =>
+      world.runtime.queryGateway.invokeAggregate(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: q('inventory_movement_on_hand'),
+        arguments: {
+          [`${NS}:parameter.on_hand_at_time`]: horizon,
+          [`${NS}:parameter.on_hand_recorded_at_horizon`]: horizon,
+          [`${NS}:parameter.on_hand_legal_entity_id`]: COMPANY,
+          [`${NS}:parameter.on_hand_item_id`]: item,
+          [`${NS}:parameter.on_hand_location_id`]: location,
+        },
+      }),
+  );
+  assert.equal(canonical(String(onHand.value.value)), '4');
+}
+
+async function reconcile(world: AgentWorld): Promise<Report> {
+  const { tenantId, environmentId, principalId } = world.runtime.identity;
+  const url = new URL(world.databaseUrl);
+  url.username = 'north_star_runtime';
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      'scripts/reconcile-inventory.ts',
+      tenantId,
+      environmentId,
+      principalId,
+      COMPANY,
+    ],
+    { env: { ...process.env, DATABASE_URL: url.href } },
+  ).catch((error: unknown) => {
+    // The CLI prints its report on exit 2 (discrepant) or 3 (indeterminate).
+    if (
+      error instanceof Error &&
+      'stdout' in error &&
+      typeof error.stdout === 'string' &&
+      error.stdout.trim()
+    )
+      return { stdout: error.stdout };
+    throw error;
+  });
+  return JSON.parse(stdout.trim().split('\n').at(-1)!) as Report;
+}
+
+const codes = (report: Report) =>
+  report.findings.map((finding) => `${finding.armId}:${finding.code}`).sort();
+
+test(
+  'shipments reconcile against their declared expected effect in each of two companies',
+  { timeout: 900_000 },
+  async (t) => {
+    await withEphemeralPostgres(
+      'reconcile-shipments',
+      async ({ connection, pool }) => {
+        const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+        const options = {
+          databaseUrl,
+          port: 0,
+          seedProfile: 'distributor',
+        } as const;
+        const alphaApp = await startComposedApplication({
+          ...options,
+          tenantSlug: 'alpha',
+        });
+        try {
+          const betaApp = await startComposedApplication({
+            ...options,
+            tenantSlug: 'beta',
+          });
+          try {
+            const database = String(connection.database);
+            const alpha = worldOver(
+              alphaApp.runtime,
+              database,
+              databaseUrl,
+              'alpha',
+            );
+            const beta = worldOver(
+              betaApp.runtime,
+              database,
+              databaseUrl,
+              'beta',
+            );
+            assert.notEqual(
+              alpha.runtime.identity.tenantId,
+              beta.runtime.identity.tenantId,
+            );
+            await receiveThenShip(alpha);
+            await receiveThenShip(beta);
+
+            const binding = fulfillmentBinding(await governedStorageTarget())!;
+            const movement = binding.movement;
+            const quantityColumn = qi(
+              fulfillmentColumn(movement, 'inventory_movement_quantity_delta'),
+            );
+            const sourceTypeColumn = qi(
+              fulfillmentColumn(movement, 'inventory_movement_source_type'),
+            );
+            const lineColumn = qi(
+              fulfillmentRelation(
+                binding,
+                movement,
+                'inventory_movement_transaction_line',
+              ),
+            );
+            const shipmentLine = async (world: AgentWorld) => {
+              const rows = await pool.query<{ line: string }>(
+                `SELECT ${lineColumn}::text AS line FROM ${fulfillmentTable(movement)}
+                  WHERE tenant_id=$1 AND ${sourceTypeColumn}='shipment'`,
+                [world.runtime.identity.tenantId],
+              );
+              assert.equal(rows.rows.length, 1);
+              return rows.rows[0]!.line;
+            };
+            /** A constraint-disabled restore that rewrote one shipment movement. */
+            const tamper = async (world: AgentWorld, quantity: string) => {
+              const client: pg.PoolClient = await pool.connect();
+              try {
+                await client.query('SET session_replication_role = replica');
+                const updated = await client.query(
+                  `UPDATE ${fulfillmentTable(movement)} SET ${quantityColumn}=$2::numeric
+                    WHERE tenant_id=$1 AND ${sourceTypeColumn}='shipment'`,
+                  [world.runtime.identity.tenantId, quantity],
+                );
+                assert.equal(updated.rowCount, 1);
+              } finally {
+                await client.query('RESET session_replication_role');
+                client.release();
+              }
+            };
+
+            await t.test(
+              'a company that receives then ships reconciles consistent with its shipment line examined on both axes',
+              async () => {
+                for (const world of [alpha, beta]) {
+                  const report = await reconcile(world);
+                  const line = await shipmentLine(world);
+                  assert.deepEqual(
+                    codes(report),
+                    [],
+                    `RECEIVE_THEN_SHIP_NOT_CONSISTENT ${world.tenantSlug}`,
+                  );
+                  assert.equal(
+                    report.outcome,
+                    'consistent',
+                    `RECEIVE_THEN_SHIP_NOT_CONSISTENT ${world.tenantSlug}`,
+                  );
+                  assert.ok(
+                    report.arms
+                      .find((arm) => arm.armId === 'sourceDocuments')!
+                      .subjectIds.includes(line),
+                    'the shipment line is a source-document subject',
+                  );
+                  assert.ok(
+                    report.balances.consistentSubjectIds.includes(line),
+                  );
+                  assert.ok(
+                    report.integrity.consistentSubjectIds.includes(line),
+                  );
+                }
+              },
+            );
+
+            await t.test(
+              'a shipment movement tampered to the wrong quantity or sign reconciles discrepant on that line while the other company stays consistent',
+              async () => {
+                const line = await shipmentLine(alpha);
+                for (const observed of ['-2', '3']) {
+                  await tamper(alpha, observed);
+                  const report = await reconcile(alpha);
+                  assert.equal(report.outcome, 'discrepant');
+                  const divergence = report.findings.find(
+                    (finding) =>
+                      finding.code === 'SOURCE_DOCUMENT_QUANTITY_DIVERGED' &&
+                      finding.subjectId === line,
+                  );
+                  assert.ok(
+                    divergence,
+                    `TAMPERED_SHIPMENT_NOT_NAMED ${codes(report).join(',')}`,
+                  );
+                  assert.equal(
+                    canonical(String(divergence.declaredValue)),
+                    '-3',
+                    'TAMPERED_SHIPMENT_DECLARED_WRONG',
+                  );
+                  assert.equal(
+                    canonical(String(divergence.observedValue)),
+                    observed,
+                  );
+                  const other = await reconcile(beta);
+                  assert.deepEqual(
+                    codes(other),
+                    [],
+                    'OTHER_COMPANY_NOT_CONSISTENT',
+                  );
+                  assert.equal(other.outcome, 'consistent');
+                }
+                await tamper(alpha, '-3');
+                const restored = await reconcile(alpha);
+                assert.deepEqual(codes(restored), []);
+                assert.equal(restored.outcome, 'consistent');
+              },
+            );
+          } finally {
+            await betaApp.close();
+          }
+        } finally {
+          await alphaApp.close();
+        }
+      },
+      { dataSizeMegabytes: 2048 },
+    );
+  },
+);

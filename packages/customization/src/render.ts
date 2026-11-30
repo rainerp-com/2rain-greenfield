@@ -5,7 +5,7 @@ import type {
 } from '../../canonical-model/src/billing.js';
 import type {
   MeasureRevision,
-  ReportBodyV2,
+  LinkedReportBody,
   ReportRevision,
 } from '@north-star/canonical-model';
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
@@ -189,8 +189,27 @@ export function renderReleaseDiff(input: {
           c.discount.kind === 'percent'
             ? ` Discount “${c.discount.rate}” percent (reason ${c.discount.reason}) after the minimum and cap.`
             : ` Discount “${c.discount.amount}” once per occurrence (reason ${c.discount.reason}), never below zero.`;
+      // BILLING-SUPPLY-SEAM: a drafted line's role and tax code beside the
+      // classification, which is a label: the code is the only tax input.
+      const drafted = plan.bindings?.drafts?.lines?.find(
+        (entry) => entry.componentId === c.id,
+      );
+      const code = drafted?.taxCode;
+      const classes = [
+        ...(drafted?.roleId ? [`posting role “${drafted.roleId}”`] : []),
+        ...(code && 'code' in code
+          ? [`tax code “${code.code}” for every company`]
+          : code
+            ? [
+                `the tax code stored in “${String(to.fields.find((f) => f.fieldId === code.fieldId)?.label ?? code.fieldId)}” on the billed record`,
+              ]
+            : []),
+      ];
       lines.push(
-        `Component “${c.id}”. ${terms} Tax classification “${c.taxClassification}”.`,
+        `Component “${c.id}”. ${terms} Tax classification “${c.taxClassification}”.` +
+          (classes.length
+            ? ` Drafted lines carry ${classes.join(' and ')}${code ? '; issue taxes the code, never the classification' : ''}.`
+            : ''),
       );
     }
     for (const slot of plan.slots)
@@ -368,7 +387,7 @@ export function renderReleaseDiff(input: {
       )?.revisionId !== report.revisionId
     ) {
       const { body } = report;
-      if (body.version === 'grouped-report/v2') {
+      if (body.version !== 'grouped-report/v1') {
         lines.push(
           `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”. ${describeV2(to, body)}`,
         );
@@ -1046,6 +1065,15 @@ export function renderedDiffDigest(text: string): string {
 function describeField(field: Json, to?: DiffDefinition): string {
   const fieldType = field.fieldType as Json;
   const required = field.presence === 'required' ? ', required' : '';
+  const scope = (field.businessKey as Json | undefined)?.scope;
+  const unique =
+    scope === 'everywhere'
+      ? ', unique across all companies'
+      : scope === 'company'
+        ? ', unique within each company'
+        : scope === 'parent'
+          ? ', unique within each parent record'
+          : '';
   const logical = to ? logicalBindingsOf(to).get(String(field.fieldId)) : null;
   if (logical) {
     const label = String(field.label);
@@ -1094,9 +1122,9 @@ function describeField(field: Json, to?: DiffDefinition): string {
   }
   switch (fieldType.kind) {
     case 'textFieldType':
-      return `${String(field.label)} (text${required})`;
+      return `${String(field.label)} (text${required}${unique})`;
     case 'integerFieldType':
-      return `${String(field.label)} (whole number${required})`;
+      return `${String(field.label)} (whole number${required}${unique})`;
     case 'dateFieldType':
       return `${String(field.label)} (date${required})`;
     case 'booleanFieldType':
@@ -1220,7 +1248,7 @@ function describeCondition(
  * outputs and the grants and access path it needs. */
 function describeV2(
   definition: { entities: readonly Record<string, unknown>[] },
-  body: ReportBodyV2,
+  body: LinkedReportBody,
 ) {
   const label = (id: string) =>
     String(definition.entities.find((e) => e.entityId === id)?.label ?? id);

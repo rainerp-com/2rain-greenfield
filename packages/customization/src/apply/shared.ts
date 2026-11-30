@@ -25,7 +25,8 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_REPORT_CONFLICT'
   | 'CUSTOMIZE_LAYOUT_CONFLICT'
   | 'CUSTOMIZE_POPUP_CONFLICT'
-  | 'CUSTOMIZE_PRESENTATION_CONFLICT';
+  | 'CUSTOMIZE_PRESENTATION_CONFLICT'
+  | 'CUSTOMIZE_OPEN_ITEM_CONFLICT';
 
 export interface CustomizationRefusal {
   readonly code: CustomizationRefusalCode;
@@ -57,14 +58,19 @@ export const LIST_COLUMN_DISPLAY_LIMIT = 16;
 export const RECORD_FIELD_DISPLAY_LIMIT = 48;
 export const RECORD_ACTION_DISPLAY_LIMIT = 24;
 export const RECORD_RELATED_DISPLAY_LIMIT = 4;
+/** SurfaceCompositionSchema.children bounds the datasets on one record page. */
+export const LINE_TABLE_LIMIT = 12;
 
 export function recordTypeEntityId(namespace: string, label: string): string {
   return `${namespace}:entity.${TENANT_LOCAL_PREFIX}${slug(label)}`;
 }
 
 /** The record type `addLineTable` creates for a header's lines. */
-export function lineTableEntityId(headerEntityId: string): string {
-  return `${headerEntityId}_lines`;
+export function lineTableEntityId(
+  headerEntityId: string,
+  additionalLabel?: string,
+): string {
+  return `${headerEntityId}_${additionalLabel === undefined ? 'lines' : slug(additionalLabel)}`;
 }
 
 export function nextOrder(entries: Json[]): number {

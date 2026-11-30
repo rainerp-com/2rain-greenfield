@@ -107,7 +107,7 @@ function at(civil: string, offsetSeconds?: number, zone = ZONE): SavedDateTime {
 const derive = (values: Record<string, unknown>) =>
   evaluateDerivedChain(lines, values);
 
-test('X7 binder: date maths binds in evaluation order and raises operation reader 17', () => {
+test('X7 binder: date maths binds in evaluation order and raises operation reader 19', () => {
   const order = lines.map(({ fieldId }) => fieldId);
   assert.ok(
     order.indexOf(HOURS) < order.indexOf(CHARGE),
@@ -120,7 +120,7 @@ test('X7 binder: date maths binds in evaluation order and raises operation reade
   assert.equal(bound.dateMaths, true);
   const floors = lineTotalsReaderFloors(normalizeApplicationPackage(fixture));
   assert.equal(floors?.dateMaths, true);
-  assert.equal(DATE_MATHS_OPERATION_READER, 17);
+  assert.equal(DATE_MATHS_OPERATION_READER, 19);
   // The pinned list reads back exactly; an older reader's shape refuses.
   const pinned = JSON.parse(JSON.stringify(lines)) as unknown[];
   assert.deepEqual(parseCompiledDerivedFields(pinned), lines);
@@ -498,7 +498,7 @@ test('X7 validation: two date-times compare by instant; a literal or the busines
   assert.equal(businessDate.status, 'refused');
 });
 
-test('X7 compiler: date maths compiles, raises the operation floor to 17, and pins the targets out of every input', () => {
+test('X7 compiler: date maths compiles, raises the operation floor to 19, and pins the targets out of every input', () => {
   const result = compileRental(dateMathsAuthored());
   assert.ok(
     result.status === 'compiled',

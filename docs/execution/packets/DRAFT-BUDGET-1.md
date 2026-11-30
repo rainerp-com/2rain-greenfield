@@ -1,6 +1,6 @@
 # DRAFT-BUDGET-1 — two-stage AI drafting and an honest spend estimate
 Status: BUILT. Tip `2a4e43e9bd6aad0d130931f61c6470caa4f15164` (branch packet/DRAFT-BUDGET-1, from origin/main 4d076d15). Not Critical.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46248246166
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46273412563 (TRAIN-AN train full)
 Evidence: that full run is green and covers assistant-panel.composed-application.spec.ts). PostgreSQL files (5, all green): https://github.com/rainerp-com/2rain-greenfield/actions/runs/46244741372. The first full run, 46244738337, was red only because Playwright could not load the new helper; fixed in 2a4e43e9.
 Before (main, app.authored.json targets): one request of 277.4 kB (system 159.9 kB + DRAFTING_TOOL 104.2 kB), estimated at 277.8k tokens (1/byte, at USD 5/M) against the USD 1.50 cap. In the composed app the workflow SDK is added on top, which left under 1,024 output tokens, so the draft was refused before the model was called.
 After: stage 1 is 5.2 kB / 3.8k est. tokens (catalog line + enum entry per kind). Stage 2 is 186.6 kB / 125k est. tokens for 1 kind, and 231.8 kB / 155k for the 12-kind maximum. The same single call is now estimated at 185.6k tokens, not 277.8k.

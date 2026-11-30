@@ -1242,7 +1242,8 @@ export function derivedOperandIds(term: DerivedTerm): ReadonlySet<string> {
   return termFields(term);
 }
 
-function predicateFieldIds(
+/** Every field a predicate reads (validation-rule and floor checks). */
+export function predicateFieldIds(
   value: unknown,
   out = new Set<string>(),
 ): Set<string> {
@@ -2376,7 +2377,7 @@ export function lineTotalsReaderFloors(
   if (bound.status !== 'bound') return null;
   const { binding } = bound;
   // X7: date maths in a derived value, or a validation comparing two
-  // date-times, takes operation reader 17 (it tops the ladder).
+  // date-times, takes operation reader 19 (it tops the ladder).
   const dateMaths = binding.dateMaths || comparesDateTimes(definition);
   // G13: a widened aggregate tops the query ladder (reader 10); it, or a
   // validation reading any total, tops the operation ladder (reader 18).

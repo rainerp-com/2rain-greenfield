@@ -37,6 +37,7 @@ import {
   serializeRelease,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   SUPPORTED_RUNTIME_CAPABILITIES,
@@ -789,4 +790,216 @@ test('a release whose only rule consumer is a line lifecycle is not read as rule
     true,
   );
   assert.equal(operationConsumesRules({ ...none, operationFloor: 0 }), false);
+});
+
+test('named line tables compile, arrange and replay independently of the document grid', () => {
+  const parts = { ...tasks, label: 'Spare parts' };
+  const partsId = JOB + '_spare_parts';
+  const first = change(asset(), job(), tasks, assetLink, jobLifecycle);
+  const more = change(
+    parts,
+    { ...assetLink, entity: partsId },
+    { ...tasks, label: 'Stops' },
+  );
+  assert.equal(checkCreateTimeLinks(more, [JOB]), null);
+  const members = (entity: string) => {
+    const local = entity.split(':entity.')[1]!;
+    const surface = `${NS}:surface.${local}_list`;
+    return [
+      { ...taskLifecycle, entity },
+      {
+        kind: 'extendLifecycle',
+        entity,
+        states: [{ label: 'Reviewed' }],
+        transitions: [{ label: 'Review', from: 'Returned', to: 'Reviewed' }],
+      },
+      {
+        kind: 'arrangeLayout',
+        surface,
+        order: [`${NS}:field.${local}_description`],
+      },
+      {
+        kind: 'saveListView',
+        surface,
+        label: 'Summary',
+        columns: [`${NS}:list_column.${local}_list_${local}_line_number`],
+        sort: [],
+        filters: [],
+      },
+      {
+        kind: 'addCalculatedDisplayField',
+        field: {
+          kind: 'calculatedDisplayField',
+          schemaVersion: 'v6',
+          entityId: entity,
+          fieldId: `${NS}:field.${local}_double`,
+          label: 'Double hours',
+          expression: {
+            kind: 'decimalArithmetic',
+            schemaVersion: 'v6',
+            operator: 'add',
+            left: {
+              kind: 'field',
+              schemaVersion: 'v6',
+              fieldId: `${NS}:field.${local}_hours`,
+            },
+            right: {
+              kind: 'field',
+              schemaVersion: 'v6',
+              fieldId: `${NS}:field.${local}_hours`,
+            },
+          },
+          resultType: { precision: 20, scale: 0, currency: null, unit: null },
+          displaySinks: [
+            { kind: 'record', surfaceId: `${NS}:surface.${local}_detail` },
+            { kind: 'list', surfaceId: surface },
+          ],
+        },
+      },
+      { kind: 'addField', entity, field: { label: 'Notes', type: 'longText' } },
+      {
+        ...lineStarts,
+        target: { kind: 'tenantRecordType', recordTypeId: entity },
+        fieldId: `${NS}:field.${local}_starts_at`,
+      },
+    ].map(patch);
+  };
+  const followup = [
+    ...members(TASKS),
+    ...members(partsId),
+    patch({
+      kind: 'arrangeLayout',
+      surface: NS + ':surface.custom_job_list',
+      relabel: [{ field: NS + ':field.custom_job_name', label: 'Job title' }],
+    }),
+  ];
+  const result = apply(first, more, ...followup);
+  const surface = (local: string) =>
+    (result.surfaces as Json[]).find(
+      (s) => s.surfaceId === NS + ':surface.' + local,
+    )!;
+  const editor = surface('custom_job_form').documentEditor;
+  assert.equal(
+    editor.parentRelationId,
+    NS + ':relation.custom_job_lines_parent',
+  );
+  assert.ok(
+    surface('custom_job_form').slots.some(
+      (slot: Json) => slot.slot === 'childTables',
+    ),
+  );
+  assert.deepEqual(
+    editor.lineRelations.map((r: Json) => r.fieldId),
+    [ASSET_LINK],
+  );
+  assert.deepEqual(
+    editor.lineFields.map((f: Json) => f.fieldId),
+    ['description', 'hours', 'notes', 'starts_at'].map(
+      (s) => NS + ':field.custom_job_lines_' + s,
+    ),
+  );
+  const composition = surface('custom_job_detail').composition;
+  assert.deepEqual(
+    composition.children.map((c: Json) => [c.label, c.orderKey]),
+    [
+      ['Tasks', 10],
+      ['Spare parts', 20],
+      ['Stops', 30],
+    ],
+  );
+  for (const local of ['custom_job_lines', 'custom_job_spare_parts']) {
+    const dataset = composition.children.find(
+      (c: Json) => c.parent.relationId === `${NS}:relation.${local}_parent`,
+    );
+    for (const id of [
+      `field.${local}_notes`,
+      `field.${local}_starts_at`,
+      `relation.${local}_asset`,
+      `derived_state_field.machine.${local}`,
+    ])
+      assert.ok(
+        dataset.columns.some((c: Json) => c.field === NS + ':' + id),
+        id,
+      );
+    assert.ok(
+      composition.actions.some(
+        (a: Json) => a.datasetId === dataset.datasetId && a.label === 'Review',
+      ),
+    );
+    assert.ok(
+      surface(local + '_list').list.views.some(
+        (v: Json) => v.label === 'Summary',
+      ),
+    );
+  }
+  const compiled = compileApplied(result) as Json;
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(compiled.diagnostics?.slice(0, 3)),
+  );
+
+  const before = apply(first);
+  const relabelled = structuredClone(before);
+  (relabelled.entities as Json[]).find((e) => e.entityId === TASKS)!.label =
+    'Tasks performed';
+  const replay = replayCustomizationPatches(
+    relabelled,
+    [more, ...followup],
+    [{ parent: before, patchId: 'rename', differentBase: true }],
+  );
+  assert.equal(
+    replay.status,
+    'applied',
+    JSON.stringify(replay.status === 'applied' ? null : replay),
+  );
+  if (replay.status === 'applied')
+    assert.equal(compileApplied(replay.authored).status, 'compiled');
+});
+
+test('a later table can gain create-time links without reopening links on its published sibling', () => {
+  const published = apply(change(asset(), job(), tasks));
+  const parts = { ...tasks, label: 'Parts' };
+  const applyNew = (link: object) =>
+    applyCustomizationPatches(
+      published,
+      [change(parts, link)],
+      undefined,
+      true,
+    );
+  assert.equal(
+    applyNew({ ...assetLink, entity: JOB + '_parts' }).status,
+    'applied',
+  );
+  assert.equal(applyNew(assetLink).status, 'unsupported');
+});
+
+test('line tables refuse duplicate labels, existing entity IDs and the thirteenth table by name', () => {
+  const result = (...members: object[]) =>
+    applyCustomizationPatches(authored, [change(job(), ...members)]);
+  const duplicate = result(tasks, { ...tasks, label: 'tAsKs' });
+  assert.equal(
+    duplicate.status === 'refused' && duplicate.code,
+    'CUSTOMIZE_DUPLICATE_LABEL',
+  );
+  const collision = result({ ...asset(), label: 'Job Parts' }, tasks, {
+    ...tasks,
+    label: 'Parts',
+  });
+  assert.ok(
+    collision.status === 'refused' &&
+      collision.code === 'CUSTOMIZE_RECORD_TYPE_EXISTS',
+  );
+  assert.match(collision.message, /custom_job_parts/u);
+  const tables = Array.from({ length: 12 }, (_, index) => ({
+    ...tasks,
+    label: 'Table ' + String(index + 1),
+  }));
+  assert.equal(result(...tables).status, 'applied');
+  const over = result(...tables, { ...tasks, label: 'Thirteenth' });
+  assert.ok(
+    over.status === 'unsupported' &&
+      over.missingCapability === 'line table limit',
+  );
+  assert.match(over.message, /12/u);
 });

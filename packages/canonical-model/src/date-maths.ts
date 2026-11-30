@@ -27,11 +27,11 @@ import type { DateMathsUnit, DurationRounding } from './line-totals-schema.js';
  * `workflow-schedule.ts` `localWallInstant` at merge (same rule, two homes).
  */
 
-// Operation catalog reader 17 (X7): a derived value reads or writes a date or
+// Operation catalog reader 19 (X7): a derived value reads or writes a date or
 // date-time (a duration, a shift, a derived date or date-time target), or a
 // validation compares two date-times. An older reader refuses the new term
 // kinds as malformed; the floor makes it refuse the release by name.
-export const DATE_MATHS_OPERATION_READER = 17;
+export const DATE_MATHS_OPERATION_READER = 19;
 
 const DAY_MS = 86_400_000;
 export const UNIT_MS: Readonly<Record<DateMathsUnit, number>> = {
