@@ -358,6 +358,7 @@ test(
                 .rowCount,
               0,
             );
+            checkpoint('redeeming the invitation as its named contact');
             await first.page.goto(invited.url);
             await first.page
               .getByRole('button', { name: 'Continue with passkey' })
@@ -365,6 +366,7 @@ test(
             await first.page
               .getByRole('heading', { name: f.link.label })
               .waitFor();
+            checkpoint('installing the simulated audit outage');
             await f.pool.query(
               "CREATE FUNCTION public.reject_customer_read() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'simulated audit outage'; END $$",
             );
@@ -372,12 +374,14 @@ test(
               "CREATE TRIGGER deny_disclosure BEFORE INSERT ON platform.contact_access_events FOR EACH ROW WHEN(NEW.event_type='disclose') EXECUTE FUNCTION public.reject_customer_read()",
             );
             try {
+              checkpoint('reading with the audit store unavailable');
               const unavailable = first.page.waitForResponse(
                 (r) => r.url() === origin + '/read',
               );
               await first.page
                 .getByRole('button', { name: 'Read published update' })
                 .click();
+              checkpoint('observing the refused PDF response');
               const result = await unavailable;
               assert.equal(result.status(), 403);
               assert.equal(result.headers()['x-access-receipt'], undefined);
@@ -392,12 +396,14 @@ test(
               );
               await f.pool.query('DROP FUNCTION public.reject_customer_read()');
             }
+            checkpoint('reading after restoration of the audit store');
             const read = first.page.waitForResponse(
               (r) => r.url() === origin + '/read',
             );
             await first.page
               .getByRole('button', { name: 'Read published update' })
               .click();
+            checkpoint('observing the delivered PDF response');
             const response = await read;
             assert.ok(response.ok());
             assert.equal(response.headers()['content-type'], 'application/pdf');
@@ -498,6 +504,19 @@ test(
               assert.equal(event.rows[0]?.version_id, publication.version);
             }
           } catch (error) {
+            process.stderr.write(
+              'customer-link browser failed during ' +
+                phase +
+                ': ' +
+                (error instanceof Error
+                  ? error.name +
+                    ' ' +
+                    error.message
+                      .split('\n')[0]
+                      ?.replace(/https?:\/\/\S+/gu, '[URL]')
+                  : 'failure') +
+                '\n',
+            );
             throw new Error('Browser journey failed during ' + phase, {
               cause: error,
             });
