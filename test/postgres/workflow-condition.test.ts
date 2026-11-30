@@ -1041,6 +1041,8 @@ test(
                 [nextService]: '500',
               });
               await poll();
+              assert.deepEqual(await cursorOf(lift, COMPANY), ['1 false']);
+              assert.deepEqual(await gaps(lift), []);
               // The reading is NULL; a backfill fills it with no revision,
               // then Alice edits only the name.
               await engineReads(lift, 900, false);
@@ -1053,10 +1055,7 @@ test(
                 [],
                 'a backfilled value fired as an unrelated write',
               );
-              assert.deepEqual(await gaps(lift), [
-                'gap.unrevisioned 1-1',
-                'gap.unrevisioned 2-2',
-              ]);
+              assert.deepEqual(await gaps(lift), ['gap.unrevisioned 2-2']);
               assert.deepEqual(await cursorOf(lift, COMPANY), ['2 true']);
             },
           );
