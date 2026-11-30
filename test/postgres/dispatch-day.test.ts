@@ -43,7 +43,9 @@ for (const business of businesses)
           assert.ok(start >= 0, html.slice(-1800));
           const rows = html.slice(start);
           const links = [
-            ...rows.matchAll(/<a href="([^"]+)">R-204<\/a>/gu),
+            ...rows.matchAll(
+              /<a class="timeline-assignment" href="([^"]+)"><svg[^>]*><rect[^>]*\/><\/svg><span>R-204<\/span><\/a>/gu,
+            ),
           ].map((m) => m[1]!);
           assert.equal(
             links.length,
@@ -74,7 +76,7 @@ for (const business of businesses)
           const generic = new URL(url);
           generic.searchParams.set('surface', definition.ordinary.surfaceId);
           const ordinary = await serve(generic);
-          assert.match(ordinary.html, />R-204<\/a>/u);
+          assert.match(ordinary.html, />R-204<\/span><\/a>/u);
         },
       );
     },

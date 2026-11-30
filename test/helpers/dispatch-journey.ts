@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
-  type businesses,
+  businesses,
   dispatchDefinition,
   dispatchRelease,
   id,
@@ -181,4 +181,25 @@ export async function withDispatchDay(
       }
     },
   );
+}
+
+if (process.argv.includes('--serve-dispatch')) {
+  void withDispatchDay(businesses[0]!, async ({ url, owner, definition }) => {
+    const closed = new Promise<void>((resolve) =>
+      process.once('SIGTERM', resolve),
+    );
+    process.stdout.write(
+      'DISPATCH_FIXTURE=' +
+        JSON.stringify({
+          url: url.href,
+          ownerId: owner.recordId,
+          ordinary: definition.ordinary.surfaceId,
+        }) +
+        '\n',
+    );
+    await closed;
+  }).catch((err: unknown) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
 }

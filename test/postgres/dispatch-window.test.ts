@@ -1,7 +1,7 @@
 // postgres-suite: postgres-27 (estimate 95 s)
 import assert from 'node:assert/strict';
 import test, { before, after } from 'node:test';
-import { COMPANY } from '../agent/agent-world.js';
+import { worldOver } from '../agent/agent-world.js';
 import {
   withArchivedCustomizationRuntime,
   archivedRuntimeRead,
@@ -79,40 +79,112 @@ test('the diary includes unselected slots and keeps the half-open end', async ()
   });
 });
 
-test('another company owns the readable job on the shared diary', async () => {
-  await useDiary(async ({ admin, definition, owner, window, bookings }) => {
-    const companyB = randomUUID();
-    const job = await storedEntity(admin, id('entity', definition.job));
-    await admin.query(
-      'UPDATE north_star_module.' +
-        quoted(job.physicalTableName) +
-        ' SET legal_entity_id=$2 WHERE record_id=$1',
-      [owner.recordId, companyB],
-    );
-    await admin.query(
-      'UPDATE platform.booking_owner_cursors SET company_id=$2 WHERE record_id=$1',
-      [owner.recordId, companyB],
-    );
-    const result = await window();
-    assert.equal(result.segments.length, 1);
+test('equal resource UUIDs retain their typed booking identities before job filters', async () => {
+  await useDiary(async ({ window, ids, bookings, definition }) => {
+    for (const index of [0, 2, 3]) {
+      assert.equal(ids[index], ids[0]);
+      const result = await window({}, index);
+      assert.deepEqual(
+        result.segments.map((s) =>
+          s.kind === 'booking' ? s.bookingId : s.kind,
+        ),
+        [bookings[index]],
+        'the diary mixed records with the same UUID from another resource type',
+      );
+    }
+    const filtered = await window({
+      filters: { [definition.desk.timeline.body.title.fieldId]: 'Other job' },
+    });
     assert.equal(
-      result.segments[0]?.kind,
+      filtered.segments[0]?.kind,
       'busy',
-      'a foreign company job was disclosed on the shared diary',
-    );
-    for (const secret of [owner.recordId, companyB, bookings[0]!])
-      assert.ok(!JSON.stringify(result).includes(secret));
-    await admin.query(
-      'UPDATE north_star_module.' +
-        quoted(job.physicalTableName) +
-        ' SET legal_entity_id=$2 WHERE record_id=$1',
-      [owner.recordId, COMPANY],
-    );
-    await admin.query(
-      'UPDATE platform.booking_owner_cursors SET company_id=$2 WHERE record_id=$1',
-      [owner.recordId, COMPANY],
+      'a job display filter erased occupied time',
     );
   });
+});
+
+test('another company owns the readable job on the shared diary', async () => {
+  await useDiary(
+    async ({ app, databaseUrl, definition, window, ids, owner }) => {
+      const world = worldOver(
+        app.runtime,
+        'booking-serving',
+        databaseUrl,
+        'booking-serving',
+      );
+      const companyB = randomUUID(),
+        foreign = randomUUID(),
+        index = 2,
+        job = definition.job;
+      const company = await world.invoke('legal_entity_create', {
+        recordId: companyB,
+        relations: {},
+        values: {
+          [id('field', 'legal_entity_code')]: 'SOUTH',
+          [id('field', 'legal_entity_name')]: 'South',
+          [id('field', 'legal_entity_status')]: id(
+            'option',
+            'legal_entity_status_active',
+          ),
+          [id('field', 'legal_entity_is_default')]: false,
+        },
+      });
+      assert.equal(company.outcome, 'succeeded', JSON.stringify(company));
+      const created = await world.invoke(job + '_create', {
+        recordId: foreign,
+        legalEntityId: companyB,
+        values: { [id('field', job + '_name')]: 'Private B repair' },
+        relations: { [id('relation', job + '_station')]: ids[0]! },
+      });
+      assert.ok(created.readBack, JSON.stringify(created));
+      const hold = await world.invoke(job + '_hold_' + index, {
+        recordId: foreign,
+        expectedRevision: created.readBack.revision,
+        arguments: {
+          resourceId: ids[index]!,
+          quantity: '1',
+          interval: {
+            kind: 'time',
+            start: '2030-11-03T07:00',
+            end: '2030-11-03T08:00',
+          },
+        },
+      });
+      const held = hold.capabilityResult as {
+        bookingId: string;
+        revision: number;
+      };
+      assert.ok(held?.bookingId, JSON.stringify(hold));
+      const confirm = await world.invoke(job + '_confirm_' + index, {
+        recordId: foreign,
+        expectedRevision: created.readBack.revision,
+        arguments: {
+          bookingId: held.bookingId,
+          bookingRevision: held.revision,
+        },
+      });
+      assert.equal(confirm.outcome, 'succeeded', JSON.stringify(confirm));
+      const result = await window({}, index);
+      assert.equal(result.segments.length, 2);
+      assert.ok(
+        result.segments.some(
+          (s) => s.kind === 'booking' && s.ownerId === owner.recordId,
+        ),
+      );
+      assert.equal(
+        result.segments[1]?.kind,
+        'busy',
+        'a foreign company job was disclosed on the shared diary',
+      );
+      for (const secret of [
+        foreign,
+        companyB,
+        held.bookingId,
+        'Private B repair',
+      ])
+        assert.ok(!JSON.stringify(result).includes(secret));
+    },
+  );
 });
 
 test('anonymous intervals coalesce before a 101-segment continuation', async () => {
@@ -281,7 +353,7 @@ test('an empty resource row observes the declared resource block and an unassign
       jsonb_populate_record(NULL::platform.booking_commitments,to_jsonb(b)||jsonb_build_object('booking_id',gen_random_uuid(),'kind','class',
       'resource_key',$2::uuid,'requested_resource_key',$2::uuid,'assigned_unit_key',NULL,'slot_id','class-promise','short_places',0,
       'agreed_interval',tstzrange('2030-11-04 12:00Z','2030-11-04 13:00Z'),'occupied_interval',tstzrange('2030-11-04 12:00Z','2030-11-04 13:00Z'))) copy
-      WHERE booking_id=$1`,
+      WHERE b.booking_id=$1`,
       [bookings[0], classKey],
     );
     const promised = await window({ date: '2030-11-04' });

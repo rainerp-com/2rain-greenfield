@@ -163,6 +163,42 @@
           "expected": "spring day ignored the working company time zone"
         }
       ]
+    },
+    {
+      "name": "dispatch-typed-diary",
+      "claim": "Equal record UUIDs in different resource types identify distinct diaries.",
+      "file": "db/migrations/0098_booking_resource_window.sql",
+      "original": "(d.tenant_id,d.environment_id,d.entity_id)=($1,$2,$3) AND d.record_id=ANY($4)",
+      "replacement": "(d.tenant_id,d.environment_id)=($1,$2) AND $3::text IS NOT NULL AND d.record_id=ANY($4)",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "equal resource UUIDs"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "equal resource UUIDs retain their typed booking identities before job filters",
+          "expected": "the diary mixed records with the same UUID from another resource type"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-job-filter",
+      "claim": "A job filter preserves occupancy of undisplayed assignments.",
+      "file": "db/migrations/0098_booking_resource_window.sql",
+      "original": "WHERE visible IS NOT TRUE AND occupied && $5",
+      "replacement": "WHERE visible IS NOT TRUE AND $17::jsonb='{}'::jsonb AND occupied && $5",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "equal resource UUIDs"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "equal resource UUIDs retain their typed booking identities before job filters",
+          "expected": "a job display filter erased occupied time"
+        }
+      ]
     }
   ]
 }

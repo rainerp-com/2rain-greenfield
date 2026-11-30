@@ -1,12 +1,31 @@
 import { test, expect } from '@playwright/test';
-import { businesses } from '../../../../test/helpers/dispatch-definition.js';
-import { withDispatchDay } from '../../../../test/helpers/dispatch-journey.js';
+import { fileURLToPath } from 'node:url';
+import { startFixtureProcess } from './fixture-process.js';
 
 test('a dispatcher follows every typed assignment to one record with scripts off at 390 px', async ({
   browser,
 }) => {
   test.setTimeout(300_000);
-  await withDispatchDay(businesses[0]!, async ({ url, owner, definition }) => {
+  const fixture = await startFixtureProcess({
+    command: process.execPath,
+    args: [
+      '--import',
+      'tsx',
+      'test/helpers/dispatch-journey.ts',
+      '--serve-dispatch',
+    ],
+    cwd: fileURLToPath(new URL('../../../../', import.meta.url)),
+    readyPattern: /DISPATCH_FIXTURE=([^\n]+)\n/u,
+    startupMilliseconds: 210000,
+    stopMilliseconds: 20000,
+  });
+  try {
+    const data = JSON.parse(fixture.url) as {
+      url: string;
+      ownerId: string;
+      ordinary: string;
+    };
+    const url = new URL(data.url);
     const context = await browser.newContext({
       javaScriptEnabled: false,
       viewport: { width: 390, height: 844 },
@@ -24,9 +43,14 @@ test('a dispatcher follows every typed assignment to one record with scripts off
       for (const link of await bars.all()) {
         await link.focus();
         await page.keyboard.press('Enter');
-        expect(page.url()).toContain(owner.recordId);
+        expect(page.url()).toContain(data.ownerId);
         await page.goBack();
       }
+      await page.setViewportSize({ width: 1200, height: 900 });
+      await page.locator('a.timeline-assignment svg rect').first().click();
+      expect(page.url()).toContain(data.ownerId);
+      await page.goBack();
+      await page.setViewportSize({ width: 390, height: 844 });
       await page.locator('.timeline-row h3 a').first().click();
       await expect(page.locator('.timeline-row')).toHaveCount(1);
       await expect(
@@ -35,7 +59,7 @@ test('a dispatcher follows every typed assignment to one record with scripts off
       await page.getByRole('link', { name: 'Next', exact: true }).click();
       await expect(page.getByText('No displayed assignments')).toBeVisible();
       const ordinary = new URL(url);
-      ordinary.searchParams.set('surface', definition.ordinary.surfaceId);
+      ordinary.searchParams.set('surface', data.ordinary);
       await page.goto(ordinary.href);
       await expect(
         page.locator('.timeline-row').getByRole('link', { name: 'R-204' }),
@@ -43,5 +67,7 @@ test('a dispatcher follows every typed assignment to one record with scripts off
     } finally {
       await context.close();
     }
-  });
+  } finally {
+    await fixture.stop();
+  }
 });

@@ -167,8 +167,8 @@ export async function timelineSlots(
                 h(entry.state)
               : '';
           const title = busy
-            ? h(label)
-            : '<a href="' +
+            ? bar + h(label)
+            : '<a class="timeline-assignment" href="' +
               h(
                 surfaceHref(record, entry.ownerId, false, {
                   view,
@@ -176,8 +176,24 @@ export async function timelineSlots(
                 }),
               ) +
               '">' +
+              bar +
+              '<span>' +
               h(label) +
-              '</a>';
+              '</span></a>';
+          const sourceZone =
+            entry.kind === 'booking' && typeof entry.calendar.zone === 'string'
+              ? entry.calendar.zone
+              : null;
+          const captured =
+            sourceZone && sourceZone !== page.zone && entry.kind === 'booking'
+              ? '<span>Booked in ' +
+                h(sourceZone) +
+                ' · ' +
+                h(String(entry.entered.start ?? '')) +
+                ' – ' +
+                h(String(entry.entered.end ?? '')) +
+                '</span>'
+              : '';
           const occupied =
             entry.kind === 'booking' &&
             entry.occupiedStart &&
@@ -203,7 +219,6 @@ export async function timelineSlots(
             '<li data-kind="' +
             entry.kind +
             '">' +
-            bar +
             '<div>' +
             title +
             details +
@@ -212,6 +227,7 @@ export async function timelineSlots(
             ' – ' +
             h(when(entry.end)) +
             '</span>' +
+            captured +
             occupied +
             (facts ? '<span>' + facts + '</span>' : '') +
             '</div></li>'
