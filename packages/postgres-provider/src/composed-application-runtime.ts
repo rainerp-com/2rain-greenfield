@@ -1,3 +1,4 @@
+import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
   releaseDiffBinding,
@@ -218,11 +219,12 @@ export interface ComposedApplicationRuntime {
   readonly customizationUpgrade: UpgradePreparation | null;
   readonly activeReleaseId: MintedUuid;
   readonly entry: AuthenticatedRequestRuntimeEntryAdapter;
-  companyCivilDay(
+  companyCivilDays(
     view: RequestRuntimeView,
     company: string,
     instant: Date,
-  ): Promise<string>;
+    offsets: readonly number[],
+  ): Promise<CompanyCivilDays>;
   readonly recordTemplates: RecordTemplateLibrary;
   readonly addresses: AddressGateway;
   readonly documents: DocumentGateway | null;
@@ -468,7 +470,7 @@ export async function createComposedApplicationRuntime(
         2,
       );
     const {
-      companyCivilDay,
+      companyCivilDays,
       operationGateway,
       operationMediation,
       queryGateway,
@@ -537,7 +539,7 @@ export async function createComposedApplicationRuntime(
       operationGateway,
       operationMediation,
       queryGateway,
-      companyCivilDay,
+      companyCivilDays,
       readSnapshot: <T>(
         work: (finishReads: () => Promise<void>) => Promise<T>,
         snapshotOptions?: { readonly retry?: boolean },

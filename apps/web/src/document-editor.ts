@@ -1,3 +1,9 @@
+import {
+  pricingCivilDay,
+  readCivilDate,
+  utcCivilDays,
+  type CompanyCivilDays,
+} from '../../../packages/runtime/src/civil-date.js';
 import { addressFromForm } from './address-field.js';
 import { renderLayoutSection } from './component-registry.js';
 import { randomUUID } from 'node:crypto';
@@ -108,7 +114,6 @@ type Buffer = {
   release: string;
   scope: string | null;
   definition: SurfaceDocumentEditor;
-  defaultDay: Date | undefined;
   recordId: string | null;
   openedRecordId: string | null;
   completedLocation: string | null;
@@ -232,29 +237,6 @@ function operationFor(
     throw new Error('Declared editor operation unavailable');
   return operations[0]!;
 }
-/**
- * A never-saved row takes each field's DECLARED default, as of the request's
- * clock. A persisted row keeps whatever it stores, including a value outside a
- * choice set, so a default can never overwrite existing data during an
- * unrelated edit.
- */
-const withDefaults = (
-  draft: DraftRow,
-  fields: SurfaceDocumentEditor['headerFields'],
-  now: Date,
-  defaultDay: Date | undefined,
-): DraftRow => {
-  if (draft.record) return draft;
-  for (const field of fields) {
-    const fallback =
-      field.defaultDaysFromToday === undefined
-        ? declaredDefault(field, now)
-        : defaultDay && declaredDefault(field, defaultDay);
-    if (fallback !== undefined && draft.values[field.fieldId] === undefined)
-      draft.values[field.fieldId] = fallback;
-  }
-  return draft;
-};
 const row = (record: SemanticRecordDto | null = null): DraftRow => ({
   id: record?.recordId ?? randomUUID(),
   record,
@@ -443,25 +425,43 @@ async function editorResponse(
       ? (lineCreate.inputContract?.resolvedValues ?? [])
       : [];
   const dated = resolved.filter((rule) => rule.selectionPolicy);
+  // One calendar read per instant per request. Header and initial lines share
+  // their creation instant; an Add line request has its own clock and cache.
+  const offsets = [
+    ...new Set([
+      0,
+      ...[...definition.headerFields, ...definition.lineFields].flatMap(
+        (field) => field.defaultDaysFromToday ?? [],
+      ),
+    ]),
+  ];
+  const calendars = new Map<number, Promise<CompanyCivilDays | undefined>>();
+  const calendarAt = (at: Date) => {
+    let read = calendars.get(at.getTime());
+    if (!read) {
+      read = scope
+        ? Promise.resolve(gateways.companyCivilDays?.(view, scope, at, offsets))
+        : Promise.resolve(utcCivilDays(at, offsets));
+      calendars.set(at.getTime(), read);
+    }
+    return read;
+  };
+  const newRow = async (fields: SurfaceDocumentEditor['headerFields']) => {
+    const draft = row();
+    const dates = fields.some((f) => f.defaultDaysFromToday !== undefined)
+      ? await calendarAt(now)
+      : undefined;
+    for (const field of fields) {
+      if (field.defaultDaysFromToday !== undefined && !dates) continue;
+      const value = declaredDefault(field, now, dates);
+      if (value !== undefined) draft.values[field.fieldId] = value;
+    }
+    return draft;
+  };
   let buffer: Buffer;
   if (submission?.draftSession) {
     buffer = continuation!;
   } else {
-    const needsDay =
-      (!current &&
-        definition.headerFields.some(
-          (f) => f.defaultDaysFromToday !== undefined,
-        )) ||
-      definition.lineFields.some((f) => f.defaultDaysFromToday !== undefined);
-    const day =
-      needsDay && scope
-        ? await gateways.companyCivilDay?.(view, scope, now)
-        : undefined;
-    const defaultDay = scope
-      ? day
-        ? new Date(day + 'T00:00:00Z')
-        : undefined
-      : now;
     buffer = {
       id: randomUUID(),
       owner: workspacePrincipalKey(view),
@@ -471,13 +471,7 @@ async function editorResponse(
       recordId,
       openedRecordId: recordId,
       completedLocation: null,
-      defaultDay,
-      header: withDefaults(
-        row(current),
-        definition.headerFields,
-        now,
-        defaultDay,
-      ),
+      header: current ? row(current) : await newRow(definition.headerFields),
       lines: [],
       pending: null,
       saveThen:
@@ -516,10 +510,7 @@ async function editorResponse(
           })),
         )
       ).map((value) => row(value));
-    else
-      buffer.lines.push(
-        withDefaults(row(), definition.lineFields, now, buffer.defaultDay),
-      );
+    else buffer.lines.push(await newRow(definition.lineFields));
     buffers.set(buffer.id, buffer);
   }
   const manualValue = (draft: DraftRow, id: string) => {
@@ -713,7 +704,7 @@ async function editorResponse(
   const tierReads = new Map<string, Promise<TierAnswer | null | undefined>>();
   /** The label of each table a tier read named, as this request read it. */
   const tableLabels = new Map<string, string>();
-  const tieredValue = (
+  const tieredValue = async (
     field: SurfaceDocumentEditor['headerFields'][number],
     header: Values,
     rowValues: Values,
@@ -733,40 +724,44 @@ async function editorResponse(
       !selection
     )
       return Promise.resolve(policy ? null : undefined);
-    // The new-order date control carries a civil date. A persisted order
-    // carries the exact day the writer captured for its company.
-    const civilDay = (value: ImmutableJsonValue | undefined) => {
-      const saved = SavedDateTimeSchema.safeParse(value);
-      const text = saved.success ? saved.data.civil : value;
-      if (typeof text !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:T|$)/u.test(text))
-        return null;
-      const ms = Date.parse(text.slice(0, 10) + 'T00:00:00Z');
-      return Number.isFinite(ms) ? ms : null;
-    };
-    const entered = policy && header[policy.headerDateFieldId];
-    const day = policy
-      ? civilDay(
-          buffer.header.record &&
-            (entered ===
-              buffer.header.record.values[policy.headerDateFieldId] ||
-              entered === buffer.header.record.values[policy.frozenDateFieldId])
-            ? buffer.header.record.values[policy.frozenDateFieldId]
-            : entered,
-        )
-      : null;
+    let day: number | null = null;
+    if (policy) {
+      const id = policy.headerDateFieldId;
+      const entered = header[id];
+      const stored = buffer.header.record?.values;
+      const field = headerFields.find((f) => f.fieldId === id);
+      let value = entered;
+      if (stored && entered === stored[id])
+        value = stored[policy.frozenDateFieldId];
+      else if (typeof entered === 'string') {
+        if (logicalDateTimes.has(id)) {
+          // A fresh company-time entry is displayed in civil minutes.
+          value = entered.slice(0, 10);
+        } else if (field?.dateOnly) value = entered.slice(0, 10);
+        else {
+          const input = inputsOf(definition.headerFormSurfaceId).get(id);
+          if (input?.temporal?.timezoneSemantics === 'utcInstant')
+            value = utcControlValue(entered, input.temporal.precision);
+        }
+      }
+      const civil = await pricingCivilDay(value, calendarAt);
+      if (civil) day = Date.parse(civil);
+    }
     const rangeStart = (
       row: SemanticRecordDto,
       range: NonNullable<typeof policy>['rowRange'],
     ) => {
-      const start = row.values[range.fromFieldId],
-        end = row.values[range.toFieldId];
-      if (start === undefined || end === undefined || day === null)
-        throw new Error('Date range unavailable');
-      const first = start === null ? -Infinity : civilDay(start);
-      const last = end === null ? Infinity : civilDay(end);
-      if (first === null || last === null)
-        throw new Error('Invalid source dates');
-      return first <= day && day <= last ? first : null;
+      const bound = (id: string, open: number) => {
+        const value = row.values[id];
+        if (value === null) return open;
+        const date =
+          typeof value === 'string' && readCivilDate('dateFieldType', value);
+        if (!date) throw new Error('Invalid source dates');
+        return date.getTime();
+      };
+      const first = bound(range.fromFieldId, -Infinity);
+      const last = bound(range.toFieldId, Infinity);
+      return day !== null && first <= day && day <= last ? first : null;
     };
     const fieldFilters: { fieldId: string; value: string }[] = [];
     for (const match of tiers.tables.match) {
@@ -2990,12 +2985,7 @@ async function editorResponse(
               submission.draftAction === 'add' &&
               buffer.lines.length < 40
             ) {
-              const added = withDefaults(
-                row(),
-                definition.lineFields,
-                now,
-                buffer.defaultDay,
-              );
+              const added = await newRow(definition.lineFields);
               buffer.lines.push(added);
               const first = definition.lineFields[0];
               if (first) buffer.focus = controlId(added.id, first.fieldId);
@@ -3830,6 +3820,15 @@ export function editorFieldsToSave<F extends { readonly fieldId: string }>(
   });
 }
 
+// datetime-local omits the zone and may omit zero seconds.
+function utcControlValue(value: string, precision: string | null) {
+  if (/^\d{4}-\d{2}-\d{2}$/u.test(value)) value += 'T00:00:00';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/u.test(value)) value += ':00';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/u.test(value))
+    return value + (precision === 'millisecond' ? '.000Z' : 'Z');
+  return value;
+}
+
 function plan(
   view: RequestRuntimeView,
   surfaces: readonly CompiledSurfaceDefinition[],
@@ -3936,28 +3935,7 @@ function plan(
         typeof value === 'string' &&
         temporal?.timezoneSemantics === 'utcInstant'
       ) {
-        // A date-only entry is that day's midnight UTC (LOOK-1 round 2).
-        if (/^\d{4}-\d{2}-\d{2}$/.test(value)) value += 'T00:00:00';
-        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) value += ':00';
-        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(value))
-          value += temporal.precision === 'millisecond' ? '.000Z' : 'Z';
-        // A datetime-local control can echo the untouched day default with
-        // minute or second precision. Keep its civil meaning on the wire.
-        if (
-          !row.record &&
-          buffer.defaultDay &&
-          field.defaultDaysFromToday !== undefined &&
-          dated.some(
-            (r) => r.selectionPolicy?.headerDateFieldId === field.fieldId,
-          )
-        ) {
-          const fallback = declaredDefault(field, buffer.defaultDay);
-          if (
-            typeof fallback === 'string' &&
-            Date.parse(value) === Date.parse(fallback)
-          )
-            value = fallback.slice(0, 10);
-        }
+        value = utcControlValue(value, temporal.precision);
       }
       values[field.fieldId] =
         row.record &&

@@ -1,3 +1,4 @@
+import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import {
   RecordTemplateContentSchema,
@@ -241,11 +242,12 @@ export interface SurfaceRuntimeGateways {
    * Injectable so a test fixes the day; the wall clock when absent.
    */
   readonly clock?: () => Date;
-  readonly companyCivilDay?: (
+  readonly companyCivilDays?: (
     view: RuntimeViewContract.RequestRuntimeView,
     company: string,
     instant: Date,
-  ) => Promise<string>;
+    offsets: readonly number[],
+  ) => Promise<CompanyCivilDays>;
   readonly operationMediation: SemanticOperationMediationAuthority;
   readonly operationGateway: SemanticOperationGateway;
   readonly queryGateway: SemanticQueryGateway;

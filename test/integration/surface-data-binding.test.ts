@@ -1,3 +1,4 @@
+import { utcCivilDays } from '../../packages/runtime/src/civil-date.js';
 import {
   inventoryValuationReadModel,
   commercialReadModelWithInventoryCost,
@@ -2848,8 +2849,8 @@ function semanticGateways(
       operationMediation,
     ),
     operationMediation,
-    companyCivilDay: async (_view, _company, now) =>
-      now.toISOString().slice(0, 10),
+    companyCivilDays: async (_view, _company, now, offsets) =>
+      utcCivilDays(now, offsets),
     queryGateway: new SemanticQueryGateway(policy, executor),
   };
 }

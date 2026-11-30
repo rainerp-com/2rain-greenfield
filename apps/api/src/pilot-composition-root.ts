@@ -68,7 +68,7 @@ export async function createPilotApplication(options: {
     check(pointer);
     const serving = await loadServingRelease(pool, service, pointer.releaseId);
     const {
-      companyCivilDay,
+      companyCivilDays,
       queryGateway,
       operationGateway,
       operationMediation,
@@ -112,7 +112,7 @@ export async function createPilotApplication(options: {
     const server = createSurfaceRuntimeServer(
       entry,
       {
-        companyCivilDay,
+        companyCivilDays,
         queryGateway,
         operationGateway,
         operationMediation,

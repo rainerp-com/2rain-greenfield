@@ -1469,8 +1469,8 @@ const editorField = z.strictObject({
     .optional(),
   /**
    * A never-saved document's starting value for a UTC date-time field: that
-   * many days after the day the draft opens, at midnight UTC -- a requested
-   * date three weeks out. The user may change it; a saved record keeps what it
+   * many civil days after the row is created, in the company's calendar.
+   * A UTC control shows the instant that day starts. A saved record keeps what it
    * stores. Optional v6 key (ADR-0047 §7).
    */
   defaultDaysFromToday: z.number().int().min(0).max(366).optional(),

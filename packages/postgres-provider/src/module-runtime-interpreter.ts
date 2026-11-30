@@ -1,3 +1,5 @@
+import { readCompanyCivilDays } from './company-civil-days.js';
+import { pricingCivilDay } from '../../runtime/src/civil-date.js';
 import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
 import { z } from 'zod';
 import {
@@ -1892,16 +1894,12 @@ async function freezeSelectionHeader(
     )!.postgresqlType;
     const company = prior ? input.editCompany! : input.systemInput?.value;
     const civil = typeof value === 'string' && isValidIsoDate(value);
-    const result =
-      dateType === 'date' || civil
-        ? value
-        : (
-            await client.query<{ day: string }>(
-              `SELECT north_star_internal.module_civil_date($1::uuid,$2::timestamptz)::text AS day`,
-              [company, instant(value)],
-            )
-          ).rows[0]?.day;
-    if (typeof result !== 'string')
+    const result = await pricingCivilDay(value, async (at) =>
+      typeof company === 'string'
+        ? readCompanyCivilDays(client, company, at, [0])
+        : undefined,
+    );
+    if (result === undefined)
       throw failure(
         'MODULE_RESOLVED_VALUE_UNAVAILABLE',
         'The document date is unavailable.',

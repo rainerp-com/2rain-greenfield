@@ -1,3 +1,4 @@
+import { pricingCivilDay } from '../../packages/runtime/src/civil-date.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -31,6 +32,34 @@ const authored = JSON.parse(
 const line = 'northstar.app:entity.sales_order_line';
 const bind = (source: unknown) =>
   bindLineTotals(normalizeApplicationPackage(source));
+
+test('a civil pricing date stays literal and a captured instant uses the company calendar', async () => {
+  const instant = '2020-04-17T00:00:00.000Z';
+  const calendarAt = async (at: Date) => {
+    assert.equal(at.toISOString(), instant);
+    return new Map([
+      [0, { day: '2020-04-16', start: '2020-04-16T06:00:00.000Z' }],
+    ]);
+  };
+  const saved = {
+    schemaVersion: 'northstar.date-time-value/v1',
+    instant,
+    civil: '2020-04-17T09:00:00.000',
+    offsetSeconds: 32400,
+    zone: 'Asia/Tokyo',
+    tzdbVersion: '2020a',
+    zoneSource: { kind: 'perRecordIana' },
+  };
+  assert.equal(
+    await pricingCivilDay('2020-04-17', async () =>
+      assert.fail('civil input read a zone'),
+    ),
+    '2020-04-17',
+  );
+  assert.equal(await pricingCivilDay(saved, calendarAt), '2020-04-16');
+  assert.equal(await pricingCivilDay(instant, calendarAt), '2020-04-16');
+  assert.equal(await pricingCivilDay('2020-02-30', calendarAt), undefined);
+});
 
 test('a fresh release binds every price source and exposes no bootstrap line writer', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'g15-release-'));

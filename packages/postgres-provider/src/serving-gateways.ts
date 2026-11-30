@@ -1,3 +1,4 @@
+import { readCompanyCivilDays } from './company-civil-days.js';
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
 import {
   PostgresRecordTemplateLibrary,
@@ -325,30 +326,24 @@ export function composeServingGateways(
         new LedgerDocumentBrandResolver(queryGateway),
       )
     : null;
-  const companyCivilDay = (
+  const companyCivilDays = (
     view: RequestRuntimeView,
     company: string,
     instant: Date,
+    offsets: readonly number[],
   ) =>
     withTrustedRequestRead(
       runtimePool,
       trustedContextForRequestRuntimeView(view),
       (client, snapshot) => {
-        const read = async () => {
-          const result = await client.query<{ day: string | null }>(
-            'SELECT north_star_internal.module_civil_date($1::uuid,$2::timestamptz)::text AS day',
-            [company, instant.toISOString()],
-          );
-          const day = result.rows[0]?.day;
-          if (!day) throw new Error('Company calendar unavailable');
-          return day;
-        };
+        const read = () =>
+          readCompanyCivilDays(client, company, instant, offsets);
         return snapshot ? read() : withModuleRuntimeRole(client, read);
       },
       MODULE_RUNTIME_READ_ROLE,
     );
   return {
-    companyCivilDay,
+    companyCivilDays,
     policy,
     operationGateway,
     queryGateway,

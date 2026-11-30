@@ -61,6 +61,9 @@ async function renderEditor(
     quantity: string;
     now?: Date;
     saveDefault?: 'declared' | 'omitted';
+    enteredDate?: string;
+    expectedDay?: string;
+    expectedPrice?: string;
     removeSource?: () => Promise<void>;
   },
 ) {
@@ -102,7 +105,7 @@ async function renderEditor(
           queryGateway,
           operationGateway,
           operationMediation,
-          companyCivilDay: fixture.app.runtime.companyCivilDay,
+          companyCivilDays: fixture.app.runtime.companyCivilDays,
           ...(selection?.now && { clock: () => selection.now! }),
         },
         submission,
@@ -137,6 +140,9 @@ async function renderEditor(
     }
     const preview = await render({
       ...postedDefaults,
+      ...(selection.enteredDate && {
+        [inputName('sales_order_order_date')]: selection.enteredDate,
+      }),
       draftSession: hidden('draftSession'),
       draftVersion: hidden('draftVersion'),
       draftAction: 'refresh',
@@ -162,7 +168,7 @@ async function renderEditor(
           queryGateway,
           operationGateway,
           operationMediation,
-          companyCivilDay: fixture.app.runtime.companyCivilDay,
+          companyCivilDays: fixture.app.runtime.companyCivilDays,
         },
         {
           draftSession: hidden('draftSession', preview),
@@ -188,14 +194,20 @@ async function renderEditor(
       );
       assert.deepEqual(
         result.rows.map((r) => [r.day, textDecimal(r.price)]),
-        [['2020-04-17', '7']],
+        [
+          [
+            selection.expectedDay ?? '2020-04-17',
+            selection.expectedPrice ?? '7',
+          ],
+        ],
         'saved order lost its company civil day',
       );
-      assert.equal(
-        result.rows[0]?.delivery_days,
-        21,
-        'delivery default lost its 21-day interval',
-      );
+      if (!selection.enteredDate)
+        assert.equal(
+          result.rows[0]?.delivery_days,
+          21,
+          'delivery default lost its 21-day interval',
+        );
     }
     if (selection.removeSource) {
       await selection.removeSource();
@@ -867,6 +879,40 @@ test(
           'the new order preview used the UTC day',
         );
       }
+      for (const [utc, expectedDay, expectedPrice] of [
+        ['2020-04-18T05:59:00Z', '2020-04-17', '7'],
+        ['2020-04-18T06:01:00Z', '2020-04-18', '11'],
+      ] as const) {
+        for (const saveDefault of ['declared', 'omitted'] as const) {
+          assert.equal(
+            await renderEditor(fixture, undefined, {
+              currency: 'CAD',
+              quantity: '4',
+              now: new Date(utc),
+              saveDefault,
+              expectedDay,
+              expectedPrice,
+            }),
+            expectedPrice,
+            'preview crossed Edmonton midnight',
+          );
+        }
+      }
+      for (const time of ['00:00:00', '00:00:01']) {
+        assert.equal(
+          await renderEditor(fixture, undefined, {
+            currency: 'CAD',
+            quantity: '4',
+            now: new Date('2020-04-18T02:00:00Z'),
+            saveDefault: 'omitted',
+            enteredDate: '2020-04-17T' + time,
+            expectedDay: '2020-04-16',
+            expectedPrice: '11',
+          }),
+          '11',
+          'explicit UTC preview applied the next day’s contract',
+        );
+      }
       const twin = await list(
         'TWIN',
         'cad',
@@ -1530,6 +1576,134 @@ test(
           'verification admitted a missing source revision',
         );
       },
+    );
+  },
+);
+
+test(
+  'a line takes its day when added across Edmonton midnight in either date control',
+  { timeout: 300_000 },
+  async () => {
+    const authored = JSON.parse(
+      readFileSync('apps/web/release/app.authored.json', 'utf8'),
+    );
+    const headerDate = ns + ':field.sales_order_order_date';
+    const lineDate = field('service_date');
+    const orderDate = authored.fields.find(
+      (f: { fieldId: string }) => f.fieldId === headerDate,
+    );
+    authored.fields.push({
+      ...orderDate,
+      fieldId: lineDate,
+      label: 'Service date',
+      entity: {
+        ...orderDate.entity,
+        targetId: ns + ':entity.sales_order_line',
+      },
+      orderKey: 140,
+      presence: 'optional',
+    });
+    for (const query of authored.queries.filter((q: { queryId: string }) =>
+      [
+        ns + ':query.sales_order_line_get',
+        ns + ':query.sales_order_line_list',
+      ].includes(q.queryId),
+    )) {
+      const first = query.selections[0];
+      query.selections.push({
+        ...first,
+        field: { ...first.field, targetId: lineDate },
+        selectionId: first.selectionId + '_service_date',
+        orderKey: 1000,
+      });
+    }
+    await withOrderEntryFixture(
+      async (fixture) => {
+        await seedBusinessCalendar(fixture.pool, {
+          tenantId: fixture.app.runtime.identity.tenantId,
+          timeZone: 'America/Edmonton',
+          boundary: '04:00',
+        });
+        await fixture.app.runtime.entry.run({ headers: {} }, async (view) => {
+          const surfaces = readCompiledSurfaceManifest(view).surfaces;
+          const base = surfaces.find(
+            (s) => s.surfaceId === ns + ':surface.sales_order_form',
+          )!;
+          const editor = base.documentEditor!;
+          for (const dateOnly of [true, false]) {
+            const fieldDate = dateOnly ? { dateOnly: true as const } : {};
+            const form = {
+              ...base,
+              documentEditor: {
+                ...editor,
+                headerFields: editor.headerFields.map((f) =>
+                  f.fieldId === headerDate
+                    ? {
+                        fieldId: headerDate,
+                        label: f.label,
+                        defaultDaysFromToday: 0,
+                        ...fieldDate,
+                      }
+                    : f,
+                ),
+                lineFields: [
+                  ...editor.lineFields,
+                  {
+                    fieldId: lineDate,
+                    label: 'Service date',
+                    defaultDaysFromToday: 0,
+                    ...fieldDate,
+                  },
+                ],
+              },
+            };
+            const render = async (
+              at: string,
+              submission: Record<string, string> | null,
+            ) => {
+              const response = await documentEditor(
+                view,
+                form,
+                surfaces,
+                new URL('http://fixture.local/'),
+                fixture.scope,
+                { ...fixture.app.runtime, clock: () => new Date(at) },
+                submission,
+              );
+              assert.ok(response?.slots, response?.html);
+              return Object.values(response.slots).join('');
+            };
+            const dates = (html: string, id: string) =>
+              Array.from(html.matchAll(/<input\b[^>]*>/gu), ([tag]) => tag)
+                .filter((tag) => tag.includes(id + '"'))
+                .map((tag) => /value="([^"]+)"/u.exec(tag)![1]);
+            const opened = await render('2020-04-18T05:59:00Z', null);
+            const added = await render('2020-04-18T06:01:00Z', {
+              draftAction: 'add',
+              draftSession: /name="draftSession" value="([^"]+)"/u.exec(
+                opened,
+              )![1]!,
+              draftVersion: /name="draftVersion" value="([^"]+)"/u.exec(
+                opened,
+              )![1]!,
+            });
+            const first = dateOnly ? '2020-04-17' : '2020-04-17T06:00:00';
+            const next = dateOnly ? '2020-04-18' : '2020-04-18T06:00:00';
+            assert.deepEqual(dates(opened, headerDate), [first]);
+            assert.deepEqual(dates(opened, lineDate), [first]);
+            assert.deepEqual(dates(added, headerDate), [first]);
+            assert.deepEqual(
+              dates(added, lineDate),
+              [first, next],
+              'added line retained the editor opening day',
+            );
+          }
+        });
+      },
+      'demo',
+      0,
+      0,
+      rentalApplication(authored, []),
     );
   },
 );

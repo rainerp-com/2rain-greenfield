@@ -240,8 +240,8 @@
       "name": "g15-default-civil-day",
       "claim": "The untouched preview and saved order use the company day at the request instant.",
       "file": "apps/web/src/document-editor.ts",
-      "original": "defaultDay && declaredDefault(field, defaultDay)",
-      "replacement": "declaredDefault(field, now)",
+      "original": "const value = declaredDefault(field, now, dates);",
+      "replacement": "const value = declaredDefault(field, now);",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
@@ -311,9 +311,9 @@
     {
       "name": "g15-default-date-input",
       "claim": "A pricing-day default reaches the writer as the previewed civil day even when dateOnly is omitted.",
-      "file": "apps/web/src/document-editor.ts",
-      "original": "value = fallback.slice(0, 10);",
-      "replacement": "value = fallback;",
+      "file": "apps/web/src/control-semantics.ts",
+      "original": "return field.dateOnly ? date?.day : date?.start;",
+      "replacement": "return field.dateOnly ? date?.day : date?.day + 'T00:00:00.000Z';",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
@@ -330,8 +330,8 @@
       "name": "g15-delivery-interval",
       "claim": "The delivery offset starts from the same company civil day as the order.",
       "file": "apps/web/src/document-editor.ts",
-      "original": "defaultDay && declaredDefault(field, defaultDay)",
-      "replacement": "defaultDay && declaredDefault(field, field.defaultDaysFromToday === 0 ? defaultDay : now)",
+      "original": "const value = declaredDefault(field, now, dates);",
+      "replacement": "const value = declaredDefault(field, now, field.defaultDaysFromToday === 0 ? dates : undefined);",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
