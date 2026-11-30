@@ -1313,18 +1313,29 @@ test(
               const kitCatalog = await managerView(async (view) =>
                 parsePinnedOperationCatalog(view.projections.operation.payload),
               );
-              const relationId = kitCatalog.find(
+              const lineCreate = kitCatalog.find(
                 (operation) =>
                   operation.operationId ===
                   `${NS}:operation.custom_shared_kit_lines_create`,
-              )!.inputContract!.relationInputs[0]!.relationId;
+              )!;
+              const relationId =
+                lineCreate.inputContract!.relationInputs[0]!.relationId;
+              const values: Record<string, string | boolean> = {
+                [`${NS}:field.custom_shared_kit_lines_part`]: 'Bolt',
+              };
+              for (const field of lineCreate.inputContract!.fields)
+                if (field.required && !(field.fieldId in values))
+                  values[field.fieldId] =
+                    field.fieldKind === 'booleanFieldType'
+                      ? false
+                      : field.fieldKind === 'textFieldType'
+                        ? 'x'
+                        : '1';
               const line = await world.invoke(
                 'custom_shared_kit_lines_create',
                 {
                   recordId: randomUUID(),
-                  values: {
-                    [`${NS}:field.custom_shared_kit_lines_part`]: 'Bolt',
-                  },
+                  values,
                   relations: { [relationId]: record.recordId },
                 },
               );

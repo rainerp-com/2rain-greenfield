@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
 import test from 'node:test';
 import {
   openItemAuthored,
@@ -54,7 +55,11 @@ const id = (kind: string, local: string) => `${NS}:${kind}.${local}`;
 const POST = id('operation', 'bookkeeping_draft_post');
 
 function source(): Json {
-  return structuredClone(composedApplicationDefinition()) as Json;
+  // X30 (X17): the post's floor is measured without the purchase order's
+  // declared capability moves, whose reader tops the ladder.
+  return withoutCapabilityMoves(
+    structuredClone(composedApplicationDefinition()),
+  ) as Json;
 }
 const post = (app: Json) => app.operations.find((o) => o.operationId === POST)!;
 const block = (app: Json) =>
@@ -406,7 +411,9 @@ test('DOCUMENT-POSTING amendment 10: a recordTransitioned workflow on the postin
 
 test('G12 binds one untaxed posting to a dated receivable and fences its catalog', () => {
   const { authored, bindings } = openItemAuthored({ posting: true });
-  const compiled = compileOpenItems(authored, bindings);
+  // X30 (X17): measured without the purchase order's declared capability
+  // moves, whose reader tops the ladder.
+  const compiled = compileOpenItems(withoutCapabilityMoves(authored), bindings);
   assert.ok(
     compiled.status === 'compiled',
     JSON.stringify(compiled.status === 'compiled' ? [] : compiled.diagnostics),

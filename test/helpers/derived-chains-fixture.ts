@@ -11,6 +11,7 @@
  * Built from the LINE-TOTALS rental fixture's two Customize patches with the
  * extra fields; rental is a test case only, every block is general (rule 17).
  */
+import { withoutCapabilityMoves } from './without-capability-moves.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -108,10 +109,12 @@ export function chainPatchedAuthored(): Authored {
   if (!cached) {
     // The permission bindings compileRental reads are the base fixture's.
     patchedAuthored();
-    const base = withoutDocumentPosting(
-      JSON.parse(
-        readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
-      ) as Record<string, unknown>,
+    const base = withoutCapabilityMoves(
+      withoutDocumentPosting(
+        JSON.parse(
+          readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+        ) as Record<string, unknown>,
+      ),
     );
     const result = customization.applyCustomizationPatches(
       base,

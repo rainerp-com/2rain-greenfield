@@ -192,8 +192,10 @@ export function compiledCapabilityDeclarations(revision: BindingSource): {
         bound: write.bound as GatedWriteBound,
       });
     }
-    moves.sort((a, b) => a.transitionId.localeCompare(b.transitionId));
-    gatedWrites.sort((a, b) => a.fieldId.localeCompare(b.fieldId));
+    // Code-unit order, never locale order (determinism).
+    const byKey = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    moves.sort((a, b) => byKey(a.transitionId, b.transitionId));
+    gatedWrites.sort((a, b) => byKey(a.fieldId, b.fieldId));
     if (
       new Set(moves.map(({ transitionId }) => transitionId)).size !==
         moves.length ||

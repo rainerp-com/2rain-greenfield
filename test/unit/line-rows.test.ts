@@ -6,6 +6,7 @@
  * its company semantics and storage keeps a company-owned line on targets of
  * its own company; it is chosen when the line is added (create-only).
  */
+import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -494,7 +495,9 @@ test('each line moves on its own lifecycle while its header is in a state with a
       .map((action: Json) => action.label),
     ['Deliver', 'Return'],
   );
-  const compiled = compileApplied(definition) as Json;
+  // Measured without the purchase order's declared capability moves, whose
+  // reader tops the ladder (X30, X17).
+  const compiled = compileApplied(withoutCapabilityMoves(definition)) as Json;
   assert.equal(compiled.status, 'compiled', JSON.stringify(compiled));
   const catalog = payloads(compiled).find(
     (payload) => payload.kind === 'operationCatalogPayload',
