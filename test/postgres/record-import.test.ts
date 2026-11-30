@@ -31,6 +31,9 @@ test(
   async (t) => {
     let loseReply = false,
       lostReplies = 0;
+    let raceQuery:
+      | ((client: pg.Client, args: unknown[]) => Promise<unknown> | undefined)
+      | undefined;
     let afterWriterRollback: (() => Promise<unknown>) | undefined;
     const writers = new WeakSet<pg.Client>();
     const finishers = new WeakSet<pg.Client>();
@@ -39,6 +42,9 @@ test(
       pg.Client.prototype,
       'query',
       function (this: pg.Client, ...args: unknown[]) {
+        // Serving pools capture the query method when a connection is created.
+        const racing = raceQuery?.(this, args);
+        if (racing) return racing;
         const response = Reflect.apply(query, this, args);
         if (
           afterWriterRollback &&
@@ -835,42 +841,46 @@ test(
           );
           // Surface a timeout through a waiting upload, including when neither arrives.
           void bothReady.promise.catch(() => {});
-          const race = t.mock.method(
-            pg.Client.prototype,
-            'query',
-            function (this: pg.Client, ...args: unknown[]) {
-              const sql = args[0];
-              if (typeof sql === 'string' && sql.startsWith('BEGIN')) {
-                return this.query(
-                  "SET default_transaction_isolation = 'repeatable read'",
-                ).then(() => Reflect.apply(query, this, args));
-              }
-              if (
-                typeof sql === 'string' &&
-                sql.startsWith('SELECT platform.reserve_record_import(')
-              ) {
-                return this.query('SHOW default_transaction_isolation').then(
-                  async (setting) => {
-                    assert.equal(
-                      setting.rows[0].default_transaction_isolation,
-                      'repeatable read',
-                    );
-                    if (++arrivals === 2) bothReady.resolve();
-                    await bothReady.promise;
-                    return Reflect.apply(query, this, args);
-                  },
-                );
-              }
-              return Reflect.apply(query, this, args);
-            },
-          );
+          raceQuery = (client, args) => {
+            const sql = args[0];
+            if (typeof sql === 'string' && sql.startsWith('BEGIN')) {
+              return client
+                .query("SET default_transaction_isolation = 'repeatable read'")
+                .then(() => Reflect.apply(query, client, args));
+            }
+            if (
+              typeof sql === 'string' &&
+              sql.startsWith('SELECT platform.reserve_record_import(')
+            ) {
+              return client
+                .query('SHOW default_transaction_isolation')
+                .then(async (setting) => {
+                  assert.equal(
+                    setting.rows[0].default_transaction_isolation,
+                    'repeatable read',
+                  );
+                  if (++arrivals === 2) bothReady.resolve();
+                  await bothReady.promise;
+                  return Reflect.apply(query, client, args);
+                });
+            }
+            return undefined;
+          };
           try {
             const lastUploads = await Promise.allSettled(
               [1, 2].map(() =>
                 submit({ importAction: 'upload', artifact }, delivery),
               ),
             );
-            assert.equal(arrivals, 2);
+            assert.equal(
+              arrivals,
+              2,
+              lastUploads
+                .map((r) =>
+                  r.status === 'fulfilled' ? 'saved' : String(r.reason),
+                )
+                .join(', '),
+            );
             assert.deepEqual(
               lastUploads
                 .map((r) =>
@@ -885,7 +895,7 @@ test(
             assert.equal(await artifacts(), beforeUpload + 1);
             assert.equal(await jobCount(), String(Number(jobsAtNine) + 1));
           } finally {
-            race.mock.restore();
+            raceQuery = undefined;
             clearTimeout(guard);
           }
 
