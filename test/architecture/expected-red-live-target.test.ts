@@ -803,7 +803,7 @@ function repositoryEntries(): ManifestEntry[] {
 }
 
 /** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 411;
+const CLASSIFIED = 421;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -1079,7 +1079,7 @@ test('semicolons inside dollar quotes, strings and comments do not split a state
 
 // --- CONTROL-ROT-2 fix round 1: constraints and indexes. ---------------------
 
-test('the pre-fix pur-2b entry (0023 digest-version CHECK) is refused against the real migrations, live in 0098', () => {
+test('the pre-fix pur-2b entry (0023 digest-version CHECK) is refused against the real migrations, live in 0099', () => {
   const verdict = analyse(repositoryMigrations(), [
     {
       name: 'migration-does-not-admit-version-four (as it stood at 30bd1bd)',
@@ -1097,7 +1097,7 @@ test('the pre-fix pur-2b entry (0023 digest-version CHECK) is refused against th
       [
         'constraint platform.semantic_operation_receipts.semantic_operation_receipts_input_digest_version',
         'db/migrations/0027_receipt_posting.sql',
-        'db/migrations/0098_document_stock_issue.sql',
+        'db/migrations/0099_document_stock_issue.sql',
       ],
     ],
   );

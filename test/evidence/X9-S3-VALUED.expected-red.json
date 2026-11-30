@@ -90,7 +90,7 @@
     {
       "name": "x9-valued-unique",
       "claim": "Another transaction cannot write a second return fact for a movement.",
-      "file": "db/migrations/0103_stock_accounting_rails.sql",
+      "file": "db/migrations/0104_stock_accounting_rails.sql",
       "original": "CREATE UNIQUE INDEX inventory_one_movement_return",
       "replacement": "CREATE INDEX inventory_one_movement_return",
       "test": {

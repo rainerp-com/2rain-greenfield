@@ -180,7 +180,7 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       names: true,
       reason: 'The replacement definer names the move after the one-row check.',
     },
-    'db/migrations/0101_ledger_cost_objects.sql': {
+    'db/migrations/0102_ledger_cost_objects.sql': {
       updates: 1,
       machines: ['bookkeeping_draft_lifecycle'],
       names: true,
@@ -355,7 +355,7 @@ test('every SQL UPDATE of a run-time table is classified', () => {
   );
   assert.deepEqual(emitting, [
     'db/migrations/0095_document_transition_occurrence.sql',
-    'db/migrations/0101_ledger_cost_objects.sql',
+    'db/migrations/0102_ledger_cost_objects.sql',
   ]);
   assert.deepEqual(
     found,

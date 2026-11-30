@@ -5,7 +5,7 @@
     {
       "name": "x21-company",
       "claim": "The target must belong to the entry company.",
-      "file": "db/migrations/0101_ledger_cost_objects.sql",
+      "file": "db/migrations/0102_ledger_cost_objects.sql",
       "original": "AND legal_entity_id=$3 AND %I=$4",
       "replacement": "AND $3::uuid IS NOT NULL AND %I=$4",
       "test": {
@@ -27,7 +27,7 @@
     {
       "name": "x21-read",
       "claim": "The released record get grant authorizes a fresh assignment.",
-      "file": "db/migrations/0101_ledger_cost_objects.sql",
+      "file": "db/migrations/0102_ledger_cost_objects.sql",
       "original": "AND north_star_internal.ledger_may(company,d#>>'{read,permissionId}',d#>>'{read,resourceId}')",
       "replacement": "AND company IS NOT NULL",
       "test": {
@@ -54,7 +54,7 @@
     {
       "name": "x21-target-lock",
       "claim": "A readable target must stay live through commit.",
-      "file": "db/migrations/0102_ledger_stock_gates.sql",
+      "file": "db/migrations/0103_ledger_stock_gates.sql",
       "original": " || ' FOR SHARE NOWAIT)'",
       "replacement": " || ')'",
       "test": {
@@ -71,7 +71,7 @@
     {
       "name": "x21-retained-digest",
       "claim": "An unassigned leg preserves every legacy digest byte.",
-      "file": "db/migrations/0102_ledger_stock_gates.sql",
+      "file": "db/migrations/0103_ledger_stock_gates.sql",
       "original": "'lines', accepted,",
       "replacement": "'lines', (SELECT jsonb_agg(jsonb_build_object('costObject',NULL) || value ORDER BY ordinality) FROM jsonb_array_elements(accepted) WITH ORDINALITY),",
       "test": {
@@ -88,7 +88,7 @@
     {
       "name": "x21-role",
       "claim": "Storage allows a set only on eligible income and expense roles.",
-      "file": "db/migrations/0101_ledger_cost_objects.sql",
+      "file": "db/migrations/0102_ledger_cost_objects.sql",
       "original": "AND r.role_id = NEW.role_id AND r.role_class IN ('income','expense')",
       "replacement": "AND r.role_id = NEW.role_id",
       "test": {
@@ -105,7 +105,7 @@
     {
       "name": "x21-mirror",
       "claim": "A historical reversal keeps the stored dimension on each line.",
-      "file": "db/migrations/0102_ledger_stock_gates.sql",
+      "file": "db/migrations/0103_ledger_stock_gates.sql",
       "original": "THEN (original_sets->>((a->>'n')::integer-1))::uuid",
       "replacement": "THEN NULL::uuid",
       "test": {
@@ -122,7 +122,7 @@
     {
       "name": "x21-balance",
       "claim": "A breakdown with a balance discrepancy is withheld.",
-      "file": "db/migrations/0101_ledger_cost_objects.sql",
+      "file": "db/migrations/0102_ledger_cost_objects.sql",
       "original": "IF NOT reconciled THEN",
       "replacement": "IF false AND NOT reconciled THEN",
       "test": {

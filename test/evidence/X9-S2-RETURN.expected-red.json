@@ -5,7 +5,7 @@
     {
       "name": "x9-return-source",
       "claim": "One original transaction can be fully compensated only once.",
-      "file": "db/migrations/0099_document_stock_return.sql",
+      "file": "db/migrations/0100_document_stock_return.sql",
       "original": "CREATE UNIQUE INDEX inventory_full_return_source",
       "replacement": "CREATE INDEX inventory_full_return_source",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "x9-return-scope",
       "claim": "The stored movement basis withholds a location for which the caller has no current grant.",
-      "file": "db/migrations/0099_document_stock_return.sql",
+      "file": "db/migrations/0100_document_stock_return.sql",
       "original": "IF issue IS NULL OR EXISTS (SELECT FROM jsonb_array_elements(route->'reads')",
       "replacement": "IF issue IS NULL OR false AND EXISTS (SELECT FROM jsonb_array_elements(route->'reads')",
       "test": {

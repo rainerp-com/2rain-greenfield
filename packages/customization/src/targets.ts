@@ -15,6 +15,7 @@ import type {
   WorkflowTransitionTarget,
 } from '../../canonical-model/src/workflow-trigger-events.js';
 import type { WorkflowScheduleFieldTarget } from '../../canonical-model/src/workflow-schedule.js';
+import type { WorkflowConditionFieldTarget } from '../../canonical-model/src/workflow-condition.js';
 import {
   presentationTargets,
   type PresentationTarget,
@@ -143,6 +144,12 @@ export interface CustomizationTargets {
    * (scheduleFieldContract).
    */
   readonly workflowScheduleFieldTargets?: readonly WorkflowScheduleFieldTarget[];
+  /**
+   * X4-CONDITION-TRIGGERS: per record type, the own stored fields a
+   * conditionOnRecord trigger may read (workflowConditionFieldTargets, the
+   * compiler's own binder).
+   */
+  readonly workflowConditionFieldTargets?: readonly WorkflowConditionFieldTarget[];
   readonly linkTargets?: readonly {
     readonly entityId: string;
     readonly label: string;
