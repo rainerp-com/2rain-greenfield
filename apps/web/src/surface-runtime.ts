@@ -133,7 +133,6 @@ import {
   type CompiledSurfaceDataBinding,
   type CompiledSurfaceDefinition,
   type CompiledSurfaceInputField,
-  type CompiledSurfaceOperationBinding,
   type EntityRelationAuthority,
   type SurfaceOperationIntent,
 } from './surface-contract.js';
