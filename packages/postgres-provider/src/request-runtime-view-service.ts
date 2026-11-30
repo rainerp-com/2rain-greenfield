@@ -1223,7 +1223,9 @@ function definitionFromSnapshotRows(
   );
   // The query floor is the highest catalog feature present.
   const catalogQueryFloor = Math.max(
-    hasLedgerCostObjects(declarations.definition) ? COST_OBJECT_QUERY_READER : 0,
+    hasLedgerCostObjects(declarations.definition)
+      ? COST_OBJECT_QUERY_READER
+      : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingAvailability(query.payload)

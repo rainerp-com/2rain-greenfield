@@ -213,9 +213,7 @@
       "original": "REVOKE ALL ON FUNCTION north_star_internal.ledger_write_entry(uuid,uuid,text,jsonb,text,jsonb,jsonb,uuid) FROM PUBLIC;",
       "replacement": "REVOKE ALL ON FUNCTION north_star_internal.ledger_write_entry(uuid,uuid,text,jsonb,text,jsonb,jsonb,uuid) FROM PUBLIC;\nGRANT EXECUTE ON FUNCTION north_star_internal.ledger_write_entry(uuid,uuid,text,jsonb,text,jsonb,jsonb,uuid) TO north_star_runtime;",
       "test": {
-        "files": [
-          "test/postgres/ledger-journal-core.test.ts"
-        ]
+        "files": ["test/postgres/ledger-journal-core.test.ts"]
       },
       "kills": [
         {
