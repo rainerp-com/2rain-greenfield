@@ -128,6 +128,27 @@ export class FakeHostedCardProvider {
     return { session: accepted.session, payment: accepted.payment };
   }
 
+  async lookup(request: HostedRequest) {
+    const key =
+      token.parse(request.merchant) + '.' + token.parse(request.providerKey);
+    try {
+      const accepted = await this.read(key);
+      if (
+        accepted.occurrence !== request.occurrence ||
+        accepted.minor !== request.minor ||
+        accepted.currency !== request.currency
+      )
+        throw new Error('card.providerKeyConflict');
+      // Restore either secondary index after a process stopped during create.
+      await once(this.directory, accepted.session, accepted);
+      await once(this.directory, accepted.bearer, accepted);
+      return { session: accepted.session, payment: accepted.payment };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw error;
+    }
+  }
+
   async reveal(merchant: string, session: string) {
     const accepted = await this.read(token.parse(session));
     if (accepted.merchant !== merchant) throw new Error('card.wrongMerchant');

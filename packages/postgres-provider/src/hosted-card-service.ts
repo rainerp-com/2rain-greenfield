@@ -38,7 +38,7 @@ async function scopedWorker<T>(
 export async function dispatchHostedLink(
   worker: Pool,
   scope: CardInstallation,
-  provider: Pick<FakeHostedCardProvider, 'create'>,
+  provider: Pick<FakeHostedCardProvider, 'create' | 'lookup'>,
 ) {
   const terms = await scopedWorker(
     worker,
@@ -63,7 +63,8 @@ export async function dispatchHostedLink(
   // The provider sees exactly the immutable request. A new lease generation is
   // local delivery state and cannot enter its idempotency key or payload.
   const { generation, ...request } = terms;
-  const accepted = await provider.create(request);
+  const original = generation > 1 ? await provider.lookup(request) : null;
+  const accepted = original ?? (await provider.create(request));
   await scopedWorker(worker, scope, (client) =>
     client.query('SELECT platform.card_sent($1,$2,$3,$4,$5,$6)', [
       scope.company,

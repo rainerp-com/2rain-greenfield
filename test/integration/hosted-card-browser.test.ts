@@ -58,7 +58,17 @@ test('a payer reviews one fixed synthetic checkout and redelivery retains the ca
       const pay = page.getByRole('button', { name: 'Pay CAD 168.00' });
       assert.equal(await pay.count(), 1);
       assert.equal(events.length, 0, 'opening checkout charged the payer');
-      await pay.click();
+      const [posted] = await Promise.all([
+        page.waitForResponse(
+          (response) => response.request().method() === 'POST',
+        ),
+        pay.click(),
+      ]);
+      assert.equal(
+        posted.status(),
+        200,
+        'hosted checkout refused the payer form',
+      );
       await page
         .getByRole('heading', { name: 'Fake payment captured' })
         .waitFor();

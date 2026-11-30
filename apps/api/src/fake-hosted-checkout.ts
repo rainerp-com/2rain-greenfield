@@ -12,7 +12,7 @@ export function fakeHostedCheckout(
 ) {
   return createServer((req, res) => {
     res.setHeader('cache-control', 'no-store');
-    res.setHeader('referrer-policy', 'no-referrer');
+    res.setHeader('referrer-policy', 'same-origin');
     res.setHeader(
       'content-security-policy',
       "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",

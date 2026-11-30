@@ -1,6 +1,6 @@
-// postgres-suite: postgres-50 (estimate 110 s)
+// postgres-suite: postgres-commercial
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -257,7 +257,35 @@ test('hosted card collection settles a declared invoice', async (t) => {
               'a draft reached the provider',
             );
             await confirm('cardCollection', occurrence);
-            assert.ok(await dispatchHostedLink(pools[1]!, scope, provider));
+            const uncertain = {
+              lookup: async () => null,
+              create: async (
+                request: Parameters<typeof provider.create>[0],
+              ) => {
+                await provider.create(request);
+                throw new Error('test.lostCreateResponse');
+              },
+            };
+            await assert.rejects(
+              dispatchHostedLink(pools[1]!, scope, uncertain),
+              /lostCreateResponse/u,
+            );
+            await pool.query(
+              "UPDATE platform.card_collections SET lease_until=clock_timestamp()-interval '1 second' WHERE occurrence=$1",
+              [occurrence],
+            );
+            assert.ok(
+              await dispatchHostedLink(pools[1]!, scope, {
+                lookup: async () => null,
+                create: (r) => provider.create(r),
+              }),
+            );
+            assert.equal(
+              (await readdir(files)).filter((n) => n.startsWith(merchant + '.'))
+                .length,
+              1,
+              'retry created a second provider checkout',
+            );
             const hosted = await run((v) =>
               gateway.reveal(v, COMPANY, target, occurrence),
             );
@@ -307,6 +335,23 @@ test('hosted card collection settles a declared invoice', async (t) => {
                   'forged capture was accepted',
                 );
               },
+            );
+            const sharedKeyOtherMerchant = { ...route, merchant: randomUUID() };
+            const otherSignature = provider.sign(
+              { ...event, merchant: sharedKeyOtherMerchant.merchant },
+              sharedKeyOtherMerchant,
+            );
+            await assert.rejects(
+              acceptHostedCapture(
+                pools[2]!,
+                installation,
+                route,
+                otherSignature.body,
+                otherSignature.signature,
+                Date.now(),
+              ),
+              /card.wrongMerchant/u,
+              'wrong merchant crossed the verifier route',
             );
             const first = await incoming(event);
             const again = await incoming(event);
@@ -420,6 +465,143 @@ test('hosted card collection settles a declared invoice', async (t) => {
               JSON.stringify(voided),
               /card.protectedReceipt/u,
               'generic Void reversed captured funds',
+            );
+            const make = async () => {
+              const invoiceId = await invoice();
+              const id = await run((v) =>
+                gateway.prepare(v, COMPANY, APPLY, invoiceId, 2, randomUUID()),
+              );
+              await confirm('cardCollection', id);
+              return { invoiceId, id };
+            };
+            const sent = async () => {
+              const draft = await make();
+              assert.ok(await dispatchHostedLink(pools[1]!, scope, provider));
+              const link = await run((v) =>
+                gateway.reveal(v, COMPANY, draft.invoiceId, draft.id),
+              );
+              return {
+                ...draft,
+                event: await provider.pay(link.split('/').at(-1)!),
+              };
+            };
+            const queue = () => run((v) => gateway.queue(v, COMPANY));
+            for (const [property, override, expected] of [
+              ['minor', 16900, 'card.amountMismatch'],
+              ['currency', 'USD', 'card.currencyMismatch'],
+            ] as const) {
+              const attempt = await sent();
+              const id = await incoming({
+                ...attempt.event,
+                [property]: override,
+              });
+              assert.equal(
+                await completeHostedCapture(pools[3]!, id),
+                'review',
+              );
+              assert.ok(
+                (await queue()).some(
+                  (r) => r.inbox === id && r.reason === expected,
+                ),
+                'signed ' + property + ' mismatch escaped quarantine',
+              );
+            }
+            const changed = await incoming({ ...event, minor: 17000 });
+            assert.ok(
+              (await queue()).some(
+                (r) => r.inbox === changed && r.reason === 'card.eventChanged',
+              ),
+              'changed event escaped review',
+            );
+            const expired = await make();
+            await assert.rejects(
+              dispatchHostedLink(pools[1]!, scope, uncertain),
+              /lostCreateResponse/u,
+            );
+            await pool.query(
+              "UPDATE platform.card_collections SET first_send=clock_timestamp()-interval '24 hours',lease_until=clock_timestamp()-interval '1 second' WHERE occurrence=$1",
+              [expired.id],
+            );
+            let outsideCalls = 0;
+            await dispatchHostedLink(pools[1]!, scope, {
+              lookup: async () => null,
+              create: (r) => {
+                outsideCalls++;
+                return provider.create(r);
+              },
+            });
+            assert.equal(
+              outsideCalls,
+              0,
+              'expired provider retry reached checkout',
+            );
+            assert.ok(
+              (await queue()).some(
+                (r) =>
+                  r.reference === expired.id &&
+                  r.reason === 'card.uncertainDelivery',
+              ),
+            );
+            const edited = await sent();
+            const table = (
+              await pool.query<{ name: string }>(
+                "SELECT north_star_internal.card_layout(release_id,binding)#>>'{target,table}' AS name FROM platform.card_collections WHERE occurrence=$1",
+                [edited.id],
+              )
+            ).rows[0]!.name;
+            assert.match(table, /^[a-z0-9_]+$/u);
+            await pool.query(
+              'UPDATE north_star_module."' +
+                table +
+                '" SET revision=revision+1 WHERE record_id=$1',
+              [edited.invoiceId],
+            );
+            const stale = await incoming(edited.event);
+            assert.equal(
+              await completeHostedCapture(pools[3]!, stale),
+              'review',
+              'changed target revision settled without fresh approval',
+            );
+            assert.ok(
+              (await queue()).some(
+                (r) => r.inbox === stale && r.reason === 'card.revisionChanged',
+              ),
+            );
+            await run((v) => gateway.recover(v, COMPANY, stale));
+            await confirm('cardCollection', edited.id);
+            assert.equal(
+              await completeHostedCapture(pools[3]!, stale),
+              'booked',
+              'fresh decision failed to redeem the stored capture',
+            );
+            assert.equal(
+              (await queue()).filter((r) => r.inbox === stale).length,
+              0,
+              'resolved capture stayed in the queue',
+            );
+            const early = await make();
+            let earlyInbox = '';
+            await dispatchHostedLink(pools[1]!, scope, {
+              lookup: (r) => provider.lookup(r),
+              create: async (req) => {
+                const accepted = await provider.create(req);
+                const path = await provider.reveal(merchant, accepted.session);
+                earlyInbox = await incoming(
+                  await provider.pay(path.split('/').at(-1)!),
+                );
+                assert.equal(
+                  await completeHostedCapture(pools[3]!, earlyInbox),
+                  'booked',
+                  'callback before create acknowledgement lost the payment',
+                );
+                return accepted;
+              },
+            });
+            assert.equal(
+              (
+                await run((v) => gateway.statuses(v, COMPANY, early.invoiceId))
+              )[0]?.status,
+              'booked',
             );
             await pool.query(
               'UPDATE platform.current_policy_memberships SET revoked_at=clock_timestamp() WHERE membership_id=$1',
