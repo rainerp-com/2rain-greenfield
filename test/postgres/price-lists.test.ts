@@ -995,6 +995,7 @@ test(
           'Price list',
           'Manual price',
           'Price list',
+          'Manual price',
           'Price list',
         ],
       );
