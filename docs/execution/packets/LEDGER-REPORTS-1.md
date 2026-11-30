@@ -7,7 +7,7 @@ X36, Critical for money and company isolation. Branch `packet/LEDGER-REPORTS-1-s
 
 **Evidence**
 
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46408866346
 
 - Initial migration layout, package ownership and page-deadline corrections culminated in [green S1 files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307022559), [seven controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307026492) and [CI-9](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46306726308) at `a53f1f220`.
 - [The full run on 81f17b598](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46323246239) failed. Round 2 addresses its packet failures.
@@ -20,7 +20,7 @@ CI tier: pending full
 - 10. S1 extends main `f980c37c2` plus the reviewed note `88093fc0e`. It consumes the existing journal and includes no P-stack writer changes.
 - 11. The SQL checks the company grant and active master, and protects source identifiers behind their own released read. A missing or foreign scope gives the same unavailable result.
 - Posting coverage is unavailable. “Posted through” is deferred to S2. Books start, accounting close and inventory close have separate labels.
-- Migration 0087 and query reader 10 both follow merged main `52cef7342` (merge `eb3299838`). Before the first tenant, exercise the preceding reader against this specimen and both report queries (rule 21c).
+- The queue candidate merges main `75adba2b9` and uses migration 0092 and query reader 13. Both [CI-9 snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46400889518) matched the committed files. Before the first tenant, exercise the preceding reader against this specimen and both report queries (rule 21c).
 
 **S1 fix round**
 
@@ -43,6 +43,7 @@ CI tier: pending full
 - `167dab664` records the migration snapshot from [CI-9](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46339733548). The fresh-tenant snapshot matched. The [merged-tip files run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46339970924) passed the ledger and renderer tests and identified the new classified control. Its pin moves from 335 to 336 in this commit.
 - Migration 0087 creates functions and indexes. The tenant-count mismatch is an expected negative control. Main also reports the pre-existing LINE-ROWS-1 trailer diagnostic. [Main architecture log](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46325852440/job/141544457743).
 - The three unit fixtures behind the [full-run failure](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46341561661) omit Books and its dependent declarations so each test still proves its own exact reader floor. The fiscal assertion checks the fixed October 15, 2026 As-of date and its October 1 fiscal start.
+- Queue CI isolated Books from the filtered-aggregate and archived link-grouping reader fixtures so each still proves its own floor. [Focused CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46406331813).
 
 **Silent-harm controls**
 
@@ -64,16 +65,14 @@ Company and source grants are checked per page. A missing monetary operand withh
 
 ```record-claim
 {
-  "schemaVersion":"northstar.record-claim/v1","packet":"LEDGER-REPORTS-1","base":"69247dba24f87d982f35832be98a074aff3cfe0a","head":"167dab6647c7873f3ad0386d5f92f34b2cb8e708",
+  "schemaVersion":"northstar.record-claim/v1","packet":"LEDGER-REPORTS-1","base":"75adba2b93f6930a10a312b22d7c0bcd0dfc6bea","head":"f28f7a0416015d7434c0154a68acd6de8b76baa6",
   "changedPaths":[
-    "apps/web/release/app.authored.json","apps/web/release/app.compiled.json","apps/web/release/current-policy-bindings.json","apps/web/src/component-registry.ts",
-    "apps/web/src/record-inquiries.ts","apps/web/src/surface-runtime.ts","db/migrations/0087_ledger_report_reads.sql","db/schema.snapshot.json",
-    "package.json","packages/canonical-model/src/ledger-report.ts","packages/canonical-model/src/read-model-dependencies.ts","packages/canonical-model/src/reader-rungs.ts",
-    "packages/compiler/src/compiler.ts","packages/domain/src/app/builder.ts","packages/domain/src/bookkeeping/definition.ts","packages/domain/src/bookkeeping/reports.ts","packages/postgres-provider/src/capability-operation-executor-factory.ts",
-    "packages/postgres-provider/src/composed-application-runtime.ts","packages/postgres-provider/src/ledger-report-read-model.ts","packages/postgres-provider/src/release-repository.ts","packages/postgres-provider/src/request-context.ts",
-    "packages/postgres-provider/src/request-runtime-view-service.ts","packages/postgres-provider/src/serving-gateways.ts","packages/runtime/src/declared-report.ts","packages/runtime/src/record-inquiry.ts",
-    "test/architecture/engines.manifest.json","test/architecture/expected-red-live-target.test.ts","test/architecture/ledger-journal-core.test.ts","test/architecture/repository-hygiene.test.ts","test/evidence/LEDGER-REPORTS-1-s1.expected-red.json","test/postgres/ledger-report-reads.test.ts",
-    "test/evidence/TAX-EVIDENCE-1-s1.expected-red.json","test/evidence/WORKFLOW-1.expected-red.json","test/evidence/WORKFLOW-3-s1.expected-red.json","test/evidence/pur-2b.expected-red.json","test/fixtures/section-blocks-s1/golden-renders.json","test/helpers/application-before-stock-count-workflow.ts","test/helpers/reachability-producers.ts","test/unit/ledger-report.test.ts"
+    "apps/web/release/app.authored.json","apps/web/release/app.compiled.json","apps/web/release/current-policy-bindings.json","apps/web/src/component-registry.ts","apps/web/src/record-inquiries.ts","apps/web/src/surface-runtime.ts","db/migrations/0092_ledger_report_reads.sql",
+    "db/schema.snapshot.json","package.json","packages/canonical-model/src/ledger-report.ts","packages/canonical-model/src/read-model-dependencies.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/compiler.ts","packages/domain/src/app/builder.ts",
+    "packages/domain/src/bookkeeping/definition.ts","packages/domain/src/bookkeeping/reports.ts","packages/postgres-provider/src/capability-operation-executor-factory.ts","packages/postgres-provider/src/composed-application-runtime.ts","packages/postgres-provider/src/ledger-report-read-model.ts","packages/postgres-provider/src/release-repository.ts","packages/postgres-provider/src/request-context.ts",
+    "packages/postgres-provider/src/request-runtime-view-service.ts","packages/postgres-provider/src/serving-gateways.ts","packages/runtime/src/declared-report.ts","packages/runtime/src/record-inquiry.ts","test/architecture/engines.manifest.json","test/architecture/expected-red-live-target.test.ts","test/architecture/ledger-journal-core.test.ts",
+    "test/architecture/repository-hygiene.test.ts","test/evidence/LEDGER-REPORTS-1-s1.expected-red.json","test/fixtures/section-blocks-s1/golden-renders.json","test/helpers/application-before-stock-count-workflow.ts","test/helpers/filtered-aggregates-fixture.ts","test/helpers/line-totals-fixture.ts","test/helpers/reachability-producers.ts",
+    "test/postgres/ledger-report-reads.test.ts","test/postgres/link-grouped-views.test.ts","test/unit/calculated-display.test.ts","test/unit/derived-chains.test.ts","test/unit/filtered-aggregates.test.ts","test/unit/ledger-report.test.ts","test/unit/line-totals.test.ts"
   ],
   "symbols":[{"path":"packages/postgres-provider/src/ledger-report-read-model.ts","name":"reportReadRegistration"},{"path":"apps/web/src/record-inquiries.ts","name":"recordInquirySection"}]
 }
