@@ -7,6 +7,7 @@ import {
 } from './schemas.js';
 import {
   ENGINE_FACT_TRIGGER_READER,
+  ENGINE_TRANSITION_TRIGGER_READER,
   RECORD_CREATED_TRIGGER_READER,
   RECORD_TRANSITIONED_TRIGGER_READER,
   SCHEDULED_FIELD_TRIGGER_READER,
@@ -76,11 +77,19 @@ export const WORKFLOW_TRIGGER_READER = Object.freeze({
 /** The highest member rung a set of workflow triggers needs. */
 export function workflowTriggerReaderFloor(
   triggers: readonly WorkflowTrigger[],
+  engineMoves: readonly { readonly recordTypeId: string }[] = [],
 ): number {
   return Math.max(
     0,
     ...triggers.map((trigger) =>
-      typeof trigger === 'string' ? 0 : WORKFLOW_TRIGGER_READER[trigger.kind],
+      typeof trigger === 'string'
+        ? 0
+        : trigger.kind === 'recordTransitioned' &&
+            engineMoves.some(
+              (move) => move.recordTypeId === trigger.recordTypeId,
+            )
+          ? ENGINE_TRANSITION_TRIGGER_READER
+          : WORKFLOW_TRIGGER_READER[trigger.kind],
     ),
   );
 }
@@ -220,6 +229,7 @@ export function fixtureEventMatchesTrigger(
  */
 export interface WorkflowTransitionTarget {
   readonly recordTypeId: string;
+  readonly engineMoved?: boolean;
   readonly states: readonly {
     readonly stateId: string;
     readonly label: string;
@@ -261,8 +271,8 @@ export function workflowTriggerDrafterLines(
     transitions.length
       ? `recordTransitioned states: ${transitions
           .map(
-            ({ recordTypeId, states }) =>
-              `${recordTypeId}: ${states
+            ({ recordTypeId, states, engineMoved }) =>
+              `${recordTypeId}${engineMoved ? ' (show every listed source for the chosen state and pin fromStateId by default; omit it only when the user explicitly chooses any source)' : ''}: ${states
                 .map(
                   ({ stateId, label, fromStateIds }) =>
                     `${stateId} (${JSON.stringify(label)}; from ${fromStateIds.join(' or ')})`,

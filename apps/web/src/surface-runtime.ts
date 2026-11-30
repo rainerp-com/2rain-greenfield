@@ -73,6 +73,8 @@ import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-v
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
 import {
   parsePinnedOperationCatalog,
+  requiresIssueReview,
+  type OperationReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type {
@@ -2157,24 +2159,80 @@ async function submitSurfaceRuntimeIntentInContext(
     return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
   }
   const intent = operation.intent;
-  let input: SurfaceOperationInput;
-  try {
-    input = operationInput(
-      selection.selected,
-      operation,
-      intent,
-      submission,
-      legalEntitySelectionForSurface(
-        binding,
-        new URL(requestUrl, 'http://surface-runtime.local'),
-      ),
-      dateTimeBindings(view.projections.surface.payload),
-    );
-  } catch (error) {
-    if (error instanceof InvalidSurfaceSubmissionError) {
-      return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  const issue = requiresIssueReview(view, operation.operationId);
+  const showIssue = async (changed = false) => {
+    const company = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    )[0];
+    try {
+      const { review, grant } =
+        await gateways.operationGateway.prepareIssueConfirmation(
+          view,
+          operation.operationId,
+          submission.recordId ?? '',
+          company ?? '',
+        );
+      return renderConfirmationTransition(
+        selection.selected,
+        operation,
+        {
+          operationId: operation.operationId,
+          recordId: submission.recordId ?? '',
+          idempotencyKey: changed
+            ? randomUUID()
+            : (submission.idempotencyKey ?? randomUUID()),
+        },
+        grant,
+        requestUrl,
+        review,
+        changed,
+      );
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        /^(?:openItem(?:Post)?|ledger|tax)\.[a-zA-Z]+$/u.test(error.message) &&
+        !/unavailable/iu.test(error.message)
+      )
+        return {
+          statusCode: 422,
+          html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(error.message)}</p></main>`,
+        };
+      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
     }
-    throw error;
+  };
+  let input: SurfaceOperationInput;
+  if (issue) {
+    if (!submission.confirmationGrant) return showIssue();
+    try {
+      input = gateways.operationMediation.reviewedInput(
+        view,
+        operation.operationId,
+        submission.recordId ?? '',
+        submission.confirmationGrant,
+      );
+    } catch {
+      return operationDiagnostic('OPERATION_CONFIRMATION_REQUIRED', 422);
+    }
+  } else {
+    try {
+      input = operationInput(
+        selection.selected,
+        operation,
+        intent,
+        submission,
+        legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        ),
+        dateTimeBindings(view.projections.surface.payload),
+      );
+    } catch (error) {
+      if (error instanceof InvalidSurfaceSubmissionError) {
+        return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+      }
+      throw error;
+    }
   }
   // UX-FORM-QUIET: a required text field left blank on create is refused
   // beside the field before anything is invoked; the provider refuses the same
@@ -2197,7 +2255,7 @@ async function submitSurfaceRuntimeIntentInContext(
     typeof submission.confirmationGrant !== 'string'
   ) {
     try {
-      const grant = gateways.operationMediation.issueConfirmationGrant(
+      const grant = gateways.operationMediation.issueOrdinaryGrant(
         view,
         operation.operationId,
         input,
@@ -2227,6 +2285,26 @@ async function submitSurfaceRuntimeIntentInContext(
       gateways.operationMediation.issueInvocation(view, 'UI'),
     );
   } catch (error) {
+    if (
+      issue &&
+      error instanceof Error &&
+      [
+        'openItem.totalChanged',
+        'openItem.linesChanged',
+        'openItemPost.previewChanged',
+        'openItem.recordChanged',
+      ].includes(error.message)
+    )
+      return showIssue(true);
+    if (
+      issue &&
+      error instanceof Error &&
+      error.message === 'openItemPost.unearnedSuppliedLine'
+    )
+      return {
+        statusCode: 422,
+        html: '<main role="alert"><h1>This line has not been earned</h1><p>openItemPost.unearnedSuppliedLine</p></main>',
+      };
     const entry = dateTimeEntryRefusal(error, input);
     if (selection.selected.surfaceRole === 'form' && entry) {
       const page = await renderSurfaceRuntimeWithData(
@@ -3652,6 +3730,8 @@ function renderConfirmationTransition(
   submission: SurfaceRuntimeSubmission,
   grant: string,
   requestUrl: string,
+  review?: OperationReview,
+  changed = false,
 ): SurfaceRuntimeResponse {
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = `${requestLocation.pathname}${requestLocation.search}`;
@@ -3662,8 +3742,11 @@ function renderConfirmationTransition(
         `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
     )
     .join('');
+  const reviewHtml = review
+    ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? `<table><thead><tr>${review.columns.map((c) => `<th scope="col">${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody>${review.rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : ''}`
+    : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">Cancel</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
     statusCode: 200,
   });
 }

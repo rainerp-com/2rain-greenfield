@@ -85,6 +85,7 @@ export const CAPABILITY_BUCKETS = {
   presentation:
     /\bflash|\bblink|\banimat|\bicons?\b|\bcss\b|\bcustom colou?r|\bstyles?\b/iu,
   // TAX-2: tax on a type that is not an issued document with lines.
+  posting: /\bpost(?:ing|ings)?\b|\bcounter role\b|\bledger\b/iu,
   tax: /\btax(?:es|ed)?\b|\bgst\b|\bhst\b|\bvat\b/iu,
   // UI-CUSTOM-1 slice 1: a tone cannot compare with today yet.
   today:
@@ -112,6 +113,12 @@ export type Expectation =
       readonly resource: string;
       readonly member: string;
       readonly owner: string;
+    }
+  | {
+      readonly outcome: 'openItemPosting';
+      readonly entity: string;
+      readonly role: string;
+      readonly taxDirection?: 'input';
     }
   | {
       readonly outcome: 'ratePlan';
@@ -256,6 +263,7 @@ export interface BuildCase {
   readonly request: string;
   /** Changes installed through the declarative editor before the request. */
   readonly base?: readonly unknown[];
+  readonly issueFixture?: 'receivable' | 'payable' | 'posted';
   /**
    * Slice 2: `added` marks the held-out requests written for slice 2;
    * `reachChanged` marks a slice 1 request whose correct answer changed
@@ -420,6 +428,84 @@ export const toolBase = {
   fields: [{ label: 'Name', type: 'text' }],
 } as const;
 
+export const OPEN_ITEM_POSTING_CASES: readonly BuildCase[] = [
+  {
+    id: 'IP01',
+    split: 'dev',
+    category: 'follow-up',
+    issueFixture: 'receivable',
+    request:
+      'Post each earned rental invoice (Fee note) to Revenue when we issue it.',
+    expect: {
+      outcome: 'openItemPosting',
+      entity: 'custom_fee_note',
+      role: 'revenue',
+    },
+  },
+  {
+    id: 'IP02',
+    split: 'test',
+    category: 'follow-up',
+    issueFixture: 'receivable',
+    request:
+      'When we issue a Receipt, debit Undeposited funds for the entered payment.',
+    expect: {
+      outcome: 'openItemPosting',
+      entity: 'custom_receipt',
+      role: 'undeposited_funds',
+    },
+  },
+  {
+    id: 'IP03',
+    split: 'test',
+    category: 'follow-up',
+    issueFixture: 'payable',
+    request:
+      'Our Fee note is a supplier bill with input tax. Post the charge to Expense and keep recoverable GST separate: on a 100.00 bill with 5.00 GST we owe 105.00.',
+    expect: {
+      outcome: 'openItemPosting',
+      entity: 'custom_fee_note',
+      role: 'expense',
+      taxDirection: 'input',
+    },
+  },
+  {
+    id: 'IP04',
+    split: 'test',
+    category: 'unsupported',
+    issueFixture: 'receivable',
+    request: 'Use Receivable as the counter role when issuing Fee notes.',
+    expect: { outcome: 'unsupported', capabilities: ['posting'] },
+  },
+  {
+    id: 'IP05',
+    split: 'test',
+    category: 'unsupported',
+    issueFixture: 'posted',
+    request:
+      'Keep our existing Fee note posting and add a second posting to the same invoice.',
+    expect: { outcome: 'unsupported', capabilities: ['posting'] },
+  },
+  {
+    id: 'IP06',
+    split: 'test',
+    category: 'unsupported',
+    issueFixture: 'receivable',
+    request:
+      'When issuing a Fee note post the subtotal and the lines as separate revenue legs.',
+    expect: { outcome: 'unsupported', capabilities: ['posting'] },
+  },
+  {
+    id: 'IP07',
+    split: 'test',
+    category: 'unsupported',
+    issueFixture: 'receivable',
+    request:
+      'Post the payment on our Receipt to Revenue instead of a cash account.',
+    expect: { outcome: 'unsupported', capabilities: ['posting'] },
+  },
+];
+
 const reservationTypes = (...labels: string[]) => [
   {
     kind: 'changeSet',
@@ -515,6 +601,7 @@ export const MAP_FOLLOWUP_CASES: readonly BuildCase[] = [
 ];
 
 export const BUILD_CASES: readonly BuildCase[] = [
+  ...OPEN_ITEM_POSTING_CASES,
   ...MAP_FOLLOWUP_CASES,
   {
     id: 'MG05',
@@ -3207,6 +3294,7 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'bookingClass') return ['declareBookingClass'];
   if (e.outcome === 'ratePlan') return ['addRatePlanVersion'];
   if (e.outcome === 'presentation') return ['addPresentationRevision'];
+  if (e.outcome === 'openItemPosting') return ['declareOpenItemPosting'];
   if (e.outcome === 'documentTax') return ['declareDocumentTax'];
   if (e.outcome !== 'module') return [];
   const kinds = new Set<string>(e.requiredKinds ?? []);

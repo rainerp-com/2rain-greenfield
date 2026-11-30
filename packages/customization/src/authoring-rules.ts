@@ -15,6 +15,9 @@ import {
 export const AUTHORING_RULES: Readonly<
   Record<CustomizationRefusalCode, readonly string[]>
 > = Object.freeze({
+  CUSTOMIZE_POSTING_CONFLICT: [
+    'Only one posting can issue a listed document type. Use roles offered for that type, with only the default unless each line chooses among at least two roles.',
+  ],
   CUSTOMIZE_DUPLICATE_LABEL: [
     'Within one lifecycle every state label is distinct and every action (transition) label is distinct: when several states move to the same state, give each move its own action label (for example "Mark lost from lead" and "Mark lost from proposal"), never one label on several transitions.',
     'Field labels are distinct within one record type and within one line table; a new field must not reuse an existing field label of that record type.',

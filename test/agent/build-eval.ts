@@ -1,3 +1,4 @@
+import { isOpenItemIssue } from '../../packages/canonical-model/src/open-item.js';
 import { scoreBookingRule } from './booking-rule-eval.js';
 /**
  * AI-BUILD-1: the module-building eval's core, shared by the live run
@@ -1437,6 +1438,33 @@ export async function runBuildCase(
           score.behaviour && outside.length === 0 && absent.length === 0;
         result.reasons.push(...score.reasons);
       }
+    }
+    if (expect.outcome === 'openItemPosting' && result.activated) {
+      const issues = (await catalog(world)).flatMap((op) =>
+        'openItem' in op &&
+        isOpenItemIssue(op.openItem) &&
+        op.openItem.item.entityId === NS + ':entity.' + expect.entity
+          ? [op.openItem]
+          : [],
+      );
+      const issue = issues[0];
+      const counter = issue?.item.posting?.counterRole;
+      const role = 'northstar.ledger:role.' + expect.role;
+      result.e2e = result.behaviour =
+        issues.length === 1 &&
+        issue?.bindingVersion === 'openItem.issue/v2' &&
+        counter?.defaultRoleId === role &&
+        counter.allowedRoleIds.length === 1 &&
+        counter.allowedRoleIds[0] === role &&
+        !counter.lineRoleFieldId &&
+        (!expect.taxDirection ||
+          issue.tax?.direction === expect.taxDirection) &&
+        result.kinds.length === 1 &&
+        result.kinds[0] === 'declareOpenItemPosting';
+      if (!result.behaviour)
+        result.reasons.push(
+          'The released issue does not carry the requested counter role and tax treatment.',
+        );
     }
     if (expect.outcome === 'workflow') {
       const input = accepted as
