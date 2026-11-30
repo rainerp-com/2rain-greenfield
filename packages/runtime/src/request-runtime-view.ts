@@ -1179,6 +1179,11 @@ function isTrustedRequestContext(
   }
 }
 
+/**
+ * The decision input of the company read-scope permission for one company;
+ * exported so a write that reads company-owned rows (G13 fix round B3) asks
+ * exactly what a get's scope issuance asks.
+ */
 export function legalEntityReadScopePolicyInput(
   view: RequestRuntimeView,
   legalEntityId: string,

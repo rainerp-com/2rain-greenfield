@@ -1,0 +1,11 @@
+{
+  "packet": "X29-S1-LINE-FILL",
+  "rationale": {
+    "unobserved": "Packet tests outside the G2 corpus exercise the optional fill declaration, mapped copying and scaling, and the optional template batch operand."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.lineFills.$presence",
+    "authoredLanguage:$.lineFills[].map[].scaled",
+    "authoredLanguage:$.lineFills[].scale.sourceBatchField.$presence"
+  ]
+}

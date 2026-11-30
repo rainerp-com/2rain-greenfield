@@ -1,6 +1,7 @@
 import {
   parseCompiledDerivedTotals,
   parseCompiledRollups,
+  rollupChildFieldIds,
   type CompiledDerivedTotal,
   type CompiledRollup,
 } from '../../canonical-model/src/line-totals.js';
@@ -354,6 +355,16 @@ export interface SemanticQueryExecutor {
   executeAggregate?(
     request: SemanticAggregateQueryExecutionRequest,
   ): Promise<SemanticAggregateResultEnvelope>;
+  /**
+   * G13 fix round 2 (B3): the gateway hands its query policy narrowing to its
+   * executor when it is built, so a write's rule read of a total consults the
+   * SAME narrowing the get withholds its totals under; no separate
+   * setting can stay unset. Fix round 3: `null` states that the read ingress
+   * configures none; an executor never told reads as narrowed (fail closed).
+   */
+  observeQueryPolicyNarrowing?(
+    narrowing: QueryPolicyNarrowingGateway | null,
+  ): void;
 }
 
 export interface SemanticQueryDenialRecorder {
@@ -469,7 +480,12 @@ export class SemanticQueryGateway {
     private readonly readModels: Readonly<
       Record<string, SemanticQueryReadModelExecutor>
     > = {},
-  ) {}
+  ) {
+    // G13 fix round 2 (B3): the get withholds its totals under this
+    // narrowing; the executor's write-side rule read sees the same one.
+    if (policyNarrowing)
+      executor?.observeQueryPolicyNarrowing?.(policyNarrowing);
+  }
 
   /**
    * Whether current policy would let this principal run the named query, asked
@@ -1542,7 +1558,8 @@ async function authorizeRollups(
       view,
       rollup.lineQueryId,
       {
-        fieldIds: new Set([rollup.aggregandFieldId]),
+        // G13: the aggregand, filter and window fields of the children.
+        fieldIds: rollupChildFieldIds(rollup),
         relationIds: new Set([rollup.relationId]),
         label: false,
       },
