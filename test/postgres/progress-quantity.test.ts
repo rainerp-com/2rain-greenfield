@@ -188,6 +188,30 @@ test(
             release: view.release.releaseId,
             fence: view.pointer.fence,
           }));
+          const withoutReadGrant = async (
+            type: string,
+            check: () => Promise<void>,
+          ) => {
+            const permission = id('permission', type + '_read');
+            const revoked = await pool.query<{ role_id: string }>(
+              'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL RETURNING role_id',
+              [pin.tenant, pin.environment, permission],
+            );
+            try {
+              assert.ok(revoked.rowCount, permission);
+              await check();
+            } finally {
+              await pool.query(
+                'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND role_id=ANY($4::uuid[])',
+                [
+                  pin.tenant,
+                  pin.environment,
+                  permission,
+                  revoked.rows.map((r) => r.role_id),
+                ],
+              );
+            }
+          };
           // Exercise the callable definer independently of gateway filtering.
           const sqlRead = async (
             recordId: string,
@@ -276,13 +300,7 @@ test(
                 sourceType,
                 sourceType + '_lines',
               ]) {
-                const permission = id('permission', type + '_read');
-                const revoked = await pool.query<{ role_id: string }>(
-                  'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL RETURNING role_id',
-                  [pin.tenant, pin.environment, permission],
-                );
-                try {
-                  assert.ok(revoked.rowCount, permission);
+                await withoutReadGrant(type, async () => {
                   assert.equal(
                     await sqlRead(src),
                     null,
@@ -292,17 +310,7 @@ test(
                     JSON.stringify(await read(src)),
                     JSON.stringify(unknown),
                   );
-                } finally {
-                  await pool.query(
-                    'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND role_id=ANY($4::uuid[])',
-                    [
-                      pin.tenant,
-                      pin.environment,
-                      permission,
-                      revoked.rows.map((r) => r.role_id),
-                    ],
-                  );
-                }
+                });
               }
               assert.equal((await sqlRead(src))?.remaining, '6');
             },
@@ -880,6 +888,7 @@ test(
             async () => {
               const dropped = await source(),
                 repointed = await source(),
+                empty = await source(),
                 undone = await source();
               await move(await draft(dropped, '4'));
               await move(await draft(repointed, '4', 'hours', visit));
@@ -926,15 +935,30 @@ test(
                     unavailable,
                     'unmatched historical consumption produced a staging row',
                   );
-                const released = await read(undone, COMPANY, advanced);
-                assert.equal(
-                  (
-                    released.records[0]?.values[
-                      field(sourceType + '_remaining')
-                    ] as { remaining: string }
-                  ).remaining,
-                  '10',
-                );
+                for (const src of [empty, undone]) {
+                  const released = await read(src, COMPANY, advanced);
+                  assert.equal(released.outcome, 'exact');
+                  assert.equal(
+                    (
+                      released.records[0]?.values[
+                        field(sourceType + '_remaining')
+                      ] as { remaining: string }
+                    ).remaining,
+                    '10',
+                  );
+                }
+                for (const type of [visit, visit + '_lines']) {
+                  await withoutReadGrant(type, async () => {
+                    for (const src of [repointed, empty, undone]) {
+                      assert.equal(
+                        JSON.stringify(await read(src, COMPANY, advanced)),
+                        JSON.stringify(unavailable),
+                        'missing historical contributor grant revealed allocation state: ' +
+                          type,
+                      );
+                    }
+                  });
+                }
               } finally {
                 await advanced.close();
               }

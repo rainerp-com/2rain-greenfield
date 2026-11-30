@@ -8,7 +8,7 @@ DECLARE
   actor uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid;
   catalog jsonb; ops jsonb; storage jsonb; q jsonb; measure jsonb; rel jsonb;
   source jsonb; parent jsonb; dep jsonb; required_type text; current_bindings jsonb;
-  posted record; posting_ops jsonb;
+  posted record; posting_ops jsonb; posting_link jsonb; posting_catalog jsonb; read_permissions text[];
   parent_id uuid; cap numeric; unit text; consumed numeric := 0; BEGIN
   IF NOT EXISTS (SELECT FROM platform.active_release_pointers
     WHERE (tenant_id,environment_id,release_id,fence)=(t,e,released,fence_number))
@@ -46,6 +46,36 @@ DECLARE
         AND value->>'tier'='q0' AND value->>'queryType'='get' AND NOT (value ? 'readModel');
     IF NOT north_star_internal.ledger_may(acting_company,dep->>'permissionId',required_type)
       THEN RETURN NULL; END IF; END LOOP;
+
+  -- A retired contributor is required for every source in this company and
+  -- measure, even after all its allocations have been reversed.
+  FOR posted IN SELECT DISTINCT a.release_id,a.link_id FROM platform.progress_allocations a
+    WHERE (a.tenant_id,a.environment_id,a.company_id,a.measure_id)=(t,e,acting_company,measure->>'id')
+      AND a.release_id<>released
+  LOOP
+    posting_ops := north_star_internal.ledger_release_projection(posted.release_id,'northstar.compiler:projection-family.operation-catalog');
+    SELECT DISTINCT b->'link' INTO STRICT posting_link FROM jsonb_array_elements(posting_ops->'operations') op
+      CROSS JOIN LATERAL jsonb_array_elements(op#>'{progress,links}') b
+      WHERE op->>'lifecycle'='active' AND op#>>'{progress,action}'='apply'
+        AND b#>>'{measure,id}'=measure->>'id' AND b#>>'{link,id}'=posted.link_id;
+    FOREACH required_type IN ARRAY ARRAY[posting_link->>'targetHeaderType',posting_link->>'targetLineType'] LOOP
+      IF q#>'{readModel,queries}' ? required_type THEN CONTINUE; END IF;
+      posting_catalog := north_star_internal.ledger_release_projection(posted.release_id,'northstar.compiler:projection-family.query-catalog');
+      SELECT array_agg(DISTINCT d->>'permissionId') INTO read_permissions
+        FROM jsonb_array_elements(posting_catalog->'queries') reader
+        JOIN jsonb_array_elements(posting_catalog->'queries') d
+          ON d->>'queryId'=reader#>'{readModel,queries}'->required_type->>'targetId'
+        WHERE reader->>'lifecycle'='active' AND reader#>>'{readModel,capability,targetId}'='northstar.progress:capability.remaining'
+          AND reader#>>'{readModel,binding}'=measure->>'id' AND d->>'sourceEntityId'=required_type;
+      IF read_permissions IS NULL THEN
+        -- Releases could post before declaring a progress reader.
+        SELECT array_agg(p->>'permissionId') INTO read_permissions FROM jsonb_array_elements(
+          north_star_internal.ledger_release_projection(posted.release_id,'northstar.compiler:projection-family.policy-references')->'permissions') p
+          WHERE p->>'lifecycle'='active' AND p->>'action'='read' AND p->>'resourceId'=required_type; END IF;
+      IF read_permissions IS NULL OR EXISTS (SELECT FROM unnest(read_permissions) permission_id
+        WHERE NOT north_star_internal.ledger_may(acting_company,permission_id,required_type)) THEN
+        RETURN NULL; END IF; END LOOP; END LOOP;
+
   EXECUTE format('SELECT p.record_id,s.%I::numeric,s.%I::text FROM north_star_module.%I s'
     ' JOIN north_star_module.%I p ON (p.tenant_id,p.environment_id,p.legal_entity_id,p.record_id)='
     ' (s.tenant_id,s.environment_id,s.legal_entity_id,s.%I) AND p.archived_at IS NULL'
