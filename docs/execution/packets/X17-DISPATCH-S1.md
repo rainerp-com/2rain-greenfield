@@ -5,7 +5,7 @@ Status BUILT · Full CI tier · Critical change to the Booking read and grants i
 ## What the dispatcher can do
 
 1. Open a company day and follow any assigned unit, truck or crew bar to the same job Record. Two slots can name the same resource type. Record IDs are scoped by type.
-2. Open an ordinary resource timeline over a declared relation and interval. The Booking view adds a bounded Q2 resource-window read through the Semantic Query gateway. Both work with scripts disabled.
+2. Open a Calendar grouped by resource over a declared relation and interval. The Booking view adds a bounded Q2 resource-window read through the Semantic Query gateway. Both work with scripts disabled.
 3. Read full agreed endpoints and separate occupied hours against the company calendar. Job and slot filters preserve private occupancy. A shared diary shows anonymous coalesced Busy spans. Blocked units and unassigned class demand can make an otherwise empty row unavailable.
 
 ## Evidence and controls
@@ -28,7 +28,7 @@ Status BUILT · Full CI tier · Critical change to the Booking read and grants i
 ## Owed items and review focus
 
 - My jobs and its X6 worker resolver belong to slice 2. Company-calendar pinning for new exact sets, atomic mutations, assistant confirmation and the financial independence journey belong to slice 3. Both Customize checkpoints belong to slice 4.
-- The lane's read-only UX skill requires the [grammar patch](X17-DISPATCH-S1-ux-grammar.patch) on the packet branch. The plan and executable grammar already name Resource timeline. The grammar pin gate remains owed until the skill is updated.
+Rework (no new archetype): The dispatch day and ordinary related intervals use the existing Calendar slots. The released calendarResourceRows declaration groups calendarEntries by typed resource.
 - Review the independent detail and owner checks in the definer, the partition by typed diary, the order of coalescing and paging, and the incomplete-coverage treatment. The files evidence workflow now also accepts named Chromium specs.
 
 ```record-claim

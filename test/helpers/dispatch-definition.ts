@@ -264,7 +264,7 @@ export function dispatchDefinition(business = businesses[0]!) {
     const name = job + '_' + suffix,
       surfaceId = id('surface', name),
       body = { ...collection, sources };
-    const timeline = {
+    const calendarResourceRows = {
       body,
       revisionId: stableUuid(name),
       predecessor: null,
@@ -273,7 +273,7 @@ export function dispatchDefinition(business = businesses[0]!) {
     list('surfaces').push({
       kind: 'surfaceDefinition',
       schemaVersion: 'v6',
-      archetype: 'resourceTimeline',
+      archetype: 'calendar',
       surfaceId,
       label,
       lifecycle: 'active',
@@ -284,7 +284,7 @@ export function dispatchDefinition(business = businesses[0]!) {
         ownerSurfaceId: owner.surfaceId,
         entry: (owner.workspace as Row).entry,
       },
-      slots: SURFACE_SLOTS.resourceTimeline.map((slot, i) => ({
+      slots: SURFACE_SLOTS.calendar.map((slot, i) => ({
         kind: 'surfaceSlot',
         schemaVersion: 'v6',
         slot,
@@ -293,9 +293,9 @@ export function dispatchDefinition(business = businesses[0]!) {
         content: (owner.slots as Row[])[0]!.content,
       })),
       statusRoles: [],
-      timeline,
+      calendarResourceRows,
     });
-    return { surfaceId, timeline };
+    return { surfaceId, calendarResourceRows };
   };
   const desk = make('timeline', 'Dispatch day', sources);
   const rel = list('relations').find(

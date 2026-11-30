@@ -2546,7 +2546,7 @@ const normalizedV6SurfaceDefinition = normalizedSurfaceDefinition.extend({
   popupActions: z.array(PopupRevisionSchema).min(1).optional(),
   board: SurfaceBoardSchema.optional(),
   calendar: SurfaceCalendarSchema.optional(),
-  timeline: SurfaceTimelineSchema.optional(),
+  calendarResourceRows: SurfaceTimelineSchema.optional(),
   recordTemplateBinding: RecordTemplateBindingSchema.optional(),
   map: SurfaceMapSchema.optional(),
   layouts: z.array(SurfaceLayoutSchema).min(1).max(2).optional(),

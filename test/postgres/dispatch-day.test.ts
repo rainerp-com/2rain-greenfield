@@ -38,7 +38,7 @@ for (const business of businesses)
           await serve(url);
           const { response, html } = await serve(url);
           const start = html.indexOf(
-            'data-platform-slot="resourceTimeline:resourceRows"',
+            'data-platform-slot="calendar:calendarEntries"',
           );
           assert.ok(start >= 0, html.slice(-1800));
           const rows = html.slice(start);

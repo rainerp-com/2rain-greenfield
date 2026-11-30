@@ -1,4 +1,3 @@
-import { timelineSlots } from './resource-timeline.js';
 import { calendarSlots } from './calendar.js';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import {
@@ -448,7 +447,7 @@ async function renderSurfaceRuntimeWithDataInContext(
     );
     const ownerId =
       retired?.report?.body.source.listSurfaceId ??
-      retired?.timeline?.body.listSurfaceId ??
+      retired?.calendarResourceRows?.body.listSurfaceId ??
       retired?.calendar?.body.listSurfaceId ??
       retired?.board?.body.listSurfaceId ??
       url.searchParams.get('collection');
@@ -848,12 +847,9 @@ async function renderSurfaceRuntimeWithDataInContext(
       workspaceContext,
     );
   }
-  if (selection.selected.calendar || selection.selected.timeline) {
+  if (selection.selected.archetype === 'calendar') {
     try {
-      const renderSlots = selection.selected.timeline
-        ? timelineSlots
-        : calendarSlots;
-      const { listState, slots } = await renderSlots(
+      const { listState, slots } = await calendarSlots(
         view,
         selection.selected,
         selection.surfaces,
@@ -2725,7 +2721,6 @@ function renderSelectedSurface(
     .join('');
   const pageHeading =
     selected.archetype === 'map' ||
-    selected.archetype === 'resourceTimeline' ||
     selected.archetype === 'calendar' ||
     selected.archetype === 'board' ||
     selected.archetype === 'list' ||
@@ -4021,7 +4016,7 @@ function shellDocument(
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>${escapeHtml(title)} · 2rain</title>
-    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${selected?.archetype === 'resourceTimeline' ? `<link rel="stylesheet" href="${timelineStylesheetHref}">` : ''}
+    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${timelineStylesheetHref}">` : ''}
   </head>
   <body>
     <a class="skip-link" href="#surface-content">Skip to content</a>

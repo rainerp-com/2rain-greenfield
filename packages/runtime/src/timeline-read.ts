@@ -64,16 +64,16 @@ export function timelineBinding(
       surfaceId: string;
       archetype: string;
       lifecycle: string;
-      timeline?: unknown;
+      calendarResourceRows?: unknown;
     }[];
   };
   const surface = manifest.surfaces?.find(
     (s) =>
       s.surfaceId === ask.surfaceId &&
-      s.archetype === 'resourceTimeline' &&
+      s.archetype === 'calendar' &&
       s.lifecycle === 'active',
   );
-  const timeline = SurfaceTimelineSchema.parse(surface?.timeline);
+  const timeline = SurfaceTimelineSchema.parse(surface?.calendarResourceRows);
   if (
     ask.revisionId !== timeline.revisionId ||
     def.queryId !== timeline.body.listQuery.queryId ||

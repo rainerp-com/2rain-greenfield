@@ -1581,8 +1581,8 @@ function surfaceManifestPayload(
   });
   const surfaceFloor = Math.max(
     ...original.surfaces.flatMap((s) =>
-      'timeline' in s && s.timeline
-        ? [timelineReader((s.timeline as SurfaceTimeline).body)]
+      'calendarResourceRows' in s && s.calendarResourceRows
+        ? [timelineReader((s.calendarResourceRows as SurfaceTimeline).body)]
         : [],
     ),
     original.surfaces.some((s) => s.archetype === 'calendar')
@@ -1753,8 +1753,10 @@ function surfaceManifestPayload(
           ...(declared && 'measure' in declared && declared.measure
             ? { measure: declared.measure }
             : {}),
-          ...(declared && 'timeline' in declared && declared.timeline
-            ? { timeline: declared.timeline }
+          ...(declared &&
+          'calendarResourceRows' in declared &&
+          declared.calendarResourceRows
+            ? { calendarResourceRows: declared.calendarResourceRows }
             : {}),
           ...(declared && 'calendar' in declared && declared.calendar
             ? {

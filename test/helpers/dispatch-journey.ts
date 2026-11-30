@@ -159,7 +159,7 @@ export async function withDispatchDay(
                       (s) => s.resourceEntityId === source.resourceEntityId,
                     )
                     .map((s) => s.slotId),
-                  ownerFields: [desk.timeline.body.title.fieldId],
+                  ownerFields: [desk.calendarResourceRows.body.title.fieldId],
                   resourceLabel: source.resourceTitle.fieldId,
                   filters: {},
                   ...overrides,

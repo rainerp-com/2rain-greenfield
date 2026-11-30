@@ -36,8 +36,12 @@ test('a dispatcher follows every typed assignment to one record with scripts off
       ]);
       const page = await context.newPage();
       await page.goto(url.href);
-      const bars = page
-        .locator('.timeline-row')
+      const calendar = page.locator('[data-surface-archetype="calendar"]');
+      await expect(calendar.locator('[data-platform-slot]')).toHaveCount(4);
+      const bars = calendar
+        .locator(
+          '[data-platform-slot="calendar:calendarEntries"] .timeline-row',
+        )
         .getByRole('link', { name: 'R-204', exact: true });
       await expect(bars).toHaveCount(5);
       for (const link of await bars.all()) {

@@ -115,7 +115,9 @@ test('equal resource UUIDs retain their typed booking identities before job filt
       );
     }
     const filtered = await window({
-      filters: { [definition.desk.timeline.body.title.fieldId]: 'Other job' },
+      filters: {
+        [definition.desk.calendarResourceRows.body.title.fieldId]: 'Other job',
+      },
     });
     assert.equal(
       filtered.segments[0]?.kind,

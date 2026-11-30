@@ -17,10 +17,13 @@ for (const business of businesses)
   test(business.job + ' binds its own job, diary types and named slots', () => {
     const { authored, desk, ordinary } = dispatchDefinition(business);
     assert.equal(
-      timelineReader(ordinary.timeline.body),
+      timelineReader(ordinary.calendarResourceRows.body),
       RESOURCE_TIMELINE_READER,
     );
-    assert.equal(timelineReader(desk.timeline.body), BOOKING_TIMELINE_READER);
+    assert.equal(
+      timelineReader(desk.calendarResourceRows.body),
+      BOOKING_TIMELINE_READER,
+    );
     const release = parseCompiledApplication(
       dispatchRelease(authored),
     ).application;

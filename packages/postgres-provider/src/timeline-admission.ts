@@ -13,15 +13,20 @@ const row = (x: unknown): Row =>
   x && typeof x === 'object' && !Array.isArray(x) ? (x as Row) : {};
 const rows = (x: unknown): Row[] => (Array.isArray(x) ? x.map(row) : []);
 const timelines = (model: unknown) =>
-  rows(row(model).surfaces).filter(
-    (s) => s.archetype === 'resourceTimeline' || 'timeline' in s,
+  rows(row(model).surfaces).filter((s) =>
+    Object.hasOwn(s, 'calendarResourceRows'),
   );
 export const hasTimelineDeclaration = (model: unknown) =>
   timelines(model).length > 0;
 export function timelineDeclarationProblem(model: unknown, manifest: unknown) {
   const bindings = (value: unknown) =>
     timelines(value)
-      .map((s) => [s.surfaceId, s.archetype, s.lifecycle, s.timeline])
+      .map((s) => [
+        s.surfaceId,
+        s.archetype,
+        s.lifecycle,
+        s.calendarResourceRows,
+      ])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
   return canonicalize(bindings(model)) === canonicalize(bindings(manifest))
     ? null
@@ -36,8 +41,12 @@ export function timelineBindingsProblem(
     queries = rows(row(catalog).queries);
   let required = 0;
   for (const s of timelines(manifest)) {
-    const parsed = SurfaceTimelineSchema.safeParse(s.timeline);
-    if (!parsed.success || s.archetype !== 'resourceTimeline')
+    const parsed = SurfaceTimelineSchema.safeParse(s.calendarResourceRows);
+    if (
+      !parsed.success ||
+      s.archetype !== 'calendar' ||
+      Object.hasOwn(s, 'calendar')
+    )
       return 'Malformed resource timeline.';
     const { body, resultDigest, revisionId, predecessor } = parsed.data;
     required = Math.max(required, timelineReader(body));
@@ -46,7 +55,7 @@ export function timelineBindingsProblem(
       revisionId === predecessor ||
       rows(s.slots)
         .map((slot) => slot.slot)
-        .join() !== SURFACE_SLOTS.resourceTimeline.join() ||
+        .join() !== SURFACE_SLOTS.calendar.join() ||
       row(s.workspace).membership !== 'contextual' ||
       row(s.workspace).ownerSurfaceId !== body.listSurfaceId ||
       s.dataSourceQueryId !== body.listQuery.queryId
