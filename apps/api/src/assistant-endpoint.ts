@@ -721,6 +721,7 @@ export function createAssistantEndpoint(
           target: step.targetLabel
             ? `${step.targetLabel} (${step.target})`
             : step.target,
+          ...(step.review ? { review: step.review } : {}),
           inputs: inputRows(step.inputs, step.fieldKinds ?? {}),
         })),
       };

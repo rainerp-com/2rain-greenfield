@@ -11,6 +11,7 @@ import { BookingClassDraft } from './booking-class.js';
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
 import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
 import {
+  OpenItemPostingChoiceSchema,
   CUSTOMIZATION_CHANGE_MEMBER_KINDS,
   CUSTOMIZATION_MEMBER_SCHEMAS,
   CUSTOMIZATION_PATCH_KINDS,
@@ -216,6 +217,11 @@ export const DRAFTER_KINDS = {
     input: member('extendLifecycle'),
     guidance:
       'Grow an existing lifecycle: new states (appended) and new actions between existing or new states, by label. Never rename, remove or reorder an existing state or action. At most twelve states in all.',
+  },
+  declareOpenItemPosting: {
+    input: OpenItemPostingChoiceSchema,
+    guidance:
+      'Set the counter role for one listed issuing type. Use only its offered roles. With line choice off, list only the default. With line choice on, choose at least two roles. Amounts, sides and taxes are calculated at issue. Refuse a second posting, extra amounts or additional legs.',
   },
   declareDocumentTax: {
     input: member('declareDocumentTax'),

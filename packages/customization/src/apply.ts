@@ -25,6 +25,7 @@ import {
   applyDocumentTemplate,
 } from './apply/document.js';
 import { addDerivedValue } from './apply/derived-value.js';
+import { declareOpenItemPosting } from './apply/open-item-posting.js';
 import { declareDocumentTax } from './apply/document-tax.js';
 import { addDateTimeField, addField } from './apply/field.js';
 import { addLayoutRevision } from './apply/layout.js';
@@ -262,6 +263,8 @@ export function applyOne(
       return declareLifecycle(authored, patch);
     case 'extendLifecycle':
       return extendLifecycle(authored, patch);
+    case 'declareOpenItemPosting':
+      return declareOpenItemPosting(authored, patch, previous);
     case 'declareResourceBlock':
     case 'declareResourceEligibility':
       return declareBookingRule(authored, patch, previous, identityOnly);

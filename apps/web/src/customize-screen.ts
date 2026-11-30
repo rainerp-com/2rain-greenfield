@@ -1,3 +1,4 @@
+import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
 import {
   allFields,
   at,
@@ -8,7 +9,10 @@ import {
   reportSubmission,
   same,
 } from './customize-report.js';
-import type { ReportTarget } from '@north-star/customization';
+import type {
+  CustomizationTargets as ServiceTargets,
+  ReportTarget,
+} from '@north-star/customization';
 import {
   popupCommand,
   popupOptionId,
@@ -95,6 +99,7 @@ interface CustomizationStatus {
   readonly patches: readonly ScreenPatch[];
 }
 interface CustomizationTargets {
+  readonly postingTargets?: NonNullable<ServiceTargets['postingTargets']>;
   readonly maps?: readonly MapTarget[];
   readonly reports?: readonly ReportTarget[];
   readonly popupActions?: readonly PopupOption[];
@@ -863,6 +868,23 @@ function recordTypeDetails(
   return `<details><summary>Line table</summary><label>Table name <input name="lines_label"></label>${fieldRows('line')}</details>${linkTargets?.length ? `<details><summary>Links</summary>${links}</details>` : ''}<details><summary>States and actions</summary><label>Initial state <input name="initial"></label>${states}${actions}</details>`;
 }
 
+function postingForms(targets: CustomizationTargets): string {
+  return (targets.postingTargets ?? [])
+    .map((t) => {
+      const roleOptions = t.roleIds
+        .map(
+          (id) =>
+            `<option value="${escapeHtml(id)}">${escapeHtml(postingRoleLabel(id))}</option>`,
+        )
+        .join('');
+      const choices =
+        t.lined && t.roleIds.length > 1
+          ? `<label><input type="checkbox" name="lineChoosesAccount"> Each line chooses its role</label><fieldset><legend>Additional roles available to lines</legend>${t.roleIds.map((id) => `<label><input type="checkbox" name="role:${escapeHtml(id)}">${escapeHtml(postingRoleLabel(id))}</label>`).join('')}</fieldset>`
+          : '';
+      return `<form method="post" data-customize-form="declareOpenItemPosting"><fieldset class="panel"><legend>Issue posting for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>Default counter role<select name="defaultRoleId">${roleOptions}</select></label>${choices}<button class="primary-action">Review posting rule</button></fieldset></form>`;
+    })
+    .join('');
+}
 function fieldForm(targets: CustomizationTargets): string {
   const options = targets.recordTypes
     .map(
@@ -870,7 +892,10 @@ function fieldForm(targets: CustomizationTargets): string {
         `<option value="${escapeHtml(entity.entityId)}">${escapeHtml(entity.label)}</option>`,
     )
     .join('');
-  return `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>A new field</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button class="primary-action" type="submit">Draft this field</button></p></fieldset></form>`;
+  return (
+    postingForms(targets) +
+    `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>A new field</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button class="primary-action" type="submit">Draft this field</button></p></fieldset></form>`
+  );
 }
 
 function mapPlacementForms(layouts: readonly LayoutTarget[]) {
@@ -1207,6 +1232,24 @@ export function patchFromForm(
     };
   };
   switch (form.kind) {
+    case 'declareOpenItemPosting': {
+      const defaultRoleId = String(form.defaultRoleId ?? '');
+      const allowedRoleIds = [
+        ...new Set([
+          defaultRoleId,
+          ...Object.keys(form)
+            .filter((k) => k.startsWith('role:') && form[k] === 'on')
+            .map((k) => k.slice(5)),
+        ]),
+      ];
+      return {
+        kind: form.kind,
+        entity: form.entity,
+        defaultRoleId,
+        allowedRoleIds,
+        lineChoosesAccount: form.lineChoosesAccount === 'on',
+      };
+    }
     case 'addDateTimeField': {
       const entity = String(form.entity ?? '');
       const [ns, local] = entity.split(':entity.');
@@ -1532,6 +1575,8 @@ async function liveLinks(loadTargets: LoadTargets): Promise<string> {
 function describe(patch: PatchSummary): string {
   const label = patch.displayLabel ?? patch.patchId;
   switch (patch.kind) {
+    case 'declareOpenItemPosting':
+      return 'Issue posting rule';
     case 'addRecordType':
       return `New record type "${label}"`;
     case 'addField':

@@ -1,4 +1,5 @@
 import { calendarBindingsProblem } from './calendar-admission.js';
+import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
   hasLineFills,
   LINE_FILL_OPERATION_READER,
@@ -31,9 +32,8 @@ import type { VersionedNormalizedApplicationPackage } from '../../canonical-mode
 import type { FormulaValidationRule } from '../../canonical-model/src/formula-validation-schema.js';
 import {
   declaresOpenItems,
-  hasOpenItemPostings,
+  openItemPostingReaderFloors,
   openItemPostingCatalogMatches,
-  OPEN_ITEM_POSTING_READER,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
 import {
@@ -1083,20 +1083,12 @@ function definitionFromSnapshotRows(
       const workflow = WorkflowProjectionSchema.parse(
         projectionFor(WORKFLOW_PROJECTION_FAMILY).payload,
       );
-      const floor = surface.requiredRuntimeCapability?.minimumVersion ?? 0;
       if (
-        floor < WORKFLOW_SURFACE_FLOOR ||
-        floor <
-          workflowTriggerReaderFloor(
-            workflow.workflows.map(({ trigger }) => trigger),
-          ) ||
-        workflow.workflows.some(
-          ({ grants, sdkDigest }) =>
-            workflowSdkBindingDigest(
-              grants,
-              operation.payload,
-              query.payload,
-            ) !== sdkDigest,
+        !workflowServingBindingsMatch(
+          workflow,
+          surface.requiredRuntimeCapability?.minimumVersion ?? 0,
+          operation.payload,
+          query.payload,
         )
       )
         throw new Error(
@@ -1141,49 +1133,52 @@ function definitionFromSnapshotRows(
     !openItemPostingCatalogMatches(
       declarations.definition as unknown as VersionedNormalizedApplicationPackage,
       operation.payload,
+      operationFloor,
     )
   )
     throw malformedProjection(
       'Open item posting disagrees with its declaration.',
     );
-  // X3: the transition-guard reader tops the ladder (A11).
   const transitionGuards = hasTransitionGuards(declarations.definition);
-  if (
-    // The booking rule readers follow line fill, G13's aggregate-gate reader and X7's date maths.
+  const concurrentFloor =
     hasBookingEligibility(operation.payload) ||
     hasBookingResourceBlocks(operation.payload)
-      ? operationFloor !== expectedBookingFloor
+      ? expectedBookingFloor
       : hasLineFills(declarations.definition)
-        ? operationFloor !== LINE_FILL_OPERATION_READER
+        ? LINE_FILL_OPERATION_READER
         : lineTotals.aggregateGates
-          ? operationFloor !== FILTERED_AGGREGATE_OPERATION_READER
+          ? FILTERED_AGGREGATE_OPERATION_READER
           : lineTotals.dateMaths
-            ? operationFloor !== DATE_MATHS_OPERATION_READER
+            ? DATE_MATHS_OPERATION_READER
             : hasBookingClasses(operation.payload)
-              ? operationFloor !== BOOKING_CLASS_OPERATION_READER
+              ? BOOKING_CLASS_OPERATION_READER
               : transitionGuards
-                ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
-                : // X12: a derived chain's reader is next.
-                  lineTotals.chained
-                  ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-                  : hasOpenItemPostings(declarations.definition)
-                    ? operationFloor !== OPEN_ITEM_POSTING_READER
-                    : documentTaxes
-                      ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-                      : lineTransitions
-                        ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-                        : documentPosting
-                          ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-                          : openItems
-                            ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                            : lineTotals.operation
-                              ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                              : templates
-                                ? operationFloor !==
-                                  RECORD_TEMPLATE_OPERATION_READER
-                                : booking
-                                  ? operationFloor !== expectedBookingFloor
-                                  : operationFloor >= BOOKING_OPERATION_READER
+                ? TRANSITION_GUARD_OPERATION_READER
+                : lineTotals.chained
+                  ? DERIVED_CHAIN_OPERATION_READER
+                  : 0;
+  const highFloors = openItemPostingReaderFloors(
+    declarations.definition,
+    concurrentFloor,
+  );
+  if (
+    highFloors.length > 0
+      ? !highFloors.includes(operationFloor)
+      : documentTaxes
+        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+        : lineTransitions
+          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+          : documentPosting
+            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+            : openItems
+              ? operationFloor !== OPEN_ITEM_OPERATION_READER
+              : lineTotals.operation
+                ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                : templates
+                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                  : booking
+                    ? operationFloor !== expectedBookingFloor
+                    : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
@@ -1788,6 +1783,28 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function malformedRelease(message: string): RequestRuntimeViewLoadError {
   return loadError('MALFORMED_RELEASE', message);
+}
+
+/** A request may load these workflow bindings only when the surface reader
+ * covers all subscribed writers and the granted catalog is the one verified. */
+export function workflowServingBindingsMatch(
+  workflow: ReturnType<typeof WorkflowProjectionSchema.parse>,
+  floor: number,
+  operations: unknown,
+  queries: unknown,
+): boolean {
+  return (
+    floor >= WORKFLOW_SURFACE_FLOOR &&
+    floor >=
+      workflowTriggerReaderFloor(
+        workflow.workflows.map(({ trigger }) => trigger),
+        engineTransitionMoves(operations),
+      ) &&
+    workflow.workflows.every(
+      ({ grants, sdkDigest }) =>
+        workflowSdkBindingDigest(grants, operations, queries) === sdkDigest,
+    )
+  );
 }
 
 /**

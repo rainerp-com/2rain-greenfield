@@ -11,7 +11,10 @@ import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '@north-star/runtime/request-runtime-view';
-import { evaluateRegisteredOperationPrecondition } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  requiresIssueReview,
+  evaluateRegisteredOperationPrecondition,
+} from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticRecordDto,
@@ -218,6 +221,7 @@ async function authorizedMoves(c: BoardContext, moves: Move[]) {
   const allowed = await Promise.all(
     moves.map(
       async (m) =>
+        !requiresIssueReview(c.view, m.operationId) &&
         (await c.gateways.operationGateway.previewTaskEligibility(
           c.view,
           [m.operationId],
@@ -491,7 +495,7 @@ export async function boardTask(
   if (form.boardAction === 'choose') {
     const grant =
       operation.confirmation === 'humanRequired'
-        ? c.gateways.operationMediation.issueConfirmationGrant(
+        ? c.gateways.operationMediation.issueOrdinaryGrant(
             c.view,
             operation.operationId,
             { recordId, expectedRevision: revision },

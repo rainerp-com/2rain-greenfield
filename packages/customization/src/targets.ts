@@ -1,3 +1,4 @@
+import { postingRoles, targetPostingShape } from './open-item-posting.js';
 import {
   bookingRuleTargets,
   type BookingRuleTargets,
@@ -107,6 +108,12 @@ export interface CustomizationTargets {
    * TAX-2: document types declareDocumentTax may tax: an open item with lines
    * and a document date, not taxed yet. A credit-side one needs a tax point.
    */
+  readonly postingTargets?: readonly {
+    entityId: string;
+    label: string;
+    lined: boolean;
+    roleIds: readonly string[];
+  }[];
   readonly documentTaxTargets?: readonly DocumentTaxTarget[];
   readonly validationTargets?: readonly LiteralValidationTarget[];
   readonly workflowSdk?: string;
@@ -215,6 +222,10 @@ export function customizationTargets(definition: {
     readonly DocumentTemplateRevision[] | undefined;
   readonly calculatedDisplayFields?: LayoutDefinition['calculatedDisplayFields'];
   readonly documentFields?: readonly Json[] | undefined;
+  readonly openItemPostings?:
+    readonly { readonly openItemEntityId: string }[] | undefined;
+  readonly postingRules?:
+    readonly { readonly sourceTypeId: string }[] | undefined;
   readonly documentTaxes?: readonly { readonly entityId: string }[] | undefined;
   readonly openItems?:
     | readonly {
@@ -804,6 +815,34 @@ export function customizationTargets(definition: {
         })
         .sort((left, right) => left.label.localeCompare(right.label))
     : [];
+  const postingTargets = (definition.openItems ?? []).flatMap((item) => {
+    const shape = targetPostingShape(definition, item.entityId);
+    if (
+      !shape ||
+      !eligible(item.entityId) ||
+      !definition.entities.some(
+        (e) => e.entityId === item.entityId && e.lifecycle !== 'retired',
+      ) ||
+      definition.openItemPostings?.some(
+        (p) => p.openItemEntityId === item.entityId,
+      ) ||
+      definition.postingRules?.some((p) => p.sourceTypeId === item.entityId) ||
+      definition.operations?.some(
+        (o) =>
+          ((o.documentPosting as Json | undefined)?.header as Json | undefined)
+            ?.entity === item.entityId,
+      )
+    )
+      return [];
+    return [
+      {
+        entityId: item.entityId,
+        label: entityLabel.get(item.entityId) ?? item.entityId,
+        lined: shape.lineEntityId !== null,
+        roleIds: postingRoles(shape),
+      },
+    ];
+  });
   const taxed = new Set(
     (definition.documentTaxes ?? []).map((tax) => String(tax.entityId)),
   );
@@ -829,6 +868,7 @@ export function customizationTargets(definition: {
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
   return Object.freeze({
+    ...(postingTargets.length ? { postingTargets } : {}),
     bookingRules: bookingRuleTargets(definition),
     bookingClasses: bookingClassTargets(definition),
     ...(documentTaxTargets.length ? { documentTaxTargets } : {}),

@@ -1,0 +1,18 @@
+# G12-S2-TAXED-POST — Taxed receivables post output tax by component
+
+**Rule 17.** A rental company, clinic or distributor can post earned receivables through its company account map, routing each tax component to its confirmed account. **Rule 19.** Package code reads roles and qualifiers from declarations and stored facts. Rent, waiver and GST/PST examples live in the tests.
+
+The CAD 235.20 rent note credits revenue 210.00, GST 10.50 and PST 14.70. Billing Generate produces a CAD 244.02 note with revenue 210.00, other income 21.00, GST 11.55 and PST 1.47. Void reverses each original leg after a remap.
+Migration `0093_open_item_taxed_posting.sql` adds the map and `earned_through`. Operation floor 24 binds the SQL posting preview to confirmation. Floor 15 retains the untaxed issue, tax alone uses 14, and X1 classified drafts use surface rung 69.
+Posting compares the stored and assessed exemptions in both directions. A missing exemption refuses the issue even when the component totals and confirmation digest agree.
+Company scope, exact-component lookup, stored tax code, earned date, confirmed digest and missing map each have an expected-red control. These six passed before the main merge. The merge adds a seventh control for a missing assessed exemption. [Controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46255362042)
+
+The four PostgreSQL files and both inventory files passed at `692f7fd68`. [PostgreSQL](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46255337514) · [Hygiene and reachability](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46255347321) · [Pre-merge snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46253917000)
+The merged migrations replayed at `63646313f`. Both committed snapshots match that artifact. [Merge snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46273630502)
+**Test it yourself.** Run `gh run view 46255337514 --job 141322597822 --log | rg "rent posts separate|Billing Generate and Issue"` to see both passing accounting cases.
+Before the first tenant, exercise the preceding binary against a map-only release and a taxed-receivable release and verify that a supported query still works after refusal.
+PR: #166 https://github.com/rainerp-com/2rain-greenfield/pull/166
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46423943775
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"G12-S2-TAXED-POST","base":"d8350eced87bacf0f1a70aecd5b8e70515c3f0ab","head":"63646313f131a9ff2ebd24cb3087eb745c72fdb9","changedPaths":["db/migrations/0086_open_item_taxed_posting.sql","db/schema.snapshot.json","packages/canonical-model/src/open-item.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/billing.ts","packages/compiler/src/compiler.ts","packages/compiler/src/projections.ts","packages/postgres-provider/src/billing-generate.ts","packages/postgres-provider/src/ledger-capability-executor.ts","packages/postgres-provider/src/open-item-capability-executor.ts","packages/postgres-provider/src/release-repository.ts","packages/postgres-provider/src/request-runtime-view-service.ts","test/architecture/engines.manifest.json","test/compiler/billing-supply-seam.test.ts","test/compiler/document-posting.test.ts","test/evidence/G12-S2-TAXED-POST.expected-red.json","test/helpers/billing-drafts-fixture.ts","test/helpers/billing-drafts-world.ts","test/postgres/open-item-posting.test.ts","test/postgres/open-item-taxed-posting.test.ts"],"symbols":[{"path":"packages/canonical-model/src/open-item.ts","name":"MAPPED_POSTING_OPERATION_READER"},{"path":"packages/canonical-model/src/open-item.ts","name":"isOpenItemIssue"}]}
+```
