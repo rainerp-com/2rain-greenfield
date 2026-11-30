@@ -113,8 +113,7 @@ DECLARE i record; ownership text; BEGIN
   INSERT INTO platform.record_import_jobs(tenant_id,environment_id,company_id,principal_id,job_id,artifact_id,artifact_sha256,
     declaration_id,shared,release_id,release_root,activation_fence,record_ids)
     VALUES(i.tenant_id,i.environment_id,company,i.principal_id,job,artifact,digest,
-      declaration,ownership='tenantShared',released,root,expected_fence,records);
-END $$;
+      declaration,ownership='tenantShared',released,root,expected_fence,records); END $$;
 REVOKE ALL ON FUNCTION platform.reserve_record_import(uuid,uuid,uuid,text,text,uuid,text,bigint,uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.reserve_record_import(uuid,uuid,uuid,text,text,uuid,text,bigint,uuid[]) TO north_star_runtime;
 
