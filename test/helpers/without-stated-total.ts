@@ -5,10 +5,16 @@ import type { Authored } from './line-totals-fixture.js';
  * query becomes a stored query, so omit the detail layout that reads its metrics. */
 export function withoutStatedTotal<T extends Authored>(authored: T): T {
   const source: Authored = structuredClone(authored);
+  const overridePermissions = new Set<string>();
   for (const rule of source.resolvedValues ?? []) {
+    if (rule.selectionPolicy)
+      overridePermissions.add(rule.selectionPolicy.overridePermissionId);
     delete rule.selectionPolicy;
     for (const match of rule.tiers.tables.match) delete match.allowedValues;
   }
+  source.permissions = source.permissions.filter(
+    (permission: Authored) => !overridePermissions.has(permission.permissionId),
+  );
   source.capabilityRequirements = source.capabilityRequirements.filter(
     (requirement: Authored) =>
       requirement.capabilityId !== STATED_TOTAL_CAPABILITY,
