@@ -1,3 +1,4 @@
+import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
 import {
@@ -331,7 +332,7 @@ export function composeServingGateways(
     company: string,
     instant: Date,
     offsets: readonly number[],
-  ) =>
+  ): Promise<CompanyCivilDays> =>
     withTrustedRequestRead(
       runtimePool,
       trustedContextForRequestRuntimeView(view),
