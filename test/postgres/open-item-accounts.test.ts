@@ -463,7 +463,7 @@ test(
               const rel = table(NOTE);
               const columns = (
                 await pool.query<{ attname: string }>(
-                  `SELECT attname FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped ORDER BY attnum`,
+                  `SELECT attname FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated='' ORDER BY attnum`,
                   [rel],
                 )
               ).rows.map((c) => c.attname);
