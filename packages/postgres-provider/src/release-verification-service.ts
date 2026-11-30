@@ -2785,7 +2785,15 @@ class SemanticVerificationExecutor {
       const assignment = rule.tables.assignment;
       await arrange(
         assignment.entityId,
-        { [assignment.fieldId]: header.values[assignment.headerFieldId] },
+        {
+          [assignment.fieldId]: header.values[assignment.headerFieldId],
+          ...(rule.selectionPolicy
+            ? {
+                [rule.selectionPolicy.assignmentRange.fromFieldId]: null,
+                [rule.selectionPolicy.assignmentRange.toFieldId]: null,
+              }
+            : {}),
+        },
         { [assignment.relationId]: table.recordId },
       );
       await arrange(
@@ -2793,6 +2801,13 @@ class SemanticVerificationExecutor {
         {
           [rule.rows.referenceFieldId]: values[rule.referenceFieldId],
           [rule.rows.minimumFieldId]: values[rule.rows.quantityFieldId],
+          ...(rule.selectionPolicy
+            ? {
+                [rule.rows.valueFieldId]: '0.01',
+                [rule.selectionPolicy.rowRange.fromFieldId]: null,
+                [rule.selectionPolicy.rowRange.toFieldId]: null,
+              }
+            : {}),
         },
         { [rule.rows.relationId]: table.recordId },
       );

@@ -291,6 +291,11 @@ export type AuthorizeRecordCompany = (
 ) => Promise<string>;
 
 export interface SemanticOperationExecutionRequest {
+  readonly authorizeResolvedOverride?: (
+    permissionId: string,
+    company: string | null,
+    epoch: string | null,
+  ) => Promise<boolean>;
   readonly channel: TrustedInvocationChannel;
   readonly context: TrustedRequestContext;
   // The generic executor receives transition definitions as well as record
@@ -1079,6 +1084,25 @@ export class SemanticOperationGateway {
         authorizeOperation,
       );
       const commonExecution = {
+        authorizeResolvedOverride: async (
+          permissionId: string,
+          company: string | null,
+          epoch: string | null,
+        ) => {
+          const decision = await authorizeCurrentPolicy(
+            this.currentPolicy,
+            view,
+            permissionId,
+            {
+              kind: 'resolvedValueOverridePolicyInput',
+              operationId: definition.operationId,
+              input: company ? { legalEntityId: company } : {},
+            },
+          );
+          return (
+            decision.decision === 'ALLOW' && decision.policyVersion === epoch
+          );
+        },
         ...(dateTimeWorkingCompany ? { dateTimeWorkingCompany } : {}),
         channel: invocation.channel,
         context: trustedContextForRequestRuntimeView(view),

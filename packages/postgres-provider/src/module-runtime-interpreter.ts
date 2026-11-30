@@ -941,6 +941,35 @@ export class PostgresModuleRuntimeInterpreter
           const calendar = touchesDateTime
             ? await readBusinessCalendar(client)
             : null;
+          const dated = datedBindings(
+            request.view.projections.operation.payload,
+          );
+          const canSupplyOverride =
+            request.definition.inputContract?.resolvedValues?.some(
+              (r) => r.selectionPolicy && parsedInput.patch[r.fieldId] != null,
+            ) || selection !== null;
+          const overrideEpoch = verifier
+            ? request.policyVersion
+            : canSupplyOverride
+              ? await lockedPolicyVersion(client, request)
+              : null;
+          const authorizeOverride = async (
+            permissionId: string,
+            company: string | null,
+          ) => {
+            if (
+              !request.authorizeResolvedOverride ||
+              !(await request.authorizeResolvedOverride(
+                permissionId,
+                company,
+                overrideEpoch,
+              ))
+            )
+              throw failure(
+                'MODULE_RESOLVED_OVERRIDE_DENIED',
+                'Permission to override this value is required.',
+              );
+          };
           const accepted = await withModuleRuntimeRole(client, async () => {
             try {
               if (progress?.action === 'floor')
@@ -1046,8 +1075,16 @@ export class PostgresModuleRuntimeInterpreter
                   currentStorage,
                   currentEntity,
                   request.definition,
-                  entered,
+                  await freezeSelectionHeader(
+                    client,
+                    currentStorage,
+                    currentEntity,
+                    dated,
+                    entered,
+                    request.definition.effect.kind,
+                  ),
                   request.context.principalId,
+                  authorizeOverride,
                 ),
               );
               await lockTotalledParents(
@@ -1104,6 +1141,13 @@ export class PostgresModuleRuntimeInterpreter
                     request.readBackDefinition.selections,
                   )
                 : await write();
+              await validateSelectionSources(
+                client,
+                currentStorage,
+                currentEntity,
+                dated,
+                input.recordId,
+              );
               const memberRows: Record<string, string> = {};
               if (selection && surface) {
                 const body = selection.binding.body;
@@ -1167,6 +1211,7 @@ export class PostgresModuleRuntimeInterpreter
                       create as RegisteredRecordOperationDefinition,
                       seed,
                       request.context.principalId,
+                      authorizeOverride,
                     ),
                   );
                   await prepareMutation(
@@ -1190,6 +1235,13 @@ export class PostgresModuleRuntimeInterpreter
                     derivedSeed.input,
                     request.parentGuards,
                     request.view.projections.operation.payload,
+                  );
+                  await validateSelectionSources(
+                    client,
+                    currentStorage,
+                    line,
+                    dated,
+                    seed.recordId,
                   );
                   memberRows[member.key] = id;
                 }
@@ -1246,6 +1298,7 @@ export class PostgresModuleRuntimeInterpreter
                         create as RegisteredRecordOperationDefinition,
                         seed,
                         request.context.principalId,
+                        authorizeOverride,
                       ),
                     );
                     await prepareMutation(
@@ -1270,6 +1323,13 @@ export class PostgresModuleRuntimeInterpreter
                       derivedSeed.input,
                       request.parentGuards,
                       request.view.projections.operation.payload,
+                    );
+                    await validateSelectionSources(
+                      client,
+                      currentStorage,
+                      line,
+                      dated,
+                      seed.recordId,
                     );
                   }
                 }
@@ -1682,6 +1742,230 @@ function pinnedStorageTargetCacheIdentity(
   ]);
 }
 
+type DatedBinding = CompiledResolvedValue & {
+  selectionPolicy: NonNullable<CompiledResolvedValue['selectionPolicy']>;
+};
+
+function datedBindings(catalog: unknown): DatedBinding[] {
+  return parsePinnedOperationCatalog(catalog).flatMap((op) =>
+    op.effect.kind === 'createRecordEffect' && 'inputContract' in op
+      ? (op.inputContract?.resolvedValues ?? []).filter(
+          (rule): rule is DatedBinding => !!rule.selectionPolicy,
+        )
+      : [],
+  );
+}
+
+const resolvedTable = (e: StorageEntity) =>
+  'north_star_module.' + quoted(e.physicalTableName);
+function resolvedColumn(e: StorageEntity, field: string) {
+  const column = e.columns.find((c) => c.canonicalFieldId === field);
+  if (!column)
+    throw failure(
+      'MODULE_RESOLVED_VALUE_READ_FAILED',
+      'A declared column is unavailable.',
+      field,
+    );
+  return quoted(column.physicalName);
+}
+function resolvedRelation(storage: StorageTargetPayloadV1, id: string) {
+  const relation = storage.relations.find((r) => r.relationId === id);
+  if (!relation)
+    throw failure(
+      'MODULE_RESOLVED_VALUE_READ_FAILED',
+      'A declared relation is unavailable.',
+      id,
+    );
+  return relation;
+}
+
+async function freezeSelectionHeader(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  rules: readonly DatedBinding[],
+  input: MutationInput,
+  kind: string,
+) {
+  if (kind !== 'createRecordEffect' && kind !== 'updateRecordEffect')
+    return input;
+  let patch = input.patch;
+  for (const rule of rules) {
+    const link = resolvedRelation(storage, rule.parentRelationId);
+    if (entity.entityId !== link.targetEntityId) continue;
+    const p = rule.selectionPolicy;
+    const update = kind === 'updateRecordEffect';
+    const fields = [
+      p.headerDateFieldId,
+      rule.sourceByHeader.headerFieldId,
+      rule.tables.assignment.headerFieldId,
+      ...rule.tables.match.flatMap((m) =>
+        'headerFieldId' in m ? [m.headerFieldId] : [],
+      ),
+    ];
+    if (
+      update &&
+      ![...fields, p.frozenDateFieldId].some((id) => Object.hasOwn(patch, id))
+    )
+      continue;
+    patch = { ...patch };
+    delete (patch as Record<string, ImmutableJsonValue>)[p.frozenDateFieldId];
+    const prior = update
+      ? await loadRawRecord(client, entity, input.recordId, false, [], true)
+      : null;
+    if (update && !prior)
+      throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
+    const changed = fields.filter(
+      (id) => Object.hasOwn(patch, id) && patch[id] !== prior?.values[id],
+    );
+    if (!changed.length) continue;
+    if (prior) {
+      const child = requiredEntity(storage, link.sourceEntityId);
+      const live = await client.query(
+        `SELECT 1 FROM ${resolvedTable(child)} WHERE ${quoted(link.relationColumn.physicalName)}=$1::uuid AND ${quoted(child.archive.archivedAtColumn)} IS NULL LIMIT 1`,
+        [input.recordId],
+      );
+      if (live.rowCount)
+        throw failure(
+          'MODULE_RESOLUTION_HEADER_LOCKED',
+          'This field is fixed while the document has lines.',
+          changed[0],
+        );
+    }
+    if (!changed.includes(p.headerDateFieldId)) continue;
+    const value = patch[p.headerDateFieldId];
+    const dateType = entity.columns.find(
+      (c) => c.canonicalFieldId === p.headerDateFieldId,
+    )!.postgresqlType;
+    const company = prior
+      ? await readRecordCompany(client, entity, input.recordId)
+      : input.systemInput?.value;
+    const result =
+      dateType === 'date'
+        ? value
+        : (
+            await client.query<{ day: string }>(
+              `SELECT north_star_internal.module_business_date($1::uuid,$2::timestamptz)::text AS day`,
+              [company, value],
+            )
+          ).rows[0]?.day;
+    if (typeof result !== 'string')
+      throw failure(
+        'MODULE_RESOLVED_VALUE_UNAVAILABLE',
+        'The document date is unavailable.',
+        p.headerDateFieldId,
+      );
+    patch = { ...patch, [p.frozenDateFieldId]: result };
+  }
+  return { ...input, patch };
+}
+
+/** Source edits are infrequent. Serialize edits of this rule in the tenant
+ * environment, then check the newly live image in a separate READ COMMITTED
+ * statement. A list activation or assignment can introduce a tie too. */
+async function validateSelectionSources(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  rules: readonly DatedBinding[],
+  recordId: string,
+) {
+  for (const rule of rules) {
+    const p = rule.selectionPolicy;
+    const row = requiredEntity(storage, rule.rows.entityId);
+    const table = requiredEntity(storage, rule.tables.entityId);
+    const assign = requiredEntity(storage, rule.tables.assignment.entityId);
+    if (![row, table, assign].includes(entity)) continue;
+    await client.query(
+      `SELECT pg_advisory_xact_lock(hashtextextended(north_star_internal.trusted_tenant_id()::text || '/' ||
+      north_star_internal.trusted_environment_id()::text || '/' || $1::text, 0))`,
+      [rule.fieldId],
+    );
+    const col = resolvedColumn;
+    const fk = (id: string) =>
+      quoted(resolvedRelation(storage, id).relationColumn.physicalName);
+    const rowFk = fk(rule.rows.relationId);
+    const assignFk = fk(rule.tables.assignment.relationId);
+    const sameScope = (a: string, b: string, e: StorageEntity, other = e) =>
+      e.legalEntity && other.legalEntity
+        ? ` AND ${a}.${quoted(e.legalEntity.column)} = ${b}.${quoted(other.legalEntity.column)}`
+        : '';
+    const window = (e: StorageEntity, a: string, range: typeof p.rowRange) =>
+      `daterange(${a}.${col(e, range.fromFieldId)},${a}.${col(e, range.toFieldId)},'[]')`;
+    const live = (e: StorageEntity, a: string) =>
+      `${a}.${quoted(e.archive.archivedAtColumn)} IS NULL`;
+    if (entity !== table) {
+      const range = entity === row ? p.rowRange : p.assignmentRange;
+      const keys =
+        entity === row
+          ? [
+              rowFk,
+              col(row, rule.rows.referenceFieldId),
+              col(row, rule.rows.minimumFieldId),
+            ]
+          : [assignFk, col(assign, rule.tables.assignment.fieldId)];
+      const overlap = await client.query(
+        `SELECT 1 FROM ${resolvedTable(entity)} x
+        WHERE x.record_id=$1 AND ${live(entity, 'x')} AND
+        (x.${col(entity, range.fromFieldId)}>x.${col(entity, range.toFieldId)} OR EXISTS
+         (SELECT FROM ${resolvedTable(entity)} y WHERE ${live(entity, 'y')} AND y.record_id<>x.record_id
+          ${sameScope('x', 'y', entity)} AND ${keys.map((k) => 'x.' + k + '=y.' + k).join(' AND ')}
+          AND COALESCE(x.${col(entity, range.toFieldId)},'infinity'::date)>=COALESCE(y.${col(entity, range.fromFieldId)},'-infinity'::date)
+          AND COALESCE(y.${col(entity, range.toFieldId)},'infinity'::date)>=COALESCE(x.${col(entity, range.fromFieldId)},'-infinity'::date)))`,
+        [recordId],
+      );
+      if (overlap.rowCount)
+        throw failure(
+          p.refusals.overlap,
+          'The validity overlaps an existing row or ends before it starts.',
+          rule.fieldId,
+        );
+    }
+    const params: unknown[] = [recordId];
+    const matches = rule.tables.match.map((m) =>
+      'value' in m
+        ? `t.${col(table, m.fieldId)}=${parameter(params, m.value)}`
+        : 'TRUE',
+    );
+    const candidates = (n: string) => {
+      const r = 'r' + n,
+        a = 'a' + n,
+        t = 't' + n;
+      return `${resolvedTable(table)} ${t} JOIN ${resolvedTable(row)} ${r} ON ${r}.${rowFk}=${t}.record_id${sameScope(r, t, row, table)}
+        JOIN ${resolvedTable(assign)} ${a} ON ${a}.${assignFk}=${t}.record_id${sameScope(a, t, assign, table)}${sameScope(a, r, assign, row)}`;
+    };
+    const dims = [
+      rule.tables.rankFieldId,
+      ...rule.tables.match.map((m) => m.fieldId),
+    ];
+    const changed = entity === row ? 'r1' : entity === assign ? 'a1' : 't1';
+    const windows = ['1', '2'].flatMap((n) => [
+      window(row, 'r' + n, p.rowRange),
+      window(assign, 'a' + n, p.assignmentRange),
+    ]);
+    const clash = await client.query(
+      `SELECT 1 FROM ${candidates('1')} CROSS JOIN ${candidates('2')}
+      WHERE ${changed}.record_id=$1 AND t1.record_id<>t2.record_id ${sameScope('t1', 't2', table)}
+       ${sameScope('a1', 'a2', assign)} ${sameScope('r1', 'r2', row)}
+       AND ${['1', '2'].flatMap((n) => [live(table, 't' + n), live(row, 'r' + n), live(assign, 'a' + n)]).join(' AND ')}
+       AND ${matches.map((m) => m.replace('t.', 't1.')).join(' AND ') || 'TRUE'}
+       AND ${dims.map((id) => 't1.' + col(table, id) + '=t2.' + col(table, id)).join(' AND ')}
+       AND a1.${col(assign, rule.tables.assignment.fieldId)}=a2.${col(assign, rule.tables.assignment.fieldId)}
+       AND r1.${col(row, rule.rows.referenceFieldId)}=r2.${col(row, rule.rows.referenceFieldId)}
+       AND r1.${col(row, rule.rows.minimumFieldId)}=r2.${col(row, rule.rows.minimumFieldId)}
+       AND r1.${col(row, p.rowRange.fromFieldId)} IS NOT DISTINCT FROM r2.${col(row, p.rowRange.fromFieldId)}
+       AND NOT isempty(${windows.join(' * ')}) LIMIT 1`,
+      params,
+    );
+    if (clash.rowCount)
+      throw failure(
+        p.refusals.ambiguous,
+        'Matching ranked rows must have distinct precedence.',
+        rule.fieldId,
+      );
+  }
+}
+
 /** Resolve from the pinned storage bindings in the writer's tenant and company.
  * The ranked rows and the fallback share a statement snapshot. A failed read
  * aborts the write. Only an empty set of matching ranked rows admits fallback.
@@ -1694,6 +1978,7 @@ async function readResolvedValue(
   input: MutationInput,
   values: Readonly<Record<string, ImmutableJsonValue>>,
   company: string | null,
+  retainingOverride = false,
 ) {
   const unreadable = () =>
     failure(
@@ -1796,11 +2081,33 @@ async function readResolvedValue(
       )
       .join(' ') +
     ' END';
+  const policy = rule.selectionPolicy;
+  const asOf = policy && headerValue(policy.frozenDateFieldId);
+  const inRange = (
+    entity: StorageEntity,
+    alias: string,
+    range: NonNullable<typeof policy>['rowRange'],
+  ) =>
+    `AND ${asOf} BETWEEN COALESCE(${alias}.${column(entity, range.fromFieldId)},'-infinity'::date)
+      AND COALESCE(${alias}.${column(entity, range.toFieldId)},'infinity'::date)`;
+  const owner = policy && requiredEntity(storage, policy.companyEntityId);
+  const ownerJoin =
+    policy && owner
+      ? `JOIN ${from(owner)} c ON ${live(owner, 'c')} AND c.${pk(owner)}=${bind(company)}::uuid`
+      : '';
+  const restricted =
+    policy && owner
+      ? 'c.' + column(owner, policy.restrictFallbackFieldId) + ' IS TRUE'
+      : 'false';
+  const ordering = policy
+    ? `t.${column(table, rule.tables.rankFieldId)} DESC, r.${column(rows, rule.rows.minimumFieldId)} DESC, r.${column(rows, policy.rowRange.fromFieldId)} DESC NULLS LAST FETCH FIRST 1 ROW WITH TIES`
+    : `t.${column(table, rule.tables.rankFieldId)} DESC, t.${pk(table)}, r.${column(rows, rule.rows.minimumFieldId)} DESC, r.${column(rows, rule.rows.valueFieldId)}, r.${pk(rows)} LIMIT 1`;
   const sql = `WITH h AS (SELECT * FROM ${from(header)} h WHERE ${live(header, 'h')}
                            AND h.${pk(header)} = ${parentId} FOR NO KEY UPDATE)
     SELECT candidate.value::text AS ranked, candidate.source_id, candidate.table_id,
-           ${fallback}::text AS fallback, f.${pk(ref)} AS fallback_id
+           ${fallback}::text AS fallback, f.${pk(ref)} AS fallback_id, ${restricted} AS restricted, ${asOf ?? 'true'} IS NOT NULL AS dated
       FROM h JOIN ${from(ref)} f ON ${live(ref, 'f')} AND f.${pk(ref)}::text = ${bind(selector)}
+      ${ownerJoin}
       LEFT JOIN LATERAL (
         SELECT r.${column(rows, rule.rows.valueFieldId)} AS value, r.${pk(rows)} AS source_id, t.${pk(table)} AS table_id
           FROM ${from(table)} t JOIN ${from(rows)} r ON r.${fk(rule.rows.relationId)} = t.${pk(table)}
@@ -1808,22 +2115,36 @@ async function readResolvedValue(
            ${matches.map((m) => 'AND ' + m).join(' ')}
            AND r.${column(rows, rule.rows.referenceFieldId)} = f.${pk(ref)}::text
            AND r.${column(rows, rule.rows.minimumFieldId)} <= ${bind(quantity)}::numeric
+           ${policy ? inRange(rows, 'r', policy.rowRange) : ''}
            AND EXISTS (SELECT 1 FROM ${from(assigned)} a WHERE ${live(assigned, 'a')}
+                 ${policy ? inRange(assigned, 'a', policy.assignmentRange) : ''}
                  AND a.${fk(rule.tables.assignment.relationId)} = t.${pk(table)}
                  AND a.${column(assigned, rule.tables.assignment.fieldId)} = ${headerValue(rule.tables.assignment.headerFieldId)})
-         ORDER BY t.${column(table, rule.tables.rankFieldId)} DESC, t.${pk(table)},
-                  r.${column(rows, rule.rows.minimumFieldId)} DESC, r.${column(rows, rule.rows.valueFieldId)}, r.${pk(rows)}
-         LIMIT 1
+         ORDER BY ${ordering}
       ) candidate ON true`;
-  let row: QueryResultRow | undefined;
+  let found: QueryResultRow[];
   try {
-    row = (await client.query(sql, params)).rows[0];
+    found = (await client.query(sql + ' LIMIT 2', params)).rows;
   } catch {
     throw unreadable();
   }
-  if (!row) throw unavailable();
+  if (policy && found.length > 1)
+    throw failure(
+      policy.refusals.ambiguous,
+      'Matching rows have equal precedence.',
+      rule.fieldId,
+    );
+  const row = found[0];
+  if (!row || !row.dated) throw unavailable();
+  if (policy && row.restricted && row.source_id === null)
+    throw failure(
+      policy.refusals.unresolved,
+      'No ranked source supplies this value.',
+      rule.fieldId,
+    );
   if (row.source_id === null && row.fallback === null) {
-    if (input.patch[rule.fieldId] == null) throw unavailable();
+    if (input.patch[rule.fieldId] == null && !retainingOverride)
+      throw unavailable();
     return null;
   }
   const ranked = row.source_id !== null;
@@ -1863,6 +2184,10 @@ async function resolveStoredValues(
     | RegisteredTransitionOperationDefinition,
   input: MutationInput,
   actor: string,
+  authorizeOverride: (
+    permission: string,
+    company: string | null,
+  ) => Promise<void>,
 ): Promise<MutationInput> {
   const rules = definition.inputContract?.resolvedValues;
   if (!rules?.length) return input;
@@ -1897,6 +2222,52 @@ async function resolveStoredValues(
         old?.[rule.rows.quantityFieldId],
       );
     const wasOverride = old?.[rule.basisFieldId] === rule.basis.override;
+    if (rule.selectionPolicy) {
+      const policy = rule.selectionPolicy;
+      if (old && !changedInput && supplied == null) {
+        delete patch[rule.fieldId];
+        continue;
+      }
+      const retain =
+        !!old && wasOverride && !changedReference && supplied == null;
+      const winner = await readResolvedValue(
+        client,
+        storage,
+        entity,
+        rule,
+        input,
+        values,
+        company,
+        retain,
+      );
+      patch[rule.tableFieldId] = winner?.table ?? null;
+      patch[rule.sourceRowFieldId] = winner?.source ?? null;
+      patch[rule.referenceValueFieldId] = winner?.value ?? null;
+      if (retain) {
+        patch[rule.fieldId] = old[rule.fieldId] ?? null;
+        continue;
+      }
+      const manual = supplied != null && !sameDecimal(supplied, winner?.value);
+      if (manual) {
+        await authorizeOverride(policy.overridePermissionId, company);
+        if (winner) {
+          const floor = await client.query<{ below: boolean }>(
+            'SELECT $1::numeric * 100 < $2::numeric * (100 - $3::int) AS below',
+            [supplied, winner.value, policy.maximumReductionPercent],
+          );
+          if (floor.rows[0]?.below)
+            throw failure(
+              policy.refusals.belowFloor,
+              'The entered value is below the permitted floor.',
+              rule.fieldId,
+            );
+        }
+      }
+      patch[rule.fieldId] = manual ? supplied : winner!.value;
+      patch[rule.basisFieldId] = manual ? rule.basis.override : winner!.basis;
+      patch[rule.actorFieldId] = manual ? actor : null;
+      continue;
+    }
     if (old && !changedInput && (wasOverride || !changedPrice)) {
       if (changedPrice) {
         patch[rule.basisFieldId] = rule.basis.override;
