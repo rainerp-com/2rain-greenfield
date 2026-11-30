@@ -25651,11 +25651,119 @@
     },
     {
       "schema": "platform",
+      "relation": "record_import_artifacts",
+      "column_name": "artifact_id",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_artifacts",
+      "column_name": "artifact_sha256",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_artifacts",
+      "column_name": "company_id",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_artifacts",
+      "column_name": "environment_id",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_artifacts",
+      "column_name": "original_bytes",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_artifacts",
+      "column_name": "principal_id",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_artifacts",
+      "column_name": "tenant_id",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_attempts",
+      "column_name": "attempt_id",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_attempts",
+      "column_name": "environment_id",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_attempts",
+      "column_name": "findings",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
       "relation": "record_import_attempts",
       "column_name": "findings",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_attempts",
+      "column_name": "mode",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_attempts",
+      "column_name": "outcome",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -25673,7 +25781,25 @@
       "column_name": "review_terms",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_attempts",
+      "column_name": "review_terms",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
       "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_attempts",
+      "column_name": "tenant_id",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -25682,7 +25808,7 @@
       "column_name": "activation_fence",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
-      "privilege_type": "INSERT",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -25691,7 +25817,7 @@
       "column_name": "artifact_id",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
-      "privilege_type": "INSERT",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -25700,7 +25826,7 @@
       "column_name": "artifact_sha256",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
-      "privilege_type": "INSERT",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -25709,7 +25835,7 @@
       "column_name": "company_id",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
-      "privilege_type": "INSERT",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -25718,7 +25844,7 @@
       "column_name": "declaration_id",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
-      "privilege_type": "INSERT",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -25727,7 +25853,16 @@
       "column_name": "environment_id",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
-      "privilege_type": "INSERT",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_jobs",
+      "column_name": "first_row",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -25736,7 +25871,25 @@
       "column_name": "job_id",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
-      "privilege_type": "INSERT",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_jobs",
+      "column_name": "latest_attempt",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_jobs",
+      "column_name": "mapping",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -25745,7 +25898,7 @@
       "column_name": "principal_id",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
-      "privilege_type": "INSERT",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -25754,7 +25907,7 @@
       "column_name": "record_ids",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
-      "privilege_type": "INSERT",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -25763,7 +25916,7 @@
       "column_name": "release_id",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
-      "privilege_type": "INSERT",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -25772,16 +25925,16 @@
       "column_name": "release_root",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
-      "privilege_type": "INSERT",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
       "schema": "platform",
       "relation": "record_import_jobs",
-      "column_name": "shared",
+      "column_name": "revision",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
-      "privilege_type": "INSERT",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -25790,7 +25943,61 @@
       "column_name": "tenant_id",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
-      "privilege_type": "INSERT",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_receipts",
+      "column_name": "environment_id",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_receipts",
+      "column_name": "job_id",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_receipts",
+      "column_name": "receipt_id",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_receipts",
+      "column_name": "row_links",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_receipts",
+      "column_name": "tenant_id",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "record_import_receipts",
+      "column_name": "terms",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -57015,14 +57222,6 @@
       "schema": "platform",
       "relation": "record_import_artifacts",
       "grantor": "postgres",
-      "grantee": "north_star_runtime",
-      "privilege_type": "SELECT",
-      "is_grantable": false
-    },
-    {
-      "schema": "platform",
-      "relation": "record_import_artifacts",
-      "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "DELETE",
       "is_grantable": false
@@ -57073,14 +57272,6 @@
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "UPDATE",
-      "is_grantable": false
-    },
-    {
-      "schema": "platform",
-      "relation": "record_import_attempts",
-      "grantor": "postgres",
-      "grantee": "north_star_runtime",
-      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -57199,14 +57390,6 @@
       "schema": "platform",
       "relation": "record_import_jobs",
       "grantor": "postgres",
-      "grantee": "north_star_runtime",
-      "privilege_type": "SELECT",
-      "is_grantable": false
-    },
-    {
-      "schema": "platform",
-      "relation": "record_import_jobs",
-      "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "DELETE",
       "is_grantable": false
@@ -57257,14 +57440,6 @@
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "UPDATE",
-      "is_grantable": false
-    },
-    {
-      "schema": "platform",
-      "relation": "record_import_receipts",
-      "grantor": "postgres",
-      "grantee": "north_star_runtime",
-      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -67498,13 +67673,32 @@
     },
     {
       "schema": "platform",
+      "name": "fail_record_import",
+      "identity_arguments": "company uuid, job uuid, attempt uuid, state text, details jsonb",
+      "kind": "f",
+      "language": "plpgsql",
+      "owner": "postgres",
+      "result_type": "boolean",
+      "definition": "CREATE OR REPLACE FUNCTION platform.fail_record_import(company uuid, job uuid, attempt uuid, state text, details jsonb)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE i record; BEGIN\n  SELECT * INTO i FROM platform.document_identity();\n  IF state NOT IN ('refused','incomplete') OR jsonb_typeof(details) IS DISTINCT FROM 'array'\n    THEN RAISE EXCEPTION 'import.jobRefused'; END IF;\n  PERFORM FROM platform.record_import_jobs j WHERE (j.tenant_id,j.environment_id,j.company_id,j.principal_id,j.job_id)=\n    (i.tenant_id,i.environment_id,company,i.principal_id,job) FOR UPDATE;\n  IF NOT FOUND THEN RETURN false; END IF;\n  UPDATE platform.record_import_attempts a SET outcome=state,findings=details,review_terms=NULL\n    WHERE (a.tenant_id,a.environment_id,a.company_id,a.principal_id,a.job_id,a.attempt_id)=\n      (i.tenant_id,i.environment_id,company,i.principal_id,job,attempt) AND a.outcome='running';\n  RETURN FOUND; END $function$\n",
+      "security_definer": true,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": false,
+      "volatility": "v",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 0,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "platform",
       "name": "finish_record_import",
       "identity_arguments": "job uuid, attempt uuid, decision uuid, review jsonb, links jsonb",
       "kind": "f",
       "language": "plpgsql",
       "owner": "postgres",
       "result_type": "uuid",
-      "definition": "CREATE OR REPLACE FUNCTION platform.finish_record_import(job uuid, attempt uuid, decision uuid, review jsonb, links jsonb)\n RETURNS uuid\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE j platform.record_import_jobs; d platform.record_import_decisions; digest text; receipt uuid:=gen_random_uuid(); earlier uuid; BEGIN\n  SELECT * INTO j FROM platform.record_import_jobs x WHERE x.job_id=job AND x.latest_attempt=attempt\n    AND platform.record_import_in_scope(x.tenant_id,x.environment_id,x.company_id,x.principal_id) FOR UPDATE;\n  IF NOT FOUND OR NOT EXISTS(SELECT FROM platform.record_writer_attempts m WHERE m.transaction_id=pg_current_xact_id()\n    AND (m.attempt_id,m.mode,m.tenant_id,m.environment_id,m.principal_id)=(attempt,'commit',j.tenant_id,j.environment_id,j.principal_id))\n    THEN RAISE EXCEPTION 'import.reviewChanged'; END IF;\n  SELECT * INTO d FROM platform.record_import_decisions WHERE (tenant_id,environment_id,company_id,principal_id,job_id,decision_id) =\n    (j.tenant_id,j.environment_id,j.company_id,j.principal_id,job,decision) AND terms=review;\n  SELECT artifact_sha256 INTO STRICT digest FROM platform.record_import_artifacts f\n    WHERE (f.tenant_id,f.environment_id,f.company_id,f.principal_id,f.artifact_id)=(j.tenant_id,j.environment_id,j.company_id,j.principal_id,j.artifact_id);\n  IF decision IS DISTINCT FROM attempt OR d.decision_id IS NULL OR (review->>'jobId', (review->>'revision')::int,review->>'artifactSha256',(review->>'rowCount')::int)\n      IS DISTINCT FROM (job::text,j.revision,digest,cardinality(j.record_ids))\n      OR jsonb_typeof(links) IS DISTINCT FROM 'array' OR jsonb_array_length(links)<>cardinality(j.record_ids)\n      OR EXISTS(SELECT FROM jsonb_array_elements(links) WITH ORDINALITY l(link,n) WHERE\n        ((link->>'row')::int,(link->>'recordId')::uuid) IS DISTINCT FROM (j.first_row+n-1,j.record_ids[n::integer]) OR NOT EXISTS(\n        SELECT FROM platform.semantic_operation_receipts s JOIN platform.trust_action_invocations i USING(tenant_id,environment_id,invocation_id)\n        WHERE (s.tenant_id,s.environment_id,s.release_id,s.principal_id,s.idempotency_key,s.invocation_id)=\n          (j.tenant_id,j.environment_id,j.release_id,j.principal_id,(link->>'requestKey')::uuid,(link->>'invocationId')::uuid) AND i.channel='IMPORT'))\n      THEN RAISE EXCEPTION 'import.reviewChanged'; END IF;\n  INSERT INTO platform.record_import_receipts(tenant_id,environment_id,company_id,principal_id,job_id,receipt_id,attempt_id,declaration_id,shared,mode,\n    artifact_sha256,mapping_hash,first_row,last_row,terms,row_links)\n    VALUES(j.tenant_id,j.environment_id,j.company_id,j.principal_id,job,receipt,attempt,j.declaration_id,j.shared,'create',\n      digest,review->>'mappingHash',j.first_row,j.first_row+cardinality(j.record_ids)-1,review,links) ON CONFLICT DO NOTHING;\n  IF NOT FOUND THEN\n    SELECT r.receipt_id INTO earlier FROM platform.record_import_receipts r WHERE\n      r.shared=j.shared AND (j.shared OR r.company_id=j.company_id) AND\n      (r.tenant_id,r.environment_id,r.declaration_id,r.mode,r.artifact_sha256,r.mapping_hash,r.first_row,r.last_row)=\n      (j.tenant_id,j.environment_id,j.declaration_id,'create',digest,review->>'mappingHash',j.first_row,j.first_row+cardinality(j.record_ids)-1);\n    IF earlier IS NOT NULL THEN RAISE EXCEPTION 'import.alreadyCommitted' USING DETAIL=earlier::text; END IF;\n    RAISE EXCEPTION 'import.reviewChanged'; END IF;\n  UPDATE platform.record_import_attempts SET outcome='committed' WHERE\n    (tenant_id,environment_id,attempt_id)=(j.tenant_id,j.environment_id,attempt);\n  RETURN receipt; END $function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION platform.finish_record_import(job uuid, attempt uuid, decision uuid, review jsonb, links jsonb)\n RETURNS uuid\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE j platform.record_import_jobs; d platform.record_import_decisions; digest text; receipt uuid:=gen_random_uuid(); earlier uuid; BEGIN\n  SELECT * INTO j FROM platform.record_import_jobs x WHERE x.job_id=job AND x.latest_attempt=attempt\n    AND platform.record_import_in_scope(x.tenant_id,x.environment_id,x.company_id,x.principal_id) FOR UPDATE;\n  IF NOT FOUND OR NOT EXISTS(SELECT FROM platform.record_writer_attempts m WHERE m.transaction_id=pg_current_xact_id()\n    AND (m.attempt_id,m.mode,m.tenant_id,m.environment_id,m.principal_id)=(attempt,'commit',j.tenant_id,j.environment_id,j.principal_id))\n    THEN RAISE EXCEPTION 'import.reviewChanged'; END IF;\n  SELECT * INTO d FROM platform.record_import_decisions WHERE (tenant_id,environment_id,company_id,principal_id,job_id,decision_id) =\n    (j.tenant_id,j.environment_id,j.company_id,j.principal_id,job,decision) AND terms=review;\n  SELECT artifact_sha256 INTO digest FROM platform.record_import_artifacts f\n    WHERE (f.tenant_id,f.environment_id,f.company_id,f.principal_id,f.artifact_id,f.artifact_sha256)=\n          (j.tenant_id,j.environment_id,j.company_id,j.principal_id,j.artifact_id,j.artifact_sha256);\n  IF NOT FOUND THEN RAISE EXCEPTION 'import.reviewChanged'; END IF;\n  IF decision IS DISTINCT FROM attempt OR d.decision_id IS NULL OR (review->>'jobId', (review->>'revision')::int,review->>'artifactSha256',(review->>'rowCount')::int)\n      IS DISTINCT FROM (job::text,j.revision,digest,cardinality(j.record_ids))\n      OR jsonb_typeof(links) IS DISTINCT FROM 'array' OR jsonb_array_length(links)<>cardinality(j.record_ids)\n      OR EXISTS(SELECT FROM jsonb_array_elements(links) WITH ORDINALITY l(link,n) WHERE\n        ((link->>'row')::int,(link->>'recordId')::uuid) IS DISTINCT FROM (j.first_row+n-1,j.record_ids[n::integer]) OR NOT EXISTS(\n        SELECT FROM platform.semantic_operation_receipts s JOIN platform.trust_action_invocations i USING(tenant_id,environment_id,invocation_id)\n        WHERE (s.tenant_id,s.environment_id,s.release_id,s.principal_id,s.idempotency_key,s.invocation_id)=\n          (j.tenant_id,j.environment_id,j.release_id,j.principal_id,(link->>'requestKey')::uuid,(link->>'invocationId')::uuid) AND i.channel='IMPORT'))\n      THEN RAISE EXCEPTION 'import.reviewChanged'; END IF;\n  INSERT INTO platform.record_import_receipts(tenant_id,environment_id,company_id,principal_id,job_id,receipt_id,attempt_id,declaration_id,shared,mode,\n    artifact_sha256,mapping_hash,first_row,last_row,terms,row_links)\n    VALUES(j.tenant_id,j.environment_id,j.company_id,j.principal_id,job,receipt,attempt,j.declaration_id,j.shared,'create',\n      digest,review->>'mappingHash',j.first_row,j.first_row+cardinality(j.record_ids)-1,review,links) ON CONFLICT DO NOTHING;\n  IF NOT FOUND THEN\n    SELECT r.receipt_id INTO earlier FROM platform.record_import_receipts r WHERE\n      r.shared=j.shared AND (j.shared OR r.company_id=j.company_id) AND\n      (r.tenant_id,r.environment_id,r.declaration_id,r.mode,r.artifact_sha256,r.mapping_hash,r.first_row,r.last_row)=\n      (j.tenant_id,j.environment_id,j.declaration_id,'create',digest,review->>'mappingHash',j.first_row,j.first_row+cardinality(j.record_ids)-1);\n    IF earlier IS NOT NULL THEN RAISE EXCEPTION 'import.alreadyCommitted' USING DETAIL=earlier::text; END IF;\n    RAISE EXCEPTION 'import.reviewChanged'; END IF;\n  UPDATE platform.record_import_attempts SET outcome='committed' WHERE\n    (tenant_id,environment_id,attempt_id)=(j.tenant_id,j.environment_id,attempt);\n  RETURN receipt; END $function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
@@ -67732,7 +67926,7 @@
       "language": "plpgsql",
       "owner": "postgres",
       "result_type": "trigger",
-      "definition": "CREATE OR REPLACE FUNCTION platform.limit_record_import_upload()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$ BEGIN\n  PERFORM pg_advisory_xact_lock(hashtextextended(jsonb_build_array(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.principal_id)::text,0));\n  IF (SELECT count(*) FROM platform.record_import_jobs j WHERE\n      (j.tenant_id,j.environment_id,j.company_id,j.principal_id)=(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.principal_id)\n      AND j.uploaded_at>=date_trunc('minute',NEW.uploaded_at) AND j.uploaded_at<date_trunc('minute',NEW.uploaded_at)+interval '1 minute')>=10 THEN RAISE EXCEPTION 'import.rateLimited'; END IF;\n  RETURN NEW; END $function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION platform.limit_record_import_upload()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$ BEGIN\n  IF current_setting('transaction_isolation') <> 'read committed' THEN\n    RAISE EXCEPTION 'import.reservationIsolation' USING ERRCODE='25000'; END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(jsonb_build_array(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.principal_id)::text,0));\n  IF (SELECT count(*) FROM platform.record_import_jobs j WHERE\n      (j.tenant_id,j.environment_id,j.company_id,j.principal_id)=(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.principal_id)\n      AND j.uploaded_at>=date_trunc('minute',NEW.uploaded_at) AND j.uploaded_at<date_trunc('minute',NEW.uploaded_at)+interval '1 minute')>=10 THEN RAISE EXCEPTION 'import.rateLimited'; END IF;\n  RETURN NEW; END $function$\n",
       "security_definer": false,
       "leakproof": false,
       "strict": false,
@@ -68513,6 +68707,25 @@
       "result_type": "trigger",
       "definition": "CREATE OR REPLACE FUNCTION platform.reject_document_mutation()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$ BEGIN\n  RAISE EXCEPTION 'Published attachment evidence is immutable' USING ERRCODE = '55000'; END $function$\n",
       "security_definer": false,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": false,
+      "volatility": "v",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 0,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "platform",
+      "name": "reserve_record_import",
+      "identity_arguments": "company uuid, job uuid, artifact uuid, digest text, declaration text, released uuid, root text, expected_fence bigint, records uuid[]",
+      "kind": "f",
+      "language": "plpgsql",
+      "owner": "postgres",
+      "result_type": "void",
+      "definition": "CREATE OR REPLACE FUNCTION platform.reserve_record_import(company uuid, job uuid, artifact uuid, digest text, declaration text, released uuid, root text, expected_fence bigint, records uuid[])\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE i record; ownership text; BEGIN\n  SELECT * INTO i FROM platform.document_identity();\n  IF platform.record_import_in_scope(i.tenant_id,i.environment_id,company,i.principal_id) IS NOT TRUE\n    OR NOT platform.document_granted(company::text,replace(declaration,':surface.',':permission.import_'),declaration)\n    THEN RAISE EXCEPTION 'import.notFound'; END IF;\n  PERFORM FROM platform.active_release_pointers p JOIN platform.tenant_releases r USING(tenant_id,environment_id,release_id)\n    WHERE (p.tenant_id,p.environment_id,p.release_id,r.content_hash,p.fence)=(i.tenant_id,i.environment_id,released,root,expected_fence)\n    FOR SHARE OF p;\n  IF NOT FOUND THEN RAISE EXCEPTION 'import.reviewChanged'; END IF;\n  IF NOT north_star_internal.tax_company_live(company,true) THEN RAISE EXCEPTION 'import.notFound'; END IF;\n  SELECT s #>> '{recordImport,ownership}' INTO ownership FROM jsonb_array_elements(\n    north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.surface-manifest')->'surfaces') s\n    WHERE s->>'surfaceId'=declaration AND s->>'archetype'='task' AND s->>'lifecycle'='active';\n  IF ownership IS NULL OR ownership NOT IN ('entityOwned','tenantShared') THEN RAISE EXCEPTION 'import.notFound'; END IF;\n  INSERT INTO platform.record_import_jobs(tenant_id,environment_id,company_id,principal_id,job_id,artifact_id,artifact_sha256,\n    declaration_id,shared,release_id,release_root,activation_fence,record_ids)\n    VALUES(i.tenant_id,i.environment_id,company,i.principal_id,job,artifact,digest,\n      declaration,ownership='tenantShared',released,root,expected_fence,records); END $function$\n",
+      "security_definer": true,
       "leakproof": false,
       "strict": false,
       "returns_set": false,
@@ -72690,6 +72903,24 @@
     },
     {
       "schema": "platform",
+      "name": "fail_record_import",
+      "identity_arguments": "company uuid, job uuid, attempt uuid, state text, details jsonb",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "name": "fail_record_import",
+      "identity_arguments": "company uuid, job uuid, attempt uuid, state text, details jsonb",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
       "name": "finish_record_import",
       "identity_arguments": "job uuid, attempt uuid, decision uuid, review jsonb, links jsonb",
       "grantor": "postgres",
@@ -73637,6 +73868,24 @@
       "schema": "platform",
       "name": "reject_document_mutation",
       "identity_arguments": "",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "name": "reserve_record_import",
+      "identity_arguments": "company uuid, job uuid, artifact uuid, digest text, declaration text, released uuid, root text, expected_fence bigint, records uuid[]",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "name": "reserve_record_import",
+      "identity_arguments": "company uuid, job uuid, artifact uuid, digest text, declaration text, released uuid, root text, expected_fence bigint, records uuid[]",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",
