@@ -13,7 +13,7 @@ import { unsupported } from '../patch.js';
 import {
   editorField,
   lineTableHeader,
-  listColumn,
+  declareDefaultList,
   longTextFields,
 } from './editor.js';
 import {
@@ -136,19 +136,20 @@ export function addField(
       'required unique field on an existing type',
       `Add "${field.label}" as optional so existing rows can leave it empty.`,
     );
-  if (lineHeader && !lineHeader.editor)
+  if (lineHeader && !lineHeader.dataset && !lineHeader.editor)
     return unsupported(
       'fields on this line table',
-      'This line table has no document editor to enter the field in.',
+      'Choose a line table declared on a header form or record page.',
     );
   if (
     lineHeader &&
-    ((lineHeader.editor!.lineFields as Json[]).length >= 15 ||
+    (((lineHeader.editor?.lineFields as Json[] | undefined)?.length ?? 0) >=
+      15 ||
       (lineHeader.dataset?.columns as Json[] | undefined)?.length === 30)
   )
     return unsupported(
       'additional fields on these lines',
-      'A line table holds fifteen entered fields.',
+      'The line editor or the related list has reached its field display limit.',
     );
   const entityLocal = localOf(entityId);
   const fieldLocal = dateTime
@@ -365,45 +366,7 @@ export function addField(
         const query = list(authored, 'queries').find(
           (q) => q.queryId === (surface.dataSource as Json).targetId,
         )!;
-        const columns = (query.selections as Json[])
-          .filter((selection) => (selection.field as Json).targetId !== fieldId)
-          .map((selection, index) => {
-            const id = (selection.field as Json).targetId;
-            const sibling = siblings.find((f) => f.fieldId === id);
-            // LINE-ROWS-1: a line table's list selects its lifecycle's
-            // derived state field, which is no stored field: its status.
-            if (
-              !sibling &&
-              id ===
-                `${namespace}:derived_state_field.machine.${entityLocal}` &&
-              list(authored, 'stateMachines').some(
-                (machine) => (machine.entity as Json).targetId === entityId,
-              )
-            )
-              return {
-                columnId: `${namespace}:column.${entityLocal}-status`,
-                field: id,
-                label: 'Status',
-                orderKey: (index + 1) * 10,
-                priority: index,
-                role: 'status',
-                sortable: true,
-                statusRoles: [],
-              };
-            return {
-              ...listColumn(namespace, entityLocal, sibling!, index),
-              role: index === 0 ? 'title' : 'value',
-            };
-          });
-        surface.list = {
-          kind: 'surfaceList',
-          schemaVersion: version,
-          columns,
-          defaultSort: [],
-          filters: [],
-          views: [],
-          pageSize: 50,
-        };
+        declareDefaultList(authored, surface, query, entityId, fieldId);
       }
     }
   }
@@ -448,9 +411,10 @@ export function addField(
     const added = list(authored, 'fields').find(
       (candidate) => candidate.fieldId === fieldId,
     )!;
-    (lineHeader.editor!.lineFields as Json[]).push(
-      editorField(added, longTextFields(authored)),
-    );
+    if (lineHeader.editor)
+      (lineHeader.editor.lineFields as Json[]).push(
+        editorField(added, longTextFields(authored)),
+      );
     if (lineHeader.dataset) {
       const columns = lineHeader.dataset.columns as Json[];
       columns.push({

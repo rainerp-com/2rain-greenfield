@@ -4,6 +4,7 @@
  */
 import {
   type Json,
+  LIST_COLUMN_DISPLAY_LIMIT,
   isTenantId,
   list,
   localOf,
@@ -130,7 +131,7 @@ export function recordComposition(
       orderKey: field.orderKey,
       showWhenEmpty: true,
     }));
-  ensureChildTables(authored, surface, localOf(entityId));
+  ensureChildTables(authored, surface);
   const composition = {
     kind: 'surfaceComposition',
     schemaVersion: version,
@@ -147,7 +148,7 @@ export function recordComposition(
   return composition;
 }
 
-function ensureChildTables(authored: Json, surface: Json, local: string): void {
+export function ensureChildTables(authored: Json, surface: Json): void {
   const slots = surface.slots as Json[];
   if (slots.some((slot) => slot.slot === 'childTables')) return;
   const namespace = namespaceOf(authored);
@@ -161,7 +162,7 @@ function ensureChildTables(authored: Json, surface: Json, local: string): void {
     orderKey: nextOrder(slots),
     schemaVersion: version,
     slot: 'childTables',
-    slotId: `${namespace}:slot.${local}_detail_child_tables`,
+    slotId: `${namespace}:slot.${localOf(String(surface.surfaceId))}_child_tables`,
   });
 }
 
@@ -220,8 +221,9 @@ export function lineTableHeader(
       (candidate) =>
         candidate.surfaceId === `${namespace}:surface.${headerLocal}_${role}`,
     );
+  const editor = surface('form')?.documentEditor as Json | undefined;
   return {
-    editor: surface('form')?.documentEditor as Json | undefined,
+    editor: editor?.parentRelationId === parent.relationId ? editor : undefined,
     dataset: (
       (surface('detail')?.composition as Json | undefined)?.children as
         Json[] | undefined
@@ -230,6 +232,69 @@ export function lineTableHeader(
         (child.parent as Json | undefined)?.relationId === parent.relationId,
     ),
   };
+}
+
+/** Default columns for a generic list, including a line lifecycle’s derived status. */
+export function declareDefaultList(
+  authored: Json,
+  surface: Json,
+  query: Json,
+  entityId: string,
+  excludeFieldId?: string,
+): Json {
+  const namespace = namespaceOf(authored);
+  const entityLocal = localOf(entityId);
+  const fields = new Map(
+    list(authored, 'fields').map((field) => [field.fieldId, field]),
+  );
+  const columns = (query.selections as Json[])
+    .filter(
+      (selection) => (selection.field as Json).targetId !== excludeFieldId,
+    )
+    .slice(0, LIST_COLUMN_DISPLAY_LIMIT)
+    .map((selection, index) => {
+      const id = (selection.field as Json).targetId;
+      const sibling = fields.get(id);
+      // LINE-ROWS-1: a line table's list selects its lifecycle's
+      // derived state field, which is no stored field: its status.
+      if (
+        !sibling &&
+        id === `${namespace}:derived_state_field.machine.${entityLocal}` &&
+        list(authored, 'stateMachines').some(
+          (machine) => (machine.entity as Json).targetId === entityId,
+        )
+      )
+        return {
+          columnId: `${namespace}:column.${entityLocal}-status`,
+          field: id,
+          label: 'Status',
+          orderKey: (index + 1) * 10,
+          priority: index,
+          role: 'status',
+          sortable: true,
+          statusRoles: [],
+        };
+      return {
+        ...listColumn(namespace, entityLocal, sibling!, index),
+        role: index === 0 ? 'title' : 'value',
+      };
+    });
+  // A generic line surface may have inherited its header’s savedViews slot.
+  // Its first explicit list starts with no saved views of its own.
+  surface.slots = (surface.slots as Json[]).filter(
+    (slot) => slot.slot !== 'savedViews',
+  );
+  const declared = {
+    kind: 'surfaceList',
+    schemaVersion: version,
+    columns,
+    defaultSort: [],
+    filters: [],
+    views: [],
+    pageSize: Math.min(50, Number(query.maximumResultCount)),
+  };
+  surface.list = declared;
+  return declared;
 }
 
 export function listColumn(

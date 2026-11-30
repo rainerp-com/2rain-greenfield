@@ -312,8 +312,8 @@
       "name": "reports-hidden-operand",
       "claim": "Removing the field permission decision exposes the report after the currency grant is revoked.",
       "file": "packages/runtime/src/semantic-query-gateway.ts",
-      "original": "...report.columns.map((c) => reportColumnPermission(c.fieldId)),",
-      "replacement": "",
+      "original": ": [reportColumnPermission(c.fieldId)],",
+      "replacement": ": [],",
       "test": {
         "files": ["test/postgres/report-company-reader-invoice-report.test.ts"],
         "namePattern": "Invoice report reads"

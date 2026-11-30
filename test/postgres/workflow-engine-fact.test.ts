@@ -894,6 +894,8 @@ test(
                 [
                   { name: 'booking_record_change', names: true },
                   { name: 'booking_record_kit', names: true },
+                  // G19: the class commands' multi-booking recorder.
+                  { name: 'booking_record_set', names: true },
                 ],
                 'a history writer does not name its state change',
               );

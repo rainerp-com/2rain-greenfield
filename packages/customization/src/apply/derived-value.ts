@@ -68,6 +68,19 @@ export function addDerivedValue(
           left: resolve(term.left),
           right: resolve(term.right),
         };
+      // X7: a duration or shift is placed as is, its operands resolved.
+      case 'duration':
+        return {
+          ...term,
+          from: resolve(term.from),
+          to: resolve(term.to),
+        };
+      case 'shift':
+        return {
+          ...term,
+          from: resolve(term.from),
+          amount: resolve(term.amount),
+        };
       default:
         return { ...term };
     }
