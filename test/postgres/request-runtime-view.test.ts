@@ -320,32 +320,33 @@ test(
       'reversibility-reader',
       async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
-        // Re-baselines may change the shared physical table layout. Install the
-        // old lineage in its own database and exercise both readers normally.
-        await pool.query('CREATE DATABASE reversibility_prior');
-        const priorUrl = new URL(databaseUrl);
-        priorUrl.pathname = '/reversibility_prior';
-        const priorApp = await startComposedApplication({
-          compiledApplication: old,
-          databaseUrl: priorUrl.toString(),
-          port: 0,
-          tenantSlug: 'reversibility-prior',
-        });
-        try {
-          const currentApp = await startComposedApplication({
-            compiledApplication: shipped,
-            databaseUrl,
-            port: 0,
-            tenantSlug: 'reversibility-current',
-          });
-          try {
-            // The new head's rows are persisted byte for byte.
-            const [row] = (
-              await pool.query<{
-                desired_state: Buffer;
-                artifacts: Record<string, string>;
-              }>(
-                `SELECT r.desired_state, (
+        // The two re-baselines have different physical tables. Separate
+        // clusters also isolate the installation's PostgreSQL roles.
+        await withEphemeralPostgres(
+          'reversibility-prior',
+          async ({ connection: prior }) => {
+            const priorUrl = `postgresql://${prior.user}@${prior.host}:${prior.port}/${prior.database}`;
+            const priorApp = await startComposedApplication({
+              compiledApplication: old,
+              databaseUrl: priorUrl,
+              port: 0,
+              tenantSlug: 'reversibility-prior',
+            });
+            try {
+              const currentApp = await startComposedApplication({
+                compiledApplication: shipped,
+                databaseUrl,
+                port: 0,
+                tenantSlug: 'reversibility-current',
+              });
+              try {
+                // The new head's rows are persisted byte for byte.
+                const [row] = (
+                  await pool.query<{
+                    desired_state: Buffer;
+                    artifacts: Record<string, string>;
+                  }>(
+                    `SELECT r.desired_state, (
           SELECT jsonb_object_agg(b.content_hash, encode(b.canonical_bytes, 'base64'))
             FROM platform.release_artifact_blobs b
            WHERE b.content_hash = t.content_hash OR EXISTS (
@@ -358,82 +359,88 @@ test(
           JOIN platform.app_package_revisions r
             ON r.tenant_id = t.tenant_id AND r.revision_id = t.app_package_revision_id
          WHERE t.tenant_id = $1 AND t.environment_id = $2 AND t.content_hash = $3`,
-                [
-                  currentApp.runtime.identity.tenantId,
-                  currentApp.runtime.identity.environmentId,
-                  head.releaseRoot,
-                ],
-              )
-            ).rows;
-            assert.ok(row, 'the new head is persisted');
-            assert.deepEqual(
-              row.desired_state,
-              Buffer.from(head.normalizedDefinitionBytesBase64, 'base64'),
-            );
-            assert.deepEqual(
-              Object.fromEntries(
-                Object.entries(row.artifacts).map(([hash, bytes]) => [
-                  hash,
-                  Buffer.from(bytes, 'base64'),
-                ]),
-              ),
-              Object.fromEntries(
-                head.artifacts.map((artifact) => [
-                  artifact.contentHash,
-                  Buffer.from(artifact.canonicalBytesBase64, 'base64'),
-                ]),
-              ),
-            );
-            const item = '71000000-0000-4000-8000-000000000011';
-            const request = {
-              databaseUrl,
-              queryId: 'northstar.app:query.item_get',
-              args: { includeArchived: false, recordId: item },
-            };
-            await withArchivedCustomizationRuntime(
-              AI_UNDO_PRECEDING_READER,
-              async (run) => {
-                const served = (await run(archivedStockCountQuery, {
-                  ...request,
-                  databaseUrl: priorUrl.toString(),
-                  identity: priorApp.runtime.identity,
-                })) as {
-                  outcome: string;
-                  root?: string;
-                  records?: { recordId: string }[];
-                };
-                assert.equal(served.outcome, 'queried', JSON.stringify(served));
-                assert.equal(
-                  served.root,
-                  (old.application ?? old.applications.at(-1)).releaseRoot,
+                    [
+                      currentApp.runtime.identity.tenantId,
+                      currentApp.runtime.identity.environmentId,
+                      head.releaseRoot,
+                    ],
+                  )
+                ).rows;
+                assert.ok(row, 'the new head is persisted');
+                assert.deepEqual(
+                  row.desired_state,
+                  Buffer.from(head.normalizedDefinitionBytesBase64, 'base64'),
                 );
                 assert.deepEqual(
-                  served.records?.map((record) => record.recordId),
-                  [item],
+                  Object.fromEntries(
+                    Object.entries(row.artifacts).map(([hash, bytes]) => [
+                      hash,
+                      Buffer.from(bytes, 'base64'),
+                    ]),
+                  ),
+                  Object.fromEntries(
+                    head.artifacts.map((artifact) => [
+                      artifact.contentHash,
+                      Buffer.from(artifact.canonicalBytesBase64, 'base64'),
+                    ]),
+                  ),
                 );
-                const refused = (await run(archivedStockCountQuery, {
-                  ...request,
-                  identity: currentApp.runtime.identity,
-                })) as { outcome: string; code?: string; message?: string };
-                assert.equal(refused.outcome, 'refused');
-                assert.equal(
-                  refused.code,
-                  'UNSUPPORTED_RUNTIME_CAPABILITY',
-                  JSON.stringify(refused),
+                const item = '71000000-0000-4000-8000-000000000011';
+                const request = {
+                  databaseUrl,
+                  queryId: 'northstar.app:query.item_get',
+                  args: { includeArchived: false, recordId: item },
+                };
+                await withArchivedCustomizationRuntime(
+                  AI_UNDO_PRECEDING_READER,
+                  async (run) => {
+                    const served = (await run(archivedStockCountQuery, {
+                      ...request,
+                      databaseUrl: priorUrl,
+                      identity: priorApp.runtime.identity,
+                    })) as {
+                      outcome: string;
+                      root?: string;
+                      records?: { recordId: string }[];
+                    };
+                    assert.equal(
+                      served.outcome,
+                      'queried',
+                      JSON.stringify(served),
+                    );
+                    assert.equal(
+                      served.root,
+                      (old.application ?? old.applications.at(-1)).releaseRoot,
+                    );
+                    assert.deepEqual(
+                      served.records?.map((record) => record.recordId),
+                      [item],
+                    );
+                    const refused = (await run(archivedStockCountQuery, {
+                      ...request,
+                      identity: currentApp.runtime.identity,
+                    })) as { outcome: string; code?: string; message?: string };
+                    assert.equal(refused.outcome, 'refused');
+                    assert.equal(
+                      refused.code,
+                      'UNSUPPORTED_RUNTIME_CAPABILITY',
+                      JSON.stringify(refused),
+                    );
+                    assert.match(
+                      refused.message ?? '',
+                      // DOCUMENT-POSTING: operation reader 11 is refused first, by name.
+                      /northstar\.runtime:capability\.operation-catalog requires version 11 and this runtime supports 6/u,
+                    );
+                  },
                 );
-                assert.match(
-                  refused.message ?? '',
-                  // DOCUMENT-POSTING: operation reader 11 is refused first, by name.
-                  /northstar\.runtime:capability\.operation-catalog requires version 11 and this runtime supports 6/u,
-                );
-              },
-            );
-          } finally {
-            await currentApp.close();
-          }
-        } finally {
-          await priorApp.close();
-        }
+              } finally {
+                await currentApp.close();
+              }
+            } finally {
+              await priorApp.close();
+            }
+          },
+        );
       },
     );
   },

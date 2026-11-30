@@ -572,8 +572,8 @@ function surfaceComponentRenderer(
 ): SurfaceComponentRenderer | undefined {
   if (
     surface.archetype === 'record' &&
-    slot.slot === 'childTables' &&
-    !surface.composition
+    ((slot.slot === 'childTables' && !surface.composition) ||
+      (slot.slot === 'activity' && surface.surfaceRole !== 'record'))
   )
     return Object.hasOwn(componentRegistry, slot.contentReferenceId)
       ? componentRegistry[slot.contentReferenceId]
