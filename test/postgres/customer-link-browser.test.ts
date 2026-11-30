@@ -208,7 +208,8 @@ test(
                 url: staffOrigin,
                 secure: true,
                 httpOnly: true,
-                sameSite: 'Strict',
+                // Match the identity service's top-level ERP handoff cookie.
+                sameSite: 'Lax',
               },
             ]);
             const confirm = async (
@@ -261,24 +262,27 @@ test(
                   staffOrigin + '/customer-links#' + fragment.toString(),
                 );
               }
-              const preview = attending.page.waitForResponse(
-                (r) => r.url() === staffOrigin + '/contact-review',
-              );
-              await attending.page
-                .getByRole('button', { name: 'Review', exact: true })
-                .click();
+              const [preview] = await Promise.all([
+                attending.page.waitForResponse(
+                  (r) => r.url() === staffOrigin + '/contact-review',
+                ),
+                attending.page
+                  .getByRole('button', { name: 'Review', exact: true })
+                  .click(),
+              ]);
               assert.equal(
-                (await preview).status(),
+                preview.status(),
                 200,
                 'staff could not review this record',
               );
-              const done = attending.page.waitForResponse(
-                (r) => r.url() === staffOrigin + '/finish',
-              );
-              await attending.page
-                .getByRole('button', { name: 'Confirm with passkey' })
-                .click();
-              const confirmation = await done;
+              const [confirmation] = await Promise.all([
+                attending.page.waitForResponse(
+                  (r) => r.url() === staffOrigin + '/finish',
+                ),
+                attending.page
+                  .getByRole('button', { name: 'Confirm with passkey' })
+                  .click(),
+              ]);
               assert.equal(
                 confirmation.status(),
                 200,
