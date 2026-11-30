@@ -257,9 +257,9 @@
     {
       "name": "g13-rule-read-same-narrowing",
       "claim": "Fix round 2 B3: a rule reads a total only when the read ingress's own query policy narrowing does not apply; the query gateway hands that narrowing to the interpreter, so under it the rule's read is unreadable at any limit, as the get withholds the total.",
-      "file": "packages/runtime/src/semantic-query-gateway.ts",
-      "original": "    if (policyNarrowing)\n      executor?.observeQueryPolicyNarrowing?.(policyNarrowing);",
-      "replacement": "    void policyNarrowing;",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (narrowing) this.#queryPolicyNarrowing = 'narrowed';",
+      "replacement": "    if (narrowing) this.#queryPolicyNarrowing = 'none';",
       "test": {
         "files": ["test/postgres/filtered-aggregates.test.ts"],
         "namePattern": "^G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order$"
