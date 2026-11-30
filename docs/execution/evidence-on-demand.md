@@ -158,6 +158,21 @@ evidence too. If main advances, rebuild on current main. If the train is red,
 identify the packet that owns the failing job, drop it and rebuild the rest
 from current main with a fresh full run. Watch the main push through completion.
 
+## Re-merging a packet
+
+Run `scripts/remerge-packet.sh packet/<ID> [--pr <n>]` with Git, Node and an authenticated
+`gh` that returns workflow dispatch URLs. The optional PR number verifies the open PR's
+head branch in this repository. The bot merges main in a detached worktree under
+`$TMPDIR` (default `/tmp`), renumbers migrations and reader rungs, and pushes the packet.
+For migration changes it downloads the SHA-specific PostgreSQL snapshot artifact and
+commits any differences. It waits for full CI, updates an existing standalone full
+citation, then obtains a full on the citation commit. A repeat on the same green head
+reuses its run. The final line gives the branch, head SHA and full URL.
+
+`CONFLICT <files>` (exit 10) needs a merge resolution. Exit 11 reports a renumbering
+refusal or a required edit to a protected file. A failed workflow prints its URL and
+returns nonzero. After correcting the cause, rerun the command on the pushed branch.
+
 ## Full history for every control (CI-8)
 
 Every control job checks out the whole history (`fetch-depth: 0`), whatever its
