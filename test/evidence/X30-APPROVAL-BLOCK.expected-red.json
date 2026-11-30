@@ -14,8 +14,8 @@
       "kills": [
         {
           "file": "test/postgres/x30-approval-block.test.ts",
-          "name": "a forged approval of another company never moves the record (X1)",
-          "expected": "X30 cross-company consume"
+          "name": "the consume itself takes only a decision of the record’s company, move and image (X1, X2)",
+          "expected": "X30 cross-company consume: the consume took an approval of another company"
         }
       ]
     },
@@ -43,6 +43,16 @@
           "file": "test/postgres/x30-approval-block.test.ts",
           "name": "line writers and the move serialize on the header: no stale image, no deadlock (X4)",
           "expected": "X30 lock protocol"
+        },
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "on a SHARED header, a line inserted after the prior read and before the consume refuses the move (X4)",
+          "expected": "X30 shared header: the move accepted a stale image after a line insert"
+        },
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "the consume itself takes only a decision of the record’s company, move and image (X1, X2)",
+          "expected": "X30 reuse: the consume took an approval after an edit of the record"
         }
       ]
     },
@@ -58,8 +68,8 @@
       "kills": [
         {
           "file": "test/postgres/x30-approval-block.test.ts",
-          "name": "a decision on one move never moves another (X2)",
-          "expected": "X30 transition reuse"
+          "name": "the consume itself takes only a decision of the record’s company, move and image (X1, X2)",
+          "expected": "X30 transition reuse: the consume took a Pay decision for Void"
         }
       ]
     },

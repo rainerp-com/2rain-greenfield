@@ -22,7 +22,11 @@ import {
 } from '../../apps/api/src/composition-root.js';
 import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
 import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
-import { withModuleRuntimeRole } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
+import {
+  loadPinnedStorageTarget,
+  withModuleRuntimeRole,
+} from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
+import { consumeMoveApproval } from '../../packages/postgres-provider/src/move-approval.js';
 import {
   assertGatedWrite,
   assertRecordStateMove,
@@ -33,6 +37,7 @@ import type { RequestRuntimeView } from '../../packages/runtime/src/request-runt
 import {
   parsePinnedOperationCatalog,
   type RegisteredOperationDefinition,
+  type RegisteredTransitionOperationDefinition,
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
@@ -1468,6 +1473,120 @@ test(
             recordId,
             legalEntityId: COMPANY,
           });
+
+          // The consume's own predicates, with the single state writer's
+          // check (X15) out of the way: the decision consumed is exactly the
+          // record's company, operation and image, whatever the writer does
+          // after it. Each consume runs in a transaction that is rolled back.
+          const consumesDirectly = (
+            record: { recordId: string; revision: number },
+            local = 'custom_expense_action_pay',
+          ) =>
+            managerView(async (view) => {
+              const definition = parsePinnedOperationCatalog(
+                view.projections.operation.payload,
+              ).find(
+                (operation) =>
+                  operation.operationId === `${NS}:operation.${local}`,
+              ) as RegisteredTransitionOperationDefinition;
+              const context = await contextFor(managerId);
+              let consumed = false;
+              await withTrustedRequestTransaction(
+                runtimePool,
+                context,
+                async (client) => {
+                  const storage = await loadPinnedStorageTarget(
+                    client,
+                    { view, context } as never,
+                    () => undefined,
+                  );
+                  consumed = await withModuleRuntimeRole(client, () =>
+                    consumeMoveApproval(
+                      client,
+                      storage,
+                      storage.entities.find(
+                        (entity) => entity.entityId === expense,
+                      )!,
+                      {
+                        view,
+                        definition,
+                        input: {
+                          recordId: record.recordId,
+                          expectedRevision: record.revision,
+                        },
+                      },
+                      record.recordId,
+                    ),
+                  );
+                  throw new Error('x30-rollback');
+                },
+              ).catch((error: unknown) => {
+                if ((error as Error).message !== 'x30-rollback') throw error;
+              });
+              return consumed;
+            });
+
+          await t.test(
+            'the consume itself takes only a decision of the record’s company, move and image (X1, X2)',
+            async () => {
+              // Another company's forged decision: never consumed.
+              const foreign = await createExpense(otherCompany, 310);
+              const request = await submit(foreign);
+              await pool.query(
+                `UPDATE platform.record_move_approvals
+                  SET status = 'DECLINED', decided_by = $2, decided_at = clock_timestamp()
+                WHERE approval_id = $1`,
+                [request, deciderA],
+              );
+              await pool.query(
+                `INSERT INTO platform.record_move_approvals
+                 SELECT tenant_id, environment_id, gen_random_uuid(), approval_kind, record_type,
+                        record_id, $2::uuid, operation_id, transition_id, target_type, target_id,
+                        target_digest, staged_input, arguments_digest, release_id, pointer_fence,
+                        decider_permission_id, decider_resource_id, requester_may_decide,
+                        image_digest, requested_by, requested_at, 'APPROVED', $3::uuid,
+                        clock_timestamp(), NULL, NULL, NULL
+                   FROM platform.record_move_approvals WHERE approval_id = $1`,
+                [request, COMPANY, deciderA],
+              );
+              assert.equal(
+                await consumesDirectly(foreign),
+                false,
+                'X30 cross-company consume: the consume took an approval of another company',
+              );
+              // A Pay decision is never consumed by Void.
+              const record = await createExpense(COMPANY, 320);
+              const approval = await submit(record);
+              assert.equal(
+                await decide(deciderA, record.recordId, approval),
+                'decided',
+              );
+              assert.equal(
+                await consumesDirectly(record, 'custom_expense_action_void'),
+                false,
+                'X30 transition reuse: the consume took a Pay decision for Void',
+              );
+              // An edit after the decision: the image no longer matches.
+              const edited = await world.invoke('custom_expense_update', {
+                recordId: record.recordId,
+                expectedRevision: record.revision,
+                patch: { [expenseName]: 'Edited after the decision' },
+              });
+              assert.equal(edited.outcome, 'succeeded', JSON.stringify(edited));
+              assert.equal(
+                await consumesDirectly(edited.readBack!),
+                false,
+                'X30 reuse: the consume took an approval after an edit of the record',
+              );
+              // The exact decision on the current image is consumed.
+              const fresh = await submit(edited.readBack!);
+              assert.equal(
+                await decide(deciderA, record.recordId, fresh),
+                'decided',
+              );
+              assert.equal(await consumesDirectly(edited.readBack!), true);
+            },
+          );
 
           await t.test(
             'a capability performing an approved edge is refused, decided or not (X15)',
