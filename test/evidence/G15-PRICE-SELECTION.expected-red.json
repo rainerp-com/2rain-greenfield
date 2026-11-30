@@ -114,8 +114,8 @@
       "name": "g15-caller-policy",
       "claim": "A denied list read cannot alter prices written by an authorized line writer.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    const authorizedValidationReads = await this.#authorizeValidationReads(",
-      "replacement": "    if (request.definition.inputContract?.resolvedValues?.length && this.#validationReadPolicy) {\n      const policy = await this.#validationReadPolicy(request.view.release.releaseId);\n      const result = await authorizeCurrentPolicy(policy, request.view, 'northstar.app:permission.price_list_read', {\n        kind: 'registeredSemanticQueryPolicyInput', queryId: 'northstar.app:query.price_list_list',\n        schemaVersion: QUERY_POLICY_INPUT_VERSION, requestId: request.view.requestId, arguments: {},\n      });\n      if (result.decision !== 'ALLOW') throw new Error('Source read denied');\n    }\n    const authorizedValidationReads = await this.#authorizeValidationReads(",
+      "original": "    const authorizedValidationReads = deferValidationReads",
+      "replacement": "    if (request.definition.inputContract?.resolvedValues?.length && this.#validationReadPolicy) {\n      const policy = await this.#validationReadPolicy(request.view.release.releaseId);\n      const result = await authorizeCurrentPolicy(policy, request.view, 'northstar.app:permission.price_list_read', {\n        kind: 'registeredSemanticQueryPolicyInput', queryId: 'northstar.app:query.price_list_list',\n        schemaVersion: QUERY_POLICY_INPUT_VERSION, requestId: request.view.requestId, arguments: {},\n      });\n      if (result.decision !== 'ALLOW') throw new Error('Source read denied');\n    }\n    const authorizedValidationReads = deferValidationReads",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
