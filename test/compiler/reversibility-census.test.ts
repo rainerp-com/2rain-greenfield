@@ -381,8 +381,9 @@ test('census: the plain edits the derivation alone would let act at once, per op
           local(field.fieldId),
         ]);
   const total = [...act.values()].reduce((sum, list) => sum + list.length, 0);
-  // G15 consumes 17 formerly record-only fields. X26 adds the draft supplier total.
-  assert.equal(total, 225);
+  // G15 consumes 17 formerly record-only fields and the order date that fixes
+  // line prices. X26 adds the draft supplier total.
+  assert.equal(total, 224);
   assert.ok(
     act.get('vendor_bill_update')?.includes('vendor_bill_supplier_total'),
   );
@@ -404,6 +405,7 @@ test('census: the plain edits the derivation alone would let act at once, per op
   // The declared gates stay out (slice 1, AGENT-5).
   for (const field of [
     'party_credit_hold',
+    'sales_order_order_date',
     'tax_code_rate_percent',
     'legal_entity_is_default',
   ])

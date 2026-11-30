@@ -2303,9 +2303,20 @@ test('unbound-permission acknowledgement: the unchanged composed application bui
   // bound by exact action, id and resource.
   const declared = composedPermissionCensus(normalized);
   assert.deepEqual(acknowledgement.entries, []);
-  const activeBindings = (acknowledgement.evaluatorBindings ?? []).filter(
-    (binding) => binding.availability !== 'compatibleExtension',
+  const declaredIds = new Set(
+    declared.map((permission) => permission.permissionId),
   );
+  const activeBindings = (acknowledgement.evaluatorBindings ?? [])
+    .filter(
+      (binding) =>
+        binding.availability !== 'compatibleExtension' ||
+        declaredIds.has(binding.permissionId),
+    )
+    .map(({ action, permissionId, resource }) => ({
+      action,
+      permissionId,
+      resource,
+    }));
   const receiptPermissionIds = new Set(
     RECEIPT_AUTHORIZATION_DEPENDENCY_BINDINGS.map(
       (binding) => binding.permissionId,
