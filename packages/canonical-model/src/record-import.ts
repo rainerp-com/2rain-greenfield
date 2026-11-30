@@ -5,7 +5,7 @@ import type {
 } from './schemas.js';
 
 export const RECORD_IMPORT_SURFACE_READER = 73;
-export const RECORD_IMPORT_OPERATION_READER = 17;
+export const RECORD_IMPORT_OPERATION_READER = 20;
 export const RECORD_IMPORT_QUERY_READER = 10;
 
 export function declaresRecordImport(model: unknown): boolean {

@@ -1179,7 +1179,7 @@ function isTrustedRequestContext(
   }
 }
 
-function legalEntityReadScopePolicyInput(
+export function legalEntityReadScopePolicyInput(
   view: RequestRuntimeView,
   legalEntityId: string,
 ): ImmutableJsonValue {

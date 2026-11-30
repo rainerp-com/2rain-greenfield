@@ -1588,13 +1588,19 @@ function parseOperationBinding(value: RegisteredOperationDefinition): {
               ),
           ),
     // ADR-0094: a derived value is shown read-only at its target's scale.
+    // X7: a derived date or date-time is shown as one.
     ...(value.inputContract?.derivedFields?.length
       ? {
           derivedFields: Object.freeze(
             value.inputContract.derivedFields.map((field) =>
               Object.freeze({
                 fieldId: field.fieldId,
-                kind: 'exactDecimalFieldType' as const,
+                kind:
+                  field.valueType === 'date'
+                    ? ('dateFieldType' as const)
+                    : field.valueType === 'dateTime'
+                      ? ('dateTimeFieldType' as const)
+                      : ('exactDecimalFieldType' as const),
                 bounds: Object.freeze({
                   maximumLength: null,
                   precision: field.precision,

@@ -484,9 +484,9 @@
     {
       "name": "tax-registration-ends-once",
       "claim": "An ended registration cannot be ended again.",
-      "file": "db/migrations/0072_tax_catalog.sql",
-      "original": " AND effective_to IS NULL\n      RETURNING registration_id INTO chosen;",
-      "replacement": "\n      RETURNING registration_id INTO chosen;",
+      "file": "db/migrations/0085_document_tax_evidence.sql",
+      "original": "AND r.effective_to IS NULL FOR UPDATE;",
+      "replacement": "FOR UPDATE;",
       "test": {
         "files": ["test/postgres/tax-catalog.test.ts"]
       },
@@ -620,7 +620,7 @@
     {
       "name": "tax-company-live-confirm",
       "claim": "A company archived after the review refuses the registration at confirm (share-locked until commit).",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0085_document_tax_evidence.sql",
       "original": "  IF NOT north_star_internal.tax_company_live((proposal->>'companyId')::uuid, true) THEN\n    RAISE EXCEPTION 'tax.companyUnavailable'; END IF;\n",
       "replacement": "",
       "test": {
@@ -637,7 +637,7 @@
     {
       "name": "tax-registration-date-iso",
       "claim": "A registration end must be an ISO calendar date, so \"infinity\" is refused by name.",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0085_document_tax_evidence.sql",
       "original": "        AND proposal->>'effectiveTo' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'\n        AND pg_input_is_valid(proposal->>'effectiveTo', 'date')) IS NOT TRUE THEN RAISE EXCEPTION 'tax.invalidRegistration'; END IF;",
       "replacement": "        AND pg_input_is_valid(proposal->>'effectiveTo', 'date')) IS NOT TRUE THEN RAISE EXCEPTION 'tax.invalidRegistration'; END IF;",
       "test": {
