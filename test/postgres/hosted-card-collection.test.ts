@@ -549,12 +549,19 @@ test('hosted card collection settles a declared invoice', async (t) => {
               ),
             );
             const edited = await sent();
-            const table = (
-              await pool.query<{ name: string }>(
-                "SELECT north_star_internal.card_layout(release_id,binding)#>>'{target,table}' AS name FROM platform.card_collections WHERE occurrence=$1",
-                [edited.id],
-              )
-            ).rows[0]!.name;
+            const layout = async (id: string, part: string) =>
+              scoped(
+                pool,
+                account.realm,
+                async (client) =>
+                  (
+                    await client.query<{ name: string }>(
+                      "SELECT north_star_internal.card_layout(release_id,binding)->$2->>'table' AS name FROM platform.card_collections WHERE occurrence=$1",
+                      [id, part],
+                    )
+                  ).rows[0]!.name,
+              );
+            const table = await layout(edited.id, 'target');
             assert.match(table, /^[a-z0-9_]+$/u);
             await pool.query(
               'UPDATE north_star_module."' +
@@ -609,6 +616,49 @@ test('hosted card collection settles a declared invoice', async (t) => {
               )[0]?.status,
               'booked',
             );
+            const fault = await sent();
+            const pending = await incoming(fault.event);
+            const appTable = await layout(fault.id, 'application');
+            assert.match(appTable, /^[a-z0-9_]+$/u);
+            await pool.query(
+              "CREATE FUNCTION public.test_card_interrupt() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'card.interrupted'; END $$",
+            );
+            await pool.query(
+              'CREATE TRIGGER test_card_interrupt BEFORE INSERT ON north_star_module."' +
+                appTable +
+                '" FOR EACH ROW EXECUTE FUNCTION public.test_card_interrupt()',
+            );
+            const failed = await completeHostedCapture(pools[3]!, pending);
+            const afterFailure = (
+              await pool.query(
+                'SELECT count(n.*)::integer AS numbers,count(j.*)::integer AS journals,count(s.*)::integer AS settlements FROM platform.card_collections c LEFT JOIN platform.open_item_issued_numbers n ON n.record_id=c.receipt LEFT JOIN platform.ledger_entries j ON j.record_id=c.receipt LEFT JOIN platform.card_settlements s ON s.occurrence=c.occurrence WHERE c.occurrence=$1',
+                [fault.id],
+              )
+            ).rows[0];
+            assert.deepEqual(
+              afterFailure,
+              { numbers: 0, journals: 0, settlements: 0 },
+              'failed application left an orphan numbered receipt',
+            );
+            assert.equal(failed, 'review');
+            assert.ok(
+              (await queue()).some(
+                (r) => r.inbox === pending && r.reason === 'card.interrupted',
+              ),
+            );
+            await pool.query(
+              'DROP TRIGGER test_card_interrupt ON north_star_module."' +
+                appTable +
+                '"',
+            );
+            await pool.query('DROP FUNCTION public.test_card_interrupt()');
+            await run((v) => gateway.recover(v, COMPANY, pending));
+            await confirm('cardCollection', fault.id);
+            assert.equal(
+              await completeHostedCapture(pools[3]!, pending),
+              'booked',
+            );
+
             const b = randomUUID();
             await ok(
               world.invoke('legal_entity_create', {

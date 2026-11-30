@@ -383,46 +383,10 @@ DECLARE col platform.card_collections; BEGIN
   RETURN NEW; END $$;
 CREATE TRIGGER card_funding_guard BEFORE UPDATE ON platform.open_item_approval_grants FOR EACH ROW EXECUTE FUNCTION north_star_internal.card_funding_guard();
 
--- Issue and Apply each seal their own transition occurrences under the same
--- transaction. The receipt must still be open when its issue journal is made.
-CREATE FUNCTION north_star_internal.card_book(col platform.card_collections,ev platform.card_inbox) RETURNS void
+CREATE FUNCTION north_star_internal.card_apply_capture(col platform.card_collections,ev platform.card_inbox,app_id uuid,apply_inv uuid,before_target jsonb,number text) RETURNS void
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
-DECLARE b jsonb:=col.binding; l jsonb; source_cols jsonb; target_cols jsonb; app_cols jsonb;
-  amount numeric:=col.minor/100.0; issue_action text:=b#>>'{cardCollection,receiptIssue}'; app_id uuid:=gen_random_uuid();
-  apply_grant uuid:=gen_random_uuid(); issue_grant uuid:=gen_random_uuid(); issue_inv uuid:=gen_random_uuid(); apply_inv uuid:=gen_random_uuid(); service uuid:='00000000-0000-4000-8000-000000000001';
-  issue_input jsonb; number text; src jsonb; dst jsonb; before_target jsonb; stored record; BEGIN
-  PERFORM set_config('north_star.principal_id',col.actor::text,true);
-  IF col.proof IS NULL OR NOT EXISTS(SELECT FROM platform.staff_decision_receipts d JOIN platform.staff_decision_proofs p USING(proof_id) WHERE
-      (d.tenant_id,d.environment_id,d.proof_id,p.company_id,p.principal_id,p.decision_kind,p.target_ids)=
-      (col.tenant_id,col.environment_id,col.proof,col.company_id,col.actor,'cardCollection',ARRAY[col.occurrence]))
-    THEN RAISE EXCEPTION 'card.unconfirmed'; END IF;
-  IF (ev.tenant_id,ev.environment_id,ev.company_id,ev.installation,ev.occurrence_ref,ev.session_id,ev.payment_id,ev.minor,ev.currency)
-    IS DISTINCT FROM (col.tenant_id,col.environment_id,col.company_id,col.installation,col.occurrence,col.session_id,col.payment_id,col.minor,col.currency)
-    THEN RAISE EXCEPTION 'card.captureMismatch'; END IF;
-  IF ev.captured_at<col.first_send OR (ev.captured_at>=col.expires_at AND col.recovery_inbox IS DISTINCT FROM ev.inbox_id) THEN RAISE EXCEPTION 'card.captureExpired'; END IF;
-  IF north_star_internal.ledger_business_day(col.company_id,ev.captured_at) IS DISTINCT FROM col.posting_day THEN RAISE EXCEPTION 'card.postingDayChanged'; END IF;
-  PERFORM north_star_internal.card_check_terms(col);
-  l:=north_star_internal.card_layout(col.release_id,b); source_cols:=l#>'{source,columns}'; target_cols:=l#>'{target,columns}'; app_cols:=l#>'{application,columns}';
-  before_target:=north_star_internal.card_item(l->'target',col.invoice,col.company_id);
-  INSERT INTO platform.card_settlements VALUES(col.tenant_id,col.environment_id,col.company_id,col.installation,col.occurrence,ev.inbox_id,ev.merchant,
-    ev.payment_id,col.receipt,app_id,issue_inv);
-  PERFORM set_config('north_star.principal_id',service::text,true);
-  issue_input:=jsonb_build_object('recordId',col.receipt,'expectedRevision',col.receipt_revision,'arguments',jsonb_build_object('total',amount::text,'postingDigest',col.posting_digest));
-  INSERT INTO platform.open_item_approval_grants(tenant_id,environment_id,grant_id,capability_id,principal_id,human_id,release_id,fence,operation_id,request_key,input,channel)
-    VALUES(col.tenant_id,col.environment_id,issue_grant,'northstar.openitem:capability.open_item_issue',service,col.actor,col.release_id,col.fence,issue_action,ev.inbox_id,issue_input,'SYSTEM');
-  UPDATE platform.open_item_approval_grants SET consumed_at=clock_timestamp(),invocation_id=issue_inv,consumed_xact=pg_current_xact_id() WHERE grant_id=issue_grant;
-  number:=platform.open_item_allocate_number(issue_grant,col.company_id,col.receipt,b#>>'{source,number,sequenceId}',b#>>'{source,number,prefix}',
-    (b#>>'{source,number,minimumDigits}')::int,(b#>>'{source,number,start}')::bigint);
-  PERFORM set_config('north_star.creation_action',issue_action,true); PERFORM set_config('north_star.request_id',ev.inbox_id::text,true);
-  EXECUTE format('UPDATE north_star_module.%I SET %I=$5,%I=$6,%I=$6,%I=0,%I=$6,%I=$7,revision=revision+1
-    WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4)',l#>>'{source,table}',source_cols->>'numberFieldId',
-    source_cols->>'subtotalFieldId',source_cols->>'totalFieldId',source_cols->>'appliedFieldId',source_cols->>'balanceFieldId',source_cols->>'stateFieldId')
-    USING col.tenant_id,col.environment_id,col.company_id,col.receipt,number,amount,b#>>'{source,states,open}';
-  PERFORM platform.open_item_post(issue_grant,col.release_id,issue_action,col.receipt);
-  PERFORM north_star_internal.record_transitions(l#>>'{source,table}','record_id',source_cols->>'stateFieldId',b#>>'{source,entityId}',col.company_id,col.receipt,
-    b#>>'{source,states,draft}',b#>>'{source,states,open}');
-  PERFORM north_star_internal.card_evidence(col,issue_action,ev.inbox_id,issue_inv,service,'SERVICE',col.actor,b#>>'{source,entityId}',col.receipt,
-    col.receipt_revision+1,jsonb_build_object('number',number,'decision',col.proof,'capture',ev.inbox_id,'minor',col.minor));
+DECLARE b jsonb:=col.binding; l jsonb:=north_star_internal.card_layout(col.release_id,b); app_cols jsonb:=l#>'{application,columns}';
+  apply_grant uuid:=gen_random_uuid(); amount numeric:=col.minor/100.0; service uuid:=north_star_internal.address_principal(); stored record; src jsonb; dst jsonb; BEGIN
   INSERT INTO platform.open_item_approval_grants(tenant_id,environment_id,grant_id,capability_id,principal_id,human_id,release_id,fence,operation_id,request_key,input,channel)
     VALUES(col.tenant_id,col.environment_id,apply_grant,'northstar.openitem:capability.open_item_apply',service,col.actor,col.release_id,col.fence,col.apply_operation,
       ev.inbox_id,jsonb_build_object('recordId',col.receipt,'expectedRevision',col.receipt_revision+1,'arguments',
@@ -451,6 +415,49 @@ DECLARE b jsonb:=col.binding; l jsonb; source_cols jsonb; target_cols jsonb; app
     OR src->>'numberFieldId' IS DISTINCT FROM number THEN RAISE EXCEPTION 'card.balanceMismatch'; END IF;
   PERFORM north_star_internal.card_evidence(col,col.apply_operation,ev.inbox_id,apply_inv,service,'SERVICE',col.actor,b#>>'{source,entityId}',col.receipt,
     col.receipt_revision+2,jsonb_build_object('decision',col.proof,'capture',ev.inbox_id,'application',app_id,'target',col.invoice,'minor',col.minor));
+  RETURN; END $$;
+
+-- Issue and Apply each seal their own transition occurrences under the same
+-- transaction. The receipt must still be open when its issue journal is made.
+CREATE FUNCTION north_star_internal.card_book(col platform.card_collections,ev platform.card_inbox) RETURNS void
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE b jsonb:=col.binding; l jsonb; source_cols jsonb;
+  amount numeric:=col.minor/100.0; issue_action text:=b#>>'{cardCollection,receiptIssue}'; app_id uuid:=gen_random_uuid();
+  issue_grant uuid:=gen_random_uuid(); issue_inv uuid:=gen_random_uuid(); apply_inv uuid:=gen_random_uuid(); service uuid:='00000000-0000-4000-8000-000000000001';
+  issue_input jsonb; number text; before_target jsonb; BEGIN
+  PERFORM set_config('north_star.principal_id',col.actor::text,true);
+  IF col.proof IS NULL OR NOT EXISTS(SELECT FROM platform.staff_decision_receipts d JOIN platform.staff_decision_proofs p USING(proof_id) WHERE
+      (d.tenant_id,d.environment_id,d.proof_id,p.company_id,p.principal_id,p.decision_kind,p.target_ids)=
+      (col.tenant_id,col.environment_id,col.proof,col.company_id,col.actor,'cardCollection',ARRAY[col.occurrence]))
+    THEN RAISE EXCEPTION 'card.unconfirmed'; END IF;
+  IF (ev.tenant_id,ev.environment_id,ev.company_id,ev.installation,ev.occurrence_ref,ev.session_id,ev.payment_id,ev.minor,ev.currency)
+    IS DISTINCT FROM (col.tenant_id,col.environment_id,col.company_id,col.installation,col.occurrence,col.session_id,col.payment_id,col.minor,col.currency)
+    THEN RAISE EXCEPTION 'card.captureMismatch'; END IF;
+  IF ev.captured_at<col.first_send OR (ev.captured_at>=col.expires_at AND col.recovery_inbox IS DISTINCT FROM ev.inbox_id) THEN RAISE EXCEPTION 'card.captureExpired'; END IF;
+  IF north_star_internal.ledger_business_day(col.company_id,ev.captured_at) IS DISTINCT FROM col.posting_day THEN RAISE EXCEPTION 'card.postingDayChanged'; END IF;
+  PERFORM north_star_internal.card_check_terms(col);
+  l:=north_star_internal.card_layout(col.release_id,b); source_cols:=l#>'{source,columns}';
+  before_target:=north_star_internal.card_item(l->'target',col.invoice,col.company_id);
+  INSERT INTO platform.card_settlements VALUES(col.tenant_id,col.environment_id,col.company_id,col.installation,col.occurrence,ev.inbox_id,ev.merchant,
+    ev.payment_id,col.receipt,app_id,issue_inv);
+  PERFORM set_config('north_star.principal_id',service::text,true);
+  issue_input:=jsonb_build_object('recordId',col.receipt,'expectedRevision',col.receipt_revision,'arguments',jsonb_build_object('total',amount::text,'postingDigest',col.posting_digest));
+  INSERT INTO platform.open_item_approval_grants(tenant_id,environment_id,grant_id,capability_id,principal_id,human_id,release_id,fence,operation_id,request_key,input,channel)
+    VALUES(col.tenant_id,col.environment_id,issue_grant,'northstar.openitem:capability.open_item_issue',service,col.actor,col.release_id,col.fence,issue_action,ev.inbox_id,issue_input,'SYSTEM');
+  UPDATE platform.open_item_approval_grants SET consumed_at=clock_timestamp(),invocation_id=issue_inv,consumed_xact=pg_current_xact_id() WHERE grant_id=issue_grant;
+  number:=platform.open_item_allocate_number(issue_grant,col.company_id,col.receipt,b#>>'{source,number,sequenceId}',b#>>'{source,number,prefix}',
+    (b#>>'{source,number,minimumDigits}')::int,(b#>>'{source,number,start}')::bigint);
+  PERFORM set_config('north_star.creation_action',issue_action,true); PERFORM set_config('north_star.request_id',ev.inbox_id::text,true);
+  EXECUTE format('UPDATE north_star_module.%I SET %I=$5,%I=$6,%I=$6,%I=0,%I=$6,%I=$7,revision=revision+1
+    WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4)',l#>>'{source,table}',source_cols->>'numberFieldId',
+    source_cols->>'subtotalFieldId',source_cols->>'totalFieldId',source_cols->>'appliedFieldId',source_cols->>'balanceFieldId',source_cols->>'stateFieldId')
+    USING col.tenant_id,col.environment_id,col.company_id,col.receipt,number,amount,b#>>'{source,states,open}';
+  PERFORM platform.open_item_post(issue_grant,col.release_id,issue_action,col.receipt);
+  PERFORM north_star_internal.record_transitions(l#>>'{source,table}','record_id',source_cols->>'stateFieldId',b#>>'{source,entityId}',col.company_id,col.receipt,
+    b#>>'{source,states,draft}',b#>>'{source,states,open}');
+  PERFORM north_star_internal.card_evidence(col,issue_action,ev.inbox_id,issue_inv,service,'SERVICE',col.actor,b#>>'{source,entityId}',col.receipt,
+    col.receipt_revision+1,jsonb_build_object('number',number,'decision',col.proof,'capture',ev.inbox_id,'minor',col.minor));
+  PERFORM north_star_internal.card_apply_capture(col,ev,app_id,apply_inv,before_target,number); 
   UPDATE platform.card_collections SET status='booked',reason=NULL WHERE occurrence=col.occurrence; END $$;
 
 CREATE FUNCTION platform.card_complete(id uuid) RETURNS text

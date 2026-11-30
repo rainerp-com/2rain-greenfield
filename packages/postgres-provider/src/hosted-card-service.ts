@@ -1,4 +1,4 @@
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import {
   type CardRoute,
   type FakeHostedCardProvider,
@@ -15,7 +15,7 @@ export interface CardInstallation {
 async function scopedWorker<T>(
   pool: Pool,
   scope: CardInstallation,
-  work: (client: import('pg').PoolClient) => Promise<T>,
+  work: (client: PoolClient) => Promise<T>,
 ) {
   const client = await pool.connect();
   try {
