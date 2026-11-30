@@ -18,6 +18,7 @@ import {
 } from '../../packages/canonical-model/src/line-totals.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
 import { editorFieldsToSave } from '../../apps/web/src/document-editor.js';
+import { withoutBooks } from '../helpers/application-before-stock-count-workflow.js';
 import {
   AMOUNT,
   amountDerivation,
@@ -468,7 +469,7 @@ const contractOf = (release: Compiled, local: string) =>
   )!.inputContract!;
 
 test('LINE-TOTALS-s1 compiler: the line contracts strip and name the derived amount, the header update names its create-only currency, and the get carries the total', () => {
-  const release = compiled(rentalContractAuthored());
+  const release = compiled(withoutBooks(rentalContractAuthored()));
   for (const local of ['lines_create', 'lines_update']) {
     const contract = contractOf(release, local);
     assert.ok(

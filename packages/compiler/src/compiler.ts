@@ -5,6 +5,10 @@ import {
   LineFillRefusal,
 } from '../../canonical-model/src/line-fill.js';
 import {
+  hasRecordInquiries,
+  RECORD_INQUIRY_QUERY_READER,
+} from '../../canonical-model/src/read-model-dependencies.js';
+import {
   DATE_TIME_COMPONENTS,
   dateTimeComponentId,
   addressColumnId,
@@ -1814,6 +1818,9 @@ function decorateV3ProjectionPlans(
                 minimumVersion: Math.max(
                   plan.requiredRuntimeCapability.minimumVersion,
                   hasListSums ? 3 : 2,
+                  hasRecordInquiries(packageRevision)
+                    ? RECORD_INQUIRY_QUERY_READER
+                    : 0,
                   hasBookingUsage(packageRevision)
                     ? BOOKING_USAGE_QUERY_READER
                     : 0,
@@ -2523,6 +2530,7 @@ function verifyCompleteness(
       .requiredRuntimeCapability.minimumVersion ?? 0;
   const operationFloor = floorFor(PROJECTION_FAMILY_IDS.operationCatalog);
   const catalogQueryFloor = Math.max(
+    hasRecordInquiries(packageRevision) ? RECORD_INQUIRY_QUERY_READER : 0,
     lineTotalsOf(packageRevision).filteredAggregates
       ? FILTERED_AGGREGATE_QUERY_READER
       : 0,

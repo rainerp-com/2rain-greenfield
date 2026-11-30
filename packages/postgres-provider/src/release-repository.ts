@@ -3,6 +3,10 @@ import {
   LINE_FILL_OPERATION_READER,
   lineFillCatalogMatches,
 } from '../../canonical-model/src/line-fill.js';
+import {
+  hasRecordInquiries,
+  RECORD_INQUIRY_QUERY_READER,
+} from '../../canonical-model/src/read-model-dependencies.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
   bindLineTotals,
@@ -1454,6 +1458,7 @@ function verifyFormulaProjectionReference(
           aggregateGates: false,
         };
   const catalogQueryFloor = Math.max(
+    hasRecordInquiries(normalized) ? RECORD_INQUIRY_QUERY_READER : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingAvailability(normalized)
