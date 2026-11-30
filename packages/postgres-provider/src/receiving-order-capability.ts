@@ -150,6 +150,7 @@ export async function executeReceivingOrderState(
                           )
                         ],
                       ),
+                  { view: request.view, definition: request.definition },
                 );
                 // The immutable trust event below identifies the consumed request. The
                 // request remains persisted and restoring it cannot bypass line revision.
@@ -186,6 +187,7 @@ export async function executeReceivingOrderState(
                 recordId,
                 expectedRevision,
                 action,
+                { view: request.view, definition: request.definition },
               );
         const metadata = {
           ...(amendmentId

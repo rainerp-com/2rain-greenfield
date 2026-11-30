@@ -34,6 +34,7 @@ import {
   type ReceiptBinding,
 } from './goods-receipt.js';
 import { amendOrderedQuantity } from './purchasing-order-lifecycle.js';
+import { assertRecordStateMove } from './record-state-move.js';
 import {
   auditFieldId,
   withModuleRuntimeRole,
@@ -376,6 +377,17 @@ class PurchaseOrderApprovalExecutor implements RegisteredCapabilityOperationExec
           conflict(
             'Place order requires approval of the current header and line revision',
           );
+        // X30 (X15): the single state writer's check, under the order lock.
+        await assertRecordStateMove(client, request.view, request.definition, {
+          entityId: b.order.entityId,
+          stateFieldId: b.order.columns.find(
+            (column) => column.physicalName === stateField,
+          )!.canonicalFieldId,
+          fromStateId: `${ns}:state.purchase_order_draft`,
+          toStateId: `${ns}:state.purchase_order_released`,
+          recordId: p.orderId,
+          legalEntityId: p.legalEntityId,
+        });
         after = await this.#update(client, request, b.order, order, {
           [stateField]: `${ns}:state.purchase_order_released`,
           [this.#field(b.order, 'supplier_reference')]:
@@ -597,6 +609,7 @@ class PurchaseOrderApprovalExecutor implements RegisteredCapabilityOperationExec
       staged[f('close_remainder')] === true
         ? 'received'
         : String(staged[f('quantity')]),
+      { view: request.view, definition: request.definition },
     );
     await this.#update(client, request, this.#amendment, staged, {
       archived_at: this.context.currentInstant(),

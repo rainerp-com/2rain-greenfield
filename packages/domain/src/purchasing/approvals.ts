@@ -124,6 +124,15 @@ export function withPurchaseOrderApprovals(
     permission: ref('permissionReference', id('permission', permission)),
     readBack: ref('queryReference', id('query', `${target}_get`)),
   });
+  const orderedGate = {
+    bound: 'lowerToFact',
+    field: ref(
+      'fieldReference',
+      id('field', 'purchase_order_line_ordered_quantity'),
+    ),
+    kind: 'gatedWrite',
+    schemaVersion: version,
+  };
   const stateGuard = (local: string) => ({
     kind: 'fieldComparisonPredicate',
     schemaVersion: version,
@@ -346,22 +355,43 @@ export function withPurchaseOrderApprovals(
     operations: [
       ...collection('operations').map((entry) =>
         entry.operationId === id('operation', 'purchase_order_release')
-          ? {
-              ...operation(
+          ? (() => {
+              const placed = operation(
                 'purchase_order_release',
                 'purchase_order',
                 'purchase_order_release',
                 'Place order',
-              ),
-              precondition: stateGuard('draft'),
-            }
+              );
+              return {
+                ...placed,
+                // X30 (X15): the capability declares the move it performs.
+                effect: {
+                  ...placed.effect,
+                  transitions: [
+                    ref(
+                      'transitionReference',
+                      id('transition', 'purchase_order_release'),
+                    ),
+                  ],
+                },
+                precondition: stateGuard('draft'),
+              };
+            })()
           : entry.operationId === id('operation', 'purchase_order_line_amend')
-            ? operation(
-                'purchase_order_line_amend',
-                'purchase_order_line',
-                'purchase_order_line_amend',
-                'Request amendment',
-              )
+            ? (() => {
+                const amend = operation(
+                  'purchase_order_line_amend',
+                  'purchase_order_line',
+                  'purchase_order_line_amend',
+                  'Request amendment',
+                );
+                return {
+                  ...amend,
+                  // X30 (X18): while a change approval gates ordered quantity,
+                  // this writes it only as a close of the open remainder.
+                  effect: { ...amend.effect, gatedWrites: [orderedGate] },
+                };
+              })()
             : entry,
       ),
       {

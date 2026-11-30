@@ -1212,6 +1212,10 @@ test('a declared edge costs no state, and adding one later would', () => {
         (transition) =>
           transition.transitionId !== PURCHASING_IDS.transitionIds.reopen,
       );
+    // X30 (X15): receiving's reopen declares the transition it performs; a
+    // machine without the transition leaves it nothing to declare.
+    for (const operation of definition.operations)
+      delete (operation.effect as { transitions?: unknown }).transitions;
   });
   const prior = mustCompile(
     compilerInput(
@@ -2546,6 +2550,9 @@ function stripStateFieldReferences(definition: AuthoredShape): void {
   );
   for (const operation of definition.operations) {
     delete operation.precondition;
+    // X30 (X15): a receiving operation's declared moves name the machine's
+    // transitions; with no machine there is nothing for it to declare.
+    delete (operation.effect as { transitions?: unknown }).transitions;
   }
   for (const query of definition.queries) {
     query.selections = query.selections.filter(

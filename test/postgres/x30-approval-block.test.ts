@@ -22,10 +22,17 @@ import {
 } from '../../apps/api/src/composition-root.js';
 import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
 import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
+import { withModuleRuntimeRole } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
+import {
+  assertGatedWrite,
+  assertRecordStateMove,
+} from '../../packages/postgres-provider/src/record-state-move.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
+  type RegisteredOperationDefinition,
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
@@ -1264,6 +1271,334 @@ test(
                   claimState
                 ],
                 `${NS}:state.custom_claim_settled`,
+              );
+            },
+          );
+          await t.test(
+            'on a SHARED header, a line inserted after the prior read and before the consume refuses the move (X4)',
+            async () => {
+              const kit = `${NS}:entity.custom_shared_kit`;
+              const issue = `${NS}:operation.custom_shared_kit_action_issue`;
+              const issueDecider = `${NS}:permission.custom_shared_kit_approve_issue`;
+              await activate([
+                {
+                  kind: 'addRecordType',
+                  label: 'Shared kit',
+                  companyOwnership: 'tenantShared',
+                  fields: [{ label: 'Name', type: 'text' }],
+                },
+                {
+                  kind: 'addLineTable',
+                  entity: kit,
+                  label: 'Parts',
+                  fields: [{ label: 'Part', type: 'text' }],
+                },
+                {
+                  kind: 'declareLifecycle',
+                  entity: kit,
+                  initial: 'Open',
+                  states: [{ label: 'Open' }, { label: 'Issued' }],
+                  transitions: [{ label: 'Issue', from: 'Open', to: 'Issued' }],
+                },
+                { kind: 'requireApproval', entity: kit, action: 'Issue' },
+              ]);
+              const decider = (await principal([[issueDecider, kit]], null))
+                .principalId;
+              const created = await world.invoke('custom_shared_kit_create', {
+                recordId: randomUUID(),
+                values: { [`${NS}:field.custom_shared_kit_name`]: 'Kit' },
+              });
+              assert.ok(created.readBack, JSON.stringify(created));
+              const record = created.readBack;
+              const kitCatalog = await managerView(async (view) =>
+                parsePinnedOperationCatalog(view.projections.operation.payload),
+              );
+              const relationId = kitCatalog.find(
+                (operation) =>
+                  operation.operationId ===
+                  `${NS}:operation.custom_shared_kit_lines_create`,
+              )!.inputContract!.relationInputs[0]!.relationId;
+              const line = await world.invoke(
+                'custom_shared_kit_lines_create',
+                {
+                  recordId: randomUUID(),
+                  values: {
+                    [`${NS}:field.custom_shared_kit_lines_part`]: 'Bolt',
+                  },
+                  relations: { [relationId]: record.recordId },
+                },
+              );
+              assert.ok(line.readBack, JSON.stringify(line));
+              const approval = await submit(record, issue);
+              assert.equal(
+                await decide(
+                  decider,
+                  record.recordId,
+                  approval,
+                  'APPROVED',
+                  issue,
+                ),
+                'decided',
+              );
+              const tables = await pool.query<{ table_name: string }>(
+                `SELECT table_name FROM information_schema.tables
+                  WHERE table_schema = 'north_star_module' ORDER BY table_name`,
+              );
+              const tableOf = async (recordId: string) => {
+                for (const { table_name } of tables.rows) {
+                  const found = await pool
+                    .query(
+                      `SELECT 1 FROM north_star_module."${table_name}" WHERE record_id = $1`,
+                      [recordId],
+                    )
+                    .catch(() => ({ rowCount: 0 }));
+                  if (found.rowCount) return table_name;
+                }
+                throw new Error(`no table holds ${recordId}`);
+              };
+              const headerTable = await tableOf(record.recordId);
+              const lineTable = await tableOf(line.readBack!.recordId);
+              assert.notEqual(headerTable, lineTable);
+              const writer = await pool.connect();
+              try {
+                await writer.query('BEGIN');
+                const pid = (
+                  await writer.query<{ pid: number }>(
+                    'SELECT pg_backend_pid() AS pid',
+                  )
+                ).rows[0]!.pid;
+                // The line writer's protocol: the header FOR SHARE, then the
+                // new line, held open while the move starts.
+                await writer.query(
+                  `SELECT 1 FROM north_star_module."${headerTable}" WHERE record_id = $1 FOR SHARE`,
+                  [record.recordId],
+                );
+                const columns = (
+                  await writer.query<{ column_name: string }>(
+                    `SELECT column_name FROM information_schema.columns
+                      WHERE table_schema = 'north_star_module' AND table_name = $1
+                        AND is_generated = 'NEVER' AND column_name <> 'record_id'
+                      ORDER BY ordinal_position`,
+                    [lineTable],
+                  )
+                ).rows.map((row) => `"${row.column_name}"`);
+                await writer.query(
+                  `INSERT INTO north_star_module."${lineTable}" (record_id, ${columns.join(', ')})
+                   SELECT gen_random_uuid(), ${columns.join(', ')}
+                     FROM north_star_module."${lineTable}" WHERE record_id = $1`,
+                  [line.readBack!.recordId],
+                );
+                const moving = move(record, 'custom_shared_kit_action_issue');
+                for (let attempt = 0; attempt < 200; attempt += 1) {
+                  const waiting = await pool.query(
+                    `SELECT 1 FROM pg_stat_activity
+                      WHERE wait_event_type = 'Lock' AND pid <> $1 AND datname = current_database()`,
+                    [pid],
+                  );
+                  if (waiting.rowCount) break;
+                  assert.ok(
+                    attempt < 199,
+                    'X30 shared header: the move never waited on the header lock',
+                  );
+                  await new Promise((resolve) => setTimeout(resolve, 50));
+                }
+                await writer.query('COMMIT');
+                assert.equal(
+                  await moving,
+                  REQUIRED,
+                  'X30 shared header: the move accepted a stale image after a line insert',
+                );
+              } finally {
+                writer.release();
+              }
+              assert.equal(
+                (await world.read('custom_shared_kit', record.recordId)).values[
+                  `${NS}:derived_state_field.machine.custom_shared_kit`
+                ],
+                `${NS}:state.custom_shared_kit_open`,
+              );
+            },
+          );
+
+          // X15 (LEAD-C2 amendment): the single state writer, whoever calls
+          // it. Every machine writer runs this check before its UPDATE
+          // (test/architecture/record-state-writers.test.ts); these cases
+          // drive it directly with writers the compiler would refuse.
+          const stateMove = (
+            writer: RegisteredOperationDefinition,
+            edge: {
+              entityId: string;
+              stateFieldId: string;
+              fromStateId: string;
+              toStateId: string;
+              recordId: string;
+              legalEntityId: string | null;
+            },
+          ) =>
+            outcomeOf(() =>
+              managerView(async (view) =>
+                withTrustedRequestTransaction(
+                  runtimePool,
+                  await contextFor(managerId),
+                  (client) =>
+                    withModuleRuntimeRole(client, async () => {
+                      await assertRecordStateMove(client, view, writer, edge);
+                      return 'written';
+                    }),
+                ),
+              ),
+            );
+          const receivingClose = operationOf('purchase_order_close');
+          const payEdge = (recordId: string) => ({
+            entityId: expense,
+            stateFieldId: expenseState,
+            fromStateId: `${NS}:state.custom_expense_draft`,
+            toStateId: `${NS}:state.custom_expense_paid`,
+            recordId,
+            legalEntityId: COMPANY,
+          });
+
+          await t.test(
+            'a capability performing an approved edge is refused, decided or not (X15)',
+            async () => {
+              const record = await createExpense(COMPANY, 300);
+              assert.equal(
+                receivingClose.effect.kind,
+                'registeredCapabilityEffect',
+              );
+              // A capability that (as the compiler would refuse) declares the
+              // approved edge: it never consumed a decision in its own
+              // transaction, so the state writer refuses it.
+              const forged = {
+                ...receivingClose,
+                effect: {
+                  ...receivingClose.effect,
+                  moves: [
+                    {
+                      transitionId: `${NS}:transition.custom_expense_pay`,
+                      entityId: expense,
+                      stateFieldId: expenseState,
+                      fromStateId: `${NS}:state.custom_expense_draft`,
+                      toStateId: `${NS}:state.custom_expense_paid`,
+                    },
+                  ],
+                },
+              } as RegisteredOperationDefinition;
+              assert.equal(
+                await stateMove(forged, payEdge(record.recordId)),
+                REQUIRED,
+                'X30 X15: a capability moved an approved edge',
+              );
+              const approval = await submit(record);
+              assert.equal(
+                await decide(deciderA, record.recordId, approval),
+                'decided',
+              );
+              assert.equal(
+                await stateMove(forged, payEdge(record.recordId)),
+                REQUIRED,
+                'X30 X15: a capability moved an approved edge on another transaction’s decision',
+              );
+              // The generic move consumes it in its own transaction and moves.
+              assert.equal(await move(record), 'accepted:succeeded');
+            },
+          );
+
+          await t.test(
+            'a capability move on a transition it did not declare is refused (X15)',
+            async () => {
+              const po = `${NS}:entity.purchase_order`;
+              const lifecycle = `${NS}:derived_state_field.machine.purchase_order_lifecycle`;
+              const edge = (from: string, to: string) => ({
+                entityId: po,
+                stateFieldId: lifecycle,
+                fromStateId: `${NS}:state.purchase_order_${from}`,
+                toStateId: `${NS}:state.purchase_order_${to}`,
+                recordId: randomUUID(),
+                legalEntityId: COMPANY,
+              });
+              // Close declares released -> closed only.
+              assert.equal(
+                await stateMove(receivingClose, edge('released', 'closed')),
+                'written',
+              );
+              assert.equal(
+                await stateMove(receivingClose, edge('closed', 'released')),
+                'MODULE_CAPABILITY_MOVE_UNDECLARED',
+                'X30 X15: a capability moved a transition it did not declare',
+              );
+              assert.equal(
+                await stateMove(receivingClose, edge('draft', 'released')),
+                'MODULE_CAPABILITY_MOVE_UNDECLARED',
+              );
+              // A generic move writes only its own compiled edge.
+              assert.equal(
+                await stateMove(operationOf('custom_expense_action_void'), {
+                  ...payEdge(randomUUID()),
+                }),
+                'MODULE_CAPABILITY_MOVE_UNDECLARED',
+              );
+            },
+          );
+
+          await t.test(
+            'a capability writes a gated field only within its declared bound (X18)',
+            async () => {
+              const quantity = `${NS}:field.custom_work_order_lines_quantity`;
+              const write = (
+                writer: RegisteredOperationDefinition,
+                values: { headerState: string; next: bigint },
+              ) =>
+                outcomeOf(() =>
+                  managerView(async (view) => {
+                    assertGatedWrite(view, writer, {
+                      entityId: orderLines,
+                      fieldId: quantity,
+                      headerEntityId: order,
+                      headerStateId: `${NS}:state.custom_work_order_${values.headerState}`,
+                      prior: 5n,
+                      next: values.next,
+                      fact: 3n,
+                    });
+                    return 'written';
+                  }),
+                );
+              const closer = {
+                ...receivingClose,
+                effect: {
+                  ...receivingClose.effect,
+                  gatedWrites: [
+                    {
+                      entityId: orderLines,
+                      fieldId: quantity,
+                      bound: 'lowerToFact',
+                    },
+                  ],
+                },
+              } as RegisteredOperationDefinition;
+              // Released: the line change approval gates the quantity.
+              assert.equal(
+                await write(closer, { headerState: 'released', next: 3n }),
+                'written',
+                'closing to the fact is the declared bound',
+              );
+              assert.equal(
+                await write(closer, { headerState: 'released', next: 4n }),
+                'MODULE_CAPABILITY_WRITE_UNBOUND',
+                'X30 X18: an arbitrary quantity went through the close path',
+              );
+              assert.equal(
+                await write(receivingClose, {
+                  headerState: 'released',
+                  next: 3n,
+                }),
+                'MODULE_CAPABILITY_WRITE_UNBOUND',
+                'X30 X18: an undeclared capability wrote a gated field',
+              );
+              // Draft is not gated: the writer's own rules apply.
+              assert.equal(
+                await write(receivingClose, { headerState: 'draft', next: 9n }),
+                'written',
               );
             },
           );

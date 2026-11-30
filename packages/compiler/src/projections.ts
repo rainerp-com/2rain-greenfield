@@ -1,3 +1,8 @@
+import {
+  CAPABILITY_MOVE_OPERATION_READER,
+  compiledCapabilityDeclarations,
+  declaresCapabilityMoves,
+} from '../../canonical-model/src/capability-moves.js';
 import { lowerDeclaredReports } from './declared-reports.js';
 import {
   compiledApprovalBindings,
@@ -411,44 +416,51 @@ export function lowerBaseProjectionPayloads(
   // X7: date maths (a derived date, date-time or duration, or two
   // date-times compared) tops it.
   // X30: a move approval tops the ladder (the compiled effect carries it).
-  const operationFloor = declaresMoveApprovals(verificationPackageRevision)
-    ? MOVE_APPROVAL_OPERATION_READER
-    : lineTotals.dateMaths || comparesDateTimes(verificationPackageRevision)
-      ? DATE_MATHS_OPERATION_READER
-      : hasBookingClasses(verificationPackageRevision)
-        ? BOOKING_CLASS_OPERATION_READER
-        : hasTransitionGuards(verificationPackageRevision)
-          ? TRANSITION_GUARD_OPERATION_READER
-          : lineTotals.chained
-            ? DERIVED_CHAIN_OPERATION_READER
-            : hasOpenItemPostings(verificationPackageRevision)
-              ? OPEN_ITEM_POSTING_READER
-              : declaresDocumentTaxes(verificationPackageRevision)
-                ? DOCUMENT_TAX_OPERATION_READER
-                : lineTransitionGuards(verificationPackageRevision).size > 0
-                  ? LINE_TRANSITION_OPERATION_READER
-                  : hasDocumentPosting(verificationPackageRevision)
-                    ? DOCUMENT_POSTING_OPERATION_READER
-                    : declaresOpenItems(verificationPackageRevision)
-                      ? OPEN_ITEM_OPERATION_READER
-                      : lineTotals.derived.size ||
-                          lineTotals.createOnly.size ||
-                          lineTotals.totalled.size ||
-                          zeroComparesStoredMoney(verificationPackageRevision)
-                        ? LINE_TOTALS_OPERATION_READER
-                        : hasRecordTemplateBinding(verificationPackageRevision)
-                          ? RECORD_TEMPLATE_OPERATION_READER
-                          : hasBookingOperations(verificationPackageRevision)
-                            ? bookingReaderFloor(verificationPackageRevision)
-                            : formulaRules
-                              ? requiredFormulaValidationOperationReader(
-                                  formulaRules.bindings.map(({ rule }) => rule),
-                                )
-                              : 'operationRoleNarrowings' in
-                                    verificationPackageRevision &&
-                                  verificationPackageRevision.operationRoleNarrowings
-                                ? 2
-                                : 1;
+  // X30 (X17): a declared capability move tops it.
+  const operationFloor = declaresCapabilityMoves(verificationPackageRevision)
+    ? CAPABILITY_MOVE_OPERATION_READER
+    : declaresMoveApprovals(verificationPackageRevision)
+      ? MOVE_APPROVAL_OPERATION_READER
+      : lineTotals.dateMaths || comparesDateTimes(verificationPackageRevision)
+        ? DATE_MATHS_OPERATION_READER
+        : hasBookingClasses(verificationPackageRevision)
+          ? BOOKING_CLASS_OPERATION_READER
+          : hasTransitionGuards(verificationPackageRevision)
+            ? TRANSITION_GUARD_OPERATION_READER
+            : lineTotals.chained
+              ? DERIVED_CHAIN_OPERATION_READER
+              : hasOpenItemPostings(verificationPackageRevision)
+                ? OPEN_ITEM_POSTING_READER
+                : declaresDocumentTaxes(verificationPackageRevision)
+                  ? DOCUMENT_TAX_OPERATION_READER
+                  : lineTransitionGuards(verificationPackageRevision).size > 0
+                    ? LINE_TRANSITION_OPERATION_READER
+                    : hasDocumentPosting(verificationPackageRevision)
+                      ? DOCUMENT_POSTING_OPERATION_READER
+                      : declaresOpenItems(verificationPackageRevision)
+                        ? OPEN_ITEM_OPERATION_READER
+                        : lineTotals.derived.size ||
+                            lineTotals.createOnly.size ||
+                            lineTotals.totalled.size ||
+                            zeroComparesStoredMoney(verificationPackageRevision)
+                          ? LINE_TOTALS_OPERATION_READER
+                          : hasRecordTemplateBinding(
+                                verificationPackageRevision,
+                              )
+                            ? RECORD_TEMPLATE_OPERATION_READER
+                            : hasBookingOperations(verificationPackageRevision)
+                              ? bookingReaderFloor(verificationPackageRevision)
+                              : formulaRules
+                                ? requiredFormulaValidationOperationReader(
+                                    formulaRules.bindings.map(
+                                      ({ rule }) => rule,
+                                    ),
+                                  )
+                                : 'operationRoleNarrowings' in
+                                      verificationPackageRevision &&
+                                    verificationPackageRevision.operationRoleNarrowings
+                                  ? 2
+                                  : 1;
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
@@ -1113,6 +1125,29 @@ function queryCatalogPayload(
  * point, so the unresolved arm is unreachable for a compiled release and is
  * retained only as a total function.
  */
+/** X30 (X15, X18): a capability effect with its declarations resolved. */
+function compiledCapabilityEffect(
+  effect: Extract<
+    NormalizedApplicationPackage['operations'][number]['effect'],
+    { kind: 'registeredCapabilityEffect' }
+  >,
+  declared: ReturnType<
+    typeof compiledCapabilityDeclarations
+  >['operations'] extends ReadonlyMap<string, infer V>
+    ? V
+    : never,
+): unknown {
+  return {
+    capability: effect.capability,
+    ...(declared.gatedWrites.length
+      ? { gatedWrites: declared.gatedWrites }
+      : {}),
+    kind: effect.kind,
+    ...(declared.moves.length ? { moves: declared.moves } : {}),
+    schemaVersion: effect.schemaVersion,
+  };
+}
+
 function resolvedEffect(
   effect: NormalizedApplicationPackage['operations'][number]['effect'],
   packageRevision: NormalizedApplicationPackage,
@@ -1231,6 +1266,8 @@ function operationCatalogPayload(
   // LINE-ROWS-1 (G6): a line transition names the header states it moves in.
   const lineGuards = lineTransitionGuards(packageRevision);
   const approvals = compiledApprovalBindings(packageRevision);
+  const capabilityDeclarations =
+    compiledCapabilityDeclarations(packageRevision);
   const excludedRoles = groupBy(
     'operationRoleNarrowings' in original
       ? (original.operationRoleNarrowings ?? [])
@@ -1250,12 +1287,21 @@ function operationCatalogPayload(
       // X30-APPROVAL-BLOCK: a declared move approval travels in the compiled
       // effect, with the decider's resource resolved here so the runtime
       // never walks permissions; a change approval on the operation itself.
+      // X30 (X15, X18): a capability operation's declared moves and gated
+      // writes travel resolved (record type, state field, edge; field, bound),
+      // so the single state writer never walks the definition.
       effect: approvals.moves.has(operation.operationId)
         ? {
             approval: approvals.moves.get(operation.operationId),
             ...(resolvedEffect(operation.effect, packageRevision) as object),
           }
-        : resolvedEffect(operation.effect, packageRevision),
+        : capabilityDeclarations.operations.has(operation.operationId) &&
+            operation.effect.kind === 'registeredCapabilityEffect'
+          ? compiledCapabilityEffect(
+              operation.effect,
+              capabilityDeclarations.operations.get(operation.operationId)!,
+            )
+          : resolvedEffect(operation.effect, packageRevision),
       ...(approvals.changes.has(operation.operationId)
         ? { changeApproval: approvals.changes.get(operation.operationId) }
         : {}),

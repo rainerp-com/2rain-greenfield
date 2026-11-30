@@ -2815,8 +2815,24 @@ const operationEffect = z.discriminatedUnion('kind', [
   }),
   z.strictObject({
     capability: CanonicalReferenceSchema,
+    // X30 (X15, X18): the transitions this capability operation performs and
+    // the gated fields it writes, with their bound. Absent stays absent, so
+    // every existing capability operation keeps its bytes.
+    gatedWrites: z
+      .array(
+        z.strictObject({
+          bound: z.enum(['lowerToFact']),
+          field: CanonicalReferenceSchema,
+          kind: z.literal('gatedWrite'),
+          schemaVersion: nodeVersion,
+        }),
+      )
+      .min(1)
+      .max(32)
+      .optional(),
     kind: z.literal('registeredCapabilityEffect'),
     schemaVersion: nodeVersion,
+    transitions: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
   }),
 ]);
 const normalizedOperationDefinition = z.strictObject({

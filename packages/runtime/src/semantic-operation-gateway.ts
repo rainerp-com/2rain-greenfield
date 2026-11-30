@@ -144,6 +144,24 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
     };
     readonly kind: 'registeredCapabilityEffect';
     readonly schemaVersion: string;
+    /**
+     * X30 (X15): the transitions this capability operation performs, resolved
+     * to their record type, state field and edge. The single state writer
+     * refuses any other move by this operation.
+     */
+    readonly moves?: readonly {
+      readonly transitionId: string;
+      readonly entityId: string;
+      readonly stateFieldId: string;
+      readonly fromStateId: string;
+      readonly toStateId: string;
+    }[];
+    /** X30 (X18): the gated fields it writes, with their bound. */
+    readonly gatedWrites?: readonly {
+      readonly entityId: string;
+      readonly fieldId: string;
+      readonly bound: 'lowerToFact';
+    }[];
   };
   readonly tier: 'o1';
 }
@@ -1748,9 +1766,62 @@ export function assertPinnedOperationDefinition(
   if (value.effect.kind === 'registeredCapabilityEffect') {
     assertExactKeys(
       value.effect,
-      ['capability', 'kind', 'schemaVersion'],
+      [
+        'capability',
+        ...(Object.hasOwn(value.effect, 'gatedWrites') ? ['gatedWrites'] : []),
+        'kind',
+        ...(Object.hasOwn(value.effect, 'moves') ? ['moves'] : []),
+        'schemaVersion',
+      ],
       invalid,
     );
+    // X30 (X15, X18): declared moves and gated writes are closed and fully
+    // typed; a malformed one refuses the catalog rather than letting the
+    // capability move or write undeclared.
+    if (Object.hasOwn(value.effect, 'moves')) {
+      const moves = value.effect.moves;
+      if (!Array.isArray(moves) || moves.length === 0 || moves.length > 32)
+        throw invalid('a capability declares the moves it performs');
+      for (const move of moves) {
+        if (!isRecord(move)) throw invalid('a capability move is an edge');
+        assertExactKeys(
+          move,
+          [
+            'entityId',
+            'fromStateId',
+            'stateFieldId',
+            'toStateId',
+            'transitionId',
+          ],
+          invalid,
+        );
+        for (const key of [
+          'entityId',
+          'fromStateId',
+          'stateFieldId',
+          'toStateId',
+          'transitionId',
+        ] as const)
+          assertCanonicalId(move[key], `effect.moves.${key}`, invalid);
+      }
+    }
+    if (Object.hasOwn(value.effect, 'gatedWrites')) {
+      const writes = value.effect.gatedWrites;
+      if (!Array.isArray(writes) || writes.length === 0 || writes.length > 32)
+        throw invalid('a capability declares the gated fields it writes');
+      for (const write of writes) {
+        if (!isRecord(write)) throw invalid('a gated write names its field');
+        assertExactKeys(write, ['bound', 'entityId', 'fieldId'], invalid);
+        assertCanonicalId(
+          write.entityId,
+          'effect.gatedWrites.entityId',
+          invalid,
+        );
+        assertCanonicalId(write.fieldId, 'effect.gatedWrites.fieldId', invalid);
+        if (write.bound !== 'lowerToFact')
+          throw invalid('a gated write declares a known bound');
+      }
+    }
     if (
       value.tier !== 'o1' ||
       !isRecord(value.effect.capability) ||

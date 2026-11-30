@@ -12,6 +12,11 @@ import {
   quoteReceiptIdentifier as q,
   type ReceiptBinding,
 } from './goods-receipt.js';
+import {
+  assertGatedWrite,
+  assertRecordStateMove,
+  type StateWriter,
+} from './record-state-move.js';
 
 /**
  * A purchase order with a live bill -- open, partially paid or paid; a draft or
@@ -75,6 +80,7 @@ export async function changePurchaseOrderState(
   orderId: string,
   expectedRevision: number,
   action: 'close' | 'reopen' | 'cancel',
+  writer: StateWriter,
 ) {
   const order = await receiptRow(
     client,
@@ -162,6 +168,17 @@ export async function changePurchaseOrderState(
           },
         );
     }
+  // X30 (X15): the single state writer's check, under the order's lock.
+  await assertRecordStateMove(client, writer.view, writer.definition, {
+    entityId: binding.order.entityId,
+    stateFieldId: binding.order.columns.find(
+      (column) => column.physicalName === stateColumn,
+    )!.canonicalFieldId,
+    fromStateId: from,
+    toStateId: to,
+    recordId: orderId,
+    legalEntityId,
+  });
   await client.query(
     `UPDATE ${receiptTable(binding.order)} SET ${q(stateColumn)}=$5, revision=revision+1 WHERE tenant_id=$1 AND environment_id=$2 AND ${q(binding.order.legalEntity!.column)}=$3 AND record_id=$4`,
     [context.tenantId, context.environmentId, legalEntityId, orderId, to],
@@ -204,6 +221,7 @@ export async function amendOrderedQuantity(
   orderLineId: string,
   expectedRevision: number,
   quantity: string | 'received',
+  writer: StateWriter,
 ) {
   const initial = await receiptRow(
     client,
@@ -284,6 +302,23 @@ export async function amendOrderedQuantity(
     binding.orderLine,
     'purchase_order_line_ordered_quantity',
   );
+  // X30 (X18): ordered quantity is a field a change approval may gate; while
+  // it does, this writer sets it only within its declared bound.
+  const orderStateColumn = receiptColumn(
+    binding.order,
+    'derived_state_field.machine.purchase_order_lifecycle',
+  );
+  assertGatedWrite(writer.view, writer.definition, {
+    entityId: binding.orderLine.entityId,
+    fieldId: binding.orderLine.columns.find(
+      (field) => field.physicalName === column,
+    )!.canonicalFieldId,
+    headerEntityId: binding.order.entityId,
+    headerStateId: String(order[orderStateColumn]),
+    prior: receiptQuantity(String(line[column])),
+    next: ordered,
+    fact: receiptQuantity(ledger.quantity),
+  });
   await client.query(
     `UPDATE ${receiptTable(binding.orderLine)} SET ${q(column)}=$5,revision=revision+1 WHERE tenant_id=$1 AND environment_id=$2 AND ${q(binding.orderLine.legalEntity!.column)}=$3 AND record_id=$4`,
     [

@@ -206,6 +206,17 @@ interface TestStorageBinding {
   transactionLine: TestEntityBinding;
 }
 
+/**
+ * X30 (X15, X18): the direct lifecycle calls below are refused by their own
+ * checks before the single state writer's check, which would need the
+ * operation and its release; a call that reached it would throw a TypeError
+ * instead of the asserted refusal.
+ */
+const DIRECT_REFUSAL_WRITER = {
+  view: undefined,
+  definition: undefined,
+} as never;
+
 test('the global same-instant order reaches its movementId tie-break', () => {
   const shared = {
     effectiveAt,
@@ -3395,6 +3406,7 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
             orderId,
             1,
             'close',
+            DIRECT_REFUSAL_WRITER,
           ),
         ),
       { code: 'RECEIPT_QUANTITY_OUT_OF_BOUNDS' },
@@ -3410,6 +3422,7 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
             orderLineId,
             1,
             '6',
+            DIRECT_REFUSAL_WRITER,
           ),
         ),
       { code: 'RECEIPT_QUANTITY_OUT_OF_BOUNDS' },
@@ -3479,6 +3492,7 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
             orderLineId,
             2,
             '8',
+            DIRECT_REFUSAL_WRITER,
           ),
         ),
       { code: 'RECEIPT_ORDER_NOT_RELEASED' },

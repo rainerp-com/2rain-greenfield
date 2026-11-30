@@ -100,6 +100,7 @@ const suiteDefinitions = [
       'test/unit/workspace-contract.test.ts',
       'test/unit/x3-guarded-moves.test.ts',
       'test/unit/x30-approval-block.test.ts',
+      'test/unit/x30-capability-moves.test.ts',
     ],
     script: 'test:unit',
   },

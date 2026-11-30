@@ -18,12 +18,53 @@ design read (PROCEED WITH AMENDMENTS) and the lead's rulings X1-X14
 - Binder `compiledApprovalBindings` (canonical-model) derives both compiled forms; the compiler emits
   exactly them (`effect.approval`, `changeApproval`) and **release admission compares catalog and
   declaration both ways** (`MOVE_APPROVAL_PROJECTION_CONTRACT_MISMATCH`, X5).
-- **Compile-time coverage (X5):** an approval is admitted only on a lifecycle `workflowTransitionTargets`
-  admits (every action a generic move, no capability writer or declared block moves it; the writer
-  census in `test/architecture/record-state-writers.test.ts`). The first-party PO ("Release order", a
-  capability move) and Books' draft (a document-posting block) are refused today. v6 only.
+- **Compile-time coverage (X5, by EDGE per X15):** an approval is admitted on a lifecycle that no
+  declared block (documentPosting) moves and whose every transition is performed by an active generic
+  move or DECLARED by the capability operation that performs it; and no capability-declared transition,
+  and no other transition without the same approval, shares the approved transition's EDGE
+  (from-state -> to-state). This is the early error; the single state writer is the binding check.
+  v6 only.
 - **Self-approval (X8):** general default `requesterMayDecide: false` (function check + table CHECK).
   The PO keeps `true` (owner ruling APPROVALS-design A2), set in Stage 2.
+
+## Coverage by edge (X15-X18, LEAD-C2 amendment)
+
+- **Declaration (X17):** `registeredCapabilityEffect.transitions?: transitionReference[]` (the moves
+  this capability operation performs) and `registeredCapabilityEffect.gatedWrites?: [{ kind:
+  'gatedWrite', field, bound: 'lowerToFact' }]` (the gated fields it writes and their bound). Declared
+  next to the capability, on its operation (the record-state-writers census is a test, not release
+  data). The compiled effect carries both resolved (`moves`: transition, record type, state field,
+  from, to; `gatedWrites`: record type, field, bound); the catalog parser refuses a malformed one.
+  Presence is `declaresCapabilityMoves(definition)`, never a floor equality; operation rung 21 =
+  top (20) + 1, above the move approval, on all four ladders (renumbered at merge).
+- **The single state writer (X15):** `assertRecordStateMove` (packages/postgres-provider/src/
+  record-state-move.ts) runs under the record's lock in the move's transaction, before (generic: right
+  after, same transaction) the UPDATE, for EVERY writer of a machine state column: the generic
+  `transitionRecordState`, receiving's close/reopen/cancel, the PO approval executor's release (until
+  Stage 3), fulfillment's close/cancel and settlement's confirm/reopen
+  (test/architecture/record-state-writers.test.ts requires the call in every census machine writer).
+  It refuses a move on an approved edge unless THIS transaction consumed a matching decision
+  (`move_approval_consumed_here`: record, company, transition, `consumed_xact =
+  pg_current_xact_id()`), whoever the caller is: a capability never consumes one, so it is refused on
+  every approved edge. It refuses a capability move on an edge its operation does not declare when the
+  operation declares any move or the record type carries an approval (`MODULE_CAPABILITY_MOVE_UNDECLARED`).
+  Open-item machines are tenant-declared with no generic transition, so no approval binds them.
+- **PO edges (X16), checked against app.authored.json:** the approved edge is Release order
+  (draft -> released). Cancel (draft -> cancelled, a generic move; released -> cancelled, receiving),
+  Close (released -> closed, receiving) and Reopen (closed -> released, receiving) are different
+  edges. No other path reaches released from draft: payables declares no confirm, receivables'
+  confirm moves the sales order. **Behaviour statement: Reopen needs no new approval**, as with
+  today's executor, which approves placing only.
+- **Gated fields (X18):** `assertGatedWrite` refuses a capability write of a field an active change
+  approval gates (an update of that record type under a change approval whose header is in one of its
+  states) unless the operation declares the field with its bound; `lowerToFact` sets it to the
+  capability's own fact read under the same locks and never raises it
+  (`MODULE_CAPABILITY_WRITE_UNBOUND`). Close-remainder (receiving / the PO amend) declares
+  `purchase_order_line_ordered_quantity: lowerToFact`: ordered = received and nothing else. A staged
+  change it overtakes is stale by the image (the line row changed) and can only be declined.
+- **Replaced unit pin:** test/unit/x30-approval-block.test.ts pinned today's PO refusal; the ruled
+  change replaces it in Stage 2 and keeps a refusal case where a capability DOES perform the approved
+  edge (test/unit/x30-capability-moves.test.ts).
 
 ## Revision image (X7)
 
@@ -68,6 +109,9 @@ lock plays the role of ADR-0093's line-set version, which is not built on main (
 only in the ADR). Proof: `test/architecture/x30-line-writer-header-lock.test.ts`; race tests in the
 PostgreSQL file. A staged change takes its target row (prior read), then the header FOR UPDATE.
 Owed in Stage 2: the provider files that write PO lines (receiving, amendment) join the census.
+X4 is accepted only with proof (LEAD-C2): the digest is computed under the header FOR UPDATE lock, and
+the race test on a SHARED (tenantShared) header inserts a line after the prior read and before the
+consume; the consume waits on the header, sees the line, and refuses.
 
 ## Every writer path (X5)
 
@@ -122,20 +166,19 @@ declared operation (X9); preserve X10's behaviours; X12: a stored `purchasing_se
 becomes the carried declaration. Stage 3: delete the named code; the migration refuses loudly while
 pending PO approval or amendment rows exist; lower `first-party-names.baseline.json`.
 
-Stage 2 state (2026-11-30): main merged (PR #150 in; 0089, rung 20). X13 holds: the move's X3 guard
+Stage 2 state (2026-11-30): main merged (PR #150 in; 0089, rung 20). X13 holds (accepted as owed for
+the request-time half: a guard at request time is UX only; the consume-time guard is binding): the move's X3 guard
 runs in the same `prepareMutation` as the consume, after it, so a guard that fails at consumption
 rolls the consumption back (the decision stays APPROVED and moves the record once the guard holds;
-PG case 13). Request-time guard evaluation is NOT built. **Open design fork (STOPPED):** X5 admits an
-approval only on a lifecycle every action of which is a generic move; the PO's Close, Reopen and Cancel
-are `receiving` capability moves (received-ledger checks under posting locks, billed refusal) that a
-generic move with an X3 guard cannot express, and X10 keeps those behaviours. Putting the PO on the
-block needs a ruling: (a) transition-level coverage (a capability declares the transitions it performs;
-the approved transition is generic-only), (b) a guard kind that reads the received ledger, so the three
-become generic moves, or (c) the PO stays off the block until one exists.
+PG case 13). Request-time guard evaluation is NOT built. The design fork on X5 (the PO's Close, Reopen
+and Cancel are `receiving` capability moves) is RULED option (a), transition-level coverage by edge:
+see "Coverage by edge (X15-X18)" above.
 
 ## Silent-harm claims and their controls (`test/evidence/X30-APPROVAL-BLOCK.expected-red.json`)
 
 Cross-company consume (X1, `x30-consume-company`); reuse after an edit or a new line
 (`x30-consume-image`); reuse on another move (X2, `x30-consume-operation`); a revoked decider (X3,
 `x30-consume-decider-authority`); a stale staged change applied (X6, `x30-apply-stale-change`);
-self-approval where not declared (X8, `x30-self-approval`).
+self-approval where not declared (X8, `x30-self-approval`); a capability on an approved edge (X15,
+`x30-state-writer-approved-edge`); a capability move it did not declare (X15,
+`x30-state-writer-undeclared`); a gated field written outside its bound (X18, `x30-gated-write-bound`).

@@ -101,7 +101,7 @@ export function workflowTriggerRecordTypes(
   );
 }
 
-interface MachineSource {
+export interface MachineSource {
   readonly stateMachines?: readonly {
     readonly entity: { readonly targetId: string };
     readonly lifecycle?: string;
@@ -143,7 +143,7 @@ interface MachineSource {
  * writer. Such a move is not a declared transition, so "every transition is
  * generic" cannot see it; the machine is refused here instead.
  */
-function blockMovedMachines(revision: MachineSource): {
+export function blockMovedMachines(revision: MachineSource): {
   readonly entities: ReadonlySet<string>;
   readonly stateFields: ReadonlySet<string>;
 } {
@@ -159,7 +159,7 @@ function blockMovedMachines(revision: MachineSource): {
   return { entities, stateFields };
 }
 
-function isBlockMoved(
+export function isBlockMoved(
   machine: NonNullable<MachineSource['stateMachines']>[number],
   moved: ReturnType<typeof blockMovedMachines>,
 ): boolean {

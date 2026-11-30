@@ -1,4 +1,5 @@
 export * from './board.js';
+export * from './capability-moves.js';
 export * from './unique-scope.js';
 export * from './record-template.js';
 export * from './layout.js';

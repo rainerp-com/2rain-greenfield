@@ -1,4 +1,5 @@
 import { DRAFTER_EXCEPTIONS } from '../../packages/customization/src/ai-draft-kinds.js';
+import { CAPABILITY_MOVE_OPERATION_READER } from '../../packages/canonical-model/src/capability-moves.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
   RECORD_TEMPLATE_CASES,
@@ -1020,10 +1021,14 @@ test('a record template binding compiles beside a validation rule in either orde
       p.familyId.endsWith('operation-catalog'),
     )!;
     // The highest operation reader present wins: the composed base carries
-    // Books' document-posting block (DOCUMENT-POSTING), above templates.
+    // Books' document-posting block (DOCUMENT-POSTING), above templates, and
+    // (X30, X17) the purchase order's declared capability moves above both.
+    assert.ok(
+      DOCUMENT_POSTING_OPERATION_READER < CAPABILITY_MOVE_OPERATION_READER,
+    );
     assert.equal(
       operation.requiredRuntimeCapability.minimumVersion,
-      DOCUMENT_POSTING_OPERATION_READER,
+      CAPABILITY_MOVE_OPERATION_READER,
       label,
     );
   }

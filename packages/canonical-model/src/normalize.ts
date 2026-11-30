@@ -1889,6 +1889,21 @@ function validateOwnedReferences(
         '$.operations.effect.capability',
         operation.operationId,
       );
+      // X30 (X15, X18): the declared moves and gated writes resolve.
+      for (const transition of operation.effect.transitions ?? [])
+        check(
+          transition,
+          'transitionReference',
+          '$.operations.effect.transitions',
+          operation.operationId,
+        );
+      for (const write of operation.effect.gatedWrites ?? [])
+        check(
+          write.field,
+          'fieldReference',
+          '$.operations.effect.gatedWrites.field',
+          operation.operationId,
+        );
     }
   }
   for (const permission of packageRevision.permissions) {

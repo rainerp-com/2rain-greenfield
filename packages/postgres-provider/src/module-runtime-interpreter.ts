@@ -122,6 +122,7 @@ import {
   MOVE_APPROVAL_REQUIRED,
 } from '../../canonical-model/src/move-approval.js';
 import { consumeMoveApproval, gateChangeApproval } from './move-approval.js';
+import { assertRecordStateMove } from './record-state-move.js';
 
 /**
  * X30 (X6): the writes that apply a decided staged change, by the header whose
@@ -2704,7 +2705,13 @@ async function executeMutationOnClient(
           input.recordId,
           request.parentGuards,
         );
-      await transitionRecordState(client, entity, request.definition, input);
+      await transitionRecordState(
+        client,
+        entity,
+        request.view,
+        request.definition,
+        input,
+      );
       break;
   }
   const record = await loadRawRecord(client, entity, input.recordId, true, []);
@@ -3293,6 +3300,7 @@ async function updateRecord(
 async function transitionRecordState(
   client: PoolClient,
   entity: StorageEntity,
+  view: SemanticOperationExecutionRequest['view'],
   definition: SemanticOperationExecutionRequest['definition'],
   input: MutationInput,
 ): Promise<void> {
@@ -3322,6 +3330,20 @@ async function transitionRecordState(
     values,
   );
   requireMutation(result.rowCount);
+  // X30 (X15): the single state writer's check, in this transaction (a
+  // refusal rolls the UPDATE back): an approved edge moves only with a
+  // decision this transaction consumed.
+  const stored = entity.legalEntity
+    ? (result.rows[0] as { company?: unknown } | undefined)?.company
+    : null;
+  await assertRecordStateMove(client, view, definition, {
+    entityId: entity.entityId,
+    stateFieldId: effect.stateFieldId,
+    fromStateId: effect.fromStateId,
+    toStateId: effect.toStateId,
+    recordId: input.recordId,
+    legalEntityId: typeof stored === 'string' ? stored : null,
+  });
   if (entity.legalEntity) {
     // ADR-0073 A1 (O1): name this move with the company the row was written in.
     const company = (result.rows[0] as { company?: unknown } | undefined)

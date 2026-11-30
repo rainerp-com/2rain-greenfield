@@ -594,11 +594,47 @@ export function purchasingModuleDefinition(
           ['reopen', 'closed'],
           ['cancel', 'released'],
         ] as const
-      ).map(([action, state]) => ({
-        ...receivingOperation(definitionIds, 'purchase_order', action),
-        precondition: inState(stateFieldId, definitionIds.stateIds[state]),
-      })),
-      receivingOperation(definitionIds, 'purchase_order_line', 'amend'),
+      ).map(([action, state]) => {
+        const operation = receivingOperation(
+          definitionIds,
+          'purchase_order',
+          action,
+        );
+        return {
+          ...operation,
+          // X30 (X15, X16): each receiving move declares the transition it
+          // performs; the single state writer refuses any other edge.
+          effect: {
+            ...(operation.effect as Record<string, unknown>),
+            transitions: [
+              reference(
+                'transitionReference',
+                definitionIds.transitionIds[action],
+              ),
+            ],
+          },
+          precondition: inState(stateFieldId, definitionIds.stateIds[state]),
+        };
+      }),
+      ((amend) => ({
+        ...amend,
+        // X30 (X18): while a change approval gates ordered quantity, receiving
+        // writes it only as a close of the line's open remainder.
+        effect: {
+          ...(amend.effect as Record<string, unknown>),
+          gatedWrites: [
+            {
+              bound: 'lowerToFact',
+              field: reference(
+                'fieldReference',
+                `${namespace}:field.purchase_order_line_ordered_quantity`,
+              ),
+              kind: 'gatedWrite',
+              schemaVersion: version,
+            },
+          ],
+        },
+      }))(receivingOperation(definitionIds, 'purchase_order_line', 'amend')),
       ...operations(
         definitionIds,
         'purchase_order_amendment',

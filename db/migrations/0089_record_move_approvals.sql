@@ -57,12 +57,16 @@ CREATE TABLE platform.record_move_approvals (
   decided_at timestamptz,
   decision_reason text CHECK (length(decision_reason) BETWEEN 1 AND 2000),
   consumed_at timestamptz,
+  -- X15: the transaction that consumed it, so the single state writer can ask
+  -- whether THIS transaction consumed a decision for the move it writes.
+  consumed_xact xid8,
   PRIMARY KEY (tenant_id, environment_id, approval_id),
   FOREIGN KEY (tenant_id, environment_id, release_id)
     REFERENCES platform.tenant_releases (tenant_id, environment_id, release_id),
   CHECK ((decided_by IS NULL) = (decided_at IS NULL)
     AND (status = 'PENDING') = (decided_by IS NULL)
-    AND (status = 'CONSUMED') = (consumed_at IS NOT NULL)),
+    AND (status = 'CONSUMED') = (consumed_at IS NOT NULL)
+    AND (status = 'CONSUMED') = (consumed_xact IS NOT NULL)),
   CHECK ((approval_kind = 'move') = (transition_id IS NOT NULL)),
   CHECK ((approval_kind = 'change') = (staged_input IS NOT NULL)
     AND (approval_kind = 'change') = (target_type IS NOT NULL)
@@ -316,7 +320,8 @@ DECLARE
     RETURN 'stale'; END IF;
   UPDATE platform.record_move_approvals AS a
      SET status = 'CONSUMED', decided_by = principal, decided_at = clock_timestamp(),
-         decision_reason = p_reason, consumed_at = clock_timestamp()
+         decision_reason = p_reason, consumed_at = clock_timestamp(),
+         consumed_xact = pg_current_xact_id()
    WHERE (a.tenant_id, a.environment_id, a.approval_id) =
          (target.tenant_id, target.environment_id, target.approval_id)
      AND a.legal_entity_id IS NOT DISTINCT FROM p_legal_entity;
@@ -362,7 +367,8 @@ DECLARE
   chosen uuid; BEGIN
   PERFORM north_star_internal.move_approval_hold_policy();
   UPDATE platform.record_move_approvals AS a
-     SET status = 'CONSUMED', consumed_at = clock_timestamp()
+     SET status = 'CONSUMED', consumed_at = clock_timestamp(),
+         consumed_xact = pg_current_xact_id()
    WHERE (a.tenant_id, a.environment_id) =
          (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
      AND a.approval_id = (
@@ -391,7 +397,28 @@ DECLARE
   RETURN chosen IS NOT NULL; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_consume(text, uuid, uuid, text, text, uuid, bigint, text, text[]) FROM PUBLIC;
 
+-- X15: the single state writer's question. Did THIS transaction consume a
+-- move decision for exactly this record, company and transition? Whoever the
+-- caller is (the generic writer or a capability), a move on an approved edge
+-- is written only when it did; a capability never consumes one, so it is
+-- refused on every approved edge.
+CREATE FUNCTION north_star_internal.move_approval_consumed_here(
+  p_record_type text, p_record uuid, p_legal_entity uuid, p_transition text
+) RETURNS boolean
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM platform.record_move_approvals AS a
+     WHERE (a.tenant_id, a.environment_id) =
+           (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
+       AND a.approval_kind = 'move' AND a.status = 'CONSUMED'
+       AND a.record_type = p_record_type AND a.record_id = p_record
+       AND a.legal_entity_id IS NOT DISTINCT FROM p_legal_entity
+       AND a.transition_id = p_transition
+       AND a.consumed_xact = pg_current_xact_id_if_assigned()) $$;
+REVOKE ALL ON FUNCTION north_star_internal.move_approval_consumed_here(text, uuid, uuid, text) FROM PUBLIC;
+
 GRANT EXECUTE ON FUNCTION
+  north_star_internal.move_approval_consumed_here(text, uuid, uuid, text),
   north_star_internal.move_approval_attachments(text, uuid),
   north_star_internal.move_approval_caller_holds(text, text, uuid, text[]),
   north_star_internal.move_approval_request(text, text, uuid, uuid, text, text, text, uuid, text, jsonb, text, uuid, bigint, text, text, boolean, text, text, text, text[]),

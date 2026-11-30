@@ -113,6 +113,57 @@
           "expected": "X30 self-approval"
         }
       ]
+    },
+    {
+      "name": "x30-state-writer-approved-edge",
+      "claim": "The single state writer moves an approved edge only when the same transaction consumed a matching decision, whoever calls it; a capability on an approved edge is refused (X15).",
+      "file": "packages/postgres-provider/src/record-state-move.ts",
+      "original": "    if (consumed.rows[0]?.consumed !== true)\n",
+      "replacement": "    if (consumed.rows[0]?.consumed !== true && false)\n",
+      "test": {
+        "files": ["test/postgres/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "a capability performing an approved edge is refused, decided or not (X15)",
+          "expected": "X30 X15: a capability moved an approved edge"
+        }
+      ]
+    },
+    {
+      "name": "x30-state-writer-undeclared",
+      "claim": "A capability moves a record only by the transitions its operation declares (X15).",
+      "file": "packages/postgres-provider/src/record-state-move.ts",
+      "original": "    if (!declared && (effect.moves !== undefined || approved.length > 0))\n",
+      "replacement": "    if (false && !declared && (effect.moves !== undefined || approved.length > 0))\n",
+      "test": {
+        "files": ["test/postgres/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "a capability move on a transition it did not declare is refused (X15)",
+          "expected": "X30 X15: a capability moved a transition it did not declare"
+        }
+      ]
+    },
+    {
+      "name": "x30-gated-write-bound",
+      "claim": "While a change approval gates a field, a capability writes it only within its declared bound: close-remainder sets it to the fact and nothing else (X18).",
+      "file": "packages/postgres-provider/src/record-state-move.ts",
+      "original": "      (write.next !== write.fact || write.next > write.prior))\n",
+      "replacement": "      (write.next > write.prior))\n",
+      "test": {
+        "files": ["test/postgres/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "a capability writes a gated field only within its declared bound (X18)",
+          "expected": "X30 X18: an arbitrary quantity went through the close path"
+        }
+      ]
     }
   ]
 }

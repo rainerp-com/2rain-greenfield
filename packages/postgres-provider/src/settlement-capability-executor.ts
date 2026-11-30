@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { assertRecordStateMove } from './record-state-move.js';
 import { recordCreations } from './record-creation-occurrences.js';
 import type { PoolClient } from 'pg';
 import {
@@ -1582,6 +1583,17 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
       }
     }
     const after = `${before.slice(0, -`${spec.entities.order}_draft`.length)}${spec.entities.order}_released`;
+    // X30 (X15): the single state writer's check, under the order's lock.
+    await assertRecordStateMove(client, request.view, request.definition, {
+      entityId: b.order.entityId,
+      stateFieldId: b.order.columns.find(
+        (candidate) => candidate.physicalName === unquote(stateColumn),
+      )!.canonicalFieldId,
+      fromStateId: before,
+      toStateId: after,
+      recordId: prepared.recordId,
+      legalEntityId: prepared.legalEntityId,
+    });
     const revision = await this.#update(
       client,
       request,
@@ -1629,6 +1641,17 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
     )
       throw refused(code, spec.messages.reopenSettled);
     const after = `${before.slice(0, -`${spec.entities.order}_closed`.length)}${spec.entities.order}_released`;
+    // X30 (X15): the single state writer's check, under the order's lock.
+    await assertRecordStateMove(client, request.view, request.definition, {
+      entityId: b.order.entityId,
+      stateFieldId: b.order.columns.find(
+        (candidate) => candidate.physicalName === unquote(stateColumn),
+      )!.canonicalFieldId,
+      fromStateId: before,
+      toStateId: after,
+      recordId: prepared.recordId,
+      legalEntityId: prepared.legalEntityId,
+    });
     const revision = await this.#update(
       client,
       request,

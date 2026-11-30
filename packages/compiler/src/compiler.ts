@@ -1,5 +1,9 @@
 import { moveApprovalProblem } from './move-approvals.js';
 import {
+  CAPABILITY_MOVE_OPERATION_READER,
+  declaresCapabilityMoves,
+} from '../../canonical-model/src/capability-moves.js';
+import {
   declaresMoveApprovals,
   MOVE_APPROVAL_OPERATION_READER,
 } from '../../canonical-model/src/move-approval.js';
@@ -2526,39 +2530,42 @@ function verifyCompleteness(
     // G19: a booking class tops the ladder, then X3's transition-guard reader.
     // X7: date maths tops the ladder, then G19's booking-class reader.
     // X30: a move approval tops the ladder, then X7's date-maths reader.
-    (declaresMoveApprovals(packageRevision)
-      ? operationFloor !== MOVE_APPROVAL_OPERATION_READER
-      : lineTotalsReaderFloors(packageRevision)?.dateMaths
-        ? operationFloor !== DATE_MATHS_OPERATION_READER
-        : hasBookingClasses(packageRevision)
-          ? operationFloor !== BOOKING_CLASS_OPERATION_READER
-          : hasTransitionGuards(packageRevision)
-            ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
-            : lineTotalsReaderFloors(packageRevision)?.chained
-              ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-              : hasOpenItemPostings(packageRevision)
-                ? operationFloor !== OPEN_ITEM_POSTING_READER
-                : declaresDocumentTaxes(packageRevision)
-                  ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-                  : lineTransitionGuards(packageRevision).size > 0
-                    ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-                    : hasDocumentPosting(packageRevision)
-                      ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-                      : declaresOpenItems(packageRevision)
-                        ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                        : lineTotalsRaiseOperationFloor(packageRevision)
-                          ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                          : hasRecordTemplateBinding(packageRevision)
-                            ? operationFloor !==
-                              RECORD_TEMPLATE_OPERATION_READER
-                            : hasBookingOperations(packageRevision)
+    // X30 (X17): a declared capability move tops it, then the move approval.
+    (declaresCapabilityMoves(packageRevision)
+      ? operationFloor !== CAPABILITY_MOVE_OPERATION_READER
+      : declaresMoveApprovals(packageRevision)
+        ? operationFloor !== MOVE_APPROVAL_OPERATION_READER
+        : lineTotalsReaderFloors(packageRevision)?.dateMaths
+          ? operationFloor !== DATE_MATHS_OPERATION_READER
+          : hasBookingClasses(packageRevision)
+            ? operationFloor !== BOOKING_CLASS_OPERATION_READER
+            : hasTransitionGuards(packageRevision)
+              ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
+              : lineTotalsReaderFloors(packageRevision)?.chained
+                ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+                : hasOpenItemPostings(packageRevision)
+                  ? operationFloor !== OPEN_ITEM_POSTING_READER
+                  : declaresDocumentTaxes(packageRevision)
+                    ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+                    : lineTransitionGuards(packageRevision).size > 0
+                      ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+                      : hasDocumentPosting(packageRevision)
+                        ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                        : declaresOpenItems(packageRevision)
+                          ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                          : lineTotalsRaiseOperationFloor(packageRevision)
+                            ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                            : hasRecordTemplateBinding(packageRevision)
                               ? operationFloor !==
-                                bookingReaderFloor(packageRevision)
-                              : declaredRules &&
-                                operationFloor !==
-                                  requiredFormulaValidationOperationReader(
-                                    declaredRules,
-                                  )) ||
+                                RECORD_TEMPLATE_OPERATION_READER
+                              : hasBookingOperations(packageRevision)
+                                ? operationFloor !==
+                                  bookingReaderFloor(packageRevision)
+                                : declaredRules &&
+                                  operationFloor !==
+                                    requiredFormulaValidationOperationReader(
+                                      declaredRules,
+                                    )) ||
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
     // X12: the derived-total reader tops the query ladder.
