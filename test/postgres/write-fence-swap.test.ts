@@ -12,7 +12,7 @@
  *  (F4) the swap commits and its acknowledgment is lost, and the kernel
  *       stays unreachable through the retries: Customize reports the outcome
  *       as UNCONFIRMED, never "Nothing was switched yet", and the same change
- *       settles once the kernel is reachable again.
+ *       reports the committed verification status once the kernel is reachable.
  */
 import assert from 'node:assert/strict';
 import { createServer, connect, type Socket } from 'node:net';
@@ -47,14 +47,19 @@ import {
 } from '../helpers/write-fence-race.js';
 
 /**
- * A TCP proxy to PostgreSQL that, on the connection whose transaction moved
- * the pointer, forwards the COMMIT and never delivers its answer; from then on
- * every connection through it is cut (the kernel stays unreachable).
+ * Forward the selected transaction's COMMIT, then drop its reply and cut all
+ * subsequent connections through the proxy.
  */
-async function withSwapAcknowledgmentLost<T>(
+async function withAcknowledgmentLost<T>(
   port: number,
+  phase: 'swap' | 'verification',
   run: (proxyPort: number, cut: () => boolean) => Promise<T>,
 ): Promise<T> {
+  const marker = Buffer.from(
+    phase === 'swap'
+      ? 'UPDATE platform.active_release_pointers'
+      : 'INSERT INTO platform.release_activation_verification_receipts',
+  );
   let cut = false;
   const sockets = new Set<Socket>();
   const server = createServer((downstream) => {
@@ -67,7 +72,7 @@ async function withSwapAcknowledgmentLost<T>(
     }
     const upstream = connect(port, '127.0.0.1');
     upstream.on('error', () => downstream.destroy());
-    let swapping = false;
+    let selected = false;
     let dropping = false;
     downstream.on('data', (chunk: Buffer) => {
       if (cut && !dropping) {
@@ -75,11 +80,8 @@ async function withSwapAcknowledgmentLost<T>(
         upstream.destroy();
         return;
       }
-      if (
-        chunk.includes(Buffer.from('UPDATE platform.active_release_pointers'))
-      )
-        swapping = true;
-      if (swapping && chunk.includes(Buffer.from('COMMIT'))) {
+      if (chunk.includes(marker)) selected = true;
+      if (selected && chunk.includes(Buffer.from('COMMIT'))) {
         cut = true;
         dropping = true;
       }
@@ -244,10 +246,19 @@ test(
                     settled.ok,
                     `the same change did not settle once the migration finished: ${String(codeOf(settled))}`,
                   );
-                  assert.deepEqual(
-                    observed,
-                    { ok: true, value: 'SWAPPED' },
+                  assert.ok(
+                    observed.ok &&
+                      observed.value !== 'NOT_SWAPPED' &&
+                      observed.value.status === 'SWAPPED_VERIFY_PENDING',
                     'the evidence reader missed the receipt committed while it waited',
+                  );
+                  assert.equal(
+                    observed.value.activationAttemptId,
+                    behindMigration.activationAttemptId,
+                  );
+                  assert.equal(
+                    observed.value.releaseId,
+                    behindMigration.change.releaseId,
                   );
                 },
               );
@@ -256,138 +267,147 @@ test(
             }
             assert.equal(await fence(), before + 1);
 
-            // G2: the swap acknowledgment and all same-attempt activation
-            // retries are lost. Only the receipt read can reach the kernel.
-            const proven = await createOnly('daily_rate');
-            const beforeProven = await fence();
-            await withSwapAcknowledgmentLost(
-              Number(connection.port),
-              async (proxyPort, cut) => {
-                const disconnected = new pg.Pool({
-                  ...connection,
-                  host: '127.0.0.1',
-                  port: proxyPort,
-                  user: 'north_star_runtime',
-                });
-                disconnected.on('error', () => undefined);
-                disconnected.on('connect', (client) =>
-                  client.on('error', () => undefined),
-                );
-                let sawReceipt = false;
-                const retrying = await openCustomizeService({
-                  databaseUrl,
-                  tenantSlug: 'write-fence-swap',
-                  compiledApplication: compiledApplication as never,
-                  activationKernel: (runtimePool) =>
-                    new (class extends PostgresReleaseActivationService {
-                      override async readSwapEvidence(
-                        ...args: Parameters<
-                          PostgresReleaseActivationService['readSwapEvidence']
-                        >
-                      ) {
-                        const evidence =
-                          await new PostgresReleaseActivationService(
-                            runtimePool,
-                          ).readSwapEvidence(...args);
-                        sawReceipt = evidence === 'SWAPPED';
-                        assert.equal(
-                          args[1].activationAttemptId,
-                          proven.activationAttemptId,
-                        );
-                        // An actual same-ID retry over the cut connection cannot
-                        // confirm; the durable receipt is still decisive.
-                        const retry = await super.activate(...args);
-                        assert.equal(retry.status, 'RECONCILING');
-                        return evidence;
-                      }
-                    })(disconnected),
-                });
-                try {
-                  const outcome = await retrying.service.activate(
-                    proven.change.patchId,
-                  );
-                  assert.ok(
-                    cut() && sawReceipt,
-                    'the lost-ack recovery never saw its swap receipt',
-                  );
-                  assert.deepEqual(outcome, {
-                    status: 'activated',
-                    releaseId: proven.change.releaseId,
-                    releaseRoot: proven.change.releaseRoot,
-                  });
-                  assert.equal(await fence(), beforeProven + 1);
-                } finally {
-                  await retrying.close();
-                  await disconnected.end();
-                }
-              },
-            );
-            // (F4) the swap commits; its acknowledgment is lost and the
-            // kernel stays unreachable through every retry.
-            const lostAcknowledgment = await createOnly('days');
-            const beforeLost = await fence();
-            await withSwapAcknowledgmentLost(
-              Number(connection.port),
-              async (proxyPort, cut) => {
-                const proxied = new pg.Pool({
-                  host: '127.0.0.1',
-                  port: proxyPort,
-                  database: String(connection.database),
-                  user: 'north_star_runtime',
-                  max: 2,
-                });
-                proxied.on('error', () => undefined);
-                proxied.on('connect', (client) => {
-                  client.on('error', () => undefined);
-                });
-                const unreachable = await openCustomizeService({
-                  databaseUrl,
-                  tenantSlug: 'write-fence-swap',
-                  compiledApplication: compiledApplication as never,
-                  activationKernel: () =>
-                    new PostgresReleaseActivationService(proxied),
-                });
-                try {
-                  const reported = await settle(
-                    unreachable.service.activate(
-                      lostAcknowledgment.change.patchId,
-                    ),
-                  );
-                  assert.ok(cut(), 'the swap never reached its commit');
-                  assert.notEqual(
-                    codeOf(reported),
-                    'CUSTOMIZE_ACTIVATION_WAITING',
-                    `a committed swap was reported as "Nothing was switched yet": ${JSON.stringify(reported)}`,
-                  );
-                  assert.equal(
-                    codeOf(reported),
-                    'CUSTOMIZE_ACTIVATION_UNCONFIRMED',
-                    JSON.stringify(reported),
-                  );
-                  assert.match(
-                    (reported as { error: Error }).error.message,
-                    /^We could not confirm whether the switch happened; checking again/u,
-                  );
-                } finally {
-                  await unreachable.close();
-                  await proxied.end().catch(() => undefined);
-                }
-              },
-            );
-            // The swap did commit: the operator was right not to be told
-            // otherwise. The same change, activated again, settles.
-            for (let i = 0; i < 50 && (await fence()) === beforeLost; i += 1)
-              await new Promise((resolve) => setTimeout(resolve, 100));
-            assert.equal(await fence(), beforeLost + 1);
-            assert.deepEqual(
-              await service.activate(lostAcknowledgment.change.patchId),
-              {
+            for (const { phase, readable, field } of [
+              { phase: 'verification', readable: true, field: 'daily_rate' },
+              { phase: 'swap', readable: true, field: 'discount' },
+              { phase: 'swap', readable: false, field: 'days' },
+            ] as const) {
+              const { change, activationAttemptId } = await createOnly(field);
+              const beforeLost = await fence();
+              const expected = {
                 status: 'activated',
-                releaseId: lostAcknowledgment.change.releaseId,
-                releaseRoot: lostAcknowledgment.change.releaseRoot,
-              },
-              'the lost acknowledgment did not recover the exact approved release',
-            );
+                releaseId: change.releaseId,
+                releaseRoot: change.releaseRoot,
+              };
+              await withAcknowledgmentLost(
+                Number(connection.port),
+                phase,
+                async (proxyPort, cut) => {
+                  const disconnected = new pg.Pool({
+                    ...connection,
+                    host: '127.0.0.1',
+                    port: proxyPort,
+                    user: 'north_star_runtime',
+                  });
+                  disconnected.on('error', () => undefined);
+                  disconnected.on('connect', (client) =>
+                    client.on('error', () => undefined),
+                  );
+                  let sawReceipt = false;
+                  const retrying = await openCustomizeService({
+                    databaseUrl,
+                    tenantSlug: 'write-fence-swap',
+                    compiledApplication: compiledApplication as never,
+                    activationKernel: (runtimePool) =>
+                      readable
+                        ? new (class extends PostgresReleaseActivationService {
+                            override async readSwapEvidence(
+                              ...args: Parameters<
+                                PostgresReleaseActivationService['readSwapEvidence']
+                              >
+                            ) {
+                              const evidence =
+                                await new PostgresReleaseActivationService(
+                                  runtimePool,
+                                ).readSwapEvidence(...args);
+                              sawReceipt = evidence !== 'NOT_SWAPPED';
+                              assert.equal(
+                                args[1].activationAttemptId,
+                                activationAttemptId,
+                              );
+                              // G2: a later connection loss on the same ID cannot
+                              // discard the receipt just read.
+                              const retry = await super.activate(...args);
+                              assert.equal(retry.status, 'RECONCILING');
+                              return evidence;
+                            }
+                          })(disconnected)
+                        : new PostgresReleaseActivationService(disconnected),
+                  });
+                  try {
+                    const reported = await settle(
+                      retrying.service.activate(change.patchId),
+                    );
+                    assert.ok(cut(), `the ${phase} never reached its commit`);
+                    if (!readable) {
+                      assert.notEqual(
+                        codeOf(reported),
+                        'CUSTOMIZE_ACTIVATION_WAITING',
+                        `a committed swap was reported as "Nothing was switched yet": ${JSON.stringify(reported)}`,
+                      );
+                      assert.equal(
+                        codeOf(reported),
+                        'CUSTOMIZE_ACTIVATION_UNCONFIRMED',
+                      );
+                      assert.match(
+                        (reported as { error: Error }).error.message,
+                        /^We could not confirm whether the switch happened; checking again/u,
+                      );
+                    } else {
+                      assert.ok(
+                        sawReceipt,
+                        'the lost-ack recovery never saw its swap receipt',
+                      );
+                      if (phase === 'verification')
+                        assert.deepEqual(
+                          reported,
+                          { ok: true, value: expected },
+                          'the lost verification acknowledgment did not return the receipted release',
+                        );
+                      else
+                        assert.equal(
+                          codeOf(reported),
+                          'CUSTOMIZE_ACTIVATION_UNVERIFIED',
+                        );
+                    }
+                  } finally {
+                    await retrying.close();
+                    await disconnected.end();
+                  }
+                },
+              );
+              // Retry the same patch through a healthy connection. The receipts
+              // for this attempt must already justify the answer.
+              const receipts = await pool.query(
+                `SELECT swap.activated_release_id, release.content_hash, verification.status
+                 FROM platform.release_activation_swap_receipts AS swap
+                 LEFT JOIN platform.release_activation_verification_receipts AS verification
+                   USING (tenant_id, environment_id, activation_attempt_id, pointer_id, activated_release_id, fence)
+                 JOIN platform.tenant_releases AS release
+                   ON (release.tenant_id, release.environment_id, release.release_id) =
+                      (swap.tenant_id, swap.environment_id, swap.activated_release_id)
+                WHERE swap.tenant_id = $1 AND swap.environment_id = $2 AND swap.activation_attempt_id = $3`,
+                [tenantId, environmentId, activationAttemptId],
+              );
+              assert.deepEqual(receipts.rows, [
+                {
+                  activated_release_id: change.releaseId,
+                  content_hash: change.releaseRoot,
+                  status: phase === 'verification' ? 'SWAPPED_VERIFIED' : null,
+                },
+              ]);
+              if (phase === 'verification') {
+                assert.deepEqual(
+                  await service.activate(change.patchId),
+                  expected,
+                );
+                // A verified successor must not supply its IDs for an earlier patch.
+                assert.deepEqual(
+                  await service.activate(behindMigration.change.patchId),
+                  {
+                    status: 'activated',
+                    releaseId: behindMigration.change.releaseId,
+                    releaseRoot: behindMigration.change.releaseRoot,
+                  },
+                );
+              } else {
+                await assert.rejects(service.activate(change.patchId), {
+                  code: 'CUSTOMIZE_ACTIVATION_UNVERIFIED',
+                });
+                if (readable) await service.recover(); // Verify explicitly before drafting the next case.
+              }
+              assert.equal(await fence(), beforeLost + 1);
+            }
           } finally {
             await opened.close();
           }

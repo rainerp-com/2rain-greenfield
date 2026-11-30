@@ -536,7 +536,7 @@ export class PostgresReleaseActivationService {
   async readSwapEvidence(
     context: TrustedRequestContext,
     command: ActivateReleaseCommand,
-  ): Promise<'SWAPPED' | 'NOT_SWAPPED'> {
+  ): Promise<ActivationKernelResult | 'NOT_SWAPPED'> {
     assertTrustedRequestContext(context);
     assertAttemptIdentity(command.activationAttemptId);
     return this.#transaction(
@@ -553,9 +553,23 @@ export class PostgresReleaseActivationService {
         assertExecutionPrincipal(context, record);
         // A swap can commit while loadAttemptRecord waits on the attempt.
         // This separate statement takes its snapshot after that lock returns.
-        return (await loadSwapReceipt(client, command.activationAttemptId))
-          ? 'SWAPPED'
-          : 'NOT_SWAPPED';
+        const receipt = await loadSwapReceipt(
+          client,
+          command.activationAttemptId,
+        );
+        if (!receipt) return 'NOT_SWAPPED';
+        const verification = await loadVerification(
+          client,
+          command.activationAttemptId,
+        );
+        if (
+          verification &&
+          verification.pointer_id === receipt.pointer_id &&
+          verification.activated_release_id === receipt.activated_release_id &&
+          verification.fence === receipt.fence
+        )
+          return resultFromVerification(context, record, verification);
+        return resultFromReceipt(context, receipt);
       }),
     );
   }

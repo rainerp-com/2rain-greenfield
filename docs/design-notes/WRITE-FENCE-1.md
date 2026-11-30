@@ -116,17 +116,15 @@ REPEATABLE READ.
 `lock_timeout = 5s` (transaction-local) is the swap's first statement. A timeout
 is `55P03`, already resumable: the attempt stays non-terminal, nothing is
 swapped, the kernel answers `RECONCILING`/retryable and keeps the durable
-five-minute age alarm. Customize retries `activate` with the SAME attempt id at
-250/500/1000/2000 ms. RECONCILING also answers a swap that committed and whose
-acknowledgment was lost (F4), so Customize then reads the attempt's durable
-record (`readSwapEvidence` locks the attempt at asserted READ COMMITTED, then
-reads its receipt in a later statement): only a record with no swap receipt refuses
-`CUSTOMIZE_ACTIVATION_WAITING` ("Waiting for in-flight changes to finish.
-Nothing was switched yet; activate this change again in a moment."). A swap
-receipt identifies the switched attempt. Customize finishes verification of that
-attempt on its scoped runtime connection. Only an unreadable record refuses `CUSTOMIZE_ACTIVATION_UNCONFIRMED` ("We could
-not confirm whether the switch happened; checking again. ..."). Activating the
-same change again reuses the approval's attempt id.
+five-minute age alarm. After a retryable result, Customize reads the attempt at
+asserted READ COMMITTED. It locks the attempt before reading the swap and
+verification receipts. With no swap receipt, it retries the same attempt with
+250/500/1000/2000 ms backoff and reports `CUSTOMIZE_ACTIVATION_WAITING` when
+those retries are exhausted. An unreadable record is read again with backoff
+and reports `CUSTOMIZE_ACTIVATION_UNCONFIRMED` if it stays unreadable.
+A swap without successful verification for that attempt and generation reports
+`CUSTOMIZE_ACTIVATION_UNVERIFIED`. A verified swap returns its release ID and
+root. Recovery can explicitly verify a pending swap.
 
 ## Refusal and its mapping
 

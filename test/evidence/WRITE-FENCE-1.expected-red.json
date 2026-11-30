@@ -250,6 +250,24 @@
           "expected": "the evidence reader missed the receipt committed while it waited"
         }
       ]
+    },
+    {
+      "name": "wf1-g3-verified-swap-reported-unverified",
+      "claim": "When a verification commit loses its acknowledgment, the retry returns the release ID and root proved by the matching attempt's swap and successful verification receipts.",
+      "file": "packages/postgres-provider/src/release-activation-service.ts",
+      "original": "          verification &&\n          verification.pointer_id === receipt.pointer_id &&",
+      "replacement": "          verification &&\n          verification.status !== 'SWAPPED_VERIFIED' &&\n          verification.pointer_id === receipt.pointer_id &&",
+      "test": {
+        "files": ["test/postgres/write-fence-swap.test.ts"],
+        "namePattern": "a swap behind a migration lock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/write-fence-swap.test.ts",
+          "name": "WRITE-FENCE-1 fix round: a swap behind a migration lock rolls back at once, and a swap whose acknowledgment was lost is reported unconfirmed",
+          "expected": "the lost verification acknowledgment did not return the receipted release"
+        }
+      ]
     }
   ]
 }

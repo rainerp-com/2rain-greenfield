@@ -2296,8 +2296,11 @@ export class PostgresCustomizationService {
         // Already live, and `#locked` has proved its activation verified and
         // set the scopes to it (review R2): a cut-off activation is finished.
         return Object.freeze({
-          releaseId: active.releaseId,
-          releaseRoot: active.releaseRoot,
+          releaseId: record.resultingReleaseId,
+          releaseRoot:
+            'resultingReleaseRoot' in record
+              ? record.resultingReleaseRoot
+              : active.releaseRoot,
           status: 'activated' as const,
         });
       }
@@ -2636,47 +2639,44 @@ export class PostgresCustomizationService {
     // in-flight changes comes back RECONCILING (retryable, nothing swapped).
     // Retry the SAME attempt with backoff; the kernel's durable age alarm
     // stays the operator's signal if it never settles.
-    let activated = await activateWithExactSwapTrigger(
-      admin,
-      kernel,
-      system,
-      activationAttemptId,
-    ).catch(refuseStoredComputationOnRows);
-    for (const delay of SWAP_RETRY_BACKOFF_MILLISECONDS) {
-      if (activated.status !== 'RECONCILING' || !activated.retryable) break;
-      await new Promise((resolve) => setTimeout(resolve, delay));
-      activated = await activateWithExactSwapTrigger(
+    const activate = () =>
+      activateWithExactSwapTrigger(
         admin,
         kernel,
         system,
         activationAttemptId,
       ).catch(refuseStoredComputationOnRows);
-    }
-    if (activated.status === 'RECONCILING' && activated.retryable) {
-      // Fix round F4: RECONCILING also answers a swap that committed and whose
-      // acknowledgment was lost. "Nothing was switched" only on proof: the
-      // durable record of this SAME attempt shows no swap receipt. A durable
-      // swap is resumed with the same attempt (its receipt is returned and
-      // verified); anything unreadable is unconfirmed.
+    let activated = await activate();
+    const backoff = SWAP_RETRY_BACKOFF_MILLISECONDS.values();
+    while (activated.status === 'RECONCILING' && activated.retryable) {
+      // The lost reply may belong to either commit. Only resubmit the swap
+      // after its attempt lock and receipts prove that it did not commit.
       const evidence = await kernel
         .readSwapEvidence(system, { activationAttemptId })
         .catch(() => 'UNREADABLE' as const);
-      if (evidence === 'NOT_SWAPPED')
-        throw new CustomizationServiceRefusal(
-          'CUSTOMIZE_ACTIVATION_WAITING',
-          'Waiting for in-flight changes to finish. Nothing was switched yet; activate this change again in a moment.',
-        );
-      if (evidence === 'UNREADABLE')
+      if (typeof evidence !== 'string') {
+        if (evidence.status !== 'SWAPPED_VERIFIED')
+          throw new CustomizationServiceRefusal(
+            'CUSTOMIZE_ACTIVATION_UNVERIFIED',
+            'The current swap requires verification or recovery.',
+          );
+        activated = evidence;
+        break;
+      }
+      const delay = backoff.next();
+      if (delay.done) {
+        if (evidence === 'NOT_SWAPPED')
+          throw new CustomizationServiceRefusal(
+            'CUSTOMIZE_ACTIVATION_WAITING',
+            'Waiting for in-flight changes to finish. Nothing was switched yet; activate this change again in a moment.',
+          );
         throw new CustomizationServiceRefusal(
           'CUSTOMIZE_ACTIVATION_UNCONFIRMED',
           'We could not confirm whether the switch happened; checking again. Activate this change again in a moment to see its outcome.',
         );
-      // The attempt already switched. Finish its verification through the
-      // scoped runtime connection, as recover() does. Resubmitting the swap
-      // here could lose another acknowledgment and discard the known outcome.
-      activated = await new PostgresReleaseActivationService(
-        this.connection.runtimePool,
-      ).verifyActivation(system, { activationAttemptId });
+      }
+      await new Promise((resolve) => setTimeout(resolve, delay.value));
+      if (evidence === 'NOT_SWAPPED') activated = await activate();
     }
     if (activated.status !== 'SWAPPED_VERIFIED') {
       throw new CustomizationServiceRefusal(
