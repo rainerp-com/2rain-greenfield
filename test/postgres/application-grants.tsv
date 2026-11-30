@@ -8,6 +8,15 @@ north_star_fulfillment_projection_writer	north_star_internal.semantic_aggregate_
 north_star_fulfillment_projection_writer	north_star_internal.semantic_aggregate_anchors	INSERT	*	Inherited from the module runtime for companion inventory posting.
 north_star_fulfillment_projection_writer	north_star_internal.semantic_aggregate_anchors	SELECT	*	Inherited from the module runtime for companion inventory posting.
 north_star_fulfillment_projection_writer	north_star_internal.semantic_aggregate_generations	SELECT	*	Inherited from the module runtime for companion inventory posting.
+north_star_identity	platform.contact_accounts	SELECT	*	Verify a named contact on the isolated identity connection.
+north_star_identity	platform.contact_ceremonies	INSERT	*	Verify a named contact on the isolated identity connection.
+north_star_identity	platform.contact_ceremonies	SELECT	*	Verify a named contact on the isolated identity connection.
+north_star_identity	platform.contact_ceremonies	UPDATE	consumed_at	Verify a named contact on the isolated identity connection.
+north_star_identity	platform.contact_credentials	SELECT	*	Verify a named contact on the isolated identity connection.
+north_star_identity	platform.contact_credentials	UPDATE	sign_count	Verify a named contact on the isolated identity connection.
+north_star_identity	platform.contact_enrollments	SELECT	*	Verify a named contact on the isolated identity connection.
+north_star_identity	platform.contact_grants	SELECT	*	Verify a named contact on the isolated identity connection.
+north_star_identity	platform.contact_realms	SELECT	*	Verify a named contact on the isolated identity connection.
 north_star_identity	platform.staff_accounts	INSERT	*	Maintain staff authentication state and audit evidence on the identity connection.
 north_star_identity	platform.staff_accounts	SELECT	*	Maintain staff authentication state and audit evidence on the identity connection.
 north_star_identity	platform.staff_accounts	UPDATE	decisions_after,status	Maintain staff authentication state and audit evidence on the identity connection.
