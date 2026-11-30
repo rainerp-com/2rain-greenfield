@@ -50,6 +50,7 @@ const suiteDefinitions = [
       'test/unit/customization-ai-draft-slice2.test.ts',
       'test/unit/customization-ai-draft.test.ts',
       'test/unit/customization-board.test.ts',
+      'test/unit/customization-calendar.test.ts',
       'test/unit/customization-display-limits.test.ts',
       'test/unit/customization-map.test.ts',
       'test/unit/customization-sandbox-step-cache.test.ts',

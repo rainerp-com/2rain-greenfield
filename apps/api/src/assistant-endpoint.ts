@@ -314,7 +314,11 @@ export function createAssistantEndpoint(
         response.end();
         return true;
       }
-      const screen = screenOf(body.screen);
+      const claimed = screenOf(body.screen);
+      const screen =
+        claimed && typeof body.page === 'string' && body.page.length <= 2000
+          ? { ...claimed, search: body.page }
+          : claimed;
       // The page's company, proved for this person now (X9). A conversation
       // stays in the company it opened in: a page in another company starts
       // a new one.

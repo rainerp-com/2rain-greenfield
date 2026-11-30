@@ -1778,6 +1778,35 @@ export async function runBuildCase(
         if (!found) result.reasons.push('no new board view on the list');
       }
     }
+    if (expect.outcome === 'calendar' && result.activated) {
+      const before = new Set(
+        boardsBefore.calendars?.flatMap((target) =>
+          target.views.map((view) => view.surfaceId),
+        ),
+      );
+      const after = await opened.service.targets();
+      const found = (after.calendars ?? []).some(
+        (target) =>
+          localOf(target.frame.entityId) === expect.entity &&
+          target.views.some(({ surfaceId, lifecycle, body }) => {
+            const source = body.sources[0];
+            return (
+              !before.has(surfaceId) &&
+              lifecycle === 'active' &&
+              source.kind === 'point' &&
+              localOf(source.fieldId) === expect.pointField &&
+              body.axis.kind === 'iana' &&
+              body.axis.zone === expect.zone
+            );
+          }),
+      );
+      result.e2e = found;
+      result.behaviour = found;
+      if (!found)
+        result.reasons.push(
+          'no new calendar with the requested field and zone',
+        );
+    }
     if (expect.outcome === 'report') {
       if (result.activated) {
         const after = await opened.service.targets();

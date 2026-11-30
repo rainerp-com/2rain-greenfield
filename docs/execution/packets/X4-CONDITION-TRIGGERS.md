@@ -1,12 +1,12 @@
 # X4-CONDITION-TRIGGERS — a workflow fires when a condition on a record turns true
 
-Status: BUILT (pre-tenant). The `conditionOnRecord` trigger supports `once` and `eachTimeTurnsTrue` over a company record’s own stored fields. Reader rung 75 and migration 0098 apply.
+Status: BUILT (pre-tenant). The `conditionOnRecord` trigger supports `once` and `eachTimeTurnsTrue` over a company record’s own stored fields. Reader rung 76 and migration 0098 apply.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46494129937
 
 | Packet item | Result |
 | --- | --- |
 | Earlier rounds | Forward replay, visible gaps, company-scoped attribution and deferred-start admission are in place. The merge picks up the reviewed restricted worker UPDATE grant in main’s migration 0097 ([X4 date triggers, PR #164](https://github.com/rainerp-com/2rain-greenfield/pull/164)). [Earlier claims, evidence, scope and outstanding work](https://github.com/rainerp-com/2rain-greenfield/blob/c6362d344a26b6e9b7a900807c2de99b9c0e2a12/docs/execution/packets/X4-CONDITION-TRIGGERS.md) |
-| Merge reconciliation | Main’s move guards and filtered aggregate rules keep their validation behavior. Five inherited workflow controls now target the live statements in 0098. The ten condition SQL controls are classified without new pins. |
+| Merge reconciliation | Main’s move guards and filtered aggregate rules keep their validation behavior. Five inherited workflow controls now target the live statements in 0098. The ten condition SQL controls are classified without new pins. The condition reader moved to 76 after calendar PR #172 landed with rung 75. |
 | PostgreSQL CI | The condition test runs in the composed-application job, which starts with 8½ minutes of baseline work. Adding its measured 12 minutes to the 27-minute commercial job would exceed the 30-minute limit. |
 | Merge gates | TypeScript, ESLint and all 13 live-target checks passed locally. CI regenerated the base schema snapshot and reproduced the fresh-tenant replay snapshot byte for byte. Full CI passed on `1644a6fe6003d93bf379bc538aa1b17dada3b66e`. [Snapshot evidence](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46493122424) |
 | Fix round 3 (X4C-check2): K1 | Code tip `554211f4e0dc8ed8f4927547daeda8bf63acfdd4`, PostgreSQL test and files evidence at `208efc51b0cb2fc70a1023c2ac4b9e5f4d13080a`. A documented blank reading with a threshold of 500 leaves a false cursor and no gap. A documented reading of 600 at revision 2 produces exactly one edge attributed to that write, with or without an intervening poll. |

@@ -36,7 +36,7 @@ export const SCHEDULED_FIELD_EVENT_TYPE =
  * scripts/renumber-rungs.mjs. Whether a release uses the member is read from
  * its declaration (a trigger of that kind), never from an exact floor.
  */
-export const CONDITION_TRIGGER_READER = 75;
+export const CONDITION_TRIGGER_READER = 76;
 /** The platform event type a conditionOnRecord definition persists. */
 export const CONDITION_TRUE_EVENT_TYPE =
   'northstar.runtime:event.record-condition-true';

@@ -37,6 +37,10 @@ import {
   checkCreateTimeLinks,
 } from './apply.js';
 import { authoringRuleLines } from './authoring-rules.js';
+import {
+  CalendarChoicesSchema,
+  draftCalendarRevision,
+} from './calendar-revision.js';
 import { defaultBoardChoices, draftBoardRevision } from './board-revision.js';
 import { calculatedDisplayDraft } from './calculated-display-draft.js';
 import {
@@ -452,6 +456,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
         groups: t.groups,
         dates: t.dates,
         savedViews: t.savedViews,
+      }),
+    ),
+    'Calendar collections (List, record type, source fields and key facts):',
+    ...(targets.calendars ?? []).map((t) =>
+      JSON.stringify({
+        surface: t.frame.listSurfaceId,
+        entity: t.frame.entityId,
+        points: t.points,
+        facts: t.facts,
       }),
     ),
     'Board collections (list surface, stages, moves by operation ID, facts by field ID):',
@@ -1148,6 +1161,22 @@ function convertMember(
       return [presentationMember(local().presentation ?? [], input)];
     case 'addPopupActionRevision':
       return [popupCommand(base.popupActions ?? [], req.button)];
+    case 'addCalendarViewRevision': {
+      const t = local().calendars?.find((t) =>
+        req.surface
+          ? t.frame.listSurfaceId === req.surface
+          : t.frame.entityId === req.entity,
+      );
+      if (!t || typeof req.label !== 'string')
+        throw new Error('Choose a Calendar collection and view name.');
+      return [
+        draftCalendarRevision(
+          t,
+          req.label,
+          CalendarChoicesSchema.parse(req.choices),
+        ),
+      ];
+    }
     case 'addBoardViewRevision':
       return [boardMember(req, local())];
     case 'addAddressField': {
