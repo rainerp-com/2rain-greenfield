@@ -38,11 +38,11 @@ import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 // reads children through a link. An older reader parses the rollup exactly
 // and refuses the unknown keys, but the floor names the requirement.
 export const FILTERED_AGGREGATE_QUERY_READER = 10;
-// Operation catalog reader 18 (G13): a child write on an aggregated link (or
+// Operation catalog reader 20 (G13): a child write on an aggregated link (or
 // a child transition under a filtered aggregate) locks its parent, and a
 // validation reads an aggregate. An older reader refuses a link as "not a
 // parent-scoped relation" and does not lock a transition.
-export const FILTERED_AGGREGATE_OPERATION_READER = 18;
+export const FILTERED_AGGREGATE_OPERATION_READER = 20;
 
 type PackageV6 = Extract<
   VersionedNormalizedApplicationPackage,

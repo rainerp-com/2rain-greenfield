@@ -98,9 +98,9 @@ test('G13 binder: a windowed sum pins both ends with their shift and inclusion; 
   assert.equal(longest.precision, 18);
 });
 
-test('G13 floors: a widened aggregate takes query reader 10 and operation reader 18, above X12 and X7', () => {
+test('G13 floors: a widened aggregate takes query reader 10 and operation reader 20, above X12 and X7', () => {
   assert.equal(FILTERED_AGGREGATE_QUERY_READER, 10);
-  assert.equal(FILTERED_AGGREGATE_OPERATION_READER, 18);
+  assert.equal(FILTERED_AGGREGATE_OPERATION_READER, 20);
   const floors = lineTotalsReaderFloors(
     normalizeApplicationPackage(workOrderAuthored()),
   );

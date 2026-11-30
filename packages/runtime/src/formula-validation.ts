@@ -37,9 +37,7 @@ export const MALFORMED_AGGREGATE_VALUE = Object.freeze({
   malformed: true,
 } as const);
 export type ValidationAggregateValue =
-  | string
-  | null
-  | typeof MALFORMED_AGGREGATE_VALUE;
+  string | null | typeof MALFORMED_AGGREGATE_VALUE;
 
 interface RuleRefusal {
   readonly ruleId: string;

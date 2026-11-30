@@ -2380,7 +2380,7 @@ export function lineTotalsReaderFloors(
   // date-times, takes operation reader 19 (it tops the ladder).
   const dateMaths = binding.dateMaths || comparesDateTimes(definition);
   // G13: a widened aggregate tops the query ladder (reader 10); it, or a
-  // validation reading any total, tops the operation ladder (reader 18).
+  // validation reading any total, tops the operation ladder (reader 20).
   const aggregateGates =
     binding.filteredAggregates || validatesAggregates(definition);
   return {
