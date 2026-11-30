@@ -249,17 +249,26 @@ test(
               if (previous) fragment.set('predecessor', previous);
               if (action === 'revoke') {
                 await attending.page.goto(recordUrl.href);
-                const activity = attending.page
-                  .getByRole('list')
+                const activity = attending.page.getByRole('region', {
+                  name: 'Customer access',
+                });
+                const access = activity
+                  .getByRole('listitem')
                   .filter({ hasText: 'Update released for delivery' });
-                await activity
-                  .getByText(/Morgan Ellison/)
-                  .first()
-                  .waitFor();
+                await access.waitFor();
+                assert.match(await access.innerText(), /Morgan Ellison/u);
+                assert.ok(
+                  (await access.innerText()).includes(f.publication.versionId),
+                );
                 const revoke = attending.page.getByRole('link', {
                   name: 'Revoke invitation',
                   exact: true,
                 });
+                if (!(await revoke.isVisible())) {
+                  await attending.page
+                    .getByLabel('More record actions', { exact: true })
+                    .click();
+                }
                 const target = new URL((await revoke.getAttribute('href'))!);
                 assert.equal(target.origin, staffOrigin);
                 assert.equal(

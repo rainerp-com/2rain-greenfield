@@ -413,7 +413,7 @@ const surfaceSlotRegistry: Readonly<Record<string, SurfaceSlotRegistration>> =
           refuse: 'Access refused',
         };
         return (
-          '<section><h2>Customer access</h2><ol>' +
+          '<section class="panel data-panel" aria-label="Customer access"><h2>Customer access</h2><ol>' +
           events
             .map(
               (e) =>
