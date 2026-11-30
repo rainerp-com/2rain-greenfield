@@ -19,15 +19,14 @@ import {
 
 test('Two independently named record groups compile executed coupled witnesses', () => {
   const { authored, bindings } = measuredFixture();
-  const normalized = normalizeApplicationPackage(
-    VersionedAuthoredApplicationPackageSchema.parse({
-      ...authored,
-      package: { ...authored.package, provenance: 'firstParty' },
-    }),
-  );
+  const definition = VersionedAuthoredApplicationPackageSchema.parse({
+    ...authored,
+    package: { ...authored.package, provenance: 'firstParty' },
+  });
+  assert.equal(definition.languageVersion, 'v6');
+  const normalized = normalizeApplicationPackage(definition);
   assert.equal(invalidQuantityEntry(normalized), undefined);
   const priced = structuredClone(normalized);
-  assert.ok(priced.languageVersion === 'v6');
   const fixed = structuredClone(cut);
   delete fixed.owner;
   delete fixed.conversion.ownerRelationId;
