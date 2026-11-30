@@ -459,6 +459,11 @@ const taxableFeeNotes = openItemAuthored().authored as Base;
 const retiredFeeNotes = structuredClone(taxableFeeNotes);
 declaration(retiredFeeNotes, 'entities', 'entityId', FEE_NOTE).lifecycle =
   'retired';
+const flippedFeeNotes = structuredClone(taxableFeeNotes);
+(flippedFeeNotes.openItems as Base[]).find(
+  (i) => i.entityId === FEE_NOTE,
+)!.side = 'credit';
+
 const rulesBase = bookingRuleBase(base);
 const ruleOffers = (b: Base) =>
   customization.customizationTargets(normalizeApplicationPackage(b))
@@ -769,6 +774,21 @@ const cases = {
   },
   // TAX-2: tax on the open-item fixture's fee note replays by its stable
   // entity; a destination that retired the type identifies it.
+  declareOpenItemPosting: {
+    source: taxableFeeNotes,
+    conflict: flippedFeeNotes,
+    change: customization.preparePatchForRecording(
+      patch({
+        kind: 'declareOpenItemPosting',
+        entity: FEE_NOTE,
+        defaultRoleId: 'northstar.ledger:role.revenue',
+        allowedRoleIds: ['northstar.ledger:role.revenue'],
+      }),
+      taxableFeeNotes,
+    ),
+    code: 'INCOMPATIBLE_TYPE',
+    subject: FEE_NOTE,
+  },
   declareDocumentTax: {
     source: taxableFeeNotes,
     conflict: retiredFeeNotes,

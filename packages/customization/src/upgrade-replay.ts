@@ -353,6 +353,27 @@ function applyRefusal(
         observed: { fieldId: collision.fieldId, label: collision.label },
       };
   }
+  if (patch.kind === 'declareOpenItemPosting') {
+    const entity = ids.get(patch.entity);
+    const collision =
+      patch.shape?.lineRoleFieldId &&
+      (target.fields as Member[]).find(
+        (f) =>
+          f.fieldId === patch.shape?.lineRoleFieldId ||
+          ((f.entity as Member)?.targetId === patch.shape?.lineEntityId &&
+            f.label === 'Posting role'),
+      );
+    return {
+      code: collision
+        ? 'FIELD_COLLISION'
+        : entity
+          ? 'INCOMPATIBLE_TYPE'
+          : 'RETIRED_TARGET',
+      subject: collision ? String(collision.fieldId) : patch.entity,
+      expected: patch.shape,
+      observed: outcome.message,
+    };
+  }
   if (patch.kind === 'declareBookingClass' || isBookingRule(patch))
     return {
       code: ids.has(outcome.message) ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',

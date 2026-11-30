@@ -114,7 +114,7 @@
       "name": "template-operation-floor-beside-rules",
       "claim": "The compiler accepts the template operation reader as the floor of a release that also declares a validation rule or a Booking operation.",
       "file": "packages/compiler/src/compiler.ts",
-      "original": ": hasRecordTemplateBinding(\n                                            packageRevision,\n                                          )",
+      "original": ": hasRecordTemplateBinding(packageRevision)",
       "replacement": ": false",
       "test": {
         "files": [

@@ -7,7 +7,7 @@ CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46334
 - Narrow — payables opts in at zero tolerance. A real price difference or a partial invoice cannot post until s2 adds line selection and variance handling.
 - Review focus and X35 ruling — X35 (LEAD-P2) must carry this guard when it moves first-party invoices and bills onto the open-item core and deletes the settlement executor. Keep the operation, Task and posted-figure tests unchanged.
 - Test it yourself — on a received purchase order, open Bill, enter a supplier total one cent above the computed total and submit. Read both figures in the refusal. Enter the exact total on a bill and inspect the posted figures and zero difference.
-- Owed before first tenant — preceding-binary proof for operation reader 26 and the build-mode money and company-isolation hardening read.
+- Owed before first tenant — preceding-binary proof for operation reader 28 and the build-mode money and company-isolation hardening read.
 - checklist: pass
 - Company scope — a bill and its order must belong to the same company. A restricted actor gets byte-identical refusals for foreign and unknown bills.
 - Declaration — payables declares the comparison. The release declaration selects its reader floor and receivables keeps its existing invoice post and Task.

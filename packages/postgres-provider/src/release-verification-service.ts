@@ -1,3 +1,4 @@
+import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import type {
   CompiledDerivedField,
   CompiledResolvedValue,
@@ -883,7 +884,10 @@ export function releaseVerificationBinding(
     if (
       surfaceFloor < WORKFLOW_SURFACE_FLOOR ||
       surfaceFloor <
-        workflowTriggerReaderFloor(workflows.map(({ trigger }) => trigger)) ||
+        workflowTriggerReaderFloor(
+          workflows.map(({ trigger }) => trigger),
+          engineTransitionMoves(operations),
+        ) ||
       workflows.some(
         ({ grants, sdkDigest }) =>
           workflowSdkBindingDigest(grants, operations, queries) !== sdkDigest,

@@ -44,6 +44,8 @@ export interface DocumentPostingRole {
 
 /** What an engine registers: its capability and the roles it reads. */
 export interface DocumentPostingEngine {
+  /** The guarded state update records a transition in the posting transaction. */
+  readonly recordsTransitions?: true;
   readonly capabilityId: string;
   readonly roles: Readonly<Record<string, DocumentPostingRole>>;
 }

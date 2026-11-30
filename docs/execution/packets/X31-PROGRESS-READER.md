@@ -1,4 +1,4 @@
-# X31 PROGRESS-QTY s1b · company-scoped staging reader · migration 0096 · query rung 13
+# X31 PROGRESS-QTY s1b · company-scoped staging reader · migration 0100 · query rung 13
 
 CI tier: pending full
 
@@ -12,4 +12,4 @@ CI tier: pending full
 - SavedDateTime. Parent archive uses the typed source-edit projection and readback. Staging uses the declared exact quantity and unit columns.
 - Paths and SQL. Gateway and direct SQL share the grant and company checks. Apply, undo and the parent floor use the same allocation history. Every bound parameter is referenced, including in the company-predicate control.
 - All [five reader and refusal suites](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46337706378) passed on `3fd7e3485`, including 21 progress tests. [CI regenerated the schema](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46337705971). [Migration replay](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46338243337) passed on `19ae8afa1`.
-- All [16 mutation controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46337706236) reproduced their expected failures and passed after restoration on `3fd7e3485`. Requiring a posting in the company and skipping old permissions on retained types each failed its regression test. The cap-floor control targets its replacement in migration 0096.
+- All [16 mutation controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46337706236) reproduced their expected failures and passed after restoration on `3fd7e3485`. Requiring a posting in the company and skipping old permissions on retained types each failed its regression test. The cap-floor control targets its replacement in migration 0100.

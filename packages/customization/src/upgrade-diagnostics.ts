@@ -21,6 +21,7 @@ export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
   'declareLifecycle',
   'extendLifecycle',
   'declareDocumentTax',
+  'declareOpenItemPosting',
   'declareResourceBlock',
   'declareResourceEligibility',
   'declareBookingClass',

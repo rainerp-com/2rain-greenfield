@@ -1,3 +1,4 @@
+import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { randomUUID } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
@@ -297,11 +298,10 @@ function generateExecutor(
         .flatMap((o) => ('openItem' in o && o.openItem ? [o.openItem] : []))
         .find(
           (binding) =>
-            binding.bindingVersion === 'openItem.issue/v1' &&
+            isOpenItemIssue(binding) &&
             binding.item.entityId === drafts.documentEntityId,
         );
-      const issued =
-        issue?.bindingVersion === 'openItem.issue/v1' ? issue : undefined;
+      const issued = isOpenItemIssue(issue) ? issue : undefined;
       const item = issued?.item;
       const definition =
         r.readBackDefinition.queryId === b.quoteQueryId
@@ -673,6 +673,7 @@ function generateExecutor(
                   itemId: documentId!,
                   lineId: line.lineId,
                   lineRevision: 1,
+                  earnedPeriodEnd: line.periodEnd,
                   counterpartyId: customerId,
                   currency: plan.currency,
                   // The idempotence key: one live draft line per charge.

@@ -36,6 +36,9 @@ interface CompiledApplication {
     readonly projections: readonly {
       familyId: string;
       artifactRoot: string;
+      instanceId: string;
+      payloadSchemaVersion: string;
+      semanticDigest: string;
     }[];
   };
 }
@@ -64,7 +67,7 @@ export function compiledAppView(
         Buffer.from(artifact.canonicalBytesBase64, 'base64').toString('utf8'),
       ) as unknown;
     };
-    const payload = (family: string): ImmutableJsonValue => {
+    const projection = (family: string) => {
       const reference = application.releaseManifest.projections.find(
         (candidate) =>
           candidate.familyId ===
@@ -74,9 +77,11 @@ export function compiledAppView(
       const manifest = decode(reference.artifactRoot) as {
         chunks: readonly { contentHash: string }[];
       };
-      return decode(manifest.chunks[0]!.contentHash) as ImmutableJsonValue;
+      return {
+        ...reference,
+        payload: decode(manifest.chunks[0]!.contentHash) as ImmutableJsonValue,
+      };
     };
-    const projection = (family: string) => ({ payload: payload(family) });
     loaded = {
       projections: {
         agent: projection('agent-discovery'),
@@ -187,6 +192,7 @@ export function compiledAppViewV3(principalId = 'test-principal'): {
         chunks: readonly { contentHash: string }[];
       };
       return {
+        ...reference,
         payload: decode(manifest.chunks[0]!.contentHash) as ImmutableJsonValue,
       };
     };
@@ -235,7 +241,6 @@ export async function authenticatedCompiledAppEntry() {
   const {
     AuthenticatedRequestRuntimeEntryAdapter,
     CURRENT_POLICY_DECISION_VERSION,
-    REQUEST_RUNTIME_PROJECTION_FAMILIES,
   } = await import('../../packages/runtime/src/request-runtime-view.js');
   const identity = {
     tenantId: 'c1000000-0000-4000-8000-000000000001',
@@ -243,28 +248,13 @@ export async function authenticatedCompiledAppEntry() {
     principalId: 'c3000000-0000-4000-8000-000000000003',
   };
   const view = compiledAppView();
-  const family = REQUEST_RUNTIME_PROJECTION_FAMILIES;
-  const projection = <Key extends keyof typeof family>(key: Key) => ({
-    artifactRoot: 'c'.repeat(64),
-    familyId: family[key],
-    instanceId: `northstar.test:projection.${key}`,
-    payload: view.projections[key].payload,
-    payloadSchemaVersion: 'test-payload/v1',
-    semanticDigest: 'd'.repeat(64),
-  });
   return new AuthenticatedRequestRuntimeEntryAdapter(
     new AuthenticatedRequestEntryAdapter(async () => identity),
     {
       load: async () => ({
         ...identity,
         pointer: { fence: 1, pointerId: 'test-pointer' },
-        projections: {
-          agent: projection('agent'),
-          catalog: projection('catalog'),
-          operation: projection('operation'),
-          query: projection('query'),
-          surface: projection('surface'),
-        },
+        projections: view.projections,
         release: view.release,
       }),
     },

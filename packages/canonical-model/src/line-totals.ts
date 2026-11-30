@@ -74,8 +74,8 @@ export const ROLLUP_QUERY_READER = 7;
 // value of its row, so the pinned order is the evaluation order. An older
 // reader would evaluate a dependent against its operand's PRIOR value.
 export const DERIVED_CHAIN_OPERATION_READER = 16;
-export const RESOLVED_VALUE_OPERATION_READER = 24;
-export const DATED_RESOLUTION_OPERATION_READER = 27;
+export const RESOLVED_VALUE_OPERATION_READER = 26;
+export const DATED_RESOLUTION_OPERATION_READER = 29;
 
 export function declaresDatedResolution(definition: unknown): boolean {
   return (

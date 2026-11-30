@@ -137,6 +137,7 @@
         "subledger",
         "ledger_books_start",
         "ledger_account_put",
+        "ledger_map_put",
         "ledger_chart_setup"
       ],
       "nameScope": "engines-only",

@@ -30,9 +30,8 @@ import {
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import {
   declaresOpenItems,
-  hasOpenItemPostings,
+  openItemPostingReaderFloors,
   openItemPostingCatalogMatches,
-  OPEN_ITEM_POSTING_READER,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
 import {
@@ -1238,6 +1237,9 @@ function verifyCompiledRelease(
       !openItemPostingCatalogMatches(
         layoutDefinition as VersionedNormalizedApplicationPackage,
         catalog,
+        manifest.projections.find(
+          (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+        )?.requiredRuntimeCapability.minimumVersion,
       )
     )
       throw integrity(
@@ -1507,72 +1509,56 @@ function verifyFormulaProjectionReference(
     declaresOpenItems(
       parseNormalizedApplicationPackageJson(revision.desiredState),
     );
+  const concurrentFloor = declaresDatedResolution(normalized)
+    ? DATED_RESOLUTION_OPERATION_READER
+    : declaresStatedTotal(normalized)
+      ? STATED_TOTAL_OPERATION_READER
+      : declaresProgress(normalized)
+        ? PROGRESS_OPERATION_READER
+        : lineTotals.resolved
+          ? RESOLVED_VALUE_OPERATION_READER
+          : hasBookingEligibility(normalized) ||
+              hasBookingResourceBlocks(normalized)
+            ? bookingReaderFloor(normalized)
+            : hasLineFills(normalized)
+              ? LINE_FILL_OPERATION_READER
+              : lineTotals.aggregateGates
+                ? FILTERED_AGGREGATE_OPERATION_READER
+                : lineTotals.dateMaths
+                  ? DATE_MATHS_OPERATION_READER
+                  : hasBookingClasses(normalized)
+                    ? BOOKING_CLASS_OPERATION_READER
+                    : hasTransitionGuards(normalized)
+                      ? TRANSITION_GUARD_OPERATION_READER
+                      : lineTotals.chained
+                        ? DERIVED_CHAIN_OPERATION_READER
+                        : 0;
+  const highFloors = openItemPostingReaderFloors(normalized, concurrentFloor);
   if (
     references.length !== Number(Boolean(declaring)) ||
-    // X12: a derived chain's reader tops the ladder, then (G12) the open-item
-    // posting reader, then the document-tax
-    // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
-    // document-posting reader (DOCUMENT-POSTING).
-    // X3: the transition-guard reader tops the ladder (A11).
-    // G19: a booking class tops the ladder.
-    // X7: date maths tops the ladder.
-    // Commerce stack: X26, X31 and G15 sit above all of these.
-    (declaresDatedResolution(normalized)
-      ? operationFloor !== DATED_RESOLUTION_OPERATION_READER
-      : declaresStatedTotal(normalized)
-        ? operationFloor !== STATED_TOTAL_OPERATION_READER
-        : declaresProgress(normalized)
-          ? operationFloor !== PROGRESS_OPERATION_READER
-          : lineTotals.resolved
-            ? operationFloor !== RESOLVED_VALUE_OPERATION_READER
-            : hasBookingEligibility(normalized) ||
-                hasBookingResourceBlocks(normalized)
-              ? operationFloor !== bookingReaderFloor(normalized)
-              : hasLineFills(normalized)
-                ? operationFloor !== LINE_FILL_OPERATION_READER
-                : lineTotals.aggregateGates
-                  ? operationFloor !== FILTERED_AGGREGATE_OPERATION_READER
-                  : lineTotals.dateMaths
-                    ? operationFloor !== DATE_MATHS_OPERATION_READER
-                    : hasBookingClasses(normalized)
-                      ? operationFloor !== BOOKING_CLASS_OPERATION_READER
-                      : hasTransitionGuards(normalized)
-                        ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
-                        : lineTotals.chained
-                          ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-                          : hasOpenItemPostings(normalized)
-                            ? operationFloor !== OPEN_ITEM_POSTING_READER
-                            : hasDocumentTaxes(normalized)
-                              ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-                              : lineTransitionGuards(
-                                    parseNormalizedApplicationPackageJson(
-                                      revision.desiredState,
-                                    ),
-                                  ).size > 0
-                                ? operationFloor !==
-                                  LINE_TRANSITION_OPERATION_READER
-                                : hasDocumentPosting(normalized)
-                                  ? operationFloor !==
-                                    DOCUMENT_POSTING_OPERATION_READER
-                                  : openItems
-                                    ? operationFloor !==
-                                      OPEN_ITEM_OPERATION_READER
-                                    : lineTotals.operation
-                                      ? operationFloor !==
-                                        LINE_TOTALS_OPERATION_READER
-                                      : hasRecordTemplateBinding(normalized)
-                                        ? operationFloor !==
-                                          RECORD_TEMPLATE_OPERATION_READER
-                                        : hasBookingOperations(normalized)
-                                          ? operationFloor !==
-                                            bookingReaderFloor(normalized)
-                                          : rules.length
-                                            ? operationFloor !==
-                                              requiredFormulaValidationOperationReader(
-                                                rules,
-                                              )
-                                            : operationFloor >=
-                                              LITERAL_VALIDATION_OPERATION_READER) ||
+    (highFloors.length > 0
+      ? !highFloors.includes(operationFloor)
+      : hasDocumentTaxes(normalized)
+        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+        : lineTransitionGuards(
+              parseNormalizedApplicationPackageJson(revision.desiredState),
+            ).size > 0
+          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+          : hasDocumentPosting(normalized)
+            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+            : openItems
+              ? operationFloor !== OPEN_ITEM_OPERATION_READER
+              : lineTotals.operation
+                ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                : hasRecordTemplateBinding(normalized)
+                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                  : hasBookingOperations(normalized)
+                    ? operationFloor !== bookingReaderFloor(normalized)
+                    : rules.length
+                      ? operationFloor !==
+                        requiredFormulaValidationOperationReader(rules)
+                      : operationFloor >=
+                        LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     (catalogQueryFloor
       ? queryFloor !== catalogQueryFloor
