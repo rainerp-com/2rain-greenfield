@@ -1,5 +1,10 @@
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
+  hasLineFills,
+  LINE_FILL_OPERATION_READER,
+  lineFillCatalogMatches,
+} from '../../canonical-model/src/line-fill.js';
+import {
   DOCUMENT_POSTING_OPERATION_READER,
   hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
@@ -974,6 +979,13 @@ function definitionFromSnapshotRows(
   } catch {
     throw malformedProjection('invalid dateTime field declaration');
   }
+  if (
+    !lineFillCatalogMatches(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+    )
+  )
+    throw malformedProjection('Line fill disagrees with its declaration.');
   const templateProblem = recordTemplateDeclarationProblem(
     declarations.definition,
     surface.payload,
@@ -1125,17 +1137,19 @@ function definitionFromSnapshotRows(
       'Open item posting disagrees with its declaration.',
     );
   const transitionGuards = hasTransitionGuards(declarations.definition);
-  const concurrentFloor = lineTotals.aggregateGates
-    ? FILTERED_AGGREGATE_OPERATION_READER
-    : lineTotals.dateMaths
-      ? DATE_MATHS_OPERATION_READER
-      : hasBookingClasses(operation.payload)
-        ? BOOKING_CLASS_OPERATION_READER
-        : transitionGuards
-          ? TRANSITION_GUARD_OPERATION_READER
-          : lineTotals.chained
-            ? DERIVED_CHAIN_OPERATION_READER
-            : 0;
+  const concurrentFloor = hasLineFills(declarations.definition)
+    ? LINE_FILL_OPERATION_READER
+    : lineTotals.aggregateGates
+      ? FILTERED_AGGREGATE_OPERATION_READER
+      : lineTotals.dateMaths
+        ? DATE_MATHS_OPERATION_READER
+        : hasBookingClasses(operation.payload)
+          ? BOOKING_CLASS_OPERATION_READER
+          : transitionGuards
+            ? TRANSITION_GUARD_OPERATION_READER
+            : lineTotals.chained
+              ? DERIVED_CHAIN_OPERATION_READER
+              : 0;
   const highFloors = openItemPostingReaderFloors(
     declarations.definition,
     concurrentFloor,
@@ -1166,6 +1180,7 @@ function definitionFromSnapshotRows(
     transitionGuards,
     lineTransitions,
     otherFeature:
+      hasLineFills(declarations.definition) ||
       documentPosting ||
       openItems ||
       lineTotals.operation ||
@@ -1224,6 +1239,7 @@ function definitionFromSnapshotRows(
       documentPosting,
       openItems,
       otherFeature:
+        hasLineFills(declarations.definition) ||
         templates ||
         booking ||
         usage ||
@@ -1260,7 +1276,8 @@ function definitionFromSnapshotRows(
       )
         throw new Error('transition guards have no guard binding');
       if (
-        (!lineTransitions &&
+        (!hasLineFills(declarations.definition) &&
+          !lineTransitions &&
           !documentPosting &&
           !openItems &&
           !templates &&

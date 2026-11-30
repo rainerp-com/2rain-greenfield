@@ -1,3 +1,8 @@
+import {
+  hasLineFills,
+  lineFillOperations,
+  LINE_FILL_OPERATION_READER,
+} from '../../canonical-model/src/line-fill.js';
 import { lowerDeclaredReports } from './declared-reports.js';
 import {
   DOCUMENT_TAX_OPERATION_READER,
@@ -397,9 +402,10 @@ export function lowerBaseProjectionPayloads(
     hasMetrics(verificationPackageRevision) ? 4 : 1,
   );
   const lineTotals = lineTotalsOf(verificationPackageRevision);
-  const concurrentFloor =
-    lineTotals.filteredAggregates ||
-    validatesAggregates(verificationPackageRevision)
+  const concurrentFloor = hasLineFills(verificationPackageRevision)
+    ? LINE_FILL_OPERATION_READER
+    : lineTotals.filteredAggregates ||
+        validatesAggregates(verificationPackageRevision)
       ? FILTERED_AGGREGATE_OPERATION_READER
       : lineTotals.dateMaths || comparesDateTimes(verificationPackageRevision)
         ? DATE_MATHS_OPERATION_READER
@@ -2334,10 +2340,18 @@ function agentDiscoveryPayload(
   return {
     kind: 'agentDiscoveryPayload',
     ...(confirmationRequiredFor.length ? { confirmationRequiredFor } : {}),
-    operations: packageRevision.operations.map((operation) => ({
-      operationId: operation.operationId,
-      readBackQueryId: operation.readBack.targetId,
-    })),
+    operations: [
+      ...packageRevision.operations.map((operation) => ({
+        operationId: operation.operationId,
+        readBackQueryId: operation.readBack.targetId,
+      })),
+      ...lineFillOperations(original).map(
+        ({ operationId, readBackQueryId }) => ({
+          operationId,
+          readBackQueryId,
+        }),
+      ),
+    ],
     queries: packageRevision.queries.map((query) => ({
       fieldIds: [
         ...query.selections.map((selection) => selection.field.targetId),

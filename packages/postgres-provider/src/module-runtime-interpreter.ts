@@ -1,3 +1,18 @@
+import {
+  LineFillRefusal,
+  scaledLineValue,
+} from '../../canonical-model/src/line-fill.js';
+import {
+  canonicalDecimalText,
+  exactOf,
+} from '../../canonical-model/src/line-totals.js';
+import {
+  digestOperationInput,
+  type LineFillPreview,
+  type LineFillRequest,
+  type SemanticOperationRequestEnvelope,
+  type TrustedInvocationChannel,
+} from '../../runtime/src/semantic-operation-gateway.js';
 import { z } from 'zod';
 import {
   recordCreations,
@@ -873,6 +888,329 @@ export class PostgresModuleRuntimeInterpreter
     }
   }
 
+  async previewLineFill(request: LineFillRequest): Promise<LineFillPreview> {
+    return withTrustedRequestTransaction(
+      this.pool,
+      request.context,
+      async (client) => {
+        const scope = await this.#openLineFill(client, request);
+        return withModuleRuntimeRole(client, async () => {
+          await assertLineFillEmpty(
+            client,
+            scope,
+            request.binding,
+            request.recordId,
+          );
+          return readLineFillPreview(client, request, scope);
+        });
+      },
+    );
+  }
+
+  async #openLineFill(client: PoolClient, request: LineFillRequest) {
+    const { view, binding } = request;
+    const fence = await client.query(
+      'SELECT 1 FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2 AND pointer_id=$3 AND release_id=$4 AND fence=$5 FOR SHARE',
+      [
+        view.tenantId,
+        view.environmentId,
+        view.pointer.pointerId,
+        view.release.releaseId,
+        view.pointer.fence,
+      ],
+    );
+    if (
+      !fence.rowCount ||
+      (await lockedPolicyVersion(client, request)) !== view.entryPolicyVersion
+    )
+      throw new LineFillRefusal('lineFill.stalePreview');
+    const storage = await this.#loadPinnedStorageTarget(client, request);
+    const target = requiredEntity(storage, binding.targetEntity);
+    const source = requiredEntity(storage, binding.sourceEntity);
+    const link = storage.relations.find(
+      (r) => r.relationId === binding.sourceLink,
+    )!;
+    if (!target.legalEntity)
+      throw new LineFillRefusal('lineFill.sourceUnavailable');
+    const companyColumn = quoted(target.legalEntity.column);
+    // Discover only the keys needed for authorization and the stable lock order.
+    const routing = await withModuleRuntimeRole(client, () =>
+      client.query<{ company: string; source: string }>(
+        `SELECT ${companyColumn} AS company, ${quoted(link.relationColumn.physicalName)} AS source
+       FROM north_star_module.${quoted(target.physicalTableName)}
+       WHERE tenant_id=north_star_internal.trusted_tenant_id() AND environment_id=north_star_internal.trusted_environment_id()
+       AND ${quoted(target.recordIdentity.column)}=$1 AND ${quoted(target.archive.archivedAtColumn)} IS NULL`,
+        [request.recordId],
+      ),
+    );
+    const route = routing.rows[0];
+    if (routing.rowCount !== 1 || !route?.source)
+      throw new LineFillRefusal('lineFill.sourceUnavailable');
+    const { company } = route;
+    await withRecordCompanyPolicyClient(
+      this.pool,
+      client,
+      request.context,
+      () => request.authorize(company),
+    );
+    const sources = await withModuleRuntimeRole(client, async () => {
+      if (!(await lockActiveCompany(client, storage, company)))
+        throw new LineFillRefusal('lineFill.sourceUnavailable');
+      const keys = [
+        { entity: target, id: request.recordId },
+        { entity: source, id: route.source },
+      ];
+      keys.sort((a, b) => {
+        const x = a.entity.entityId + '/' + a.id.toLowerCase(),
+          y = b.entity.entityId + '/' + b.id.toLowerCase();
+        return x < y ? -1 : x > y ? 1 : 0;
+      });
+      const rows = new Map<string, QueryResultRow>();
+      for (const { entity, id } of keys) {
+        const extra =
+          entity === target ? [link.relationColumn.physicalName] : [];
+        const locked = await fillRecords(
+          client,
+          entity,
+          company,
+          entity.recordIdentity.column,
+          id,
+          'FOR UPDATE',
+          extra,
+        );
+        if (locked.length !== 1)
+          throw new LineFillRefusal('lineFill.sourceUnavailable');
+        rows.set(entity.entityId + id.toLowerCase(), locked[0]!);
+      }
+      const targetRow = rows.get(
+        target.entityId + request.recordId.toLowerCase(),
+      )!;
+      if (targetRow[link.relationColumn.physicalName] !== route.source)
+        throw new LineFillRefusal('lineFill.stalePreview');
+      return {
+        header: rawRecord(target, targetRow),
+        template: rawRecord(source, rows.get(source.entityId + route.source)!),
+      };
+    });
+    return { storage, company, ...sources };
+  }
+
+  async executeLineFill(
+    request: LineFillRequest,
+    confirmation: SemanticOperationRequestEnvelope,
+    channel: TrustedInvocationChannel,
+  ): Promise<SemanticOperationResultEnvelope> {
+    const { binding, context, view, recordId } = request;
+    const { input, idempotencyKey } = confirmation;
+    const actor = await this.actorIssuer.issue(context);
+    const inputDigest = digestOperationInput(input);
+    const writer: SemanticOperationExecutionRequest = {
+      view,
+      context,
+      channel,
+      idempotencyKey,
+      input,
+      inputDigest,
+      definition: request.create,
+      readBackDefinition: request.readBack,
+      parentGuards: request.parentGuards,
+      policyVersion: view.entryPolicyVersion,
+    };
+    let scope: LineFillScope;
+    const receipt = await this.#trust.executeIdempotentAcceptedMutation(
+      context,
+      actor,
+      {
+        actionId: binding.id,
+        idempotencyKey,
+        inputDigest,
+        releaseId: view.release.releaseId,
+        releaseContentHash: view.release.contentHash,
+      },
+      async (client) => {
+        if (channel === 'WORKFLOW')
+          await assertWorkflowWriteFence(client, writer, this.#workflowRunId);
+        return withModuleRuntimeRole(client, async () => {
+          await assertLineFillEmpty(
+            client,
+            scope,
+            request.binding,
+            request.recordId,
+          );
+          const preview = await readLineFillPreview(
+            client,
+            request,
+            scope,
+          ).catch((err: unknown) => {
+            // A once-reviewable source can become unrepresentable before confirmation.
+            if (
+              (err instanceof LineFillRefusal &&
+                [
+                  'lineFill.missingOperand',
+                  'lineFill.nonpositiveBatch',
+                  'lineFill.roundsToZero',
+                ].includes(err.code)) ||
+              (err instanceof ModuleRuntimeInterpreterError &&
+                err.code.startsWith('MODULE_FIELD_VALUE_'))
+            )
+              throw new LineFillRefusal('lineFill.stalePreview');
+            throw err;
+          });
+          if (canonicalize(preview.input) !== canonicalize(input))
+            throw new LineFillRefusal('lineFill.stalePreview');
+          const line = requiredEntity(scope.storage, binding.targetLineEntity);
+          const generated: string[] = [];
+          for (const row of preview.rows) {
+            const id = randomUUID();
+            const seed = parseMutationInput(
+              request.create,
+              {
+                recordId: id,
+                legalEntityId: scope.company,
+                values: row.values,
+                relations: {
+                  ...row.relations,
+                  [binding.targetLines]: recordId,
+                },
+              },
+              view.projections.surface.payload,
+            );
+            const numbered = await assignDocumentNumbers(
+              client,
+              line,
+              request.create,
+              seed,
+              this.#documentNumbers,
+            );
+            const derived = await deriveStoredDecimals(
+              client,
+              line,
+              request.create,
+              numbered,
+            );
+            await lockTotalledParents(
+              client,
+              scope.storage,
+              line,
+              request.create,
+              derived.input,
+            );
+            const reads = await this.#authorizeValidationReads(
+              writer,
+              derived.input,
+              scope.company,
+            );
+            const prepared = await prepareMutation(
+              client,
+              writer,
+              scope.storage,
+              line,
+              derived.input,
+              false,
+              reads,
+              this.#boundWriteInvariants(scope.storage),
+            );
+            refuseDerivedOverflow(derived.overflow);
+            await insertRecord(
+              client,
+              scope.storage,
+              line,
+              prepared.input,
+              request.parentGuards,
+            );
+            generated.push(id);
+          }
+          const entity = requiredEntity(scope.storage, binding.targetEntity);
+          const revision = quoted(entity.optimisticRevision.column);
+          const updated = await client.query(
+            `UPDATE north_star_module.${quoted(entity.physicalTableName)} SET ${revision}=${revision}+1
+            WHERE tenant_id=north_star_internal.trusted_tenant_id() AND environment_id=north_star_internal.trusted_environment_id()
+            AND ${quoted(entity.legalEntity!.column)}=$1 AND ${quoted(entity.recordIdentity.column)}=$2`,
+            [scope.company, recordId],
+          );
+          if (updated.rowCount !== 1)
+            throw new LineFillRefusal('lineFill.stalePreview');
+          const readBack = toDto(
+            entity,
+            { ...scope.header, revision: scope.header.revision + 1 },
+            request.readBack.selections,
+          );
+          const lineFill = {
+            company: scope.company,
+            targetEntity: binding.targetEntity,
+            targetId: recordId,
+            lineEntity: binding.targetLineEntity,
+            lines: generated,
+          };
+          const command = acceptedCommand(
+            {
+              ...writer,
+              definition: { ...request.update, operationId: binding.id },
+            },
+            {
+              changes: [
+                {
+                  fieldId: auditFieldId(binding.id + '.generatedLines'),
+                  classification: 'INTERNAL',
+                  oldState: { state: 'ABSENT' },
+                  newState: valueState(generated),
+                },
+              ],
+              recordId,
+              projectedRevision: scope.header.revision + 1,
+              expectedRevision: scope.header.revision,
+              input: {
+                expectedRevision: scope.header.revision,
+                recordId,
+                patch: {},
+                relations: {},
+                systemInput: null,
+              },
+            },
+            {
+              changeDocumentId: randomUUID(),
+              correlationId: randomUUID(),
+              eventId: randomUUID(),
+              invocationId: randomUUID(),
+              outboxId: randomUUID(),
+            },
+            this.#workflowRunId ?? null,
+            'line-fill-o1',
+          );
+          return { command, mutationResult: { lineFill, readBack } };
+        });
+      },
+      undefined,
+      async (client) => {
+        scope = await this.#openLineFill(client, request);
+      },
+      (_client, stored) =>
+        Promise.resolve({
+          ...stored,
+          readBack: toDto(
+            requiredEntity(scope.storage, binding.targetEntity),
+            scope.header,
+            request.readBack.selections,
+          ),
+        }),
+    );
+    return {
+      kind: 'semanticOperationResult',
+      operationId: binding.id,
+      outcome: 'succeeded',
+      schemaVersion: SEMANTIC_OPERATION_RESULT_VERSION,
+      readBack: receipt.mutationResult.readBack,
+      capabilityResult: receipt.mutationResult.lineFill,
+      unsupportedReason: null,
+      trust: {
+        changeDocumentId: receipt.changeDocumentId,
+        domainEventId: receipt.domainEventId,
+        invocationId: receipt.invocationId,
+        outboxId: receipt.outboxId,
+      },
+    };
+  }
+
   executeWithRecordCompany(
     request: SemanticOperationExecutionRequest,
     authorize: AuthorizeRecordCompany,
@@ -1335,6 +1673,7 @@ export class PostgresModuleRuntimeInterpreter
                 mutationResult,
               });
             } catch (error) {
+              if (error instanceof LineFillRefusal) throw error;
               throw translateModuleProviderError(
                 error,
                 currentStorage,
@@ -1685,6 +2024,247 @@ export class PostgresModuleRuntimeInterpreter
       loadPinnedStorageTarget(client, request, observeValidation),
     );
   }
+}
+
+interface LineFillScope {
+  storage: StorageTargetPayloadV1;
+  company: string;
+  header: RawRecord;
+  template: RawRecord;
+}
+
+// The child writers take FOR SHARE (or stronger) on their parent. Holding
+// both headers FOR UPDATE therefore covers inserts, edits, restores and archives.
+async function fillRecords(
+  client: PoolClient,
+  entity: StorageEntity,
+  company: string,
+  column: string,
+  id: string,
+  suffix: string,
+  extra: string[] = [],
+) {
+  const predicates = [
+    'tenant_id=north_star_internal.trusted_tenant_id()',
+    'environment_id=north_star_internal.trusted_environment_id()',
+    ...archivePredicate(entity, false),
+    quoted(column) + '=$1',
+  ];
+  const values = [id];
+  if (entity.legalEntity) {
+    predicates.push(quoted(entity.legalEntity.column) + '=$2');
+    values.push(company);
+  }
+  return (
+    await client.query<QueryResultRow>(
+      selectSql(entity, predicates, suffix, extra),
+      values,
+    )
+  ).rows;
+}
+
+async function assertLineFillEmpty(
+  client: PoolClient,
+  scope: Pick<LineFillScope, 'storage' | 'company'>,
+  fill: { targetEntity: string; id: string },
+  targetId: string,
+  restoringInvocation: string | null = null,
+) {
+  // A restore changes its line without updating the header. A transaction-wide
+  // snapshot could still see the line as archived after waiting for that header.
+  const isolation = await client.query<{ transaction_isolation: string }>(
+    'SHOW transaction_isolation',
+  );
+  if (isolation.rows[0]?.transaction_isolation !== 'read committed')
+    throw new LineFillRefusal('lineFill.requiresReadCommitted');
+  const claims = await client.query<{ line_entity: string; ids: string[] }>(
+    `SELECT line_entity, array_agg(line_id) AS ids
+       FROM north_star_internal.line_fill_claims($1,$2,$3,$4)
+      WHERE invocation_id IS DISTINCT FROM $5::uuid
+      GROUP BY line_entity`,
+    [scope.company, fill.targetEntity, targetId, fill.id, restoringInvocation],
+  );
+  for (const claim of claims.rows) {
+    const entity = scope.storage.entities.find(
+      (e) => e.entityId === claim.line_entity,
+    );
+    if (!entity?.legalEntity)
+      throw new LineFillRefusal('lineFill.targetNotEmpty');
+    const live = await client.query(
+      `SELECT 1 FROM north_star_module.${quoted(entity.physicalTableName)}
+      WHERE tenant_id=north_star_internal.trusted_tenant_id() AND environment_id=north_star_internal.trusted_environment_id()
+      AND ${quoted(entity.legalEntity.column)}=$1 AND ${quoted(entity.recordIdentity.column)}=ANY($2::uuid[]) AND ${quoted(entity.archive.archivedAtColumn)} IS NULL LIMIT 1`,
+      [scope.company, claim.ids],
+    );
+    if (live.rowCount) throw new LineFillRefusal('lineFill.targetNotEmpty');
+  }
+}
+
+async function assertRestorableLineFill(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  lineId: string,
+) {
+  if (!entity.legalEntity) return;
+  const company = await readRecordCompany(client, entity, lineId);
+  const {
+    rows: [claim],
+  } = await client.query<{
+    target_entity: string;
+    target_id: string;
+    fill_id: string;
+    invocation_id: string;
+  }>('SELECT * FROM north_star_internal.line_fill_generation($1,$2,$3)', [
+    company,
+    entity.entityId,
+    lineId,
+  ]);
+  if (!claim) return;
+  const header = storage.entities.find(
+    (e) => e.entityId === claim.target_entity,
+  );
+  if (!header?.legalEntity)
+    throw new LineFillRefusal('lineFill.targetNotEmpty');
+  // Serialize with fills and with restores of a different archived generation.
+  // Read live claims in a separate statement after acquiring the header lock.
+  const locked = await client.query(
+    `SELECT 1 FROM north_star_module.${quoted(header.physicalTableName)}
+      WHERE tenant_id=north_star_internal.trusted_tenant_id() AND environment_id=north_star_internal.trusted_environment_id()
+        AND ${quoted(header.legalEntity.column)}=$1 AND ${quoted(header.recordIdentity.column)}=$2
+      FOR NO KEY UPDATE`,
+    [company, claim.target_id],
+  );
+  if (!locked.rowCount) throw new LineFillRefusal('lineFill.targetNotEmpty');
+  await assertLineFillEmpty(
+    client,
+    { storage, company },
+    { targetEntity: claim.target_entity, id: claim.fill_id },
+    claim.target_id,
+    claim.invocation_id,
+  );
+}
+
+async function readLineFillPreview(
+  client: PoolClient,
+  request: LineFillRequest,
+  scope: LineFillScope,
+): Promise<LineFillPreview> {
+  const { binding, recordId } = request;
+  const { storage, company, header, template } = scope;
+  if (
+    !binding.allowedStates.some((s) => s === header.values[binding.stateField])
+  )
+    throw new LineFillRefusal('lineFill.stateRefused');
+  requirePrecondition(request.update.precondition, header.values, 'prior');
+  const quantity = header.values[binding.scale.targetQuantityField];
+  const batch = binding.scale.sourceBatchField
+    ? template.values[binding.scale.sourceBatchField]
+    : '1';
+  // Check the two header operands even for an empty template or an unscaled map.
+  scaledLineValue('0', quantity, batch, 0);
+  const source = requiredEntity(storage, binding.sourceLineEntity);
+  const parent = storage.relations.find(
+    (r) => r.relationId === binding.sourceLines,
+  )!;
+  const links = new Map(
+    storage.relations
+      .filter((r) => r.sourceEntityId === source.entityId)
+      .map((r) => [String(r.relationId), r]),
+  );
+  const raw = await fillRecords(
+    client,
+    source,
+    company,
+    parent.relationColumn.physicalName,
+    template.recordId,
+    'ORDER BY ' + quoted(source.recordIdentity.column),
+    [...links.values()].map((l) => l.relationColumn.physicalName),
+  );
+  const rows: LineFillPreview['rows'][number][] = [];
+  const sourceImage = [];
+  for (const row of raw) {
+    const line = rawRecord(source, row);
+    const values: Record<string, ImmutableJsonValue> = {},
+      relations: Record<string, string> = {};
+    const references: Record<string, number> = {};
+    for (const pair of binding.map) {
+      const link = links.get(pair.from);
+      if (link) {
+        const id = row[link.relationColumn.physicalName] as string | null;
+        if (id == null) continue;
+        const ref = requiredEntity(storage, link.targetEntityId);
+        const found = await fillRecords(
+          client,
+          ref,
+          company,
+          ref.recordIdentity.column,
+          id,
+          'FOR SHARE',
+        );
+        if (found.length !== 1)
+          throw new LineFillRefusal('lineFill.sourceUnavailable');
+        references[pair.from] = rawRecord(ref, found[0]!).revision;
+        relations[pair.to] = id;
+      } else {
+        const field = request.create.inputContract?.fields.find(
+          (f) => f.fieldId === pair.to,
+        );
+        if (!field) throw new LineFillRefusal('lineFill.unwritableTarget');
+        const sourceValue = line.values[pair.from] ?? null;
+        let value = sourceValue;
+        if (pair.scaled)
+          value = scaledLineValue(
+            sourceValue,
+            quantity,
+            batch,
+            field.bounds.scale ?? 0,
+          );
+        else if (
+          typeof value === 'string' &&
+          ['quantityFieldType', 'exactDecimalFieldType'].includes(
+            field.fieldKind,
+          )
+        ) {
+          const decimal = exactOf(value);
+          if (decimal)
+            value = canonicalDecimalText(decimal.coefficient, decimal.scale);
+        }
+        validateFieldValue(field, value);
+        values[pair.to] = value;
+      }
+    }
+    sourceImage.push({
+      id: line.recordId,
+      revision: line.revision,
+      values: line.values,
+      links: Object.fromEntries(
+        [...links].map(([id, r]) => [id, row[r.relationColumn.physicalName]]),
+      ),
+      references,
+    });
+    rows.push({ values, relations });
+  }
+  const previewDigest = createHash('sha256')
+    .update(
+      canonicalize({
+        binding,
+        company,
+        header: header.revision,
+        template,
+        sourceImage,
+        rows,
+      }),
+    )
+    .digest('hex');
+  return {
+    rows,
+    input: {
+      recordId,
+      expectedRevision: header.revision,
+      arguments: { previewDigest },
+    },
+  };
 }
 
 interface PinnedStorageTarget extends StorageTargetPayloadV1 {
@@ -2128,6 +2708,8 @@ async function prepareMutation(
   // Prior image, for every effect that consumes an existing record. This is
   // what stops a mutation of already-terminal evidence.
   requirePrecondition(request.definition.precondition, prior.values, 'prior');
+  if (kind === 'restoreRecordEffect' && prior.archivedAt !== null)
+    await assertRestorableLineFill(client, storage, entity, input.recordId);
   // X3: a transition guard reads the STORED row, locked FOR UPDATE above
   // (bindings present), and its links in the row's own company, inside this
   // move's transaction and before the UPDATE; a refusal writes nothing.
@@ -2812,10 +3394,11 @@ function acceptedCommand(
     outboxId: string;
   },
   causationId: string | null,
+  requestKind = 'generic-o0',
 ): AcceptedMutationCommand {
   const metadata: EvidenceMetadataInput = Object.freeze({
     operationId: classified('INTERNAL', request.definition.operationId),
-    requestKind: classified('INTERNAL', 'generic-o0'),
+    requestKind: classified('INTERNAL', requestKind),
   });
   return Object.freeze({
     actionId: request.definition.operationId,
@@ -3739,7 +4322,7 @@ async function assertWorkflowWriteFence(
 
 async function lockedPolicyVersion(
   client: PoolClient,
-  request: SemanticOperationExecutionRequest,
+  request: Pick<SemanticOperationExecutionRequest, 'context'>,
 ): Promise<string> {
   const { tenantId, environmentId } = request.context;
   const policy = await client.query<{ policy_version: string }>(

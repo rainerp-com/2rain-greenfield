@@ -1,4 +1,10 @@
 import {
+  hasLineFills,
+  LINE_FILL_OPERATION_READER,
+  lineFillOperations,
+  LineFillRefusal,
+} from '../../canonical-model/src/line-fill.js';
+import {
   DATE_TIME_COMPONENTS,
   dateTimeComponentId,
   addressColumnId,
@@ -595,6 +601,25 @@ function compileApplicationInternal(
   }
 
   // ADR-0094: derived stored decimals, rollups and create-only fields.
+  try {
+    lineFillOperations(packageRevision);
+  } catch (error) {
+    if (!(error instanceof LineFillRefusal)) throw error;
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.lineFills',
+            '$.lineFills',
+          ),
+          rule: error.code,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  }
   const lineTotals = bindLineTotals(packageRevision);
   if (lineTotals.status === 'refused') {
     const diagnostic = compilerDiagnostic(
@@ -1919,10 +1944,13 @@ function decorateV3ProjectionPlans(
         ...plan,
         payload: {
           ...payload,
-          operations: payload.operations.map((operation) => ({
-            ...operation,
-            precondition: preconditions.get(String(operation.operationId))!,
-          })),
+          operations: [
+            ...payload.operations.map((operation) => ({
+              ...operation,
+              precondition: preconditions.get(String(operation.operationId))!,
+            })),
+            ...lineFillOperations(packageRevision),
+          ],
         },
       };
     }
@@ -2494,17 +2522,19 @@ function verifyCompleteness(
   const operationFloor = floorFor(PROJECTION_FAMILY_IDS.operationCatalog);
   const queryFloor = floorFor(PROJECTION_FAMILY_IDS.queryCatalog);
   const lineFloors = lineTotalsReaderFloors(packageRevision);
-  const concurrentFloor = lineFloors?.aggregateGates
-    ? FILTERED_AGGREGATE_OPERATION_READER
-    : lineFloors?.dateMaths
-      ? DATE_MATHS_OPERATION_READER
-      : hasBookingClasses(packageRevision)
-        ? BOOKING_CLASS_OPERATION_READER
-        : hasTransitionGuards(packageRevision)
-          ? TRANSITION_GUARD_OPERATION_READER
-          : lineFloors?.chained
-            ? DERIVED_CHAIN_OPERATION_READER
-            : 0;
+  const concurrentFloor = hasLineFills(packageRevision)
+    ? LINE_FILL_OPERATION_READER
+    : lineFloors?.aggregateGates
+      ? FILTERED_AGGREGATE_OPERATION_READER
+      : lineFloors?.dateMaths
+        ? DATE_MATHS_OPERATION_READER
+        : hasBookingClasses(packageRevision)
+          ? BOOKING_CLASS_OPERATION_READER
+          : hasTransitionGuards(packageRevision)
+            ? TRANSITION_GUARD_OPERATION_READER
+            : lineFloors?.chained
+              ? DERIVED_CHAIN_OPERATION_READER
+              : 0;
   const highFloors = openItemPostingReaderFloors(
     packageRevision,
     concurrentFloor,

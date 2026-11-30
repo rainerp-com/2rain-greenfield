@@ -191,6 +191,7 @@ type StepRef = string | { readonly fromStep: number };
 
 interface PlanStep {
   readonly issue?: { grant: string; review: OperationReview };
+  readonly lineFillReview?: string;
   readonly templateRequest?: { key: string; label: string };
   readonly step: number;
   readonly operation: RegisteredOperationDefinition;
@@ -1747,9 +1748,10 @@ export class OperationsAgentSession {
                 },
               }
             : {}),
-          effect: step.issue
-            ? step.issue.review.summary
-            : (step.templateRequest ? step.templateRequest.label + ' · ' : '') +
+          effect:
+            step.issue?.review.summary ??
+            step.lineFillReview ??
+            (step.templateRequest ? step.templateRequest.label + ' · ' : '') +
               businessEffect(
                 words,
                 step.operation,
@@ -1985,6 +1987,10 @@ export class OperationsAgentSession {
     }
     const target = refValue(intent.target, step, `${where} target`);
     if (typeof target !== 'string') {
+      if ('lineFill' in operation && operation.lineFill)
+        throw new ToolInputError(
+          'Save the target record before reviewing its lines.',
+        );
       let origin = earlier[(target as { fromStep: number }).fromStep - 1]!;
       while (typeof origin.recordId !== 'string')
         origin = earlier[origin.recordId.fromStep - 1]!;
@@ -2033,6 +2039,32 @@ export class OperationsAgentSession {
         `${where}: no ${localName(entity)} ${target} is visible to the person`,
       );
     this.#identities.set(`${entity}/${target}`, 'exact');
+    if ('lineFill' in operation && operation.lineFill) {
+      const preview =
+        await this.#options.runtime.operationGateway.previewLineFill(
+          view,
+          operation.operationId,
+          target,
+        );
+      const cells = preview.rows.map((row, index) => {
+        const mapped = Object.entries({ ...row.values, ...row.relations }).map(
+          ([key, value]) => localName(key) + ' = ' + String(value ?? ''),
+        );
+        return String(index + 1) + '. ' + mapped.join(', ');
+      });
+      return {
+        step: {
+          ...base,
+          recordId: target,
+          pinnedRevision: preview.input.expectedRevision,
+          arguments: preview.input.arguments,
+          lineFillReview:
+            'Add ' + String(cells.length) + ' lines. ' + cells.join(' · '),
+          targetLabel: recordLabel(record),
+        },
+        check: 'The reviewed lines will be checked again at confirmation.',
+      };
+    }
     const parentStates = new Map<
       string,
       Readonly<Record<string, ImmutableJsonValue>> | null

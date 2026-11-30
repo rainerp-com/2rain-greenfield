@@ -82,10 +82,10 @@ interface StateWriter {
 export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
   Object.freeze({
     'packages/postgres-provider/src/module-runtime-interpreter.ts': {
-      updates: 3,
+      updates: 4,
       names: true,
       reason:
-        'transitionRecordState is the generic transition writer and names each move (recordTransitions); updateRecord cannot reach a state field (its input contract excludes it, asserted below); archive and restore write the archive column.',
+        'transitionRecordState names each move (recordTransitions). The updateRecord input contract excludes state fields. Archive and restore write the archive column. After rechecking the preview and live claims, executeLineFill increments only the locked header revision for the trusted tenant, environment and authorized company.',
     },
     'packages/postgres-provider/src/purchasing-order-lifecycle.ts': {
       updates: 2,
@@ -166,9 +166,9 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       machines: ['bookkeeping_draft_lifecycle'],
       names: true,
       reason:
-        'The effective definition of this writer is replaced by 0091, which records its guarded header move.',
+        'The effective definition of this writer is replaced by 0092, which records its guarded header move.',
     },
-    'db/migrations/0091_document_transition_occurrence.sql': {
+    'db/migrations/0092_document_transition_occurrence.sql': {
       updates: 1,
       machines: ['bookkeeping_draft_lifecycle'],
       names: true,
@@ -341,7 +341,7 @@ test('every SQL UPDATE of a run-time table is classified', () => {
     ),
   );
   assert.deepEqual(emitting, [
-    'db/migrations/0091_document_transition_occurrence.sql',
+    'db/migrations/0092_document_transition_occurrence.sql',
   ]);
   assert.deepEqual(
     found,

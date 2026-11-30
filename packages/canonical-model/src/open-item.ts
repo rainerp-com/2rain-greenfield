@@ -59,8 +59,8 @@ export const OPEN_ITEM_EVENT_SCHEMA_VERSION = 'northstar.open-item-event/v1';
 // reader below.
 export const OPEN_ITEM_OPERATION_READER = 10;
 export const OPEN_ITEM_POSTING_READER = 15;
-export const MAPPED_POSTING_OPERATION_READER = 21;
-export const PAYABLE_POSTING_OPERATION_READER = 22;
+export const MAPPED_POSTING_OPERATION_READER = 22;
+export const PAYABLE_POSTING_OPERATION_READER = 23;
 export const LEDGER_MAP_PUT_CAPABILITY =
   'northstar.ledger:capability.ledger_map_put';
 

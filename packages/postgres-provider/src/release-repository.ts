@@ -1,3 +1,8 @@
+import {
+  hasLineFills,
+  LINE_FILL_OPERATION_READER,
+  lineFillCatalogMatches,
+} from '../../canonical-model/src/line-fill.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
   bindLineTotals,
@@ -1179,6 +1184,16 @@ function verifyCompiledRelease(
     const catalog = documentPostingPayloads.get(
       PROJECTION_FAMILY_IDS.operationCatalog,
     );
+    if (
+      !lineFillCatalogMatches(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        catalog,
+      )
+    )
+      throw integrity(
+        'LINE_FILL_DECLARATION_MISMATCH',
+        'Line fill disagrees with its declaration.',
+      );
     const declared = documentPostingCatalogTerms(layoutDefinition);
     if (
       !openItemPostingCatalogMatches(
@@ -1446,17 +1461,19 @@ function verifyFormulaProjectionReference(
     declaresOpenItems(
       parseNormalizedApplicationPackageJson(revision.desiredState),
     );
-  const concurrentFloor = lineTotals.aggregateGates
-    ? FILTERED_AGGREGATE_OPERATION_READER
-    : lineTotals.dateMaths
-      ? DATE_MATHS_OPERATION_READER
-      : hasBookingClasses(normalized)
-        ? BOOKING_CLASS_OPERATION_READER
-        : hasTransitionGuards(normalized)
-          ? TRANSITION_GUARD_OPERATION_READER
-          : lineTotals.chained
-            ? DERIVED_CHAIN_OPERATION_READER
-            : 0;
+  const concurrentFloor = hasLineFills(normalized)
+    ? LINE_FILL_OPERATION_READER
+    : lineTotals.aggregateGates
+      ? FILTERED_AGGREGATE_OPERATION_READER
+      : lineTotals.dateMaths
+        ? DATE_MATHS_OPERATION_READER
+        : hasBookingClasses(normalized)
+          ? BOOKING_CLASS_OPERATION_READER
+          : hasTransitionGuards(normalized)
+            ? TRANSITION_GUARD_OPERATION_READER
+            : lineTotals.chained
+              ? DERIVED_CHAIN_OPERATION_READER
+              : 0;
   const highFloors = openItemPostingReaderFloors(normalized, concurrentFloor);
   if (
     references.length !== Number(Boolean(declaring)) ||
