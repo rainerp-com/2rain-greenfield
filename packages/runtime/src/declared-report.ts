@@ -35,6 +35,36 @@ export function registeredReportFromPinnedView(
   return { report, collection: report.revision.body.source };
 }
 
+/** Only a compiled and verified first-party adapter can supply grouped facts.
+ * The adapter acquires the live grants on the recorded source queries. */
+export function registeredReportReadModelFromPinnedView(
+  view: RequestRuntimeView,
+  queryId: string,
+) {
+  const payload = view.projections.query.payload;
+  if (
+    !payload ||
+    typeof payload !== 'object' ||
+    !('reportReadModels' in payload) ||
+    !Array.isArray(payload.reportReadModels)
+  )
+    return undefined;
+  for (const source of payload.reportReadModels) {
+    if (
+      source &&
+      typeof source === 'object' &&
+      'queryId' in source &&
+      source.queryId === queryId &&
+      'profile' in source &&
+      typeof source.profile === 'string' &&
+      'sourceQueryId' in source &&
+      typeof source.sourceQueryId === 'string'
+    )
+      return { profile: source.profile, sourceQueryId: source.sourceQueryId };
+  }
+  return undefined;
+}
+
 export const REPORT_READER_POLICY = Object.freeze({
   facts: 10_000,
   groups: 500,

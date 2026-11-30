@@ -5,6 +5,7 @@ import {
 } from '../../canonical-model/src/line-fill.js';
 import {
   declaredOpenItemDetails,
+  agingReportSource,
   hasOpenItemAccounts,
   OPEN_ITEM_DETAIL_QUERY_READER,
   OPEN_ITEM_ACCOUNT_SURFACE_READER,
@@ -660,6 +661,7 @@ export function lowerBaseProjectionPayloads(
         projection.payload = {
           ...(projection.payload as object),
           openItemDetails: registrations,
+          reportReadModels: registrations.map(agingReportSource),
         };
       else if (
         [
@@ -671,6 +673,7 @@ export function lowerBaseProjectionPayloads(
       )
         projection.payload = {
           ...(projection.payload as object),
+          reportReadModels: registrations.map(agingReportSource),
           openItemDetails: registrations.map(
             ({ surfaceId, queryId, population }) => ({
               surfaceId,

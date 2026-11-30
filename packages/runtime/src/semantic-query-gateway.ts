@@ -1,4 +1,7 @@
-import { accountAgingReport } from '../../canonical-model/src/open-item-detail.js';
+import {
+  accountAgingReport,
+  OPEN_ITEM_AGING_PROFILE,
+} from '../../canonical-model/src/open-item-detail.js';
 import type {
   RegisteredOpenItemDetail,
   OpenItemAccountsResult,
@@ -21,6 +24,7 @@ import {
 import {
   REPORT_READER_POLICY,
   registeredReportFromPinnedView,
+  registeredReportReadModelFromPinnedView,
   validReportParameters,
   groupedReportPage,
   type ReportRequest,
@@ -984,14 +988,13 @@ export class SemanticQueryGateway {
       () => Math.min(REPORT_READER_POLICY.statementMs, remaining()),
       async () => {
         try {
-          const catalog = view.projections.query.payload;
-          if (
-            isRecord(catalog) &&
-            Array.isArray(catalog.openItemDetails) &&
-            catalog.openItemDetails.some(
-              (r) => isRecord(r) && r.queryId === req.queryId,
-            )
-          ) {
+          const source = registeredReportReadModelFromPinnedView(
+            view,
+            req.queryId,
+          );
+          if (source) {
+            if (source.profile !== OPEN_ITEM_AGING_PROFILE)
+              return { kind: 'unavailable' };
             if (
               req.export ||
               !req.parameters ||
@@ -1006,7 +1009,7 @@ export class SemanticQueryGateway {
               return { kind: 'narrow' };
             const detail = await this.invokeOpenItemDetail(
               view,
-              req.queryId,
+              source.sourceQueryId,
               req.company,
             );
             if (detail.kind !== 'accounts') return detail;
@@ -2418,6 +2421,9 @@ export function registeredSemanticQueryFromPinnedView(
       'queries',
       'schemaVersion',
       ...(Object.hasOwn(payload, 'openItemDetails') ? ['openItemDetails'] : []),
+      ...(Object.hasOwn(payload, 'reportReadModels')
+        ? ['reportReadModels']
+        : []),
       ...(Object.hasOwn(payload, 'groupedReports') ? ['groupedReports'] : []),
       ...(Object.hasOwn(payload, 'addressBindings') ? ['addressBindings'] : []),
       ...(Object.hasOwn(payload, 'dateTimeBindings')

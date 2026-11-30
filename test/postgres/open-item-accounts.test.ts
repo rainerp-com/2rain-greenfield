@@ -8,8 +8,14 @@ import { escapeIdentifier } from 'pg';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import {
   accountAgingReport,
+  agingReportSource,
+  declaredOpenItemDetails,
   openItemDetailQueryId,
 } from '../../packages/canonical-model/src/open-item-detail.js';
+import {
+  normalizeApplicationPackage,
+  type V6AuthoredApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import { reportColumnPermission } from '../../packages/canonical-model/src/declared-report.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
@@ -115,6 +121,12 @@ test(
           const world = worldOver(app.runtime, String(connection.database));
           const { tenantId, environmentId } = app.runtime.identity;
           const queryId = openItemDetailQueryId(balanceSurface);
+          const definition = normalizeApplicationPackage(
+            authored as V6AuthoredApplicationPackage,
+          );
+          const reportQueryId = agingReportSource(
+            declaredOpenItemDetails(definition)[0]!,
+          ).queryId;
           const run = (company = String(COMPANY)) =>
             app.runtime.entry.run(manager, (view) =>
               app.runtime.queryGateway.invokeOpenItemDetail(
@@ -192,6 +204,13 @@ test(
           const cash = await issue('receipt', '700'),
             credit = await issue('credit_note', '150');
           await apply('receipt', cash, lift, '600');
+          const available = await run();
+          assert.ok(available.kind === 'accounts', JSON.stringify(available));
+          const note = available.accounts[0]?.details.find(
+            (d) => d.recordId === credit,
+          );
+          assert.equal(note?.residual, '150.00');
+          assert.equal(note?.side, 'credit');
           await apply('credit_note', credit, lift, '150');
           await issue('receipt', '12', undefined, 'USD');
           await issue('receipt', '999', undefined, 'CAD', false);
@@ -253,7 +272,7 @@ test(
               );
               const report = await app.runtime.entry.run(manager, (view) =>
                 app.runtime.queryGateway.invokeGrouped(view, {
-                  queryId,
+                  queryId: reportQueryId,
                   company: COMPANY,
                   parameters: {},
                   pageSize: 50,
@@ -358,63 +377,6 @@ test(
             },
           );
           await t.test(
-            'two companies share customer and item IDs but use their own residual and calendar',
-            async () => {
-              // Explicitly copy a valid issued record into a second company under the
-              // same primary-key suffix. OPEN-ITEM's write gateway refuses ambiguous owners.
-              const rel = table(NOTE);
-              const columns = (
-                await pool.query<{ attname: string }>(
-                  `SELECT attname FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped ORDER BY attnum`,
-                  [rel],
-                )
-              ).rows.map((c) => c.attname);
-              const copy = columns.map((c) =>
-                c === 'legal_entity_id' ? '$1::uuid' : escapeIdentifier(c),
-              );
-              await pool.query(
-                `INSERT INTO ${rel} (${columns.map(escapeIdentifier)}) SELECT ${copy} FROM ${rel} WHERE legal_entity_id=$2 AND record_id=$3`,
-                [south, COMPANY, repair],
-              );
-              const north = await run(),
-                other = await run(south);
-              assert.ok(north.kind === 'accounts' && other.kind === 'accounts');
-              const a = north.accounts.find((a) => a.currency === 'CAD')!,
-                b = other.accounts[0]!;
-              assert.equal(
-                a.details.length,
-                1,
-                'the other company contributed a colliding item',
-              );
-              assert.equal(b.details[0]!.recordId, repair);
-              assert.equal(other.coverage.company, south);
-              assert.equal(other.coverage.kind, 'releasedPopulation');
-              // Resolve both calendars at the exact same X4 instant (including DST).
-              const at = north.horizon.readInstant;
-              const civil = await pool.query<{ day: string }>(
-                `SELECT
-                north_star_internal.business_day($1,$2,c,$3)::text AS day
-                FROM unnest($4::uuid[]) WITH ORDINALITY AS companies(c,ord) ORDER BY ord`,
-                [tenantId, environmentId, at, [COMPANY, south]],
-              );
-              assert.deepEqual(
-                civil.rows.map((r) => r.day),
-                [north.horizon.businessDate, other.horizon.businessDate],
-              );
-              assert.notEqual(
-                north.horizon.calendarId,
-                other.horizon.calendarId,
-                'the owning company calendar is required',
-              );
-              assert.deepEqual(
-                [a.details[0]!.age, b.details[0]!.age],
-                [0, 1],
-                'the same due date follows each owning calendar',
-              );
-              assert.equal(b.overdue, '240.00');
-            },
-          );
-          await t.test(
             'payment between source reads appears only on refresh',
             async () => {
               const draft = await issue(
@@ -461,16 +423,80 @@ test(
                 await locker.query('COMMIT');
                 const prior = await before;
                 assert.ok(prior.kind === 'accounts', JSON.stringify(prior));
+                assert.equal((await observe()).net, '205.00');
+                const undo = await world.invoke('custom_receipt_action_void', {
+                  recordId: draft,
+                  expectedRevision: (await world.read('custom_receipt', draft))
+                    .revision,
+                  arguments: {},
+                });
+                assert.equal(undo.outcome, 'succeeded', JSON.stringify(undo));
                 assert.equal(
                   prior.accounts.find((a) => a.currency === 'CAD')?.net,
                   '240.00',
                   'a payment committed between source reads entered the earlier account',
                 );
-                assert.equal((await observe()).net, '205.00');
               } finally {
                 await locker.query('ROLLBACK');
                 locker.release();
               }
+            },
+          );
+          await t.test(
+            'two companies share customer and item IDs but use their own residual and calendar',
+            async () => {
+              // Explicitly copy a valid issued record into a second company under the
+              // same primary-key suffix. OPEN-ITEM's write gateway refuses ambiguous owners.
+              const rel = table(NOTE);
+              const columns = (
+                await pool.query<{ attname: string }>(
+                  `SELECT attname FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped ORDER BY attnum`,
+                  [rel],
+                )
+              ).rows.map((c) => c.attname);
+              const copy = columns.map((c) =>
+                c === 'legal_entity_id' ? '$1::uuid' : escapeIdentifier(c),
+              );
+              await pool.query(
+                `INSERT INTO ${rel} (${columns.map(escapeIdentifier)}) SELECT ${copy} FROM ${rel} WHERE legal_entity_id=$2 AND record_id=$3`,
+                [south, COMPANY, repair],
+              );
+              const north = await run(),
+                other = await run(south);
+              assert.ok(north.kind === 'accounts' && other.kind === 'accounts');
+              const a = north.accounts.find((a) => a.currency === 'CAD')!,
+                b = other.accounts[0]!;
+              assert.equal(
+                a.details.length,
+                1,
+                'the other company contributed a colliding item',
+              );
+              assert.equal(b.details[0]!.recordId, repair);
+              assert.equal(other.coverage.company, south);
+              assert.equal(other.coverage.kind, 'releasedPopulation');
+              assert.notEqual(
+                north.horizon.calendarId,
+                other.horizon.calendarId,
+                'the owning company calendar is required',
+              );
+              assert.deepEqual(
+                [a.details[0]!.age, b.details[0]!.age],
+                [0, 1],
+                'the same due date follows each owning calendar',
+              );
+              // Resolve both calendars at the exact same X4 instant (including DST).
+              const at = north.horizon.readInstant;
+              const civil = await pool.query<{ day: string }>(
+                `SELECT
+                north_star_internal.business_day($1,$2,c,$3)::text AS day
+                FROM unnest($4::uuid[]) WITH ORDINALITY AS companies(c,ord) ORDER BY ord`,
+                [tenantId, environmentId, at, [COMPANY, south]],
+              );
+              assert.deepEqual(
+                civil.rows.map((r) => r.day),
+                [north.horizon.businessDate, other.horizon.businessDate],
+              );
+              assert.equal(b.overdue, '240.00');
             },
           );
           await t.test(

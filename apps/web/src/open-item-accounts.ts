@@ -21,7 +21,7 @@ export function openItemAccountsHtml(
     h(horizon.zone) +
     ' · day starts ' +
     h(horizon.boundary) +
-    '</p>';
+    '</p><p>Balances cover the released open-item sources. Legacy and opening balances require reconciliation for this company.</p>';
   const href = (
     party: string | null,
     currency: string | null,

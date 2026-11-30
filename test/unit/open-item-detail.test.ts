@@ -6,6 +6,9 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import {
   bindOpenItemDetail,
+  declaredOpenItemDetails,
+  openItemCatalogMatches,
+  agingReportSource,
   summarizeOpenItems,
   type OpenItemDetailRow,
 } from '../../packages/canonical-model/src/open-item-detail.js';
@@ -108,6 +111,11 @@ test('currency and debit age partitions cover every boundary and preserve exact 
     ],
     day,
   );
+  assert.equal(
+    byCurrency.length,
+    3,
+    'each currency and missing currency require separate partitions',
+  );
   const cad = byCurrency.find((a) => a.currency === 'CAD')!;
   assert.deepEqual(
     cad.bands.map((b) => b.value),
@@ -115,6 +123,23 @@ test('currency and debit age partitions cover every boundary and preserve exact 
     'every civil band edge must appear once',
   );
   assert.equal(cad.net, '0.010');
+  assert.equal(
+    summarizeOpenItems(
+      [
+        row({ total: '12.34', residual: '12.34' }),
+        row({
+          scale: 3,
+          side: 'credit',
+          total: '0.005',
+          applied: '0',
+          residual: '0.005',
+        }),
+      ],
+      day,
+    )[0]!.net,
+    '12.335',
+    'mixed scales retain every source digit',
+  );
   assert.equal(cad.overdue, '0.007');
   assert.equal(
     byCurrency.find((a) => a.currency === 'USD')?.net,
@@ -130,6 +155,7 @@ test('currency and debit age partitions cover every boundary and preserve exact 
         day,
       ),
     /precision overflow/,
+    'an overflowing total must be withheld',
   );
   const dst = (instant: string) =>
     businessDateOf(instant, 'instant', 'instant', {
@@ -160,6 +186,35 @@ test('the released population includes every receivable for its typed counterpar
       }),
     /coverage unavailable/,
     'omitting the credit source must refuse coverage',
+  );
+  const declarations = declaredOpenItemDetails(def);
+  const reportReadModels = declarations.map(agingReportSource);
+  assert.ok(
+    openItemCatalogMatches(def, {
+      openItemDetails: declarations,
+      reportReadModels,
+    }),
+  );
+  assert.equal(
+    openItemCatalogMatches(def, {
+      openItemDetails: declarations,
+      reportReadModels: reportReadModels.map((r) => ({
+        ...r,
+        sourceQueryIds: r.sourceQueryIds.slice(0, -1),
+      })),
+    }),
+    false,
+    'a report must retain complete released source lineage',
+  );
+  const filtered = structuredClone(def);
+  filtered.queries.find((q) => q.queryId === s.sourceQueryIds[1])!.filter = {
+    kind: 'booleanPredicate',
+    value: false,
+    schemaVersion: 'v6',
+  };
+  assert.throws(
+    () => bindOpenItemDetail(filtered, s),
+    /unfiltered governed collection/,
   );
   const detail = bindOpenItemDetail(def, s);
   assert.equal(

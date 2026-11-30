@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "packet": "X38-STATEMENTS-S1",
+  "entries": [
+    {
+      "name": "x38-signed-credit",
+      "claim": "An outstanding credit reduces net owed at its exact source scale.",
+      "file": "packages/canonical-model/src/open-item-detail.ts",
+      "original": "net: amount(debit - credit)",
+      "replacement": "net: amount(debit + credit)",
+      "test": {
+        "files": ["test/unit/open-item-detail.test.ts"],
+        "namePattern": "declared accounts conserve Aspen residuals at issue and application"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-detail.test.ts",
+          "name": "declared accounts conserve Aspen residuals at issue and application",
+          "expected": "a credit must reduce net owed"
+        }
+      ]
+    },
+    {
+      "name": "x38-due-today",
+      "claim": "A charge due on the business day is outside overdue charges.",
+      "file": "packages/canonical-model/src/open-item-detail.ts",
+      "original": "age !== null && age > 0",
+      "replacement": "age !== null && age >= 0",
+      "test": {
+        "files": ["test/unit/open-item-detail.test.ts"],
+        "namePattern": "declared accounts conserve Aspen residuals at issue and application"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-detail.test.ts",
+          "name": "declared accounts conserve Aspen residuals at issue and application",
+          "expected": "due today is outside overdue charges"
+        }
+      ]
+    },
+    {
+      "name": "x38-population",
+      "claim": "A selected set excluding the released credit type refuses to bind.",
+      "file": "packages/canonical-model/src/open-item-detail.ts",
+      "original": "inventory.some((item) => !selected.has(item.entityId))",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/open-item-detail.test.ts"],
+        "namePattern": "the released population includes every receivable for its typed counterparty"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-detail.test.ts",
+          "name": "the released population includes every receivable for its typed counterparty",
+          "expected": "omitting the credit source must refuse coverage"
+        }
+      ]
+    },
+    {
+      "name": "x38-company",
+      "claim": "Each source candidate read retains the selected company even for colliding item IDs.",
+      "file": "packages/postgres-provider/src/open-item-detail.ts",
+      "original": "AND legal_entity_id=$3::uuid",
+      "replacement": "AND $3::uuid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/open-item-accounts.test.ts"],
+        "namePattern": "live declared accounts and their item drill-through"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-accounts.test.ts",
+          "name": "two companies share customer and item IDs but use their own residual and calendar",
+          "expected": "the other company contributed a colliding item"
+        }
+      ]
+    },
+    {
+      "name": "x38-owning-calendar",
+      "claim": "The effective owning-company day determines aging.",
+      "file": "packages/postgres-provider/src/open-item-detail.ts",
+      "original": "business_day::text AS \"businessDate\"",
+      "replacement": "to_char(transaction_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD') AS \"businessDate\"",
+      "test": {
+        "files": ["test/postgres/open-item-accounts.test.ts"],
+        "namePattern": "live declared accounts and their item drill-through"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-accounts.test.ts",
+          "name": "two companies share customer and item IDs but use their own residual and calendar",
+          "expected": "the same due date follows each owning calendar"
+        }
+      ]
+    },
+    {
+      "name": "x38-source-rights",
+      "claim": "A hidden credit operand prevents partial disclosure.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "...input.fields.map(reportColumnPermission),",
+      "replacement": "...[],",
+      "test": {
+        "files": ["test/postgres/open-item-accounts.test.ts"],
+        "namePattern": "live declared accounts and their item drill-through"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-accounts.test.ts",
+          "name": "a hidden credit withholds the account without exposing its existence",
+          "expected": "a hidden credit must withhold the account"
+        }
+      ]
+    },
+    {
+      "name": "x38-payment-snapshot",
+      "claim": "A concurrent receipt cannot enter a statement partway through its source reads.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "? 'BEGIN ISOLATION LEVEL REPEATABLE READ'\n          : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'",
+      "replacement": "? 'BEGIN ISOLATION LEVEL READ COMMITTED'\n          : 'BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY'",
+      "test": {
+        "files": ["test/postgres/open-item-accounts.test.ts"],
+        "namePattern": "live declared accounts and their item drill-through"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-accounts.test.ts",
+          "name": "payment between source reads appears only on refresh",
+          "expected": "a payment committed between source reads entered the earlier account"
+        }
+      ]
+    },
+    {
+      "name": "x38-currency",
+      "claim": "Balances never combine different or ambiguous currencies.",
+      "file": "packages/canonical-model/src/open-item-detail.ts",
+      "original": "JSON.stringify([row.partyId, currency])",
+      "replacement": "JSON.stringify([row.partyId])",
+      "test": {
+        "files": ["test/unit/open-item-detail.test.ts"],
+        "namePattern": "currency and debit age partitions cover every boundary and preserve exact units"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-detail.test.ts",
+          "name": "currency and debit age partitions cover every boundary and preserve exact units",
+          "expected": "each currency and missing currency require separate partitions"
+        }
+      ]
+    },
+    {
+      "name": "x38-overflow",
+      "claim": "A decimal wider than the report precision cannot escape as an account total.",
+      "file": "packages/canonical-model/src/grouped-aggregate-v2.ts",
+      "original": "if (digits.length > 38) throw new RangeError('Report precision overflow');",
+      "replacement": "if (digits.length > 76) throw new RangeError('Report precision overflow');",
+      "test": {
+        "files": ["test/unit/open-item-detail.test.ts"],
+        "namePattern": "currency and debit age partitions cover every boundary and preserve exact units"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-detail.test.ts",
+          "name": "currency and debit age partitions cover every boundary and preserve exact units",
+          "expected": "an overflowing total must be withheld"
+        }
+      ]
+    }
+  ]
+}

@@ -11,7 +11,10 @@ import {
   REPORT_MINOR_UNITS,
 } from './grouped-aggregate-v2.js';
 import type { OpenItemDeclaration } from './open-item-schema.js';
-import type { V6NormalizedApplicationPackage } from './schemas.js';
+import {
+  CanonicalIdSchema,
+  type V6NormalizedApplicationPackage,
+} from './schemas.js';
 
 export interface OpenItemPopulation {
   direction: OpenItemDeclaration['direction'];
@@ -257,6 +260,9 @@ export function accountAgingReport(
     (max, a) => a.details.reduce((n, row) => Math.max(n, row.scale), max),
     0,
   );
+  const currencyField = CanonicalIdSchema.parse(
+    'northstar.runtime:field.open_item_currency',
+  );
   const measures: GroupedMeasure[] = fields.map(([id]) => ({
     id,
     operator: 'sum',
@@ -264,14 +270,14 @@ export function accountAgingReport(
     scale,
     currency: {
       kind: 'stored',
-      fieldId: 'currency',
+      fieldId: currencyField,
       codes: ['CAD', 'USD', 'EUR'],
     },
   }));
   const titles = new Map(result.accounts.map((a) => [a.partyId, a.partyTitle]));
   const facts = result.accounts.map((a) => ({
     party: a.partyId,
-    currency: a.currency,
+    [currencyField]: a.currency,
     debit: a.debit,
     credit: a.credit,
     net: a.net,
@@ -314,16 +320,48 @@ export function declaredOpenItemDetails(
   );
 }
 
+export const OPEN_ITEM_AGING_PROFILE = 'open-item-aging/v1';
+export function agingReportSource(binding: RegisteredOpenItemDetail) {
+  return {
+    queryId: binding.surfaceId.replace(':surface.', ':query.open_item_aging_'),
+    profile: OPEN_ITEM_AGING_PROFILE,
+    sourceQueryId: binding.queryId,
+    sourceQueryIds: [
+      binding.population.partyQueryId,
+      ...binding.population.sourceQueryIds,
+    ],
+    surfaceId: binding.surfaceId,
+  };
+}
+
 /** Immutable bytes alone do not establish operand lineage. Rebind from the release. */
 export function openItemCatalogMatches(def: unknown, catalog: unknown) {
-  const actual = (catalog as { openItemDetails?: unknown })?.openItemDetails;
-  if (!hasOpenItemAccounts(def)) return actual === undefined;
-  return (
-    Array.isArray(actual) &&
-    canonicalize(actual) ===
-      canonicalize(
-        declaredOpenItemDetails(def as V6NormalizedApplicationPackage),
+  const payload = catalog as {
+    openItemDetails?: unknown;
+    reportReadModels?: unknown;
+  };
+  if (!hasOpenItemAccounts(def))
+    return (
+      payload?.openItemDetails === undefined &&
+      !(
+        Array.isArray(payload?.reportReadModels) &&
+        payload.reportReadModels.some(
+          (r) => r?.profile === OPEN_ITEM_AGING_PROFILE,
+        )
       )
+    );
+  const details = declaredOpenItemDetails(
+    def as V6NormalizedApplicationPackage,
+  );
+  return (
+    Array.isArray(payload.openItemDetails) &&
+    canonicalize(payload.openItemDetails) === canonicalize(details) &&
+    Array.isArray(payload.reportReadModels) &&
+    canonicalize(
+      payload.reportReadModels.filter(
+        (r) => r?.profile === OPEN_ITEM_AGING_PROFILE,
+      ),
+    ) === canonicalize(details.map(agingReportSource))
   );
 }
 
