@@ -36,7 +36,7 @@ Status BUILT · Full CI tier · Critical change to the Booking read and grants i
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "X17-DISPATCH-S1",
   "base": "aee8e3f216b12cf2fe289d0fc78549f6dec518f8",
-  "head": "95231e0c83dceba7239fbe593e2a3d570bbcce57",
+  "head": "449cc45b4ab6a24de1c3cf46d22730537f90d047",
   "changedPaths": [
     ".github/workflows/evidence.yml", "apps/web/src/component-registry.ts", "apps/web/src/ledger-styles.ts",
     "apps/web/src/resource-timeline.ts", "apps/web/src/surface-contract.ts", "apps/web/src/surface-runtime.ts",
