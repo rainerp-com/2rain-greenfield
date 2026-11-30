@@ -445,7 +445,7 @@ test(
               });
               const matching = await db.query(
                 `SELECT idempotency_key FROM platform.semantic_operation_receipts
-                  WHERE idempotency_key=ANY($1::text[])
+                  WHERE idempotency_key=ANY($1::uuid[])
                     AND mutation_result->>'confirmedLineSetDigest' = ($2::jsonb)->>'lineSetDigest'`,
                 [[key, otherKey], JSON.stringify(ten.review.input.arguments)],
               );
