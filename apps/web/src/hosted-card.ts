@@ -40,7 +40,24 @@ export async function hostedActions(
     escapeHtml(title) +
     '</button></form>';
   if (!bindings.length && !status.length) return '';
-  const menu = button('cardQueue', '1', 'Payment review queue');
+  const actions = await Promise.all(
+    bindings.map(async (b) => ({
+      ...b,
+      allowed: await gateway.options(
+        view,
+        company,
+        b.operation,
+        record.recordId,
+      ),
+    })),
+  );
+  const menu =
+    (status.length || actions.some((a) => a.allowed.queue)
+      ? button('cardQueue', '1', 'Payment review queue')
+      : '') +
+    (actions.some((a) => a.allowed.merchant)
+      ? button('cardMerchant', '1', 'Enable hosted checkout')
+      : '');
 
   if (status.length)
     return (
@@ -73,12 +90,14 @@ export async function hostedActions(
         .join('') + menu
     );
   return (
-    bindings
-      .filter(({ binding }) =>
-        [
-          binding.target.states.open,
-          binding.target.states.partiallySettled,
-        ].includes(String(record.values[binding.target.stateFieldId])),
+    actions
+      .filter(
+        ({ binding, allowed }) =>
+          allowed.prepare &&
+          [
+            binding.target.states.open,
+            binding.target.states.partiallySettled,
+          ].includes(String(record.values[binding.target.stateFieldId])),
       )
       .map(({ operation }) =>
         button(

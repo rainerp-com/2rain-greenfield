@@ -9,6 +9,7 @@ import {
 import {
   acceptHostedCapture,
   dispatchHostedLink,
+  settleNextHostedCapture,
 } from '../../../packages/postgres-provider/src/hosted-card-service.js';
 
 function setting(name: string) {
@@ -49,9 +50,7 @@ async function main() {
     )
       throw new Error('card.databaseRole');
     if (mode === 'settle') {
-      await pool.query('SELECT platform.card_complete_next($1)', [
-        scope.installation,
-      ]);
+      await settleNextHostedCapture(pool, scope.installation);
       return;
     }
     const directory = setting('FAKE_CARD_DIRECTORY');

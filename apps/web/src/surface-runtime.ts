@@ -1935,6 +1935,13 @@ async function submitSurfaceRuntimeIntentInContext(
                       escapeHtml(r.reason) +
                       ' · ' +
                       escapeHtml(r.reference) +
+                      (r.inbox
+                        ? '<form method="post"><input type="hidden" name="cardInvoice" value="' +
+                          escapeHtml(invoice) +
+                          '"><button name="cardRecover" value="' +
+                          escapeHtml(r.inbox) +
+                          '">Review this capture</button></form>'
+                        : '') +
                       '</li>',
                   )
                   .join('') +
@@ -1946,21 +1953,24 @@ async function submitSurfaceRuntimeIntentInContext(
       }
       if (
         !submission.cardMerchant &&
+        !submission.cardRecover &&
         !hostedBindings(view, binding.query.sourceEntityId).some(
           (r) => r.operation === submission.cardPrepare,
         )
       )
         return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
-      const reference = submission.cardMerchant
-        ? await gateway.proposeMerchant(view, company)
-        : await gateway.prepare(
-            view,
-            company,
-            submission.cardPrepare!,
-            invoice,
-            Number(submission.cardRevision),
-            submission.cardKey!,
-          );
+      const reference = submission.cardRecover
+        ? await gateway.recover(view, company, submission.cardRecover)
+        : submission.cardMerchant
+          ? await gateway.proposeMerchant(view, company)
+          : await gateway.prepare(
+              view,
+              company,
+              submission.cardPrepare!,
+              invoice,
+              Number(submission.cardRevision),
+              submission.cardKey!,
+            );
       return {
         statusCode: 200,
         html:

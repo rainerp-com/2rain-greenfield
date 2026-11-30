@@ -10,6 +10,12 @@ export interface HostedCardStatus {
   application: string | null;
 }
 export interface HostedCardGateway {
+  options(
+    view: RequestRuntimeView,
+    company: string,
+    operation: string,
+    invoice: string,
+  ): Promise<{ prepare?: boolean; merchant?: boolean; queue?: boolean }>;
   prepare(
     view: RequestRuntimeView,
     company: string,
@@ -41,6 +47,11 @@ export interface HostedCardGateway {
       currency: string;
     }[]
   >;
+  recover(
+    view: RequestRuntimeView,
+    company: string,
+    inbox: string,
+  ): Promise<string>;
   proposeMerchant(view: RequestRuntimeView, company: string): Promise<string>;
   readonly reviewOrigin: string;
 }

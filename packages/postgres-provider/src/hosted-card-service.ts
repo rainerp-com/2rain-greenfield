@@ -113,9 +113,37 @@ export async function acceptHostedCapture(
 }
 
 export async function completeHostedCapture(settlement: Pool, inbox: string) {
-  const { rows } = await settlement.query<{ status: 'booked' | 'review' }>(
-    'SELECT platform.card_complete($1) AS status',
-    [inbox],
-  );
-  return rows[0]!.status;
+  try {
+    return (
+      await settlement.query<{ status: 'booked' | 'review' }>(
+        'SELECT platform.card_complete($1) AS status',
+        [inbox],
+      )
+    ).rows[0]!.status;
+  } catch (error) {
+    const pgError = error as { code?: string; message?: string };
+    if (!['P0001', 'P0002', '23505'].includes(pgError.code ?? '')) throw error;
+    const reason = /^card\.[A-Za-z]{1,48}$/u.test(pgError.message ?? '')
+      ? pgError.message
+      : 'card.bookingRefused';
+    return (
+      await settlement.query<{ status: 'booked' | 'review' }>(
+        'SELECT platform.card_hold($1,$2) AS status',
+        [inbox, reason],
+      )
+    ).rows[0]!.status;
+  }
+}
+
+export async function settleNextHostedCapture(
+  settlement: Pool,
+  installation: string,
+) {
+  const id = (
+    await settlement.query<{ id: string | null }>(
+      'SELECT platform.card_complete_next($1) AS id',
+      [installation],
+    )
+  ).rows[0]!.id;
+  return id ? completeHostedCapture(settlement, id) : null;
 }

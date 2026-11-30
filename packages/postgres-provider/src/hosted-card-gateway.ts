@@ -13,6 +13,26 @@ export function hostedCardGateway(
 ): HostedCardGateway {
   return {
     reviewOrigin,
+    options(view, company, operation, invoice) {
+      return withTrustedRequestTransaction(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (
+            await client.query<{
+              allowed: {
+                prepare?: boolean;
+                merchant?: boolean;
+                queue?: boolean;
+              };
+            }>('SELECT platform.card_options($1,$2,$3) AS allowed', [
+              company,
+              operation,
+              invoice,
+            ])
+          ).rows[0]!.allowed,
+      );
+    },
     prepare(view, company, operation, invoice, revision, key) {
       return withTrustedRequestTransaction(
         pool,
@@ -68,6 +88,19 @@ export function hostedCardGateway(
               currency: string;
             }>('SELECT * FROM platform.card_review_queue($1)', [company])
           ).rows,
+      );
+    },
+    recover(view, company, inbox) {
+      return withTrustedRequestTransaction(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (
+            await client.query<{ id: string }>(
+              'SELECT platform.card_recover($1,$2) AS id',
+              [company, inbox],
+            )
+          ).rows[0]!.id,
       );
     },
     proposeMerchant(view, company) {

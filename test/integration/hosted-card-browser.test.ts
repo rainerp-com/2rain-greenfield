@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AddressInfo } from 'node:net';
+import test from 'node:test';
+import { chromium } from '@playwright/test';
+import { fakeHostedCheckout } from '../../apps/api/src/fake-hosted-checkout.js';
+import {
+  hostedCardProvider,
+  verifyHostedCardCapture,
+  type CardCapture,
+} from '../../packages/postgres-provider/src/hosted-card-provider.js';
+
+test('a payer reviews one fixed synthetic checkout and redelivery retains the captured payment', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'hosted-browser-'));
+  const provider = hostedCardProvider('fake', directory, Date.now);
+  const merchant = randomUUID(),
+    occurrence = randomUUID();
+  const route = {
+    merchant,
+    keyVersion: 'synthetic-1',
+    verificationKey: randomBytes(32),
+  };
+  const events: CardCapture[] = [];
+  const server = fakeHostedCheckout(provider, async (event) => {
+    const { body, signature } = provider.sign(event, route);
+    events.push(
+      verifyHostedCardCapture(route, body, signature, Date.now()).event,
+    );
+  });
+  try {
+    assert.throws(
+      () => hostedCardProvider('live', directory, Date.now),
+      /card.providerUnavailable/u,
+    );
+    const { session, payment } = await provider.create({
+      merchant,
+      occurrence,
+      providerKey: occurrence,
+      minor: 16800,
+      currency: 'CAD',
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const origin =
+      'http://127.0.0.1:' + String((server.address() as AddressInfo).port);
+    const link = origin + (await provider.reveal(merchant, session));
+    const browser = await chromium.launch({
+      channel: 'chrome',
+      headless: true,
+    });
+    try {
+      const page = await browser.newPage();
+      await page.goto(link);
+      const pay = page.getByRole('button', { name: 'Pay CAD 168.00' });
+      assert.equal(await pay.count(), 1);
+      assert.equal(events.length, 0, 'opening checkout charged the payer');
+      await pay.click();
+      await page
+        .getByRole('heading', { name: 'Fake payment captured' })
+        .waitFor();
+      await page.goto(link);
+      await pay.click();
+      await page
+        .getByRole('heading', { name: 'Fake payment captured' })
+        .waitFor();
+      assert.deepEqual(
+        events.map((e) => [e.payment, e.minor, e.occurrence]),
+        [
+          [payment, 16800, occurrence],
+          [payment, 16800, occurrence],
+        ],
+      );
+      assert.equal(events[0]!.capturedAt, events[1]!.capturedAt);
+      assert.notEqual(events[0]!.eventId, events[1]!.eventId);
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    if (server.listening)
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(directory, { recursive: true, force: true });
+  }
+});

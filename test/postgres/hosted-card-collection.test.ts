@@ -315,14 +315,31 @@ test('hosted card collection settles a declared invoice', async (t) => {
               ...event,
               eventId: randomUUID(),
             });
-            assert.deepEqual(
-              await Promise.all(
-                [first, redelivery].map((id) =>
-                  completeHostedCapture(pools[3]!, id),
-                ),
+            const outcomes = await Promise.all(
+              [first, redelivery].map((id) =>
+                completeHostedCapture(pools[3]!, id),
               ),
-              ['booked', 'booked'],
             );
+            if (outcomes.some((o) => o !== 'booked')) {
+              // Re-run the private accounting check in a transaction that
+              // always rolls back, exposing its exact failing gate to CI.
+              const client = await pool.connect();
+              try {
+                await client.query('BEGIN');
+                await client.query(
+                  "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+                  [tenant, environment],
+                );
+                await client.query(
+                  'SELECT north_star_internal.card_book(c,e) FROM platform.card_collections c,platform.card_inbox e WHERE c.occurrence=$1 AND e.inbox_id=$2',
+                  [occurrence, first],
+                );
+              } finally {
+                await client.query('ROLLBACK');
+                client.release();
+              }
+            }
+            assert.deepEqual(outcomes, ['booked', 'booked']);
             assert.equal(await booked(), 1);
             const [status] = await run((v) =>
               gateway.statuses(v, COMPANY, target),

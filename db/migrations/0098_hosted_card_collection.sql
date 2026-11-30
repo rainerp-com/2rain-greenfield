@@ -23,6 +23,7 @@ CREATE TABLE platform.card_collections (
   outbox_id uuid, created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   expires_at timestamptz NOT NULL DEFAULT clock_timestamp()+interval '23 hours',
   status text NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','confirmed','sending','awaiting','review','booked')),
+  recovery_inbox uuid, original_actor uuid, original_revision bigint, decision_deadline timestamptz,
   first_send timestamptz, generation integer NOT NULL DEFAULT 0, lease_until timestamptz, session_id uuid, payment_id uuid,
   reason text,
   UNIQUE(tenant_id,environment_id,company_id,client_key), UNIQUE(tenant_id,environment_id,receipt),
@@ -53,6 +54,8 @@ CREATE TABLE platform.card_inbox (
   UNIQUE(tenant_id,environment_id,company_id,installation,inbox_id),
   FOREIGN KEY(tenant_id,environment_id,company_id,installation) REFERENCES platform.card_merchants
 );
+ALTER TABLE platform.card_collections ADD FOREIGN KEY(tenant_id,environment_id,company_id,installation,recovery_inbox)
+  REFERENCES platform.card_inbox(tenant_id,environment_id,company_id,installation,inbox_id);
 CREATE TABLE platform.card_reviews (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, installation uuid NOT NULL,
   inbox_id uuid NOT NULL, reason text NOT NULL, created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -217,7 +220,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   PERFORM pg_advisory_xact_lock(hashtextextended('card-request/'||t||'/'||e||'/'||c||'/'||client_request,0));
   SELECT * INTO col FROM platform.card_collections WHERE (tenant_id,environment_id,company_id,client_key)=(t,e,c,client_request);
   IF FOUND THEN
-    IF (col.actor,col.invoice,col.invoice_revision,col.apply_operation) IS DISTINCT FROM (p,target,rev,operation)
+    IF (coalesce(col.original_actor,col.actor),col.invoice,coalesce(col.original_revision,col.invoice_revision),col.apply_operation) IS DISTINCT FROM (p,target,rev,operation)
       OR NOT north_star_internal.card_readable(t,e,c,col.binding) THEN RAISE EXCEPTION 'card.requestConflict'; END IF;
     l:=north_star_internal.card_layout(col.release_id,col.binding);
     PERFORM north_star_internal.card_item(l->'target',col.invoice,c);
@@ -269,7 +272,7 @@ DECLARE col platform.card_collections; m platform.card_merchants; preview jsonb;
     RETURN jsonb_build_object('label','Enable fake hosted checkout','merchant',m.merchant,'installation',target,'channel','payLink','mode','fake'); END IF;
   SELECT * INTO col FROM platform.card_collections WHERE (tenant_id,environment_id,company_id,occurrence,actor)=(t,e,c,target,p)
     AND status='draft' FOR UPDATE;
-  IF NOT FOUND OR clock_timestamp()>=col.expires_at THEN RETURN NULL; END IF;
+  IF NOT FOUND OR clock_timestamp()>=coalesce(col.decision_deadline,col.expires_at) THEN RETURN NULL; END IF;
   PERFORM set_config('north_star.principal_id',p::text,true);
   preview:=north_star_internal.card_check_terms(col);
   PERFORM set_config('north_star.principal_id',coalesce(prior,''),true);
@@ -278,7 +281,7 @@ DECLARE col platform.card_collections; m platform.card_merchants; preview jsonb;
     'merchant',m.merchant,'installation',m.installation,'channel','payLink','party',col.party,'release',col.release_id,'fence',col.fence,
     'invoice',col.invoice,'invoiceRevision',col.invoice_revision,'receipt',col.receipt,'receiptRevision',col.receipt_revision,
     'binding',col.binding->'application','targetType',col.binding#>>'{target,entityId}','receiptType',col.binding#>>'{source,entityId}',
-    'currency',col.currency,'grossMinor',col.minor,'expires',col.expires_at,'posting',preview); END $$;
+    'verifiedCapture',col.recovery_inbox,'postingDate',col.posting_day,'currency',col.currency,'grossMinor',col.minor,'expires',col.expires_at,'posting',preview); END $$;
 CREATE FUNCTION north_star_internal.card_consume(proof platform.staff_decision_proofs,facts jsonb) RETURNS text
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 DECLARE col platform.card_collections; outbox uuid; BEGIN
@@ -289,9 +292,9 @@ DECLARE col platform.card_collections; outbox uuid; BEGIN
   ELSE
     SELECT * INTO STRICT col FROM platform.card_collections WHERE (tenant_id,environment_id,company_id,occurrence,actor,status)=
       (proof.tenant_id,proof.environment_id,proof.company_id,proof.target_ids[1],proof.principal_id,'draft') FOR UPDATE;
-    outbox:=north_star_internal.card_evidence(col,'northstar.openitem:operation.confirm_collection',col.occurrence,gen_random_uuid(),col.actor,'HUMAN',
+    outbox:=north_star_internal.card_evidence(col,'northstar.openitem:operation.confirm_collection',proof.proof_id,gen_random_uuid(),col.actor,'HUMAN',
       col.actor,col.binding#>>'{source,entityId}',col.receipt,col.receipt_revision,jsonb_build_object('decision',proof.proof_id,'occurrence',col.occurrence));
-    UPDATE platform.card_collections SET proof=proof.proof_id,outbox_id=outbox,status='confirmed' WHERE occurrence=col.occurrence; END IF;
+    UPDATE platform.card_collections SET proof=proof.proof_id,outbox_id=outbox,status=CASE WHEN col.recovery_inbox IS NULL THEN 'confirmed' ELSE 'awaiting' END WHERE occurrence=col.occurrence; END IF;
   RETURN 'complete'; END $$;
 CREATE FUNCTION north_star_internal.card_merchant_choices(t uuid,e uuid) RETURNS TABLE(id uuid,company uuid,created_at timestamptz)
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -391,7 +394,7 @@ DECLARE b jsonb:=col.binding; l jsonb; source_cols jsonb; target_cols jsonb; app
   IF (ev.tenant_id,ev.environment_id,ev.company_id,ev.installation,ev.occurrence_ref,ev.session_id,ev.payment_id,ev.minor,ev.currency)
     IS DISTINCT FROM (col.tenant_id,col.environment_id,col.company_id,col.installation,col.occurrence,col.session_id,col.payment_id,col.minor,col.currency)
     THEN RAISE EXCEPTION 'card.captureMismatch'; END IF;
-  IF ev.captured_at<col.first_send OR ev.captured_at>=col.expires_at THEN RAISE EXCEPTION 'card.captureExpired'; END IF;
+  IF ev.captured_at<col.first_send OR (ev.captured_at>=col.expires_at AND col.recovery_inbox IS DISTINCT FROM ev.inbox_id) THEN RAISE EXCEPTION 'card.captureExpired'; END IF;
   IF north_star_internal.ledger_business_day(col.company_id,ev.captured_at) IS DISTINCT FROM col.posting_day THEN RAISE EXCEPTION 'card.postingDayChanged'; END IF;
   l:=north_star_internal.card_layout(col.release_id,b); source_cols:=l#>'{source,columns}'; target_cols:=l#>'{target,columns}'; app_cols:=l#>'{application,columns}';
   before_target:=north_star_internal.card_item(l->'target',col.invoice,col.company_id);
@@ -452,17 +455,27 @@ DECLARE ev platform.card_inbox; col platform.card_collections; why text; BEGIN
   PERFORM set_config('north_star.tenant_id',ev.tenant_id::text,true); PERFORM set_config('north_star.environment_id',ev.environment_id::text,true);
   SELECT * INTO col FROM platform.card_collections WHERE (tenant_id,environment_id,company_id,installation,occurrence)=
     (ev.tenant_id,ev.environment_id,ev.company_id,ev.installation,ev.occurrence_ref) FOR UPDATE;
-  IF NOT FOUND OR EXISTS(SELECT FROM platform.card_reviews WHERE inbox_id=id) THEN RETURN 'review'; END IF;
+  IF NOT FOUND OR col.status='draft' OR
+    (col.recovery_inbox IS DISTINCT FROM id AND EXISTS(SELECT FROM platform.card_reviews WHERE inbox_id=id)) THEN RETURN 'review'; END IF;
   IF EXISTS(SELECT FROM platform.card_settlements WHERE (occurrence,merchant,payment_id)=(col.occurrence,ev.merchant,ev.payment_id)) THEN RETURN 'booked'; END IF;
-  <<guarded>> BEGIN
-    IF col.status IN ('review','booked') THEN RAISE EXCEPTION 'card.needsReview'; END IF;
-    PERFORM north_star_internal.card_book(col,ev);
-  EXCEPTION WHEN raise_exception OR no_data_found OR unique_violation THEN
-    why:=CASE WHEN SQLERRM ~ '^card\.[A-Za-z]+$' THEN SQLERRM ELSE 'card.bookingRefused' END;
-    INSERT INTO platform.card_reviews VALUES(ev.tenant_id,ev.environment_id,ev.company_id,ev.installation,id,why,clock_timestamp()) ON CONFLICT DO NOTHING;
-    UPDATE platform.card_collections SET status='review',reason=why WHERE occurrence=col.occurrence AND status<>'booked';
-    RETURN 'review'; END;
+  IF col.status IN ('review','booked') THEN RAISE EXCEPTION 'card.needsReview'; END IF;
+  -- open_item_post authenticates the updated header's xmin. Booking must run
+  -- in the outer transaction, including the receipt grant, number and journal.
+  PERFORM north_star_internal.card_book(col,ev);
   RETURN 'booked'; END $$;
+
+CREATE FUNCTION platform.card_hold(id uuid,why text) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE ev platform.card_inbox; col platform.card_collections; BEGIN
+  IF why !~ '^card\.[A-Za-z]{1,48}$' THEN RAISE EXCEPTION 'card.invalidReason'; END IF;
+  SELECT * INTO STRICT ev FROM platform.card_inbox WHERE inbox_id=id;
+  SELECT * INTO col FROM platform.card_collections WHERE (tenant_id,environment_id,company_id,installation,occurrence)=
+    (ev.tenant_id,ev.environment_id,ev.company_id,ev.installation,ev.occurrence_ref) FOR UPDATE;
+  IF EXISTS(SELECT FROM platform.card_settlements s WHERE (s.occurrence,s.merchant,s.payment_id)=(col.occurrence,ev.merchant,ev.payment_id))
+    THEN RETURN 'booked'; END IF;
+  INSERT INTO platform.card_reviews VALUES(ev.tenant_id,ev.environment_id,ev.company_id,ev.installation,id,why,clock_timestamp()) ON CONFLICT DO NOTHING;
+  UPDATE platform.card_collections SET status='review',reason=why WHERE occurrence=col.occurrence AND status<>'booked';
+  RETURN 'review'; END $$;
 
 CREATE FUNCTION platform.card_status(c uuid, target uuid) RETURNS TABLE(occurrence uuid,status text,reason text,minor bigint,currency text,
   receipt uuid,application uuid,checkout_session uuid,merchant uuid)
@@ -490,31 +503,87 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
      (col.tenant_id,col.environment_id,col.company_id,col.installation,col.occurrence)
    LEFT JOIN platform.card_reviews r ON r.inbox_id=ev.inbox_id
    WHERE (col.occurrence IS NULL OR north_star_internal.card_readable(allowed.t,allowed.e,c,col.binding))
-     AND (r.inbox_id IS NOT NULL OR NOT EXISTS(SELECT FROM platform.card_settlements s WHERE (s.merchant,s.payment_id)=(ev.merchant,ev.payment_id)))
+     AND (r.reason IN ('card.eventChanged','card.differentPayment','card.uncorrelated','card.amountMismatch','card.currencyMismatch') OR
+       NOT EXISTS(SELECT FROM platform.card_settlements s WHERE (s.occurrence,s.merchant,s.payment_id)=(ev.occurrence_ref,ev.merchant,ev.payment_id)))
  ORDER BY 1,2 LIMIT 128
 $$;
+
+-- Re-review changes only the local accounting decision. The original proof,
+-- provider intent, capture and review reasons survive. No new checkout is sent.
+CREATE FUNCTION platform.card_recover(c uuid,id uuid) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); actor uuid:=north_star_internal.address_principal();
+  col platform.card_collections; ev platform.card_inbox; b jsonb; l jsonb; dst jsonb; src jsonb; reviewed jsonb; day date; BEGIN
+  PERFORM north_star_internal.ledger_require_writer();
+  IF NOT north_star_internal.card_authorized(t,e,actor,c,'northstar.runtime:permission.card_collect') THEN RAISE EXCEPTION 'card.unavailable'; END IF;
+  SELECT * INTO STRICT ev FROM platform.card_inbox WHERE (tenant_id,environment_id,company_id,inbox_id)=(t,e,c,id);
+  SELECT * INTO STRICT col FROM platform.card_collections WHERE (tenant_id,environment_id,company_id,installation,occurrence,status)=
+    (t,e,c,ev.installation,ev.occurrence_ref,'review') FOR UPDATE;
+  IF (ev.session_id,ev.payment_id,ev.minor,ev.currency) IS DISTINCT FROM (col.session_id,col.payment_id,col.minor,col.currency) OR
+    ev.captured_at<col.first_send OR EXISTS(SELECT FROM platform.card_reviews r JOIN platform.card_inbox i USING(inbox_id)
+      WHERE i.installation=ev.installation AND i.event_id=ev.event_id AND r.reason IN ('card.eventChanged','card.differentPayment','card.uncorrelated','card.amountMismatch','card.currencyMismatch'))
+    THEN RAISE EXCEPTION 'card.captureMismatch'; END IF;
+  SELECT release_id,fence INTO STRICT col.release_id,col.fence FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=(t,e) FOR SHARE;
+  b:=north_star_internal.open_item_post_binding(col.release_id,col.apply_operation,'northstar.openitem:capability.open_item_apply');
+  IF b IS DISTINCT FROM col.binding OR NOT north_star_internal.card_readable(t,e,c,b) THEN RAISE EXCEPTION 'card.releaseChanged'; END IF;
+  l:=north_star_internal.card_layout(col.release_id,b);
+  PERFORM pg_advisory_xact_lock(hashtextextended('northstar.openitem:counterparty:'||t||':'||e||':'||c||':'||col.party,0));
+  IF col.receipt<col.invoice THEN src:=north_star_internal.card_item(l->'source',col.receipt,c); END IF;
+  dst:=north_star_internal.card_item(l->'target',col.invoice,c);
+  IF src IS NULL THEN src:=north_star_internal.card_item(l->'source',col.receipt,c); END IF;
+  day:=north_star_internal.ledger_business_day(c,ev.captured_at);
+  IF day IS DISTINCT FROM (src->>'date')::date THEN
+    EXECUTE format('UPDATE north_star_module.%I SET %I=$5,revision=revision+1 WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4)',
+      l#>>'{source,table}',l#>>'{source,day}') USING t,e,c,col.receipt,day; END IF;
+  src:=north_star_internal.card_item(l->'source',col.receipt,c);
+  reviewed:=platform.open_item_post_preview(col.release_id,b#>>'{cardCollection,receiptIssue}',col.receipt,c);
+  UPDATE platform.card_collections SET original_actor=coalesce(original_actor,card_collections.actor),
+    original_revision=coalesce(original_revision,invoice_revision),actor=north_star_internal.address_principal(),
+    release_id=col.release_id,fence=col.fence,invoice_revision=(dst->>'revision')::bigint,receipt_revision=(src->>'revision')::bigint,
+    recovery_inbox=id,decision_deadline=clock_timestamp()+interval '15 minutes',posting_day=day,posting_digest=reviewed->>'postingDigest',
+    proof=NULL,status='draft',reason=NULL WHERE occurrence=col.occurrence RETURNING * INTO col;
+  PERFORM north_star_internal.card_check_terms(col);
+  RETURN col.occurrence; END $$;
+
+-- Authorize the record action under the live company and actual invoice
+-- disposition. The later preparation also previews the specific receipt.
+CREATE FUNCTION platform.card_options(c uuid, operation text, target uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); actor uuid:=north_star_internal.address_principal();
+  enabled boolean; compatible boolean; collect boolean; manage boolean; b jsonb; r uuid; BEGIN
+  SELECT release_id INTO STRICT r FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=(t,e);
+  b:=north_star_internal.open_item_post_binding(r,operation,'northstar.openitem:capability.open_item_apply');
+  IF NOT coalesce(b ? 'cardCollection',false) OR NOT north_star_internal.card_readable(t,e,c,b) THEN RETURN '{}'; END IF;
+  collect:=north_star_internal.card_authorized(t,e,actor,c,'northstar.runtime:permission.card_collect');
+  manage:=north_star_internal.card_authorized(t,e,actor,c,'northstar.runtime:permission.card_merchant_enable');
+  SELECT EXISTS(SELECT FROM platform.card_merchants WHERE (tenant_id,environment_id,company_id)=(t,e,c) AND enabled_by IS NOT NULL) INTO enabled;
+  SELECT (d.entry_id IS NOT NULL)=(books.books_start IS NOT NULL) INTO compatible FROM platform.open_item_post_dispositions d
+    JOIN platform.ledger_companies books USING(tenant_id,environment_id,company_id)
+    WHERE (d.tenant_id,d.environment_id,d.company_id,d.entity_id,d.record_id,d.reason_code)=(t,e,c,b#>>'{target,entityId}',target,'openItem.issue');
+  RETURN jsonb_build_object('prepare',enabled AND collect AND coalesce(compatible,false),'merchant',manage AND NOT enabled,'queue',collect); END $$;
 
 -- Only the verifier may attest, and only the settlement service may redeem.
 DO $$ DECLARE f regprocedure; BEGIN
   FOR f IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
     WHERE n.nspname IN ('platform','north_star_internal') AND left(p.proname,5)='card_' LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',f); END LOOP; END $$;
-GRANT EXECUTE ON FUNCTION platform.card_propose_merchant(uuid),platform.card_prepare(uuid,text,uuid,bigint,uuid),platform.card_status(uuid,uuid),
+GRANT EXECUTE ON FUNCTION platform.card_recover(uuid,uuid),platform.card_options(uuid,text,uuid),platform.card_propose_merchant(uuid),platform.card_prepare(uuid,text,uuid,bigint,uuid),platform.card_status(uuid,uuid),
   platform.card_review_queue(uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.card_claim(uuid,uuid,uuid,uuid),platform.card_sent(uuid,uuid,uuid,integer,uuid,uuid) TO north_star_workflow_worker;
 GRANT EXECUTE ON FUNCTION platform.card_attest(uuid,uuid,uuid,text,text,uuid,uuid,uuid,bigint,text,timestamptz) TO north_star_card_verifier;
-GRANT EXECUTE ON FUNCTION platform.card_complete(uuid) TO north_star_card_settlement;
+GRANT EXECUTE ON FUNCTION platform.card_complete(uuid),platform.card_hold(uuid,text) TO north_star_card_settlement;
 
 -- The worker may resume after the inbox commit but before settlement.
-CREATE FUNCTION platform.card_complete_next(installation_id uuid) RETURNS text
+CREATE FUNCTION platform.card_complete_next(installation_id uuid) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE id uuid; BEGIN
   SELECT ev.inbox_id INTO id FROM platform.card_inbox ev WHERE ev.installation=installation_id
-    AND NOT EXISTS(SELECT FROM platform.card_reviews r WHERE r.inbox_id=ev.inbox_id)
+    AND (NOT EXISTS(SELECT FROM platform.card_reviews r WHERE r.inbox_id=ev.inbox_id) OR EXISTS(
+      SELECT FROM platform.card_collections col WHERE col.recovery_inbox=ev.inbox_id AND col.status='awaiting'))
     AND NOT EXISTS(SELECT FROM platform.card_settlements s WHERE (s.installation,s.merchant,s.payment_id,s.occurrence)=
       (ev.installation,ev.merchant,ev.payment_id,ev.occurrence_ref))
     ORDER BY ev.received_at,ev.inbox_id LIMIT 1 FOR UPDATE SKIP LOCKED;
   IF id IS NULL THEN RETURN NULL; END IF;
-  RETURN platform.card_complete(id); END $$;
+  RETURN id; END $$;
 REVOKE ALL ON FUNCTION platform.card_complete_next(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.card_complete_next(uuid) TO north_star_card_settlement;
