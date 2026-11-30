@@ -1,9 +1,9 @@
 # X9-S1B-KERNEL · A declared document can issue stock once
-A confirmed quantity-only stock issue on a repair, fabrication or distribution document posts every base-unit line and its cost-object attribution in one transaction. Executable `1351e6e11`. Migration 0098. Full returns and valued relief belong to slices 2 and 3.
+A confirmed quantity-only stock issue on a repair, fabrication or distribution document posts every base-unit line and its cost-object attribution in one transaction. Executable `1351e6e11`. Migration 0099. Full returns and valued relief belong to slices 2 and 3.
 **Test it yourself.** Run `node --import tsx --test test/postgres/document-stock-issue.test.ts` to race two keys, retry the winner and roll back a two-line issue on a fact collision. [Posting, declarations and writer inventory passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46300581817)
 [All seven mutation controls passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46300581751) · [Three existing controls passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46299185437) · [Legacy kernel, count and request runtime](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46299876613) · [Fulfillment and multi-line rollback](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46300238151)
 [Platform name and dependency laws](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46299971825) · [Schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46299876944) · [Migrations and trust](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46300401000). The full-replay snapshot was byte-identical. Local build typecheck, touched-file lint and format, and eight unit cases passed.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46499119636
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46519867229
 checklist: pass
 - 1. Resolve header, lines, masters and cost object under live read grants in the stored company. Foreign and unknown references return identical Unavailable errors with empty details.
 - 2. The documentStock/v1 declaration selects the route and registers dependency set v5. Capability major 2 continues to serve legacy commands.

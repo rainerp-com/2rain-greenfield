@@ -1,8 +1,8 @@
 # X21-S1-COST-OBJECT · Manual repair
-A manual journal can bind one header or line relation to any registered company-owned type. Jobs, units, trips and work orders use the same ledger, Customize and record views. V1 allows one cost object per income or expense line under ADR-0093. Migration 0101, operation reader 29 and query reader 13. Source-linked reclass is deferred.
+A manual journal can bind one header or line relation to any registered company-owned type. Jobs, units, trips and work orders use the same ledger, Customize and record views. V1 allows one cost object per income or expense line under ADR-0093. Migration 0102, operation reader 29 and query reader 13. Source-linked reclass is deferred.
 **Test it yourself.** In Customize, bind each manual journal line to Unit and publish. In a Ready CAD repair journal, review a 350.00 debit to expense for Unit 17 and a 350.00 credit to cash. Confirm, then open Unit 17 and check its monthly expense of 350.00.
 [Journal and payable tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46331350022) · [Refusals and migration checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46331950343) · [Tax, approval and compiler](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46332075051) · [CI snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46331353268) · [84/84 branch controls passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46333850381). [Writer inventory](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46333854179). CI tier: pending full.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46499119636
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46519867229
 checklist: pass
 - 1. The pinned get grant and live company-scoped lookup precede NOWAIT. Unknown, foreign and denied assignments give the same refusal, including under a conflicting lock.
 - 2. The released registration and source binding select the feature. Both retained digest bytes and the untagged cash leg are covered.
