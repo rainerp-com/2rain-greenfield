@@ -64,7 +64,7 @@ try {
             idempotencyKey: randomUUID(),
             confirmationGrant:
               operation.confirmation === 'humanRequired'
-                ? app.runtime.operationMediation.issueConfirmationGrant(
+                ? app.runtime.operationMediation.issueOrdinaryGrant(
                     view,
                     operationId,
                     input,

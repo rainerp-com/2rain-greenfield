@@ -122,13 +122,15 @@ form.addEventListener('submit',async event=>{
       out.value=location.origin+'/enroll#invite='+result.invite;status.append(out);}
     if(result.subject) status.append(document.createTextNode(' Staff ID '+result.subject));
   }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
-});`;
+});
+const signIn=form.querySelector('button[value="signin"]');
+if(signIn)signIn.disabled=false;`;
 const style =
   'body{margin:3rem auto;padding:0 1rem;max-width:32rem;font:1rem/1.5 system-ui}label,input,button{display:block}input,button{box-sizing:border-box;min-height:44px;width:100%;margin:.4rem 0 1rem}button{font:inherit}dt{font-weight:600}dd{margin:0 0 .6rem;white-space:pre-wrap;overflow-wrap:anywhere}textarea,select{width:100%;font:inherit}';
 const pages: Record<string, [string, string]> = {
   '/': [
     'Staff sign-in',
-    '<button value="signin">Sign in with a passkey</button>',
+    '<button value="signin" disabled>Sign in with a passkey</button>',
   ],
   '/enroll': [
     'Enroll your passkey',
