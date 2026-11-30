@@ -307,7 +307,7 @@ export function resolveReportChoices(
 
 /** Only the choices and their pinned contracts enter the revision digest. */
 export function reportDigest(body: ReportBody) {
-  if (body.version === 'grouped-report/v2') return reportDigestV2(body);
+  if (body.version !== 'grouped-report/v1') return reportDigestV2(body);
   return canonicalizeAndHash({
     ...body,
     measures: body.measures.map(({ kind, measureId, operator }) => ({
@@ -324,7 +324,7 @@ export function reportBindingProblem(
   def: ReportCatalogSource,
   body: ReportBody,
 ): string | null {
-  if (body.version === 'grouped-report/v2')
+  if (body.version !== 'grouped-report/v1')
     return reportBindingProblemV2(def, body);
   const offer = reportOffer(def, body.source.listSurfaceId);
   if (!offer || canonicalize(offer.source) !== canonicalize(body.source))

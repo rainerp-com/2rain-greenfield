@@ -20,11 +20,15 @@ import {
   type ReportOfferV2,
 } from '../../canonical-model/src/declared-report-v2.js';
 
-/** R5: a v1 body rides member v1; any slice-2 variant rides member v2. */
+/** R5: the member version names the body vocabulary it carries. */
 export const AddReportRevisionSchema = ReportRevisionSchema.extend({
   kind: z.literal('addReportRevision'),
   schemaVersion: z.literal('v6'),
-  version: z.enum(['report-revision/v1', 'report-revision/v2']),
+  version: z.enum([
+    'report-revision/v1',
+    'report-revision/v2',
+    'report-revision/v3',
+  ]),
   label: z.string().trim().min(1).max(240),
   status: z.enum(['active', 'retired']),
 });
@@ -109,10 +113,7 @@ export function draftReport(
   return AddReportRevisionSchema.parse({
     kind: 'addReportRevision',
     schemaVersion: 'v6',
-    version:
-      body.version === 'grouped-report/v2'
-        ? 'report-revision/v2'
-        : 'report-revision/v1',
+    version: revisionVersion(body),
     reportId:
       reportId ??
       target.source.entityId.split(':')[0] + ':report.custom_' + randomUUID(),
@@ -124,6 +125,13 @@ export function draftReport(
     body,
   });
 }
+function revisionVersion(body: ReportRevision['body']): ReportPatch['version'] {
+  if (body.version === 'grouped-report/v3') return 'report-revision/v3';
+  return body.version === 'grouped-report/v2'
+    ? 'report-revision/v2'
+    : 'report-revision/v1';
+}
+
 export function predecessorOf(r: {
   revisionId: string;
   contractDigest: string;
@@ -208,8 +216,7 @@ export function applyReportRevision(
     return patch.reportId;
   // R5: the member version names the body vocabulary it carries.
   if (
-    (patch.version === 'report-revision/v2') !==
-      (patch.body.version === 'grouped-report/v2') ||
+    patch.version !== revisionVersion(patch.body) ||
     patch.body.dimensions.length === 0
   )
     return patch.reportId;

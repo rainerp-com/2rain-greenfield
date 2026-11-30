@@ -6,6 +6,22 @@ import {
   logicalDecimals,
   zeroComparesStoredMoney,
 } from './formula-validation-bindings.js';
+import {
+  civilDateText,
+  DURATION_INTEGER_DIGITS,
+  durationBetween,
+  readTemporal,
+  sameTemporal,
+  shiftTemporal,
+  type TemporalRead,
+  type TemporalValue,
+} from './date-maths.js';
+import { comparesDateTimes } from './formula-validation-bindings.js';
+import {
+  DATE_MATHS_UNITS,
+  DURATION_ROUNDINGS,
+  MAXIMUM_DURATION_SCALE,
+} from './line-totals-schema.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
@@ -42,6 +58,8 @@ export const DERIVED_CHAIN_OPERATION_READER = 16;
 // Query catalog reader 9 (X12): a get's derived totals, computed on read from
 // its totals, stored decimals and other derived totals.
 export const DERIVED_TOTAL_QUERY_READER = 9;
+export { DATE_MATHS_OPERATION_READER } from './date-maths.js';
+export { comparesDateTimes } from './formula-validation-bindings.js';
 /** The maximum a drafter offers when the author names none (owner Q3). */
 export const DEFAULT_MAXIMUM_LINES = 1_000;
 export const MAXIMUM_DERIVED_DEPTH = 4;
@@ -77,6 +95,13 @@ export interface CompiledDerivedField {
   readonly rounding: 'halfAwayFromZero';
   readonly expression: DerivedTerm;
   readonly absentAs?: Readonly<Record<string, string>>;
+  /**
+   * X7: a derived DATE or DATE-TIME target (a shift or a copy of a date
+   * value). It has no decimal digits: its precision and scale are pinned as
+   * the fixed 1 and 0, and its value is a civil date or a whole logical
+   * date-time. Absent for a decimal target, so slice-1 bytes are unchanged.
+   */
+  readonly valueType?: 'date' | 'dateTime';
 }
 
 /** A line write's totalled parent: the header lock and the line maximum. */
@@ -142,6 +167,44 @@ function parseTerm(value: unknown, depth: number): DerivedTerm | null {
       DECIMAL.test(value.value)
       ? Object.freeze({ kind: 'decimalLiteral', value: value.value })
       : null;
+  if (value.kind === 'duration') {
+    if (
+      !exactKeys(value, ['kind', 'unit', 'from', 'to', 'scale', 'rounding']) ||
+      !(DATE_MATHS_UNITS as readonly unknown[]).includes(value.unit) ||
+      !(DURATION_ROUNDINGS as readonly unknown[]).includes(value.rounding) ||
+      !isScale(value.scale, MAXIMUM_DURATION_SCALE)
+    )
+      return null;
+    const from = parseTerm(value.from, depth + 1);
+    const to = parseTerm(value.to, depth + 1);
+    return from && to
+      ? Object.freeze({
+          kind: 'duration',
+          unit: value.unit as (typeof DATE_MATHS_UNITS)[number],
+          from,
+          to,
+          scale: Number(value.scale),
+          rounding: value.rounding as (typeof DURATION_ROUNDINGS)[number],
+        })
+      : null;
+  }
+  if (value.kind === 'shift') {
+    if (
+      !exactKeys(value, ['kind', 'unit', 'from', 'amount']) ||
+      !(DATE_MATHS_UNITS as readonly unknown[]).includes(value.unit)
+    )
+      return null;
+    const from = parseTerm(value.from, depth + 1);
+    const amount = parseTerm(value.amount, depth + 1);
+    return from && amount
+      ? Object.freeze({
+          kind: 'shift',
+          unit: value.unit as (typeof DATE_MATHS_UNITS)[number],
+          from,
+          amount,
+        })
+      : null;
+  }
   if (
     value.kind !== 'arithmetic' ||
     !exactKeys(value, ['kind', 'operator', 'left', 'right']) ||
@@ -182,8 +245,12 @@ export function parseCompiledDerivedFields(
           'rounding',
           'scale',
         ],
-        ['absentAs'],
+        ['absentAs', 'valueType'],
       ) ||
+      (entry.valueType !== undefined &&
+        ((entry.valueType !== 'date' && entry.valueType !== 'dateTime') ||
+          entry.precision !== 1 ||
+          entry.scale !== 0)) ||
       (entry.classification !== 'INTERNAL' &&
         entry.classification !== 'PUBLIC') ||
       !isId(entry.fieldId) ||
@@ -209,6 +276,9 @@ export function parseCompiledDerivedFields(
         rounding: 'halfAwayFromZero',
         expression,
         ...(absentAs ? { absentAs: Object.freeze(absentAs) } : {}),
+        ...(entry.valueType
+          ? { valueType: entry.valueType as 'date' | 'dateTime' }
+          : {}),
       }),
     );
   }
@@ -296,7 +366,8 @@ export function parseCompiledDerivedTotals(
     )
       return null;
     const expression = parseTerm(entry.expression, 1);
-    if (!expression) return null;
+    // X7: a derived total reads numbers only; date maths is a stored value's.
+    if (!expression || termHasDateMaths(expression)) return null;
     const absentAs = parseAbsentAs(entry.absentAs);
     if (absentAs === null) return null;
     seen.add(entry.fieldId);
@@ -463,22 +534,35 @@ export type DerivedOutcome =
       readonly value: string;
       readonly coefficient: bigint;
     }
+  | {
+      /** X7: a derived date (civil text) or date-time (a whole value). */
+      readonly kind: 'value';
+      readonly value: TemporalValue;
+      readonly coefficient: null;
+    }
   | { readonly kind: 'absent' }
-  | { readonly kind: 'overflow' };
+  | { readonly kind: 'overflow' }
+  /** X7: a civil-day duration between date-times captured in two zones. */
+  | { readonly kind: 'zoneMismatch' };
 
 /**
  * Evaluate one derived target over a row's values. Intermediate results are
  * exact; the result is rounded once, here, and refused when its integer part
  * does not fit the target's precision. An absent operand (after `absentAs`)
- * makes the result absent.
+ * makes the result absent. X7: a duration is rounded once, to its own
+ * declared scale, from the exact elapsed time; a shift moves a date or
+ * date-time by a whole number of units; an absent date or date-time is
+ * absent (never zero, never an epoch).
  */
 export function evaluateDerivedField(
   field: Pick<
     CompiledDerivedField,
-    'expression' | 'precision' | 'scale' | 'absentAs'
+    'expression' | 'precision' | 'scale' | 'absentAs' | 'valueType'
   >,
   values: Readonly<Record<string, unknown>>,
 ): DerivedOutcome {
+  let overflow = false;
+  let zoneMismatch = false;
   const read = (fieldId: string): Exact | null | undefined => {
     const raw = values[fieldId];
     const value =
@@ -489,6 +573,25 @@ export function evaluateDerivedField(
         ? String(value)
         : value;
     return typeof text === 'string' ? (exactOf(text) ?? undefined) : undefined;
+  };
+  const temporal = (term: DerivedTerm): TemporalRead => {
+    if (term.kind === 'field') return readTemporal(values[term.fieldId]);
+    if (term.kind !== 'shift')
+      throw new TypeError('a date operand is not a date or date-time');
+    const from = temporal(term.from);
+    const amount = evaluate(term.amount);
+    let whole: bigint | null = null;
+    if (amount) {
+      const unit = 10n ** BigInt(amount.scale);
+      if (amount.coefficient % unit !== 0n)
+        throw new TypeError('a shift moves by a whole number');
+      whole = amount.coefficient / unit;
+    }
+    const shifted = shiftTemporal(from, term.unit, whole);
+    if (shifted.kind === 'overflow') overflow = true;
+    return shifted.kind === 'value'
+      ? readTemporal(shifted.value)
+      : { kind: 'absent' };
   };
   const evaluate = (term: DerivedTerm): Exact | null => {
     switch (term.kind) {
@@ -502,6 +605,21 @@ export function evaluateDerivedField(
       }
       case 'decimalLiteral':
         return exactOf(term.value);
+      case 'shift':
+        throw new TypeError('a shifted date is not a decimal');
+      case 'duration': {
+        const outcome = durationBetween(
+          temporal(term.from),
+          temporal(term.to),
+          term.unit,
+          term.scale,
+          term.rounding,
+        );
+        if (outcome.kind === 'zoneMismatch') zoneMismatch = true;
+        return outcome.kind === 'value'
+          ? { coefficient: outcome.coefficient, scale: term.scale }
+          : null;
+      }
       case 'arithmetic': {
         const left = evaluate(term.left);
         const right = evaluate(term.right);
@@ -521,7 +639,23 @@ export function evaluateDerivedField(
       }
     }
   };
+  if (field.valueType) {
+    const result = temporal(field.expression);
+    if (zoneMismatch) return { kind: 'zoneMismatch' };
+    if (overflow) return { kind: 'overflow' };
+    if (result.kind === 'absent') return { kind: 'absent' };
+    if (result.kind !== field.valueType)
+      throw new TypeError('a derived date has the wrong logical type');
+    if (result.kind === 'dateTime')
+      return { kind: 'value', value: result.value, coefficient: null };
+    const text = civilDateText(result.day);
+    return text === null
+      ? { kind: 'overflow' }
+      : { kind: 'value', value: text, coefficient: null };
+  }
   const exact = evaluate(field.expression);
+  if (zoneMismatch) return { kind: 'zoneMismatch' };
+  if (overflow) return { kind: 'overflow' };
   if (!exact) return { kind: 'absent' };
   const coefficient = roundHalfAwayFromZero(exact, field.scale);
   const magnitude = coefficient < 0n ? -coefficient : coefficient;
@@ -534,6 +668,64 @@ export function evaluateDerivedField(
 }
 
 /**
+ * A stored derived value is unchanged: decimals as numbers ("0.50" is
+ * "0.5"), dates by text, date-times by instant, civil time, offset and zone.
+ */
+export function sameDerivedValue(
+  field: Pick<CompiledDerivedField, 'valueType'>,
+  left: unknown,
+  right: unknown,
+): boolean {
+  return field.valueType ? sameTemporal(left, right) : sameDecimal(left, right);
+}
+
+/**
+ * X7 fix round (F2): two stored operand values are the same value. A date or
+ * date-time compares as `sameTemporal` (a new tz database version alone is
+ * not a change), a decimal by its exact value at the finer scale, anything
+ * else by its JSON text.
+ */
+export function sameStoredOperand(left: unknown, right: unknown): boolean {
+  if ((left ?? null) === null || (right ?? null) === null)
+    return (left ?? null) === (right ?? null);
+  if (typeof left === 'object' || typeof right === 'object')
+    return typeof left === 'object' && typeof right === 'object'
+      ? sameTemporal(left, right) ||
+          JSON.stringify(left) === JSON.stringify(right)
+      : false;
+  return sameDecimal(left, right);
+}
+
+/**
+ * X7 fix round (F2): on an update, a stored derived value is recomputed only
+ * when one of the values it reads (its operands and absence-default keys)
+ * changed in this write; `changed` holds the field IDs this write changed,
+ * derived values recomputed before it included. Otherwise the stored value is
+ * kept, so a tz database upgrade never moves a deadline on an unrelated edit.
+ */
+export function derivedOperandsChanged(
+  field: Pick<CompiledDerivedField, 'expression' | 'absentAs'>,
+  changed: ReadonlySet<string>,
+): boolean {
+  for (const id of termFields(field.expression))
+    if (changed.has(id)) return true;
+  return Object.keys(field.absentAs ?? {}).some((id) => changed.has(id));
+}
+
+/** X7: the term reads or moves a date or date-time. */
+export function termHasDateMaths(term: DerivedTerm): boolean {
+  switch (term.kind) {
+    case 'duration':
+    case 'shift':
+      return true;
+    case 'arithmetic':
+      return termHasDateMaths(term.left) || termHasDateMaths(term.right);
+    default:
+      return false;
+  }
+}
+
+/**
  * X12: evaluate derived values IN ORDER (the pinned evaluation order), each
  * reading the values before it as they are now, not as they were. Every
  * value is evaluated exactly once per call and rounded once, to its own
@@ -543,15 +735,15 @@ export function evaluateDerivedField(
 export function evaluateDerivedChain(
   fields: readonly (Pick<
     CompiledDerivedField,
-    'expression' | 'precision' | 'scale' | 'absentAs'
+    'expression' | 'precision' | 'scale' | 'absentAs' | 'valueType'
   > & { readonly fieldId: string })[],
   values: Readonly<Record<string, unknown>>,
 ): {
-  readonly values: Readonly<Record<string, string | null>>;
+  readonly values: Readonly<Record<string, TemporalValue | null>>;
   readonly outcomes: ReadonlyMap<string, DerivedOutcome>;
 } {
   const current: Record<string, unknown> = { ...values };
-  const derived: Record<string, string | null> = {};
+  const derived: Record<string, TemporalValue | null> = {};
   const outcomes = new Map<string, DerivedOutcome>();
   for (const field of fields) {
     const outcome = evaluateDerivedField(field, current);
@@ -602,6 +794,8 @@ export interface BoundLineTotals {
   readonly derivedTotals: ReadonlyMap<string, readonly CompiledDerivedTotal[]>;
   /** X12: some derived value reads another derived value of its row. */
   readonly chained: boolean;
+  /** X7: some derived value reads or writes a date or date-time. */
+  readonly dateMaths: boolean;
   readonly declared: boolean;
 }
 
@@ -772,18 +966,27 @@ function literalType(value: string): DisplayDecimalType {
   };
 }
 
+function termChildren(term: DerivedTerm): readonly DerivedTerm[] {
+  switch (term.kind) {
+    case 'arithmetic':
+      return [term.left, term.right];
+    case 'duration':
+      return [term.from, term.to];
+    case 'shift':
+      return [term.from, term.amount];
+    default:
+      return [];
+  }
+}
+
 function termDepth(term: DerivedTerm): number {
-  return term.kind === 'arithmetic'
-    ? 1 + Math.max(termDepth(term.left), termDepth(term.right))
-    : 1;
+  const children = termChildren(term);
+  return children.length ? 1 + Math.max(...children.map(termDepth)) : 1;
 }
 
 function termFields(term: DerivedTerm, out = new Set<string>()): Set<string> {
   if (term.kind === 'field') out.add(term.fieldId);
-  if (term.kind === 'arithmetic') {
-    termFields(term.left, out);
-    termFields(term.right, out);
-  }
+  for (const child of termChildren(term)) termFields(child, out);
   return out;
 }
 
@@ -845,6 +1048,7 @@ export function bindLineTotals(
     createOnly: new Map(),
     derivedTotals: new Map(),
     chained: false,
+    dateMaths: false,
     declared: false,
   };
   if (revision.languageVersion !== 'v6' || !declaresLineTotals(revision))
@@ -969,6 +1173,30 @@ export function bindLineTotals(
     return null;
   };
 
+  // X7: a logical date-time field's zone source, by field.
+  const dateTimeZones = new Map<string, string>(
+    (
+      (
+        v6 as PackageV6 & {
+          dateTimeFields?: readonly {
+            readonly fieldId: string;
+            readonly zoneSource: { readonly kind: string };
+          }[];
+        }
+      ).dateTimeFields ?? []
+    ).map((d) => [d.fieldId, d.zoneSource.kind]),
+  );
+  type Temporal =
+    | { readonly kind: 'date' }
+    | { readonly kind: 'dateTime'; readonly zoneSource: string };
+  const temporalTypeOf = (field: Field): Temporal | null =>
+    field.fieldType.kind === 'dateFieldType'
+      ? { kind: 'date' }
+      : dateTimeZones.has(field.fieldId)
+        ? { kind: 'dateTime', zoneSource: dateTimeZones.get(field.fieldId)! }
+        : null;
+  let dateMaths = false;
+
   // Derived decimals.
   let derived = new Map<string, CompiledDerivedField[]>();
   const derivedTypes = new Map<string, Typed>();
@@ -986,12 +1214,14 @@ export function bindLineTotals(
       );
     if (numbered(target))
       return refuse(path, id, 'A document number cannot be derived.');
-    const targetType = decimalTypeOf(v6, target);
-    if (!targetType)
+    // X7: a derived date or date-time fills a date or date-time field.
+    const targetTemporal = temporalTypeOf(target);
+    const targetType = targetTemporal ? null : decimalTypeOf(v6, target);
+    if (!targetTemporal && !targetType)
       return refuse(
         path,
         id,
-        'A derived value is a stored decimal, money or quantity field with a declared currency.',
+        'A derived value is a stored decimal, money or quantity field with a declared currency, or a date or date-time field.',
       );
     if (target.presence === 'required')
       return refuse(
@@ -1031,11 +1261,94 @@ export function bindLineTotals(
         );
     }
     let refusal: string | null = null;
+    // X7: a date or date-time operand: a date or logical date-time field, or
+    // one moved by a whole number of days, hours or minutes.
+    const temporalOf = (term: DerivedTerm): Temporal | null => {
+      if (refusal) return null;
+      if (term.kind === 'field') {
+        const field = fieldOf(declaration.entityId, term.fieldId);
+        const type = field && temporalTypeOf(field);
+        if (!type)
+          refusal =
+            'A duration or a moved date reads a date or date-time field of the same record.';
+        return type ?? null;
+      }
+      if (term.kind !== 'shift') {
+        refusal =
+          'A duration or a moved date reads a date or date-time, not a number.';
+        return null;
+      }
+      const from = temporalOf(term.from);
+      if (!from) return null;
+      const amount = typeOf(term.amount);
+      if (!amount) return null;
+      if (amount.scale !== 0 || amount.currency || amount.unit) {
+        refusal =
+          'Move a date by a whole number: a whole-number field or literal, with no currency or unit.';
+        return null;
+      }
+      if (from.kind === 'date' && term.unit !== 'days') {
+        refusal =
+          'A date moves by whole days; hours and minutes need a date-time.';
+        return null;
+      }
+      if (
+        from.kind === 'dateTime' &&
+        term.unit === 'days' &&
+        from.zoneSource !== 'companyBusinessCalendar'
+      ) {
+        refusal =
+          'Moving a per-record-zone date-time by civil days is a named gap; use hours.';
+        return null;
+      }
+      return from;
+    };
     const typeOf = (term: DerivedTerm): DisplayDecimalType | null => {
       if (refusal) return null;
       if (term.kind === 'decimalLiteral') return literalType(term.value);
+      if (term.kind === 'shift') {
+        refusal =
+          'A moved date is a date, not a number; measure it with a duration.';
+        return null;
+      }
+      if (term.kind === 'duration') {
+        const from = temporalOf(term.from);
+        const to = temporalOf(term.to);
+        if (!from || !to) return null;
+        if (from.kind !== to.kind) {
+          refusal =
+            'A duration reads two dates or two date-times; a date and a date-time are never converted.';
+          return null;
+        }
+        if (from.kind === 'date' && term.unit !== 'days') {
+          refusal = 'A date has no time of day: measure between dates in days.';
+          return null;
+        }
+        if (
+          from.kind === 'dateTime' &&
+          term.unit === 'days' &&
+          (from.zoneSource !== 'companyBusinessCalendar' ||
+            to.kind !== 'dateTime' ||
+            to.zoneSource !== 'companyBusinessCalendar')
+        ) {
+          refusal =
+            'Civil days between per-record-zone date-times is a named gap; use hours.';
+          return null;
+        }
+        return {
+          precision: DURATION_INTEGER_DIGITS[term.unit] + term.scale,
+          scale: term.scale,
+          currency: null,
+          unit: null,
+        };
+      }
       if (term.kind === 'field') {
         const field = fieldOf(declaration.entityId, term.fieldId);
+        if (field && temporalTypeOf(field)) {
+          refusal =
+            'A date or date-time is not a number: measure it with a duration.';
+          return null;
+        }
         const type = field && decimalTypeOf(v6, field);
         if (!type)
           refusal =
@@ -1061,9 +1374,102 @@ export function bindLineTotals(
                 : 'The exact intermediate result is larger than 76 digits or scale 36.';
       return result;
     };
+    // X7: an absence default is a number for a number operand; an absent
+    // date or date-time stays absent (never zero, never an epoch).
+    for (const entry of declaration.absentAs ?? []) {
+      const operand = fieldOf(declaration.entityId, entry.fieldId);
+      if (operand && temporalTypeOf(operand))
+        return refuse(
+          path,
+          id,
+          'An absence default is a number; an absent date or date-time stays absent.',
+        );
+      // X7 fix round (F4): a number default fits its operand's declared type,
+      // so a fractional default on a whole-number operand (a shift amount)
+      // refuses here, at compile, not on the first row that omits it.
+      const operandType = operand && decimalTypeOf(v6, operand);
+      if (!operandType) continue;
+      const literal = literalType(entry.value);
+      if (
+        literal.scale > operandType.scale ||
+        literal.precision - literal.scale >
+          operandType.precision - operandType.scale
+      )
+        return refuse(
+          path,
+          id,
+          `An absence default fits its operand: ${String(entry.value)} needs at most ${String(operandType.scale)} decimal places and ${String(operandType.precision - operandType.scale)} whole digits.`,
+        );
+    }
+    if (termHasDateMaths(declaration.expression)) dateMaths = true;
+    if (targetTemporal) {
+      dateMaths = true;
+      const resultTemporal = temporalOf(declaration.expression);
+      if (refusal || !resultTemporal)
+        return refuse(path, id, refusal ?? 'Invalid derivation.');
+      if (resultTemporal.kind !== targetTemporal.kind)
+        return refuse(
+          path,
+          id,
+          'A derived date fills a date field, and a derived date-time a date-time field.',
+        );
+      if (
+        resultTemporal.kind === 'dateTime' &&
+        targetTemporal.kind === 'dateTime' &&
+        resultTemporal.zoneSource !== targetTemporal.zoneSource
+      )
+        return refuse(
+          path,
+          id,
+          "A derived date-time keeps its operand's zone; declare both fields with the same zone source.",
+        );
+      let temporalAbsentAs: Record<string, string> | undefined;
+      for (const entry of declaration.absentAs ?? []) {
+        if (
+          !operands.has(String(entry.fieldId)) ||
+          temporalAbsentAs?.[entry.fieldId] !== undefined
+        )
+          return refuse(
+            path,
+            id,
+            'An absence default names one operand of this derivation once.',
+          );
+        (temporalAbsentAs ??= {})[entry.fieldId] = entry.value;
+      }
+      const list = derived.get(declaration.entityId) ?? [];
+      list.push(
+        Object.freeze({
+          classification:
+            target.classification === 'public' ? 'PUBLIC' : 'INTERNAL',
+          fieldId: id,
+          precision: 1,
+          scale: 0,
+          rounding: 'halfAwayFromZero',
+          expression: declaration.expression,
+          ...(temporalAbsentAs
+            ? { absentAs: Object.freeze(temporalAbsentAs) }
+            : {}),
+          valueType: resultTemporal.kind,
+        }),
+      );
+      derived.set(declaration.entityId, list);
+      continue;
+    }
+    if (!targetType) return refuse(path, id, 'Invalid derivation.');
     const resultType = typeOf(declaration.expression);
     if (refusal || !resultType)
       return refuse(path, id, refusal ?? 'Invalid derivation.');
+    // X7: a duration is rounded once, to its own scale; a finer duration
+    // feeding a coarser field would be rounded twice.
+    const finer = (term: DerivedTerm): boolean =>
+      (term.kind === 'duration' && term.scale > targetType.scale) ||
+      termChildren(term).some(finer);
+    if (finer(declaration.expression))
+      return refuse(
+        path,
+        id,
+        'A duration is rounded once: declare its scale no finer than the field it fills.',
+      );
     if (resultType.currency !== targetType.currency)
       return refuse(
         path,
@@ -1464,6 +1870,8 @@ export function bindLineTotals(
       if (cached) return cached;
       const walk = (term: DerivedTerm): DisplayDecimalType | string => {
         if (term.kind === 'decimalLiteral') return literalType(term.value);
+        if (term.kind === 'duration' || term.kind === 'shift')
+          return 'A derived total reads totals and numbers; compute a duration or a moved date as a stored derived value of the record.';
         if (term.kind === 'field') return operandType(term.fieldId, seen);
         const left = walk(term.left);
         if (typeof left === 'string') return left;
@@ -1586,6 +1994,7 @@ export function bindLineTotals(
       ),
       derivedTotals,
       chained,
+      dateMaths,
       declared: true,
     },
   };
@@ -1606,14 +2015,20 @@ export function lineTotalsReaderFloors(
   readonly query: boolean;
   readonly chained: boolean;
   readonly derivedTotals: boolean;
+  readonly dateMaths: boolean;
 } | null {
   const bound = bindLineTotals(definition);
   if (bound.status !== 'bound') return null;
   const { binding } = bound;
+  // X7: date maths in a derived value, or a validation comparing two
+  // date-times, takes operation reader 19 (it tops the ladder).
+  const dateMaths = binding.dateMaths || comparesDateTimes(definition);
   return {
     chained: binding.chained,
+    dateMaths,
     derivedTotals: binding.derivedTotals.size > 0,
     operation:
+      dateMaths ||
       binding.derived.size > 0 ||
       binding.createOnly.size > 0 ||
       binding.totalled.size > 0 ||

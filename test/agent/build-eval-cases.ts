@@ -185,6 +185,10 @@ export type Expectation =
     }
   | {
       readonly outcome: 'map';
+      readonly group?: {
+        readonly field: string;
+        readonly type: 'relation' | 'enumFieldType';
+      };
       /** The list surface local the map view is on starts with this. */
       readonly list: string;
       readonly label: readonly string[];
@@ -206,7 +210,8 @@ export type Expectation =
       readonly list: string;
       readonly label: readonly string[];
       /** Dimension kinds the new report must use, in any order. */
-      readonly dimensions?: readonly ('direct' | 'calendar' | 'age')[];
+      readonly dimensions?: readonly ('direct' | 'calendar' | 'age' | 'link')[];
+      readonly groupLink?: string;
       /** Operator kinds its measures must include. */
       readonly operators: readonly string[];
       /** A named measure (trial) instead of a report. */
@@ -395,7 +400,106 @@ export const toolBase = {
   fields: [{ label: 'Name', type: 'text' }],
 } as const;
 
+const serviceJobGroupingBase = {
+  ...serviceJobAddressBase,
+  patches: [
+    {
+      kind: 'addRecordType',
+      label: 'Technician',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      ...serviceJobBase,
+      fields: [
+        ...serviceJobBase.fields,
+        { label: 'Area', type: 'choice', options: ['North', 'South'] },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: entity('custom_service_job'),
+      label: 'Technician',
+      target: entity('custom_technician'),
+    },
+    serviceJobAddressBase.patches[1],
+  ],
+} as const;
+
+export const MAP_FOLLOWUP_CASES: readonly BuildCase[] = [
+  {
+    id: 'MG01',
+    split: 'dev',
+    category: 'follow-up',
+    base: [serviceJobAddressBase],
+    request: 'Show service jobs on a map, in scheduled date order.',
+    expect: {
+      outcome: 'map',
+      list: 'custom_service_job',
+      label: ['map', 'service job', 'jobs', 'route'],
+    },
+  },
+  {
+    id: 'MG02',
+    split: 'test',
+    category: 'follow-up',
+    base: [serviceJobAddressBase],
+    request:
+      'Where are the crews going? Plot each service job at its site address, earliest scheduled first.',
+    expect: {
+      outcome: 'map',
+      list: 'custom_service_job',
+      label: ['map', 'service job', 'jobs', 'route', 'crew', 'site'],
+    },
+  },
+  {
+    id: 'MG03',
+    split: 'dev',
+    category: 'follow-up',
+    base: [serviceJobGroupingBase],
+    request:
+      'Show a map of service jobs in scheduled date order, grouped by assigned Technician.',
+    expect: {
+      outcome: 'map',
+      list: 'custom_service_job',
+      label: ['map', 'service job', 'jobs', 'technician'],
+      group: { field: 'custom_service_job_technician', type: 'relation' },
+    },
+  },
+  {
+    id: 'MG04',
+    split: 'test',
+    category: 'follow-up',
+    base: [serviceJobGroupingBase],
+    request:
+      'Plot our service jobs in scheduled date order, with a separate group for each Area choice.',
+    expect: {
+      outcome: 'map',
+      list: 'custom_service_job',
+      label: ['map', 'service job', 'jobs', 'area'],
+      group: { field: 'custom_service_job_area', type: 'enumFieldType' },
+    },
+  },
+];
+
 export const BUILD_CASES: readonly BuildCase[] = [
+  ...MAP_FOLLOWUP_CASES,
+  {
+    id: 'MG05',
+    split: 'test',
+    category: 'follow-up',
+    base: [serviceJobGroupingBase],
+    request:
+      'Count service jobs in a report with one group per assigned Technician, even if two technicians have the same name.',
+    expect: {
+      outcome: 'report',
+      list: 'custom_service_job',
+      label: ['jobs', 'technician', 'service job'],
+      dimensions: ['link'],
+      groupLink: 'custom_service_job_technician',
+      operators: ['count'],
+    },
+  },
   {
     id: 'B01',
     split: 'dev',
@@ -1728,6 +1832,54 @@ export const VALIDATION_FOLLOWUP_CASES: readonly BuildCase[] = [
       relation: 'location_parent',
     },
   },
+  // G16-LINKED-READS slice 1 (rule 12): a related field on a COMPANY-OWNED
+  // link target, read in the job's own company. Written by hand before any
+  // run; not yet in BUILD_CASES (see the addValidation exception).
+  {
+    id: 'V04',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      {
+        kind: 'changeSet',
+        patches: [
+          {
+            kind: 'addRecordType',
+            label: 'Account',
+            companyOwnership: 'entityOwned',
+            fields: [
+              { label: 'Name', type: 'text' },
+              { label: 'Credit limit', type: 'number' },
+            ],
+          },
+          {
+            kind: 'addRecordType',
+            label: 'Job',
+            companyOwnership: 'entityOwned',
+            fields: [
+              { label: 'Name', type: 'text' },
+              { label: 'Amount', type: 'number' },
+            ],
+          },
+          {
+            kind: 'addLink',
+            entity: entity('custom_job'),
+            target: entity('custom_account'),
+            label: 'Account',
+          },
+        ],
+      },
+    ],
+    request: "A job's amount can't be more than its account's credit limit.",
+    expect: {
+      outcome: 'validation',
+      entity: 'custom_job',
+      field: 'custom_job_amount',
+      checks: ['compareFields'],
+      otherField: 'custom_account_credit_limit',
+      relation: 'custom_job_account',
+    },
+  },
 ];
 
 /**
@@ -1899,6 +2051,103 @@ export const DERIVED_CHAIN_CASES: readonly BuildCase[] = [
   },
 ];
 
+/**
+ * Dated set (2026-11-29, X7-DATE-MATHS, MIGRATION-RULE rule 12): durations
+ * and moved dates in a derived value, for rental, field labour and a sold
+ * item's warranty, written by hand before any live run and NOT part of the
+ * 40 scored; run them with `--cases DM01,DM02,DM03`. Each base is the chain
+ * base (a line table named Lines) plus the line's company-zoned date-times.
+ */
+const dateMathsBase = (
+  type: string,
+  columns: Parameters<typeof chainBase>[3],
+  dateTimes: readonly string[],
+) => {
+  const local = 'custom_' + type.toLowerCase().replaceAll(' ', '_');
+  const base = chainBase(type, [], 'Lines', [
+    { label: 'Item', type: 'text' },
+    ...columns,
+  ]);
+  return {
+    ...base,
+    patches: [
+      ...base.patches,
+      ...dateTimes.map((label) => ({
+        kind: 'addDateTimeField',
+        schemaVersion: 'northstar.date-time-field/v1',
+        target: {
+          kind: 'tenantRecordType',
+          recordTypeId: entity(`${local}_lines`),
+        },
+        fieldId: `${NS}:field.${local}_lines_${label.toLowerCase().replaceAll(' ', '_')}`,
+        label,
+        required: false,
+        zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+      })),
+    ],
+  };
+};
+
+export const DATE_MATHS_CASES: readonly BuildCase[] = [
+  {
+    id: 'DM01',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      dateMathsBase(
+        'Rental contract',
+        [
+          { label: 'Days charged', type: 'decimal', scale: 0 },
+          storedMoney('Daily rate'),
+          storedMoney('Amount'),
+        ],
+        ['Out', 'Back'],
+      ),
+    ],
+    request:
+      'Rental lines record when the equipment goes out and comes back. Work out the days charged from out to back, where a part day counts as a full day, and the amount as days charged times the daily rate. Nobody should type these.',
+    expect: chainExpect,
+  },
+  {
+    id: 'DM02',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      dateMathsBase(
+        'Work order',
+        [
+          { label: 'Hours', type: 'decimal', scale: 2 },
+          storedMoney('Hourly rate'),
+          storedMoney('Labour cost'),
+        ],
+        ['Clock in', 'Clock out'],
+      ),
+    ],
+    request:
+      'Each labour line has a clock-in and a clock-out time. Compute the hours worked to two decimals and the labour cost as hours times the hourly rate.',
+    expect: chainExpect,
+  },
+  {
+    id: 'DM03',
+    split: 'test',
+    category: 'follow-up',
+    base: [
+      dateMathsBase(
+        'Sales order',
+        [
+          { label: 'Sold on', type: 'date' },
+          { label: 'Warranty days', type: 'decimal', scale: 0 },
+          { label: 'Warranty end', type: 'date' },
+        ],
+        [],
+      ),
+    ],
+    request:
+      'Each order line has the date it was sold and a number of warranty days. Fill in the warranty end date automatically as the sold date plus the warranty days.',
+    expect: chainExpect,
+  },
+];
+
 export const RECORD_TEMPLATE_CASES: readonly BuildCase[] = [
   {
     id: 'R01',
@@ -1968,12 +2217,6 @@ export const RECORD_TEMPLATE_CASES: readonly BuildCase[] = [
   },
 ];
 
-/**
- * Dated follow-up (2026-11-21, PLANNER-1 slice 1, MIGRATION-RULE rule 12):
- * the Map view member, one development and one held-out request. NEW, written
- * before any run, and NOT part of the 40 scored in AI-BUILD-1 slice 2; run
- * them with `--cases P01,P02` once added to BUILD_CASES by a later slice.
- */
 export const REPORT_FOLLOWUP_CASES: readonly BuildCase[] = [
   // Written by hand before any run, from the request text and ADR-0089.
   {
@@ -2059,34 +2302,6 @@ export const REPORT_FOLLOWUP_CASES: readonly BuildCase[] = [
       label: ['customers', 'billed', 'customer'],
       operators: ['distinctCount'],
       measure: true,
-    },
-  },
-];
-
-export const MAP_FOLLOWUP_CASES: readonly BuildCase[] = [
-  {
-    id: 'P01',
-    split: 'dev',
-    category: 'follow-up',
-    base: [serviceJobAddressBase],
-    request: 'Show service jobs on a map, in scheduled date order.',
-    expect: {
-      outcome: 'map',
-      list: 'custom_service_job',
-      label: ['map', 'service job', 'jobs', 'route'],
-    },
-  },
-  {
-    id: 'P02',
-    split: 'test',
-    category: 'follow-up',
-    base: [serviceJobAddressBase],
-    request:
-      'Where are the crews going? Plot each service job at its site address, earliest scheduled first.',
-    expect: {
-      outcome: 'map',
-      list: 'custom_service_job',
-      label: ['map', 'service job', 'jobs', 'route', 'crew', 'site'],
     },
   },
 ];
@@ -2693,7 +2908,7 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
     saveListView: noCase('No request saves a filtered or sorted list view.'),
     addMetricCard: noCase('No request adds a metric card to Today.'),
     addValidation: noCase(
-      'V01-V03 are written (VALIDATION_FOLLOWUP_CASES) but not yet in BUILD_CASES.',
+      'V01-V04 are written (VALIDATION_FOLLOWUP_CASES) but not yet in BUILD_CASES.',
     ),
     addCalculatedDisplayField: noCase('No request adds a calculated field.'),
     addPopupActionRevision: noCase('No request adds a record-page button.'),
@@ -2706,29 +2921,17 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
     ),
     unNarrowPermission: noCase('No request removes an action restriction.'),
     // Rule 12 debt handed back to its owner (AI-RELY-1 s1 review, item 5).
-    addReportRevision: {
-      since: '2026-11-22',
-      owner: 'REPORTS-1 slice 3',
-      reason:
-        'R01-R04 are written (REPORT_FOLLOWUP_CASES) but not yet in BUILD_CASES; they need a capped live run.',
-    },
     addMeasureRevision: {
       since: '2026-11-25',
       owner: 'REPORTS-1 slice 3',
       reason:
         'R05-R06 are written (REPORT_FOLLOWUP_CASES) but not yet in BUILD_CASES; they need a capped live run.',
     },
-    addMapViewRevision: {
-      since: '2026-11-22',
-      owner: 'PLANNER-1 slice 2',
-      reason:
-        'P01-P02 are written (MAP_FOLLOWUP_CASES) but not yet in BUILD_CASES.',
-    },
     addDerivedValue: {
       since: '2026-11-29',
       owner: 'X12-DERIVED-CHAINS',
       reason:
-        'D01-D03 are written (DERIVED_CHAIN_CASES) but not yet in BUILD_CASES; they need a capped live run.',
+        'D01-D03 (DERIVED_CHAIN_CASES) and DM01-DM03 (DATE_MATHS_CASES, X7) are written but not yet in BUILD_CASES; they need a capped live run.',
     },
     declareOpenItem: {
       since: '2026-11-29',
