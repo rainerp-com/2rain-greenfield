@@ -464,6 +464,24 @@ test(
         ),
         bulk,
       );
+      const reentered = await create(order.recordId, '4');
+      assert.deepEqual(
+        evidence(
+          await update(reentered, {
+            ordered_quantity: '12',
+            unit_price: { enteredValue: '11.00' },
+          }),
+        ),
+        [
+          '11',
+          'override',
+          '9.5',
+          wholesale,
+          entries.get('WHOLESALE10'),
+          identity,
+        ],
+        'a deliberately re-entered old price overrides the new quantity break',
+      );
       for (const [field, value] of [
         ['currency', 'CAD'],
         ['customer_party_id', other.recordId],

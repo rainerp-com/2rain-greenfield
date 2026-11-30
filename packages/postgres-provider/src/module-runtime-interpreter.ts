@@ -217,6 +217,7 @@ interface ArtifactRow {
 }
 
 interface MutationInput {
+  explicitlyEntered?: readonly string[];
   expectedRevision: number | null;
   patch: Readonly<Record<string, ImmutableJsonValue>>;
   recordId: string;
@@ -2274,7 +2275,13 @@ async function resolveStoredValues(
       // Older callers echo the previous automatic value with a new quantity.
       // Changing a resolver input still takes the new source on that path.
       const offered =
-        old && !wasOverride && changedInput && !changedPrice ? null : supplied;
+        old &&
+        !wasOverride &&
+        changedInput &&
+        !changedPrice &&
+        !input.explicitlyEntered?.includes(rule.fieldId)
+          ? null
+          : supplied;
       const winner = await readResolvedValue(
         client,
         storage,
@@ -9132,15 +9139,31 @@ function validateMutationInput(
   );
   if (contract.resolvedValues?.length) {
     const patch = { ...input.patch };
+    const explicitlyEntered: string[] = [];
     for (const rule of contract.resolvedValues) {
-      const value = patch[rule.fieldId];
+      let value = patch[rule.fieldId];
+      if (
+        rule.selectionPolicy &&
+        isRecord(value) &&
+        Object.keys(value).length === 1 &&
+        typeof value.enteredValue === 'string'
+      ) {
+        // A person may re-enter yesterday's price while changing the quantity.
+        // A scalar echo from an older writer still follows the current source.
+        patch[rule.fieldId] = value = value.enteredValue;
+        explicitlyEntered.push(rule.fieldId);
+      }
       if (typeof value === 'string' && /^-?(?:0|[1-9]\d*)\.\d+$/u.test(value))
         patch[rule.fieldId] = value
           .replace(/0+$/u, '')
           .replace(/\.$/u, '')
           .replace(/^-0$/u, '0');
     }
-    input = { ...input, patch };
+    input = {
+      ...input,
+      patch,
+      ...(explicitlyEntered.length ? { explicitlyEntered } : {}),
+    };
   }
   const clears = emptyScopedUniqueTextPatch(
     contract.fields,

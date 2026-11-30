@@ -3877,7 +3877,12 @@ function plan(
         if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(value))
           value += temporal.precision === 'millisecond' ? '.000Z' : 'Z';
       }
-      values[field.fieldId] = value;
+      values[field.fieldId] =
+        row.record &&
+        row.enteredValues?.has(field.fieldId) &&
+        typeof value === 'string'
+          ? { enteredValue: value }
+          : value;
     }
     for (const [fieldId, value] of Object.entries(
       createValuesFor(definition, row, row === buffer.header, save),
