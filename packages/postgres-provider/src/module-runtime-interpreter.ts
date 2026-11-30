@@ -1819,7 +1819,7 @@ async function freezeSelectionHeader(
       : null;
     if (update && !prior)
       throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
-    const enteredDay = patch[p.headerDateFieldId];
+    const enteredDay = input.patch[p.headerDateFieldId];
     if (
       prior &&
       typeof enteredDay === 'string' &&
@@ -1852,7 +1852,7 @@ async function freezeSelectionHeader(
         );
     }
     if (!changed.includes(p.headerDateFieldId)) continue;
-    const value = patch[p.headerDateFieldId];
+    const value = enteredDay;
     const dateType = entity.columns.find(
       (c) => c.canonicalFieldId === p.headerDateFieldId,
     )!.postgresqlType;

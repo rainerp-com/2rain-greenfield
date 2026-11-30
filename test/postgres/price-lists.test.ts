@@ -1167,6 +1167,7 @@ test(
         ).rows[0];
       };
       const releasedSource = await storedSource(fromForged.recordId);
+      assert.ok(releasedSource);
       assert.deepEqual(
         [textDecimal(releasedSource[0]), ...releasedSource.slice(1)],
         ['11', sourceId, '1'],

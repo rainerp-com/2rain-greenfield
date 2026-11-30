@@ -2115,6 +2115,9 @@ class SemanticVerificationExecutor {
       token,
       {},
       relationOverrides,
+      [],
+      this.#createOperation(scenario.entityId),
+      scenario.subjectId,
     );
     const excludedValue = record.values[scenario.subjectId];
     if (excludedValue === undefined) {
@@ -2450,6 +2453,7 @@ class SemanticVerificationExecutor {
     relationOverrides: Readonly<Record<string, string>> = {},
     arrangementPath: readonly string[] = [],
     operation = this.#createOperation(entityId),
+    excludedField?: string,
   ): Promise<VerificationRecord> {
     const input = await this.#createInput(
       entityId,
@@ -2458,6 +2462,7 @@ class SemanticVerificationExecutor {
       relationOverrides,
       arrangementPath,
       operation,
+      excludedField,
     );
     const arranged = this.#arrangedRecord(entityId, operation, input);
     const created = await this.#invokeOperation(operation, input);
@@ -2630,6 +2635,7 @@ class SemanticVerificationExecutor {
     relationOverrides: Readonly<Record<string, string>> = {},
     arrangementPath: readonly string[] = [],
     operation = this.#createOperation(entityId),
+    excludedField?: string,
   ): Promise<Record<string, unknown>> {
     const cycleStart = arrangementPath.indexOf(entityId);
     if (cycleStart >= 0) {
@@ -2808,7 +2814,7 @@ class SemanticVerificationExecutor {
         },
         { [assignment.relationId]: table.recordId },
       );
-      await arrange(
+      const source = await arrange(
         rule.rows.entityId,
         {
           [rule.rows.referenceFieldId]: values[rule.referenceFieldId],
@@ -2823,6 +2829,39 @@ class SemanticVerificationExecutor {
         },
         { [rule.rows.relationId]: table.recordId },
       );
+      if (
+        excludedField &&
+        rule.selectionPolicy?.sourceRevisionFieldId === excludedField
+      ) {
+        // A fresh source has revision 1. If that digit occurs in an arranged
+        // searchable item ID or name, it cannot witness exclusion. Advance the
+        // real source until its revision is distinct from those search terms.
+        const searchFields = storageEntity.columns.filter(
+          (c) => c.searchMapping === 'normalizedTextIndex',
+        );
+        const images = [
+          ...this.#createdRecords
+            .filter((r) => r.entityId === entityId)
+            .map((r) => r.values),
+          values,
+        ];
+        const searchValues = images.flatMap((image) =>
+          searchFields.map((c) => String(image[c.canonicalFieldId] ?? '')),
+        );
+        for (
+          let revision = 1;
+          searchValues.some((value) => value.includes(String(revision)));
+          revision++
+        ) {
+          await this.#invokeEffect(rule.rows.entityId, 'updateRecordEffect', {
+            recordId: source.recordId,
+            expectedRevision: revision,
+            patch: {
+              [rule.rows.valueFieldId]: source.values[rule.rows.valueFieldId],
+            },
+          });
+        }
+      }
     }
     const systemInput = operation.inputContract.systemInput;
     // ADR-0087 ruling 2026-11-21: on a shared record type a company-sourced
