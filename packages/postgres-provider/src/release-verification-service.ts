@@ -1604,6 +1604,10 @@ class SemanticVerificationExecutor {
           rule.sourceByHeader.headerFieldId,
           rule.sourceByHeader.cases[0]!.value,
         );
+        // A date-only header entry uses the same civil input as the document editor.
+        const date = rule.selectionPolicy?.headerDateFieldId;
+        if (date && !storage.entities.some((e) => dateTimeCheck(e, date)))
+          this.#resolverHeaderValues.set(date, '2026-01-01');
         for (const match of rule.tables.match) {
           if ('allowedValues' in match && match.allowedValues?.length)
             this.#resolverHeaderValues.set(

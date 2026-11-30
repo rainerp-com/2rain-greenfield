@@ -1863,7 +1863,7 @@ async function freezeSelectionHeader(
         ? value
         : (
             await client.query<{ day: string }>(
-              `SELECT north_star_internal.module_business_date($1::uuid,$2::timestamptz)::text AS day`,
+              `SELECT north_star_internal.module_civil_date($1::uuid,$2::timestamptz)::text AS day`,
               [company, instant(value)],
             )
           ).rows[0]?.day;

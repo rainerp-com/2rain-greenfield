@@ -869,10 +869,12 @@ async function editorResponse(
                 typeof minimum !== 'string' ||
                 typeof value !== 'string' ||
                 exactDecimal(minimum) === null ||
-                exactDecimal(value) === null ||
-                compareExact(minimum, quantity) > 0
-              )
+                exactDecimal(value) === null
+              ) {
+                if (policy) return null;
                 continue;
+              }
+              if (compareExact(minimum, quantity) > 0) continue;
               if (policy) {
                 const start = rangeStart(row, policy.rowRange);
                 if (start === null) continue;
@@ -3095,6 +3097,12 @@ async function editorResponse(
                         'MODULE_FIELD_VALUE_NOT_ALLOWED',
                         'MODULE_ENUM_VALUE_INVALID',
                         'MODULE_REQUIRED_FIELD_MISSING',
+                        'MODULE_RESOLVED_VALUE_UNAVAILABLE',
+                        'MODULE_RESOLVED_OVERRIDE_DENIED',
+                        'MODULE_RESOLUTION_HEADER_LOCKED',
+                        ...dated.flatMap((r) =>
+                          Object.values(r.selectionPolicy!.refusals),
+                        ),
                       ].includes(String(error.code)))
                   ) {
                     const completed = buffer.pending.filter(
