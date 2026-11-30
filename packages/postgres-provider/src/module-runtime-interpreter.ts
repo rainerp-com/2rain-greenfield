@@ -35,6 +35,7 @@ import {
 } from './grouped-report.js';
 import { readGroupedSnapshotV2 } from './grouped-report-v2.js';
 import { withReadSnapshot } from './request-context.js';
+import { linkGroupKeySql, linkGroupRoutePredicate } from './link-group.js';
 import {
   withRecordRead,
   withRecordWrite,
@@ -486,7 +487,7 @@ export class PostgresModuleRuntimeInterpreter
               return { kind: 'unavailable' } as const;
             const scoped = (scope: typeof report.legalEntityScope) =>
               scope ? { [scope.operand.parameterId]: input.company } : {};
-            if (report.revision.body.version === 'grouped-report/v2') {
+            if (report.revision.body.version !== 'grouped-report/v1') {
               const links = report.links ?? [];
               // Every join carries its own issued narrowing, or none runs.
               if ((request.linkFilterPlans?.length ?? 0) !== links.length)
@@ -510,15 +511,37 @@ export class PostgresModuleRuntimeInterpreter
                       alias,
                       scoped(report.legalEntityScope),
                     ),
-                  link: (i, alias, values, predicates) =>
+                  link: (i, alias, values, predicates) => {
+                    const plans = request.linkFilterPlans?.[i];
+                    if (!plans) {
+                      predicates.push('FALSE');
+                      return;
+                    }
+                    // The company master is tenant-shared physically. A
+                    // link group resolves it only inside the working company.
+                    if (
+                      report.revision.body.version === 'grouped-report/v3' &&
+                      linkEntities[i]!.legalEntityMaster
+                    ) {
+                      predicates.push(
+                        qualified(
+                          alias,
+                          linkEntities[i]!.recordIdentity.column,
+                        ) +
+                          ' = ' +
+                          parameter(values, input.company) +
+                          '::uuid',
+                      );
+                    }
                     appendQueryFilterPredicates(
                       linkEntities[i]!,
-                      request.linkFilterPlans?.[i] ?? [],
+                      plans,
                       values,
                       predicates,
                       alias,
                       scoped(links[i]!.legalEntityScope),
-                    ),
+                    );
+                  },
                 },
                 limits,
                 (table, index, keys) =>
@@ -4266,12 +4289,34 @@ async function readMapCandidates(
     body = map.body,
     def = request.definition;
   const entity = requiredEntity(storage, body.entityId);
+  const link = body.group?.fieldType === 'relation' ? body.group : undefined;
+  const relation =
+    link &&
+    storage.relations.find(
+      (r) =>
+        r.relationId === link.fieldId && r.sourceEntityId === body.entityId,
+    );
+  if (link && !relation)
+    throw failure('MODULE_LIST_FIELD_INVALID', 'Unavailable Map field.');
+  const groupRead = request.mapGroupRead;
+  const target =
+    link &&
+    relation &&
+    groupRead?.queryId === link.queryId &&
+    groupRead.targetEntityId === relation.targetEntityId
+      ? requiredEntity(storage, relation.targetEntityId)
+      : undefined;
+  const title = target?.columns.find(
+    (c) =>
+      c.canonicalFieldId === link?.titleFieldId &&
+      c.fieldContract.fieldKind === 'textFieldType',
+  );
   const scope = await verifyLegalEntityReadScope(
     client,
     snapshot,
     storage,
     request.legalEntityReadScope,
-    [entity],
+    target && title ? [entity, target] : [entity],
   );
   const values: unknown[] = [],
     predicates = archivePredicate(entity, false);
@@ -4297,12 +4342,68 @@ async function readMapCandidates(
         parameter(values, input.day) +
         '::date',
     );
-  const group = body.group ? column(body.group.fieldId) : 'NULL::text',
-    order = column(body.order.field.fieldId);
-  if (input.route !== undefined)
-    predicates.push(
-      group + ' IS NOT DISTINCT FROM ' + parameter(values, input.route || null),
-    );
+  const id = quoted(entity.recordIdentity.column);
+  const source = 'candidates';
+  const order = `${source}.${column(body.order.field.fieldId)}`;
+  let group = 'NULL::text';
+  let groupTitle = 'NULL::text';
+  let join = '';
+  if (relation) {
+    const linkColumn = qualified(source, relation.relationColumn.physicalName);
+    const alias = 'map_target';
+    let readableId = 'NULL::uuid';
+    let targetRead: ((id: string) => string) | undefined;
+    if (target && title && groupRead) {
+      readableId = qualified(alias, target.recordIdentity.column);
+      groupTitle = qualified(alias, title.physicalName);
+      const on = [
+        `${qualified(alias, 'tenant_id')} = ${parameter(values, request.context.tenantId)}`,
+        `${qualified(alias, 'environment_id')} = ${parameter(values, request.context.environmentId)}`,
+        ...listArchivePredicates(target, alias, false),
+      ];
+      appendLegalEntityReadScopePredicate(target, scope, values, on, alias);
+      if (groupRead.companyListIds)
+        on.push(
+          `${readableId} = ANY(${parameter(values, groupRead.companyListIds)}::uuid[])`,
+        );
+      appendQueryFilterPredicates(
+        target,
+        groupRead.filterPlans,
+        values,
+        on,
+        alias,
+        groupRead.parameterValues,
+      );
+      const from = `north_star_module.${quoted(target.physicalTableName)} AS ${quoted(alias)}`;
+      const onTarget = (id: string) =>
+        `${readableId} = ${id} AND ${on.join(' AND ')}`;
+      targetRead = (id) =>
+        `EXISTS (SELECT 1 FROM ${from} WHERE ${onTarget(id)})`;
+      join = ` LEFT JOIN ${from} ON ${onTarget(linkColumn)}`;
+    }
+    if (input.route !== undefined)
+      predicates.push(
+        linkGroupRoutePredicate(
+          input.route,
+          qualified(
+            entity.physicalTableName,
+            relation.relationColumn.physicalName,
+          ),
+          targetRead,
+          (id) => parameter(values, id),
+        ),
+      );
+    group = linkGroupKeySql(linkColumn, readableId);
+  } else if (body.group) {
+    const choice = column(body.group.fieldId);
+    group = `${source}.${choice}`;
+    if (input.route !== undefined)
+      predicates.push(
+        choice +
+          ' IS NOT DISTINCT FROM ' +
+          parameter(values, input.route || null),
+      );
+  }
   if (body.savedViewId) {
     const payload = request.view.projections.surface.payload as {
       surfaces: readonly Record<string, unknown>[];
@@ -4328,19 +4429,27 @@ async function readMapCandidates(
         column(filter.field) + '::text = ' + parameter(values, filter.value),
       );
   }
-  const id = quoted(entity.recordIdentity.column);
   const direction = body.order.direction === 'asc' ? 'ASC' : 'DESC';
   const result = await client.query(
     `WITH candidates AS MATERIALIZED (
-    ${selectSql(entity, predicates, `ORDER BY ${id} LIMIT 513`)}
-  ) SELECT candidates.*, ${group}::text AS map_group, ${order} IS NOT NULL AS map_ordered,
-    row_number() OVER (PARTITION BY ${group} ORDER BY ${order} ${direction} NULLS LAST,${id}) AS map_ordinal
-    FROM candidates ORDER BY map_group NULLS LAST,map_ordinal`,
+    ${selectSql(
+      entity,
+      predicates,
+      `ORDER BY ${id} LIMIT 513`,
+      relation ? [relation.relationColumn.physicalName] : [],
+    )}
+  ), grouped AS (
+    SELECT candidates.*, ${group}::text AS map_group, ${groupTitle} AS map_group_title
+    FROM candidates${join}
+  ) SELECT candidates.*, ${order} IS NOT NULL AS map_ordered,
+    row_number() OVER (PARTITION BY map_group ORDER BY ${order} ${direction} NULLS LAST,${source}.${id}) AS map_ordinal
+    FROM grouped AS candidates ORDER BY map_group NULLS LAST,map_ordinal`,
     values,
   );
   return result.rows.map((r) => ({
     record: toDto(entity, rawRecord(entity, r), def.selections),
     group: r.map_group as string | null,
+    ...(relation && { groupTitle: r.map_group_title as string | null }),
     ordinal: Number(r.map_ordinal),
     ordered: r.map_ordered === true,
   }));
@@ -8165,6 +8274,22 @@ function validateMutationInput(
         throw failure(
           'MODULE_REQUIRED_FIELD_MISSING',
           'required operation input field is missing',
+          field.fieldId,
+        );
+      }
+      // UX-FORM-QUIET: a required text field is not stated by blank text on
+      // create. Every caller -- form, API, workflow, AI operator -- reaches
+      // this seam, so none can store a record whose required text is "".
+      const value = input.patch[field.fieldId];
+      if (
+        field.required &&
+        field.fieldKind === 'textFieldType' &&
+        typeof value === 'string' &&
+        value.trim() === ''
+      ) {
+        throw failure(
+          'MODULE_REQUIRED_FIELD_MISSING',
+          'required operation input field is blank',
           field.fieldId,
         );
       }

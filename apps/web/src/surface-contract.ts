@@ -433,6 +433,12 @@ export interface CompiledNavigationTree {
 }
 
 export interface CompiledSurfaceOperationBinding {
+  /** The pinned effect identifies a lifecycle move and its status field. */
+  readonly transition?: {
+    readonly stateFieldId: string;
+    readonly fromStateId: string;
+    readonly toStateId: string;
+  };
   readonly capabilityId: string | null;
   readonly confirmation: RegisteredOperationDefinition['confirmation'];
   /**
@@ -720,6 +726,9 @@ function bindSurfaceData(
     byOperationId.set(
       operation.operationId,
       Object.freeze({
+        ...(value.effect.kind === 'transitionStateEffect'
+          ? { transition: value.effect }
+          : {}),
         capabilityId: operation.capabilityId,
         confirmation: operation.confirmation,
         inputFields: operation.inputFields,

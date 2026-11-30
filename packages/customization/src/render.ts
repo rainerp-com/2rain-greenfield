@@ -5,7 +5,7 @@ import type {
 } from '../../canonical-model/src/billing.js';
 import type {
   MeasureRevision,
-  ReportBodyV2,
+  LinkedReportBody,
   ReportRevision,
 } from '@north-star/canonical-model';
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
@@ -387,7 +387,7 @@ export function renderReleaseDiff(input: {
       )?.revisionId !== report.revisionId
     ) {
       const { body } = report;
-      if (body.version === 'grouped-report/v2') {
+      if (body.version !== 'grouped-report/v1') {
         lines.push(
           `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”. ${describeV2(to, body)}`,
         );
@@ -1158,7 +1158,7 @@ function describeCondition(
  * outputs and the grants and access path it needs. */
 function describeV2(
   definition: { entities: readonly Record<string, unknown>[] },
-  body: ReportBodyV2,
+  body: LinkedReportBody,
 ) {
   const label = (id: string) =>
     String(definition.entities.find((e) => e.entityId === id)?.label ?? id);

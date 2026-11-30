@@ -37,6 +37,7 @@ import {
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
 import {
   REPORT_ANALYSIS_READER,
+  REPORT_LINK_GROUP_SURFACE_READER,
   REPORT_MEASURE_READER,
 } from '../../canonical-model/src/declared-report-v2.js';
 import { billingReleaseTerms } from '../../canonical-model/src/billing.js';
@@ -65,6 +66,8 @@ import {
   ADDRESS_MAP_READER,
   CONNECTOR_PAYLOAD,
   type AddressProjection,
+  LINK_GROUP_SURFACE_READER,
+  type SurfaceMap,
   MAP_VIEW_READER,
   BOARD_READER,
   COMPANY_ACCESS_INDEX_READER,
@@ -556,8 +559,13 @@ export function lowerBaseProjectionPayloads(
     const surfaces = verificationPackageRevision.surfaces;
     const reportFloor = Math.max(
       DECLARED_REPORT_READER,
-      surfaces.some((s) => s.report?.body.version === 'grouped-report/v2')
+      surfaces.some(
+        (s) => s.report && s.report.body.version !== 'grouped-report/v1',
+      )
         ? REPORT_ANALYSIS_READER
+        : 0,
+      surfaces.some((s) => s.report?.body.version === 'grouped-report/v3')
+        ? REPORT_LINK_GROUP_SURFACE_READER
         : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
@@ -1588,6 +1596,13 @@ function surfaceManifestPayload(
       : 0,
     hasRecordTemplateBinding(original) ? RECORD_TEMPLATE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'map') ? MAP_VIEW_READER : 0,
+    original.surfaces.some(
+      (s) =>
+        'map' in s &&
+        (s.map as SurfaceMap | undefined)?.body.group?.fieldType === 'relation',
+    )
+      ? LINK_GROUP_SURFACE_READER
+      : 0,
     original.surfaces.some(
       (surface) => 'presentation' in surface && surface.presentation,
     )

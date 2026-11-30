@@ -6,6 +6,7 @@ import {
 } from '../../canonical-model/src/line-totals.js';
 import {
   REPORT_EXPORT_PERMISSION,
+  effectiveMeasures,
   reportColumnPermission,
   reportQueryId,
   type RegisteredReport,
@@ -25,6 +26,7 @@ import {
 } from '../../canonical-model/src/index.js';
 import {
   FieldTypeSchema,
+  SurfaceMapSchema,
   PARAMETERIZED_PREDICATE_LOWERING_PLAN_VERSION,
   PREDICATE_LOWERING_PLAN_VERSION,
   PREDICATE_POSITION_PROFILE_VERSION,
@@ -40,6 +42,7 @@ import {
   inspectPredicateForExecution,
   languageHasV3Features,
   type CanonicalLanguageVersion,
+  type ReportDimension,
   type LegalEntityScopeCardinality,
   type PredicateCostClass,
   type PredicateKernelReceipt,
@@ -160,6 +163,7 @@ export interface SemanticQueryResultEnvelope {
     /** Located stops in this filter across every page. */
     readonly total?: number;
     readonly hasNext?: string;
+    readonly linkGroups?: readonly { id: string; title: string | null }[];
     readonly stops: readonly {
       recordId: string;
       group: string | null;
@@ -296,6 +300,13 @@ export interface SemanticQueryExecutionRequest {
   readonly filterPlans: readonly QueryFilterLoweringPlan[];
   readonly legalEntityReadScope: LegalEntityReadScope | null;
   readonly list: AuthorizedSharedListRequest | null;
+  readonly mapGroupRead?: {
+    readonly queryId: string;
+    readonly targetEntityId: string;
+    readonly filterPlans: readonly QueryFilterLoweringPlan[];
+    readonly parameterValues: Readonly<Record<string, ImmutableJsonValue>>;
+    readonly companyListIds?: readonly string[];
+  };
   readonly parameterValues: Readonly<Record<string, ImmutableJsonValue>>;
   /** ADR-0094: a get's on-read totals, authorized or withheld per request. */
   readonly rollups?: AuthorizedRollups;
@@ -331,7 +342,7 @@ export interface GroupedExecution {
   maximumFacts: number;
   filterPlans: readonly QueryFilterLoweringPlan[];
   /** v2: the issued live narrowing of each declared link target, by index. */
-  linkFilterPlans?: readonly (readonly QueryFilterLoweringPlan[])[];
+  linkFilterPlans?: readonly (readonly QueryFilterLoweringPlan[] | null)[];
   scope: LegalEntityReadScope;
   remaining: () => number;
 }
@@ -520,6 +531,105 @@ export class SemanticQueryGateway {
     return result;
   }
 
+  async #authorizeMapGroup(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+    window: unknown,
+    company: string,
+  ): Promise<SemanticQueryExecutionRequest['mapGroupRead']> {
+    if (!isRecord(window) || window.companyId !== company) return;
+    const payload = view.projections.surface.payload;
+    if (!isRecord(payload) || !Array.isArray(payload.surfaces)) return;
+    const surface = payload.surfaces.find(
+      (s: unknown) =>
+        isRecord(s) &&
+        s.surfaceId === window.surfaceId &&
+        s.archetype === 'map' &&
+        s.lifecycle === 'active',
+    );
+    if (!isRecord(surface)) return;
+    const map = SurfaceMapSchema.safeParse(surface.map);
+    if (
+      !map.success ||
+      map.data.revisionId !== window.revisionId ||
+      map.data.body.listQueryId !== queryId
+    )
+      return;
+    const group = map.data.body.group;
+    if (group?.fieldType !== 'relation') return;
+    const target = registeredQueryFromPinnedView(view, group.queryId);
+    if (
+      !target ||
+      target.queryType !== 'list' ||
+      target.lifecycle !== 'active' ||
+      target.tier !== 'q0' ||
+      target.readModel ||
+      !target.selections.some(
+        (selection) => selection.fieldId === group.titleFieldId,
+      ) ||
+      inspectPredicateForExecution(target.filter).outcome !== 'accepted'
+    )
+      return;
+    const scope = target.legalEntityScope;
+    if (
+      target.parameters?.some(
+        (p) => p.parameterId !== scope?.operand.parameterId,
+      )
+    )
+      return;
+    const args = Object.freeze(
+      scope
+        ? {
+            [scope.operand.parameterId]:
+              scope.cardinality === 'exactlyOne' ? company : [company],
+          }
+        : {},
+    );
+    const companyList = isCompanyListQuery(target);
+    const decision = await authorizeCurrentPolicy(
+      this.currentPolicy,
+      view,
+      target.permissionId,
+      {
+        arguments: args,
+        kind: companyList
+          ? COMPANY_LIST_QUERY.policyInputKind
+          : 'registeredSemanticQueryPolicyInput',
+        queryId: target.queryId,
+        requestId: view.requestId,
+        schemaVersion: QUERY_POLICY_INPUT_VERSION,
+      },
+    );
+    if (decision.decision !== 'ALLOW') {
+      await this.#recordDenied(view, target.queryId, decision.policyVersion);
+      return;
+    }
+    if (decision.policyVersion !== view.entryPolicyVersion) return;
+    const filterPlans = this.policyNarrowing
+      ? [
+          parsePolicyNarrowing(
+            await this.policyNarrowing.narrow({
+              definition: target,
+              view,
+              arguments: args,
+            }),
+            target,
+          ),
+        ]
+      : [];
+    return Object.freeze({
+      queryId: target.queryId,
+      targetEntityId: target.sourceEntityId,
+      filterPlans: Object.freeze(filterPlans),
+      parameterValues: bindQueryParameters(target, args),
+      ...(companyList && {
+        companyListIds: (
+          decision.companyListLegalEntityIds ?? [company]
+        ).filter((id) => id === company),
+      }),
+    });
+  }
+
   async #authorizeReport(
     view: IssuedRequestRuntimeView,
     queryId: string,
@@ -547,10 +657,20 @@ export class SemanticQueryGateway {
     const scope = await issueLegalEntityReadScope(this.currentPolicy, view, [
       company,
     ]);
-    // v2: every joined target is a dependency. Its list must still be the
-    // registered collection it was compiled against, and the reader needs its
-    // read grant as well as each target field's, even one used only to filter.
-    const linkLists = [];
+    const linkLists: {
+      target: RegisteredQueryDefinition;
+      dimension: Extract<ReportDimension, { kind: 'link' }> | undefined;
+      hidden: boolean;
+    }[] = [];
+    const body = report.revision.body;
+    const otherPaths: readonly (readonly string[])[] =
+      body.version === 'grouped-report/v3'
+        ? [
+            ...body.dimensions.filter((d) => d.kind !== 'link'),
+            ...body.filters,
+            ...effectiveMeasures(report).map((m) => m.operator),
+          ].flatMap((o) => ('via' in o && o.via ? [o.via] : []))
+        : [];
     for (const link of report.links ?? []) {
       const target = registeredQueryFromPinnedView(view, link.queryId);
       if (
@@ -562,18 +682,41 @@ export class SemanticQueryGateway {
         inspectPredicateForExecution(target.filter).outcome !== 'accepted'
       )
         return null;
-      linkLists.push(target);
+      // A link used only as a group key can be withheld as Restricted. A link
+      // that also supplies a filter, measure or other dimension stays required.
+      const dimension =
+        body.version === 'grouped-report/v3' &&
+        link.via.length === 1 &&
+        !link.required &&
+        !otherPaths.some((path) => path[0] === link.via[0])
+          ? body.dimensions
+              .filter((d) => d.kind === 'link')
+              .find((d) => d.via[0] === link.via[0])
+          : undefined;
+      linkLists.push({ target, dimension, hidden: false });
     }
     const permissions = [
       QUERY_BOUNDARY_PERMISSION_ID,
       list.permissionId,
       report.queryId,
-      ...linkLists.map((target) => target.permissionId),
+      ...linkLists.flatMap(({ target, dimension }) =>
+        dimension ? [] : [target.permissionId],
+      ),
       // A narrowed approved measure withholds every report that binds it.
       ...(report.measures ?? []).flatMap((m) =>
         m.approved ? [reportQueryId(m.measureId)] : [],
       ),
-      ...report.columns.map((c) => reportColumnPermission(c.fieldId)),
+      ...report.columns.flatMap((c) =>
+        linkLists.some(
+          ({ dimension }) =>
+            dimension &&
+            c.via?.length === 1 &&
+            c.via[0] === dimension.via?.[0] &&
+            c.fieldId === dimension.fieldId,
+        )
+          ? []
+          : [reportColumnPermission(c.fieldId)],
+      ),
       ...(exporting ? [REPORT_EXPORT_PERMISSION] : []),
     ];
     if (
@@ -602,6 +745,43 @@ export class SemanticQueryGateway {
         decision.policyVersion !== view.entryPolicyVersion
       )
         return null;
+    }
+    for (const link of linkLists) {
+      if (!link.dimension) continue;
+      for (const permissionId of [
+        link.target.permissionId,
+        reportColumnPermission(link.dimension.fieldId),
+      ]) {
+        const decision = await authorizeCurrentPolicy(
+          this.currentPolicy,
+          view,
+          permissionId,
+          {
+            arguments: {
+              ...(link.target.legalEntityScope && {
+                [link.target.legalEntityScope.operand.parameterId]: company,
+              }),
+            },
+            kind:
+              isCompanyListQuery(link.target) &&
+              permissionId === link.target.permissionId
+                ? COMPANY_LIST_QUERY.policyInputKind
+                : 'registeredSemanticQueryPolicyInput',
+            queryId: link.target.queryId,
+            requestId: view.requestId,
+            schemaVersion: QUERY_POLICY_INPUT_VERSION,
+          },
+        );
+        if (
+          decision.decision !== 'ALLOW' ||
+          (decision.companyListLegalEntityIds &&
+            !decision.companyListLegalEntityIds.includes(company))
+        ) {
+          link.hidden = true;
+          break;
+        }
+        if (decision.policyVersion !== view.entryPolicyVersion) return null;
+      }
     }
     return { report, list, args, scope, linkLists };
   }
@@ -671,8 +851,12 @@ export class SemanticQueryGateway {
                 list,
               ),
             );
-          const linkFilterPlans: QueryFilterLoweringPlan[][] = [];
-          for (const target of linkLists) {
+          const linkFilterPlans: (QueryFilterLoweringPlan[] | null)[] = [];
+          for (const { target, hidden } of linkLists) {
+            if (hidden) {
+              linkFilterPlans.push(null);
+              continue;
+            }
             const plans: QueryFilterLoweringPlan[] = [];
             if (this.policyNarrowing)
               plans.push(
@@ -1004,6 +1188,16 @@ export class SemanticQueryGateway {
             this.observePredicateReceipt,
           )
         : undefined;
+    const mapGroupRead =
+      definition.queryType === 'list' &&
+      legalEntityReadScope?.legalEntityIds.length === 1
+        ? await this.#authorizeMapGroup(
+            view,
+            definition.queryId,
+            mapWindow,
+            legalEntityReadScope.legalEntityIds[0]!,
+          )
+        : undefined;
     let result: SemanticAggregateResultEnvelope | SemanticQueryResultEnvelope;
     if (definition.queryType === 'aggregate') {
       if (!this.executor.executeAggregate) {
@@ -1041,6 +1235,7 @@ export class SemanticQueryGateway {
           legalEntityReadScope,
           list,
           parameterValues,
+          ...(mapGroupRead ? { mapGroupRead } : {}),
           ...(rollups ? { rollups } : {}),
           view,
         }),
