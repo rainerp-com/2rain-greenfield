@@ -1236,9 +1236,13 @@ async function editorResponse(
         ])
       : [],
   );
-  const lineSourceMoved = (submitted: SurfaceRuntimeSubmission) => {
+  const lineSourceMoved = (
+    submitted: SurfaceRuntimeSubmission,
+    opening?: { row: DraftRow; quantities: ReadonlyMap<string, string> },
+  ) => {
     const moved = (draft: DraftRow, ids: ReadonlySet<string>) =>
       [...ids].some((id) => {
+        if (opening?.row === draft && opening.quantities.has(id)) return false;
         const value = submitted[inputName(draft, id)];
         if (value === undefined) return false;
         const current = draft.values[id] ?? null;
@@ -2775,7 +2779,23 @@ async function editorResponse(
         note('This field changed meanwhile. It shows its current value.'),
         409,
       );
+    // The modal submits its own form. Capture the quantity of the reference
+    // being created while the order form still carries the clerk's edits.
+    const quantities = new Map<string, string>();
+    if (draft !== buffer.header) {
+      for (const rule of dated) {
+        if (rule.referenceFieldId !== declared.fieldId) continue;
+        const id = rule.rows.quantityFieldId;
+        const entered = submission[inputName(draft, id)];
+        if (entered !== undefined) quantities.set(id, entered);
+      }
+    }
+    if (lineSourceMoved(submission, { row: draft, quantities }))
+      return { html: '', statusCode: 409, fallback: true };
+    const before = { ...draft.values };
     openCreateTask(draft, declared, create);
+    for (const [id, value] of quantities) draft.values[id] = value || null;
+    if (quantities.size) await followQuantities(new Map([[draft.id, before]]));
     return answer([['editor-create-slot', slot(await createDialog(true))]]);
   };
   let statusCode = 200;
