@@ -792,11 +792,156 @@ export function bindLiteralValidation(
     }
   }
 
+  const bound = bindPredicate(rule.predicate, rule.targetId, revision, {
+    guard,
+    bindAggregate: (fieldId) =>
+      bindValidationAggregate(revision, rule.targetId, fieldId),
+  });
+  if (bound.status === 'refused') return bound;
+  const {
+    fields,
+    dependencies,
+    contextDependencies,
+    paths,
+    aggregates,
+    evidence,
+  } = bound;
+  // G13: a rule over totals alone would run on create only (a total is never
+  // in a patch), so it also checks a field of the record it can watch.
+  if (aggregates.size && dependencies.size === 0)
+    return {
+      status: 'refused',
+      message:
+        'A rule that reads a total also checks a field of this record, so it runs when that field changes.',
+    };
+  // X3 A8: a guard may anchor its message on a link it reads through or on
+  // the evidence slot it checks, so a path-only guard needs no dummy field.
+  const anchors = new Set<string>(dependencies.keys());
+  if (guard) {
+    for (const path of paths.values()) anchors.add(path.relationId);
+    for (const fieldId of evidence.keys()) anchors.add(fieldId);
+  }
+  if (
+    new Set(rule.fieldAnchors).size !== rule.fieldAnchors.length ||
+    rule.fieldAnchors.some((fieldId) => !anchors.has(fieldId))
+  ) {
+    return {
+      status: 'refused',
+      message: 'Anchor the message to a field that the rule checks.',
+    };
+  }
+
+  // G13 fix round (B1): a total's window runs between dates of this record,
+  // so changing either end changes the total: each end is watched, and an
+  // update that moves it runs the rule.
+  const watched = new Map(dependencies);
+  for (const aggregate of aggregates.values())
+    for (const end of windowAnchorIds(aggregate.window)) {
+      const field = fields.get(end);
+      const type = field && formulaFieldType(field, revision);
+      if (!type)
+        return {
+          status: 'refused',
+          message:
+            'A rule reads a total whose window runs between required dates of this record.',
+        };
+      watched.set(end, type);
+    }
+
+  return {
+    status: 'bound',
+    binding: {
+      rule,
+      bindingPosition: 'validation',
+      phase: 'transaction',
+      purity: 'deterministic',
+      target: 'transactionBoundServer',
+      resultType: 'threeValuedBoolean',
+      positionProfile: VALIDATION_POSITION_PROFILE,
+      kernelVersion: VALIDATION_KERNEL_VERSION,
+      writeSet: 'changedValues',
+      allowedSinks: ['operationRefusal'],
+      explanation: 'configuredMessageAndFieldAnchors',
+      watchedFields: Object.fromEntries(
+        [...watched].sort(([left], [right]) =>
+          left < right ? -1 : left > right ? 1 : 0,
+        ),
+      ),
+      contextDependencies: [...contextDependencies].sort(),
+      ...(aggregates.size
+        ? {
+            aggregates: [...aggregates]
+              .sort(([left], [right]) =>
+                left < right ? -1 : left > right ? 1 : 0,
+              )
+              .map(([, aggregate]) => aggregate),
+          }
+        : {}),
+      ...(guard ? { resultPolicy: 'trueOnly' as const } : {}),
+      ...(evidence.size
+        ? {
+            evidence: [...evidence.values()].sort((left, right) =>
+              left.fieldId < right.fieldId ? -1 : 1,
+            ),
+          }
+        : {}),
+      ...(paths.size
+        ? {
+            paths: [...paths]
+              .sort(([left], [right]) =>
+                left < right ? -1 : left > right ? 1 : 0,
+              )
+              .map(([, path]) => path),
+            watchedRelationIds: [
+              ...new Set(
+                [...paths.values()].map(({ relationId }) => relationId),
+              ),
+            ].sort(),
+          }
+        : {}),
+    },
+  };
+}
+
+type PredicateRevision = Pick<
+  Revision,
+  'entities' | 'fields' | 'relations' | 'queries'
+> &
+  Partial<Pick<Revision, 'stateMachines'>>;
+
+/** Type a workflow condition with the validation predicate checker. */
+export function bindValidationPredicate(
+  predicate: ValidationPredicate,
+  targetId: string,
+  revision: PredicateRevision,
+):
+  | { readonly status: 'refused'; readonly message: string }
+  | {
+      readonly status: 'bound';
+      readonly dependencies: ReadonlyMap<string, FormulaValidationFieldType>;
+      readonly contextDependencies: ReadonlySet<string>;
+      readonly paths: ReadonlyMap<string, BoundValidationPath>;
+    } {
+  return bindPredicate(predicate, targetId, revision);
+}
+
+function bindPredicate(
+  predicate: ValidationPredicate,
+  targetId: string,
+  revision: PredicateRevision,
+  validation?: {
+    readonly guard: boolean;
+    readonly bindAggregate: (
+      fieldId: string,
+    ) => BoundValidationAggregate | string | null;
+  },
+) {
+  const guard = validation?.guard ?? false;
   const fields = new Map<string, Field>(
     revision.fields
       .filter(
         (field) =>
-          field.entity.targetId === rule.targetId &&
+          field.entity.targetId === targetId &&
           field.lifecycle === 'active' &&
           (field.classification === 'public' ||
             field.classification === 'internal'),
@@ -822,7 +967,7 @@ export function bindLiteralValidation(
     // G13: a total of this record, computed in the write; never watched.
     const aggregate = fields.has(operand.fieldId)
       ? null
-      : bindValidationAggregate(revision, rule.targetId, operand.fieldId);
+      : validation?.bindAggregate(operand.fieldId);
     if (typeof aggregate === 'string') {
       aggregateRefusal ??= aggregate;
       return null;
@@ -877,7 +1022,7 @@ export function bindLiteralValidation(
   };
   const evidenceFields = new Map<string, BoundGuardEvidence>(
     (documents.documentFields ?? [])
-      .filter(({ entityId }) => entityId === rule.targetId)
+      .filter(({ entityId }) => entityId === targetId)
       .map((field) => [
         field.fieldId,
         {
@@ -886,7 +1031,7 @@ export function bindLiteralValidation(
             fields: [field],
             categories: (documents.documentCategories ?? []).filter(
               (category) =>
-                category.entityId === rule.targetId &&
+                category.entityId === targetId &&
                 category.fieldId === field.fieldId,
             ),
           },
@@ -921,7 +1066,7 @@ export function bindLiteralValidation(
         return operand.select === 'value'
           ? { type: { kind: 'date' }, businessDate: true }
           : null;
-      const states = stateIds(operand.fieldId, rule.targetId);
+      const states = stateIds(operand.fieldId, targetId);
       if (states) {
         if (operand.select !== 'value') return null;
         dependencies.set(operand.fieldId, { kind: 'text' });
@@ -930,7 +1075,7 @@ export function bindLiteralValidation(
       const type = fieldType(operand);
       return type ? { type } : null;
     }
-    const resolved = resolveValidationPath(operand, rule.targetId, revision);
+    const resolved = resolveValidationPath(operand, targetId, revision);
     if (!resolved) return null;
     const states = stateIds(
       resolved.field.fieldId,
@@ -1035,7 +1180,8 @@ export function bindLiteralValidation(
         // compares against the literal ZERO only, with an ordered operator.
         // It has no single currency, so any other bound or field still
         // refuses below.
-        const zero = storedMoneyZeroComparison(predicate, fields, revision);
+        const zero =
+          validation && storedMoneyZeroComparison(predicate, fields, revision);
         if (zero) {
           dependencies.set(zero.fieldId, zero.type);
           return null;
@@ -1084,11 +1230,7 @@ export function bindLiteralValidation(
             : 'Compare fields with the same type, currency and unit.';
         }
         if (operand.kind === 'path') {
-          const resolved = resolveValidationPath(
-            operand,
-            rule.targetId,
-            revision,
-          );
+          const resolved = resolveValidationPath(operand, targetId, revision);
           const right = resolved && formulaFieldType(resolved.field, revision);
           if (!resolved || !right || !sameType(left, right))
             return 'Choose a visible field of the same type, currency and unit through one declared relation.';
@@ -1108,102 +1250,16 @@ export function bindLiteralValidation(
       }
     }
   };
-  const refusal = check(rule.predicate);
+  const refusal = check(predicate);
   if (refusal)
-    return { status: 'refused', message: aggregateRefusal ?? refusal };
-  // G13: a rule over totals alone would run on create only (a total is never
-  // in a patch), so it also checks a field of the record it can watch.
-  if (aggregates.size && dependencies.size === 0)
-    return {
-      status: 'refused',
-      message:
-        'A rule that reads a total also checks a field of this record, so it runs when that field changes.',
-    };
-  // X3 A8: a guard may anchor its message on a link it reads through or on
-  // the evidence slot it checks, so a path-only guard needs no dummy field.
-  const anchors = new Set<string>(dependencies.keys());
-  if (guard) {
-    for (const path of paths.values()) anchors.add(path.relationId);
-    for (const fieldId of evidence.keys()) anchors.add(fieldId);
-  }
-  if (
-    new Set(rule.fieldAnchors).size !== rule.fieldAnchors.length ||
-    rule.fieldAnchors.some((fieldId) => !anchors.has(fieldId))
-  ) {
-    return {
-      status: 'refused',
-      message: 'Anchor the message to a field that the rule checks.',
-    };
-  }
-
-  // G13 fix round (B1): a total's window runs between dates of this record,
-  // so changing either end changes the total: each end is watched, and an
-  // update that moves it runs the rule.
-  const watched = new Map(dependencies);
-  for (const aggregate of aggregates.values())
-    for (const end of windowAnchorIds(aggregate.window)) {
-      const field = fields.get(end);
-      const type = field && formulaFieldType(field, revision);
-      if (!type)
-        return {
-          status: 'refused',
-          message:
-            'A rule reads a total whose window runs between required dates of this record.',
-        };
-      watched.set(end, type);
-    }
-
+    return { status: 'refused' as const, message: aggregateRefusal ?? refusal };
   return {
-    status: 'bound',
-    binding: {
-      rule,
-      bindingPosition: 'validation',
-      phase: 'transaction',
-      purity: 'deterministic',
-      target: 'transactionBoundServer',
-      resultType: 'threeValuedBoolean',
-      positionProfile: VALIDATION_POSITION_PROFILE,
-      kernelVersion: VALIDATION_KERNEL_VERSION,
-      writeSet: 'changedValues',
-      allowedSinks: ['operationRefusal'],
-      explanation: 'configuredMessageAndFieldAnchors',
-      watchedFields: Object.fromEntries(
-        [...watched].sort(([left], [right]) =>
-          left < right ? -1 : left > right ? 1 : 0,
-        ),
-      ),
-      contextDependencies: [...contextDependencies].sort(),
-      ...(aggregates.size
-        ? {
-            aggregates: [...aggregates]
-              .sort(([left], [right]) =>
-                left < right ? -1 : left > right ? 1 : 0,
-              )
-              .map(([, aggregate]) => aggregate),
-          }
-        : {}),
-      ...(guard ? { resultPolicy: 'trueOnly' as const } : {}),
-      ...(evidence.size
-        ? {
-            evidence: [...evidence.values()].sort((left, right) =>
-              left.fieldId < right.fieldId ? -1 : 1,
-            ),
-          }
-        : {}),
-      ...(paths.size
-        ? {
-            paths: [...paths]
-              .sort(([left], [right]) =>
-                left < right ? -1 : left > right ? 1 : 0,
-              )
-              .map(([, path]) => path),
-            watchedRelationIds: [
-              ...new Set(
-                [...paths.values()].map(({ relationId }) => relationId),
-              ),
-            ].sort(),
-          }
-        : {}),
-    },
+    status: 'bound' as const,
+    fields,
+    dependencies,
+    contextDependencies,
+    paths,
+    aggregates,
+    evidence,
   };
 }
