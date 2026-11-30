@@ -107,7 +107,7 @@
     {
       "name": "logical-unlisted-code-shown",
       "claim": "A list shows a stored currency code only when the money field's binding lists it.",
-      "file": "apps/web/src/surface-composition.ts",
+      "file": "apps/web/src/field-value-format.ts",
       "original": "    (logical.currency.codes as readonly string[]).includes(stored)",
       "replacement": "    true",
       "test": {
