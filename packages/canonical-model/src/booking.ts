@@ -1,3 +1,4 @@
+import { inspectPredicateForExecution } from './predicate-kernel.js';
 import { z } from 'zod';
 import { selects } from './engine-role-source.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
@@ -744,15 +745,13 @@ function validBookingWindow(
     q.tier === 'q0' &&
     q.queryType === kind &&
     !('readModel' in q && q.readModel) &&
-    q.filter.kind === 'booleanPredicate' &&
-    q.filter.value;
+    inspectPredicateForExecution(q.filter).outcome === 'accepted';
   return (
     model.binding === BOOKING_WINDOW_BINDING &&
     query.tier === 'q2' &&
     query.queryType === 'list' &&
     query.lifecycle === 'active' &&
-    query.filter.kind === 'booleanPredicate' &&
-    query.filter.value &&
+    inspectPredicateForExecution(query.filter).outcome === 'accepted' &&
     Object.keys(model.queries).sort().join() ===
       'detail,owner,resource,resourceGet' &&
     Object.values(model.queries).every((ref) => ref.required !== false) &&

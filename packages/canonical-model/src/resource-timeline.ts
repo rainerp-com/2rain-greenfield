@@ -1,3 +1,4 @@
+import { inspectPredicateForExecution } from './predicate-kernel.js';
 import { z } from 'zod';
 import {
   BoardBodySchema,
@@ -58,17 +59,6 @@ export function timelineReader(body: TimelineBody) {
     ? BOOKING_TIMELINE_READER
     : RESOURCE_TIMELINE_READER;
 }
-/** Direct timeline reads support a released, unconditional collection predicate. */
-export function unconditionalTimelineFilter(filter: unknown) {
-  return (
-    typeof filter === 'object' &&
-    filter !== null &&
-    'kind' in filter &&
-    filter.kind === 'booleanPredicate' &&
-    'value' in filter &&
-    filter.value === true
-  );
-}
 export function timelineProblem(
   model: BoardSource & { relations?: readonly Record<string, unknown>[] },
   body: TimelineBody,
@@ -86,7 +76,7 @@ export function timelineProblem(
     q.tier === 'q0' &&
     !q.readModel &&
     ref(q.sourceEntity) === entity &&
-    unconditionalTimelineFilter(q.filter);
+    inspectPredicateForExecution(q.filter).outcome === 'accepted';
   const owner = query(body.getQueryId);
   if (
     !direct(owner, 'get', body.entityId) ||
