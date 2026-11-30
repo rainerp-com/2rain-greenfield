@@ -42,6 +42,8 @@ import { monotonicMilliseconds } from '@north-star/observability';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import {
+  type RequestRuntimeView,
+  trustedContextForRequestRuntimeView,
   RequestRuntimeViewRefusalError,
   SUPPORTED_RUNTIME_CAPABILITIES,
   unsupportedRuntimeCapability,
@@ -64,6 +66,8 @@ import {
   type PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
 import {
+  MODULE_RUNTIME_READ_ROLE,
+  withModuleRuntimeRole,
   PostgresModuleRuntimeInterpreter,
   type ModuleProviderErrorMapping,
 } from './module-runtime-interpreter.js';
@@ -79,6 +83,7 @@ import { PostgresImmutableReleaseRepository } from './release-repository.js';
 import {
   detachedFromReadSnapshot,
   withoutReadSnapshot,
+  withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { servingPointersSql } from './verified-release-generation.js';
@@ -320,7 +325,30 @@ export function composeServingGateways(
         new LedgerDocumentBrandResolver(queryGateway),
       )
     : null;
+  const companyCivilDay = (
+    view: RequestRuntimeView,
+    company: string,
+    instant: Date,
+  ) =>
+    withTrustedRequestRead(
+      runtimePool,
+      trustedContextForRequestRuntimeView(view),
+      (client, snapshot) => {
+        const read = async () => {
+          const result = await client.query<{ day: string | null }>(
+            'SELECT north_star_internal.module_civil_date($1::uuid,$2::timestamptz)::text AS day',
+            [company, instant.toISOString()],
+          );
+          const day = result.rows[0]?.day;
+          if (!day) throw new Error('Company calendar unavailable');
+          return day;
+        };
+        return snapshot ? read() : withModuleRuntimeRole(client, read);
+      },
+      MODULE_RUNTIME_READ_ROLE,
+    );
   return {
+    companyCivilDay,
     policy,
     operationGateway,
     queryGateway,

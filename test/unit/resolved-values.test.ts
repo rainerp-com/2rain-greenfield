@@ -278,3 +278,27 @@ test('pricing rules may share a frozen date only when they read the same header 
     'conflicting header dates shared a frozen output',
   );
 });
+
+test('the currency mutation compares the shipped display label with its distinct stored code', () => {
+  const surface = authored.surfaces.find((s: { surfaceId: string }) =>
+    s.surfaceId.endsWith(':surface.sales_order_form'),
+  );
+  const currency = surface.documentEditor.headerFields.find(
+    (f: { fieldId: string }) =>
+      f.fieldId.endsWith(':field.sales_order_currency'),
+  );
+  const usd = currency.presentation.options.find(
+    (o: { value: string }) => o.value === 'USD',
+  );
+  assert.notEqual(usd.label, usd.value);
+  const controls = JSON.parse(
+    readFileSync('test/evidence/G15-PRICE-DATES.expected-red.json', 'utf8'),
+  );
+  const mutation = controls.entries.find(
+    (c: { name: string }) => c.name === 'g15-stored-currency',
+  );
+  assert.ok(
+    mutation.replacement.includes(`= '${usd.value}' THEN '${usd.label}' ELSE`),
+    'the mutation must resolve USD to its actual non-null display label',
+  );
+});

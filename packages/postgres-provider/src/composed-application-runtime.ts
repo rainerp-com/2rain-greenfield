@@ -78,7 +78,6 @@ import {
 } from '@north-star/runtime';
 import {
   type RequestRuntimeView,
-  trustedContextForRequestRuntimeView,
   AuthenticatedRequestRuntimeEntryAdapter,
 } from '@north-star/runtime/request-runtime-view';
 import pg from 'pg';
@@ -95,10 +94,7 @@ import {
   type PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
 import { loadMigrations, runMigrations } from './migrations.js';
-import {
-  type ModuleProviderErrorMapping,
-  withModuleRuntimeRole,
-} from './module-runtime-interpreter.js';
+import { type ModuleProviderErrorMapping } from './module-runtime-interpreter.js';
 import type { ModuleWriteInvariantProvider } from './module-write-invariants.js';
 import { PostgresModuleStorageMaterializer } from './module-storage-materializer.js';
 import { PostgresReleaseActivationService } from './release-activation-service.js';
@@ -116,7 +112,6 @@ import {
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
 import {
   withReadSnapshot,
-  withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
 import {
@@ -473,6 +468,7 @@ export async function createComposedApplicationRuntime(
         2,
       );
     const {
+      companyCivilDay,
       operationGateway,
       operationMediation,
       queryGateway,
@@ -541,25 +537,7 @@ export async function createComposedApplicationRuntime(
       operationGateway,
       operationMediation,
       queryGateway,
-      companyCivilDay: (
-        view: RequestRuntimeView,
-        company: string,
-        instant: Date,
-      ) =>
-        withTrustedRequestRead(
-          runtimePool!,
-          trustedContextForRequestRuntimeView(view),
-          (client) =>
-            withModuleRuntimeRole(client, async () => {
-              const result = await client.query<{ day: string | null }>(
-                'SELECT north_star_internal.module_civil_date($1::uuid,$2::timestamptz)::text AS day',
-                [company, instant.toISOString()],
-              );
-              const day = result.rows[0]?.day;
-              if (!day) throw new Error('Company calendar unavailable');
-              return day;
-            }),
-        ),
+      companyCivilDay,
       readSnapshot: <T>(
         work: (finishReads: () => Promise<void>) => Promise<T>,
         snapshotOptions?: { readonly retry?: boolean },
