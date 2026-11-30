@@ -9,12 +9,12 @@
       "original": "if (dividend % divisor !== 0n)",
       "replacement": "if (false && dividend % divisor !== 0n)",
       "test": {
-        "files": ["test/unit/exact-unit-quantity.test.ts"],
+        "files": ["test/unit/commercial-amounts.test.ts"],
         "namePattern": "^A reciprocal must divide exactly even at eighteen places$"
       },
       "kills": [
         {
-          "file": "test/unit/exact-unit-quantity.test.ts",
+          "file": "test/unit/commercial-amounts.test.ts",
           "name": "A reciprocal must divide exactly even at eighteen places",
           "expected": "a recurring quotient was saved"
         }
@@ -27,12 +27,12 @@
       "original": "if (magnitude >= 10n ** BigInt(Math.min(precision - scale, 20) + places))",
       "replacement": "if (false && magnitude >= 10n ** BigInt(Math.min(precision - scale, 20) + places))",
       "test": {
-        "files": ["test/unit/exact-unit-quantity.test.ts"],
+        "files": ["test/unit/commercial-amounts.test.ts"],
         "namePattern": "^A converted quantity must fit the destination and stock precision$"
       },
       "kills": [
         {
-          "file": "test/unit/exact-unit-quantity.test.ts",
+          "file": "test/unit/commercial-amounts.test.ts",
           "name": "A converted quantity must fit the destination and stock precision",
           "expected": "an overflowing quantity reached storage"
         }
@@ -45,12 +45,12 @@
       "original": "    return { refusal: 'UNIT_CONVERSION_UNAVAILABLE' };",
       "replacement": "    return { base: '0' };",
       "test": {
-        "files": ["test/unit/exact-unit-quantity.test.ts"],
+        "files": ["test/unit/commercial-amounts.test.ts"],
         "namePattern": "^Zero cannot supply an absent conversion$"
       },
       "kills": [
         {
-          "file": "test/unit/exact-unit-quantity.test.ts",
+          "file": "test/unit/commercial-amounts.test.ts",
           "name": "Zero cannot supply an absent conversion",
           "expected": "zero hid an unavailable conversion"
         }
@@ -63,12 +63,12 @@
       "original": "const places = Math.min(basePlaces, scale, 18);",
       "replacement": "const places = Math.min(scale, 18);",
       "test": {
-        "files": ["test/unit/exact-unit-quantity.test.ts"],
+        "files": ["test/unit/commercial-amounts.test.ts"],
         "namePattern": "^Entered and base units each constrain exact places$"
       },
       "kills": [
         {
-          "file": "test/unit/exact-unit-quantity.test.ts",
+          "file": "test/unit/commercial-amounts.test.ts",
           "name": "Entered and base units each constrain exact places",
           "expected": "the base unit lost precision"
         }
@@ -135,12 +135,12 @@
       "original": "for (const scenario of coupledScenarios(packageRevision))",
       "replacement": "for (const scenario of coupledScenarios(packageRevision).slice(0, 0))",
       "test": {
-        "files": ["test/unit/measured-entry.test.ts"],
+        "files": ["test/unit/line-totals.test.ts"],
         "namePattern": "^Two independently named record groups compile executed coupled witnesses$"
       },
       "kills": [
         {
-          "file": "test/unit/measured-entry.test.ts",
+          "file": "test/unit/line-totals.test.ts",
           "name": "Two independently named record groups compile executed coupled witnesses",
           "expected": "a bound record type lost its executable witness"
         }

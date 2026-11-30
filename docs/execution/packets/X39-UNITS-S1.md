@@ -6,7 +6,7 @@ Compiler-declared scenarios arrange related records through their registered cre
 A release swap protects saved measurements, including archived rows, for a clinic, fabrication shop or rental company. Critical review covers lookup locks, read grants, the pointer fence and independent verification.
 A6 owner ruling amends ADR-0068. Precedence is direct owner, reverse owner, direct company, reverse company. Setup refuses a second live rule in either direction for the same scope and unit pair.
 Slice 1 uses test declarations only. Fixed-code verification currently reserves the code across archive. Before first tenant, settle repeat verification, exercise the predecessor binary and complete worker, import and posting replay. First-party stock and pricing follow in later slices.
-checklist: pass for admitted paths. Test it yourself with `node --import tsx --test test/unit/exact-unit-quantity.test.ts test/unit/measured-entry.test.ts`.
+checklist: pass for admitted paths. Test it yourself with `node --import tsx --test test/unit/commercial-amounts.test.ts test/unit/line-totals.test.ts test/unit/line-fill.test.ts`.
 1. Trusted tenant, environment, stored company and actual catalogue grants govern lookup. Hidden, foreign, archived and unknown inputs give the same refusal.
 2. The declaration enables the feature. The reader registry supplies the floor.
 4. Missing conversions refuse even for zero. Partial pairs refuse. An absent optional quantity stays absent.
@@ -17,6 +17,6 @@ checklist: pass for admitted paths. Test it yourself with `node --import tsx --t
 Reviewed MERGE at `68dd2a44f` in `X39-S1-review.result.txt`. No first-party package may declare `quantityEntries` until F1 (repeat verification and reserved codes) and F2 (direct executor writes) close in FIRST-TENANT-OWED.
 X29 line fill refuses measured mappings as `lineFill.measuredMapping` and measured scale operands as `lineFill.measuredScaleOperand`. The `x39-line-fill-measured-mapping` control admits a kg-to-each copy when the mapping refusal is removed.
 owed: unit-aware line fill (convert or check source unit at preview/confirm)
-Moved the measured-entry PostgreSQL file to shard 32 to fit the merged shard budget.
+Moved the measured-entry PostgreSQL file to shard 32 to fit the merged shard budget. The arithmetic and measured-declaration tests run in the existing commercial-amounts and line-totals suites.
 
 CI tier: pending full

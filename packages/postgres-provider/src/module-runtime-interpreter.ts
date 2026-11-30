@@ -129,6 +129,7 @@ import {
   PREDICATE_POSITION_PROFILE_VERSION,
   VERIFICATION_SENTINEL_PREFIX,
   canonicalize,
+  inspectPredicateForExecution,
   unicodeCaseFold,
   type CanonicalScalar,
   type QueryFilterLoweringPlan,
@@ -906,8 +907,7 @@ export class PostgresModuleRuntimeInterpreter
         query.tier !== 'q0' ||
         query.queryType !== 'list' ||
         query.readModel ||
-        query.filter.kind !== 'booleanPredicate' ||
-        !query.filter.value ||
+        inspectPredicateForExecution(query.filter).outcome !== 'accepted' ||
         !this.#validationReadPolicy
       )
         return false;
