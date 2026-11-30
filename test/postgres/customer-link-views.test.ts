@@ -113,7 +113,11 @@ test(
         );
       });
       const co = randomUUID();
-      assert.equal(await f.redeem(invitation, recipient, co), null);
+      assert.equal(
+        await f.redeem(invitation, recipient, co),
+        null,
+        'a foreign company redeemed the invitation',
+      );
       await assert.rejects(f.issue(f.other.recordId, f.publication.versionId));
       await assert.rejects(
         f.issue(f.job.recordId, f.otherPublication.versionId),
@@ -158,6 +162,27 @@ test(
                 companyId: co,
               }),
             );
+          const observer = await f.pool.connect();
+          try {
+            await observer.query('BEGIN');
+            await observer.query('SET LOCAL ROLE north_star_runtime');
+            await observer.query(
+              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+              [f.staff.tenantId, f.staff.environmentId, randomUUID()],
+            );
+            const outside = await observer.query(
+              'SELECT * FROM platform.contact_record_activity($1,$2,$3)',
+              [company, f.link.entityId, f.job.recordId],
+            );
+            assert.equal(
+              outside.rowCount,
+              0,
+              'unassigned staff saw a contact access event',
+            );
+          } finally {
+            await observer.query('ROLLBACK');
+            observer.release();
+          }
           const events = await access(company, f.job.recordId);
           assert.ok(
             events.events.some(

@@ -217,6 +217,24 @@
           "expected": "rejected upload created a version"
         }
       ]
+    },
+    {
+      "name": "x14-activity-authority",
+      "claim": "A staff principal with no record authority cannot read the access history.",
+      "file": "db/migrations/0098_customer_link_views.sql",
+      "original": "AND platform.document_fields(co::text,entity,'view') IS NOT NULL AND platform.document_record_revision(i.tenant_id,",
+      "replacement": "AND platform.document_record_revision(i.tenant_id,",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "unassigned staff saw a contact access event"
+        }
+      ]
     }
   ]
 }

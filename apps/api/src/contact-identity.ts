@@ -146,7 +146,7 @@ export class ContactIdentity {
       terms: Record<string, unknown> | null;
       now: number;
     }>(
-      'SELECT platform.contact_staff_terms($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS terms, floor(extract(epoch FROM platform.staff_observed_time()))::integer AS now',
+      'SELECT platform.contact_staff_terms($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS terms, floor(extract(epoch FROM platform.staff_observed_time()))::double precision AS now',
       [
         this.staff.tenantId,
         this.staff.environmentId,

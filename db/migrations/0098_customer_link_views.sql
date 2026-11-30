@@ -104,10 +104,11 @@ CREATE FUNCTION platform.contact_recipient(t uuid,e uuid,co uuid,definition text
 RETURNS TABLE(entity text,contact_type text,contact_id uuid,link jsonb,release_id uuid,fence bigint)
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 DECLARE storage jsonb; target jsonb; recipient jsonb; rel jsonb; BEGIN
-  PERFORM 1 FROM platform.current_policy_epochs x WHERE (x.tenant_id,x.environment_id)=(t,e) FOR SHARE;
-  IF NOT FOUND THEN RETURN; END IF;
   SELECT p.release_id,p.fence INTO release_id,fence FROM platform.active_release_pointers p
     WHERE (p.tenant_id,p.environment_id)=(t,e) FOR SHARE;
+  IF NOT FOUND THEN RETURN; END IF;
+  PERFORM 1 FROM platform.current_policy_epochs x WHERE (x.tenant_id,x.environment_id)=(t,e) FOR SHARE;
+  IF NOT FOUND THEN RETURN; END IF;
   SELECT value INTO link FROM jsonb_array_elements(platform.document_app(t,e,release_id)->'customerLinks')
     WHERE value->>'definitionId'=definition AND value #>> '{purpose,kind}'='view';
   entity:=link->>'entityId';
@@ -337,6 +338,7 @@ DECLARE co uuid:=(terms->>'company')::uuid; definition text:=terms->>'definition
     RETURN jsonb_build_object('enrollment',true); END IF;
   IF prior IS NOT NULL THEN
     UPDATE platform.contact_grants SET revoked_at=observed WHERE grant_id=prior AND revoked_at IS NULL
+      AND (action<>'reissue' OR expires_at>observed)
       RETURNING * INTO STRICT g;
     PERFORM platform.contact_grant_event(g,'revoke',actor);
     IF action='revoke' THEN RETURN jsonb_build_object('revoked',true); END IF; END IF;

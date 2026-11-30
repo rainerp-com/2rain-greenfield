@@ -319,6 +319,7 @@ async function prepare(
       recordId,
       values: {
         [id('field.party_name')]: name,
+        [id('field.party_number')]: 'CONTACT-' + name.split(' ')[0],
         [id('field.party_contact_summary')]: 'Verified in person',
       },
     });
