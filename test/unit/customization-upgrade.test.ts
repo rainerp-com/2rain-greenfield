@@ -32,13 +32,16 @@ import {
   type SurfaceLayout,
 } from '../../packages/canonical-model/src/index.js';
 import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
-import { DATED_RESOLUTION_OPERATION_READER } from '../../packages/canonical-model/src/line-totals.js';
+import { RECORD_TEMPLATE_OPERATION_READER } from '../../packages/canonical-model/src/record-template.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   NOTE as FEE_NOTE,
   openItemAuthored,
 } from '../helpers/open-item-fixture.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import { withoutDocumentPosting } from '../helpers/without-document-posting.js';
+import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 
 type Base = Record<string, unknown>;
 const file = 'apps/web/release/app.authored.json';
@@ -1264,6 +1267,12 @@ test('rule 10: a new choice on a bound choice column compiles with the binding a
   );
 });
 test('a record template binding compiles beside a validation rule in either order, and after it retires', async () => {
+  const isolateTemplateReader = (source: Base) =>
+    withoutCommerceReaders(withoutDocumentPosting(source));
+  const templateTip = parseCompiledApplication(
+    rentalApplication(isolateTemplateReader(base), []),
+  ).application;
+  const templateBase = isolateTemplateReader(collectionBase);
   const active = cases.addRecordTemplateBindingRevision.change;
   const retired = customization.draftTemplateBinding(
     [{ ...collection, previous: active }],
@@ -1286,9 +1295,9 @@ test('a record template binding compiles beside a validation rule in either orde
   ] as const) {
     const result = await customization.compileInSandbox({
       acknowledgement,
-      base: collectionBase,
+      base: templateBase,
       chain: chain.map(patch),
-      tip: customization.serializeRelease(tip),
+      tip: customization.serializeRelease(templateTip),
     });
     assert.ok(
       result.status === 'compiled',
@@ -1303,10 +1312,9 @@ test('a record template binding compiles beside a validation rule in either orde
     const operation = manifest.projections.find((p) =>
       p.familyId.endsWith('operation-catalog'),
     )!;
-    // The composed base requires the stated-total reader above templates.
     assert.equal(
       operation.requiredRuntimeCapability.minimumVersion,
-      DATED_RESOLUTION_OPERATION_READER,
+      RECORD_TEMPLATE_OPERATION_READER,
       label,
     );
   }
