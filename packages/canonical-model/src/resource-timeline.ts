@@ -1,57 +1,17 @@
+import type { TimelineBody } from './resource-timeline-schema.js';
+export * from './resource-timeline-schema.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
-import { z } from 'zod';
 import {
-  BoardBodySchema,
   collectionBindingConflicts,
   selectedFieldIds,
   type BoardSource,
 } from './board.js';
-import {
-  CalendarAxisSchema,
-  CalendarSourceSchema,
-  CalendarBodySchema,
-  calendarBindingConflicts,
-} from './calendar-view.js';
+import { calendarBindingConflicts } from './calendar-view.js';
 import { canonicalizeAndHash } from './canonicalize.js';
 import { BOOKING_WINDOW_BINDING } from './booking.js';
 
 export const RESOURCE_TIMELINE_READER = 76;
 export const BOOKING_TIMELINE_READER = 77;
-const id = BoardBodySchema.shape.entityId;
-const resource = z.strictObject({
-  resourceEntityId: id,
-  resourceListQueryId: id,
-  resourceGetQueryId: id,
-  resourceTitle: BoardBodySchema.shape.title,
-});
-const slot = resource.extend({
-  kind: z.literal('bookingSlot'),
-  version: z.literal(1),
-  slotId: id,
-  roleLabel: z.string().trim().min(1).max(120),
-  windowQueryId: id,
-});
-const interval = resource.extend({
-  kind: z.literal('relatedInterval'),
-  version: z.literal(1),
-  relationId: id,
-  interval: CalendarSourceSchema.options[2],
-});
-export const TimelineBodySchema = CalendarBodySchema.omit({
-  sources: true,
-}).extend({
-  sources: z.union([z.tuple([interval]), z.array(slot).min(1).max(20)]),
-  axis: CalendarAxisSchema,
-});
-export const SurfaceTimelineSchema = z.strictObject({
-  revisionId: z.uuid(),
-  predecessor: z.uuid().nullable(),
-  body: TimelineBodySchema,
-  resultDigest: z.string().regex(/^[0-9a-f]{64}$/u),
-});
-export type SurfaceTimeline = z.infer<typeof SurfaceTimelineSchema>;
-export type TimelineBody = SurfaceTimeline['body'];
-export type TimelineSource = TimelineBody['sources'][number];
 export const timelineDigest = (body: TimelineBody) =>
   canonicalizeAndHash(body).contentHash;
 export function timelineReader(body: TimelineBody) {
