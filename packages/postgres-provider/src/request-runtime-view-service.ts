@@ -1,3 +1,4 @@
+import { calendarBindingsProblem } from './calendar-admission.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
   CUSTODY_OPERATION_READER,
@@ -1372,6 +1373,11 @@ function definitionFromSnapshotRows(
       surface.requiredRuntimeCapability?.minimumVersion ?? 0,
       query.payload,
       connector?.payload,
+    ) ??
+    calendarBindingsProblem(
+      surface.payload,
+      surface.requiredRuntimeCapability?.minimumVersion ?? 0,
+      query.payload,
     ) ??
     boardBindingsProblem(
       surface.payload,

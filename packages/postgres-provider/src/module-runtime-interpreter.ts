@@ -5,6 +5,16 @@ import { prepareQuantities, type QuantityGrant } from './quantity-mutation.js';
 import { registeredQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
 import { issueLegalEntityReadScope } from '../../runtime/src/request-runtime-view.js';
 import {
+  calendarBinding,
+  calendarCursor,
+  readCalendarCursor,
+} from './calendar-page.js';
+import {
+  calendarEntry,
+  calendarWindow,
+  type CalendarCoverage,
+} from '../../runtime/src/calendar-window.js';
+import {
   LineFillRefusal,
   scaledLineValue,
 } from '../../canonical-model/src/line-fill.js';
@@ -810,6 +820,78 @@ export class PostgresModuleRuntimeInterpreter
             );
           },
         );
+      if (
+        (request.arguments as Record<string, unknown> | null)?.calendarPage !==
+        undefined
+      ) {
+        const req = request as SemanticQueryExecutionRequest;
+        const { input, view } = calendarBinding(req);
+        const loaded = await withTrustedRequestRead(
+          this.pool,
+          req.context,
+          async (client, snapshot) => {
+            const storage = await this.#loadPinnedStorageTarget(client, req);
+            let zone: string,
+              boundary = '00:00:00.000';
+            if (view.body.axis.kind === 'iana') zone = view.body.axis.zone;
+            else {
+              if (!input.company)
+                throw failure(
+                  'MODULE_LIST_FIELD_INVALID',
+                  'Choose a working company.',
+                );
+              const calendar = await client.query<{
+                zone: string;
+                boundary: string;
+              }>(
+                'SELECT time_zone AS zone,business_day_boundary::text AS boundary FROM platform.business_calendar_read($1)',
+                [input.company],
+              );
+              if (!calendar.rows[0])
+                throw failure(
+                  'MODULE_LIST_FIELD_INVALID',
+                  'Business calendar unavailable.',
+                );
+              ({ zone, boundary } = calendar.rows[0]);
+            }
+            if (snapshot) return { storage, zone, boundary };
+            return {
+              result: await withModuleRuntimeRole(client, () =>
+                readCalendarPage(
+                  client,
+                  storage,
+                  req,
+                  null,
+                  input,
+                  view,
+                  zone,
+                  boundary,
+                ),
+              ),
+            };
+          },
+        );
+        if ('result' in loaded) return loaded.result;
+        return withTrustedRequestRead(
+          this.pool,
+          req.context,
+          async (client, snapshot) => {
+            const read = () =>
+              readCalendarPage(
+                client,
+                loaded.storage,
+                req,
+                snapshot,
+                input,
+                view,
+                loaded.zone,
+                loaded.boundary,
+              );
+            return snapshot ? read() : withModuleRuntimeRole(client, read);
+          },
+          MODULE_RUNTIME_READ_ROLE,
+        );
+      }
       if (
         (request.arguments as Record<string, unknown> | null)?.mapPage !==
         undefined
@@ -5583,6 +5665,247 @@ async function listRecords(
     values,
   );
   return rows.rows.map((row) => rawRecord(entity, row));
+}
+
+async function readCalendarPage(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  req: SemanticQueryExecutionRequest,
+  snapshot: ReadSnapshotHandle | null,
+  input: ReturnType<typeof calendarBinding>['input'],
+  view: ReturnType<typeof calendarBinding>['view'],
+  zone: string,
+  boundary: string,
+): Promise<SemanticQueryResultEnvelope> {
+  const now = Date.now(),
+    w = calendarWindow(input.period, input.date, zone, boundary, now);
+  const { body } = view,
+    source = body.sources[0],
+    def = req.definition;
+  const entity = requiredEntity(storage, body.entityId);
+  const scope = await verifyLegalEntityReadScope(
+    client,
+    snapshot,
+    storage,
+    req.legalEntityReadScope,
+    [entity],
+  );
+  if (
+    scope &&
+    (scope.legalEntityIds.length !== 1 ||
+      scope.legalEntityIds[0] !== input.company)
+  )
+    throw failure(
+      'MODULE_LIST_FIELD_INVALID',
+      'Choose one authorized company.',
+    );
+  const values: unknown[] = [],
+    predicates = archivePredicate(entity, false);
+  appendLegalEntityReadScopePredicate(entity, scope, values, predicates);
+  appendQueryFilterPredicates(
+    entity,
+    req.filterPlans,
+    values,
+    predicates,
+    undefined,
+    req.parameterValues,
+  );
+  const column = (fieldId: string) => {
+    const c = entity.columns.find((c) => c.canonicalFieldId === fieldId);
+    if (!c || !def.selections.some((s) => s.fieldId === fieldId))
+      throw failure(
+        'MODULE_LIST_FIELD_INVALID',
+        'Calendar needs a selected field.',
+      );
+    return quoted(c.physicalName);
+  };
+  for (const f of input.filters)
+    predicates.push(
+      column(f.fieldId) + '::text = ' + parameter(values, f.value),
+    );
+  const field = column(
+    source.kind === 'pair' ? source.start.fieldId : source.fieldId,
+  );
+  const id = quoted(entity.recordIdentity.column);
+  const size = Math.min(100, def.maximumResultCount);
+  const binding = reportHash([
+    req.view.principalId,
+    req.view.tenantId,
+    req.view.environmentId,
+    req.view.release.contentHash,
+    req.view.pointer.fence,
+    req.view.entryPolicyVersion,
+    input.company,
+    input.surfaceId,
+    input.revisionId,
+    input.period,
+    w.start,
+    w.end,
+    zone,
+    boundary,
+    input.filters,
+  ]);
+  const anchor = input.cursor
+    ? readCalendarCursor(input.cursor, binding)
+    : null;
+  const coverage: CalendarCoverage = {
+    revisionId: view.revisionId,
+    zone,
+    boundary,
+    date: w.date,
+    today: w.today,
+    dates: w.dates,
+    previous: w.previous,
+    next: w.next,
+    readInstant: new Date(now).toISOString(),
+    partial: false,
+    nextPage: null,
+    incompleteFrom: null,
+    continuation: null,
+    restart: false,
+  };
+  const envelope = (records: SemanticRecordDto[]) => ({
+    ...queryResult(def.queryId, 'exact', records, null),
+    calendarCoverage: coverage,
+  });
+  if (input.cursor && !anchor) {
+    coverage.restart = true;
+    return envelope([]);
+  }
+  const indexed = source.kind === 'typedPoint';
+  let order = id;
+  if (indexed) {
+    if (!dateTimeCheck(entity, source.fieldId))
+      throw failure(
+        'MODULE_LIST_FIELD_INVALID',
+        'Calendar field has no verified capture.',
+      );
+    if (input.period === 'diagnostics') return envelope([]);
+    if (input.period === 'unscheduled') predicates.push(field + ' IS NULL');
+    else {
+      predicates.push(
+        field +
+          ' >= ' +
+          parameter(values, new Date(w.startInstant)) +
+          ' AND ' +
+          field +
+          ' < ' +
+          parameter(values, new Date(w.endInstant)),
+      );
+      order = field + ',' + id;
+    }
+    if (anchor)
+      predicates.push(
+        input.period === 'unscheduled'
+          ? id + ' >= ' + parameter(values, anchor.id)
+          : '(' +
+              field +
+              ',' +
+              id +
+              ') >= (' +
+              parameter(values, new Date(anchor.effective)) +
+              ',' +
+              parameter(values, anchor.id) +
+              ')',
+      );
+  }
+  // On ordinary fields the bounded PK scan never claims complete coverage past its ceiling.
+  // Typed points already own an activation-verified index ordered by instant and identity.
+  const limit = indexed ? size + 1 + (anchor ? 1 : 0) : 513;
+  await client.query('SAVEPOINT calendar_page_read');
+  let rows: QueryResultRow[];
+  try {
+    await client.query(
+      "SELECT set_config('statement_timeout',least(750,coalesce(nullif(setting::integer,0),750))::text,true) FROM pg_catalog.pg_settings WHERE name='statement_timeout'",
+    );
+    rows = (
+      await client.query(
+        selectSql(
+          entity,
+          predicates,
+          'ORDER BY ' + order + ' LIMIT ' + parameter(values, limit),
+        ),
+        values,
+      )
+    ).rows;
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      'code' in err &&
+      err.code === '57014' &&
+      err.message.includes('statement timeout')
+    ) {
+      coverage.partial = true;
+      coverage.incompleteFrom = w.start;
+      return envelope([]);
+    }
+    throw err;
+  } finally {
+    await client.query('ROLLBACK TO SAVEPOINT calendar_page_read');
+    await client.query('RELEASE SAVEPOINT calendar_page_read');
+  }
+  coverage.partial = !indexed && rows.length === 513;
+  if (coverage.partial) rows.pop();
+  const entries = rows
+    .map((row) =>
+      calendarEntry(
+        toDto(entity, rawRecord(entity, row), def.selections),
+        source,
+        w,
+      ),
+    )
+    .filter((e) =>
+      input.period === 'unscheduled'
+        ? e.missing
+        : input.period === 'diagnostics'
+          ? e.invalid
+          : e.selected,
+    )
+    .sort(
+      (a, b) =>
+        a.effective - b.effective ||
+        (a.record.recordId < b.record.recordId ? -1 : 1),
+    );
+  const fingerprint = indexed
+    ? ''
+    : reportHash(entries.map((e) => [e.record.recordId, e.record.revision]));
+  const position = anchor
+    ? entries.findIndex(
+        (e) =>
+          e.record.recordId === anchor.id &&
+          e.effective === anchor.effective &&
+          e.record.revision === anchor.revision,
+      )
+    : -1;
+  if (anchor && (position < 0 || anchor.snapshot !== fingerprint)) {
+    coverage.restart = true;
+    return envelope([]);
+  }
+  const page = entries.slice(position + 1, position + 1 + size);
+  if (anchor) {
+    let throughDay = page[0]?.day || entries[position]!.day;
+    // An interval on an earlier page can span beyond this page's first entry.
+    for (const earlier of entries.slice(0, position + 1)) {
+      if (earlier.lastDay > throughDay) throughDay = earlier.lastDay;
+    }
+    coverage.continuation = {
+      throughDay: throughDay >= w.end ? w.dates.at(-1)! : throughDay || null,
+    };
+  }
+  const last = page.at(-1),
+    extra = entries[position + 1 + size];
+  if (last && extra) {
+    coverage.nextPage = calendarCursor({
+      binding,
+      effective: last.effective,
+      id: last.record.recordId,
+      revision: last.record.revision,
+      snapshot: fingerprint,
+    });
+    coverage.incompleteFrom = extra.day || w.start;
+  }
+  if (coverage.partial) coverage.incompleteFrom = w.start;
+  return envelope(page.map((e) => e.record));
 }
 
 async function readMapCandidates(

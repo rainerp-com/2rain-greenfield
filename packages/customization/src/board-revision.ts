@@ -72,10 +72,7 @@ export interface BoardChoices {
  * only on that authoring base when the patch applies. Normalization, serving
  * admission and replay on another base never call this.
  */
-export function boardOffer(
-  def: BoardSource,
-  listSurfaceId: string,
-): BoardOffer | null {
+export function collectionOffer(def: BoardSource, listSurfaceId: string) {
   const owner = def.surfaces.find((s) => s.surfaceId === listSurfaceId);
   const list = owner?.list as SurfaceList | undefined;
   if (!live(owner) || !list || owner.archetype !== 'list') return null;
@@ -100,8 +97,8 @@ export function boardOffer(
     !live(ownerQuery) ||
     !entityId ||
     query.readModel ||
-    query.tier !== 'q0' ||
-    (query.maximumResultCount as number) < 2 ||
+    (query.tier !== 'q0' && query.tier !== 'q1') ||
+    (query.maximumResultCount as number) < 1 ||
     target(ownerQuery.sourceEntity) !== entityId ||
     target(ownerQuery.permission) !== target(query.permission) ||
     hash(ownerQuery.filter) !== hash(query.filter) ||
@@ -117,12 +114,6 @@ export function boardOffer(
     )
   )
     return null;
-  const machine = def.stateMachines?.find(
-    (m) => target(m.entity) === entityId && live(m),
-  );
-  if (!machine) return null;
-  const machineId = String(machine.machineId);
-  const stateFieldId = derivedStateFieldId(machineId);
   const records = def.surfaces.filter(
     (s) =>
       s.surfaceRole === 'record' &&
@@ -142,21 +133,9 @@ export function boardOffer(
           ?.ownerSurfaceId === listSurfaceId,
     ) ?? (records.length === 1 ? records[0] : undefined);
   const title = list.columns.find((c) => c.role === 'title');
-  const status = list.columns.find(
-    (c) => c.field === stateFieldId && c.role === 'status',
-  );
   const selected = selectedFieldIds(query);
   const titleType = title && fieldTypeKindOf(def, title.field);
-  const stateType = fieldTypeKindOf(def, stateFieldId);
-  if (
-    !record ||
-    !title ||
-    !status ||
-    !titleType ||
-    !stateType ||
-    !selected.includes(title.field) ||
-    !selected.includes(stateFieldId)
-  )
+  if (!record || !title || !titleType || !selected.includes(title.field))
     return null;
   // Any field of this type that the list query selects can be a fact. Hiding,
   // reordering or relabelling its List column later changes nothing here.
@@ -168,7 +147,6 @@ export function boardOffer(
       !fieldType ||
       target(field.entity) !== entityId ||
       fieldId === title.field ||
-      fieldId === stateFieldId ||
       fieldType === 'addressFieldType'
     )
       return [];
@@ -194,6 +172,53 @@ export function boardOffer(
   ]
     .filter((fid): fid is string => facts.some((f) => f.fieldId === fid))
     .slice(0, 3);
+  return {
+    listLabel: String(owner.label),
+    maximumResultCount: Number(query.maximumResultCount),
+    frame: {
+      entityId,
+      listSurfaceId,
+      listQuery: {
+        queryId: String(query.queryId),
+        tier: query.tier as 'q0' | 'q1',
+        companyScope: companyScopeOf(query),
+      },
+      recordSurfaceId: String(record.surfaceId),
+      getQueryId: String(target(record.dataSource)),
+      title: { fieldId: title.field, fieldType: titleType },
+    },
+    facts,
+    defaultFacts,
+    list,
+    selected,
+  };
+}
+
+export function boardOffer(
+  def: BoardSource,
+  listSurfaceId: string,
+): BoardOffer | null {
+  const offer = collectionOffer(def, listSurfaceId);
+  if (
+    !offer ||
+    offer.maximumResultCount < 2 ||
+    offer.frame.listQuery.tier !== 'q0'
+  )
+    return null;
+  const { frame, list, selected, defaultFacts } = offer;
+  const { entityId } = frame;
+  const machine = def.stateMachines?.find(
+    (m) => target(m.entity) === entityId && live(m),
+  );
+  if (!machine) return null;
+  const machineId = String(machine.machineId);
+  const stateFieldId = derivedStateFieldId(machineId);
+  const status = list.columns.find(
+    (c) => c.field === stateFieldId && c.role === 'status',
+  );
+  const stateType = fieldTypeKindOf(def, stateFieldId);
+  if (!status || !stateType || !selected.includes(stateFieldId)) return null;
+  const facts = offer.facts.filter((f) => f.fieldId !== stateFieldId);
   const transitions = machine.transitions as {
     transitionId: string;
     label?: string;
@@ -244,19 +269,11 @@ export function boardOffer(
     (a, b) => a.orderKey - b.orderKey || byCodeUnits(a.stateId, b.stateId),
   );
   return {
-    listLabel: String(owner.label),
+    listLabel: offer.listLabel,
     frame: {
       version: BOARD_MEMBER_VERSION,
-      entityId,
-      listSurfaceId,
-      listQuery: {
-        queryId: String(query.queryId),
-        tier: 'q0',
-        companyScope: companyScopeOf(query),
-      },
-      recordSurfaceId: String(record.surfaceId),
-      getQueryId: String(target(record.dataSource)),
-      title: { fieldId: title.field, fieldType: titleType },
+      ...frame,
+      listQuery: { ...frame.listQuery, tier: 'q0' },
       grouping: {
         kind: 'lifecycleState',
         version: BOARD_MEMBER_VERSION,
@@ -578,7 +595,9 @@ export function supersededBoardRevisions(
       // A Map view revision is keyed by its surface, like a Board.
       const matches =
         m.kind === kind ||
-        (kind === 'addBoardViewRevision' && m.kind === 'addMapViewRevision');
+        (kind === 'addBoardViewRevision' &&
+          (m.kind === 'addMapViewRevision' ||
+            m.kind === 'addCalendarViewRevision'));
       if (!matches || !m.revisionId) continue;
       latest.set(
         String(kind === 'addBoardViewRevision' ? m.surfaceId : m.body?.formId),

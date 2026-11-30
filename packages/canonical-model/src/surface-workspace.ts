@@ -1,4 +1,8 @@
 import {
+  calendarSelfProblem,
+  calendarBindingConflicts,
+} from './calendar-view.js';
+import {
   recordTemplateOffers,
   templateBindingConflict,
   templateBindingDigest,
@@ -108,6 +112,42 @@ export function validateSurfaceWorkspaces(
         compiledPopups(model, surface);
       } catch (error) {
         fail(surface.surfaceId, String(error));
+      }
+    }
+    const calendar = 'calendar' in surface ? surface.calendar : undefined;
+    if (surface.archetype === 'calendar' || calendar) {
+      if (!calendar || surface.archetype !== 'calendar')
+        return fail(
+          surface.surfaceId,
+          'A v6 Calendar must declare its view binding.',
+        );
+      // ADR-0086 item 4: no authoring base here. Check the recorded digest,
+      // then each referenced ID structurally. A retired Calendar is not validated.
+      const { body } = calendar;
+      const slots = [...surface.slots]
+        .sort((a, b) => a.orderKey - b.orderKey)
+        .map((s) => s.slot);
+      const self = calendarSelfProblem(calendar);
+      if (self) fail(surface.surfaceId, self);
+      if (
+        body.listQuery.queryId !== surface.dataSource.targetId ||
+        surface.surfaceRole !== undefined ||
+        slots.join() !== SURFACE_SLOTS.calendar.join() ||
+        !('workspace' in surface) ||
+        surface.workspace?.membership !== 'contextual' ||
+        surface.workspace.ownerSurfaceId !== body.listSurfaceId
+      )
+        fail(
+          surface.surfaceId,
+          'The Calendar owner, slots or read binding differ.',
+        );
+      if (surface.lifecycle !== 'retired') {
+        const conflict = calendarBindingConflicts(model, body)[0];
+        if (conflict)
+          fail(
+            surface.surfaceId,
+            `Calendar binding ${conflict.subject} is ${conflict.code === 'RETIRED_TARGET' ? 'absent or retired' : 'changed'} (${conflict.code}).`,
+          );
       }
     }
     const board = 'board' in surface ? surface.board : undefined;

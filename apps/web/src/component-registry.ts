@@ -1,5 +1,6 @@
 import type { RecordInquirySection } from './record-inquiries.js';
 import type { RecordInquiry } from '../../../packages/runtime/src/record-inquiry.js';
+import { calendarRecordDates } from '../../../packages/runtime/src/calendar-window.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
 import {
   effectiveMeasures,
@@ -222,6 +223,7 @@ export type SurfaceDataRenderState =
       readonly reportCompany?: string;
       readonly boardListState?: DeclaredListRenderData['state'];
       readonly mapSlots?: Readonly<Record<string, string>>;
+      readonly calendarSlots?: Readonly<Record<string, string>>;
       readonly boardSlots?: Readonly<Record<string, string>>;
       readonly documentEditorSlots?: Readonly<Record<string, string>>;
       readonly addressLayout?: LayoutBody;
@@ -332,6 +334,23 @@ const surfaceSlotRegistry: Readonly<Record<string, SurfaceSlotRegistration>> =
     'map:stopList': {
       className: 'map-list',
       renderer: renderMapSlot,
+      ownsDataResolution: true,
+    },
+    'calendar:title': {
+      className: 'surface-title-slot',
+      renderer: renderCalendarSlot,
+    },
+    'calendar:savedViews': {
+      className: 'saved-views-slot',
+      renderer: renderCalendarSlot,
+    },
+    'calendar:dateNavigator': {
+      className: 'calendar-navigator',
+      renderer: renderCalendarSlot,
+    },
+    'calendar:calendarEntries': {
+      className: 'calendar-entries',
+      renderer: renderCalendarSlot,
       ownsDataResolution: true,
     },
     'board:title': {
@@ -624,13 +643,15 @@ export function renderViewTabs(
 function collectionSwitcher(context: SurfaceComponentContext) {
   const owner =
     context.surface.map?.body.listSurfaceId ??
+    context.surface.calendar?.body.listSurfaceId ??
     context.surface.board?.body.listSurfaceId ??
     context.surface.report?.body.source.listSurfaceId ??
     context.surface.surfaceId;
   const boards = (context.surfaces ?? []).filter(
     (s) =>
       s.lifecycle === 'active' &&
-      (s.board?.body.listSurfaceId === owner ||
+      (s.calendar?.body.listSurfaceId === owner ||
+        s.board?.body.listSurfaceId === owner ||
         s.map?.body.listSurfaceId === owner ||
         (s.report?.body.source.listSurfaceId === owner &&
           context.data?.status === 'READY' &&
@@ -650,7 +671,7 @@ function collectionSwitcher(context: SurfaceComponentContext) {
         surfaceHref(s, undefined, false, context),
         'http://surface-runtime.local',
       ).searchParams;
-      if (s.board || s.map || s.report) {
+      if (s.board || s.calendar || s.map || s.report) {
         params.set('collection', owner);
         const company =
           context.legalEntitySelection?.[0] ??
@@ -682,6 +703,18 @@ function collectionSwitcher(context: SurfaceComponentContext) {
         ...(context.surface.surfaceId === s.surfaceId && { current: 'page' }),
       };
     }),
+  );
+}
+function renderCalendarSlot(context: SurfaceComponentContext) {
+  const slot = context.slot.slot;
+  const content =
+    context.data?.status === 'READY' ? context.data.calendarSlots?.[slot] : '';
+  if (content === undefined)
+    throw new TypeError('Missing Calendar slot ' + slot);
+  return slotPanel(
+    context,
+    (slot === 'savedViews' ? collectionSwitcher(context) : '') + content,
+    surfaceSlotRegistry['calendar:' + slot]!.className,
   );
 }
 function renderMapSlot(context: SurfaceComponentContext) {
@@ -1285,6 +1318,31 @@ function composedProgression(
   );
 }
 
+function calendarRecordDiagnostics(
+  context: SurfaceComponentContext,
+  record: SemanticRecordDto | null | undefined,
+) {
+  if (!record) return '';
+  const invalid = context.surfaces?.some((surface) => {
+    const calendar = surface.calendar;
+    if (
+      !calendar ||
+      surface.lifecycle !== 'active' ||
+      calendar.body.recordSurfaceId !== context.surface.surfaceId
+    )
+      return false;
+    const source = calendar.body.sources[0];
+    return (
+      source.kind === 'pair' &&
+      Object.hasOwn(record.values, source.start.fieldId) &&
+      Object.hasOwn(record.values, source.end.fieldId) &&
+      calendarRecordDates(record, source).invalid
+    );
+  });
+  return invalid
+    ? '<p role="alert">Invalid calendar interval. Check the start and end on this record.</p>'
+    : '';
+}
 function renderTitleStatus(context: SurfaceComponentContext): string {
   if (
     context.data?.status === 'READY' &&
@@ -1299,6 +1357,7 @@ function renderTitleStatus(context: SurfaceComponentContext): string {
         composition,
         compositionStatusRole(context, composition.record),
       ) +
+        calendarRecordDiagnostics(context, composition.record) +
         feedbackHtml(context.feedback) +
         renderCompositionAlerts(context.surface, composition) +
         (progressionSlot(context) === 'titleStatus'
@@ -1325,7 +1384,7 @@ function renderTitleStatus(context: SurfaceComponentContext): string {
           : '';
   return slotPanel(
     context,
-    `<header class="surface-heading surface-heading--slot"><div>${record || form ? `<p class="eyebrow">${escapeHtml(entityLabel(context.surface))}</p>` : ''}<h1>${escapeHtml(title)}</h1></div>${status}</header>${feedbackHtml(context.feedback)}`,
+    `<header class="surface-heading surface-heading--slot"><div>${record || form ? `<p class="eyebrow">${escapeHtml(entityLabel(context.surface))}</p>` : ''}<h1>${escapeHtml(title)}</h1></div>${status}</header>${calendarRecordDiagnostics(context, record)}${feedbackHtml(context.feedback)}`,
     'title-status-slot',
   );
 }
