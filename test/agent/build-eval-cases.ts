@@ -102,6 +102,17 @@ export interface WorkflowCallSpec {
 }
 
 export type Expectation =
+  | { readonly outcome: 'resourceBlock'; readonly blocked: readonly string[] }
+  | {
+      readonly outcome: 'resourceEligibility';
+      readonly source: 'candidate' | 'related';
+    }
+  | {
+      readonly outcome: 'bookingClass';
+      readonly resource: string;
+      readonly member: string;
+      readonly owner: string;
+    }
   | {
       readonly outcome: 'ratePlan';
       readonly kind: 'time' | 'meter' | 'fixed';
@@ -409,6 +420,18 @@ export const toolBase = {
   fields: [{ label: 'Name', type: 'text' }],
 } as const;
 
+const reservationTypes = (...labels: string[]) => [
+  {
+    kind: 'changeSet',
+    patches: labels.map((label) => ({
+      kind: 'addRecordType',
+      label,
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text' }],
+    })),
+  },
+];
+
 const serviceJobGroupingBase = {
   ...serviceJobAddressBase,
   patches: [
@@ -507,6 +530,65 @@ export const BUILD_CASES: readonly BuildCase[] = [
       dimensions: ['link'],
       groupLink: 'custom_service_job_technician',
       operators: ['count'],
+    },
+  },
+  {
+    id: 'RB01',
+    split: 'dev',
+    category: 'follow-up',
+    request: 'Equipment cannot be booked while its Status is Down.',
+    expect: { outcome: 'resourceBlock', blocked: ['down'] },
+  },
+  {
+    id: 'RB02',
+    split: 'test',
+    category: 'follow-up',
+    request:
+      'Keep equipment marked Down or Held out of new bookings. Ready equipment can still be reserved.',
+    expect: { outcome: 'resourceBlock', blocked: ['down', 'held'] },
+  },
+  {
+    id: 'RE01',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'Only reserve equipment for a visit if its Zone matches the visit’s Zone or Alternate. If both visit fields are blank, no candidate is eligible.',
+    expect: { outcome: 'resourceEligibility', source: 'candidate' },
+  },
+  {
+    id: 'RE02',
+    split: 'test',
+    category: 'follow-up',
+    request:
+      'Suggest equipment for a visit when one of its Qualifications rows has the visit’s Zone. Dispatch may still explicitly reserve a unit without a matching qualification.',
+    expect: { outcome: 'resourceEligibility', source: 'related' },
+  },
+  {
+    id: 'BC01',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'Make Room type a reservable class of Room records. Each Stay owns its reservation. We add individual rooms later.',
+    base: reservationTypes('Room type', 'Room', 'Stay'),
+    expect: {
+      outcome: 'bookingClass',
+      resource: 'custom_room_type',
+      member: 'custom_room',
+      owner: 'custom_stay',
+    },
+  },
+  {
+    id: 'BC02',
+    split: 'test',
+    category: 'follow-up',
+    request:
+      'Make Technician team a reservable class of Technician records. The team itself owns the reservation. Dispatch will enroll technicians after activation.',
+    base: reservationTypes('Technician team', 'Technician'),
+    expect: {
+      outcome: 'bookingClass',
+      resource: 'custom_technician_team',
+      member: 'custom_technician',
+      owner: 'custom_technician_team',
     },
   },
   {
@@ -3119,6 +3201,10 @@ export function scoredKinds(c: BuildCase): readonly string[] {
     return [e.measure ? 'addMeasureRevision' : 'addReportRevision'];
   if (e.outcome === 'validation') return ['addValidation'];
   // B01-B06 score one activated rate-plan structure (build-eval: kinds[0]).
+  if (e.outcome === 'resourceBlock') return ['declareResourceBlock'];
+  if (e.outcome === 'resourceEligibility')
+    return ['declareResourceEligibility'];
+  if (e.outcome === 'bookingClass') return ['declareBookingClass'];
   if (e.outcome === 'ratePlan') return ['addRatePlanVersion'];
   if (e.outcome === 'presentation') return ['addPresentationRevision'];
   if (e.outcome === 'documentTax') return ['declareDocumentTax'];
