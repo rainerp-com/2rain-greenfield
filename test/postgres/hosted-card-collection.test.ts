@@ -1,4 +1,4 @@
-// postgres-suite: postgres-commercial
+// postgres-suite: postgres-30 (estimate 220 s)
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -33,6 +33,8 @@ import { withDecisionAccount } from '../helpers/staff-decision-checks.js';
 import {
   APPLY,
   NOTE_ACCOUNT,
+  RECEIPT_ACCOUNT,
+  receipt as receiptField,
   NOTE_LINES_PARENT,
   note,
   line,
@@ -43,6 +45,43 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
+
+type DecisionAccount = Parameters<Parameters<typeof withDecisionAccount>[3]>[0];
+async function consumeDecision(
+  account: DecisionAccount,
+  actor: string,
+  kind: string,
+  id: string,
+  company: string,
+) {
+  const choice = { kind, company, targets: [id] };
+  const reviewed = await account.identity.review(choice, account.handle);
+  const proof = await scoped(
+    account.identity.pool,
+    account.realm,
+    async (client) =>
+      (
+        await client.query<{ id: MintedUuid }>(
+          "SELECT platform.staff_issue_decision($1,$2,$3,$4,$5,$6,$7,$8,clock_timestamp()+interval '5 minutes') AS id",
+          [
+            account.realm.tenantId,
+            account.realm.environmentId,
+            digest(account.handle),
+            actor,
+            company,
+            kind,
+            [id],
+            reviewed.digest,
+          ],
+        )
+      ).rows[0]!.id,
+  );
+  await applyStaffDecision(account.verifier, account.realm, {
+    proof_id: proof,
+    decision_kind: kind,
+    company_id: company,
+  });
+}
 
 test('hosted card collection settles a declared invoice', async () => {
   await withEphemeralPostgres(
@@ -200,42 +239,11 @@ test('hosted card collection settles a declared invoice', async () => {
           CROSS JOIN unnest(ARRAY['northstar.runtime:permission.card_collect','northstar.runtime:permission.card_merchant_enable']) x WHERE membership_id=$1`,
               [account.membership],
             );
-            async function confirm(
+            const confirm = (
               kind: string,
               id: string,
               company: string = COMPANY,
-            ) {
-              const choice = { kind, company, targets: [id] };
-              const reviewed = await account.identity.review(
-                choice,
-                account.handle,
-              );
-              const proof = await scoped(
-                account.identity.pool,
-                account.realm,
-                async (client) =>
-                  (
-                    await client.query<{ id: MintedUuid }>(
-                      "SELECT platform.staff_issue_decision($1,$2,$3,$4,$5,$6,$7,$8,clock_timestamp()+interval '5 minutes') AS id",
-                      [
-                        tenant,
-                        environment,
-                        digest(account.handle),
-                        actor,
-                        company,
-                        kind,
-                        [id],
-                        reviewed.digest,
-                      ],
-                    )
-                  ).rows[0]!.id,
-              );
-              await applyStaffDecision(account.verifier, account.realm, {
-                proof_id: proof,
-                decision_kind: kind,
-                company_id: company,
-              });
-            }
+            ) => consumeDecision(account, actor, kind, id, company);
             const installation = await run((v) =>
               gateway.proposeMerchant(v, COMPANY),
             );
@@ -307,6 +315,20 @@ test('hosted card collection settles a declared invoice', async () => {
               false,
               'a draft reached the provider',
             );
+            const liveDue = async () =>
+              (
+                await scoped(
+                  pool,
+                  account.realm,
+                  async (client) =>
+                    (
+                      await client.query(
+                        "SELECT north_star_internal.card_item(north_star_internal.card_layout(release_id,binding)->'target',invoice,company_id)->>'balanceFieldId' AS due FROM platform.card_collections WHERE occurrence=$1",
+                        [occurrence],
+                      )
+                    ).rows[0],
+                )
+              ).due as string;
             await confirm('cardCollection', occurrence);
             const uncertain = {
               lookup: async () => null,
@@ -339,6 +361,11 @@ test('hosted card collection settles a declared invoice', async () => {
             );
             const hosted = await run((v) =>
               gateway.reveal(v, COMPANY, target, occurrence),
+            );
+            assert.equal(
+              await liveDue(),
+              '168.00',
+              'pay link changed the balance before capture',
             );
             const event = await provider.pay(hosted.split('/').at(-1)!);
             const incoming = (event: Parameters<typeof provider.sign>[0]) => {
@@ -413,7 +440,7 @@ test('hosted card collection settles a declared invoice', async () => {
                 completeHostedCapture(pools[3]!, id),
               ),
             );
-            if (outcomes.some((o) => o !== 'booked')) {
+            if (outcomes.every((o) => o !== 'booked')) {
               // Re-run the private accounting check in a transaction that
               // always rolls back, exposing its exact failing gate to CI.
               const client = await pool.connect();
@@ -432,7 +459,11 @@ test('hosted card collection settles a declared invoice', async () => {
                 client.release();
               }
             }
-            assert.deepEqual(outcomes, ['booked', 'booked']);
+            assert.deepEqual(
+              outcomes,
+              ['booked', 'booked'],
+              'economic redelivery lost the committed receipt',
+            );
             assert.equal(await booked(), 1);
             const [status] = await run((v) =>
               gateway.statuses(v, COMPANY, target),
@@ -679,6 +710,87 @@ test('hosted card collection settles a declared invoice', async () => {
               )[0]?.status,
               'booked',
             );
+            const cashRace = await sent();
+            const cashId = randomUUID();
+            await ok(
+              world.invoke('custom_receipt_create', {
+                recordId: cashId,
+                legalEntityId: COMPANY,
+                relations: { [RECEIPT_ACCOUNT]: party },
+                values: {
+                  [receiptField('currency')]: 'CAD',
+                  [receiptField('amount')]: '168',
+                  [receiptField('document_date')]: '2020-05-03',
+                },
+              }),
+            );
+            const cashPreview = await previewPosting(
+              pool,
+              world,
+              'custom_receipt_action_issue',
+              cashId,
+              COMPANY,
+            );
+            await ok(
+              world.invoke('custom_receipt_action_issue', {
+                recordId: cashId,
+                expectedRevision: 1,
+                arguments: {
+                  total: '168',
+                  postingDigest: cashPreview.postingDigest,
+                },
+              }),
+            );
+            const cashInbox = await incoming(cashRace.event);
+            const cardResult = completeHostedCapture(pools[3]!, cashInbox);
+            const competingCash = world
+              .invoke('custom_receipt_application_create', {
+                recordId: cashId,
+                expectedRevision: 2,
+                arguments: {
+                  lines: [
+                    {
+                      applicationId: randomUUID(),
+                      target: cashRace.invoiceId,
+                      amount: '168.00',
+                    },
+                  ],
+                },
+              })
+              .then(
+                (out) => out.outcome === 'succeeded',
+                () => false,
+              );
+            const [cardWon, cashWon] = await Promise.all([
+              cardResult,
+              competingCash,
+            ]);
+            assert.equal(
+              Number(cardWon === 'booked') + Number(cashWon),
+              1,
+              'cash and card did not settle the invoice exactly once',
+            );
+            const raceState = await scoped(
+              pool,
+              account.realm,
+              async (client) =>
+                (
+                  await client.query<{ due: string }>(
+                    "SELECT north_star_internal.card_item(north_star_internal.card_layout(release_id,binding)->'target',invoice,company_id)->>'balanceFieldId' AS due FROM platform.card_collections WHERE occurrence=$1",
+                    [cashRace.id],
+                  )
+                ).rows[0],
+            );
+            assert.equal(
+              raceState?.due,
+              '0.00',
+              'cash and card diverged from the committed balance',
+            );
+            if (cashWon)
+              assert.ok(
+                (await queue()).some((r) => r.inbox === cashInbox),
+                'cash race hid the captured payment',
+              );
             const fault = await sent();
             const pending = await incoming(fault.event);
             const appTable = await layout(fault.id, 'application');
@@ -722,6 +834,98 @@ test('hosted card collection settles a declared invoice', async () => {
               'booked',
             );
 
+            const otherRuntime = await createComposedApplicationRuntime({
+              ...runtimeOptions,
+              tenantSlug: 'hosted-peer',
+            });
+            try {
+              const otherRun = <T>(
+                fn: (v: Parameters<typeof gateway.prepare>[0]) => Promise<T>,
+              ) =>
+                otherRuntime.entry.run(
+                  { headers: { cookie: 'northstar-demo-actor=manager' } },
+                  fn,
+                );
+              const peer = await otherRun(async (v) => ({
+                tenantId: v.tenantId,
+                environmentId: v.environmentId,
+                principal: v.principalId,
+                company: COMPANY,
+              }));
+              assert.notEqual(peer.tenantId, tenant);
+              await withDecisionAccount(
+                pool,
+                connection,
+                peer,
+                async (other) => {
+                  await pool.query(
+                    "INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) SELECT tenant_id,environment_id,role_id,'northstar.runtime:permission.card_merchant_enable','northstar.runtime:connector.hosted_card' FROM platform.current_policy_memberships WHERE membership_id=$1",
+                    [other.membership],
+                  );
+                  const foreign = await otherRun((v) =>
+                    gateway.proposeMerchant(v, COMPANY),
+                  );
+                  await consumeDecision(
+                    other,
+                    peer.principal,
+                    'cardMerchant',
+                    foreign,
+                    COMPANY,
+                  );
+                  const foreignMerchant = (
+                    await pool.query(
+                      'SELECT merchant FROM platform.card_merchants WHERE installation=$1',
+                      [foreign],
+                    )
+                  ).rows[0].merchant;
+                  assert.notEqual(foreignMerchant, merchant);
+                  const signed = provider.sign(
+                    {
+                      ...event,
+                      eventId: randomUUID(),
+                      merchant: foreignMerchant,
+                    },
+                    { ...route, merchant: foreignMerchant },
+                  );
+                  await assert.rejects(
+                    acceptHostedCapture(
+                      pools[2]!,
+                      installation,
+                      { ...route, merchant: foreignMerchant },
+                      signed.body,
+                      signed.signature,
+                      Date.now(),
+                    ),
+                    /query returned no rows|card.wrongMerchant/u,
+                    'wrong merchant entered another installation inbox',
+                  );
+                  const foreignInbox = await acceptHostedCapture(
+                    pools[2]!,
+                    foreign,
+                    { ...route, merchant: foreignMerchant },
+                    signed.body,
+                    signed.signature,
+                    Date.now(),
+                  );
+                  assert.equal(
+                    await completeHostedCapture(pools[3]!, foreignInbox),
+                    'review',
+                    'another tenant settled the occurrence',
+                  );
+                  assert.ok(
+                    !(await queue()).some((r) => r.inbox === foreignInbox),
+                    'another tenant exposed a review',
+                  );
+                  assert.deepEqual(
+                    await otherRun((v) => gateway.statuses(v, COMPANY, target)),
+                    [],
+                    'tenant reused a pooled status result',
+                  );
+                },
+              );
+            } finally {
+              await otherRuntime.close();
+            }
             const b = randomUUID();
             await ok(
               world.invoke('legal_entity_create', {
@@ -864,10 +1068,6 @@ test('hosted card collection settles a declared invoice', async () => {
             const payer = await atCapture.reveal(merchant, reviewed);
             const laterEvent = await atCapture.pay(payer.split('/').at(-1)!);
             const later = await incoming(laterEvent);
-            await pool.query(
-              'UPDATE platform.ledger_companies SET closed_through=(SELECT posting_day FROM platform.card_collections WHERE occurrence=$1) WHERE (tenant_id,environment_id,company_id)=($2,$3,$4)',
-              [midnight.id, tenant, environment, COMPANY],
-            );
             assert.equal(
               await completeHostedCapture(pools[3]!, later),
               'review',
@@ -879,6 +1079,10 @@ test('hosted card collection settles a declared invoice', async () => {
                   r.inbox === later && r.reason === 'card.postingDayChanged',
               ),
               'capture day change escaped review',
+            );
+            await pool.query(
+              'UPDATE platform.ledger_companies SET closed_through=(SELECT posting_day FROM platform.card_collections WHERE occurrence=$1) WHERE (tenant_id,environment_id,company_id)=($2,$3,$4)',
+              [midnight.id, tenant, environment, COMPANY],
             );
             await run((v) => gateway.recover(v, COMPANY, later));
             await confirm('cardCollection', midnight.id);

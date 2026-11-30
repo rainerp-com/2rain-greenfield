@@ -1219,6 +1219,12 @@ export function bindOpenItems(
       !issue.item.posting ||
       issue.item.posting.counterRole.defaultRoleId !==
         'northstar.ledger:role.undeposited_funds' ||
+      issue.item.posting.counterRole.allowedRoleIds.length !== 1 ||
+      applications.filter(
+        (candidate) =>
+          candidate.sourceRelationId === app.sourceRelationId &&
+          candidate.targetRelationId === app.targetRelationId,
+      ).length !== 1 ||
       apply.source.scale > 2 ||
       collectionReceipts.has(receipt.entityId)
     )

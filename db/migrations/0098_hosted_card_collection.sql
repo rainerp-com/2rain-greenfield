@@ -244,7 +244,11 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     THEN RAISE EXCEPTION 'card.unavailable'; END IF;
   SELECT installation INTO STRICT col.installation FROM platform.card_merchants WHERE (tenant_id,environment_id,company_id)=(t,e,c) AND enabled_by IS NOT NULL FOR SHARE;
   l:=north_star_internal.card_layout(col.release_id,b);
+  EXECUTE format('SELECT %I FROM north_star_module.%I WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4) AND archived_at IS NULL',
+    l#>>'{target,columns,counterpartyRelationId}',l#>>'{target,table}') INTO STRICT col.party USING t,e,c,target;
+  PERFORM pg_advisory_xact_lock(hashtextextended('northstar.openitem:counterparty:'||t||':'||e||':'||c||':'||col.party,0));
   dst:=north_star_internal.card_item(l->'target',target,c);
+  IF (dst->>'counterpartyRelationId')::uuid IS DISTINCT FROM col.party THEN RAISE EXCEPTION 'card.debtChanged'; END IF;
   amount:=(dst->>'balanceFieldId')::numeric;
   IF dst->>'currencyFieldId' IS DISTINCT FROM 'CAD' OR (amount*100 BETWEEN 1 AND 99999999 AND trunc(amount*100)=amount*100) IS NOT TRUE
     OR (dst->>'revision')::bigint IS DISTINCT FROM rev THEN RAISE EXCEPTION 'card.debtChanged'; END IF;
@@ -619,7 +623,8 @@ DECLARE col platform.card_collections; BEGIN
     IS NOT DISTINCT FROM (NEW.tenant_id,NEW.environment_id,NEW.legal_entity_id,NEW.record_id,NEW.archived_at) AND (
     col.recovery_xact=pg_current_xact_id() OR EXISTS(SELECT FROM platform.card_settlements s
       WHERE s.occurrence=col.occurrence AND s.xmin=pg_current_xact_id()::xid)
-    OR (col.status='booked' AND EXISTS(SELECT FROM platform.open_item_approval_grants g WHERE
+    OR (col.status='booked' AND (to_jsonb(NEW)->>(north_star_internal.card_layout(col.release_id,col.binding)#>>'{source,columns,stateFieldId}'))
+      IN (col.binding#>>'{source,states,open}',col.binding#>>'{source,states,partiallySettled}',col.binding#>>'{source,states,settled}') AND EXISTS(SELECT FROM platform.open_item_approval_grants g WHERE
       (g.tenant_id,g.environment_id,g.consumed_xact,g.input->>'recordId')=(col.tenant_id,col.environment_id,pg_current_xact_id(),col.receipt::text)
       AND g.capability_id IN ('northstar.openitem:capability.open_item_unapply','northstar.openitem:capability.open_item_apply'))))
     THEN RETURN NEW; END IF;
