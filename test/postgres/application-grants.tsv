@@ -22,6 +22,7 @@ north_star_identity	platform.staff_ceremonies	UPDATE	*	Maintain staff authentica
 north_star_identity	platform.staff_credentials	INSERT	*	Maintain staff authentication state and audit evidence on the identity connection.
 north_star_identity	platform.staff_credentials	SELECT	*	Maintain staff authentication state and audit evidence on the identity connection.
 north_star_identity	platform.staff_credentials	UPDATE	backed_up,revoked_at,sign_count	Maintain staff authentication state and audit evidence on the identity connection.
+north_star_identity	platform.staff_decision_kinds	SELECT	display_order,kind,label,outcomes	Display the registered decisions and outcomes on the staff identity origin.
 north_star_identity	platform.staff_invitations	INSERT	*	Maintain staff authentication state and audit evidence on the identity connection.
 north_star_identity	platform.staff_invitations	SELECT	*	Maintain staff authentication state and audit evidence on the identity connection.
 north_star_identity	platform.staff_invitations	UPDATE	*	Maintain staff authentication state and audit evidence on the identity connection.
