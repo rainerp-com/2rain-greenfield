@@ -8,6 +8,8 @@
 - Implementation `06e40d06d` passed both TypeScript projects, ESLint, Prettier, [architecture, reader registry and integration](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46294734589). [PostgreSQL evals RB01–RB02 and RE01–RE02, replay, drafter and refusal-code coverage](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46294733695) passed.
 - [All four evals](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46293986259/job/141443870585) took 506 seconds. `d76fc84e2` assigns them shard 37 and moves the formulas test to shard 36. [Shard budget, hygiene and formulas](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46295248366) passed.
 
+- [CI regenerated both schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46341533898) at merged commit `bbc334414`. Both downloaded files match the committed bytes. The booking class eval runs in shard 33 after integration.
+
 CI tier: pending full
 
 ```record-claim
