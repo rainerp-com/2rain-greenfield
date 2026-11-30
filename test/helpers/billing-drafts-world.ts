@@ -102,7 +102,7 @@ export async function previewPosting(
   world: ReturnType<typeof worldOver>,
   operation: string,
   recordId: string,
-  company = COMPANY,
+  company: string = COMPANY,
 ) {
   return world.runtime.entry.run(
     { headers: { cookie: 'northstar-demo-actor=manager' } },

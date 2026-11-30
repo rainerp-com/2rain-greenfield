@@ -9,6 +9,7 @@ import {
   openCustomizeService,
 } from '../../apps/api/src/composition-root.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
+import { CanonicalIdSchema } from '../../packages/canonical-model/src/schemas.js';
 import {
   rolePool,
   trustedContext,
@@ -94,9 +95,9 @@ test(
             const trigger = {
               kind: 'recordTransitioned',
               triggerVersion: 'v1',
-              recordTypeId,
-              fromStateId: state(from),
-              toStateId: state(to),
+              recordTypeId: CanonicalIdSchema.parse(recordTypeId),
+              fromStateId: CanonicalIdSchema.parse(state(from)),
+              toStateId: CanonicalIdSchema.parse(state(to)),
             } as const;
             const body = 'return;';
             const executable = await runtime.entry.run(
@@ -128,7 +129,7 @@ test(
                         eventId: randomUUID(),
                         recordId: randomUUID(),
                         legalEntityId: COMPANY,
-                        recordTypeId,
+                        recordTypeId: trigger.recordTypeId,
                         fromStateId: trigger.fromStateId,
                         toStateId: trigger.toStateId,
                       },
@@ -212,7 +213,7 @@ test(
           const draft = async (
             kind: 'fee_note' | 'receipt' | 'credit_note',
             total: string,
-            company = COMPANY,
+            company: string = COMPANY,
           ) => {
             const id = randomUUID(),
               lineId = randomUUID();
@@ -539,7 +540,7 @@ test(
               for (const [index, side, code] of [
                 ['1', 'debit', '1000'],
                 ['2', 'credit', '3000'],
-              ])
+              ] as const)
                 await ok(
                   world.invoke('bookkeeping_draft_line_create', {
                     recordId: randomUUID(),

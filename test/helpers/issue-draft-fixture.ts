@@ -74,7 +74,7 @@ export function issueDraftFixture(w: BillingDraftsWorld) {
   const manual = async (
     code = 'TEST-GST-PST',
     exemptComponent?: string,
-    company = COMPANY,
+    company: string = COMPANY,
   ) => {
     const s = await w.service('Rent');
     const id = randomUUID();
