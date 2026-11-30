@@ -1,3 +1,9 @@
+import { createServer } from 'node:net';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { stagedScannerClient } from '../../apps/api/src/staged-scanner-client.js';
+import { startDocumentScanner } from '../../apps/api/src/staged-scanner-worker.js';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
@@ -42,13 +48,42 @@ export async function withCustomerLink<T>(
         tenantSlug: name,
         port: 0,
       };
-      await pool.query(
-        "ALTER DATABASE postgres SET north_star.isolated_document_demo = 'on'",
+      const temp = await mkdtemp(join(tmpdir(), 'contact-scan-'));
+      const clam = join(temp, 'inspect'),
+        workerSocket = join(temp, 'worker');
+      const scan = { reply: 'stream: OK\0', inspected: 0 };
+      const daemon = createServer((socket) => {
+        let frame = Buffer.alloc(0);
+        socket.on('error', () => socket.destroy());
+        socket.on('data', (data: Buffer) => {
+          frame = Buffer.concat([frame, data]);
+          if (frame.length < 14) return;
+          const length = frame.readUInt32BE(10);
+          if (frame.length < 18 + length) return;
+          if (
+            frame.subarray(0, 10).toString() !== 'zINSTREAM\0' ||
+            frame.readUInt32BE(14 + length) !== 0
+          ) {
+            socket.destroy();
+            return;
+          }
+          scan.inspected++;
+          socket.end(scan.reply);
+        });
+      });
+      await new Promise<void>((resolve, reject) =>
+        daemon.once('error', reject).listen(clam, resolve),
       );
       const app = await startComposedApplication({
         ...options,
-        documentDemoScanner: true,
+        stagedScanner: stagedScannerClient(workerSocket, 'ci-fixture'),
       });
+      const worker = await startDocumentScanner(
+        db('north_star_document_scanner'),
+        workerSocket,
+        clam,
+        'ci-fixture',
+      );
       const customize = await openCustomizeService(options);
       const identityPool = new pg.Pool({
         connectionString: db('north_star_identity'),
@@ -67,15 +102,19 @@ export async function withCustomerLink<T>(
             String(connection.database),
             origin,
             identityOrigin,
+            scan,
           ),
         );
       } finally {
         await Promise.all([
+          worker.close(),
+          new Promise<void>((resolve) => daemon.close(() => resolve())),
           reader.end(),
           identityPool.end(),
           customize.close(),
           app.close(),
         ]);
+        await rm(temp, { recursive: true, force: true });
       }
     },
     LINEAGE_INSTALL_VOLUME,
@@ -91,6 +130,7 @@ async function prepare(
   db: string,
   origin: string,
   identityOrigin: string,
+  scan: { reply: string; inspected: number },
 ) {
   const { tenantId, environmentId, principalId } = app.runtime.identity;
   const staff = {
@@ -103,7 +143,13 @@ async function prepare(
     identityOrigin,
     erpOrigin: 'https://erp.business.test',
   };
-  const realm = { origin, rpId: 'customer.test', generation: randomUUID() };
+  const realm = {
+    tenantId,
+    environmentId,
+    origin,
+    rpId: 'customer.test',
+    generation: randomUUID(),
+  };
   const identity = new ContactIdentity(
     identityPool,
     staff,
@@ -264,7 +310,7 @@ async function prepare(
     record = job.recordId,
     version: string | null = null,
     predecessor: string | null = null,
-    co = company,
+    co: string = company,
   ) =>
     scoped(identityPool, staff, async (c) => {
       const choice = {
@@ -287,8 +333,9 @@ async function prepare(
   const enroll = async (
     record = job.recordId,
     action: 'enroll-start' | 'recover' = 'enroll-start',
+    co: string = company,
   ) => {
-    const result = await staffAction(action, record);
+    const result = await staffAction(action, record, null, null, co);
     assert.ok(result.contactEnrollment);
     const token = new URLSearchParams(
       new URL(result.contactEnrollment).hash.slice(1),
@@ -329,7 +376,7 @@ async function prepare(
       claims: identity.invitations.read(token, realm.origin),
     };
   };
-  const account = async (contactId: string, co = company) =>
+  const account = async (contactId: string, co: string = company) =>
     (
       await pool.query<{ account_id: string }>(
         'SELECT account_id FROM platform.contact_accounts WHERE company_id=$1 AND contact_id=$2',
@@ -339,7 +386,7 @@ async function prepare(
   const redeem = async (
     invite: Awaited<ReturnType<typeof issue>>,
     subject: string,
-    co = company,
+    co: string = company,
   ) => {
     const h = secret(),
       g = invite.claims;
@@ -366,8 +413,8 @@ async function prepare(
   };
   const read = (handle: string, epoch = realm.generation) =>
     reader.query<{ bytes: Buffer; receipt: string; version: string }>(
-      'SELECT * FROM platform.contact_read($1,$2)',
-      [digest(handle), epoch],
+      'SELECT * FROM platform.contact_read($1,$2,$3,$4)',
+      [tenantId, environmentId, digest(handle), epoch],
     );
   const events = (grant: string, event: string) =>
     pool
@@ -378,6 +425,9 @@ async function prepare(
       .then((r) => r.rows[0]!.count);
   return {
     pool,
+    scan,
+    publish,
+    app,
     reader,
     identityPool,
     realm,

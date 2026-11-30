@@ -139,6 +139,8 @@ LANGUAGE sql SET search_path=pg_catalog,pg_temp AS $$
   SELECT EXISTS(SELECT FROM platform.document_versions v WHERE
     (v.tenant_id,v.environment_id,v.owner_scope,v.entity_id,v.record_id,v.version_id,v.digest)=
     (g.tenant_id,g.environment_id,g.company_id::text,g.entity_id,g.record_id,g.version_id,g.digest)
+    AND (v.scan_policy_version<>'northstar.document-scanner.local-demo/v1' OR
+      NOT EXISTS(SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot'))
     AND v.generated_source IS NOT NULL AND v.generated_source->>'templateId'=link #>> '{purpose,templateId}'
     AND v.generated_source->>'revisionId'=link #>> '{purpose,revisionId}'
     AND link #> '{purpose,includeCompanyName}'='true'::jsonb
@@ -176,7 +178,7 @@ DECLARE g platform.contact_grants; a platform.contact_accounts; binding record; 
   SELECT * INTO binding FROM platform.contact_recipient(g.tenant_id,g.environment_id,g.company_id,g.definition_id,g.record_id,g.issuer_id);
   IF NOT FOUND OR (binding.entity,binding.contact_type,binding.contact_id,binding.release_id,binding.fence)
     IS DISTINCT FROM (g.entity_id,a.contact_type,a.contact_id,g.release_id,g.fence)
-    OR NOT platform.contact_version_allowed(g,binding.link) THEN RETURN NULL; END IF;
+    OR platform.contact_version_allowed(g,binding.link) IS DISTINCT FROM true THEN RETURN NULL; END IF;
   observed:=platform.staff_observed_time();
   IF observed IS NULL OR observed<g.issued_at OR observed>=g.expires_at THEN RETURN NULL; END IF;
   RETURN g; END $$;
@@ -189,20 +191,23 @@ DECLARE g platform.contact_grants; observed timestamptz; BEGIN
     nullif(current_setting('north_star.environment_id',true),'')::uuid) THEN RETURN false; END IF;
   g:=platform.contact_live_grant(locator,epoch,subject);
   IF g.grant_id IS NULL OR (g.tenant_id,g.environment_id,g.company_id,g.issuer_id,g.audience,g.key_id,g.expires_at)
-    IS DISTINCT FROM (t,e,co,issuer,audience,kid,deadline) THEN RETURN false; END IF;
+    IS DISTINCT FROM (t,e,co,issuer,audience,kid,deadline) THEN
+    SELECT * INTO g FROM platform.contact_grants x WHERE (x.tenant_id,x.environment_id,x.company_id,x.grant_id)=(t,e,co,locator);
+    IF FOUND THEN PERFORM platform.contact_grant_event(g,'refuse',subject,auth); END IF;
+    RETURN false; END IF;
   observed:=platform.staff_observed_time();
   IF observed IS NULL OR observed<g.issued_at OR observed>=g.expires_at THEN RETURN false; END IF;
   INSERT INTO platform.contact_sessions VALUES(t,e,co,locator,handle,observed,g.expires_at,auth)
     ON CONFLICT DO NOTHING;
-  IF NOT FOUND THEN RETURN false; END IF;
+  IF NOT FOUND THEN PERFORM platform.contact_grant_event(g,'refuse',subject,auth); RETURN false; END IF;
   PERFORM platform.contact_grant_event(g,'redeem',subject,auth);
   RETURN true; END $$;
 
-CREATE FUNCTION platform.contact_read(handle bytea,epoch uuid)
+CREATE FUNCTION platform.contact_read(t uuid,e uuid,handle bytea,epoch uuid)
 RETURNS TABLE(bytes bytea,label text,version uuid,receipt uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; BEGIN
-  SELECT * INTO s FROM platform.contact_sessions WHERE handle_digest=handle;
+  SELECT * INTO s FROM platform.contact_sessions WHERE (tenant_id,environment_id,handle_digest)=(t,e,handle);
   IF NOT FOUND THEN RETURN; END IF;
   g:=platform.contact_live_grant(s.grant_id,epoch);
   IF g.grant_id IS NULL THEN
@@ -222,9 +227,9 @@ DECLARE s platform.contact_sessions; g platform.contact_grants; observed timesta
 REVOKE ALL ON FUNCTION platform.contact_recipient(uuid,uuid,uuid,text,uuid,uuid),
   platform.contact_version_allowed(platform.contact_grants,jsonb),platform.contact_grant_event(platform.contact_grants,text,uuid,uuid),
   platform.contact_live_grant(uuid,uuid,uuid),platform.contact_redeem(uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,text,timestamptz,bytea,uuid),
-  platform.contact_read(bytea,uuid) FROM PUBLIC;
+  platform.contact_read(uuid,uuid,bytea,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.contact_redeem(uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,text,timestamptz,bytea,uuid) TO north_star_identity;
-GRANT EXECUTE ON FUNCTION platform.contact_read(bytea,uuid) TO north_star_contact;
+GRANT EXECUTE ON FUNCTION platform.contact_read(uuid,uuid,bytea,uuid) TO north_star_contact;
 
 -- Identity-only staff preparation and commit use the same server-resolved terms.
 CREATE FUNCTION platform.contact_staff_terms(t uuid,e uuid,staff bytea,co uuid,definition text,
@@ -260,8 +265,9 @@ DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.cont
   IF action IN ('issue','reissue') THEN
     IF NOT EXISTS(SELECT FROM platform.contact_credentials k WHERE (k.tenant_id,k.environment_id,k.company_id,k.account_id,k.generation)=
       (t,e,co,a.account_id,a.generation)) THEN RETURN NULL; END IF;
-    IF action='reissue' AND (previous.account_id<>a.account_id OR previous.generation<>a.generation OR
-      previous.restore_generation<>epoch OR previous.expires_at<=platform.staff_observed_time()) THEN RETURN NULL; END IF;
+    IF action='reissue' AND (platform.contact_live_grant(prior,epoch,a.account_id)).grant_id IS NULL THEN RETURN NULL; END IF;
+    -- Checking the original issuer may have installed its authority in the transaction.
+    PERFORM set_config('north_star.principal_id',actor::text,true);
     SELECT * INTO publication FROM platform.document_versions v WHERE (v.tenant_id,v.environment_id,v.owner_scope,v.entity_id,v.record_id,v.version_id)=
       (t,e,co::text,binding.entity,record_key,version_key);
     IF NOT FOUND THEN RETURN NULL; END IF;
@@ -346,9 +352,9 @@ GRANT EXECUTE ON FUNCTION platform.contact_staff_terms(uuid,uuid,bytea,uuid,text
   platform.contact_complete_enrollment(uuid,uuid,bytea,uuid,text,bytea,bigint,boolean) TO north_star_identity;
 
 CREATE FUNCTION platform.contact_record_activity(co uuid,entity text,record_key uuid)
-RETURNS TABLE(event_id uuid,event_type text,actor_id uuid,grant_id uuid,version_id uuid,occurred_at timestamptz)
+RETURNS TABLE(event_id uuid,event_type text,actor_id uuid,grant_id uuid,version_id uuid,occurred_at timestamptz,definition_id text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT ev.event_id,ev.event_type,ev.actor_id,ev.grant_id,ev.version_id,ev.occurred_at FROM platform.document_identity() i
+  SELECT ev.event_id,ev.event_type,ev.actor_id,ev.grant_id,ev.version_id,ev.occurred_at,ev.definition_id FROM platform.document_identity() i
     JOIN platform.contact_access_events ev USING(tenant_id,environment_id)
     WHERE (ev.company_id,ev.entity_id,ev.record_id)=(co,entity,record_key)
       AND platform.document_fields(co::text,entity,'view') IS NOT NULL AND platform.document_record_revision(i.tenant_id,
@@ -358,10 +364,10 @@ $$;
 REVOKE ALL ON FUNCTION platform.contact_record_activity(uuid,text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.contact_record_activity(uuid,text,uuid) TO north_star_runtime;
 
-CREATE FUNCTION platform.contact_task(handle bytea,epoch uuid) RETURNS TABLE(task jsonb)
+CREATE FUNCTION platform.contact_task(t uuid,e uuid,handle bytea,epoch uuid) RETURNS TABLE(task jsonb)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; BEGIN
-  SELECT * INTO s FROM platform.contact_sessions WHERE handle_digest=handle;
+  SELECT * INTO s FROM platform.contact_sessions WHERE (tenant_id,environment_id,handle_digest)=(t,e,handle);
   IF NOT FOUND THEN RETURN; END IF;
   g:=platform.contact_live_grant(s.grant_id,epoch);
   observed:=platform.staff_observed_time();
@@ -372,8 +378,8 @@ DECLARE s platform.contact_sessions; g platform.contact_grants; observed timesta
     jsonb_array_elements((convert_from(b.canonical_bytes,'UTF8')::jsonb)->'contactTasks') value
     WHERE (p.tenant_id,p.environment_id,p.release_id)=(g.tenant_id,g.environment_id,g.release_id)
       AND p.projection_family_id='northstar.compiler:projection-family.documents' AND value->>'definitionId'=g.definition_id; END $$;
-REVOKE ALL ON FUNCTION platform.contact_task(bytea,uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.contact_task(bytea,uuid) TO north_star_contact;
+REVOKE ALL ON FUNCTION platform.contact_task(uuid,uuid,bytea,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.contact_task(uuid,uuid,bytea,uuid) TO north_star_contact;
 
 -- A restore rotates this value outside the backup before the restored
 -- deployment starts. Both services require their external generation to match.
@@ -384,6 +390,16 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,
 $$;
 REVOKE ALL ON FUNCTION platform.contact_realm_matches(uuid,uuid,text,text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.contact_realm_matches(uuid,uuid,text,text,uuid) TO north_star_identity,north_star_contact;
+
+CREATE FUNCTION platform.contact_command_authority(co uuid,entity text,record_key uuid)
+RETURNS TABLE(can_issue boolean,can_enroll boolean) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT platform.document_granted(co::text,'northstar.contacts:permission.issue','northstar.contacts:resource.links'),
+    platform.document_granted(co::text,'northstar.contacts:permission.enroll','northstar.contacts:resource.links')
+    FROM platform.document_identity() i WHERE platform.document_fields(co::text,entity,'view') IS NOT NULL
+      AND platform.document_record_revision(i.tenant_id,i.environment_id,platform.document_storage(i.tenant_id,i.environment_id),entity,co::text,record_key) IS NOT NULL
+$$;
+REVOKE ALL ON FUNCTION platform.contact_command_authority(uuid,text,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.contact_command_authority(uuid,text,uuid) TO north_star_runtime;
 
 CREATE FUNCTION platform.contact_publications(co uuid,entity text,record_key uuid,definition text)
 RETURNS TABLE(version_id uuid,file_name text,issued_at timestamptz)

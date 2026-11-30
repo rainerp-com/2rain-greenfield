@@ -1213,8 +1213,12 @@ async function renderSurfaceRuntimeWithDataInContext(
             const button = (label: string, url: string) =>
               `<a class="secondary-action" href="${url}">${escapeHtml(label)}</a>`;
             return [
-              button('Enroll contact', href('enroll-start')),
-              button('Recover contact', href('recover')),
+              ...(command.canEnroll
+                ? [
+                    button('Enroll contact', href('enroll-start')),
+                    button('Recover contact', href('recover')),
+                  ]
+                : []),
               ...command.versions.map((v) =>
                 button(command.label + ' · ' + v.label, href('issue', v.id)),
               ),
@@ -1222,17 +1226,24 @@ async function renderSurfaceRuntimeWithDataInContext(
                 .filter(
                   (ev) =>
                     ev.grant &&
+                    ev.definitionId === command.definitionId &&
                     (ev.event === 'issue' || ev.event === 'reissue') &&
                     !access.events.some(
                       (r) => r.event === 'revoke' && r.grant === ev.grant,
                     ),
                 )
-                .map((ev) =>
+                .flatMap((ev) => [
                   button(
                     'Revoke invitation',
                     href('revoke', undefined, ev.grant!),
                   ),
-                ),
+                  ...command.versions.map((v) =>
+                    button(
+                      'Replace invitation · ' + v.label,
+                      href('reissue', v.id, ev.grant!),
+                    ),
+                  ),
+                ]),
             ];
           });
           data = {

@@ -65,6 +65,7 @@ export function documentDeadline(
 export const DOCUMENT_PAGE_SIZE = 50;
 
 export interface ContactRecordEvent {
+  readonly definitionId: string;
   readonly event: string;
   readonly actor: string;
   readonly grant: string | null;
@@ -75,6 +76,7 @@ export interface ContactRecordAccess {
   readonly events: readonly ContactRecordEvent[];
   readonly commands: readonly {
     definitionId: string;
+    canEnroll: boolean;
     label: string;
     versions: readonly { id: string; label: string }[];
   }[];

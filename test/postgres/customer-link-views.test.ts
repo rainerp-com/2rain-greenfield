@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { withCustomerLink } from '../helpers/customer-link-fixture.js';
+import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 
@@ -15,6 +15,67 @@ test(
       await f.enroll(f.other.recordId);
       const recipient = await f.account(f.morgan),
         other = await f.account(f.taylor);
+      await t.test(
+        'the independent scanner withholds rejected and unscanned publications',
+        async () => {
+          assert.ok(
+            f.scan.inspected >= 2,
+            'fixture PDFs never reached byte inspection',
+          );
+          const count = async () =>
+            Number(
+              (
+                await f.pool.query(
+                  'SELECT count(*) FROM platform.document_versions',
+                )
+              ).rows[0].count,
+            );
+          const before = await count();
+          const upload = () =>
+            f.app.runtime.entry.run({}, (view) =>
+              f.app.runtime.documents!.upload(
+                view,
+                {
+                  surfaceId: 'northstar.app:surface.' + f.local + '_detail',
+                  recordId: f.job.recordId,
+                  companyId: company,
+                },
+                {
+                  retryKey: randomUUID(),
+                  fileName: 'handoff.png',
+                  fieldId: null,
+                  categoryId: null,
+                  contentType: 'image/png',
+                },
+                async () =>
+                  Buffer.from(
+                    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGOoBwAAgQCA05RTSgAAAABJRU5ErkJggg==',
+                    'base64',
+                  ),
+                new AbortController().signal,
+              ),
+            );
+          try {
+            f.scan.reply = 'stream: CI fixture FOUND\0';
+            await assert.rejects(upload(), { status: 422 });
+            assert.equal(
+              await count(),
+              before,
+              'rejected upload created a version',
+            );
+            f.scan.reply = 'stream: scanner unavailable ERROR\0';
+            await assert.rejects(f.publish(f.job.recordId), { status: 503 });
+            await assert.rejects(upload(), { status: 503 });
+            assert.equal(
+              await count(),
+              before,
+              'scanner outage published a PDF or upload',
+            );
+          } finally {
+            f.scan.reply = 'stream: OK\0';
+          }
+        },
+      );
       const invitation = await f.issue();
       await t.test('forwarded invitation creates zero sessions', async () => {
         await f.redeem(invitation, other);
@@ -33,6 +94,63 @@ test(
       await assert.rejects(f.issue(f.other.recordId, f.publication.versionId));
       await assert.rejects(
         f.issue(f.job.recordId, f.otherPublication.versionId),
+      );
+      await t.test(
+        'one named person enrolled in two companies has separate accounts',
+        async () => {
+          const companyRecord = await f.world.invoke('legal_entity_create', {
+            recordId: co,
+            values: {
+              'northstar.app:field.legal_entity_code': 'X14-B',
+              'northstar.app:field.legal_entity_name': 'Other office',
+              'northstar.app:field.legal_entity_is_default': false,
+              'northstar.app:field.legal_entity_status':
+                'northstar.app:option.legal_entity_status_active',
+            },
+          });
+          assert.equal(companyRecord.outcome, 'succeeded');
+          const job = randomUUID();
+          const result = await f.world.invoke(f.local + '_create', {
+            recordId: job,
+            legalEntityId: co,
+            values: { [f.statusField]: 'Second office only' },
+            relations: { [f.link.contactRelationId]: f.morgan },
+          });
+          assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+          await f.enroll(job, 'enroll-start', co);
+          const otherAccount = await f.account(f.morgan, co);
+          assert.notEqual(otherAccount, recipient);
+          assert.equal(await f.redeem(invitation, otherAccount, co), null);
+          assert.equal(await f.events(invitation.claims.grant, 'disclose'), 0);
+        },
+      );
+      await t.test(
+        'staff activity follows the record and company',
+        async () => {
+          const access = async (co: string, record: string) =>
+            f.app.runtime.entry.run({}, (v) =>
+              f.app.runtime.documents!.contactAccess!(v, {
+                surfaceId: 'northstar.app:surface.' + f.local + '_detail',
+                recordId: record,
+                companyId: co,
+              }),
+            );
+          const events = await access(company, f.job.recordId);
+          assert.ok(
+            events.events.some(
+              (event) =>
+                event.grant === invitation.claims.grant &&
+                event.event === 'issue',
+            ),
+            'staff record did not show its issued grant',
+          );
+          assert.ok(
+            !(await access(company, f.other.recordId)).events.some(
+              (event) => event.grant === invitation.claims.grant,
+            ),
+          );
+          await assert.rejects(access(co, f.job.recordId));
+        },
       );
       const handles = await Promise.all([
         f.redeem(invitation, recipient),
@@ -87,6 +205,74 @@ test(
             await f.pool.query(
               'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE permission_id=$1',
               [perm],
+            );
+          }
+        },
+      );
+      await t.test(
+        'reassignment of the stored contact withholds an existing session',
+        async () => {
+          const setRecipient = async (recipient: string) => {
+            const storage = (
+              await f.pool.query(
+                'SELECT platform.document_storage($1,$2) AS storage',
+                [f.staff.tenantId, f.staff.environmentId],
+              )
+            ).rows[0].storage;
+            const e = storage.entities.find(
+              (v: { entityId: string }) => v.entityId === f.link.entityId,
+            );
+            const r = storage.relations.find(
+              (v: { relationId: string }) =>
+                v.relationId === f.link.contactRelationId,
+            );
+            const physical = (name: string) => {
+              assert.match(name, /^[a-z][a-z0-9_]+$/u);
+              return '"' + name + '"';
+            };
+            await f.pool.query(
+              'UPDATE north_star_module.' +
+                physical(e.physicalTableName) +
+                ' SET ' +
+                physical(r.relationColumn.physicalName) +
+                '=$1 WHERE tenant_id=$2 AND environment_id=$3 AND record_id=$4',
+              [
+                recipient,
+                f.staff.tenantId,
+                f.staff.environmentId,
+                f.job.recordId,
+              ],
+            );
+          };
+          await setRecipient(f.taylor);
+          try {
+            assert.equal(
+              (await f.read(handle)).rowCount,
+              0,
+              'a reassigned recipient still received the publication',
+            );
+          } finally {
+            await setRecipient(f.morgan);
+          }
+          assert.equal(await f.events(invitation.claims.grant, 'disclose'), 1);
+        },
+      );
+      await t.test(
+        'the reader fixes tenant and environment at its own boundary',
+        async () => {
+          for (const [tenant, env] of [
+            [randomUUID(), f.staff.environmentId],
+            [f.staff.tenantId, randomUUID()],
+          ]) {
+            assert.equal(
+              (
+                await f.reader.query(
+                  'SELECT * FROM platform.contact_read($1,$2,$3,$4)',
+                  [tenant, env, digest(handle), f.realm.generation],
+                )
+              ).rowCount,
+              0,
+              'contact session crossed its deployment scope',
             );
           }
         },
@@ -161,6 +347,35 @@ test(
         0,
         'expired grant returned bytes',
       );
+      await t.test(
+        'a round trip to the original release keeps the old grant fenced',
+        async () => {
+          const issued = await f.issue(),
+            session = await f.redeem(issued, recipient);
+          assert.ok(session);
+          const updated = await f.live({
+            kind: 'addRecordType',
+            label: 'Counter Ticket',
+            companyOwnership: 'entityOwned',
+            fields: [{ label: 'Name', type: 'text', required: true }],
+          });
+          assert.ok(updated);
+          assert.equal((await f.read(session)).rowCount, 0);
+          await f.customize.service.rollback();
+          assert.equal(
+            (await f.read(session)).rowCount,
+            0,
+            'rollback revived an earlier customer grant',
+          );
+          await assert.rejects(
+            f.issue(
+              f.job.recordId,
+              f.publication.versionId,
+              issued.claims.grant,
+            ),
+          );
+        },
+      );
       const fenced = await f.issue(),
         fh = await f.redeem(fenced, recipient);
       assert.ok(fh);
@@ -175,12 +390,28 @@ test(
       );
       assert.equal(
         (
-          await f.reader.query('SELECT * FROM platform.contact_task($1,$2)', [
-            digest(fh),
-            f.realm.generation,
-          ])
+          await f.reader.query(
+            'SELECT * FROM platform.contact_task($1,$2,$3,$4)',
+            [
+              f.staff.tenantId,
+              f.staff.environmentId,
+              digest(fh),
+              f.realm.generation,
+            ],
+          )
         ).rowCount,
         0,
+      );
+      const restored = (
+        await f.pool.query(
+          'SELECT restore_generation FROM platform.contact_realms WHERE tenant_id=$1 AND environment_id=$2',
+          [f.staff.tenantId, f.staff.environmentId],
+        )
+      ).rows[0].restore_generation as string;
+      assert.equal(
+        (await f.read(fh, restored)).rowCount,
+        0,
+        'new restore generation admitted a retained session',
       );
       assert.equal(await f.events(fenced.claims.grant, 'disclose'), 0);
     });

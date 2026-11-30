@@ -55,8 +55,12 @@ export type ContactVerification = (
   input: Record<string, unknown>,
 ) => Promise<Record<string, unknown>>;
 
+export function contactTaskHeading(descriptor: unknown): string {
+  return ContactTaskSchema.parse(descriptor).decision.label;
+}
+
 export function contactHandler(
-  realm: ContactRealm,
+  realm: ContactRealm & { tenantId: string; environmentId: string },
   reader: pg.Pool,
   verification: ContactVerification,
   ingress: readonly string[] = [],
@@ -88,11 +92,15 @@ export function contactHandler(
           path === '/enroll' ? 'Create passkey' : 'Continue with passkey';
         if (task) {
           const result = await reader.query<{ task: unknown }>(
-            'SELECT task FROM platform.contact_task($1,$2)',
-            [digest(handle!), realm.generation],
+            'SELECT task FROM platform.contact_task($1,$2,$3,$4)',
+            [
+              realm.tenantId,
+              realm.environmentId,
+              digest(handle!),
+              realm.generation,
+            ],
           );
-          const binding = ContactTaskSchema.parse(result.rows[0]?.task);
-          title = binding.decision.label;
+          title = contactTaskHeading(result.rows[0]?.task);
           action = 'Read published update';
         }
         res.setHeader('set-cookie', cookie(flowCookie, flow, 600));
@@ -122,8 +130,13 @@ export function contactHandler(
           // One autocommitted statement. PostgreSQL commits the access fact
           // before node-postgres resolves and the first byte can be written.
           const result = await reader.query<{ bytes: Buffer; receipt: string }>(
-            'SELECT bytes,receipt FROM platform.contact_read($1,$2)',
-            [digest(handle), realm.generation],
+            'SELECT bytes,receipt FROM platform.contact_read($1,$2,$3,$4)',
+            [
+              realm.tenantId,
+              realm.environmentId,
+              digest(handle),
+              realm.generation,
+            ],
           );
           const row = result.rows[0];
           check(row);

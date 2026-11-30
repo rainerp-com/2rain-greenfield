@@ -80,7 +80,13 @@ async function main() {
           (
             await pool.query(
               `UPDATE platform.contact_realms SET restore_generation=$5 WHERE (tenant_id,environment_id,origin,rp_id)=
-          ($1,$2,$3,$4) AND restore_generation<>$5`,
+          ($1,$2,$3,$4) AND restore_generation<>$5 AND NOT EXISTS (
+            SELECT FROM platform.contact_grants g LEFT JOIN platform.document_versions v ON
+              (v.tenant_id,v.environment_id,v.owner_scope,v.entity_id,v.record_id,v.version_id,v.digest)=
+              (g.tenant_id,g.environment_id,g.company_id::text,g.entity_id,g.record_id,g.version_id,g.digest)
+            LEFT JOIN platform.document_blobs b ON (b.tenant_id,b.environment_id,b.owner_scope,b.digest)=
+              (v.tenant_id,v.environment_id,v.owner_scope,v.digest)
+            WHERE (g.tenant_id,g.environment_id)=($1,$2) AND encode(sha256(b.bytes),'hex') IS DISTINCT FROM g.digest)`,
               values,
             )
           ).rowCount === 1,
@@ -231,7 +237,11 @@ async function main() {
       server = createServer(
         tls,
         contactHandler(
-          contactRealm,
+          {
+            ...contactRealm,
+            tenantId: realm.tenantId,
+            environmentId: realm.environmentId,
+          },
           reader,
           contactBackchannel(
             realm.identityOrigin,

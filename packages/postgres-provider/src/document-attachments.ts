@@ -149,17 +149,27 @@ export class PostgresDocumentGateway implements DocumentGateway {
             (l) => l.entityId === record.entity.entityId,
           ) ?? [];
         const events = await c.query<{
+          definitionId: string;
           event: string;
           actor: string;
           grant: string | null;
           version: string | null;
           at: Date;
         }>(
-          'SELECT event_type AS event,actor_id AS actor,grant_id AS grant,version_id AS version,occurred_at AS at FROM platform.contact_record_activity($1,$2,$3)',
+          'SELECT definition_id AS "definitionId",event_type AS event,actor_id AS actor,grant_id AS "grant",version_id AS version,occurred_at AS at FROM platform.contact_record_activity($1,$2,$3)',
           [record.scope, record.entity.entityId, record.recordId],
         );
         const commands = [];
-        for (const link of links) {
+        const scope = [record.scope, record.entity.entityId, record.recordId];
+        const authority = links.length
+          ? (
+              await c.query<{ can_issue: boolean; can_enroll: boolean }>(
+                'SELECT * FROM platform.contact_command_authority($1,$2,$3)',
+                scope,
+              )
+            ).rows[0]
+          : null;
+        for (const link of authority?.can_issue ? links : []) {
           const choices = await c.query<{ id: string; label: string }>(
             'SELECT version_id AS id,file_name AS label FROM platform.contact_publications($1,$2,$3,$4)',
             [
@@ -172,6 +182,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
           commands.push({
             label: link.label,
             definitionId: link.definitionId,
+            canEnroll: Boolean(authority?.can_enroll),
             versions: choices.rows,
           });
         }

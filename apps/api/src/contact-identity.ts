@@ -296,7 +296,7 @@ export class ContactIdentity {
       expectedChallenge: tx.challenge,
       requireUserVerification: true,
     };
-    return scoped(this.pool, this.staff, async (c) => {
+    const result = await scoped(this.pool, this.staff, async (c) => {
       if (tx.enrollment_digest) {
         const proof = await verifyRegistrationResponse({
           ...expected,
@@ -378,12 +378,14 @@ export class ContactIdentity {
           tx.expires_at,
         ],
       );
-      check(redeemed.rows[0]?.ok);
+      if (!redeemed.rows[0]?.ok) return null;
       await c.query(
         'UPDATE platform.contact_credentials SET sign_count=$2 WHERE credential_id=$1',
         [reply.id, proof.authenticationInfo.newCounter],
       );
       return { session } as const;
     });
+    check(result);
+    return result;
   }
 }

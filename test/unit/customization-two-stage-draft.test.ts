@@ -1,3 +1,6 @@
+import { compileDocuments } from '../../packages/compiler/src/documents.js';
+import { contactTaskHeading } from '../../apps/api/src/contact-http.js';
+import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
 /**
  * DRAFT-BUDGET-1: two-stage drafting. The first call reads only the compact
  * catalog and chooses kinds; the second reads the full description and schema
@@ -10,6 +13,8 @@ import test from 'node:test';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+  applyCustomizationPatches,
+  CustomizationPatchSchema,
   DRAFT_CUSTOMIZATION_TOOL,
   DRAFTER_CATALOG_KINDS,
   DRAFTER_KINDS,
@@ -370,4 +375,166 @@ test('budget: the estimate is an upper bound at the measured ratio, not one toke
     conversation: request.conversation,
   });
   assert.ok(1.5 - (one * 5) / 1e6 - (1_024 * 20) / 1e6 > 1.4, String(one));
+});
+
+test('five business publications reach the same contact Task through the two-stage drafter and Customize', async () => {
+  const id = (suffix: string) => 'northstar.app:' + suffix;
+  const cases = [
+    {
+      label: 'Bay docket',
+      type: 'custom_bay_docket',
+      recipient: 'Handback delegate',
+      field: 'name',
+      heading: 'Bench report ready',
+    },
+    {
+      label: 'Shipment',
+      type: 'shipment',
+      recipient: 'Consignee',
+      field: 'shipment_number',
+      heading: 'Packing bulletin',
+    },
+    {
+      label: 'Plate register',
+      type: 'custom_plate_register',
+      recipient: 'Checker',
+      field: 'name',
+      heading: 'Cut sheet issued',
+    },
+    {
+      label: 'Drop point',
+      type: 'custom_drop_point',
+      recipient: 'Receiving delegate',
+      field: 'name',
+      heading: 'Stop notice',
+    },
+    {
+      label: 'Call sheet',
+      type: 'custom_call_sheet',
+      recipient: 'Site representative',
+      field: 'name',
+      heading: 'Visit bulletin',
+    },
+  ];
+  let authored: Record<string, unknown> = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  );
+  const apply = (change: unknown) => {
+    const result = applyCustomizationPatches(authored, [
+      CustomizationPatchSchema.parse(change),
+    ]);
+    assert.equal(
+      result.status,
+      'applied',
+      JSON.stringify(result.status === 'applied' ? null : result),
+    );
+    authored = result.authored;
+  };
+  for (const c of cases) {
+    const entityId = id('entity.' + c.type);
+    const fieldId = id(
+      'field.' + (c.type === 'shipment' ? c.field : c.type + '_' + c.field),
+    );
+    const relationId = id(
+      'relation.' +
+        c.type +
+        '_' +
+        c.recipient.toLowerCase().replaceAll(' ', '_'),
+    );
+    const revisionId = id('revision.custom_' + c.type + '_1');
+    if (c.type !== 'shipment')
+      apply({
+        kind: 'changeSet',
+        patches: [
+          {
+            kind: 'addRecordType',
+            label: c.label,
+            companyOwnership: 'entityOwned',
+            fields: [{ label: 'Name', type: 'text', required: true }],
+          },
+          {
+            kind: 'addLink',
+            entity: entityId,
+            target: id('entity.party'),
+            label: c.recipient,
+            required: false,
+          },
+        ],
+      });
+    apply({
+      kind: 'addDocumentTemplateRevision',
+      schemaVersion: 'northstar.document-template-revision/v1',
+      templateId: id('template.custom_' + c.type),
+      revisionId,
+      previousRevisionId: null,
+      entityId,
+      label: c.heading,
+      documentKind: 'workOrder',
+      headerQueryId: id('query.' + c.type + '_get'),
+      identityFieldId: fieldId,
+      currencyFieldId: null,
+      format: {
+        locale: 'en-CA',
+        timeZone: 'America/Edmonton',
+        currency: 'CAD',
+        dateStyle: 'medium',
+        numberGrouping: true,
+        pageSize: 'LETTER',
+      },
+      layout: [
+        { kind: 'heading', text: c.heading },
+        { kind: 'field', label: 'Reference', fieldId },
+      ],
+      pageNumbers: true,
+    });
+    const normalized = normalizeApplicationPackage(authored);
+    const offers = customizationTargets(
+      normalized as unknown as Parameters<typeof customizationTargets>[0],
+    );
+    const choice = {
+      kind: 'declareCustomerLink',
+      label: c.heading,
+      revisionId,
+      contactRelationId: relationId,
+      maximumLifetimeHours: 12,
+    };
+    const visual = draftCustomerLink(offers.customerLinkTargets ?? [], choice);
+    const { model, seen } = scripted([
+      choose('declareCustomerLink'),
+      draft(choice),
+    ]);
+    const proposal = await draftPatchFromRequest(
+      model,
+      'Let the ' + c.recipient + ' read ' + c.heading,
+      offers,
+    );
+    assert.equal(proposal.status, 'parsed', JSON.stringify(proposal));
+    assert.deepEqual(proposal.patch, visual);
+    assert.equal(seen.length, 2);
+    apply(visual);
+    const released = compileDocuments(normalizeApplicationPackage(authored));
+    assert.ok(released && 'payload' in released, JSON.stringify(released));
+    const task = released.payload.contactTasks?.find(
+      (s) => s.definitionId === visual.definitionId,
+    );
+    assert.ok(task);
+    const heading = contactTaskHeading(task);
+    assert.equal(heading, c.heading);
+    assert.deepEqual(task.primaryAction, {
+      slot: 'primaryAction',
+      operation: 'readIssuedVersion',
+    });
+    assert.throws(() =>
+      draftCustomerLink(offers.customerLinkTargets ?? [], {
+        ...choice,
+        contactRelationId: id('relation.unrelated'),
+      }),
+    );
+    assert.throws(() =>
+      draftCustomerLink(offers.customerLinkTargets ?? [], {
+        ...choice,
+        maximumLifetimeHours: 25,
+      }),
+    );
+  }
 });
