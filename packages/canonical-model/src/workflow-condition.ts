@@ -322,8 +322,7 @@ function runtimePredicate(predicate: ValidationPredicate): ValidationPredicate {
 
 /**
  * The condition's truth over one set of values: 'true', 'false', 'unknown',
- * or 'refused' when a value cannot be read as its stored kind (it then
- * counts as not true).
+ * or 'refused' when a value cannot be read as its stored kind.
  */
 export function evaluateCondition(
   predicate: ValidationPredicate,
@@ -457,7 +456,7 @@ export interface ConditionGap {
 export interface ConditionReplay {
   readonly edges: readonly ConditionEdge[];
   readonly gaps: readonly ConditionGap[];
-  /** The stored condition's truth; null means the predicate is unknown. */
+  /** The stored condition's edge truth; null means evaluation was refused. */
   readonly truth: boolean | null;
   /** The stored value could not be read as its kind. */
   readonly refused: boolean;
@@ -647,6 +646,11 @@ export function replayCondition(input: ConditionReplayInput): ConditionReplay {
   }
 
   // (3) Truth at each revision.
+  const evaluateForEdge = (values: ConditionValues) => {
+    const result = evaluateCondition(predicate, kinds, values);
+    // A comparison with a proven NULL is not true. Missing evidence stays unknown.
+    return result === 'unknown' ? 'false' : result;
+  };
   const truthAt = (revision: number): Truth => {
     if (created && revision === 0) return 'false'; // not yet created
     const archived = cells.get(CONDITION_ARCHIVE_KEY)![revision - low];
@@ -658,12 +662,12 @@ export function replayCondition(input: ConditionReplayInput): ConditionReplay {
       values[key] = value;
     }
     if (archived) return 'false';
-    const truth = evaluateCondition(predicate, kinds, values);
+    const truth = evaluateForEdge(values);
     return truth === 'refused' ? 'unknown' : truth;
   };
   const currentResult = current.archived
     ? 'false'
-    : evaluateCondition(predicate, kinds, current.values);
+    : evaluateForEdge(current.values);
   const currentTruth =
     currentResult === 'true' ? true : currentResult === 'false' ? false : null;
 

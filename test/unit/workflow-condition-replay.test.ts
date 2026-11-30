@@ -322,17 +322,30 @@ test('a missing cursor operand cannot stand in for a documented NULL', () => {
   assert.deepEqual(result.gaps, [gap('gap.unrevisioned', 2)]);
 });
 
-test('a comparison with a known NULL has unknown truth and cannot arm the next rise', () => {
-  const initial = replay({ cursor: at(10, null), current: at(10, null) });
-  assert.equal(initial.truth, null);
-  assert.deepEqual(initial.gaps, [gap('gap.unrevisioned', 10)]);
-  const filled = replay({
-    cursor: at(10, null),
-    current: at(11, 600),
-    documents: [doc(11, { [reading]: [null, 600] })],
+test('K1: a documented first reading above the threshold fires after a known NULL', () => {
+  const blank = at(1, null, 500);
+  const create = doc(1, { [nextService]: [null, 500] }, { creation: true });
+  const initial = replay({ cursor: null, current: blank, documents: [create] });
+  const fill = doc(2, { [reading]: [null, 600] });
+  const current = at(2, 600, 500);
+  const filled = replay({ cursor: blank, current, documents: [fill] });
+  const firstPollAfterFill = replay({
+    cursor: null,
+    current,
+    documents: [create, fill],
   });
-  assert.deepEqual(filled.edges, []);
-  assert.deepEqual(filled.gaps, [gap('gap.unobservable', 11)]);
+  for (const result of [filled, firstPollAfterFill]) {
+    assert.deepEqual(
+      result.edges,
+      [{ revision: 2, generation: 0, changeDocumentId: fill.changeDocumentId }],
+      'the documented first reading did not fire at revision 2',
+    );
+    assert.deepEqual(result.gaps, []);
+    assert.equal(result.truth, true);
+  }
+  assert.deepEqual(initial.edges, []);
+  assert.deepEqual(initial.gaps, [], 'an untouched creation produced a gap');
+  assert.equal(initial.truth, false);
 });
 
 test('A3/F3: a value that changed with no document recording it is a gap, never an edge at an unrelated write', () => {

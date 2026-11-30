@@ -16,7 +16,8 @@ the branch, renumbered at merge; reader rung = workflow-trigger family top + 1 (
   operand whose truth can change without a row revision (the binder's context dependencies, by name).
 - the definition stores `{condition, rearm, operands}` (operands = each watched field's id, type and column) in one
   `condition jsonb` column, appended to the digest and approval binding only when present (as X4-date's `schedule`).
-- Truth is three-valued. Only a proven false → true transition can fire (§4).
+- With known operands, including a proven SQL NULL, predicate `unknown` counts as not-true. An edge is a committed
+  not-true -> true step (§4).
 
 ## 2. Committed values only (A1)
 - Evaluation is in the READ COMMITTED scoped worker, on stored rows and SUCCEEDED change documents only. A rolled-back
@@ -54,10 +55,10 @@ page; the replay never sees a truncated window):
   or a SUCCEEDED document and carried only through an unbroken sequence of documents. An undocumented revision
   ends that evidence for every field. A later edit's old value describes the input to that edit alone. Matching
   endpoints cannot fill intervening holes. Without a creation document the initial archive status is unknown.
-- An unknown input makes the historical condition UNKNOWN. UNKNOWN never fires or counts as false. Every possibly
+- A missing piece of evidence makes the historical condition UNKNOWN. UNKNOWN never fires or counts as false. Every possibly
   committed UNKNOWN after activation leaves a visible gap, including a rise followed by a fall before the first poll.
-  The commit re-baselines from the locked stored row. A stored predicate that still evaluates to unknown has NULL
-  cursor truth. Known absence follows the predicate language (`required` is false for NULL, a comparison is unknown).
+  The commit re-baselines from the locked stored row. A refused evaluation has NULL cursor truth. With known inputs,
+  the cursor stores whether the predicate evaluated to true. A comparison against a proven NULL stores false.
 - A field that differs between two observations with no document recording the change is unexplained across the
   revisions between: a backfill under Alice's label edit (F3), a posting executor that sets a currency its document does
   not record (F2). Those revisions are a visible `gap.unrevisioned`; the stored value is baselined; nothing fires at the

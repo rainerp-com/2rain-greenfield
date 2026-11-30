@@ -516,6 +516,23 @@
           "expected": "a deferred restore started on a rearchived record"
         }
       ]
+    },
+    {
+      "name": "x4c-known-null-first-rise",
+      "claim": "K1: a documented creation with a blank reading leaves no gap and the first documented reading above the threshold fires at its own revision.",
+      "file": "packages/canonical-model/src/workflow-condition.ts",
+      "original": "    return result === 'unknown' ? 'false' : result;",
+      "replacement": "    return result;",
+      "test": {
+        "files": ["test/unit/workflow-condition-replay.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "K1: a documented first reading above the threshold fires after a known NULL",
+          "expected": "the documented first reading did not fire at revision 2"
+        }
+      ]
     }
   ]
 }
