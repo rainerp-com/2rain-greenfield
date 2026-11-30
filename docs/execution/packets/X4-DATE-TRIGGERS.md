@@ -1,5 +1,5 @@
 # X4-DATE-TRIGGERS — start a workflow when a stored date is reached
-Status: READY. Executable tip 2463c09d1bfeb9c19ed4c2d07aef49a4b3b62117 merges current main 75adba2b9 (PRs #150, #158, #160, #162 landed). Migration 0092 (main's top 0091); surface reader rung needed no move. PR: #164 https://github.com/rainerp-com/2rain-greenfield/pull/164.
+Status: READY. Executable tip 2463c09d1bfeb9c19ed4c2d07aef49a4b3b62117 merges current main 75adba2b9 (PRs #150, #158, #160, #162 landed). Migration 0093 (main's top 0092); surface reader rung needed no move. PR: #164 https://github.com/rainerp-com/2rain-greenfield/pull/164.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46395529162
 Grant ruling (LEAD-C2): `north_star_workflow_worker` has table-wide SELECT and INSERT on `platform.workflow_date_registrations`. UPDATE covers only `anchor, anchor_at, anchor_revision, archived, boundary_rule, calendar_id, calendar_version, cause_depth, cause_workflow_id, day_boundary, derived_at, due_at, entered_at, fence, fired_at, reason, record_revision, release_id, schedule_digest, source, source_change_document_id, status, time_zone, tzdb_version`.
 Snapshots: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46312129267 replaced the single relation UPDATE with 24 column privileges. The full-replay snapshot was byte-identical.
