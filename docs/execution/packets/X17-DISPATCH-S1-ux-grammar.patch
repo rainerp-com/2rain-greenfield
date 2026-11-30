@@ -11,22 +11,22 @@
  ---
 @@ -10,16 +10,14 @@
  # ux-grammar
- 
+
  Adopted in the greenfield repository alongside the compiled SurfaceRuntime.
 -The executable G1 pin below binds this guidance to plan sections 8.5-8.6 and
 -the accepted canonical/runtime vocabulary. Changing the plan, skill, or code
 -requires changing all three deliberately; accidental drift fails CI.
 +The G1 pin binds plan sections 8.5–8.6 to the canonical and runtime vocabulary.
- 
+
  ## The one rule
- 
+
  Users customize content, never grammar. The platform owns a closed set of
  screen archetypes; every module — first-party, generated, or tenant-authored —
  is content rendered inside them. If you are about to build a screen that is
 -not one of the eight archetypes, stop: you are either wrong about the screen,
 +not one of the nine archetypes, stop: you are either wrong about the screen,
  or you are proposing a platform change that needs an ADR.
- 
+
  ## G1 executable contract pin
 @@ -31,7 +29,7 @@
  <!-- ux-grammar-contract:start -->
@@ -48,10 +48,10 @@
 @@ -77,13 +76,14 @@
  package data while the platform-owned slot vocabulary controls ordinary List and
  Record rendering.
- 
+
 -## The eight archetypes
 +## The nine archetypes
- 
+
  | Archetype | Fixed anatomy (slots) |
  |---|---|
  | Home | role-shaped exception cards; setup checklist until data exists; never an empty dashboard |

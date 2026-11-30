@@ -45,7 +45,7 @@ on:
         required: false
         default: ''
       files:
-        description: mode=files only. Up to 5 test file paths under test/ separated by spaces, e.g. test/postgres/line-rows.test.ts
+        description: mode=files only. Up to 5 space-separated paths under test/ or specs under apps/web/test/browser/
         type: string
         required: false
         default: ''
@@ -319,8 +319,8 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
       # The input reaches the script through the environment only. Every path
-      # must sit under test/, be a plain .ts path and exist at the ref.
-      - name: Refuse paths outside test/ or missing at the ref
+      # must be a test TypeScript file or a browser spec that exists at the ref.
+      - name: Refuse unrecognized or missing test paths
         id: validate
         env:
           FILES: ${{ inputs.files }}
@@ -328,14 +328,14 @@ jobs:
           set -euo pipefail
           read -r -a list <<<"$FILES"
           if [ "${#list[@]}" -eq 0 ]; then
-            echo "::error::mode=files needs the files input (space-separated paths under test/)."; exit 1
+            echo "::error::mode=files needs space-separated test paths in the files input."; exit 1
           fi
           if [ "${#list[@]}" -gt 5 ]; then
             echo "::error::mode=files runs at most 5 files; got ${#list[@]}."; exit 1
           fi
           for f in "${list[@]}"; do
             if ! [[ "$f" =~ ^test/[A-Za-z0-9._/-]+\.ts$ || "$f" =~ ^apps/web/test/browser/[A-Za-z0-9_-]+\.spec\.ts$ ]] || [[ "$f" == *..* ]]; then
-              echo "::error::Refused '$f': a path must be a .ts file under test/ with no '..'."; exit 1
+              echo "::error::Refused '$f': expected a .ts file under test/ or a named browser spec, with no '..'."; exit 1
             fi
             if [ ! -f "$f" ]; then
               echo "::error::Refused '$f': no such file at $(git rev-parse --short=12 HEAD)."; exit 1
