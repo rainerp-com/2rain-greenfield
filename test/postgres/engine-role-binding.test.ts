@@ -416,13 +416,10 @@ test(
               // Company B sees the same missing parent for a foreign
               // agreement and for a UUID that was never created.
               for (const parent of [header.recordId, randomUUID()]) {
-                await assert.rejects(
-                  line(parent, { company: companyB }),
-                  {
-                    code: 'MODULE_RELATION_TARGET_NOT_FOUND',
-                    message: 'relation target was not found',
-                  },
-                );
+                await assert.rejects(line(parent, { company: companyB }), {
+                  code: 'MODULE_RELATION_TARGET_NOT_FOUND',
+                  message: 'relation target was not found',
+                });
               }
             },
           );
