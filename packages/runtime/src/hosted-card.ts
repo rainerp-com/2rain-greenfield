@@ -8,6 +8,9 @@ export interface HostedCardStatus {
   currency: string;
   receipt: string | null;
   application: string | null;
+  number: string | null;
+  applied: boolean | null;
+  journal: string | null;
 }
 export interface HostedCardGateway {
   options(

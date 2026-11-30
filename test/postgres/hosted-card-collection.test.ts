@@ -6,6 +6,10 @@ import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
+import {
+  renderSurfaceRuntimeWithData,
+  submitSurfaceRuntimeIntent,
+} from '../../apps/web/src/surface-runtime.js';
 import { scoped } from '../../apps/api/src/staff-identity.js';
 import { applyStaffDecision } from '../../apps/api/src/staff-decisions.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
@@ -40,7 +44,7 @@ import {
 } from '../helpers/postgres.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
 
-test('hosted card collection settles a declared invoice', async (t) => {
+test('hosted card collection settles a declared invoice', async () => {
   await withEphemeralPostgres(
     'hosted-card',
     async ({ pool, connection }) => {
@@ -199,7 +203,7 @@ test('hosted card collection settles a declared invoice', async (t) => {
             async function confirm(
               kind: string,
               id: string,
-              company = COMPANY,
+              company: string = COMPANY,
             ) {
               const choice = { kind, company, targets: [id] };
               const reviewed = await account.identity.review(
@@ -254,8 +258,49 @@ test('hosted card collection settles a declared invoice', async (t) => {
               verificationKey: randomBytes(32),
             };
             const clientKey = randomUUID();
+            const page =
+              '/?' +
+              new URLSearchParams({
+                surface: 'northstar.app:surface.custom_fee_note_detail',
+                recordId: target,
+                'northstar.app:parameter.custom_fee_note_get_legal_entity_scope':
+                  COMPANY,
+              });
+            const gateways = {
+              queryGateway: runtime.queryGateway,
+              operationGateway: runtime.operationGateway,
+              operationMediation: runtime.operationMediation,
+              hostedCards: gateway,
+            };
+            const invoicePage = await run((v) =>
+              renderSurfaceRuntimeWithData(v, page, gateways),
+            );
+            assert.equal(invoicePage.statusCode, 200);
+            assert.match(
+              invoicePage.html,
+              /Collect by pay link/u,
+              'invoice did not offer the declared collection',
+            );
+            const prepared = await run((v) =>
+              submitSurfaceRuntimeIntent(
+                v,
+                page,
+                {
+                  cardPrepare: APPLY,
+                  cardInvoice: target,
+                  cardRevision: '2',
+                  cardKey: clientKey,
+                },
+                gateways,
+              ),
+            );
+            assert.equal(prepared.statusCode, 200, prepared.html);
             const occurrence = await run((v) =>
               gateway.prepare(v, COMPANY, APPLY, target, 2, clientKey),
+            );
+            assert.ok(
+              prepared.html.includes(occurrence),
+              'clerk confirmation did not identify the saved draft',
             );
             assert.equal(
               await dispatchHostedLink(pools[1]!, scope, provider),
@@ -321,27 +366,24 @@ test('hosted card collection settles a declared invoice', async (t) => {
               0,
               'checkout changed the invoice before verification',
             );
-            await t.test(
-              'unverified capture cannot enter the inbox',
-              async () => {
-                const { body, signature } = provider.sign(event, {
-                  ...route,
-                  verificationKey: randomBytes(32),
-                });
-                await assert.rejects(
-                  acceptHostedCapture(
-                    pools[2]!,
-                    installation,
-                    route,
-                    body,
-                    signature,
-                    Date.now(),
-                  ),
-                  /card.invalidSignature/u,
-                  'forged capture was accepted',
-                );
-              },
-            );
+            {
+              const { body, signature } = provider.sign(event, {
+                ...route,
+                verificationKey: randomBytes(32),
+              });
+              await assert.rejects(
+                acceptHostedCapture(
+                  pools[2]!,
+                  installation,
+                  route,
+                  body,
+                  signature,
+                  Date.now(),
+                ),
+                /card.invalidSignature/u,
+                'forged capture was accepted',
+              );
+            }
             const sharedKeyOtherMerchant = { ...route, merchant: randomUUID() };
             const otherSignature = provider.sign(
               { ...event, merchant: sharedKeyOtherMerchant.merchant },
@@ -397,6 +439,10 @@ test('hosted card collection settles a declared invoice', async (t) => {
             );
             assert.ok(status?.receipt && status.application);
             const receipt = status.receipt;
+            assert.ok(
+              status.applied && status.journal && status.number === 'RC-000001',
+              'receipt read-back did not name the posted application',
+            );
             const numbers = await pool.query(
               'SELECT number FROM platform.open_item_issued_numbers WHERE record_id=$1',
               [receipt],
@@ -472,6 +518,22 @@ test('hosted card collection settles a declared invoice', async (t) => {
               /card.protectedReceipt/u,
               'generic Void reversed captured funds',
             );
+            assert.equal(
+              (await run((v) => gateway.statuses(v, COMPANY, target)))[0]
+                ?.applied,
+              false,
+              'unapplied funds still appeared applied',
+            );
+            assert.equal(
+              (
+                await pool.query(
+                  'SELECT count(*)::integer AS n FROM platform.ledger_entries WHERE record_id=$1',
+                  [receipt],
+                )
+              ).rows[0].n,
+              1,
+              'replay or Void reversed the clearing journal',
+            );
             const make = async () => {
               const invoiceId = await invoice();
               const id = await run((v) =>
@@ -504,6 +566,7 @@ test('hosted card collection settles a declared invoice', async (t) => {
               assert.equal(
                 await completeHostedCapture(pools[3]!, id),
                 'review',
+                'signed ' + property + ' mismatch escaped quarantine',
               );
               assert.ok(
                 (await queue()).some(
@@ -698,6 +761,36 @@ test('hosted card collection settles a declared invoice', async (t) => {
               'pre-books debt obtained a payable draft',
             );
             const another = await invoice(b);
+            const merchantB = (
+              await pool.query(
+                'SELECT merchant FROM platform.card_merchants WHERE installation=$1',
+                [installationB],
+              )
+            ).rows[0].merchant;
+            const crossEvent = randomUUID();
+            const wrongAccount = await pools[2]!
+              .query(
+                'SELECT platform.card_attest($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+                [
+                  installation,
+                  merchantB,
+                  crossEvent,
+                  'f'.repeat(64),
+                  'shared-synthetic',
+                  occurrence,
+                  event.session,
+                  event.payment,
+                  event.minor,
+                  event.currency,
+                  event.capturedAt,
+                ],
+              )
+              .catch(() => null);
+            assert.equal(
+              wrongAccount,
+              null,
+              'wrong merchant entered another installation inbox',
+            );
             const second = await run((v) =>
               gateway.prepare(v, b, APPLY, another, 2, clientKey),
             );
@@ -733,40 +826,44 @@ test('hosted card collection settles a declared invoice', async (t) => {
               occurrence,
             );
 
-            const midnight = await sent();
-            const observed = await scoped(
+            const boundary = await scoped(
               pool,
               account.realm,
               async (client) =>
                 (
                   await client.query<{ at: Date }>(
-                    "SELECT min(at) AS at FROM generate_series(clock_timestamp(),clock_timestamp()+interval '25 hours',interval '1 minute') at,platform.card_collections col WHERE col.occurrence=$1 AND north_star_internal.ledger_business_day(col.company_id,at)>col.posting_day",
-                    [midnight.id],
+                    "SELECT min(at) AS at FROM generate_series(date_trunc('minute',clock_timestamp())-interval '26 hours',clock_timestamp(),interval '1 minute') at WHERE north_star_internal.ledger_business_day($1,at)=north_star_internal.ledger_business_day($1,clock_timestamp())",
+                    [COMPANY],
                   )
                 ).rows[0]!.at,
             );
-            // Allow the deterministic fake instant even if the fixture starts within
-            // an hour of its company's midnight and the next day is 24 hours away.
+            const before = new Date(boundary.getTime() - 60_000);
+            const after = new Date(boundary.getTime() + 1000);
             await pool.query(
-              "UPDATE platform.card_collections SET expires_at=$2::timestamptz+interval '1 hour' WHERE occurrence=$1",
-              [midnight.id, observed],
+              "CREATE OR REPLACE FUNCTION north_star_internal.card_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT '" +
+                before.toISOString() +
+                "'::timestamptz $$",
             );
-            const laterEvent = {
-              ...midnight.event,
-              capturedAt: observed.toISOString(),
-            };
-            const lateClock = new FakeHostedCardProvider(files, () =>
-              observed.getTime(),
+            const midnight = await make();
+            const clocked = new FakeHostedCardProvider(files, () =>
+              before.getTime(),
             );
-            const signed = lateClock.sign(laterEvent, route);
-            const later = await acceptHostedCapture(
-              pools[2]!,
-              installation,
-              route,
-              signed.body,
-              signed.signature,
-              observed.getTime(),
+            assert.ok(await dispatchHostedLink(pools[1]!, scope, clocked));
+            await pool.query(
+              'CREATE OR REPLACE FUNCTION north_star_internal.card_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT clock_timestamp() $$',
             );
+            const atCapture = new FakeHostedCardProvider(files, () =>
+              after.getTime(),
+            );
+            const reviewed = (
+              await pool.query(
+                'SELECT session_id FROM platform.card_collections WHERE occurrence=$1',
+                [midnight.id],
+              )
+            ).rows[0].session_id as string;
+            const payer = await atCapture.reveal(merchant, reviewed);
+            const laterEvent = await atCapture.pay(payer.split('/').at(-1)!);
+            const later = await incoming(laterEvent);
             await pool.query(
               'UPDATE platform.ledger_companies SET closed_through=(SELECT posting_day FROM platform.card_collections WHERE occurrence=$1) WHERE (tenant_id,environment_id,company_id)=($2,$3,$4)',
               [midnight.id, tenant, environment, COMPANY],

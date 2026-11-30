@@ -69,13 +69,15 @@ export async function hostedActions(
             sending: 'Preparing pay link',
             awaiting: 'Awaiting payment',
             review: 'Payment needs review',
-            booked: 'Card receipt recorded',
+            booked: s.applied
+              ? 'Card receipt applied'
+              : 'Card receipt unapplied',
           }[s.status];
           return (
             '<p>' +
             title +
             (s.reason ? ' · ' + escapeHtml(s.reason) : '') +
-            (s.receipt ? ' · ' + escapeHtml(s.receipt) : '') +
+            (s.number ? ' · ' + escapeHtml(s.number) : '') +
             '</p>' +
             (s.status === 'draft'
               ? '<a href="' +

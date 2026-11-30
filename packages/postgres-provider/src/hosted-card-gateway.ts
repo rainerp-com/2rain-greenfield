@@ -4,7 +4,10 @@ import type {
   HostedCardStatus,
 } from '../../runtime/src/hosted-card.js';
 import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import {
+  withTrustedRequestRead,
+  withTrustedRequestTransaction,
+} from './request-context.js';
 
 export function hostedCardGateway(
   pool: Pool,
@@ -14,7 +17,7 @@ export function hostedCardGateway(
   return {
     reviewOrigin,
     options(view, company, operation, invoice) {
-      return withTrustedRequestTransaction(
+      return withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
         async (client) =>
@@ -47,20 +50,20 @@ export function hostedCardGateway(
       );
     },
     statuses(view, company, invoice) {
-      return withTrustedRequestTransaction(
+      return withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
         async (client) =>
           (
             await client.query<HostedCardStatus>(
-              'SELECT occurrence,status,reason,minor,currency,receipt,application FROM platform.card_status($1,$2)',
+              'SELECT occurrence,status,reason,minor,currency,receipt,application,number,applied,journal FROM platform.card_status($1,$2)',
               [company, invoice],
             )
           ).rows,
       );
     },
     async reveal(view, company, invoice, occurrence) {
-      const row = await withTrustedRequestTransaction(
+      const row = await withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
         async (client) =>
@@ -75,7 +78,7 @@ export function hostedCardGateway(
       return reveal(row.merchant, row.checkout_session);
     },
     queue(view, company) {
-      return withTrustedRequestTransaction(
+      return withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
         async (client) =>
