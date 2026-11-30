@@ -1,0 +1,97 @@
+import { randomUUID } from 'node:crypto';
+import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
+import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-card.js';
+import { escapeHtml } from './html.js';
+
+export function hostedBindings(view: RequestRuntimeView, entity: string) {
+  return parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).flatMap((op) =>
+    'openItem' in op &&
+    op.openItem?.bindingVersion === 'openItem.apply/v1' &&
+    op.openItem.cardCollection &&
+    op.openItem.target.entityId === entity
+      ? [{ operation: op.operationId, binding: op.openItem }]
+      : [],
+  );
+}
+
+export async function hostedActions(
+  gateway: HostedCardGateway,
+  view: RequestRuntimeView,
+  company: string,
+  record: SemanticRecordDto,
+) {
+  const bindings = hostedBindings(view, record.entityId);
+  if (record.archived) return '';
+  const status = await gateway.statuses(view, company, record.recordId);
+  const button = (name: string, value: string, title: string, extra = '') =>
+    '<form method="post"><input type="hidden" name="cardInvoice" value="' +
+    escapeHtml(record.recordId) +
+    '">' +
+    extra +
+    '<button type="submit" name="' +
+    name +
+    '" value="' +
+    escapeHtml(value) +
+    '">' +
+    escapeHtml(title) +
+    '</button></form>';
+  if (!bindings.length && !status.length) return '';
+  const menu = button('cardQueue', '1', 'Payment review queue');
+
+  if (status.length)
+    return (
+      status
+        .map((s) => {
+          const title = {
+            draft: 'Awaiting clerk confirmation',
+            confirmed: 'Preparing pay link',
+            sending: 'Preparing pay link',
+            awaiting: 'Awaiting payment',
+            review: 'Payment needs review',
+            booked: 'Card receipt recorded',
+          }[s.status];
+          return (
+            '<p>' +
+            title +
+            (s.reason ? ' · ' + escapeHtml(s.reason) : '') +
+            (s.receipt ? ' · ' + escapeHtml(s.receipt) : '') +
+            '</p>' +
+            (s.status === 'draft'
+              ? '<a href="' +
+                escapeHtml(gateway.reviewOrigin + '/decisions') +
+                '">Review and confirm payment</a>'
+              : '') +
+            (s.status === 'awaiting'
+              ? button('cardReveal', s.occurrence, 'Show pay link')
+              : '')
+          );
+        })
+        .join('') + menu
+    );
+  return (
+    bindings
+      .filter(({ binding }) =>
+        [
+          binding.target.states.open,
+          binding.target.states.partiallySettled,
+        ].includes(String(record.values[binding.target.stateFieldId])),
+      )
+      .map(({ operation }) =>
+        button(
+          'cardPrepare',
+          operation,
+          'Collect by pay link',
+          '<input type="hidden" name="cardRevision" value="' +
+            String(record.revision) +
+            '"><input type="hidden" name="cardKey" value="' +
+            randomUUID() +
+            '">',
+        ),
+      )
+      .join('') + menu
+  );
+}

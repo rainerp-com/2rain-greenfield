@@ -1,0 +1,111 @@
+import pg from 'pg';
+import { randomBytes } from 'node:crypto';
+import { open, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  fakeCardHost,
+  fakeHostedCheckout,
+} from '../src/fake-hosted-checkout.js';
+import {
+  acceptHostedCapture,
+  dispatchHostedLink,
+} from '../../../packages/postgres-provider/src/hosted-card-service.js';
+
+function setting(name: string) {
+  const value = process.env[name];
+  if (!value) throw new Error('card.settingMissing');
+  return value;
+}
+
+// Each command requires a single purpose-specific database login. The fake
+// payer signs a synthetic event and crosses the same verifier as redelivery.
+async function main() {
+  const mode = process.argv[2];
+  if (!['dispatch', 'checkout', 'settle'].includes(mode ?? ''))
+    throw new Error('card.command');
+  const scope = {
+    tenant: setting('STAFF_TENANT_ID'),
+    environment: setting('STAFF_ENVIRONMENT_ID'),
+    company: setting('FAKE_CARD_COMPANY'),
+    installation: setting('FAKE_CARD_INSTALLATION'),
+  };
+  const pool = new pg.Pool({
+    connectionString: setting('FAKE_CARD_DATABASE_URL'),
+    max: 2,
+  });
+  let serving = false;
+  try {
+    const user: string = (await pool.query('SELECT current_user')).rows[0]
+      .current_user;
+    if (
+      user !==
+      (
+        {
+          dispatch: 'north_star_workflow_worker',
+          checkout: 'north_star_card_verifier',
+          settle: 'north_star_card_settlement',
+        } as Record<string, string>
+      )[mode!]
+    )
+      throw new Error('card.databaseRole');
+    if (mode === 'settle') {
+      await pool.query('SELECT platform.card_complete_next($1)', [
+        scope.installation,
+      ]);
+      return;
+    }
+    const directory = setting('FAKE_CARD_DIRECTORY');
+    const { provider, origin } = fakeCardHost({
+      directory,
+      origin: setting('FAKE_CARD_ORIGIN'),
+    });
+    if (mode === 'dispatch') {
+      await dispatchHostedLink(pool, scope, provider);
+      return;
+    }
+    const keyPath = join(directory, 'synthetic-verification');
+    // Installation-local fake key. Concurrent initializers never overwrite it.
+    try {
+      const file = await open(keyPath, 'wx', 0o600);
+      try {
+        await file.writeFile(randomBytes(32));
+      } finally {
+        await file.close();
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    const verificationKey = await readFile(keyPath);
+    if (verificationKey.length !== 32)
+      throw new Error('card.fakeKeyUnavailable');
+    const route = {
+      merchant: setting('FAKE_CARD_MERCHANT'),
+      keyVersion: 'synthetic-1',
+      verificationKey,
+    };
+    const server = fakeHostedCheckout(provider, async (event) => {
+      const signed = provider.sign(event, route);
+      await acceptHostedCapture(
+        pool,
+        scope.installation,
+        route,
+        signed.body,
+        signed.signature,
+        Date.now(),
+      );
+    });
+    server.listen(Number(new URL(origin).port), '127.0.0.1');
+    server.once('close', () => {
+      void pool.end();
+    });
+    for (const signal of ['SIGINT', 'SIGTERM'])
+      process.once(signal, () => server.close());
+    serving = true;
+  } finally {
+    if (!serving) await pool.end();
+  }
+}
+void main().catch(() => {
+  process.stderr.write('Fake hosted card command refused.\n');
+  process.exitCode = 1;
+});

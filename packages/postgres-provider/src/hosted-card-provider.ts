@@ -68,6 +68,7 @@ interface FakeSession extends HostedRequest {
   session: string;
   payment: string;
   bearer: string;
+  expires: number;
 }
 
 /** The fake provider's acceptance ledger survives worker restarts. Publish a
@@ -112,6 +113,7 @@ export class FakeHostedCardProvider {
         ...request,
         session: randomUUID(),
         payment: randomUUID(),
+        expires: this.now() + 23 * 3600_000,
         bearer: randomBytes(32).toString('hex'),
       },
     );
@@ -132,10 +134,20 @@ export class FakeHostedCardProvider {
     return '/fake-checkout/' + accepted.bearer;
   }
 
-  async pay(bearer: string) {
+  async quote(bearer: string) {
+    const accepted = await this.checkout(bearer);
+    return { minor: accepted.minor, currency: accepted.currency };
+  }
+
+  private async checkout(bearer: string) {
     if (!/^[0-9a-f]{64}$/u.test(bearer))
       throw new Error('card.unknownCheckout');
-    const accepted = await this.read(bearer);
+    return this.read(bearer);
+  }
+
+  async pay(bearer: string) {
+    const accepted = await this.checkout(bearer);
+    if (this.now() >= accepted.expires) throw new Error('card.checkoutExpired');
     const capturedAt = await once(
       this.directory,
       accepted.session + '.capture',

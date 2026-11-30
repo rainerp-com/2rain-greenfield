@@ -124,7 +124,7 @@ DECLARE app jsonb := platform.document_app(t,e); read_id text; q jsonb; BEGIN
   IF NOT platform.document_granted(c::text,'northstar.runtime:permission.legal-entity-read-scope','northstar.runtime:scope.legal-entity') THEN RETURN false; END IF;
   FOREACH read_id IN ARRAY ARRAY[b#>>'{cardCollection,invoiceRead}',b#>>'{cardCollection,receiptRead}'] LOOP
     SELECT entry INTO q FROM jsonb_array_elements(app->'queries') entry WHERE entry->>'queryId'=read_id AND entry->>'queryType'='get';
-    IF q IS NULL OR NOT (q ? 'legalEntityScope') OR NOT platform.document_record_query_granted(app,q,c::text) THEN RETURN false; END IF; END LOOP;
+    IF q IS NULL OR q#>>'{legalEntityScope,cardinality}' IS DISTINCT FROM 'exactlyOne' OR NOT platform.document_record_query_granted(app,q,c::text) THEN RETURN false; END IF; END LOOP;
   RETURN true; END $$;
 
 CREATE FUNCTION platform.card_propose_merchant(c uuid) RETURNS uuid
@@ -219,6 +219,9 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   IF FOUND THEN
     IF (col.actor,col.invoice,col.invoice_revision,col.apply_operation) IS DISTINCT FROM (p,target,rev,operation)
       OR NOT north_star_internal.card_readable(t,e,c,col.binding) THEN RAISE EXCEPTION 'card.requestConflict'; END IF;
+    l:=north_star_internal.card_layout(col.release_id,col.binding);
+    PERFORM north_star_internal.card_item(l->'target',col.invoice,c);
+    PERFORM north_star_internal.card_item(l->'source',col.receipt,c);
     RETURN col.occurrence; END IF;
   SELECT release_id,fence INTO STRICT col.release_id,col.fence FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=(t,e) FOR SHARE;
   PERFORM platform.lock_current_policy_epoch(t,e);
@@ -248,12 +251,13 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
 CREATE FUNCTION north_star_internal.card_staff_authority(t uuid,e uuid,p uuid,c uuid,kind text,answer text,ids uuid[]) RETURNS boolean
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 DECLARE col platform.card_collections; prior text:=current_setting('north_star.principal_id',true); allowed boolean; BEGIN
-  PERFORM platform.lock_current_policy_epoch(t,e);
-  IF kind='cardMerchant' THEN RETURN north_star_internal.card_authorized(t,e,p,c,'northstar.runtime:permission.card_merchant_enable'); END IF;
-  SELECT * INTO col FROM platform.card_collections WHERE (tenant_id,environment_id,company_id,occurrence)=(t,e,c,ids[1]);
-  IF NOT FOUND OR NOT north_star_internal.card_authorized(t,e,p,c,'northstar.runtime:permission.card_collect') THEN RETURN false; END IF;
   PERFORM set_config('north_star.principal_id',p::text,true);
-  allowed:=north_star_internal.card_readable(t,e,c,col.binding);
+  PERFORM platform.lock_current_policy_epoch(t,e);
+  IF kind='cardMerchant' THEN allowed:=north_star_internal.card_authorized(t,e,p,c,'northstar.runtime:permission.card_merchant_enable');
+  ELSE
+    SELECT * INTO col FROM platform.card_collections WHERE (tenant_id,environment_id,company_id,occurrence,actor)=(t,e,c,ids[1],p);
+    allowed:=FOUND AND north_star_internal.card_authorized(t,e,p,c,'northstar.runtime:permission.card_collect')
+      AND north_star_internal.card_readable(t,e,c,col.binding); END IF;
   PERFORM set_config('north_star.principal_id',coalesce(prior,''),true);
   RETURN allowed; END $$;
 CREATE FUNCTION north_star_internal.card_staff_terms(t uuid,e uuid,p uuid,c uuid,kind text,answer text,target uuid) RETURNS jsonb
@@ -318,7 +322,7 @@ DECLARE col platform.card_collections; m platform.card_merchants; observed times
       WHERE occurrence=col.occurrence;
     RETURN NULL; END;
   SELECT * INTO STRICT m FROM platform.card_merchants WHERE (tenant_id,environment_id,company_id,installation)=(t,e,c,installation_id);
-  UPDATE platform.card_collections SET generation=generation+1,first_send=coalesce(first_send,observed),lease_until=observed+interval '1 minute',
+  UPDATE platform.card_collections SET generation=generation+1,first_send=coalesce(first_send,date_trunc('milliseconds',observed)),lease_until=observed+interval '1 minute',
     status='sending' WHERE occurrence=col.occurrence RETURNING * INTO col;
   INSERT INTO platform.card_delivery_attempts(tenant_id,environment_id,company_id,installation,occurrence,generation) VALUES(t,e,c,installation_id,col.occurrence,col.generation);
   RETURN jsonb_build_object('occurrence',col.occurrence,'providerKey',col.occurrence,'generation',col.generation,'merchant',m.merchant,'minor',col.minor,'currency',col.currency); END $$;
@@ -376,7 +380,7 @@ CREATE FUNCTION north_star_internal.card_book(col platform.card_collections,ev p
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 DECLARE b jsonb:=col.binding; l jsonb; source_cols jsonb; target_cols jsonb; app_cols jsonb;
   amount numeric:=col.minor/100.0; issue_action text:=b#>>'{cardCollection,receiptIssue}'; app_id uuid:=gen_random_uuid();
-  issue_grant uuid:=gen_random_uuid(); issue_inv uuid:=gen_random_uuid(); apply_inv uuid:=gen_random_uuid(); service uuid:='00000000-0000-4000-8000-000000000001';
+  apply_grant uuid:=gen_random_uuid(); issue_grant uuid:=gen_random_uuid(); issue_inv uuid:=gen_random_uuid(); apply_inv uuid:=gen_random_uuid(); service uuid:='00000000-0000-4000-8000-000000000001';
   issue_input jsonb; number text; src jsonb; dst jsonb; before_target jsonb; stored record; BEGIN
   PERFORM set_config('north_star.principal_id',col.actor::text,true);
   PERFORM north_star_internal.card_check_terms(col);
@@ -410,6 +414,11 @@ DECLARE b jsonb:=col.binding; l jsonb; source_cols jsonb; target_cols jsonb; app
     b#>>'{source,states,draft}',b#>>'{source,states,open}');
   PERFORM north_star_internal.card_evidence(col,issue_action,ev.inbox_id,issue_inv,service,'SERVICE',col.actor,b#>>'{source,entityId}',col.receipt,
     col.receipt_revision+1,jsonb_build_object('number',number,'decision',col.proof,'capture',ev.inbox_id,'minor',col.minor));
+  INSERT INTO platform.open_item_approval_grants(tenant_id,environment_id,grant_id,capability_id,principal_id,human_id,release_id,fence,operation_id,request_key,input,channel)
+    VALUES(col.tenant_id,col.environment_id,apply_grant,'northstar.openitem:capability.open_item_apply',service,col.actor,col.release_id,col.fence,col.apply_operation,
+      ev.inbox_id,jsonb_build_object('recordId',col.receipt,'expectedRevision',col.receipt_revision+1,'arguments',
+        jsonb_build_object('lines',jsonb_build_array(jsonb_build_object('target',col.invoice,'amount',amount::text)))),'SYSTEM');
+  UPDATE platform.open_item_approval_grants SET consumed_at=clock_timestamp(),invocation_id=apply_inv,consumed_xact=pg_current_xact_id() WHERE grant_id=apply_grant;
   PERFORM set_config('north_star.creation_action',col.apply_operation,true);
   EXECUTE format('INSERT INTO north_star_module.%I(tenant_id,environment_id,legal_entity_id,record_id,revision,%I,%I,%I)
     VALUES($1,$2,$3,$4,1,$5,$6,$7) RETURNING %I AS source,%I AS target,%I AS amount',
@@ -495,3 +504,17 @@ GRANT EXECUTE ON FUNCTION platform.card_propose_merchant(uuid),platform.card_pre
 GRANT EXECUTE ON FUNCTION platform.card_claim(uuid,uuid,uuid,uuid),platform.card_sent(uuid,uuid,uuid,integer,uuid,uuid) TO north_star_workflow_worker;
 GRANT EXECUTE ON FUNCTION platform.card_attest(uuid,uuid,uuid,text,text,uuid,uuid,uuid,bigint,text,timestamptz) TO north_star_card_verifier;
 GRANT EXECUTE ON FUNCTION platform.card_complete(uuid) TO north_star_card_settlement;
+
+-- The worker may resume after the inbox commit but before settlement.
+CREATE FUNCTION platform.card_complete_next(installation_id uuid) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE id uuid; BEGIN
+  SELECT ev.inbox_id INTO id FROM platform.card_inbox ev WHERE ev.installation=installation_id
+    AND NOT EXISTS(SELECT FROM platform.card_reviews r WHERE r.inbox_id=ev.inbox_id)
+    AND NOT EXISTS(SELECT FROM platform.card_settlements s WHERE (s.installation,s.merchant,s.payment_id,s.occurrence)=
+      (ev.installation,ev.merchant,ev.payment_id,ev.occurrence_ref))
+    ORDER BY ev.received_at,ev.inbox_id LIMIT 1 FOR UPDATE SKIP LOCKED;
+  IF id IS NULL THEN RETURN NULL; END IF;
+  RETURN platform.card_complete(id); END $$;
+REVOKE ALL ON FUNCTION platform.card_complete_next(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.card_complete_next(uuid) TO north_star_card_settlement;

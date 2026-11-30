@@ -1255,10 +1255,20 @@ export function bindOpenItems(
         'A hosted receipt draft must be creatable from the invoice, party, currency, date and balance.',
       );
     const invoice = items.find((i) => i.entityId === apply.target.entityId)!;
-    const receiptRead = operations.get(receipt.issue.operationId)!.readBack.targetId;
-    const invoiceRead = operations.get(invoice.issue.operationId)!.readBack.targetId;
-    if ([receiptRead, invoiceRead].some((id) => queries.get(id)?.legalEntityScope?.cardinality !== 'exactlyOne'))
-      return refuse('$.cardCollections', receipt.entityId, 'Hosted collection needs exact-company read-back for both records.');
+    const receiptRead = operations.get(receipt.issue.operationId)!.readBack
+      .targetId;
+    const invoiceRead = operations.get(invoice.issue.operationId)!.readBack
+      .targetId;
+    if (
+      [receiptRead, invoiceRead].some(
+        (id) => queries.get(id)?.legalEntityScope?.cardinality !== 'exactlyOne',
+      )
+    )
+      return refuse(
+        '$.cardCollections',
+        receipt.entityId,
+        'Hosted collection needs exact-company read-back for both records.',
+      );
     collectionReceipts.add(receipt.entityId);
     operationBindings.set(app.applyOperationId, {
       ...apply,

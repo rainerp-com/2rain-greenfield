@@ -1,4 +1,6 @@
 import pg from 'pg';
+import { hostedCardGateway } from '../../../packages/postgres-provider/src/hosted-card-gateway.js';
+import { fakeCardHost } from './fake-hosted-checkout.js';
 import { ObservabilityMetrics } from '../../../packages/observability/src/index.js';
 import { SYSTEM_EXECUTION_PRINCIPAL } from '../../../packages/platform-runtime/src/index.js';
 import { AuthenticatedRequestEntryAdapter } from '../../../packages/runtime/src/request-context.js';
@@ -40,6 +42,7 @@ export async function createPilotApplication(options: {
   rateKey: Buffer;
   trustedIngress?: readonly string[];
   localDemoIdentity?: boolean;
+  fakeHostedCheckout?: { directory: string; origin: string };
 }) {
   check(!options.localDemoIdentity);
   validateRealm(options.realm);
@@ -108,6 +111,8 @@ export async function createPilotApplication(options: {
       new PostgresRequestRuntimeViewService(pool),
       policy,
     );
+    const hosted =
+      options.fakeHostedCheckout && fakeCardHost(options.fakeHostedCheckout);
     const server = createSurfaceRuntimeServer(
       entry,
       {
@@ -115,6 +120,17 @@ export async function createPilotApplication(options: {
         operationGateway,
         operationMediation,
         recordTemplates,
+        ...(hosted
+          ? {
+              hostedCards: hostedCardGateway(
+                pool,
+                r.identityOrigin,
+                async (merchant, session) =>
+                  hosted.origin +
+                  (await hosted.provider.reveal(merchant, session)),
+              ),
+            }
+          : {}),
         ...(documents ? { documents } : {}),
         applicationExtension: COMPOSED_APPLICATION_SURFACE_RUNTIME_EXTENSION,
       },

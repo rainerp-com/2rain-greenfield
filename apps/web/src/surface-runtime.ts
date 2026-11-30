@@ -1,3 +1,5 @@
+import { hostedActions, hostedBindings } from './hosted-card.js';
+import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-card.js';
 import { calendarSlots } from './calendar.js';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import {
@@ -233,6 +235,7 @@ export interface SurfaceRuntimeResponse {
 }
 
 export interface SurfaceRuntimeGateways {
+  readonly hostedCards?: HostedCardGateway;
   readonly viewportNavigation?: boolean;
   readonly applicationExtension?: SurfaceRuntimeApplicationExtension;
   readonly draftRecordTemplate?: (
@@ -1074,6 +1077,23 @@ async function renderSurfaceRuntimeWithDataInContext(
       if (
         data.status === 'READY' &&
         data.records[0] &&
+        selection.selected.surfaceRole === 'record' &&
+        gateways.hostedCards &&
+        legalEntitySelection.length === 1
+      ) {
+        data = {
+          ...data,
+          hostedCardActions: await hostedActions(
+            gateways.hostedCards,
+            view,
+            legalEntitySelection[0]!,
+            data.records[0],
+          ),
+        };
+      }
+      if (
+        data.status === 'READY' &&
+        data.records[0] &&
         selection.selected.popupActions
       ) {
         data = {
@@ -1845,6 +1865,121 @@ async function submitSurfaceRuntimeIntentInContext(
       new URL(requestUrl, 'http://surface-runtime.local'),
     ),
   );
+  if (
+    submission.cardPrepare ||
+    submission.cardReveal ||
+    submission.cardQueue ||
+    submission.cardMerchant ||
+    submission.cardRecover
+  ) {
+    const gateway = gateways.hostedCards;
+    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    const [company] = legalEntitySelectionForSurface(binding, url);
+    const invoice = submission.cardInvoice;
+    if (
+      !gateway ||
+      !company ||
+      !invoice ||
+      selection.selected.surfaceRole !== 'record'
+    )
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+    const args = argumentsForSurface(binding, url);
+    if (!args) return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+    const visible = await gateways.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: binding.query.queryId,
+      arguments: args,
+    });
+    if (!visible.records.some((r) => r.recordId === invoice && !r.archived))
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    try {
+      const back =
+        '<p><a href="' +
+        escapeHtml(url.pathname + url.search) +
+        '">Return to invoice</a></p>';
+      if (submission.cardReveal) {
+        const link = await gateway.reveal(
+          view,
+          company,
+          invoice,
+          submission.cardReveal,
+        );
+        return {
+          statusCode: 200,
+          html:
+            '<main><h1>Hosted pay link</h1><p>Share this link with the payer.</p><a rel="noreferrer" href="' +
+            escapeHtml(link) +
+            '">' +
+            escapeHtml(link) +
+            '</a>' +
+            back +
+            '</main>',
+        };
+      }
+      if (submission.cardQueue) {
+        const rows = await gateway.queue(view, company);
+        return {
+          statusCode: 200,
+          html:
+            '<main><h1>Payment review queue</h1>' +
+            (rows.length
+              ? '<ul>' +
+                rows
+                  .map(
+                    (r) =>
+                      '<li>' +
+                      escapeHtml(r.currency) +
+                      ' ' +
+                      escapeHtml((Number(r.minor) / 100).toFixed(2)) +
+                      ' · ' +
+                      escapeHtml(r.reason) +
+                      ' · ' +
+                      escapeHtml(r.reference) +
+                      '</li>',
+                  )
+                  .join('') +
+                '</ul>'
+              : '<p>No payments need review.</p>') +
+            back +
+            '</main>',
+        };
+      }
+      if (
+        !submission.cardMerchant &&
+        !hostedBindings(view, binding.query.sourceEntityId).some(
+          (r) => r.operation === submission.cardPrepare,
+        )
+      )
+        return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+      const reference = submission.cardMerchant
+        ? await gateway.proposeMerchant(view, company)
+        : await gateway.prepare(
+            view,
+            company,
+            submission.cardPrepare!,
+            invoice,
+            Number(submission.cardRevision),
+            submission.cardKey!,
+          );
+      return {
+        statusCode: 200,
+        html:
+          '<main><h1>Review ' +
+          (submission.cardMerchant
+            ? 'merchant enablement'
+            : 'card collection') +
+          '</h1><p>Decision reference ' +
+          escapeHtml(reference) +
+          '</p><a rel="noreferrer" href="' +
+          escapeHtml(gateway.reviewOrigin + '/decisions') +
+          '">Review and confirm</a>' +
+          back +
+          '</main>',
+      };
+    } catch {
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 409);
+    }
+  }
   if (submission.lineFill) {
     const url = new URL(requestUrl, 'http://surface-runtime.local');
     const recordId = url.searchParams.get('record');
@@ -2735,7 +2870,7 @@ function renderSelectedSurface(
     !!selected.popupActions;
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}">
-      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions : '')).join('')}
+      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.hostedCardActions ?? '') : '') : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
   // their create dialog, and is emitted only when this response renders one.

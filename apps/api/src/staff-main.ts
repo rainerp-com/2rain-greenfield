@@ -103,6 +103,14 @@ async function main() {
         ? { approvalDatabaseUrl: process.env.STAFF_APPROVAL_DATABASE_URL }
         : {}),
       runtimeDatabaseUrl: setting('STAFF_RUNTIME_DATABASE_URL'),
+      ...(process.env.FAKE_CARD_DIRECTORY
+        ? {
+            fakeHostedCheckout: {
+              directory: setting('FAKE_CARD_DIRECTORY'),
+              origin: setting('FAKE_CARD_ORIGIN'),
+            },
+          }
+        : {}),
       ...(process.env.STAFF_IDENTITY_CA_FILE
         ? { identityCa: await readFile(process.env.STAFF_IDENTITY_CA_FILE) }
         : {}),
