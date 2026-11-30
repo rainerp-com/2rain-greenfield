@@ -400,6 +400,25 @@ test(
           'reissued predecessor returned bytes',
         );
       });
+      await verify(
+        'redemption racing revocation cannot leave a usable session',
+        async () => {
+          const contested = await f.issue();
+          const [winner] = await Promise.all([
+            f.redeem(contested, recipient),
+            f.staffAction(
+              'revoke',
+              f.job.recordId,
+              null,
+              contested.claims.grant,
+            ),
+          ]);
+          if (winner) assert.equal((await f.read(winner)).rowCount, 0);
+          assert.equal(await f.redeem(contested, recipient), null);
+          assert.equal(await f.events(contested.claims.grant, 'revoke'), 1);
+          assert.equal(await f.events(contested.claims.grant, 'disclose'), 0);
+        },
+      );
       const fresh = await f.issue(),
         h = await f.redeem(fresh, recipient);
       assert.ok(h);
