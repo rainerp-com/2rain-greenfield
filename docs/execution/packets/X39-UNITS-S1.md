@@ -20,7 +20,7 @@ X29 line fill refuses measured mappings as `lineFill.measuredMapping` and measur
 owed: unit-aware line fill (convert or check source unit at preview/confirm)
 Moved the measured-entry PostgreSQL file to shard 32 to fit the merged shard budget. The arithmetic and measured-declaration tests run in the existing commercial-amounts and line-totals suites.
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46426359975
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46478254152
 PR: #170 https://github.com/rainerp-com/2rain-greenfield/pull/170
 
 ```record-claim
@@ -30,7 +30,7 @@ PR: #170 https://github.com/rainerp-com/2rain-greenfield/pull/170
   "base": "51ce39750d3134ea66ca167d603dcddc7b773563",
   "head": "2ce283b31da80df73f0836b5cfd358646f38688c",
   "changedPaths": [
-    "db/migrations/0100_frozen_quantity_probe.sql",
+    "db/migrations/0093_frozen_quantity_probe.sql",
     "db/schema.snapshot.json",
     "packages/canonical-model/src/index.ts",
     "packages/canonical-model/src/line-fill.ts",

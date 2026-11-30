@@ -1,6 +1,6 @@
 # X41-RETURNABLES-S1 · Custody
 Status — Built on lane D. Fable Critical review returned MERGE on the pre-merge tip. Re-merged with main at `51ce39750d`. SQL migration 0093 follows main’s 0092, the custody operation reader rung is 24, and CLASSIFIED is 364. Code tip `ade1b7989a288750256a46dcf36c51461d156ac5`.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46420760339
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46478254152
 PR: #169 https://github.com/rainerp-com/2rain-greenfield/pull/169
 Evidence passed — [Custody, aggregate and template tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307266669), [six expected-red controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307266405), [request boundary and PostgreSQL runtime](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307057977), [schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46306822827), [regenerated snapshots after re-merge](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46419937356).
 Block — This slice implements the quantity side of “held quantity plus refundable amount against any counterparty” for a nursery’s racks, a distributor’s crates and a caterer’s trays, in both directions.

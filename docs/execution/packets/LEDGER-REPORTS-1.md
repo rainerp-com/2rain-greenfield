@@ -7,7 +7,7 @@ X36, Critical for money and company isolation. Branch `packet/LEDGER-REPORTS-1-s
 
 **Evidence**
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46408866346
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46478254152
 PR: #168 https://github.com/rainerp-com/2rain-greenfield/pull/168
 
 - Initial migration layout, package ownership and page-deadline corrections culminated in [green S1 files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307022559), [seven controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307026492) and [CI-9](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46306726308) at `a53f1f220`.
@@ -68,7 +68,7 @@ Company and source grants are checked per page. A missing monetary operand withh
 {
   "schemaVersion":"northstar.record-claim/v1","packet":"LEDGER-REPORTS-1","base":"0908f99088a13ce11f72538c826d531e4b622cb5","head":"9dbf14e9ac4cbce55c62a9d9c0516084d3d30a3e",
   "changedPaths":[
-    "apps/web/release/app.authored.json","apps/web/release/app.compiled.json","apps/web/release/current-policy-bindings.json","apps/web/src/component-registry.ts","apps/web/src/record-inquiries.ts","apps/web/src/surface-runtime.ts","db/migrations/0098_ledger_report_reads.sql",
+    "apps/web/release/app.authored.json","apps/web/release/app.compiled.json","apps/web/release/current-policy-bindings.json","apps/web/src/component-registry.ts","apps/web/src/record-inquiries.ts","apps/web/src/surface-runtime.ts","db/migrations/0092_ledger_report_reads.sql",
     "db/schema.snapshot.json","package.json","packages/canonical-model/src/ledger-report.ts","packages/canonical-model/src/read-model-dependencies.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/compiler.ts","packages/domain/src/app/builder.ts",
     "packages/domain/src/bookkeeping/definition.ts","packages/domain/src/bookkeeping/reports.ts","packages/postgres-provider/src/capability-operation-executor-factory.ts","packages/postgres-provider/src/composed-application-runtime.ts","packages/postgres-provider/src/ledger-report-read-model.ts","packages/postgres-provider/src/release-repository.ts","packages/postgres-provider/src/request-context.ts",
     "packages/postgres-provider/src/request-runtime-view-service.ts","packages/postgres-provider/src/serving-gateways.ts","packages/runtime/src/declared-report.ts","packages/runtime/src/record-inquiry.ts","test/architecture/engines.manifest.json","test/architecture/expected-red-live-target.test.ts","test/architecture/ledger-journal-core.test.ts",
