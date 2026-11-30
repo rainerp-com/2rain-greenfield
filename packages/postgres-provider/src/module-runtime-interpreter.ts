@@ -4440,7 +4440,7 @@ async function executeQueryOnClient(
         );
       }
       if (list) {
-        return listSharedRecords(
+        const result = await listSharedRecords(
           client,
           entity,
           definition,
@@ -4454,6 +4454,17 @@ async function executeQueryOnClient(
           figuresPlan,
           searchChildPlans,
         );
+        // Workspace entry reads the company list before the editor asks for
+        // its scoped records and calendar. Each returned master row already
+        // proves that company's existence in this read snapshot.
+        if (entity.legalEntityMaster && snapshot) {
+          for (const { recordId } of result.records)
+            await snapshot.memo(
+              masterExistenceKey(entity, [recordId]),
+              async () => [recordId],
+            );
+        }
+        return result;
       }
       const limit = boundedLimit(args.limit, definition.maximumResultCount);
       const afterRecordId = optionalUuid(args.afterRecordId, 'afterRecordId');
@@ -9785,6 +9796,13 @@ export function legalEntityReadScopeRequirement(
   return Object.freeze({ column: legalEntity.column, kind: 'legalEntity' });
 }
 
+function masterExistenceKey(
+  master: StorageEntity,
+  ids: readonly string[],
+): string {
+  return `legal-entity-master:${master.physicalTableName}:${ids.join(',')}`;
+}
+
 async function verifyLegalEntityReadScope(
   client: PoolClient,
   snapshot: ReadSnapshotHandle | null,
@@ -9825,25 +9843,24 @@ async function verifyLegalEntityReadScope(
   safeIdentifier(master.physicalTableName);
   safeIdentifier(master.recordIdentity.column);
 
-  const readMaster = () =>
-    client.query<{ legal_entity_id: string }>(
+  const readMaster = async () => {
+    const result = await client.query<{ legal_entity_id: string }>(
       `SELECT ${quoted(master.recordIdentity.column)}::text AS legal_entity_id
        FROM north_star_module.${quoted(master.physicalTableName)}
       WHERE ${quoted(master.recordIdentity.column)} = ANY($1::uuid[])`,
       [[...legalEntityIds]],
     );
-  // Within one read snapshot the companies' existence cannot change: one
-  // check serves every read of the page (SPEED-1).
-  const result = snapshot
-    ? await snapshot.memo(
-        `legal-entity-master:${master.physicalTableName}:${legalEntityIds.join(',')}`,
-        readMaster,
-      )
-    : await readMaster();
-  const existingIds = new Set(
-    result.rows.map((row) =>
+    return result.rows.map((row) =>
       requiredUuid(row.legal_entity_id, 'legalEntityId'),
-    ),
+    );
+  };
+  const existingIds = new Set(
+    snapshot
+      ? await snapshot.memo(
+          masterExistenceKey(master, legalEntityIds),
+          readMaster,
+        )
+      : await readMaster(),
   );
   const missingId = legalEntityIds.find(
     (legalEntityId) => !existingIds.has(legalEntityId),
