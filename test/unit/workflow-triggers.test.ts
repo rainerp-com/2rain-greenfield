@@ -70,6 +70,7 @@ import {
 import {
   BUILD_CASES,
   RECORD_TEMPLATE_CASES,
+  WORKFLOW_CONDITION_CASES,
   WORKFLOW_SCHEDULE_CASES,
   WORKFLOW_TRANSITION_CASES,
   WORKFLOW_TRIGGER_CASES,
@@ -161,6 +162,7 @@ test('every workflow trigger member has generated drafter text, fixtures and an 
     ...WORKFLOW_TRIGGER_CASES,
     ...WORKFLOW_TRANSITION_CASES,
     ...WORKFLOW_SCHEDULE_CASES,
+    ...WORKFLOW_CONDITION_CASES,
   ];
   for (const member of members) {
     assert.ok(lines.includes(`"${member}"`), `${member} has a drafter line`);
@@ -490,6 +492,7 @@ test('each member raises the reader floor to its own rung', () => {
   const parse = (trigger: unknown) =>
     WorkflowDefinitionSchema.parse(save(trigger).workflow).trigger;
   assert.deepEqual(Object.keys(WORKFLOW_TRIGGER_READER).sort(), [
+    'conditionOnRecord',
     'engineFactChanged',
     'recordCreated',
     'recordTransitioned',
@@ -1379,6 +1382,7 @@ test('each scheduledOnField eval case names a date field its base offers', () =>
     ...WORKFLOW_TRIGGER_CASES,
     ...WORKFLOW_TRANSITION_CASES,
     ...WORKFLOW_SCHEDULE_CASES,
+    ...WORKFLOW_CONDITION_CASES,
   ].map((c) => c.id);
   assert.deepEqual(
     ids.filter((value, index) => ids.indexOf(value) !== index),

@@ -70,7 +70,7 @@ test(
         'contact-browser',
         async (f) => {
           await withArchivedCustomizationRuntime(
-            'aee8e3f216b12cf2fe289d0fc78549f6dec518f8',
+            '22d825a62b25f3e4efdb47db6b6375f409c8e9df',
             async (run) => {
               await assertArchivedTenantEnvelope(run);
               const result = await run(archivedServingQuery, {
