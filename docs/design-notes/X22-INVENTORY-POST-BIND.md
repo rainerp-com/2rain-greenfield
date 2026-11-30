@@ -148,3 +148,30 @@ The registry is in `packages/canonical-model/src/reader-rungs.ts:156–180,187�
 - **Unknown effects refuse.** X22's plan function books only the stock effects it names. Any other effect value refuses the post, never a silent skip. In an enrolled company, the movement-anchored check (X22 read A2) also refuses a post that has zero stock effects. Both rules cover quantity-only facts as well as valued ones.
 - **Convert is admitted as a neutral outcome.** X22 will admit the `convertOut` / `convertIn` facts of a stock conversion (X29: one item built from others). This is an inventory-to-inventory outcome, recorded per currency. The asset account resolves by company and currency, not by item, so today a conversion makes zero ledger writer calls and needs no multi-currency hold. A two-leg entry applies only if a later map resolves assets by item class. A conversion never books a P&L leg and never touches the clearing (GRNI) account.
   - Worked example: a CAD 80 build is recorded as convertOut 80 and convertIn 80. Booking it as an issue plus a receipt would be wrong: Dr expense 80 / Cr inventory 80, then Dr inventory 80 / Cr GRNI 80, which takes 80 off earnings and leaves a liability no bill will clear.
+
+## Design-read amendments · 2026-11-29
+
+These rulings govern the earlier proposal and retain the cross-lane conversion contract.
+
+- A1. Enrolment locks the company inventory period row, then the ledger company row, both FOR UPDATE. Under both locks require no movements and zero balances on the designated accounts.
+- A2. Anchor the deferred completeness check on each movement insert. For enrolled companies require its scoped fact, transaction obligation and exactly one outcome, including on legacy writers.
+- A3. Preview and post share one SQL plan. Its inputs are identifiers for the stock transaction, grant, release and operation. It derives legs and tags from stored facts.
+- A4. Include the plan's post-or-hold decision in confirmation. A changed decision under lock requires a fresh preview. Any writer failure aborts the stock transaction.
+- A5. Before a full receipt reversal or return, replay its exact mirror per company, item and currency. Refuse negative units, negative value or nonzero value at zero units before writing stock.
+- A6. Write facts, obligations, outcomes, entitlements and entries outside the stock replay savepoint so their unique violations abort the transaction.
+- A7. Create the clearing entitlement with the first receipt entry. Store the original line, account, amount and currency. Lock and retire it on receipt reversal.
+- A8. Lock the obligation after the inventory period and before the company master. Across bill issue/void, receipt reversal and release, lock entitlements after the source entry and before the closed-through row. Move bill company/map locks after entitlement locks.
+- A9. Identify protected asset and clearing accounts by scoped designations and their history. An outstanding entitlement pins its original clearing account across remaps.
+- A10. Every ledger writer checks each designated account in either direction against an obligation or entitlement claimed in this transaction. Labels confer no authority. Compile rejects an operation assigned both journal and stock posting.
+- A11. Any held or unknown valued fact holds subsequent valued documents for its company/item/currency pool. Release follows the frozen seven-key order.
+- A12. Before cost resolution ships, refuse cost-hold-producing stock events before mutation. Before matching ships, define the confirmed variance/expense or revaluation exit for bill differences including PST. Keep the exact match tolerance.
+- A13. Release locks the obligation and uses stored facts and supplements. A unique obligation/currency entry link prevents a second release on another day. Retain the effective and confirmed accounting days.
+- A14. Amend ADR-0093 §§1, 3 and 6 for enrolled companies, replacing the earlier stock-bill PST and manual-only cost-of-sales rules. QuickBooks receives journal entries only.
+
+1. Q1. Opt in per empty company. Keep the default books elsewhere. Full stored-entry mirrors and designated-account protection start at the first receipt.
+2. Q2. Inventory close refuses all effects. Ledger close, incomplete cost, failed membership and multiple currencies hold the whole document before any writer call, subject to A12. Show multi-currency pools held pending R4.
+3. Q3. Match one bill to one original clearing entitlement for its exact base plus frozen non-recoverable tax. Refuse direct bill debits to inventory asset and cost of sales in SQL for every binding. Freight awaiting capitalization stays unissued.
+4. Q4. Require physical coverage and a confirmed append-only resolution. Preserve original cents, require zero cents at zero quantity and release in pool order.
+
+**Build order.** 1a installs gates and starter chart v2. 1b adds binding, enrolment, legacy facts/grant, obligation/outcome and movement checks, refusing valued families. 1c delivers the first receipt, entitlement, full reversal, hold and release.
+**X9-S3 carries.** Ship revaluation early because an invalid pool stays unknown. Apply frozen append ordering to X22's own writers. Widen the grant check in 0092's inventory_book_history with the first X22 fact. Require complete evidence on every fact before booking a document. A quantityOnly fact or withheld read leaves booking outstanding. Scope the confirmation snapshot and digest to the document's items to avoid unrelated stale confirmations.
