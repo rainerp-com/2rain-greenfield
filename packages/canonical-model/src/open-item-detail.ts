@@ -1,3 +1,4 @@
+import { inspectPredicateForExecution } from './predicate-kernel.js';
 import { compareCodeUnits } from './diagnostics.js';
 import { canonicalize } from './canonicalize.js';
 import {
@@ -25,13 +26,6 @@ export interface OpenItemPopulation {
   sourceQueryIds: readonly string[];
 }
 
-export function isUnfilteredOpenItemSource(filter: {
-  readonly kind: string;
-  readonly value?: unknown;
-}) {
-  return filter.kind === 'booleanPredicate' && filter.value === true;
-}
-
 /** Derive each operand, including optional dates, from the release. The list
  * supplies disclosure authority. The independent item inventory supplies
  * population coverage, including sources the selected lists would miss. */
@@ -47,7 +41,7 @@ export function bindOpenItemDetail(
       q.lifecycle !== 'active' ||
       q.queryType !== 'list' ||
       q.readModel ||
-      !isUnfilteredOpenItemSource(q.filter) ||
+      inspectPredicateForExecution(q.filter).outcome !== 'accepted' ||
       q.parameters?.some(
         (p) => p.parameterId !== q.legalEntityScope?.operand.parameterId,
       ) ||
