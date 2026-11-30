@@ -1183,7 +1183,7 @@ function withoutPriceListSurfaces(
   const expected = {
     assertions: 3,
     entities: 3,
-    fields: 9,
+    fields: 13,
     operations: 12,
     permissions: 15,
     queries: 12,

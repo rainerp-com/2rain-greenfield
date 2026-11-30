@@ -394,7 +394,10 @@ export function composedApplicationDefinition(): Record<string, unknown> {
 
   const application = withDeclaredLists({
     assertions: merged(definitions, 'assertions'),
-    resolvedValues: salesResolvedValues(APPLICATION_NAMESPACE),
+    resolvedValues: salesResolvedValues(APPLICATION_NAMESPACE, {
+      entityId: `${APPLICATION_NAMESPACE}:entity.legal_entity`,
+      restrictFallbackFieldId: `${APPLICATION_NAMESPACE}:field.legal_entity_lists_only`,
+    }),
     capabilityRequirements: [
       sharedCapability,
       ...moduleCapabilities,

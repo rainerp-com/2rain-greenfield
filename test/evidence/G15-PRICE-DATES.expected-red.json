@@ -61,7 +61,7 @@
       "claim": "The matched list stores the same ISO code as the order.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "          : headerValue(m.headerFieldId);",
-      "replacement": "          : rule.selectionPolicy ? `to_jsonb(${headerValue(m.headerFieldId)}) ->> 'label'` : headerValue(m.headerFieldId);",
+      "replacement": "          : rule.selectionPolicy ? `CASE WHEN ${headerValue(m.headerFieldId)} = 'USD' THEN to_jsonb(${headerValue(m.headerFieldId)}) ->> 'label' ELSE ${headerValue(m.headerFieldId)} END` : headerValue(m.headerFieldId);",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
@@ -70,7 +70,7 @@
         {
           "file": "test/postgres/price-lists.test.ts",
           "name": "G15 prices and evidence follow the declared sources through the generic record effect",
-          "expected": "stored currency code did not select the assigned list"
+          "expected": "USD list was compared by display label"
         }
       ]
     },

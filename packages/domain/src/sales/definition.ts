@@ -272,7 +272,10 @@ export function salesPriceSources(namespace: string) {
   return { priceInCurrency, priceLists };
 }
 
-export function salesResolvedValues(namespace: string) {
+export function salesResolvedValues(
+  namespace: string,
+  company: { entityId: string; restrictFallbackFieldId: string },
+) {
   const { priceInCurrency, priceLists } = salesPriceSources(namespace);
   const {
     entityIds,
@@ -300,8 +303,8 @@ export function salesResolvedValues(namespace: string) {
           fromFieldId: `${namespace}:field.price_list_assignment_valid_from`,
           toFieldId: `${namespace}:field.price_list_assignment_valid_to`,
         },
-        companyEntityId: `${namespace}:entity.legal_entity`,
-        restrictFallbackFieldId: `${namespace}:field.legal_entity_lists_only`,
+        companyEntityId: company.entityId,
+        restrictFallbackFieldId: company.restrictFallbackFieldId,
         overridePermissionId: `${namespace}:permission.price_override`,
         maximumReductionPercent: 0,
         refusals: {

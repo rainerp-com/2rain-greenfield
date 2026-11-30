@@ -1,0 +1,11 @@
+{
+  "packet": "G15-PRICE-DATES",
+  "rationale": {
+    "observedOutsideRelationScope": "Sales order pricing compiles dated selection and stored currency codes. PostgreSQL exercises inclusive bounds, list-only companies, override permission and the exact reference floor.",
+    "unobserved": "The preceding-reader fixtures retain the undated declaration and the unit binder checks both reader floors."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.resolvedValues[].selectionPolicy.$presence",
+    "authoredLanguage:$.resolvedValues[].tiers.tables.match[].allowedValues.$presence"
+  ]
+}

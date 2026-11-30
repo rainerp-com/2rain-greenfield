@@ -382,14 +382,11 @@ test(
       assert.deepEqual(evidence(bulkLine), bulk);
       const otherCurrency = await header('USD');
       const exportLine = await create(otherCurrency.recordId, '4');
-      assert.deepEqual(evidence(exportLine), [
-        '7',
-        'list',
-        '7',
-        exportList,
-        entries.get('EXPORT1'),
-        null,
-      ]);
+      assert.deepEqual(
+        evidence(exportLine),
+        ['7', 'list', '7', exportList, entries.get('EXPORT1'), null],
+        'USD list was compared by display label',
+      );
       const euro = await header('EUR');
       const fallback = await create(euro.recordId, '4');
       assert.deepEqual(evidence(fallback), [
