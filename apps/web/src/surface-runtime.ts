@@ -112,7 +112,7 @@ import {
   type SurfaceRelationPickerState,
 } from './component-registry.js';
 import { DESIGN_TOKENS } from './design-tokens.js';
-import { LEDGER_STYLES } from './ledger-styles.js';
+import { LEDGER_STYLES, RESOURCE_TIMELINE_STYLES } from './ledger-styles.js';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import type { DocumentGateway } from '../../../packages/runtime/src/document-gateway.js';
 import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
@@ -4021,7 +4021,7 @@ function shellDocument(
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>${escapeHtml(title)} · 2rain</title>
-    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">
+    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${selected.archetype === 'resourceTimeline' ? `<link rel="stylesheet" href="${timelineStylesheetHref}">` : ''}
   </head>
   <body>
     <a class="skip-link" href="#surface-content">Skip to content</a>
@@ -4448,6 +4448,13 @@ function sharesSurfaceEntity(
 }
 
 const styles = `${DESIGN_TOKENS}${LEDGER_STYLES}`;
+const timelineStylesheetHref = registerStaticAsset(
+  'resource-timeline',
+  'css',
+  'text/css; charset=utf-8',
+  Buffer.from(RESOURCE_TIMELINE_STYLES, 'utf8'),
+  true,
+);
 
 /** The runtime's own stylesheet, for standalone pages served beside it. */
 export function surfaceRuntimeStyles(): string {

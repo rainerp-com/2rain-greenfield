@@ -1291,12 +1291,20 @@ export class SemanticQueryGateway {
           );
         return readDispatchPage(this, view, timeline, timelineAsk);
       }
-      const source = timeline.body.sources[0];
-      if (!source || source.kind !== 'relatedInterval')
+      const intervalSource = timeline.body.sources[0];
+      if (!intervalSource || intervalSource.kind !== 'relatedInterval')
         throw new Error('Timeline interval binding unavailable.');
       for (const [queryId, fieldIds, relationIds] of [
-        [source.resourceListQueryId, [source.resourceTitle.fieldId], []],
-        [source.resourceGetQueryId, [source.resourceTitle.fieldId], []],
+        [
+          intervalSource.resourceListQueryId,
+          [intervalSource.resourceTitle.fieldId],
+          [],
+        ],
+        [
+          intervalSource.resourceGetQueryId,
+          [intervalSource.resourceTitle.fieldId],
+          [],
+        ],
         [
           timeline.body.getQueryId,
           [
@@ -1308,11 +1316,11 @@ export class SemanticQueryGateway {
         [
           timeline.body.listQuery.queryId,
           [
-            source.interval.start.fieldId,
-            source.interval.end.fieldId,
+            intervalSource.interval.start.fieldId,
+            intervalSource.interval.end.fieldId,
             ...Object.keys(timelineAsk.filters),
           ],
-          [source.relationId],
+          [intervalSource.relationId],
         ],
       ] as const) {
         const dep = registeredQueryFromPinnedView(view, queryId);
