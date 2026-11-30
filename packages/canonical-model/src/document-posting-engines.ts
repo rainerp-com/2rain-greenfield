@@ -1,4 +1,5 @@
 import {
+  COST_OBJECT_BINDING_VERSION,
   STOCK_ISSUE_BINDING_VERSION,
   STOCK_RETURN_BINDING_VERSION,
   STOCK_VALUED_BINDING_VERSION,
@@ -15,6 +16,7 @@ import {
   documentPostingCatalogTerms,
   type DocumentPostingEngine,
 } from './document-posting.js';
+import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
 import { LEDGER_DOCUMENT_POSTING_ENGINE } from './ledger-document-posting.js';
 
 /**
@@ -25,6 +27,10 @@ import { LEDGER_DOCUMENT_POSTING_ENGINE } from './ledger-document-posting.js';
 export const DOCUMENT_POSTING_ENGINES: readonly DocumentPostingEngine[] =
   Object.freeze([
     LEDGER_DOCUMENT_POSTING_ENGINE,
+    {
+      ...LEDGER_DOCUMENT_POSTING_ENGINE,
+      bindingVersion: COST_OBJECT_BINDING_VERSION,
+    },
     INVENTORY_DOCUMENT_POSTING_ENGINE,
     INVENTORY_DOCUMENT_V2_ENGINE,
     {
@@ -40,13 +46,15 @@ export function postingOperationReaderFloors(
   const floors = openItemPostingReaderFloors(revision);
   const declared = documentPostingCatalogTerms(revision).flatMap(([, block]) =>
     typeof block === 'object' && block && 'bindingVersion' in block
-      ? block.bindingVersion === STOCK_VALUED_BINDING_VERSION
-        ? [STOCK_VALUED_OPERATION_READER]
-        : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
-          ? [STOCK_RETURN_OPERATION_READER]
-          : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
-            ? [STOCK_ISSUE_OPERATION_READER]
-            : []
+      ? block.bindingVersion === COST_OBJECT_BINDING_VERSION
+        ? [COST_OBJECT_OPERATION_READER]
+        : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
+          ? [STOCK_VALUED_OPERATION_READER]
+          : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
+            ? [STOCK_RETURN_OPERATION_READER]
+            : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
+              ? [STOCK_ISSUE_OPERATION_READER]
+              : []
       : [],
   );
   return declared.length ? [Math.max(...declared, ...floors)] : floors;

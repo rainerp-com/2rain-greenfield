@@ -1,3 +1,4 @@
+import { ledgerCostObjectCatalog } from '../../canonical-model/src/ledger-cost-object.js';
 import { documentStockDependencies } from './document-stock-dependencies.js';
 import {
   canonicalize,
@@ -77,7 +78,16 @@ export function documentPostingReleaseProblem(
   const compiled = postingTerms(operations, queries, true);
   if (canonicalize(compiled) !== canonicalize(declared))
     return { operationId: revision.package.packageId, reason: 'catalog' };
-  if (declared.length === 0) return undefined;
+  const costObjects = ledgerCostObjectCatalog(revision);
+  if (
+    canonicalize(costObjects ?? null) !==
+    canonicalize((record(queries) && queries.ledgerCostObjects) || null)
+  )
+    return {
+      operationId: revision.package.packageId,
+      reason: 'costObjectCatalog',
+    };
+  if (declared.length === 0 && !costObjects) return undefined;
   const entity = (id: string) =>
     revision.entities.find((e) => e.entityId === id);
   const owned = (id: string) => {
@@ -99,6 +109,19 @@ export function documentPostingReleaseProblem(
         ))
     );
   };
+  if (
+    costObjects &&
+    (new Set(costObjects.types.map((t) => t.entityId)).size !==
+      costObjects.types.length ||
+      costObjects.types.some(
+        (t) => !owned(t.entityId) || !t.read?.labelFieldId,
+      ) ||
+      costObjects.sources.some((s) => !s.read))
+  )
+    return {
+      operationId: revision.package.packageId,
+      reason: 'costObjectRead',
+    };
   const storedRelation = (id: string) =>
     rows(storage, 'relations').find((r) => r.relationId === id);
   const problem = documentPostingDeclarationProblem(revision, {

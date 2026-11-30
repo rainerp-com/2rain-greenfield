@@ -3194,6 +3194,11 @@ const lineTotals = lineTotalsSchemas(
 );
 
 // OPEN-ITEM-1: the open-item role and its application type.
+const costObjects = z
+  .array(z.strictObject({ entityId: CanonicalIdSchema }))
+  .min(1)
+  .max(64)
+  .optional();
 const openItems = openItemSchemas(CanonicalIdSchema);
 // TAX-2: document tax on a type with an issuing role.
 const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
@@ -3420,6 +3425,7 @@ const v6NormalizedShape = {
   calculatedDisplayFields,
   ...lineTotals,
   ...openItems,
+  costObjects,
   ...documentTaxes,
   operationRoleNarrowings,
   queries: z.array(normalizedV6QueryDefinition),
@@ -3572,6 +3578,7 @@ const v6AuthoredShape = {
   calculatedDisplayFields,
   ...lineTotals,
   ...openItems,
+  costObjects,
   ...documentTaxes,
   operationRoleNarrowings,
   queries: z.array(authoredV6QueryDefinition),

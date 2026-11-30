@@ -7,6 +7,8 @@ import { z } from 'zod';
  */
 export const DOCUMENT_POSTING_BINDING_VERSION = 'documentPosting/v1' as const;
 
+export const COST_OBJECT_BINDING_VERSION = 'documentPosting/v2' as const;
+
 export const STOCK_ISSUE_BINDING_VERSION = 'documentStock/v1' as const;
 
 export const STOCK_RETURN_BINDING_VERSION = 'documentStock/v2' as const;
@@ -35,6 +37,13 @@ const documentPosting = z.strictObject({
 });
 export const DocumentPostingBinding = z.union([
   documentPosting,
+  documentPosting.extend({
+    bindingVersion: z.literal(COST_OBJECT_BINDING_VERSION),
+    costObject: z.strictObject({
+      scope: z.enum(['header', 'line']),
+      relationId: id,
+    }),
+  }),
   documentPosting.extend({
     bindingVersion: z.enum([
       STOCK_ISSUE_BINDING_VERSION,

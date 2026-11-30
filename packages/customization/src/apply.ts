@@ -1,3 +1,4 @@
+import { declareJournalCostObject } from './apply/ledger-cost-object.js';
 import type { ReplayOrigin } from './upgrade-diagnostics.js';
 import { supersededReports } from './report-revision.js';
 import {
@@ -235,6 +236,8 @@ export function applyOne(
       return declareLifecycle(authored, patch);
     case 'extendLifecycle':
       return extendLifecycle(authored, patch);
+    case 'declareJournalCostObject':
+      return declareJournalCostObject(authored, patch);
     case 'declareOpenItemPosting':
       return declareOpenItemPosting(authored, patch, previous);
     case 'declareDocumentTax':

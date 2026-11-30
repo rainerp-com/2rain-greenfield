@@ -2012,6 +2012,9 @@ export function registeredSemanticQueryFromPinnedView(
       'queries',
       'schemaVersion',
       ...(Object.hasOwn(payload, 'groupedReports') ? ['groupedReports'] : []),
+      ...(Object.hasOwn(payload, 'ledgerCostObjects')
+        ? ['ledgerCostObjects']
+        : []),
       ...(Object.hasOwn(payload, 'addressBindings') ? ['addressBindings'] : []),
       ...(Object.hasOwn(payload, 'dateTimeBindings')
         ? ['dateTimeBindings']

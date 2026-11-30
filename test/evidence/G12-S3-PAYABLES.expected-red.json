@@ -49,7 +49,7 @@
     {
       "name": "g12-s3-stored-cost",
       "claim": "The poster reads each stored line cost, including the awarded residual cent.",
-      "file": "db/migrations/0087_open_item_payable_posting.sql",
+      "file": "db/migrations/0093_ledger_cost_objects.sql",
       "original": "'nonRecoverable',p.non_recoverable::text",
       "replacement": "'nonRecoverable',(CASE WHEN p.non_recoverable IS NOT NULL AND p.recoverable_percent=0 THEN round(p.unrounded,assessment.scale) ELSE p.non_recoverable END)::text",
       "test": {
@@ -71,7 +71,7 @@
     {
       "name": "g12-s3-missing-allocation",
       "claim": "A historical NULL cannot silently become a zero-cost allocation.",
-      "file": "db/migrations/0087_open_item_payable_posting.sql",
+      "file": "db/migrations/0093_ledger_cost_objects.sql",
       "original": "'nonRecoverable',p.non_recoverable::text",
       "replacement": "'nonRecoverable',coalesce(p.non_recoverable,0)::text",
       "test": {

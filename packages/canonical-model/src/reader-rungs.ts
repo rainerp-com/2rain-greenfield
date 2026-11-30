@@ -19,6 +19,10 @@
  * A rung number with no constant here either predates constants (recorded
  * where it was introduced) or was never taken.
  */
+import {
+  COST_OBJECT_OPERATION_READER,
+  COST_OBJECT_QUERY_READER,
+} from './ledger-cost-object.js';
 import { ADDRESS_FIELD_READER, ADDRESS_MAP_READER } from './address.js';
 import {
   BILLING_ADVANCE_TIME_READER,
@@ -160,6 +164,7 @@ export const SURFACE_READER_RUNGS = rungTable({
 
 /** operation-catalog reader rungs. */
 export const OPERATION_READER_RUNGS = rungTable({
+  COST_OBJECT_OPERATION_READER,
   BOOKING_FULFILMENT_READER,
   BOOKING_OPERATION_READER,
   CROSS_FIELD_VALIDATION_OPERATION_READER,
@@ -180,6 +185,7 @@ export const OPERATION_READER_RUNGS = rungTable({
 
 /** query-catalog reader rungs. */
 export const QUERY_READER_RUNGS = rungTable({
+  COST_OBJECT_QUERY_READER,
   BOOKING_AVAILABILITY_QUERY_READER,
   BOOKING_USAGE_QUERY_READER,
   CALCULATED_DISPLAY_QUERY_READER,

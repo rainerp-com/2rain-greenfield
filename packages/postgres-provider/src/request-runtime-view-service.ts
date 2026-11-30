@@ -1,4 +1,8 @@
 import { documentPostingReleaseProblem } from '../../compiler/src/document-posting-admission.js';
+import {
+  hasLedgerCostObjects,
+  COST_OBJECT_QUERY_READER,
+} from '../../canonical-model/src/ledger-cost-object.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
@@ -1166,15 +1170,17 @@ function definitionFromSnapshotRows(
   const optionalDependencies = declaresOptionalReadModelDependency(
     isRecord(query.payload) ? query.payload.queries : undefined,
   );
-  const featureFloor = hasBookingAvailability(query.payload)
-    ? BOOKING_AVAILABILITY_QUERY_READER
-    : lineTotals.query
-      ? ROLLUP_QUERY_READER
-      : optionalDependencies
-        ? OPTIONAL_DEPENDENCY_QUERY_READER
-        : usage
-          ? BOOKING_USAGE_QUERY_READER
-          : 0;
+  const featureFloor = hasLedgerCostObjects(declarations.definition)
+    ? COST_OBJECT_QUERY_READER
+    : hasBookingAvailability(query.payload)
+      ? BOOKING_AVAILABILITY_QUERY_READER
+      : lineTotals.query
+        ? ROLLUP_QUERY_READER
+        : optionalDependencies
+          ? OPTIONAL_DEPENDENCY_QUERY_READER
+          : usage
+            ? BOOKING_USAGE_QUERY_READER
+            : 0;
   if (
     featureFloor
       ? queryFloor !== featureFloor

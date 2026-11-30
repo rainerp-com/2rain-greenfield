@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "X21-S1-COST-OBJECT",
+  "entries": [
+    {
+      "name": "x21-company",
+      "claim": "The target must belong to the entry company.",
+      "file": "db/migrations/0093_ledger_cost_objects.sql",
+      "original": "AND legal_entity_id=$3 AND %I=$4",
+      "replacement": "AND $3::uuid IS NOT NULL AND %I=$4",
+      "test": {
+        "files": ["test/postgres/ledger-cost-objects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-cost-objects.test.ts",
+          "name": "foreign and denied assignments answer as unknown",
+          "expected": "foreign assignment disclosed or admitted"
+        }
+      ]
+    },
+    {
+      "name": "x21-read",
+      "claim": "The released record get grant authorizes a fresh assignment.",
+      "file": "db/migrations/0093_ledger_cost_objects.sql",
+      "original": "AND north_star_internal.ledger_may(company,d#>>'{read,permissionId}',d#>>'{read,resourceId}')",
+      "replacement": "AND company IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/ledger-cost-objects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-cost-objects.test.ts",
+          "name": "foreign and denied assignments answer as unknown",
+          "expected": "denied assignment disclosed or admitted"
+        }
+      ]
+    },
+    {
+      "name": "x21-target-lock",
+      "claim": "A readable target must stay live through commit.",
+      "file": "db/migrations/0093_ledger_cost_objects.sql",
+      "original": " || ' FOR SHARE NOWAIT)'",
+      "replacement": " || ')'",
+      "test": {
+        "files": ["test/postgres/ledger-cost-objects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-cost-objects.test.ts",
+          "name": "only an authorized target reaches the NOWAIT probe",
+          "expected": "authorized post ignored a locked target"
+        }
+      ]
+    },
+    {
+      "name": "x21-retained-digest",
+      "claim": "An unassigned leg preserves every legacy digest byte.",
+      "file": "db/migrations/0093_ledger_cost_objects.sql",
+      "original": "ELSE '{}'::jsonb END); END LOOP;",
+      "replacement": "ELSE jsonb_build_object('costObject',NULL) END); END LOOP;",
+      "test": {
+        "files": ["test/postgres/ledger-journal-core.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-journal-core.test.ts",
+          "name": "a manual journal posts with roles copied from the stored accounts",
+          "expected": "untagged journal digest changed"
+        }
+      ]
+    },
+    {
+      "name": "x21-role",
+      "claim": "Storage allows a set only on eligible income and expense roles.",
+      "file": "db/migrations/0093_ledger_cost_objects.sql",
+      "original": "AND r.role_id = NEW.role_id AND r.role_class IN ('income','expense')",
+      "replacement": "AND r.role_id = NEW.role_id",
+      "test": {
+        "files": ["test/postgres/ledger-journal-core.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-journal-core.test.ts",
+          "name": "storage refuses another company dimension on an eligible line",
+          "expected": "Missing expected rejection: a cash line carried a cost object"
+        }
+      ]
+    },
+    {
+      "name": "x21-mirror",
+      "claim": "A historical reversal keeps the stored dimension on each line.",
+      "file": "db/migrations/0093_ledger_cost_objects.sql",
+      "original": "THEN (original_sets->>((a->>'n')::integer-1))::uuid",
+      "replacement": "THEN NULL::uuid",
+      "test": {
+        "files": ["test/postgres/ledger-cost-objects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-cost-objects.test.ts",
+          "name": "the mirror copies stored sets after target access is lost",
+          "expected": "mirror lost original attribution"
+        }
+      ]
+    },
+    {
+      "name": "x21-balance",
+      "claim": "A breakdown with a balance discrepancy is withheld.",
+      "file": "db/migrations/0093_ledger_cost_objects.sql",
+      "original": "IF NOT reconciled THEN",
+      "replacement": "IF false AND NOT reconciled THEN",
+      "test": {
+        "files": ["test/postgres/ledger-cost-objects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-cost-objects.test.ts",
+          "name": "Unit 17 expense ties to CAD ledger balances",
+          "expected": "report disclosed a balance discrepancy"
+        }
+      ]
+    }
+  ]
+}

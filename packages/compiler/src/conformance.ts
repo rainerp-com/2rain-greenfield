@@ -1058,6 +1058,17 @@ export function resolveLegalEntityRelationSemantics(
   source: OwnershipEntity,
   target: OwnershipEntity,
 ): LegalEntityRelationSemantics | null {
+  if (
+    isTenantRecordFamily(target.entityId) &&
+    declaredTenantOwnership(target) === 'entityOwned'
+  ) {
+    const family = resolveLegalEntityFamily(packageId, source);
+    if (
+      family.status === 'classified' &&
+      family.classification === 'entityOwned'
+    )
+      return 'sameEntity';
+  }
   if (isTenantRecordFamily(source.entityId)) {
     const targetFamily = resolveLegalEntityFamily(packageId, target);
     const targetOwnership = isTenantRecordFamily(target.entityId)
@@ -2843,7 +2854,8 @@ export function validateModuleConformance(
     if (
       sourceEntity &&
       targetEntity &&
-      isTenantRecordFamily(sourceEntity.entityId)
+      (isTenantRecordFamily(sourceEntity.entityId) ||
+        isTenantRecordFamily(targetEntity.entityId))
     ) {
       const semantics = resolveLegalEntityRelationSemantics(
         packageRevision.package.packageId,

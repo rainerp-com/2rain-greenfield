@@ -33,12 +33,14 @@ const TENANT_TABLES = [
   'ledger_entries',
   'ledger_lines',
   'ledger_balances',
+  'ledger_dimension_sets',
   'ledger_approval_grants',
 ];
 const TABLES = [...GLOBAL_TABLES, ...TENANT_TABLES];
 const READS = [
   'platform.ledger_read_lines(uuid,date,date,bigint,integer,integer)',
   'platform.ledger_read_balances(uuid,date,date)',
+  'platform.ledger_read_cost_object_pl(uuid,date,date)',
 ];
 const INTERNAL = [
   'north_star_internal.ledger_append_only()',
@@ -50,7 +52,7 @@ const INTERNAL = [
   'north_star_internal.ledger_set_closed_through(uuid,date)',
   'north_star_internal.ledger_put_account(uuid,uuid,text,text,text,boolean)',
   'north_star_internal.ledger_civil_date(text)',
-  'north_star_internal.ledger_write_entry(uuid,text,jsonb,text,jsonb,jsonb)',
+  'north_star_internal.ledger_write_entry(uuid,uuid,text,jsonb,text,jsonb,jsonb,uuid)',
   'north_star_internal.ledger_may_read(uuid)',
 ];
 
@@ -160,7 +162,7 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
         ): Promise<string> =>
           (
             await client.query<{ id: string }>(
-              'SELECT north_star_internal.ledger_write_entry($1,$2,$3,$4,$5,$6) AS id',
+              'SELECT north_star_internal.ledger_write_entry(gen_random_uuid(),$1,$2,$3,$4,$5,$6,NULL) AS id',
               [
                 companyId,
                 kind,
@@ -283,7 +285,7 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
                   n,
                   line.companyId ?? c.id,
                   line.accountId,
-                  role('cash'),
+                  line.roleId ?? role('cash'),
                   line.side,
                   line.currency ?? 'CAD',
                   line.amount,
@@ -393,20 +395,52 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
             );
           });
           await t.test(
-            'storage refuses a dimension set on a line',
+            'storage refuses another company dimension on an eligible line',
             async () => {
+              const set = randomUUID();
+              await admin.query(
+                `INSERT INTO platform.ledger_dimension_sets(tenant_id,environment_id,company_id,set_id,members)
+                VALUES($1,$2,$3,$4,$5)`,
+                [
+                  tenant,
+                  environment,
+                  b.id,
+                  set,
+                  JSON.stringify([
+                    {
+                      dimensionId: 'costObject',
+                      entityId: 'northstar.test:entity.unit',
+                      recordId: randomUUID(),
+                    },
+                  ]),
+                ],
+              );
               await assert.rejects(
                 direct(a, [
+                  { accountId: a.cash, side: 'D', amount: 100 },
                   {
-                    accountId: a.cash,
+                    accountId: a.revenue,
+                    roleId: role('revenue'),
+                    side: 'C',
+                    amount: 100,
+                    dimensionSet: set,
+                  },
+                ]),
+                /ledger_lines_dimension_company/u,
+                'a foreign dimension set was stored',
+              );
+              await assert.rejects(
+                direct(b, [
+                  {
+                    accountId: b.cash,
                     side: 'D',
                     amount: 100,
-                    dimensionSet: randomUUID(),
+                    dimensionSet: set,
                   },
-                  { accountId: a.revenue, side: 'C', amount: 100 },
+                  { accountId: b.revenue, side: 'C', amount: 100 },
                 ]),
-                /ledger_lines_dimension_set_reserved/u,
-                'a reserved dimension set was stored',
+                /ledger.costObjectRole/u,
+                'a cash line carried a cost object',
               );
             },
           );
@@ -510,6 +544,7 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
             'a manual journal posts with roles copied from the stored accounts',
             async () => {
               const c = await company();
+              const receipt = operation();
               const id = await write(
                 w1,
                 c.id,
@@ -524,6 +559,24 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
                   },
                   { accountId: c.revenue, side: 'C', amount: 10500 },
                 ],
+                receipt,
+              );
+              const {
+                rows: [check],
+              } = await admin.query<{ matches: boolean }>(
+                `
+                SELECT x.inputs_digest=encode(sha256(convert_to(jsonb_build_object(
+                  'company',x.company_id,'kind',x.entry_kind,'currency',x.currency_code,'accountingDate','2026-02-10',
+                  'provenance',$2::jsonb,'lines',(SELECT jsonb_agg(jsonb_build_object('n',l.line_number,'accountId',l.account_id,
+                    'roleId',l.role_id,'qualifier',NULL,'side',l.side,'amount',l.amount) ORDER BY l.line_number)
+                    FROM platform.ledger_lines l WHERE l.entry_id=x.entry_id))::text,'UTF8')),'hex') AS matches
+                FROM platform.ledger_entries x WHERE x.entry_id=$1`,
+                [id, receipt],
+              );
+              assert.equal(
+                check?.matches,
+                true,
+                'untagged journal digest changed',
               );
               const lines = await admin.query<{
                 role_id: string;
@@ -807,8 +860,8 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
               await admin.query(
                 `CREATE FUNCTION north_star_internal.ledger_test_runtime_write(company uuid, lines jsonb) RETURNS uuid
                  LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-                   SELECT north_star_internal.ledger_write_entry(company, 'manual', '{"civil":"2026-02-10"}', 'CAD', lines,
-                     jsonb_build_object('operationReceiptId', gen_random_uuid(), 'entryOrdinal', 1)) $$`,
+                   SELECT north_star_internal.ledger_write_entry(gen_random_uuid(),company, 'manual', '{"civil":"2026-02-10"}', 'CAD', lines,
+                     jsonb_build_object('operationReceiptId', gen_random_uuid(), 'entryOrdinal', 1),NULL) $$`,
               );
               await admin.query(
                 'GRANT EXECUTE ON FUNCTION north_star_internal.ledger_test_runtime_write(uuid,jsonb) TO north_star_runtime',

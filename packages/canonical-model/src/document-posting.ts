@@ -341,6 +341,25 @@ export function documentPostingDeclarationProblem(
       )
         return refuse('lines');
     }
+    if ('costObject' in b) {
+      const link = pkg.relations.find(
+        (r) => r.relationId === b.costObject.relationId,
+      );
+      if (
+        !link ||
+        link.lifecycle !== 'active' ||
+        link.cardinality !== 'manyToOne' ||
+        link.ownership !== 'reference' ||
+        !context.storedLink(link) ||
+        !context.companyScopedRelation(link.relationId) ||
+        link.sourceEntity.targetId !==
+          (b.costObject.scope === 'header' ? header.entityId : lineEntityId) ||
+        !pkg.costObjects?.some(
+          (type) => type.entityId === link.targetEntity.targetId,
+        )
+      )
+        return refuse('costObject');
+    }
     // 2. Roles: exactly the engine's set, each an active field of its value
     // class, required where the role is; every option bound, distinct, and
     // an option of its own field.

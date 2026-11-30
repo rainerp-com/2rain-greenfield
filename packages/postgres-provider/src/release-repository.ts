@@ -23,6 +23,10 @@ import {
   DOCUMENT_POSTING_OPERATION_READER,
   hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
+import {
+  hasLedgerCostObjects,
+  COST_OBJECT_QUERY_READER,
+} from '../../canonical-model/src/ledger-cost-object.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { lowerDeclaredReports } from '../../compiler/src/declared-reports.js';
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
@@ -1392,19 +1396,21 @@ function verifyFormulaProjectionReference(
                       : operationFloor >=
                         LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
-    (hasBookingAvailability(normalized)
-      ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
-      : lineTotals.query
-        ? queryFloor !== ROLLUP_QUERY_READER
-        : declaresOptionalReadModelDependency(
-              isRecord(normalized) ? normalized.queries : undefined,
-            )
-          ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
-          : hasBookingUsage(normalized)
-            ? queryFloor !== BOOKING_USAGE_QUERY_READER
-            : displays.length
-              ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
-              : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
+    (hasLedgerCostObjects(normalized)
+      ? queryFloor !== COST_OBJECT_QUERY_READER
+      : hasBookingAvailability(normalized)
+        ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
+        : lineTotals.query
+          ? queryFloor !== ROLLUP_QUERY_READER
+          : declaresOptionalReadModelDependency(
+                isRecord(normalized) ? normalized.queries : undefined,
+              )
+            ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
+            : hasBookingUsage(normalized)
+              ? queryFloor !== BOOKING_USAGE_QUERY_READER
+              : displays.length
+                ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
+                : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
     (declaring &&
       (reference?.instanceId !==
         `${declaring.package.namespace}:projection.formula-rule` ||

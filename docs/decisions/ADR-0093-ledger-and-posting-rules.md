@@ -120,10 +120,11 @@ New platform tables in `db/migrations` (number taken at merge per MIGRATION-RULE
   (null for manual and opening-balance entries); rule ID and version; map version; reason code; per-company entry
   number (§7); inputs digest.
 - **Line:** entry ID; line number; account ID; role ID; qualifier; side (`D` or `C`); currency (ISO 4217 code);
-  amount as a positive `bigint` count of that currency's minor units; **counterparty party ID** (reserved, nullable); **dimension-set ID** (reserved, nullable).
-- **Reserved columns.** In v1 a storage check refuses a non-null counterparty or dimension set. Lines are append-only,
-  so the columns exist now and a later ADR relaxes the check (counterparty for QBO option B or party ledgers;
-  class, location and department for the dimension set).
+  amount as a positive `bigint` count of that currency's minor units; **counterparty party ID** (reserved, nullable); **dimension-set ID** (nullable, scoped to the line's tenant, environment and company).
+- **Cost objects (X21, 2026-11-29).** A posting may bind one declared header or line relation to an active company-owned type.
+  Its target entity ID and record UUID form the canonical `costObject` member in that company's immutable interned set.
+  Income and expense lines admit the member. Empty optional links produce SQL NULL. An unreadable assignment refuses.
+  The writer copies original sets on reversal. The counterparty column remains reserved and NULL.
 - **Money (owner door 1, ratified 2026-11-25).** Side plus a positive `bigint` count of the currency's own smallest
   unit, its ISO 4217 minor-unit exponent (cents for CAD, USD and EUR; zero- and three-decimal currencies work the same
   way). Each line carries its currency, so the exponent is fixed by the currency through a pinned platform currency
@@ -220,6 +221,8 @@ versions, shown as "waiting on held version n", until cleared. A re-post or free
   **Amended 2026-11-25 (slice 1a-i, ruling R4):** the full order is (company, record, rule) ascending; the record; the
   company closed-through row FOR SHARE; the company account-map row (slice 1a-iii); the entry's account rows ascending
   FOR SHARE; balance rows ascending, upserted in key order including rows that do not exist yet; the counter row last.
+  **Amended 2026-11-29 (X21).** After the accounts, check read authority and live company membership, then take target
+  rows FOR SHARE NOWAIT in entity and record ID order. Intern in that order before balances. Mirrors use the stored lines.
   Close and provisioning each lock one row FOR UPDATE and nothing else. The books operations (books start, an account
   put, chart setup; migration 0074) lock, ahead of this order: the grant row FOR UPDATE; the active release pointer FOR
   SHARE; the policy epoch FOR SHARE; the company's legal-entity master row FOR SHARE; then the company row (FOR UPDATE
@@ -315,7 +318,7 @@ earnings" row. Aging comes from subledger open items, never the GL.
 | Periods / close | Closed-through date; close waits for "posted through" | Lock-order and close tests; two companies |
 | Posting and reversal | Desired minus posted; correction only by a new entry, re-post or reclass | Append-only trigger; unique key |
 | Currency | Separate per currency; `currency_clearing` per currency; no rate, no gain or loss | Storage check; compiler one-currency rule |
-| Dimensions | Company only; dimension-set column reserved and null | Storage check refuses non-null |
+| Dimensions | Company, plus one declared cost object on income and expense lines | Scoped set FK and role guard. The monthly P&L includes Unassigned and the cutover date, or withholds the breakdown if a target is unreadable or totals disagree with balances. |
 | Reconciliation | Nightly projection verify; GL control total versus aging; QBO reconcile | Production callers tested |
 | Permissions | Chart, map, books start, close, reopen, re-post, reclass, manual journal and send are confirmation-class with write or confirm grants, bound to fence and digest | Gateway tests; no runtime grants |
 | Audit | Every entry carries rule, map and source version and inputs digest; operations write trust rows | Catalog test of revocations |

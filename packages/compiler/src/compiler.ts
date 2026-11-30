@@ -90,6 +90,10 @@ import {
   DOCUMENT_POSTING_OPERATION_READER,
   hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
+import {
+  ledgerCostObjectCatalog,
+  COST_OBJECT_QUERY_READER,
+} from '../../canonical-model/src/ledger-cost-object.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import {
   compileLiteralFormulaRules,
@@ -1732,6 +1736,7 @@ function decorateV3ProjectionPlans(
   const storage = storagePlan.payload;
   return plans.map((plan) => {
     if (plan.familyId === PROJECTION_FAMILY_IDS.queryCatalog) {
+      const costObjects = ledgerCostObjectCatalog(packageRevision);
       const hasListSums = packageRevision.queries.some(
         (query) => 'listSumFields' in query && query.listSumFields,
       );
@@ -1757,13 +1762,14 @@ function decorateV3ProjectionPlans(
       };
       return {
         ...plan,
-        ...(hasReadModels || hasListSums || rollups.size > 0
+        ...(costObjects || hasReadModels || hasListSums || rollups.size > 0
           ? {
               requiredRuntimeCapability: {
                 capabilityId: 'northstar.runtime:capability.query-catalog',
                 minimumVersion: Math.max(
                   plan.requiredRuntimeCapability.minimumVersion,
                   hasListSums ? 3 : 2,
+                  costObjects ? COST_OBJECT_QUERY_READER : 0,
                   hasBookingUsage(packageRevision)
                     ? BOOKING_USAGE_QUERY_READER
                     : 0,
@@ -1780,6 +1786,7 @@ function decorateV3ProjectionPlans(
           : {}),
         payload: {
           ...payload,
+          ...(costObjects && { ledgerCostObjects: costObjects }),
           queries: packageRevision.queries
             .map((query) =>
               query.queryType === 'aggregate'
@@ -2501,18 +2508,20 @@ function verifyCompleteness(
                         )) ||
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
-    (hasBookingAvailability(packageRevision)
-      ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
-      : lineTotalsOf(packageRevision).rollups.size > 0
-        ? queryFloor !== ROLLUP_QUERY_READER
-        : hasBookingUsage(packageRevision) ||
-            declaresOptionalReadModelDependency(packageRevision.queries)
-          ? queryFloor !==
-            (declaresOptionalReadModelDependency(packageRevision.queries)
-              ? OPTIONAL_DEPENDENCY_QUERY_READER
-              : BOOKING_USAGE_QUERY_READER)
-          : declaredDisplays &&
-            queryFloor !== CALCULATED_DISPLAY_QUERY_READER) ||
+    (ledgerCostObjectCatalog(packageRevision)
+      ? queryFloor !== COST_OBJECT_QUERY_READER
+      : hasBookingAvailability(packageRevision)
+        ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
+        : lineTotalsOf(packageRevision).rollups.size > 0
+          ? queryFloor !== ROLLUP_QUERY_READER
+          : hasBookingUsage(packageRevision) ||
+              declaresOptionalReadModelDependency(packageRevision.queries)
+            ? queryFloor !==
+              (declaresOptionalReadModelDependency(packageRevision.queries)
+                ? OPTIONAL_DEPENDENCY_QUERY_READER
+                : BOOKING_USAGE_QUERY_READER)
+            : declaredDisplays &&
+              queryFloor !== CALCULATED_DISPLAY_QUERY_READER) ||
     ((declaredRules || declaredDisplays) &&
       (ruleReference?.instanceId !==
         `${packageRevision.package.namespace}:projection.formula-rule` ||

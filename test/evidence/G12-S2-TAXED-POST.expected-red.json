@@ -39,7 +39,7 @@
     {
       "name": "g12-s2-stored-code",
       "claim": "An equal-valued assessment of a different catalog code cannot be posted.",
-      "file": "db/migrations/0087_open_item_payable_posting.sql",
+      "file": "db/migrations/0093_ledger_cost_objects.sql",
       "original": "          OR assessed.code IS DISTINCT FROM l->>'code'",
       "replacement": "          OR false",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "g12-s2-stored-exemption",
       "claim": "Posting requires the assessment to retain every stored line exemption, including when its omission leaves totals unchanged.",
-      "file": "db/migrations/0087_open_item_payable_posting.sql",
+      "file": "db/migrations/0093_ledger_cost_objects.sql",
       "original": "WHERE (stored.line_id,'line'::text,stored.reason) IS DISTINCT FROM",
       "replacement": "WHERE assessed.line_id IS NOT NULL AND (stored.line_id,'line'::text,stored.reason) IS DISTINCT FROM",
       "test": {
@@ -73,8 +73,8 @@
     {
       "name": "g12-s2-earned-through",
       "claim": "Revenue cannot be posted before the last earned business day.",
-      "file": "db/migrations/0087_open_item_payable_posting.sql",
-      "original": "AND s.released_at IS NULL AND (s.earned_through IS NULL OR s.earned_through > (facts->>'day')::date)",
+      "file": "db/migrations/0093_ledger_cost_objects.sql",
+      "original": "AND s.released_at IS NULL AND (s.earned_through IS NULL OR s.earned_through > north_star_internal.ledger_civil_date(facts->>'day'))",
       "replacement": "AND s.released_at IS NULL AND false",
       "test": {
         "files": ["test/postgres/open-item-taxed-posting.test.ts"]
@@ -95,7 +95,7 @@
     {
       "name": "g12-s2-confirmed-digest",
       "claim": "A changed recipient or missing digest invalidates confirmation.",
-      "file": "db/migrations/0087_open_item_payable_posting.sql",
+      "file": "db/migrations/0093_ledger_cost_objects.sql",
       "original": "IF g.input#>>'{arguments,postingDigest}' IS DISTINCT FROM plan->>'postingDigest' THEN",
       "replacement": "IF false THEN",
       "test": {
