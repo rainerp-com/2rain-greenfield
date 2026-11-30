@@ -3,7 +3,7 @@ import {
   JOURNAL_INQUIRY_CAPABILITY,
 } from '../../../canonical-model/src/ledger-report.js';
 
-export function journalInquiryDeclarations(
+export function journalInquiryQueries(
   namespace: string,
   owner: Record<string, unknown>,
   periodBoundaryQuery: string,
@@ -14,8 +14,8 @@ export function journalInquiryDeclarations(
     targetId,
     schemaVersion: 'v6',
   });
-  const permissionId = id('permission', 'bookkeeping_report_read');
-  const queries = ['trialBalance', 'generalLedger'].map((output, i) => {
+  const permissionId = reportPermissionId(namespace);
+  return ['trialBalance', 'generalLedger'].map((output, i) => {
     const local =
       i === 0 ? 'bookkeeping_trial_balance' : 'bookkeeping_gl_detail';
     const parameterId = id('parameter', local + '_legal_entity_scope');
@@ -59,14 +59,24 @@ export function journalInquiryDeclarations(
       },
     };
   });
+}
+
+function reportPermissionId(namespace: string) {
+  return `${namespace}:permission.bookkeeping_report_read`;
+}
+
+export function journalInquiryAccess(namespace: string, entityId: string) {
   return {
-    queries,
     permission: {
       action: 'read',
       kind: 'permissionDefinition',
       label: 'Read posted books',
-      permissionId,
-      resource: owner.sourceEntity,
+      permissionId: reportPermissionId(namespace),
+      resource: {
+        kind: 'entityReference',
+        targetId: entityId,
+        schemaVersion: 'v6',
+      },
       schemaVersion: 'v6',
     },
     capability: {

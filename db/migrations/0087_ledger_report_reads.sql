@@ -83,11 +83,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
      basis NOT IN ('ordinary','fiscal','earnings') OR (NOT detail AND basis <> 'ordinary') OR
      (basis='fiscal' AND since_day<>fiscal) THEN RETURN NULL; END IF;
   IF unit IS NOT NULL AND NOT EXISTS (SELECT FROM platform.ledger_currencies WHERE currency_code=unit) THEN RETURN NULL; END IF;
-  IF detail THEN
-    SELECT north_star_internal.ledger_fiscal_start(since_day,c.fiscal_month) INTO opening_fiscal
-      FROM north_star_internal.calendar_for_civil_day(t,e,company,since_day) c;
-    IF NOT FOUND THEN RETURN NULL; END IF;
-  END IF;
+  opening_fiscal := CASE WHEN detail THEN (SELECT north_star_internal.ledger_fiscal_start(since_day,c.fiscal_month)
+    FROM north_star_internal.calendar_for_civil_day(t,e,company,since_day) c) END;
+  IF detail AND opening_fiscal IS NULL THEN RETURN NULL; END IF;
   IF wanted_account IS NOT NULL AND NOT EXISTS (SELECT FROM platform.ledger_accounts a
     WHERE (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(t,e,company,wanted_account)) THEN RETURN NULL; END IF;
   -- A complete month is eligible only when its last day precedes the pivot.

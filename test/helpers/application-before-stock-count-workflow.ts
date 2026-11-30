@@ -1,3 +1,4 @@
+import { JOURNAL_INQUIRY_CAPABILITY } from '../../packages/canonical-model/src/ledger-report.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -61,6 +62,7 @@ function withoutBooks(authored: Record<string, unknown>) {
   type Entry = Record<string, unknown> & {
     module?: { targetId: string };
     permission?: { targetId: string };
+    readModel?: { capability: { targetId: string } };
     effect?: { capability?: { targetId: string } };
     entity?: { targetId: string };
   };
@@ -75,17 +77,23 @@ function withoutBooks(authored: Record<string, unknown>) {
       .filter(ofBooks)
       .map((entity) => entity.entityId as string),
   );
-  const queries = new Set(
-    list('queries')
-      .filter(ofBooks)
-      .map((query) => query.queryId as string),
+  // A query over Inventory's company must name the company's module. Its
+  // read-model capability identifies the Books contribution in that case.
+  const bookQueries = list('queries').filter(
+    (q) =>
+      ofBooks(q) ||
+      q.readModel?.capability.targetId === JOURNAL_INQUIRY_CAPABILITY,
   );
+  const queries = new Set(bookQueries.map((query) => query.queryId as string));
   const inEntity = (entry: Entry) =>
     entry.entity !== undefined && entities.has(entry.entity.targetId);
-  const permissions = new Set(removed.map((o) => o.permission?.targetId));
-  const capabilities = new Set(
-    removed.map((o) => o.effect?.capability?.targetId),
+  const permissions = new Set(
+    [...removed, ...bookQueries].map((entry) => entry.permission?.targetId),
   );
+  const capabilities = new Set([
+    ...removed.map((o) => o.effect?.capability?.targetId),
+    ...bookQueries.map((q) => q.readModel?.capability.targetId),
+  ]);
   const archivedSurfaces = new Map(
     (historical!.surfaces as Entry[]).map((surface) => [
       surface.surfaceId,
@@ -119,7 +127,9 @@ function withoutBooks(authored: Record<string, unknown>) {
           String((permission.resource as { targetId?: string })?.targetId),
         ),
     ),
-    queries: list('queries').filter((query) => !ofBooks(query)),
+    queries: list('queries').filter(
+      (query) => !queries.has(query.queryId as string),
+    ),
     relations: list('relations').filter(
       (relation) =>
         !entities.has(

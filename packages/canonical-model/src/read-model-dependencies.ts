@@ -63,11 +63,7 @@ const table = z.object({
   label: z.string(),
   columns: z.array(z.string()),
   rows: z.array(
-    z
-      .object({ cells: z.array(z.string()), drill: drill.optional() })
-      .transform(({ cells, drill: target }) =>
-        target ? { cells, drill: target } : { cells },
-      ),
+    z.object({ cells: z.array(z.string()), drill: drill.exactOptional() }),
   ),
 });
 export const RecordInquirySchema = z.object({

@@ -9,77 +9,16 @@ import {
   SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import { escapeHtml } from './html.js';
 
 const prefix = 'inquiry.';
-function inquiryUrl(
-  base: URL,
-  queryId: string,
-  parameters: Record<string, string>,
-) {
-  const url = new URL(base);
-  for (const key of [...url.searchParams.keys()])
-    if (key.startsWith(prefix)) url.searchParams.delete(key);
-  url.searchParams.set('inquiry', queryId);
-  for (const [key, value] of Object.entries(parameters))
-    if (value) url.searchParams.set(prefix + key, value);
-  return url;
+export interface RecordInquirySection {
+  url: URL;
+  allowed: Set<string>;
+  links: { queryId: string; title: string }[];
+  page?: { queryId: string; report: RecordInquiry };
+  status?: string;
 }
-function content(
-  url: URL,
-  queryId: string,
-  report: RecordInquiry,
-  allowed: Set<string>,
-): string {
-  const hidden = (key: string, value: string) =>
-    `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`;
-  const current = Object.fromEntries(
-    [...url.searchParams]
-      .filter(([k]) => k.startsWith(prefix))
-      .map(([k, v]) => [k.slice(prefix.length), v]),
-  );
-  const form = inquiryUrl(url, queryId, {});
-  // Changing the window starts an ordinary inquiry. A link keeps its explicit basis until edited.
-  const inputs = report.inputs
-    .map(
-      (i) =>
-        `<label>${escapeHtml(i.label)} <input name="${escapeHtml(prefix + i.name)}" type="${i.type}" value="${escapeHtml(i.type === 'checkbox' ? 'yes' : i.value)}"${i.type === 'checkbox' && i.value === 'yes' ? ' checked' : ''}></label>`,
-    )
-    .join(' ');
-  const tables = report.tables
-    .map(
-      (t) =>
-        `<table><caption>${escapeHtml(t.label)}</caption><thead><tr>${t.columns.map((c) => '<th scope="col">' + escapeHtml(c) + '</th>').join('')}</tr></thead><tbody>${t.rows
-          .map(
-            (r) =>
-              '<tr>' +
-              r.cells
-                .map((c, i) => {
-                  const link =
-                    r.drill &&
-                    i === r.drill.column &&
-                    allowed.has(r.drill.queryId)
-                      ? inquiryUrl(url, r.drill.queryId, r.drill.parameters)
-                      : null;
-                  return (
-                    '<td>' +
-                    (link
-                      ? `<a href="${escapeHtml(link.pathname + link.search)}">${escapeHtml(c)}</a>`
-                      : escapeHtml(c)) +
-                    '</td>'
-                  );
-                })
-                .join('') +
-              '</tr>',
-          )
-          .join('')}</tbody></table>`,
-    )
-    .join('');
-  const next = report.next
-    ? inquiryUrl(url, queryId, { ...current, cursor: report.next })
-    : null;
-  return `<section><h3>${escapeHtml(report.title)}</h3><form method="get">${[...form.searchParams].map(([k, v]) => hidden(k, v)).join('')}${inputs} <button>Run report</button></form>${report.notes.map((n) => '<p>' + escapeHtml(n) + '</p>').join('')}${tables}${next ? `<a href="${escapeHtml(next.pathname + next.search)}">Next page</a>` : ''}</section>`;
-}
+
 export async function recordInquirySection(
   view: RequestRuntimeView,
   gateway: SemanticQueryGateway,
@@ -88,11 +27,10 @@ export async function recordInquirySection(
   url: URL,
 ) {
   const queries = recordInquiries(view, owner);
-  if (!queries.length) return '';
+
   const selected = url.searchParams.get('inquiry');
   const allowed = new Set(queries.map((q) => q.queryId));
-  const links: string[] = [];
-  let page = '';
+  const section: RecordInquirySection = { url, allowed, links: [] };
   for (const q of queries) {
     const open = selected === q.queryId;
     const inquiry = Object.fromEntries(
@@ -116,29 +54,19 @@ export async function recordInquirySection(
       );
       if (!parsed.success) {
         if (open)
-          page =
+          section.status =
             result.unsupportedReason === 'query-budget-exceeded'
-              ? '<p role="status">Narrow the filter</p>'
-              : '<p role="status">Report unavailable</p>';
+              ? 'Narrow the filter'
+              : 'Report unavailable';
         continue;
       }
-      const link = inquiryUrl(url, q.queryId, {});
-      links.push(
-        `<a href="${escapeHtml(link.pathname + link.search)}">${escapeHtml(parsed.data.title)}</a>`,
-      );
-      if (open) page = content(url, q.queryId, parsed.data, allowed);
+      section.links.push({ queryId: q.queryId, title: parsed.data.title });
+      if (open) section.page = { queryId: q.queryId, report: parsed.data };
     } catch (error) {
-      if (open) page = '<p role="status">Report unavailable</p>';
+      if (open) section.status = 'Report unavailable';
       if (!(error instanceof SemanticQueryPolicyDeniedError) && !open)
         throw error;
     }
   }
-  if (!links.length && !page) return '';
-  return (
-    '<section class="panel"><h2>Reports</h2><nav aria-label="Record reports">' +
-    links.join(' · ') +
-    '</nav>' +
-    page +
-    '</section>'
-  );
+  return section;
 }
