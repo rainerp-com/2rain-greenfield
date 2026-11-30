@@ -4,6 +4,7 @@ import {
 } from './calculated-display.js';
 import {
   logicalDecimals,
+  validatesAggregates,
   zeroComparesStoredMoney,
 } from './formula-validation-bindings.js';
 import {
@@ -22,8 +23,26 @@ import {
   DURATION_ROUNDINGS,
   MAXIMUM_DURATION_SCALE,
 } from './line-totals-schema.js';
-import { inspectPredicateForExecution } from './predicate-kernel.js';
-import type { VersionedNormalizedApplicationPackage } from './schemas.js';
+import {
+  aggregateChildFieldIds,
+  aggregateReadQuery,
+  aggregateShape,
+  bindAggregateFilter,
+  bindAggregateWindow,
+  type CompiledAggregateFilter,
+  type CompiledAggregateWindow,
+} from './filtered-aggregates.js';
+import { formulaFieldType } from './formula-validation-bindings.js';
+import {
+  AGGREGATE_OPERATORS,
+  MAXIMUM_WINDOW_SHIFT,
+} from './line-totals-schema.js';
+import {
+  FormulaValidationRuleDefinitionSchema,
+  type VersionedNormalizedApplicationPackage,
+} from './schemas.js';
+import type { FormulaValidationFieldType } from './formula-validation-bindings.js';
+import type { ValidationPredicate } from './formula-validation.js';
 
 /**
  * ADR-0094: three optional v6 declarations, each the general form of a block.
@@ -60,6 +79,11 @@ export const DERIVED_CHAIN_OPERATION_READER = 16;
 export const DERIVED_TOTAL_QUERY_READER = 9;
 export { DATE_MATHS_OPERATION_READER } from './date-maths.js';
 export { comparesDateTimes } from './formula-validation-bindings.js';
+export {
+  FILTERED_AGGREGATE_OPERATION_READER,
+  FILTERED_AGGREGATE_QUERY_READER,
+} from './filtered-aggregates.js';
+export { validatesAggregates } from './formula-validation-bindings.js';
 /** The maximum a drafter offers when the author names none (owner Q3). */
 export const DEFAULT_MAXIMUM_LINES = 1_000;
 export const MAXIMUM_DERIVED_DEPTH = 4;
@@ -115,11 +139,20 @@ export interface CompiledRollup {
   readonly fieldId: string;
   readonly lineEntityId: string;
   readonly relationId: string;
-  readonly aggregandFieldId: string;
+  /** Absent for a count (G13). */
+  readonly aggregandFieldId?: string;
   readonly precision: number;
   readonly scale: number;
   /** The line list query whose policy decides whether the total is read. */
   readonly lineQueryId: string;
+  /** G13: absent for a sum, so slice-1 bytes are unchanged. */
+  readonly operator?: 'count' | 'min' | 'max';
+  /** G13: the children are the records that point here through a link. */
+  readonly source?: 'link';
+  /** G13: a child counts only when this holds (TRUE, not unknown). */
+  readonly filter?: CompiledAggregateFilter;
+  /** G13: a child counts only when its date is inside this window. */
+  readonly window?: CompiledAggregateWindow;
 }
 
 /**
@@ -435,23 +468,32 @@ export function parseCompiledRollups(
   if (!Array.isArray(value) || value.length === 0) return null;
   const seen = new Set<string>();
   const out: CompiledRollup[] = [];
+  const required = [
+    'fieldId',
+    'lineEntityId',
+    'lineQueryId',
+    'precision',
+    'relationId',
+    'scale',
+  ];
+  const optional = new Set([
+    'aggregandFieldId',
+    'filter',
+    'operator',
+    'source',
+    'window',
+  ]);
   for (const entry of value) {
     if (
       !isRecord(entry) ||
-      !exactKeys(entry, [
-        'aggregandFieldId',
-        'fieldId',
-        'lineEntityId',
-        'lineQueryId',
-        'precision',
-        'relationId',
-        'scale',
-      ]) ||
+      !required.every((key) => Object.hasOwn(entry, key)) ||
+      !Object.keys(entry).every(
+        (key) => required.includes(key) || optional.has(key),
+      ) ||
       !isId(entry.fieldId) ||
       seen.has(entry.fieldId) ||
       !isId(entry.lineEntityId) ||
       !isId(entry.relationId) ||
-      !isId(entry.aggregandFieldId) ||
       !isId(entry.lineQueryId) ||
       !Number.isSafeInteger(entry.precision) ||
       Number(entry.precision) < 1 ||
@@ -459,20 +501,215 @@ export function parseCompiledRollups(
       !isScale(entry.scale, Number(entry.precision))
     )
       return null;
+    // G13: a count names no aggregand; every other operator names one. A
+    // sum is spelled by omission, so slice-1 entries read as before.
+    const operator = entry.operator;
+    if (
+      operator !== undefined &&
+      (operator === 'sum' ||
+        !(AGGREGATE_OPERATORS as readonly unknown[]).includes(operator))
+    )
+      return null;
+    if (
+      operator === 'count'
+        ? entry.aggregandFieldId !== undefined
+        : !isId(entry.aggregandFieldId)
+    )
+      return null;
+    if (entry.source !== undefined && entry.source !== 'link') return null;
+    const filter =
+      entry.filter === undefined
+        ? undefined
+        : parseAggregateFilter(entry.filter);
+    const window =
+      entry.window === undefined
+        ? undefined
+        : parseAggregateWindow(entry.window);
+    if (filter === null || window === null) return null;
     seen.add(entry.fieldId);
     out.push(
       Object.freeze({
         fieldId: entry.fieldId,
         lineEntityId: entry.lineEntityId,
         relationId: entry.relationId,
-        aggregandFieldId: entry.aggregandFieldId,
+        ...(operator === 'count'
+          ? {}
+          : { aggregandFieldId: entry.aggregandFieldId as string }),
         precision: Number(entry.precision),
         scale: Number(entry.scale),
         lineQueryId: entry.lineQueryId,
+        ...(operator !== undefined
+          ? { operator: operator as 'count' | 'min' | 'max' }
+          : {}),
+        ...(entry.source === 'link' ? { source: 'link' as const } : {}),
+        ...(filter ? { filter } : {}),
+        ...(window ? { window } : {}),
       }),
     );
   }
   return Object.freeze(out);
+}
+
+/**
+ * G13: every child field a compiled aggregate reads (its aggregand, filter
+ * fields and window field); the dependent read is authorized for all of them.
+ */
+export function rollupChildFieldIds(
+  rollup: CompiledRollup,
+): ReadonlySet<string> {
+  return new Set([
+    ...(rollup.aggregandFieldId !== undefined ? [rollup.aggregandFieldId] : []),
+    ...Object.keys(rollup.filter?.fields ?? {}),
+    ...(rollup.window ? [rollup.window.fieldId] : []),
+  ]);
+}
+
+const FILTER_FIELD_KINDS = new Set([
+  'text',
+  'boolean',
+  'integer',
+  'date',
+  'dateTime',
+]);
+
+function parseAggregateFilter(value: unknown): CompiledAggregateFilter | null {
+  if (!isRecord(value) || !exactKeys(value, ['fields', 'predicate']))
+    return null;
+  const predicate =
+    FormulaValidationRuleDefinitionSchema.shape.predicate.safeParse(
+      value.predicate,
+    );
+  if (!predicate.success || !isRecord(value.fields)) return null;
+  const fields: Record<string, FormulaValidationFieldType> = {};
+  for (const [fieldId, type] of Object.entries(value.fields)) {
+    if (!isId(fieldId) || !isRecord(type)) return null;
+    if (type.kind === 'decimal') {
+      if (
+        !exactKeys(type, ['currency', 'kind', 'precision', 'scale', 'unit']) ||
+        !Number.isSafeInteger(type.precision) ||
+        Number(type.precision) < 1 ||
+        Number(type.precision) > 38 ||
+        !isScale(type.scale, Number(type.precision)) ||
+        (type.currency !== null && typeof type.currency !== 'string') ||
+        (type.unit !== null && typeof type.unit !== 'string')
+      )
+        return null;
+      fields[fieldId] = Object.freeze({
+        kind: 'decimal',
+        precision: Number(type.precision),
+        scale: Number(type.scale),
+        currency: type.currency as string | null,
+        unit: type.unit as string | null,
+      });
+      continue;
+    }
+    if (
+      !exactKeys(type, ['kind']) ||
+      !FILTER_FIELD_KINDS.has(String(type.kind))
+    )
+      return null;
+    fields[fieldId] = Object.freeze({
+      kind: type.kind as 'text' | 'boolean' | 'integer' | 'date' | 'dateTime',
+    });
+  }
+  // Every field the predicate reads is typed, and nothing else is.
+  const read = new Set<string>();
+  const visit = (term: ValidationPredicate): boolean => {
+    switch (term.kind) {
+      case 'not':
+        return visit(term.term);
+      case 'all':
+      case 'any':
+        return term.terms.every(visit);
+      case 'required':
+        if (term.operand.kind !== 'field') return false;
+        read.add(term.operand.fieldId);
+        return true;
+      case 'comparison':
+        for (const operand of [term.left, term.right]) {
+          if (operand.kind === 'path') return false;
+          if (operand.kind === 'field') read.add(operand.fieldId);
+        }
+        return term.left.kind === 'field';
+    }
+  };
+  if (
+    !visit(predicate.data) ||
+    read.size !== Object.keys(fields).length ||
+    ![...read].every((fieldId) => Object.hasOwn(fields, fieldId))
+  )
+    return null;
+  return Object.freeze({
+    predicate: predicate.data,
+    fields: Object.freeze(fields),
+  });
+}
+
+function parseWindowBound(value: unknown) {
+  if (!isRecord(value)) return null;
+  const keys = Object.hasOwn(value, 'shift')
+    ? ['fieldId', 'inclusive', 'shift']
+    : ['fieldId', 'inclusive'];
+  if (
+    !exactKeys(value, keys) ||
+    !isId(value.fieldId) ||
+    typeof value.inclusive !== 'boolean'
+  )
+    return null;
+  let shift: { unit: 'days' | 'hours' | 'minutes'; amount: number } | null =
+    null;
+  if (value.shift !== undefined) {
+    const raw = value.shift;
+    if (
+      !isRecord(raw) ||
+      !exactKeys(raw, ['amount', 'unit']) ||
+      !(DATE_MATHS_UNITS as readonly unknown[]).includes(raw.unit) ||
+      !Number.isSafeInteger(raw.amount) ||
+      raw.amount === 0 ||
+      Math.abs(Number(raw.amount)) > MAXIMUM_WINDOW_SHIFT
+    )
+      return null;
+    shift = {
+      unit: raw.unit as 'days' | 'hours' | 'minutes',
+      amount: Number(raw.amount),
+    };
+  }
+  return Object.freeze({
+    fieldId: value.fieldId,
+    ...(shift ? { shift: Object.freeze(shift) } : {}),
+    inclusive: value.inclusive,
+  });
+}
+
+function parseAggregateWindow(value: unknown): CompiledAggregateWindow | null {
+  if (
+    !isRecord(value) ||
+    !isId(value.fieldId) ||
+    (value.valueType !== 'date' && value.valueType !== 'dateTime') ||
+    !Object.keys(value).every((key) =>
+      ['fieldId', 'from', 'to', 'valueType'].includes(key),
+    ) ||
+    (value.from === undefined && value.to === undefined)
+  )
+    return null;
+  const from =
+    value.from === undefined ? undefined : parseWindowBound(value.from);
+  const to = value.to === undefined ? undefined : parseWindowBound(value.to);
+  if (from === null || to === null) return null;
+  for (const bound of [from, to])
+    if (
+      bound?.shift &&
+      (value.valueType === 'date'
+        ? bound.shift.unit !== 'days'
+        : bound.shift.unit === 'days')
+    )
+      return null;
+  return Object.freeze({
+    fieldId: value.fieldId,
+    valueType: value.valueType,
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -796,6 +1033,16 @@ export interface BoundLineTotals {
   readonly chained: boolean;
   /** X7: some derived value reads or writes a date or date-time. */
   readonly dateMaths: boolean;
+  /**
+   * G13: child transitions that lock their parent, by child entity (only
+   * relations under a widened aggregate).
+   */
+  readonly transitionLocked: ReadonlyMap<
+    string,
+    readonly CompiledTotalledRelation[]
+  >;
+  /** G13: some aggregate counts, filters, windows or reads through a link. */
+  readonly filteredAggregates: boolean;
   readonly declared: boolean;
 }
 
@@ -1049,6 +1296,8 @@ export function bindLineTotals(
     derivedTotals: new Map(),
     chained: false,
     dateMaths: false,
+    transitionLocked: new Map(),
+    filteredAggregates: false,
     declared: false,
   };
   if (revision.languageVersion !== 'v6' || !declaresLineTotals(revision))
@@ -1569,14 +1818,36 @@ export function bindLineTotals(
             );
   }
 
-  // Rollups.
+  // Rollups (G13: aggregates -- count, sum, min or max over a record's
+  // lines or the records that link to it, filtered and windowed).
   const rollups = new Map<string, CompiledRollup[]>();
   const rollupTypes = new Map<string, Typed & { readonly entityId: string }>();
   const totalled = new Map<string, CompiledTotalledRelation[]>();
+  // G13: child transitions lock the parent under a widened aggregate.
+  const transitionLocked = new Map<string, CompiledTotalledRelation[]>();
+  let filteredAggregates = false;
   const declaredIds = new Set<string>([
     ...v6.fields.map((field) => field.fieldId),
     ...(v6.calculatedDisplayFields ?? []).map((field) => field.fieldId),
   ]);
+  const dateTimeFieldIds = new Set(
+    (
+      (v6 as { dateTimeFields?: readonly { fieldId: string }[] })
+        .dateTimeFields ?? []
+    ).map(({ fieldId }) => fieldId),
+  );
+  const fieldsOfEntity = (entityId: string) =>
+    new Map(
+      v6.fields
+        .filter(
+          (field) =>
+            field.entity.targetId === entityId &&
+            field.lifecycle === 'active' &&
+            (field.classification === 'public' ||
+              field.classification === 'internal'),
+        )
+        .map((field) => [field.fieldId, field]),
+    );
   for (const declaration of declarations.rollups) {
     const path = '$.rollups';
     const id = declaration.fieldId;
@@ -1595,22 +1866,10 @@ export function bindLineTotals(
       );
     if (!activeEntity(declaration.entityId))
       return refuse(path, id, 'A total belongs to an active record type.');
-    const relation = v6.relations.find(
-      (candidate) =>
-        candidate.relationId === declaration.relationId &&
-        candidate.lifecycle === 'active',
-    );
-    if (
-      !relation ||
-      relation.ownership !== 'parentScopedChild' ||
-      relation.targetEntity.targetId !== declaration.entityId
-    )
-      return refuse(
-        path,
-        id,
-        'A total sums the lines of one declared parent-scoped relation of its record type.',
-      );
-    const lineEntityId = relation.sourceEntity.targetId;
+    const shape = aggregateShape(v6, declaration);
+    if ('status' in shape) return refuse(path, id, shape.message);
+    if (shape.widened) filteredAggregates = true;
+    const lineEntityId = shape.childEntityId;
     const lineEntity = entities.get(lineEntityId);
     if (!lineEntity || lineEntity.lifecycle !== 'active')
       return refuse(
@@ -1626,40 +1885,80 @@ export function bindLineTotals(
         id,
         'A record and the lines it totals have the same company ownership.',
       );
-    const aggregand = fieldOf(lineEntityId, declaration.aggregandFieldId);
-    const aggregandType = aggregand && decimalTypeOf(v6, aggregand);
-    if (
-      !aggregand ||
-      !aggregandType ||
-      (!derivedTargets.has(aggregand.fieldId) &&
-        aggregand.presence !== 'required')
-    )
-      return refuse(
+    const operator = declaration.operator;
+    let precision: number;
+    let resultType: Typed;
+    let aggregandId: string | undefined;
+    if (operator === 'count') {
+      if (declaration.aggregandFieldId !== undefined)
+        return refuse(
+          path,
+          id,
+          'A count counts lines; it names no field to sum.',
+        );
+      precision = String(declaration.maximumLines).length;
+      resultType = {
+        precision,
+        scale: 0,
+        currency: null,
+        unit: null,
+        binding: null,
+      };
+    } else {
+      const aggregand =
+        declaration.aggregandFieldId === undefined
+          ? undefined
+          : fieldOf(lineEntityId, declaration.aggregandFieldId);
+      const aggregandType = aggregand && decimalTypeOf(v6, aggregand);
+      if (
+        !aggregand ||
+        !aggregandType ||
+        (!derivedTargets.has(aggregand.fieldId) &&
+          aggregand.presence !== 'required')
+      )
+        return refuse(
+          path,
+          id,
+          operator === 'sum'
+            ? 'A total sums a derived value or a required stored decimal of its lines.'
+            : 'A smallest or largest value reads a derived value or a required stored decimal of its lines.',
+        );
+      aggregandId = aggregand.fieldId;
+      const stored = storedBindingField(aggregandType.binding);
+      if (
+        stored &&
+        (stored.via.length !== 1 ||
+          stored.via[0] !== declaration.relationId ||
+          fields.get(stored.fieldId)?.entity.targetId !== declaration.entityId)
+      )
+        return refuse(
+          path,
+          id,
+          "A total's amounts read their currency from a field of the totalled record, through the totalled relation.",
+        );
+      const frozen = requireFrozenCurrency(
         path,
         id,
-        'A total sums a derived value or a required stored decimal of its lines.',
+        aggregandType.binding,
+        false,
       );
-    const stored = storedBindingField(aggregandType.binding);
-    if (
-      stored &&
-      (stored.via.length !== 1 ||
-        stored.via[0] !== declaration.relationId ||
-        fields.get(stored.fieldId)?.entity.targetId !== declaration.entityId)
-    )
-      return refuse(
-        path,
-        id,
-        "A total's amounts read their currency from a field of the totalled record, through the totalled relation.",
-      );
-    const frozen = requireFrozenCurrency(
-      path,
-      id,
-      aggregandType.binding,
-      false,
-    );
-    if (frozen) return frozen;
-    const precision =
-      aggregandType.precision + String(declaration.maximumLines).length;
+      if (frozen) return frozen;
+      precision =
+        operator === 'sum'
+          ? aggregandType.precision + String(declaration.maximumLines).length
+          : aggregandType.precision;
+      // At the header, a total's currency is the header field its lines read.
+      const headerCurrency = stored
+        ? `stored:${stored.fieldId}`
+        : aggregandType.currency;
+      resultType = {
+        precision,
+        scale: aggregandType.scale,
+        currency: headerCurrency,
+        unit: aggregandType.unit,
+        binding: headerCurrency,
+      };
+    }
     if (precision > MAXIMUM_ROLLUP_PRECISION)
       return refuse(
         path,
@@ -1678,33 +1977,66 @@ export function bindLineTotals(
         id,
         'A total is read by an active direct get of its record type.',
       );
-    const lineLists = v6.queries.filter(
-      (query) =>
-        query.lifecycle === 'active' &&
-        query.queryType === 'list' &&
-        query.tier === 'q0' &&
-        !('readModel' in query && query.readModel) &&
-        query.sourceEntity.targetId === lineEntityId &&
-        query.selections.some(
-          (selection) => selection.field.targetId === aggregand.fieldId,
-        ),
-    );
-    // The total sums every live line, so the query that authorizes it must
-    // show every live line: a filtered one would let a reader see a sum over
-    // lines no query they hold can show (owner Q4).
-    const lineQuery = lineLists.find(
-      (query) =>
-        inspectPredicateForExecution(query.filter).outcome === 'accepted',
-    );
-    const lineQueryId = lineQuery?.queryId;
-    if (!lineQueryId)
-      return refuse(
-        path,
-        id,
-        lineLists.length > 0
-          ? 'A total is read under an unfiltered list query of its lines, so it never sums a line that query hides.'
-          : "A total is read under its lines' list query, which selects the summed field.",
+    // G13: the filter and the window, over the children's own fields.
+    const childFields = fieldsOfEntity(lineEntityId);
+    let filter: CompiledAggregateFilter | undefined;
+    if (declaration.filter) {
+      const bound = bindAggregateFilter(
+        declaration.filter,
+        childFields,
+        dateTimeFieldIds,
+        (field) => formulaFieldType(field, v6),
       );
+      if (bound.status === 'refused') return refuse(path, id, bound.message);
+      filter = bound.filter;
+    }
+    let window: CompiledAggregateWindow | undefined;
+    if (declaration.window) {
+      const bound = bindAggregateWindow(
+        declaration.window,
+        childFields,
+        fieldsOfEntity(declaration.entityId),
+        dateTimeFieldIds,
+      );
+      if (bound.status === 'refused') return refuse(path, id, bound.message);
+      window = bound.window;
+      // Every get that carries the aggregate selects its window's ends.
+      const ends = [window.from?.fieldId, window.to?.fieldId].filter(
+        (end): end is string => end !== undefined,
+      );
+      if (
+        !v6.queries
+          .filter(
+            (query) =>
+              query.sourceEntity.targetId === declaration.entityId &&
+              readsRollups(query),
+          )
+          .every((query) =>
+            ends.every(
+              (end) =>
+                'selections' in query &&
+                query.selections.some(
+                  (selection) => selection.field.targetId === end,
+                ),
+            ),
+          )
+      )
+        return refuse(
+          path,
+          id,
+          'Every get that reads a windowed total selects the dates its window runs between.',
+        );
+    }
+    // The total counts every live line that passes its filter and window, so
+    // the query that authorizes it must show every live line and every field
+    // it reads (owner Q4; G13: the filter and window fields too).
+    const lineQuery = aggregateReadQuery(
+      v6,
+      lineEntityId,
+      aggregateChildFieldIds(declaration),
+    );
+    if ('status' in lineQuery) return refuse(path, id, lineQuery.message);
+    const lineQueryId = lineQuery.queryId;
     const relations = totalled.get(lineEntityId) ?? [];
     const prior = relations.find(
       (entry) => entry.relationId === declaration.relationId,
@@ -1723,6 +2055,20 @@ export function bindLineTotals(
         }),
       );
       totalled.set(lineEntityId, relations);
+    }
+    // G13: a child's state move can change a filtered count, so a child
+    // transition takes the parent lock too (a widened aggregate only, so
+    // slice-1 releases keep their bytes).
+    if (shape.widened) {
+      const locked = transitionLocked.get(lineEntityId) ?? [];
+      if (!locked.some((entry) => entry.relationId === declaration.relationId))
+        locked.push(
+          Object.freeze({
+            relationId: declaration.relationId,
+            maximumLines: declaration.maximumLines,
+          }),
+        );
+      transitionLocked.set(lineEntityId, locked);
     }
     // A record template creates at most 100 members plus 100 entered lines
     // (record-template-content.ts; the create's templateLines). Template
@@ -1743,28 +2089,21 @@ export function bindLineTotals(
         id,
         'A record template can create up to 200 lines, more than this line maximum.',
       );
-    // At the header, a total's currency is the header field its lines read.
-    const headerCurrency = stored
-      ? `stored:${stored.fieldId}`
-      : aggregandType.currency;
-    rollupTypes.set(id, {
-      entityId: declaration.entityId,
-      precision,
-      scale: aggregandType.scale,
-      currency: headerCurrency,
-      unit: aggregandType.unit,
-      binding: headerCurrency,
-    });
+    rollupTypes.set(id, { entityId: declaration.entityId, ...resultType });
     const list = rollups.get(declaration.entityId) ?? [];
     list.push(
       Object.freeze({
         fieldId: id,
         lineEntityId,
         relationId: declaration.relationId,
-        aggregandFieldId: aggregand.fieldId,
+        ...(aggregandId !== undefined ? { aggregandFieldId: aggregandId } : {}),
         precision,
-        scale: aggregandType.scale,
+        scale: resultType.scale,
         lineQueryId,
+        ...(operator !== 'sum' ? { operator } : {}),
+        ...(shape.source === 'link' ? { source: 'link' as const } : {}),
+        ...(filter ? { filter } : {}),
+        ...(window ? { window } : {}),
       }),
     );
     rollups.set(declaration.entityId, list);
@@ -1995,6 +2334,21 @@ export function bindLineTotals(
       derivedTotals,
       chained,
       dateMaths,
+      transitionLocked: new Map(
+        [...transitionLocked].map(([key, list]) => [
+          key,
+          Object.freeze(
+            [...list].sort((a, b) =>
+              a.relationId < b.relationId
+                ? -1
+                : a.relationId > b.relationId
+                  ? 1
+                  : 0,
+            ),
+          ),
+        ]),
+      ),
+      filteredAggregates,
       declared: true,
     },
   };
@@ -2016,6 +2370,8 @@ export function lineTotalsReaderFloors(
   readonly chained: boolean;
   readonly derivedTotals: boolean;
   readonly dateMaths: boolean;
+  readonly filteredAggregates: boolean;
+  readonly aggregateGates: boolean;
 } | null {
   const bound = bindLineTotals(definition);
   if (bound.status !== 'bound') return null;
@@ -2023,11 +2379,18 @@ export function lineTotalsReaderFloors(
   // X7: date maths in a derived value, or a validation comparing two
   // date-times, takes operation reader 19 (it tops the ladder).
   const dateMaths = binding.dateMaths || comparesDateTimes(definition);
+  // G13: a widened aggregate tops the query ladder (reader 10); it, or a
+  // validation reading any total, tops the operation ladder (reader 20).
+  const aggregateGates =
+    binding.filteredAggregates || validatesAggregates(definition);
   return {
     chained: binding.chained,
     dateMaths,
     derivedTotals: binding.derivedTotals.size > 0,
+    filteredAggregates: binding.filteredAggregates,
+    aggregateGates,
     operation:
+      aggregateGates ||
       dateMaths ||
       binding.derived.size > 0 ||
       binding.createOnly.size > 0 ||
