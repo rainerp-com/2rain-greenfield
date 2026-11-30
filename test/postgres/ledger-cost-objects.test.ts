@@ -1,4 +1,5 @@
 // postgres-suite: postgres-38 (estimate 80 s)
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -163,18 +164,50 @@ test(
               'succeeded',
             );
           }
-          for (const action of ['ready', 'post'])
-            assert.equal(
-              await outcome(
-                world.invoke('bookkeeping_draft_' + action, {
-                  recordId: draft,
-                  expectedRevision: (
-                    await world.read('bookkeeping_draft', draft)
-                  ).revision,
-                }),
-              ),
-              'succeeded',
-            );
+          assert.equal(
+            await outcome(
+              world.invoke('bookkeeping_draft_ready', {
+                recordId: draft,
+                expectedRevision: (await world.read('bookkeeping_draft', draft))
+                  .revision,
+              }),
+            ),
+            'succeeded',
+          );
+          await app.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            async (view) => {
+              const operationId =
+                'northstar.app:operation.bookkeeping_draft_post';
+              const { grant, review } =
+                await app.runtime.operationGateway.prepareIssueConfirmation(
+                  view,
+                  operationId,
+                  draft,
+                  COMPANY,
+                );
+              assert.deepEqual(review.rows, [
+                ['6000', '350.00', '', 'Unit 17'],
+                ['1000', '', '350.00', ''],
+              ]);
+              assert.equal(
+                await outcome(
+                  app.runtime.operationGateway.invoke(
+                    view,
+                    {
+                      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                      operationId,
+                      input: review.input,
+                      idempotencyKey: randomUUID(),
+                      confirmationGrant: grant,
+                    },
+                    app.runtime.operationMediation.issueInvocation(view, 'UI'),
+                  ),
+                ),
+                'succeeded',
+              );
+            },
+          );
           const entry = (
             await client.query<{ entry_id: string }>(
               'SELECT entry_id FROM platform.ledger_entries WHERE record_id=$1',
@@ -239,6 +272,36 @@ test(
                   await report(),
                   { status: 'withheld' },
                   'report disclosed a balance discrepancy',
+                );
+              } finally {
+                await client.query('ROLLBACK');
+              }
+              await client.query('BEGIN');
+              try {
+                await client.query(
+                  `SELECT north_star_internal.ledger_write_entry($1,$2,'manual','{"civil":"2026-03-01"}','CAD',$3,$4,NULL)`,
+                  [
+                    released,
+                    COMPANY,
+                    JSON.stringify([
+                      { accountId: expense, side: 'D', amount: 700 },
+                      { accountId: cash, side: 'C', amount: 700 },
+                    ]),
+                    { operationReceiptId: randomUUID(), entryOrdinal: 1 },
+                  ],
+                );
+                const breakdown = await report();
+                assert.deepEqual(
+                  breakdown.rows
+                    .map((row: { label: string; expenseMinor: string }) => [
+                      row.label,
+                      row.expenseMinor,
+                    ])
+                    .sort(),
+                  [
+                    ['Unassigned', '700'],
+                    ['Unit 17', '35000'],
+                  ].sort(),
                 );
               } finally {
                 await client.query('ROLLBACK');

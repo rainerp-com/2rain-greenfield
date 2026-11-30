@@ -116,7 +116,7 @@ DECLARE
       AND a.account_id IN (SELECT (l->>'accountId')::uuid FROM jsonb_array_elements(lines) l)
     ORDER BY a.account_id FOR SHARE;
   FOR line, n IN SELECT value, ordinality FROM jsonb_array_elements(lines) WITH ORDINALITY LOOP
-    IF jsonb_typeof(line) IS DISTINCT FROM 'object' OR line - ARRAY['accountId','roleId','qualifier','side','amount','costObject'] <> '{}'
+    IF jsonb_typeof(line) IS DISTINCT FROM 'object' OR line - ARRAY['accountId','roleId','qualifier','side','amount','costObject','expectedRoleId'] <> '{}'
       THEN RAISE EXCEPTION 'ledger.invalidEntry'; END IF;
     account := (line->>'accountId')::uuid;
     SELECT a.kind_role_id, a.active, r.role_class, r.control_subledger_id INTO acct
@@ -124,6 +124,8 @@ DECLARE
       WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, account)
       FOR SHARE OF a;
     IF NOT FOUND THEN RAISE EXCEPTION 'ledger.accountUnavailable'; END IF;
+    IF line ? 'expectedRoleId' AND line->>'expectedRoleId' IS DISTINCT FROM acct.kind_role_id
+      THEN RAISE EXCEPTION 'ledger.previewChanged'; END IF;
     -- A withdrawal restores the accounts originally used, even if retired since issue.
     IF NOT acct.active AND original_entry IS NULL THEN RAISE EXCEPTION 'ledger.accountInactive'; END IF;
     IF kind IN ('manual','opening') THEN
@@ -244,53 +246,43 @@ DECLARE catalog jsonb; storage jsonb; BEGIN
   IF binding IS NULL OR header IS NULL OR relation IS NULL OR line IS NULL THEN
     RAISE EXCEPTION 'ledger.bindingUnavailable'; END IF; END $$;
 
-CREATE OR REPLACE FUNCTION platform.ledger_apply_document_post(grant_key uuid, released uuid, expected_fence bigint,
-  operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+-- One economic plan for confirmation and guarded posting. Labels stay outside
+-- the digest. A Ready revision freezes the stored link and the line set.
+CREATE FUNCTION north_star_internal.ledger_manual_plan(released uuid,operation text,company uuid,draft_id uuid,
+  expected_revision bigint,reviewing boolean,OUT revision bigint,OUT currency text,OUT civil text,OUT lines jsonb,
+  OUT rows jsonb,OUT posting_digest text) RETURNS record
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid := north_star_internal.trusted_environment_id();
-  draft_id uuid; invocation uuid; locked text; b record; company uuid; doc record; minor smallint;
-  line jsonb; account uuid; side text; lines jsonb := '[]'; entry uuid; entry_no bigint; changed integer;
-  violated text; cost_link jsonb; source_read jsonb; target_expr text := 'NULL::uuid'; role_class text; member jsonb;
-  state_col text; revision_col text; archived_col text; identity_col text; parent_col text; BEGIN
-  PERFORM north_star_internal.ledger_require_writer();
-  IF jsonb_typeof(input) IS DISTINCT FROM 'object' OR input - 'recordId' - 'expectedRevision' - 'arguments' <> '{}'
-     OR coalesce(input->>'recordId', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-     OR jsonb_typeof(input->'expectedRevision') IS DISTINCT FROM 'number'
-     OR (input->>'expectedRevision') !~ '^[1-9][0-9]{0,17}$'
-     OR (input ? 'arguments' AND input->'arguments' <> '{}') THEN
-    RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
-  draft_id := (input->>'recordId')::uuid;
-  invocation := north_star_internal.ledger_consume_grant(grant_key, 'northstar.ledger:capability.general_ledger',
-    released, expected_fence, operation, request_key, input, channel);
-  -- Lock 1 and 2: the pointer and the policy epoch.
-  PERFORM FROM platform.active_release_pointers p
-    WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (tenant, environment, released, expected_fence) FOR SHARE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.staleRelease'; END IF;
-  locked := platform.lock_current_policy_epoch(tenant, environment);
-  IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || locked THEN
-    RAISE EXCEPTION 'ledger.stalePolicy'; END IF;
-  SELECT * INTO b FROM north_star_internal.ledger_document_binding(released, operation);
+  b record; doc record; minor smallint; line jsonb; account uuid; side text; account_role text;
+  cost_link jsonb; source_read jsonb; target_expr text := 'NULL::uuid'; role_class text; member jsonb;
+  catalog jsonb; storage jsonb; target_sql text; label text; amount_text text;
+  identity_col text; revision_col text; archived_col text; state_col text; parent_col text; BEGIN
+  SELECT * INTO b FROM north_star_internal.ledger_document_binding(released,operation);
   identity_col := b.header#>>'{recordIdentity,column}';
   revision_col := b.header#>>'{optimisticRevision,column}';
   archived_col := b.header#>>'{archive,archivedAtColumn}';
-  state_col := north_star_internal.ledger_bound_column(b.header, b.binding#>>'{state,field}');
+  state_col := north_star_internal.ledger_bound_column(b.header,b.binding#>>'{state,field}');
   parent_col := b.relation#>>'{relationColumn,physicalName}';
-  -- Lock 3: the posted record's header. A line writer holds it FOR SHARE.
-  EXECUTE format('SELECT legal_entity_id FROM north_star_module.%I WHERE tenant_id = $1 AND environment_id = $2'
-      ' AND %I = $3 AND %I IS NULL FOR NO KEY UPDATE',
-      b.header->>'physicalTableName', identity_col, archived_col)
-    INTO company USING tenant, environment, draft_id;
-  IF company IS NULL THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
-  -- Lock 4: authority for the header's stored company, then its master row.
-  IF NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')
-    THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
-  IF north_star_internal.ledger_company_live(company, true) IS NULL THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  lines := '[]'; rows := '[]';
+  IF reviewing THEN
+    IF NOT (b.binding ? 'costObject') OR NOT EXISTS (SELECT FROM platform.active_release_pointers ptr
+      WHERE (ptr.tenant_id,ptr.environment_id,ptr.release_id)=(tenant,environment,released))
+      OR NOT north_star_internal.ledger_may(company,'northstar.ledger:permission.journal_post','northstar.ledger:capability.journal')
+      OR NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
+        'northstar.compiler:projection-family.operation-catalog')->'operations') op WHERE op->>'operationId'=operation
+        AND north_star_internal.ledger_may(company,op->>'permissionId',b.header->>'entityId'))
+      THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+    catalog := north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.query-catalog')->'ledgerCostObjects';
+    storage := north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.storage-target'); END IF;
   IF b.binding ? 'costObject' THEN
     SELECT r INTO STRICT cost_link FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
       'northstar.compiler:projection-family.storage-target')->'relations') r WHERE r->>'relationId'=b.binding#>>'{costObject,relationId}';
-    SELECT v->'read' INTO source_read FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
+    SELECT v INTO source_read FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
       'northstar.compiler:projection-family.query-catalog')#>'{ledgerCostObjects,sources}') v WHERE v->>'operationId'=operation;
-    IF NOT north_star_internal.ledger_may(company,source_read->>'permissionId',source_read->>'resourceId')
+    IF NOT north_star_internal.ledger_may(company,source_read#>>'{read,permissionId}',source_read#>>'{read,resourceId}')
+      THEN RAISE EXCEPTION 'ledger.costObjectUnavailable'; END IF;
+    IF reviewing AND (NOT north_star_internal.ledger_may(company,source_read#>>'{headerRead,permissionId}',source_read#>>'{headerRead,resourceId}')
+        OR NOT north_star_internal.ledger_may(company,source_read#>>'{lineRead,permissionId}',source_read#>>'{lineRead,resourceId}'))
       THEN RAISE EXCEPTION 'ledger.costObjectUnavailable'; END IF;
     target_expr := format('%s.%I',CASE b.binding#>>'{costObject,scope}' WHEN 'header' THEN 'h' ELSE 'l' END,
       cost_link#>>'{relationColumn,physicalName}'); END IF;
@@ -315,7 +307,7 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
     b.header->>'physicalTableName', identity_col, archived_col, target_expr)
     INTO doc USING tenant, environment, draft_id, company;
   IF doc.state IS DISTINCT FROM b.binding#>>'{state,from}' THEN RAISE EXCEPTION 'ledger.notReady'; END IF;
-  IF doc.revision IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN
+  IF expected_revision IS NOT NULL AND doc.revision IS DISTINCT FROM expected_revision THEN
     RAISE EXCEPTION 'ledger.staleRevision'; END IF;
   IF doc.kind = b.binding#>>'{options,opening}' THEN RAISE EXCEPTION 'ledger.openingNotYet'; END IF;
   IF doc.kind IS DISTINCT FROM b.binding#>>'{options,manual}' THEN RAISE EXCEPTION 'ledger.invalidEntry'; END IF;
@@ -324,7 +316,7 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
   IF jsonb_array_length(doc.lines) < 2 OR jsonb_array_length(doc.lines) > 200 THEN
     RAISE EXCEPTION 'ledger.lineCount'; END IF;
   FOR line IN SELECT value FROM jsonb_array_elements(doc.lines) LOOP
-    SELECT a.account_id,r.role_class INTO account,role_class FROM platform.ledger_accounts a
+    SELECT a.account_id,r.role_class,r.role_id INTO account,role_class,account_role FROM platform.ledger_accounts a
       JOIN platform.ledger_core_roles r ON r.role_id=a.kind_role_id
       WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code) = (tenant, environment, company, line->>'account');
     IF NOT FOUND THEN RAISE EXCEPTION 'ledger.accountUnavailable'; END IF;
@@ -338,11 +330,80 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
       IF line->>'target' IS NOT NULL AND (b.binding#>>'{costObject,scope}'='line' OR role_class IN ('income','expense')) THEN
         member := jsonb_build_object('costObject',jsonb_build_object('dimensionId','costObject','entityId',cost_link->>'targetEntityId',
           'recordId',line->>'target')); END IF; END IF;
+    IF reviewing THEN
+      label := CASE WHEN role_class IN ('income','expense') THEN 'Unassigned' ELSE '' END;
+      IF member ? 'costObject' THEN
+        IF role_class NOT IN ('income','expense') THEN RAISE EXCEPTION 'ledger.costObjectRole'; END IF;
+        target_sql := north_star_internal.ledger_cost_target_sql(catalog,storage,company,cost_link->>'targetEntityId');
+        IF target_sql IS NULL THEN RAISE EXCEPTION 'ledger.costObjectUnavailable'; END IF;
+        EXECUTE target_sql INTO label USING tenant,environment,company,(line->>'target')::uuid;
+        IF label IS NULL THEN RAISE EXCEPTION 'ledger.costObjectUnavailable'; END IF; END IF;
+      amount_text := round((line->>'amount')::numeric,minor)::text;
+      rows := rows || jsonb_build_array(jsonb_build_array(line->>'account',
+        CASE side WHEN 'D' THEN amount_text ELSE '' END,CASE side WHEN 'C' THEN amount_text ELSE '' END,label)); END IF;
+    IF cost_link IS NOT NULL THEN member := member || jsonb_build_object('expectedRoleId',account_role); END IF;
     lines := lines || jsonb_build_array(jsonb_build_object('accountId', account, 'side', side,
       'amount', north_star_internal.ledger_minor_units((line->>'amount')::numeric, minor)) || member); END LOOP;
+  revision := doc.revision; currency := doc.currency; civil := doc.civil;
+  IF cost_link IS NOT NULL THEN
+    posting_digest := encode(sha256(convert_to(jsonb_build_array(company,draft_id,revision,civil,currency,lines)::text,'UTF8')),'hex'); END IF;
+  RETURN; END $$;
+
+CREATE FUNCTION platform.ledger_manual_review(released uuid,operation text,company uuid,draft_id uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT jsonb_build_object('revision',p.revision,'currency',p.currency,'date',p.civil,'rows',p.rows,'postingDigest',p.posting_digest)
+    FROM north_star_internal.ledger_manual_plan(released,operation,company,draft_id,NULL,true) p
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.ledger_manual_plan(uuid,text,uuid,uuid,bigint,boolean),
+  platform.ledger_manual_review(uuid,text,uuid,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.ledger_manual_review(uuid,text,uuid,uuid) TO north_star_runtime;
+
+CREATE OR REPLACE FUNCTION platform.ledger_apply_document_post(grant_key uuid, released uuid, expected_fence bigint,
+  operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid := north_star_internal.trusted_environment_id();
+  draft_id uuid; invocation uuid; locked text; b record; company uuid; doc record; entry uuid; entry_no bigint; changed integer;
+  violated text; state_col text; revision_col text; archived_col text; identity_col text; BEGIN
+  PERFORM north_star_internal.ledger_require_writer();
+  IF jsonb_typeof(input) IS DISTINCT FROM 'object' OR input - 'recordId' - 'expectedRevision' - 'arguments' <> '{}'
+     OR coalesce(input->>'recordId', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     OR jsonb_typeof(input->'expectedRevision') IS DISTINCT FROM 'number'
+     OR (input->>'expectedRevision') !~ '^[1-9][0-9]{0,17}$'
+     OR (input ? 'arguments' AND jsonb_typeof(input->'arguments') IS DISTINCT FROM 'object') THEN
+    RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  draft_id := (input->>'recordId')::uuid;
+  invocation := north_star_internal.ledger_consume_grant(grant_key, 'northstar.ledger:capability.general_ledger',
+    released, expected_fence, operation, request_key, input, channel);
+  -- Lock 1 and 2: the pointer and the policy epoch.
+  PERFORM FROM platform.active_release_pointers p
+    WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (tenant, environment, released, expected_fence) FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.staleRelease'; END IF;
+  locked := platform.lock_current_policy_epoch(tenant, environment);
+  IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || locked THEN
+    RAISE EXCEPTION 'ledger.stalePolicy'; END IF;
+  SELECT * INTO b FROM north_star_internal.ledger_document_binding(released, operation);
+  identity_col := b.header#>>'{recordIdentity,column}';
+  revision_col := b.header#>>'{optimisticRevision,column}';
+  archived_col := b.header#>>'{archive,archivedAtColumn}';
+  state_col := north_star_internal.ledger_bound_column(b.header, b.binding#>>'{state,field}');
+  -- Lock 3: the posted record's header. A line writer holds it FOR SHARE.
+  EXECUTE format('SELECT legal_entity_id FROM north_star_module.%I WHERE tenant_id = $1 AND environment_id = $2'
+      ' AND %I = $3 AND %I IS NULL FOR NO KEY UPDATE',
+      b.header->>'physicalTableName', identity_col, archived_col)
+    INTO company USING tenant, environment, draft_id;
+  IF company IS NULL THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  -- Lock 4: authority for the header's stored company, then its master row.
+  IF NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')
+    THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  IF north_star_internal.ledger_company_live(company, true) IS NULL THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  SELECT * INTO doc FROM north_star_internal.ledger_manual_plan(released,operation,company,draft_id,(input->>'expectedRevision')::bigint,false);
+  IF doc.posting_digest IS NOT NULL THEN
+    IF input->'arguments' IS DISTINCT FROM jsonb_build_object('postingDigest',doc.posting_digest)
+      THEN RAISE EXCEPTION 'ledger.previewChanged'; END IF;
+  ELSIF input ? 'arguments' AND input->'arguments' <> '{}' THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   <<journal>> BEGIN
     entry := north_star_internal.ledger_write_entry(released, company, 'manual', jsonb_build_object('civil', doc.civil),
-      doc.currency, lines, jsonb_build_object('operationReceiptId', invocation, 'entryOrdinal', 1,
+      doc.currency, doc.lines, jsonb_build_object('operationReceiptId', invocation, 'entryOrdinal', 1,
         'sourceTypeId', b.header->>'entityId', 'recordId', draft_id, 'sourceHeaderRevision', doc.revision), NULL);
   EXCEPTION WHEN unique_violation THEN
     GET STACKED DIAGNOSTICS violated = CONSTRAINT_NAME;

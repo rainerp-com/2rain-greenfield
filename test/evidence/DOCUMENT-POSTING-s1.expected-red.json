@@ -125,8 +125,8 @@
       "name": "document-post-revision",
       "claim": "The post pins the Ready revision the person confirmed: after a reopen, edit and Ready again, the earlier confirmation refuses (ledger.staleRevision).",
       "file": "db/migrations/0093_ledger_cost_objects.sql",
-      "original": "  IF doc.revision IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN",
-      "replacement": "  IF false AND (input->>'expectedRevision') IS NOT NULL THEN",
+      "original": "IF expected_revision IS NOT NULL AND doc.revision IS DISTINCT FROM expected_revision THEN",
+      "replacement": "IF false AND expected_revision IS NOT NULL THEN",
       "test": {
         "files": ["test/postgres/ledger-document-post.test.ts"]
       },

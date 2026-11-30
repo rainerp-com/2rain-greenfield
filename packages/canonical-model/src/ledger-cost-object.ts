@@ -3,6 +3,14 @@ import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 export const COST_OBJECT_OPERATION_READER = 21;
 export const COST_OBJECT_QUERY_READER = 9;
 
+export function declaresJournalCostObject(op: object): boolean {
+  if (!('documentPosting' in op)) return false;
+  const binding = op.documentPosting;
+  return (
+    typeof binding === 'object' && binding !== null && 'costObject' in binding
+  );
+}
+
 export function hasLedgerCostObjects(revision: unknown): boolean {
   return (
     typeof revision === 'object' &&
@@ -82,6 +90,11 @@ export function ledgerCostObjectCatalog(
         {
           operationId: op.operationId,
           read: read(link?.sourceEntity.targetId),
+          headerRead: read(b.header.entity),
+          lineRead: read(
+            revision.relations.find((r) => r.relationId === b.lines.relation)
+              ?.sourceEntity.targetId,
+          ),
         },
       ];
     }),

@@ -116,7 +116,7 @@ export function documentPostingReleaseProblem(
       costObjects.types.some(
         (t) => !owned(t.entityId) || !t.read?.labelFieldId,
       ) ||
-      costObjects.sources.some((s) => !s.read))
+      costObjects.sources.some((s) => !s.read || !s.headerRead || !s.lineRead))
   )
     return {
       operationId: revision.package.packageId,

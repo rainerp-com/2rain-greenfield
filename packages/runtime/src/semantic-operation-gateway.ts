@@ -1,3 +1,4 @@
+import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
 import {
@@ -381,7 +382,8 @@ export function requiresIssueReview(
   return (
     !!definition &&
     isRegisteredCapabilityOperation(definition) &&
-    (declaresDocumentStock(definition) ||
+    (declaresJournalCostObject(definition) ||
+      declaresDocumentStock(definition) ||
       (!!definition.openItem && isOpenItemIssue(definition.openItem)))
   );
 }
@@ -547,7 +549,8 @@ export class SemanticOperationMediationAuthority {
     }
     if (
       isRegisteredCapabilityOperation(definition) &&
-      declaresDocumentStock(definition) &&
+      (declaresJournalCostObject(definition) ||
+        declaresDocumentStock(definition)) &&
       reviewed !== reviewedGrant
     )
       throw new SemanticOperationConfirmationRequiredError(operationId);
