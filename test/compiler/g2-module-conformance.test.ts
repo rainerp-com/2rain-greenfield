@@ -866,6 +866,14 @@ test('sales compiler scenarios execute input refinements and operation/storage e
         null,
       ),
       salesInputField(
+        'price_source_revision',
+        'integerFieldType',
+        false,
+        null,
+        null,
+        null,
+      ),
+      salesInputField(
         'price_override_actor',
         'textFieldType',
         false,

@@ -61,7 +61,7 @@
       "claim": "The matched list stores the same ISO code as the order.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "          : headerValue(m.headerFieldId);",
-      "replacement": "          : rule.selectionPolicy ? `CASE WHEN ${headerValue(m.headerFieldId)} = 'USD' THEN to_jsonb(${headerValue(m.headerFieldId)}) ->> 'label' ELSE ${headerValue(m.headerFieldId)} END` : headerValue(m.headerFieldId);",
+      "replacement": "          : rule.selectionPolicy ? `CASE WHEN ${headerValue(m.headerFieldId)} = 'USD' THEN 'USD · US dollar' ELSE ${headerValue(m.headerFieldId)} END` : headerValue(m.headerFieldId);",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
@@ -125,6 +125,168 @@
           "file": "test/postgres/price-lists.test.ts",
           "name": "G15 prices and evidence follow the declared sources through the generic record effect",
           "expected": "an existing tie was broken by identity or price"
+        }
+      ]
+    },
+    {
+      "name": "g15-parent-company",
+      "claim": "A released parent in the line’s company refuses despite a draft with the same UUID.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "...(company && target.legalEntity",
+      "replacement": "...(false && company && target.legalEntity",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "line create accepted another company’s draft"
+        }
+      ]
+    },
+    {
+      "name": "g15-retained-floor",
+      "claim": "An existing override must meet the new break’s floor.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "if (winner && (manual || retain))",
+      "replacement": "if (winner && manual)",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "retained override fell below its refreshed floor"
+        }
+      ]
+    },
+    {
+      "name": "g15-scalar-echo",
+      "claim": "Only a deliberate re-entry carries the previous override onto another item.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "old && !changedPrice && !input.explicitlyEntered?.includes(rule.fieldId)",
+      "replacement": "old && !wasOverride && !changedPrice && !input.explicitlyEntered?.includes(rule.fieldId)",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "an importer scalar echo became a new override"
+        }
+      ]
+    },
+    {
+      "name": "g15-picker-intent",
+      "claim": "Replacing the item and preview clears the old price intent before save.",
+      "file": "apps/web/src/editor-controls.ts",
+      "original": "${visible}${intent}</span>",
+      "replacement": "${visible}</span>${intent}",
+      "test": {
+        "files": ["test/postgres/price-picker-browser.test.ts"],
+        "namePattern": "^picking a new item discards the old manual price intent before save$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-picker-browser.test.ts",
+          "name": "picking a new item discards the old manual price intent before save",
+          "expected": "the picker saved its stale preview as a manual override"
+        }
+      ]
+    },
+    {
+      "name": "g15-overlap-isolation",
+      "claim": "An overlapping snapshot writer cannot commit using an earlier view.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "if (isolation.rows[0]?.transaction_isolation !== 'read committed')",
+      "replacement": "if (false && isolation.rows[0]?.transaction_isolation !== 'read committed')",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "snapshot isolation admitted two overlapping writes"
+        }
+      ]
+    },
+    {
+      "name": "g15-deferred-overlap",
+      "claim": "Progress floor updates validate the physical image before commit.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "                await validateSelectionSources(\n                  client,\n                  currentStorage,\n                  currentEntity,",
+      "replacement": "                if (!writeSource) await validateSelectionSources(\n                  client,\n                  currentStorage,\n                  currentEntity,",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^a deferred progress source update checks the stored dated entry and rolls back its receipt$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "a deferred progress source update checks the stored dated entry and rolls back its receipt",
+          "expected": "deferred update admitted overlapping validity"
+        }
+      ]
+    },
+    {
+      "name": "g15-default-civil-day",
+      "claim": "The untouched preview and saved order use the company day at the request instant.",
+      "file": "apps/web/src/document-editor.ts",
+      "original": "declaredDefault(field, new Date(calendar.day + 'T00:00:00Z'))",
+      "replacement": "declaredDefault(field, now)",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "saved order lost its company civil day"
+        }
+      ]
+    },
+    {
+      "name": "g15-frozen-output",
+      "claim": "Rules writing one frozen field must agree on its source.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      owned.add(policy.frozenDateFieldId);",
+      "replacement": "      // Omit the reservation of the frozen output.",
+      "test": {
+        "files": ["test/unit/resolved-values.test.ts"],
+        "namePattern": "^pricing rules may share a frozen date only when they read the same header date$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/resolved-values.test.ts",
+          "name": "pricing rules may share a frozen date only when they read the same header date",
+          "expected": "conflicting header dates shared a frozen output"
+        }
+      ]
+    },
+    {
+      "name": "g15-source-revision",
+      "claim": "Released lines preserve the price and exact winning revision.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "patch[policy.sourceRevisionFieldId] = winner?.revision ?? null;",
+      "replacement": "patch[policy.sourceRevisionFieldId] = null;",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "released line lost its winning source revision"
         }
       ]
     }

@@ -294,6 +294,7 @@ export async function startComposedApplication(
       runtime.entry,
       {
         applicationExtension: COMPOSED_APPLICATION_SURFACE_RUNTIME_EXTENSION,
+        companyCivilDay: runtime.companyCivilDay,
         addresses: runtime.addresses,
         recordTemplates: runtime.recordTemplates,
         draftRecordTemplate: async (binding, request) =>

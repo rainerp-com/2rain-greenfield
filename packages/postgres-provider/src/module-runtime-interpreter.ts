@@ -1122,8 +1122,8 @@ export class PostgresModuleRuntimeInterpreter
                 currentEntity,
                 expandAddressInputs(currentEntity, preparation.input),
               );
-              const write = () =>
-                executeMutationOnClient(
+              const write = async () => {
+                const stored = await executeMutationOnClient(
                   client,
                   currentStorage,
                   currentEntity,
@@ -1131,6 +1131,15 @@ export class PostgresModuleRuntimeInterpreter
                   expanded,
                   request.readBackDefinition.selections,
                 );
+                await validateSelectionSources(
+                  client,
+                  currentStorage,
+                  currentEntity,
+                  dated,
+                  input.recordId,
+                );
+                return stored;
+              };
               // The source floor needs the accepted receipt before the real
               // UPDATE. Project precisely the row that receipt will return
               // with the physical table's types and the usual read mapping.
@@ -1144,13 +1153,7 @@ export class PostgresModuleRuntimeInterpreter
                     request.readBackDefinition.selections,
                   )
                 : await write();
-              await validateSelectionSources(
-                client,
-                currentStorage,
-                currentEntity,
-                dated,
-                input.recordId,
-              );
+
               const memberRows: Record<string, string> = {};
               if (selection && surface) {
                 const body = selection.binding.body;
@@ -1237,7 +1240,6 @@ export class PostgresModuleRuntimeInterpreter
                     line,
                     derivedSeed.input,
                     request.parentGuards,
-                    request.view.projections.operation.payload,
                   );
                   await validateSelectionSources(
                     client,
@@ -1325,7 +1327,6 @@ export class PostgresModuleRuntimeInterpreter
                       line,
                       derivedSeed.input,
                       request.parentGuards,
-                      request.view.projections.operation.payload,
                     );
                     await validateSelectionSources(
                       client,
@@ -1890,7 +1891,7 @@ async function freezeSelectionHeader(
 /** Source edits are infrequent. Serialize edits of this rule in the tenant
  * environment, then check the newly live image in a separate READ COMMITTED
  * statement. A list activation or assignment can introduce a tie too. */
-async function validateSelectionSources(
+export async function validateSelectionSources(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,
@@ -1903,6 +1904,13 @@ async function validateSelectionSources(
     const table = requiredEntity(storage, rule.tables.entityId);
     const assign = requiredEntity(storage, rule.tables.assignment.entityId);
     if (![row, table, assign].includes(entity)) continue;
+    const isolation = await client.query('SHOW transaction_isolation');
+    if (isolation.rows[0]?.transaction_isolation !== 'read committed')
+      throw failure(
+        'MODULE_RESOLVED_VALUE_ISOLATION',
+        'Dated source writes require READ COMMITTED.',
+        rule.fieldId,
+      );
     await client.query(
       `SELECT pg_advisory_xact_lock(hashtextextended(north_star_internal.trusted_tenant_id()::text || '/' ||
       north_star_internal.trusted_environment_id()::text || '/' || $1::text, 0))`,
@@ -2147,12 +2155,12 @@ export async function readResolvedValue(
     : `t.${column(table, rule.tables.rankFieldId)} DESC, t.${pk(table)}, r.${column(rows, rule.rows.minimumFieldId)} DESC, r.${column(rows, rule.rows.valueFieldId)}, r.${pk(rows)} LIMIT 1`;
   const sql = `WITH h AS (SELECT * FROM ${from(header)} h WHERE ${live(header, 'h')}
                            AND h.${pk(header)} = ${parentId} FOR NO KEY UPDATE)
-    SELECT candidate.value::text AS ranked, candidate.source_id, candidate.table_id,
-           ${fallback}::text AS fallback, f.${pk(ref)} AS fallback_id, ${restricted} AS restricted, ${asOf ?? 'true'} IS NOT NULL AS dated
+    SELECT candidate.value::text AS ranked, candidate.source_id, candidate.source_revision, candidate.table_id,
+           ${fallback}::text AS fallback, f.${pk(ref)} AS fallback_id, f.${quoted(ref.optimisticRevision.column)}::text AS fallback_revision, ${restricted} AS restricted, ${asOf ?? 'true'} IS NOT NULL AS dated
       FROM h JOIN ${from(ref)} f ON ${live(ref, 'f')} AND f.${pk(ref)}::text = ${bind(selector)}
       ${ownerJoin}
       LEFT JOIN LATERAL (
-        SELECT r.${column(rows, rule.rows.valueFieldId)} AS value, r.${pk(rows)} AS source_id, t.${pk(table)} AS table_id
+        SELECT r.${column(rows, rule.rows.valueFieldId)} AS value, r.${pk(rows)} AS source_id, r.${quoted(rows.optimisticRevision.column)}::text AS source_revision, t.${pk(table)} AS table_id
           FROM ${from(table)} t JOIN ${from(rows)} r ON r.${fk(rule.rows.relationId)} = t.${pk(table)}
          WHERE ${live(table, 't')} AND ${live(rows, 'r')}
            ${matches.map((m) => 'AND ' + m).join(' ')}
@@ -2202,6 +2210,7 @@ export async function readResolvedValue(
   return {
     value,
     source,
+    revision: String(ranked ? row.source_revision : row.fallback_revision),
     table: ranked ? String(row.table_id) : null,
     basis: ranked ? rule.basis.ranked : rule.basis.fallback,
   };
@@ -2214,6 +2223,9 @@ function resolvedEvidenceFields(rule: CompiledResolvedValue) {
     rule.referenceValueFieldId,
     rule.tableFieldId,
     rule.sourceRowFieldId,
+    ...(rule.selectionPolicy?.sourceRevisionFieldId
+      ? [rule.selectionPolicy.sourceRevisionFieldId]
+      : []),
   ];
 }
 
@@ -2266,22 +2278,17 @@ async function resolveStoredValues(
     const wasOverride = old?.[rule.basisFieldId] === rule.basis.override;
     if (rule.selectionPolicy) {
       const policy = rule.selectionPolicy;
-      if (old && !changedInput && supplied == null) {
-        delete patch[rule.fieldId];
+      const offered =
+        old && !changedPrice && !input.explicitlyEntered?.includes(rule.fieldId)
+          ? null
+          : supplied;
+      if (old && !changedInput && offered == null) {
+        if (supplied == null) delete patch[rule.fieldId];
+        else patch[rule.fieldId] = old[rule.fieldId] ?? null;
         continue;
       }
       const retain =
-        !!old && wasOverride && !changedReference && supplied == null;
-      // Older callers echo the previous automatic value with a new quantity.
-      // Changing a resolver input still takes the new source on that path.
-      const offered =
-        old &&
-        !wasOverride &&
-        changedInput &&
-        !changedPrice &&
-        !input.explicitlyEntered?.includes(rule.fieldId)
-          ? null
-          : supplied;
+        !!old && wasOverride && !changedReference && offered == null;
       const winner = await readResolvedValue(
         client,
         storage,
@@ -2294,26 +2301,30 @@ async function resolveStoredValues(
       );
       patch[rule.tableFieldId] = winner?.table ?? null;
       patch[rule.sourceRowFieldId] = winner?.source ?? null;
+      if (policy.sourceRevisionFieldId)
+        patch[policy.sourceRevisionFieldId] = winner?.revision ?? null;
       patch[rule.referenceValueFieldId] = winner?.value ?? null;
+      const manual = offered != null && !sameDecimal(offered, winner?.value);
+      if (manual) await authorizeOverride(policy.overridePermissionId, company);
+      if (winner && (manual || retain)) {
+        const floor = await client.query<{ below: boolean }>(
+          'SELECT $1::numeric * 100 < $2::numeric * (100 - $3::int) AS below',
+          [
+            retain ? old[rule.fieldId] : offered,
+            winner.value,
+            policy.maximumReductionPercent,
+          ],
+        );
+        if (floor.rows[0]?.below)
+          throw failure(
+            policy.refusals.belowFloor,
+            'The entered value is below the permitted floor.',
+            rule.fieldId,
+          );
+      }
       if (retain) {
         patch[rule.fieldId] = old[rule.fieldId] ?? null;
         continue;
-      }
-      const manual = offered != null && !sameDecimal(offered, winner?.value);
-      if (manual) {
-        await authorizeOverride(policy.overridePermissionId, company);
-        if (winner) {
-          const floor = await client.query<{ below: boolean }>(
-            'SELECT $1::numeric * 100 < $2::numeric * (100 - $3::int) AS below',
-            [offered, winner.value, policy.maximumReductionPercent],
-          );
-          if (floor.rows[0]?.below)
-            throw failure(
-              policy.refusals.belowFloor,
-              'The entered value is below the permitted floor.',
-              rule.fieldId,
-            );
-        }
       }
       patch[rule.fieldId] = manual ? offered : winner!.value;
       patch[rule.basisFieldId] = manual ? rule.basis.override : winner!.basis;
@@ -3164,14 +3175,7 @@ async function executeMutationOnClient(
   const definition = request.definition;
   switch (definition.effect.kind) {
     case 'createRecordEffect':
-      await insertRecord(
-        client,
-        storage,
-        entity,
-        input,
-        request.parentGuards,
-        request.view.projections.operation.payload,
-      );
+      await insertRecord(client, storage, entity, input, request.parentGuards);
       break;
     case 'updateRecordEffect':
       await requireExistingParentGuards(
@@ -3484,7 +3488,6 @@ async function insertRecord(
   entity: StorageEntity,
   input: MutationInput,
   parentGuards: readonly SemanticOperationParentGuard[],
-  catalog: unknown,
 ): Promise<void> {
   const columns = ['tenant_id', 'environment_id', entity.recordIdentity.column];
   const values: unknown[] = [];
@@ -3530,20 +3533,6 @@ async function insertRecord(
   const relationById = new Map(
     relations.map((relation) => [relation.relationId, relation]),
   );
-  const progressRelations = new Set<string>();
-  if (input.systemInput && Object.keys(input.relations).length) {
-    for (const { progress } of parsePinnedOperationCatalog(catalog)) {
-      if (progress?.action !== 'apply') continue;
-      for (const { link, measure } of progress.links) {
-        if (link.targetLineType === entity.entityId) {
-          progressRelations.add(link.sourceRelation);
-          progressRelations.add(link.lineParentRelation);
-        }
-        if (measure.sourceLineType === entity.entityId)
-          progressRelations.add(measure.sourceParentRelation);
-      }
-    }
-  }
   for (const [relationId, recordId] of Object.entries(input.relations).sort(
     compareEntry,
   )) {
@@ -3560,7 +3549,11 @@ async function insertRecord(
       relation,
       recordId,
       parentGuards,
-      progressRelations.has(relationId) ? input.systemInput?.value : undefined,
+      relation.ownership === 'parentScopedChild' ||
+        (entity.legalEntity &&
+          relation.foreignKey.sourceColumns.includes(entity.legalEntity.column))
+        ? input.systemInput?.value
+        : undefined,
     );
     columns.push(relation.relationColumn.physicalName);
     parameters.push(parameter(values, recordId));
@@ -3620,6 +3613,7 @@ async function requireExistingParentGuards(
   for (const relation of relations) {
     const result = await client.query<QueryResultRow>(
       `SELECT ${quoted(relation.relationColumn.physicalName)} AS parent_record_id
+              ${entity.legalEntity ? ', ' + quoted(entity.legalEntity.column) + ' AS company' : ''}
          FROM north_star_module.${quoted(entity.physicalTableName)}
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()
@@ -3641,6 +3635,7 @@ async function requireExistingParentGuards(
       relation,
       requiredUuid(parentRecordId, 'parentRecordId'),
       parentGuards,
+      result.rows[0]?.company,
     );
   }
 }
@@ -3675,6 +3670,7 @@ async function requireParentStates(
     );
   const found = await client.query<QueryResultRow>(
     `SELECT ${quoted(relation.relationColumn.physicalName)} AS parent_record_id
+            ${entity.legalEntity ? ', ' + quoted(entity.legalEntity.column) + ' AS company' : ''}
        FROM north_star_module.${quoted(entity.physicalTableName)}
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
@@ -3694,6 +3690,11 @@ async function requireParentStates(
       header,
       [
         `${quoted(header.recordIdentity.column)} = ${parameter(values, requiredUuid(found.rows[0]!.parent_record_id, 'parentRecordId'))}`,
+        ...(header.legalEntity && entity.legalEntity
+          ? [
+              `${quoted(header.legalEntity.column)} = ${parameter(values, found.rows[0]!.company)}`,
+            ]
+          : []),
       ],
       'LIMIT 1 FOR SHARE',
     ),
@@ -3964,6 +3965,7 @@ async function assertRestorableRelations(
   )) {
     const result = await client.query<QueryResultRow>(
       `SELECT ${quoted(relation.relationColumn.physicalName)} AS target_record_id
+              ${entity.legalEntity ? ', ' + quoted(entity.legalEntity.column) + ' AS company' : ''}
          FROM north_star_module.${quoted(entity.physicalTableName)}
         WHERE ${quoted(entity.recordIdentity.column)} = $1
         LIMIT 1`,
@@ -3983,6 +3985,11 @@ async function assertRestorableRelations(
       relation,
       requiredUuid(targetRecordId, 'targetRecordId'),
       [],
+      relation.ownership === 'parentScopedChild' ||
+        (entity.legalEntity &&
+          relation.foreignKey.sourceColumns.includes(entity.legalEntity.column))
+        ? result.rows[0]?.company
+        : undefined,
     );
   }
 }

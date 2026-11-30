@@ -998,6 +998,7 @@ export function bindLineTotals(
     ...createOnlyIds,
     ...coreWritten.keys(),
   ]);
+  const frozenDateSources = new Map<string, string>();
   const resolvedReads = new Set<string>();
   for (const binding of v6.resolvedValues ?? []) {
     const { entityId, tiers, referenceQueryId } = binding;
@@ -1060,6 +1061,9 @@ export function bindLineTotals(
       binding.basisFieldId,
       binding.actorFieldId,
       binding.sourceRowFieldId,
+      ...(binding.selectionPolicy?.sourceRevisionFieldId
+        ? [binding.selectionPolicy.sourceRevisionFieldId]
+        : []),
       binding.referenceValueFieldId,
       binding.tableFieldId,
     ];
@@ -1152,7 +1156,14 @@ export function bindLineTotals(
         !date(headerId, policy.frozenDateFieldId) ||
         fieldOf(headerId, policy.frozenDateFieldId)?.presence !== 'optional' ||
         policy.frozenDateFieldId === policy.headerDateFieldId ||
-        owned.has(policy.frozenDateFieldId) ||
+        (owned.has(policy.frozenDateFieldId) &&
+          frozenDateSources.get(policy.frozenDateFieldId) !==
+            policy.headerDateFieldId) ||
+        (policy.sourceRevisionFieldId !== undefined &&
+          (fieldOf(entityId, policy.sourceRevisionFieldId)?.fieldType.kind !==
+            'integerFieldType' ||
+            fieldOf(entityId, policy.sourceRevisionFieldId)?.presence !==
+              'optional')) ||
         !validRange(rowId, policy.rowRange) ||
         !validRange(assignmentId, policy.assignmentRange) ||
         fieldOf(policy.companyEntityId, policy.restrictFallbackFieldId)
@@ -1167,6 +1178,8 @@ export function bindLineTotals(
         return invalid(
           'Dated selection requires civil date ranges, a company switch and a declared override permission.',
         );
+      owned.add(policy.frozenDateFieldId);
+      frozenDateSources.set(policy.frozenDateFieldId, policy.headerDateFieldId);
     }
     const match: CompiledResolvedValue['tables']['match'] = [];
     for (const m of tiers.tables.match) {

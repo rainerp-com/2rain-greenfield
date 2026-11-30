@@ -241,10 +241,17 @@ const withDefaults = (
   draft: DraftRow,
   fields: SurfaceDocumentEditor['headerFields'],
   now: Date,
+  calendar?: { fields: ReadonlySet<string>; day: string | undefined },
 ): DraftRow => {
   if (draft.record) return draft;
   for (const field of fields) {
-    const fallback = declaredDefault(field, now);
+    const calendarDefault =
+      calendar?.fields.has(field.fieldId) &&
+      field.defaultDaysFromToday !== undefined;
+    const fallback = calendarDefault
+      ? calendar?.day &&
+        declaredDefault(field, new Date(calendar.day + 'T00:00:00Z'))
+      : declaredDefault(field, now);
     if (fallback !== undefined && draft.values[field.fieldId] === undefined)
       draft.values[field.fieldId] = fallback;
   }
@@ -425,10 +432,36 @@ async function editorResponse(
       statusCode: 422,
     };
   }
+  const lineCreateId = operationFor(
+    view,
+    surfaceFor(surfaces, definition.lineFormSurfaceId),
+    'create',
+  ).operationId;
+  const lineCreate = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((operation) => operation.operationId === lineCreateId);
+  const resolved =
+    lineCreate && 'inputContract' in lineCreate
+      ? (lineCreate.inputContract?.resolvedValues ?? [])
+      : [];
+  const dated = resolved.filter((rule) => rule.selectionPolicy);
   let buffer: Buffer;
   if (submission?.draftSession) {
     buffer = continuation!;
   } else {
+    const datedFields = new Set(
+      dated.map((rule) => rule.selectionPolicy!.headerDateFieldId),
+    );
+    const needsDay =
+      !current &&
+      definition.headerFields.some(
+        (f) =>
+          datedFields.has(f.fieldId) && f.defaultDaysFromToday !== undefined,
+      );
+    const day =
+      needsDay && scope
+        ? await gateways.companyCivilDay?.(view, scope, now)
+        : undefined;
     buffer = {
       id: randomUUID(),
       owner: workspacePrincipalKey(view),
@@ -438,7 +471,10 @@ async function editorResponse(
       recordId,
       openedRecordId: recordId,
       completedLocation: null,
-      header: withDefaults(row(current), definition.headerFields, now),
+      header: withDefaults(row(current), definition.headerFields, now, {
+        fields: datedFields,
+        day,
+      }),
       lines: [],
       pending: null,
       saveThen:
@@ -480,19 +516,6 @@ async function editorResponse(
     else buffer.lines.push(withDefaults(row(), definition.lineFields, now));
     buffers.set(buffer.id, buffer);
   }
-  const lineCreateId = operationFor(
-    view,
-    surfaceFor(surfaces, definition.lineFormSurfaceId),
-    'create',
-  ).operationId;
-  const lineCreate = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  ).find((operation) => operation.operationId === lineCreateId);
-  const resolved =
-    lineCreate && 'inputContract' in lineCreate
-      ? (lineCreate.inputContract?.resolvedValues ?? [])
-      : [];
-  const dated = resolved.filter((rule) => rule.selectionPolicy);
   const manualValue = (draft: DraftRow, id: string) => {
     if (draft.enteredValues?.has(id)) return true;
     const rule = dated.find((r) => r.fieldId === id);
@@ -2353,6 +2376,16 @@ async function editorResponse(
       logicalDateTime: logicalDateTimes.has(field.fieldId),
     };
   };
+  const dependentTarget = (
+    draft: DraftRow,
+    field: SurfaceDocumentEditor['lineFields'][number],
+  ) => {
+    const id = controlId(draft.id, field.fieldId);
+    if (field.reference) return id + '-field';
+    return dated.some((rule) => rule.fieldId === field.fieldId)
+      ? id + '-value'
+      : id;
+  };
   const referenceContext = async (
     base: ReturnType<typeof valueContext>,
     draft: DraftRow,
@@ -2372,9 +2405,7 @@ async function editorResponse(
       seq: buffer.seqs.get(key) ?? 0,
       // A follower that is itself a picker is replaced whole, like its field.
       dependents: dependentsOf(field.fieldId).map((dependent) =>
-        dependent.reference
-          ? `${controlId(draft.id, dependent.fieldId)}-field`
-          : controlId(draft.id, dependent.fieldId),
+        dependentTarget(draft, dependent),
       ),
     };
   };
@@ -2549,7 +2580,7 @@ async function editorResponse(
                 ),
               ]
             : [
-                controlId(draft.id, dependent.fieldId),
+                dependentTarget(draft, dependent),
                 renderValueControl({
                   ...fieldContext(draft, dependent),
                   display: await tableDisplay(dependent, draft),
@@ -3827,6 +3858,9 @@ function plan(
     const computed = new Set(
       dated.flatMap((r) => [
         r.sourceRowFieldId,
+        ...(r.selectionPolicy?.sourceRevisionFieldId
+          ? [r.selectionPolicy.sourceRevisionFieldId]
+          : []),
         r.basisFieldId,
         r.referenceValueFieldId,
         r.tableFieldId,

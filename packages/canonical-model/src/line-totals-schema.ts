@@ -158,6 +158,7 @@ function resolvedValueParts(id: z.ZodType<string>) {
       .strictObject({
         headerDateFieldId: id,
         frozenDateFieldId: id,
+        sourceRevisionFieldId: id.optional(),
         rowRange: range,
         assignmentRange: range,
         companyEntityId: id,

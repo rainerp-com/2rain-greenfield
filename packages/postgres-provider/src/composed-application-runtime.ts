@@ -76,7 +76,11 @@ import {
   type AuthenticatedIdentity,
   type TrustedRequestContext,
 } from '@north-star/runtime';
-import { AuthenticatedRequestRuntimeEntryAdapter } from '@north-star/runtime/request-runtime-view';
+import {
+  type RequestRuntimeView,
+  trustedContextForRequestRuntimeView,
+  AuthenticatedRequestRuntimeEntryAdapter,
+} from '@north-star/runtime/request-runtime-view';
 import pg from 'pg';
 import { meterPoolStatements } from './request-work-meter.js';
 
@@ -91,7 +95,10 @@ import {
   type PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
 import { loadMigrations, runMigrations } from './migrations.js';
-import { type ModuleProviderErrorMapping } from './module-runtime-interpreter.js';
+import {
+  type ModuleProviderErrorMapping,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
 import type { ModuleWriteInvariantProvider } from './module-write-invariants.js';
 import { PostgresModuleStorageMaterializer } from './module-storage-materializer.js';
 import { PostgresReleaseActivationService } from './release-activation-service.js';
@@ -109,6 +116,7 @@ import {
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
 import {
   withReadSnapshot,
+  withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
 import {
@@ -215,6 +223,11 @@ export interface ComposedApplicationRuntime {
   readonly customizationUpgrade: UpgradePreparation | null;
   readonly activeReleaseId: MintedUuid;
   readonly entry: AuthenticatedRequestRuntimeEntryAdapter;
+  companyCivilDay(
+    view: RequestRuntimeView,
+    company: string,
+    instant: Date,
+  ): Promise<string>;
   readonly recordTemplates: RecordTemplateLibrary;
   readonly addresses: AddressGateway;
   readonly documents: DocumentGateway | null;
@@ -528,6 +541,25 @@ export async function createComposedApplicationRuntime(
       operationGateway,
       operationMediation,
       queryGateway,
+      companyCivilDay: (
+        view: RequestRuntimeView,
+        company: string,
+        instant: Date,
+      ) =>
+        withTrustedRequestRead(
+          runtimePool!,
+          trustedContextForRequestRuntimeView(view),
+          (client) =>
+            withModuleRuntimeRole(client, async () => {
+              const result = await client.query<{ day: string | null }>(
+                'SELECT north_star_internal.module_civil_date($1::uuid,$2::timestamptz)::text AS day',
+                [company, instant.toISOString()],
+              );
+              const day = result.rows[0]?.day;
+              if (!day) throw new Error('Company calendar unavailable');
+              return day;
+            }),
+        ),
       readSnapshot: <T>(
         work: (finishReads: () => Promise<void>) => Promise<T>,
         snapshotOptions?: { readonly retry?: boolean },

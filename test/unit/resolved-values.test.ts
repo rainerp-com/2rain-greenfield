@@ -238,3 +238,43 @@ test('dated selection requires native civil bounds, a declared permission and it
     );
   }
 });
+
+test('pricing rules may share a frozen date only when they read the same header date', () => {
+  const source = structuredClone(authored);
+  const first = source.resolvedValues[0];
+  const second = structuredClone(first);
+  const cloneField = (id: string) => {
+    const newId = id + '_other';
+    const field = source.fields.find(
+      (f: { fieldId: string }) => f.fieldId === id,
+    );
+    source.fields.push({
+      ...field,
+      fieldId: newId,
+      orderKey: field.orderKey + 1000,
+    });
+    return newId;
+  };
+  for (const key of [
+    'fieldId',
+    'actorFieldId',
+    'basisFieldId',
+    'referenceValueFieldId',
+    'tableFieldId',
+    'sourceRowFieldId',
+  ])
+    second[key] = cloneField(first[key]);
+  second.selectionPolicy.sourceRevisionFieldId = cloneField(
+    first.selectionPolicy.sourceRevisionFieldId,
+  );
+  source.resolvedValues.push(second);
+  assert.equal(bind(source).status, 'bound');
+  second.selectionPolicy.headerDateFieldId = cloneField(
+    first.selectionPolicy.headerDateFieldId,
+  );
+  assert.equal(
+    bind(source).status,
+    'refused',
+    'conflicting header dates shared a frozen output',
+  );
+});

@@ -10,6 +10,7 @@ import { compileWorkflowUnattendedOperations } from '../../packages/postgres-pro
 import {
   ModuleRuntimeInterpreterError,
   readResolvedValue,
+  validateSelectionSources,
 } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import {
   fulfillmentColumn,
@@ -30,6 +31,7 @@ import {
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
+import { datedProgressApplication } from '../helpers/dated-progress-fixture.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 
 const ns = 'northstar.app';
@@ -49,6 +51,8 @@ async function renderEditor(
   selection?: {
     currency: string;
     quantity: string;
+    now?: Date;
+    saveDefault?: boolean;
     removeSource?: () => Promise<void>;
   },
 ) {
@@ -68,7 +72,13 @@ async function renderEditor(
         surfaces,
         url,
         fixture.scope,
-        { queryGateway, operationGateway, operationMediation },
+        {
+          queryGateway,
+          operationGateway,
+          operationMediation,
+          companyCivilDay: fixture.app.runtime.companyCivilDay,
+          ...(selection?.now && { clock: () => selection.now! }),
+        },
         submission,
       );
       assert.ok(response?.slots, 'the draft editor opened');
@@ -100,6 +110,46 @@ async function renderEditor(
     );
     assert.ok(input, 'previewed unit price');
     const displayed = /value="([^"]+)"/u.exec(input[0])![1]!;
+    if (selection.saveDefault) {
+      const saved = await documentEditor(
+        view,
+        form,
+        surfaces,
+        url,
+        fixture.scope,
+        {
+          queryGateway,
+          operationGateway,
+          operationMediation,
+          companyCivilDay: fixture.app.runtime.companyCivilDay,
+        },
+        {
+          draftSession: hidden('draftSession', preview),
+          draftVersion: hidden('draftVersion', preview),
+          draftAction: 'save',
+        },
+      );
+      assert.equal(saved?.statusCode, 303, saved?.html);
+      const orderId = inputName('sales_order_order_date').split(':')[1];
+      const target = await governedStorageTarget();
+      const entity = (local: string) =>
+        target.entities.find((e) => e.entityId === ns + ':entity.' + local)!;
+      const line = entity('sales_order_line'),
+        head = entity('sales_order');
+      const result = await fixture.pool.query(
+        `SELECT h.${quote(fulfillmentColumn(head, 'sales_order_pricing_date'))}::text AS day,
+          l.${quote(fulfillmentColumn(line, 'sales_order_line_unit_price'))}::text AS price
+         FROM ${fulfillmentTable(head)} h JOIN ${fulfillmentTable(line)} l ON
+           l.${quote(target.relations.find((r) => r.relationId === ns + ':relation.sales_order_line_order')!.relationColumn.physicalName)}=h.record_id
+         WHERE h.record_id=$1 AND h.legal_entity_id=$2 AND l.legal_entity_id=h.legal_entity_id`,
+        [orderId, fixture.scope],
+      );
+      assert.deepEqual(
+        result.rows.map((r) => [r.day, textDecimal(r.price)]),
+        [['2020-04-17', '7']],
+        'saved order lost its company civil day',
+      );
+    }
     if (selection.removeSource) {
       await selection.removeSource();
       const refused = await render({
@@ -380,6 +430,10 @@ test(
       );
       const bulkLine = await create(order.recordId, '12');
       assert.deepEqual(evidence(bulkLine), bulk);
+      assert.match(
+        await renderEditor(fixture),
+        /value="USD"[^>]*>USD · US dollar<\/option>/u,
+      );
       const otherCurrency = await header('USD');
       const exportLine = await create(otherCurrency.recordId, '4');
       assert.deepEqual(
@@ -436,7 +490,16 @@ test(
         manual,
         'override lost its actor, basis or reference price',
       );
+      const atBreak = await create((await header('CAD')).recordId, '12', {
+        unit_price: '10',
+      });
+      await assert.rejects(
+        update(atBreak, { ordered_quantity: '4' }),
+        refused('PRICE_BELOW_FLOOR'),
+        'retained override fell below its refreshed floor',
+      );
       const forged = {
+        price_source_revision: '700',
         price_basis: 'override',
         price_source_row_id: randomUUID(),
         price_override_actor: 'forged',
@@ -529,6 +592,29 @@ test(
         base_unit: 'EA',
         price_cad: '25',
       });
+      const importerOrder = await header('CAD');
+      for (const explicit of [false, true]) {
+        const original = await create(importerOrder.recordId, '4', {
+          unit_price: '30',
+        });
+        const changed = await update(
+          original,
+          {
+            item_id: replacement.recordId,
+            unit_price: explicit ? { enteredValue: '30.00' } : '30.00',
+          },
+          'manager',
+        );
+        assert.deepEqual(
+          evidence(changed).slice(0, 5),
+          explicit
+            ? ['30', 'override', '25', null, replacement.recordId]
+            : ['25', 'item', '25', null, replacement.recordId],
+          'an importer scalar echo became a new override',
+        );
+        if (!explicit)
+          assert.equal(changed.values[field('price_override_actor')], null);
+      }
       for (const price of [undefined, '25.0000', '26']) {
         const original = await create((await header('CAD')).recordId, '4', {
           unit_price: '13',
@@ -571,6 +657,93 @@ test(
       const storage = await governedStorageTarget();
       const entity = (local: string) =>
         storage.entities.find((e) => e.entityId === ns + ':entity.' + local)!;
+      // Both inserts are live in separate transactions. The later writer has already
+      // captured its snapshot before the first commits and releases the rule lock.
+      const raceList = await list('RACE', 'cad', 'inactive', '10', [], []);
+      const racers = await Promise.all([
+        fixture.pool.connect(),
+        fixture.pool.connect(),
+      ]);
+      const raceRow = entity('price_list_entry');
+      const parentColumn = storage.relations.find(
+        (r) => r.relationId === ns + ':relation.price_list_entry_price_list',
+      )!.relationColumn.physicalName;
+      try {
+        const rule = await fixture.app.runtime.entry.run(
+          { headers: {} },
+          async (view) => {
+            const op = parsePinnedOperationCatalog(
+              view.projections.operation.payload,
+            ).find(
+              (o) =>
+                o.operationId === ns + ':operation.sales_order_line_create',
+            )!;
+            assert.ok('inputContract' in op);
+            const r = op.inputContract!.resolvedValues![0]!;
+            return { ...r, selectionPolicy: r.selectionPolicy! };
+          },
+        );
+        const ids = [randomUUID(), randomUUID()];
+        const columns = [
+          'item_id',
+          'minimum_quantity',
+          'unit_price',
+          'valid_from',
+        ].map((n) =>
+          quote(fulfillmentColumn(raceRow, 'price_list_entry_' + n)),
+        );
+        for (const [i, conn] of racers.entries()) {
+          await conn.query(
+            i === 0
+              ? 'BEGIN ISOLATION LEVEL READ COMMITTED'
+              : 'BEGIN ISOLATION LEVEL REPEATABLE READ',
+          );
+          await conn.query(
+            "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+            [
+              fixture.app.runtime.identity.tenantId,
+              fixture.app.runtime.identity.environmentId,
+            ],
+          );
+          await conn.query(
+            `INSERT INTO ${fulfillmentTable(raceRow)} (tenant_id,environment_id,record_id,${quote(parentColumn)},${columns.join(',')})
+            VALUES($1,$2,$3,$4,$5,1,9,$6)`,
+            [
+              fixture.app.runtime.identity.tenantId,
+              fixture.app.runtime.identity.environmentId,
+              ids[i],
+              raceList,
+              fixture.item,
+              i === 0 ? '2020-01-01' : '2020-01-02',
+            ],
+          );
+        }
+        await validateSelectionSources(
+          racers[0]!,
+          storage,
+          raceRow,
+          [rule],
+          ids[0]!,
+        );
+        const later = assert.rejects(
+          validateSelectionSources(
+            racers[1]!,
+            storage,
+            raceRow,
+            [rule],
+            ids[1]!,
+          ),
+          refused('MODULE_RESOLVED_VALUE_ISOLATION'),
+          'snapshot isolation admitted two overlapping writes',
+        );
+        await racers[0]!.query('COMMIT');
+        await later;
+      } finally {
+        for (const conn of racers) {
+          await conn.query('ROLLBACK');
+          conn.release();
+        }
+      }
       const datedList = await list('DATED', 'cad', 'active', '150', [], []);
       const activeDay = '2020-04-17';
       const relation = { price_list: datedList };
@@ -634,6 +807,16 @@ test(
           'instant was not captured as the company civil date',
         );
       }
+      assert.equal(
+        await renderEditor(fixture, undefined, {
+          currency: 'CAD',
+          quantity: '4',
+          now: new Date('2020-04-18T02:00:00Z'),
+          saveDefault: true,
+        }),
+        '7',
+        'the new order preview used the UTC day',
+      );
       const twin = await list(
         'TWIN',
         'cad',
@@ -749,7 +932,7 @@ test(
         'missing-row update stored forged evidence',
       );
       const company = storage.entities.find((e) => e.legalEntityMaster)!;
-      const foreignCompany = randomUUID();
+      const foreignCompany = 'ffffffff-ffff-4fff-bfff-ffffffffffff';
       const foreignOrder = randomUUID();
       await copyRelationFixtureRow(
         fixture.pool,
@@ -771,6 +954,53 @@ test(
           [fulfillmentColumn(entity('sales_order'), 'sales_order_number')]:
             'G15-FOREIGN',
         },
+      );
+      const collision = await header('CAD');
+      const collisionLine = await create(collision.recordId, '1');
+      const lineEntity = entity('sales_order_line');
+      const headerEntity = entity('sales_order');
+      await copyRelationFixtureRow(
+        fixture.pool,
+        headerEntity.physicalTableName,
+        collision.recordId,
+        {
+          legal_entity_id: foreignCompany,
+          [fulfillmentColumn(
+            headerEntity,
+            'derived_state_field.machine.sales_order_lifecycle',
+          )]: ns + ':state.sales_order_released',
+          [fulfillmentColumn(headerEntity, 'sales_order_number')]:
+            'G15-COLLISION',
+        },
+      );
+      const otherLine = randomUUID();
+      await copyRelationFixtureRow(
+        fixture.pool,
+        lineEntity.physicalTableName,
+        collisionLine.recordId,
+        { record_id: otherLine, legal_entity_id: foreignCompany },
+      );
+      await assert.rejects(
+        fixture.create(
+          'sales_order_line',
+          {
+            item_id: fixture.item,
+            unit_id: 'EA',
+            line_number: '2',
+            ordered_quantity: '1',
+          },
+          { order: collision.recordId },
+          true,
+          randomUUID(),
+          foreignCompany,
+        ),
+        refused('MODULE_OPERATION_PRECONDITION_REFUSED'),
+        'line create accepted another company’s draft',
+      );
+      await assert.rejects(
+        update({ recordId: otherLine, revision: 1 }, { ordered_quantity: '2' }),
+        refused('MODULE_OPERATION_PRECONDITION_REFUSED'),
+        'line edit accepted another company’s draft',
       );
       const errors: string[] = [];
       for (const parent of [foreignOrder, randomUUID()]) {
@@ -911,6 +1141,51 @@ test(
       const price = quote(
         fulfillmentColumn(entry, 'price_list_entry_unit_price'),
       );
+      const sourceId = entries.get('WHOLESALE1')!;
+      const beforeEdit = await fixture.invoke('price_list_entry_update', {
+        recordId: sourceId,
+        expectedRevision: 1,
+        patch: { [ns + ':field.price_list_entry_unit_price']: '10' },
+      });
+      assert.equal(beforeEdit.readBack?.revision, 2);
+      const storedSource = async (id: string) => {
+        const line = entity('sales_order_line');
+        const cols = [
+          'unit_price',
+          'price_source_row_id',
+          'price_source_revision',
+        ].map(
+          (n) =>
+            quote(fulfillmentColumn(line, 'sales_order_line_' + n)) + '::text',
+        );
+        return (
+          await fixture.pool.query({
+            text: `SELECT ${cols.join(',')} FROM ${fulfillmentTable(line)} WHERE record_id=$1`,
+            values: [id],
+            rowMode: 'array',
+          })
+        ).rows[0];
+      };
+      const releasedSource = await storedSource(fromForged.recordId);
+      assert.deepEqual(
+        [textDecimal(releasedSource[0]), ...releasedSource.slice(1)],
+        ['11', sourceId, '1'],
+        'released line lost its winning source revision',
+      );
+      const newWinner = await create((await header('CAD')).recordId, '1');
+      assert.deepEqual(
+        [
+          textDecimal(newWinner.values[field('unit_price')]),
+          newWinner.values[field('price_source_revision')],
+        ],
+        ['10', '2'],
+        'new draft did not capture the edited source revision',
+      );
+      await fixture.invoke('price_list_entry_update', {
+        recordId: sourceId,
+        expectedRevision: 2,
+        patch: { [ns + ':field.price_list_entry_unit_price']: '11' },
+      });
       const draft = await header('CAD');
       const untouched = await create(draft.recordId, '1');
       await fixture.pool.query(
@@ -1033,3 +1308,61 @@ test('G15 a Sales line grant is ineligible for unattended creation and the worke
     /new SemanticOperationGateway\(\s*intersection,\s*interpreter,\s*mediation,?\s*\);\s*const result = await gateway.invoke\(/u,
   );
 });
+
+test(
+  'a deferred progress source update checks the stored dated entry and rolls back its receipt',
+  { timeout: 300_000 },
+  async () => {
+    await withOrderEntryFixture(
+      async (f) => {
+        const parent = await f.create('custom_rate_contract', {
+          name: 'Service contract',
+          rank: '1',
+        });
+        const entry = (line: string, start: string, end: string) =>
+          f.create(
+            'custom_rate_contract_lines',
+            {
+              line_number: line,
+              item: f.item,
+              minimum: '1',
+              rate: '15',
+              start,
+              end,
+            },
+            { parent: parent.recordId },
+          );
+        const jan = await entry('1', '2020-01-01', '2020-01-31');
+        await entry('2', '2020-02-01', '2020-02-29');
+        const key = randomUUID();
+        const amend = (end: string) =>
+          f.invoke(
+            'custom_rate_contract_lines_update',
+            {
+              recordId: jan.recordId,
+              expectedRevision: jan.revision,
+              patch: { [ns + ':field.custom_rate_contract_lines_end']: end },
+            },
+            key,
+          );
+        await assert.rejects(
+          amend('2020-02-01'),
+          refused('PRICE_ROW_OVERLAP'),
+          'deferred update admitted overlapping validity',
+        );
+        const accepted = await amend('2020-01-30');
+        assert.equal(accepted.readBack?.revision, jan.revision + 1);
+        assert.equal(
+          accepted.readBack.values[
+            ns + ':field.custom_rate_contract_lines_end'
+          ],
+          '2020-01-30',
+        );
+      },
+      'demo',
+      0,
+      0,
+      datedProgressApplication(),
+    );
+  },
+);

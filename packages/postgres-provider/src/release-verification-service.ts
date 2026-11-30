@@ -2471,6 +2471,9 @@ class SemanticVerificationExecutor {
         r.basisFieldId,
         r.actorFieldId,
         r.sourceRowFieldId,
+        ...(r.selectionPolicy?.sourceRevisionFieldId
+          ? [r.selectionPolicy.sourceRevisionFieldId]
+          : []),
         r.tableFieldId,
         r.referenceValueFieldId,
       ]),

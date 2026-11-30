@@ -82,7 +82,7 @@ test('sales fulfillment metadata is a complete order, reservation and shipment d
   // 14 invoice, 9 invoice-line, 6 payment and 5 credit fields. SALES-EXTRAS
   // adds the price list that priced a line and the order's counter flag.
   // G15 records the pricing date, price basis, source row and override actor.
-  assert.equal(authored.fields.length, 104);
+  assert.equal(authored.fields.length, 105);
   // SALES-PARITY adds sales_order_reopen (ruling F), then the four
   // receivables documents' CRUD and their post and void commands.
   assert.equal(authored.operations.length, 48);

@@ -2848,6 +2848,8 @@ function semanticGateways(
       operationMediation,
     ),
     operationMediation,
+    companyCivilDay: async (_view, _company, now) =>
+      now.toISOString().slice(0, 10),
     queryGateway: new SemanticQueryGateway(policy, executor),
   };
 }
@@ -7646,13 +7648,18 @@ test('Milestone B: reference fields answer in place, bound to their own request 
       assert.deepEqual(s.targets(productChosen), [
         `${s.id(s.line, s.product)}-field`,
         s.id(s.line, `${s.f.ns}:field.sales_order_line_unit_id`),
-        s.id(s.line, `${s.f.ns}:field.sales_order_line_unit_price`),
+        s.id(s.line, `${s.f.ns}:field.sales_order_line_unit_price`) + '-value',
         s.id(s.line, `${s.f.ns}:field.sales_order_line_list_price`),
         // SALES-EXTRAS: the price list that priced it, if one did.
         s.id(s.line, `${s.f.ns}:field.sales_order_line_price_list_id`),
         `${s.id(s.line, `${s.f.ns}:field.sales_order_line_tax_code_id`)}-field`,
         s.id(s.line, `${s.f.ns}:field.sales_order_line_tax_rate_percent`),
       ]);
+      assert.match(
+        productChosen.html,
+        /<template data-fragment-target="([^"]+-unit-price-value)"><span id="\1">(?=[^<]*(?:<[^>]+>)*?)[\s\S]*?data-resolved-input[^>]*>[\s\S]*?name="entered:[^"]+" value=""><\/span><\/template>/u,
+        'the picker left the entered marker outside its replacement',
+      );
       assert.match(productChosen.html, />EA</);
       release();
       const customerLookup = await slowCustomer;

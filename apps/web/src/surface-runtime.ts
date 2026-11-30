@@ -241,6 +241,11 @@ export interface SurfaceRuntimeGateways {
    * Injectable so a test fixes the day; the wall clock when absent.
    */
   readonly clock?: () => Date;
+  readonly companyCivilDay?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+    instant: Date,
+  ) => Promise<string>;
   readonly operationMediation: SemanticOperationMediationAuthority;
   readonly operationGateway: SemanticOperationGateway;
   readonly queryGateway: SemanticQueryGateway;

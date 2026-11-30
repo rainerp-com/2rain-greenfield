@@ -284,11 +284,13 @@ export function renderValueControl(context: RenderContext): string {
     context.resolvedInput && !frozen
       ? `<input type="hidden" form="draft-editor-form" name="entered:${h(name)}" value="">`
       : '';
-  if (!control.storedValueUnavailable)
-    return `${control.html}${intent}${error.html}`;
-  // The typed control cannot display the stored value, so keep it losslessly
-  // rather than let the browser blank it and a later save clear it.
-  return `<input type="text"${shared} name="${h(name)}" value="${h(text(value))}">${intent}<small class="form-unavailable-value">Stored value kept exactly as saved.</small>${error.html}`;
+  // Keep a value the typed control cannot display losslessly.
+  const visible = control.storedValueUnavailable
+    ? `<input type="text"${shared} name="${h(name)}" value="${h(text(value))}"><small class="form-unavailable-value">Stored value kept exactly as saved.</small>`
+    : control.html;
+  return context.resolvedInput
+    ? `<span id="${h(id)}-value">${visible}${intent}</span>${error.html}`
+    : visible + error.html;
 }
 
 interface ReferenceRenderContext extends RenderContext {

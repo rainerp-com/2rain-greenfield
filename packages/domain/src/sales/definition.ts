@@ -168,6 +168,7 @@ function ids(namespace: string) {
         taxCodeId: field('sales_order_line', 'tax_code_id'),
         taxRatePercent: field('sales_order_line', 'tax_rate_percent'),
         priceBasis: field('sales_order_line', 'price_basis'),
+        priceSourceRevision: field('sales_order_line', 'price_source_revision'),
         priceSourceRowId: field('sales_order_line', 'price_source_row_id'),
         priceOverrideActor: field('sales_order_line', 'price_override_actor'),
         priceListId: field('sales_order_line', 'price_list_id'),
@@ -294,6 +295,7 @@ export function salesResolvedValues(
       tiers: priceLists(undefined, true),
       selectionPolicy: {
         headerDateFieldId: `${namespace}:field.sales_order_order_date`,
+        sourceRevisionFieldId: line.priceSourceRevision,
         frozenDateFieldId: `${namespace}:field.sales_order_pricing_date`,
         rowRange: {
           fromFieldId: `${namespace}:field.price_list_entry_valid_from`,
@@ -687,6 +689,15 @@ export function salesModuleDefinition(
         'Price source row',
         120,
         text(80),
+        { optional: true },
+      ),
+      field(
+        definitionIds,
+        entityIds.salesOrderLine,
+        fieldIds.salesOrderLine.priceSourceRevision,
+        'Price source revision',
+        125,
+        integer(),
         { optional: true },
       ),
       field(
