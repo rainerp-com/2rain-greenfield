@@ -5,6 +5,9 @@ import {
   PROGRESS_OPERATION_READER,
   normalizeApplicationPackage,
   progressCatalogMatches,
+  progressReaderCatalogMatches,
+  progressReaderProblem,
+  PROGRESS_QUERY_READER,
 } from '../../packages/canonical-model/src/index.js';
 import { withoutStatedTotal } from '../helpers/without-stated-total.js';
 import { progressFixture } from '../fixtures/progress-quantity.js';
@@ -29,6 +32,7 @@ test('progress binds two leaf documents to a single source measure and fences al
     assert.deepEqual(blocks.map((b) => b.action).sort(), [
       'apply',
       'apply',
+      'floor',
       'floor',
       'floor',
       'undo',
@@ -233,7 +237,7 @@ test('progress refuses unguarded generic writers, counted transitions, non-leaf 
     );
 });
 
-test('a tenant progress declaration compiles both transition seats at the progress operation rung', () => {
+test('a tenant progress declaration compiles the transition seats and scoped reader', () => {
   const authored = withoutStatedTotal(progressFixture());
   const result = compileRental(authored, customPermissionBindings(authored));
   assert.ok(
@@ -246,5 +250,34 @@ test('a tenant progress declaration compiles both transition seats at the progre
   assert.equal(
     catalog?.requiredRuntimeCapability.minimumVersion,
     PROGRESS_OPERATION_READER,
+  );
+  const query = result.bundle.releaseManifest.projections.find((p) =>
+    p.familyId.endsWith('.query-catalog'),
+  );
+  assert.equal(
+    query?.requiredRuntimeCapability.minimumVersion,
+    PROGRESS_QUERY_READER,
+  );
+});
+
+test('the progress reader requires a scoped read for every declared contributor', () => {
+  const authored = progressFixture('Production order', [
+    'Inspection log',
+    'Transfer log',
+  ]);
+  const revision = normalized(authored);
+  assert.equal(progressReaderProblem(revision), undefined);
+  assert.ok(progressReaderCatalogMatches(revision, revision));
+  const reader = authored.queries.find(
+    (q: Authored) =>
+      q.readModel?.capability.targetId ===
+      'northstar.progress:capability.remaining',
+  );
+  const type = authored.progressLinks[1].targetLineType;
+  delete reader.readModel.queries[type];
+  assert.equal(progressReaderProblem(normalized(authored)), reader.queryId);
+  assert.equal(
+    progressReaderCatalogMatches(revision, normalized(authored)),
+    false,
   );
 });

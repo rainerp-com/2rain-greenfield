@@ -1,3 +1,4 @@
+import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
 import { z } from 'zod';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import {
@@ -32,6 +33,9 @@ const BOOKING_READ_CAPABILITIES: Readonly<Record<string, string>> = {
 };
 export const BOOKING_OPERATION_READER = 5;
 export const BOOKING_FULFILMENT_READER = 6;
+/** G19: a class kind or a class command in the operation catalog. It tops the
+ * operation ladder, so a reader below it refuses a class binding by name. */
+export const BOOKING_CLASS_OPERATION_READER = 18;
 const id = z
   .string()
   .max(180)
@@ -57,7 +61,7 @@ const commitment = z.strictObject({
     'changeInterval',
     'setCapacity',
   ]),
-  kind: z.enum(['unit', 'pool']),
+  kind: z.enum(['unit', 'pool', 'class']),
   fulfilmentMode: z.enum(['tracked', 'scheduled']),
   maxBackdateDays: z.int().min(0).max(31),
   holdSeconds: z.int().min(1).max(86400),
@@ -85,9 +89,30 @@ const kit = commitment.extend({
   operation: z.enum(['hold', 'confirm', 'cancel']),
   memberOperations: z.array(id).min(1).max(20),
 });
+/** G19: assign, release or move one place of a class claim; edit stored
+ * membership (owner = the class record); or book a member out for an outage,
+ * releasing the places on it in the same command. */
+const classCommand = commitment.extend({
+  bindingVersion: z.literal('booking.class/v1'),
+  operation: z.enum([
+    'assignUnit',
+    'releaseUnit',
+    'addMember',
+    'removeMember',
+    'recordOutage',
+  ]),
+  kind: z.literal('class'),
+  memberEntity: id,
+  memberReadPermission: id,
+});
 export const BookingOperationBinding = z
-  .discriminatedUnion('bindingVersion', [commitment, fulfilment, kit])
-  .refine((binding) => binding.kind !== 'unit' || binding.scale === 0)
+  .discriminatedUnion('bindingVersion', [
+    commitment,
+    fulfilment,
+    kit,
+    classCommand,
+  ])
+  .refine((binding) => binding.kind === 'pool' || binding.scale === 0)
   .refine(
     (binding) =>
       binding.operation !== 'setCapacity' ||
@@ -96,9 +121,25 @@ export const BookingOperationBinding = z
   );
 export type BookingOperationBinding = z.infer<typeof BookingOperationBinding>;
 
+const classBinding = (binding: unknown) =>
+  typeof binding === 'object' &&
+  binding !== null &&
+  (('kind' in binding && binding.kind === 'class') ||
+    ('bindingVersion' in binding &&
+      binding.bindingVersion === 'booking.class/v1'));
+
+/** A class kind or a class command anywhere in the catalog (G19). */
+export function hasBookingClasses(value: unknown): boolean {
+  return bookingCatalogTerms(value).some(([, binding]) =>
+    classBinding(binding),
+  );
+}
+
 export function bookingReaderFloor(value: unknown): number {
   const bindings = bookingCatalogTerms(value);
   if (!bindings.length) return 0;
+  if (bindings.some(([, binding]) => classBinding(binding)))
+    return BOOKING_CLASS_OPERATION_READER;
   return bindings.some(
     ([, binding]) =>
       typeof binding === 'object' &&
@@ -179,6 +220,7 @@ export function bookingDeclarationProblem(
   pkg: VersionedNormalizedApplicationPackage,
 ): string | undefined {
   const configs = new Map<string, string>();
+  const memberTypes = new Map<string, string>();
   for (const query of pkg.queries) {
     if (
       'readModel' in query &&
@@ -188,6 +230,11 @@ export function bookingDeclarationProblem(
       if (problem) return problem;
       continue;
     }
+    if (
+      'readModel' in query &&
+      query.readModel?.capability.targetId === PROGRESS_REMAINING_CAPABILITY
+    )
+      continue;
     if (
       query.tier === 'q2' &&
       (!('readModel' in query) ||
@@ -275,8 +322,35 @@ export function bookingDeclarationProblem(
       !['update', 'transition'].includes(permission.action)
     )
       return operation.operationId;
+    if (b.bindingVersion === 'booking.class/v1') {
+      const declared = memberTypes.get(b.declarationRevision);
+      if (declared !== undefined && declared !== b.memberEntity)
+        return operation.operationId;
+      memberTypes.set(b.declarationRevision, b.memberEntity);
+      // The member type is an active entity with its own Q0 read, and a
+      // membership edit is owned by the class record itself.
+      if (
+        !pkg.entities.some(
+          (e) => e.entityId === b.memberEntity && e.lifecycle === 'active',
+        ) ||
+        !pkg.queries.some(
+          (q) =>
+            q.lifecycle === 'active' &&
+            q.queryType === 'get' &&
+            q.tier === 'q0' &&
+            q.filter.kind === 'booleanPredicate' &&
+            q.filter.value &&
+            q.sourceEntity.targetId === b.memberEntity &&
+            q.permission.targetId === b.memberReadPermission,
+        ) ||
+        (['addMember', 'removeMember'].includes(b.operation) &&
+          b.ownerEntity !== b.resourceEntity)
+      )
+        return operation.operationId;
+    }
     if (b.bindingVersion === 'booking.kit/v1') {
       if (
+        b.kind === 'class' ||
         new Set(b.memberOperations).size !== b.memberOperations.length ||
         b.memberOperations.some((id) => {
           const member = pkg.operations.find((o) => o.operationId === id);
@@ -286,6 +360,7 @@ export function bookingDeclarationProblem(
             !('booking' in member) ||
             !member.booking ||
             member.booking.bindingVersion !== 'booking.commitment/v1' ||
+            member.booking.kind === 'class' ||
             member.booking.operation !== b.operation
           );
         })
@@ -306,9 +381,13 @@ export function bookingDeclarationProblem(
           : permission.permissionId === steward.permissionId)
       )
         return operation.operationId;
+      // Slice 1 of G19: a class claim is swapped by assignment and is never
+      // imported or corrected by evidence (it has no unit of its own).
       if (
         (b.operation === 'swap' && b.kind !== 'unit') ||
-        (b.operation === 'changeQuantity' && b.kind !== 'pool')
+        (b.operation === 'changeQuantity' && b.kind === 'unit') ||
+        (b.kind === 'class' &&
+          ['correctActuals', 'recordExisting'].includes(b.operation))
       )
         return operation.operationId;
     }
@@ -516,7 +595,13 @@ export function bookingEngineFacts(
   for (const operation of value.operations) {
     if (!record(operation) || operation.lifecycle === 'retired') continue;
     const parsed = BookingOperationBinding.safeParse(operation.booking);
-    if (parsed.success && parsed.data.operation !== 'setCapacity')
+    // Capacity and membership edits are owned by the resource, not a booking owner.
+    if (
+      parsed.success &&
+      !['setCapacity', 'addMember', 'removeMember'].includes(
+        parsed.data.operation,
+      )
+    )
       owners.add(parsed.data.ownerEntity);
   }
   const states = Object.keys(BOOKING_COMMITMENT_VALUES) as CommitmentState[];

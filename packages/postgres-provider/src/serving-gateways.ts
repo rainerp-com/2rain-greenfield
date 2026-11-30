@@ -15,9 +15,11 @@ import {
 } from '../../canonical-model/src/declared-report.js';
 import {
   BOOKING_AVAILABILITY_CAPABILITY,
+  PROGRESS_REMAINING_CAPABILITY,
   BOOKING_USAGE_CAPABILITY,
 } from '@north-star/canonical-model';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
+import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
 import { PostgresAddresses } from './address-geocodes.js';
 import { BILLING_QUOTE_CAPABILITY } from '../../canonical-model/src/billing.js';
@@ -167,6 +169,7 @@ export function composeServingGateways(
     ),
   );
   const readModels = {
+    [PROGRESS_REMAINING_CAPABILITY]: progressRemainingReadModel(runtimePool),
     [BOOKING_USAGE_CAPABILITY]: bookingOwnerUsageReadModel(runtimePool),
     [BOOKING_AVAILABILITY_CAPABILITY]:
       bookingAvailabilityReadModel(runtimePool),

@@ -24,7 +24,10 @@ import {
   type CompileResult,
 } from '../../packages/compiler/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
-import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  parseCompiledApplication,
+  type ParsedRelease,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { withoutCommerceReaders } from './without-stated-total.js';
 import { withoutDocumentPosting } from './without-document-posting.js';
 
@@ -335,6 +338,7 @@ export function rentalContractAuthored(options: RentalOptions = {}): Authored {
 export function compileRental(
   authored: Authored,
   permissionBindings: readonly unknown[] = bindings,
+  predecessor?: ParsedRelease,
 ): CompileResult {
   const authoredPath = resolve('apps/web/release/app.authored.json');
   const { bootstrap } = parseCompiledApplication(
@@ -355,7 +359,9 @@ export function compileRental(
     {
       kind: 'compilerInput',
       dependencies: [],
-      expectedActiveRelease: expectedActiveReleaseFrom(bootstrap.compiled),
+      expectedActiveRelease: expectedActiveReleaseFrom(
+        (predecessor ?? bootstrap).compiled,
+      ),
       limits: { ...DEFAULT_COMPILER_LIMITS },
       normalizedDefinitionBytes,
       profile: {
@@ -380,11 +386,12 @@ export function compileRental(
 export function rentalApplication(
   authored: Authored,
   permissionBindings: readonly unknown[] = bindings,
+  predecessor?: ParsedRelease,
 ) {
   const { bootstrap } = parseCompiledApplication(
     JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
   );
-  const compiled = compileRental(authored, permissionBindings);
+  const compiled = compileRental(authored, permissionBindings, predecessor);
   assert.ok(
     compiled.status === 'compiled',
     JSON.stringify(compiled.status === 'compiled' ? [] : compiled.diagnostics),

@@ -51,6 +51,20 @@ const validationBinding = z.object({
     .min(1)
     .optional(),
   contextDependencies: z.array(z.string()),
+  // X3: a transition guard's TRUE-only policy and its governed file evidence.
+  resultPolicy: z.literal('trueOnly').optional(),
+  evidence: z
+    .array(
+      z.strictObject({
+        fieldId: z.string(),
+        definition: z.strictObject({
+          fields: z.array(z.unknown()).length(1),
+          categories: z.array(z.unknown()),
+        }),
+      }),
+    )
+    .min(1)
+    .optional(),
 });
 
 const validationProjection = z
@@ -69,10 +83,12 @@ export function parseFormulaValidationBindings(
   payload: unknown,
 ): readonly BoundFormulaValidation[] {
   return (validationProjection.parse(payload).bindings ?? []).map(
-    ({ watchedRelationIds, paths, ...binding }) => ({
+    ({ watchedRelationIds, paths, resultPolicy, evidence, ...binding }) => ({
       ...binding,
       ...(watchedRelationIds ? { watchedRelationIds } : {}),
       ...(paths ? { paths } : {}),
+      ...(resultPolicy ? { resultPolicy } : {}),
+      ...(evidence ? { evidence } : {}),
     }),
   );
 }

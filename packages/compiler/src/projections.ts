@@ -16,6 +16,8 @@ import {
   declaresDatedResolution,
   DATED_RESOLUTION_OPERATION_READER,
   RESOLVED_VALUE_OPERATION_READER,
+  DATE_MATHS_OPERATION_READER,
+  comparesDateTimes,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
@@ -25,7 +27,11 @@ import {
   type CompiledDerivedField,
   type CompiledTotalledRelation,
 } from '../../canonical-model/src/line-totals.js';
-import { zeroComparesStoredMoney } from '../../canonical-model/src/formula-validation-bindings.js';
+import {
+  hasTransitionGuards,
+  TRANSITION_GUARD_OPERATION_READER,
+  zeroComparesStoredMoney,
+} from '../../canonical-model/src/formula-validation-bindings.js';
 import {
   bindOpenItems,
   declaresOpenItems,
@@ -84,6 +90,8 @@ import {
   type BoardSource,
   type SurfaceBoard,
   bookingReaderFloor,
+  BOOKING_CLASS_OPERATION_READER,
+  hasBookingClasses,
   LAYOUT_READER,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
@@ -409,6 +417,9 @@ export function lowerBaseProjectionPayloads(
   // reader (TAX-2, an issue's tax block), then the line-transition reader
   // (LINE-ROWS-1), then the document-posting reader (DOCUMENT-POSTING), then
   // the open-item reader (OPEN-ITEM-1).
+  // X3: the transition-guard reader tops it (A11).
+  // G19: a booking class tops the operation ladder.
+  // X7: date maths tops it. Commerce stack: X26, X31 and G15 sit above all.
   const operationFloor = declaresDatedResolution(verificationPackageRevision)
     ? DATED_RESOLUTION_OPERATION_READER
     : declaresStatedTotal(verificationPackageRevision)
@@ -417,36 +428,54 @@ export function lowerBaseProjectionPayloads(
         ? PROGRESS_OPERATION_READER
         : lineTotals.resolved.size
           ? RESOLVED_VALUE_OPERATION_READER
-          : lineTotals.chained
-            ? DERIVED_CHAIN_OPERATION_READER
-            : hasOpenItemPostings(verificationPackageRevision)
-              ? OPEN_ITEM_POSTING_READER
-              : declaresDocumentTaxes(verificationPackageRevision)
-                ? DOCUMENT_TAX_OPERATION_READER
-                : lineTransitionGuards(verificationPackageRevision).size > 0
-                  ? LINE_TRANSITION_OPERATION_READER
-                  : hasDocumentPosting(verificationPackageRevision)
-                    ? DOCUMENT_POSTING_OPERATION_READER
-                    : declaresOpenItems(verificationPackageRevision)
-                      ? OPEN_ITEM_OPERATION_READER
-                      : lineTotals.derived.size ||
-                          lineTotals.createOnly.size ||
-                          lineTotals.totalled.size ||
-                          zeroComparesStoredMoney(verificationPackageRevision)
-                        ? LINE_TOTALS_OPERATION_READER
-                        : hasRecordTemplateBinding(verificationPackageRevision)
-                          ? RECORD_TEMPLATE_OPERATION_READER
-                          : hasBookingOperations(verificationPackageRevision)
-                            ? bookingReaderFloor(verificationPackageRevision)
-                            : formulaRules
-                              ? requiredFormulaValidationOperationReader(
-                                  formulaRules.bindings.map(({ rule }) => rule),
+          : lineTotals.dateMaths ||
+              comparesDateTimes(verificationPackageRevision)
+            ? DATE_MATHS_OPERATION_READER
+            : hasBookingClasses(verificationPackageRevision)
+              ? BOOKING_CLASS_OPERATION_READER
+              : hasTransitionGuards(verificationPackageRevision)
+                ? TRANSITION_GUARD_OPERATION_READER
+                : lineTotals.chained
+                  ? DERIVED_CHAIN_OPERATION_READER
+                  : hasOpenItemPostings(verificationPackageRevision)
+                    ? OPEN_ITEM_POSTING_READER
+                    : declaresDocumentTaxes(verificationPackageRevision)
+                      ? DOCUMENT_TAX_OPERATION_READER
+                      : lineTransitionGuards(verificationPackageRevision).size >
+                          0
+                        ? LINE_TRANSITION_OPERATION_READER
+                        : hasDocumentPosting(verificationPackageRevision)
+                          ? DOCUMENT_POSTING_OPERATION_READER
+                          : declaresOpenItems(verificationPackageRevision)
+                            ? OPEN_ITEM_OPERATION_READER
+                            : lineTotals.derived.size ||
+                                lineTotals.createOnly.size ||
+                                lineTotals.totalled.size ||
+                                zeroComparesStoredMoney(
+                                  verificationPackageRevision,
                                 )
-                              : 'operationRoleNarrowings' in
-                                    verificationPackageRevision &&
-                                  verificationPackageRevision.operationRoleNarrowings
-                                ? 2
-                                : 1;
+                              ? LINE_TOTALS_OPERATION_READER
+                              : hasRecordTemplateBinding(
+                                    verificationPackageRevision,
+                                  )
+                                ? RECORD_TEMPLATE_OPERATION_READER
+                                : hasBookingOperations(
+                                      verificationPackageRevision,
+                                    )
+                                  ? bookingReaderFloor(
+                                      verificationPackageRevision,
+                                    )
+                                  : formulaRules
+                                    ? requiredFormulaValidationOperationReader(
+                                        formulaRules.bindings.map(
+                                          ({ rule }) => rule,
+                                        ),
+                                      )
+                                    : 'operationRoleNarrowings' in
+                                          verificationPackageRevision &&
+                                        verificationPackageRevision.operationRoleNarrowings
+                                      ? 2
+                                      : 1;
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
@@ -1155,6 +1184,7 @@ export function lineTotalsOf(
         createOnly: new Map(),
         derivedTotals: new Map(),
         chained: false,
+        dateMaths: false,
         declared: false,
       };
 }

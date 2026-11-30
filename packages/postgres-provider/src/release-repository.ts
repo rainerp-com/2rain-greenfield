@@ -10,6 +10,7 @@ import {
   declaresDatedResolution,
   DATED_RESOLUTION_OPERATION_READER,
   RESOLVED_VALUE_OPERATION_READER,
+  DATE_MATHS_OPERATION_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
@@ -32,6 +33,11 @@ import {
   PROGRESS_OPERATION_READER,
   progressCatalogMatches,
 } from '../../canonical-model/src/progress.js';
+import {
+  PROGRESS_QUERY_READER,
+  declaresProgressReader,
+  progressReaderCatalogMatches,
+} from '../../canonical-model/src/progress-reader.js';
 import {
   LINE_TRANSITION_OPERATION_READER,
   lineTransitionGuards,
@@ -88,6 +94,8 @@ import {
   hasBookingAvailability,
   hasBookingUsage,
   bookingReaderFloor,
+  BOOKING_CLASS_OPERATION_READER,
+  hasBookingClasses,
   bookingCatalogTerms,
   bookingUsageCatalogTerms,
   bookingDeclarationProblem,
@@ -141,7 +149,11 @@ import {
   parseCalculatedDisplayProjection,
   projectCalculatedDisplay,
 } from '../../canonical-model/src/calculated-display-projection.js';
-import { bindLiteralValidation } from '../../canonical-model/src/formula-validation-bindings.js';
+import {
+  bindLiteralValidation,
+  hasTransitionGuards,
+  TRANSITION_GUARD_OPERATION_READER,
+} from '../../canonical-model/src/formula-validation-bindings.js';
 import { parseFormulaValidationBindings } from '../../canonical-model/src/formula-validation-projection.js';
 import {
   LITERAL_VALIDATION_OPERATION_READER,
@@ -1184,6 +1196,10 @@ function verifyCompiledRelease(
       PROJECTION_FAMILY_IDS.operationCatalog,
     );
     if (
+      !progressReaderCatalogMatches(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        documentPostingPayloads.get(PROJECTION_FAMILY_IDS.queryCatalog),
+      ) ||
       !progressCatalogMatches(
         layoutDefinition as VersionedNormalizedApplicationPackage,
         catalog,
@@ -1450,6 +1466,7 @@ function verifyFormulaProjectionReference(
           query: false,
           chained: false,
           derivedTotals: false,
+          dateMaths: false,
         };
   // OPEN-ITEM-1: the open-item reader is the operation floor below the
   // document-posting reader.
@@ -1467,6 +1484,10 @@ function verifyFormulaProjectionReference(
     // posting reader, then the document-tax
     // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
     // document-posting reader (DOCUMENT-POSTING).
+    // X3: the transition-guard reader tops the ladder (A11).
+    // G19: a booking class tops the ladder.
+    // X7: date maths tops the ladder.
+    // Commerce stack: X26, X31 and G15 sit above all of these.
     (declaresDatedResolution(normalized)
       ? operationFloor !== DATED_RESOLUTION_OPERATION_READER
       : declaresStatedTotal(normalized)
@@ -1475,54 +1496,64 @@ function verifyFormulaProjectionReference(
           ? operationFloor !== PROGRESS_OPERATION_READER
           : lineTotals.resolved
             ? operationFloor !== RESOLVED_VALUE_OPERATION_READER
-            : lineTotals.chained
-              ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-              : hasOpenItemPostings(normalized)
-                ? operationFloor !== OPEN_ITEM_POSTING_READER
-                : hasDocumentTaxes(normalized)
-                  ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-                  : lineTransitionGuards(
-                        parseNormalizedApplicationPackageJson(
-                          revision.desiredState,
-                        ),
-                      ).size > 0
-                    ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-                    : hasDocumentPosting(normalized)
-                      ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-                      : openItems
-                        ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                        : lineTotals.operation
-                          ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                          : hasRecordTemplateBinding(normalized)
+            : lineTotals.dateMaths
+              ? operationFloor !== DATE_MATHS_OPERATION_READER
+              : hasBookingClasses(normalized)
+                ? operationFloor !== BOOKING_CLASS_OPERATION_READER
+                : hasTransitionGuards(normalized)
+                  ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
+                  : lineTotals.chained
+                    ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+                    : hasOpenItemPostings(normalized)
+                      ? operationFloor !== OPEN_ITEM_POSTING_READER
+                      : hasDocumentTaxes(normalized)
+                        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+                        : lineTransitionGuards(
+                              parseNormalizedApplicationPackageJson(
+                                revision.desiredState,
+                              ),
+                            ).size > 0
+                          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+                          : hasDocumentPosting(normalized)
                             ? operationFloor !==
-                              RECORD_TEMPLATE_OPERATION_READER
-                            : hasBookingOperations(normalized)
-                              ? operationFloor !==
-                                bookingReaderFloor(normalized)
-                              : rules.length
+                              DOCUMENT_POSTING_OPERATION_READER
+                            : openItems
+                              ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                              : lineTotals.operation
                                 ? operationFloor !==
-                                  requiredFormulaValidationOperationReader(
-                                    rules,
-                                  )
-                                : operationFloor >=
-                                  LITERAL_VALIDATION_OPERATION_READER) ||
+                                  LINE_TOTALS_OPERATION_READER
+                                : hasRecordTemplateBinding(normalized)
+                                  ? operationFloor !==
+                                    RECORD_TEMPLATE_OPERATION_READER
+                                  : hasBookingOperations(normalized)
+                                    ? operationFloor !==
+                                      bookingReaderFloor(normalized)
+                                    : rules.length
+                                      ? operationFloor !==
+                                        requiredFormulaValidationOperationReader(
+                                          rules,
+                                        )
+                                      : operationFloor >=
+                                        LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     // X12: the derived-total reader tops it.
-    (lineTotals.derivedTotals
-      ? queryFloor !== DERIVED_TOTAL_QUERY_READER
-      : hasBookingAvailability(normalized)
-        ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
-        : lineTotals.query
-          ? queryFloor !== ROLLUP_QUERY_READER
-          : declaresOptionalReadModelDependency(
-                isRecord(normalized) ? normalized.queries : undefined,
-              )
-            ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
-            : hasBookingUsage(normalized)
-              ? queryFloor !== BOOKING_USAGE_QUERY_READER
-              : displays.length
-                ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
-                : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
+    (declaresProgressReader(normalized)
+      ? queryFloor !== PROGRESS_QUERY_READER
+      : lineTotals.derivedTotals
+        ? queryFloor !== DERIVED_TOTAL_QUERY_READER
+        : hasBookingAvailability(normalized)
+          ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
+          : lineTotals.query
+            ? queryFloor !== ROLLUP_QUERY_READER
+            : declaresOptionalReadModelDependency(
+                  isRecord(normalized) ? normalized.queries : undefined,
+                )
+              ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
+              : hasBookingUsage(normalized)
+                ? queryFloor !== BOOKING_USAGE_QUERY_READER
+                : displays.length
+                  ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
+                  : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
     (declaring &&
       (reference?.instanceId !==
         `${declaring.package.namespace}:projection.formula-rule` ||
@@ -2120,6 +2151,7 @@ function lineTotalsFloors(
   readonly query: boolean;
   readonly chained: boolean;
   readonly derivedTotals: boolean;
+  readonly dateMaths: boolean;
 } {
   const floors = lineTotalsReaderFloors(definition);
   if (!floors)

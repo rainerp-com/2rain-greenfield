@@ -251,8 +251,14 @@ test(
             'succeeded',
             JSON.stringify(northLine),
           );
-          const refusedLine = (company: string, parent: string) =>
-            createLine(company, parent, {
+          // Naming South, the company policy refuses; naming North under
+          // South's order, the parent link refuses it as an unknown id (G16
+          // A3/N1: the header is looked up in the writer's company).
+          for (const [company, code] of [
+            [south, 'SEMANTIC_OPERATION_POLICY_DENIED'],
+            [COMPANY, 'MODULE_RELATION_TARGET_NOT_FOUND'],
+          ] as const) {
+            const crossedWrite = await createLine(company, southern, {
               number: '4',
               task: 'Crossed line',
               rate: '1',
@@ -261,16 +267,50 @@ test(
               (error: Error & { code?: string }) =>
                 `${String(error.code)} ${error.message}`,
             );
-          assert.match(
-            await refusedLine(south, southern),
-            /^SEMANTIC_OPERATION_POLICY_DENIED /u,
-          );
-          const missingParent = await refusedLine(COMPANY, randomUUID());
+            assert.match(
+              crossedWrite,
+              new RegExp(`^${code} `, 'u'),
+              `a North line was written under South's order (${company})`,
+            );
+          }
+          // G16 A3/N1 no-oracle proof: South's order id and an id no record
+          // has give the byte-identical refusal (code, link, message, details).
+          const refusal = (parent: string) =>
+            createLine(COMPANY, parent, {
+              number: '5',
+              task: 'Crossed line',
+              rate: '1',
+            }).then(
+              (result) => `accepted ${JSON.stringify(result)}`,
+              (
+                error: Error & {
+                  code?: string;
+                  subjectId?: string | null;
+                  details?: unknown;
+                },
+              ) =>
+                JSON.stringify([
+                  error.code,
+                  error.subjectId,
+                  error.message,
+                  error.details ?? null,
+                ]),
+            );
+          const foreignRefusal = await refusal(southern);
           assert.equal(
-            missingParent,
-            'MODULE_RELATION_TARGET_NOT_FOUND relation target was not found',
+            foreignRefusal,
+            await refusal(randomUUID()),
+            "South's order id is told apart from an unknown id",
           );
-          assert.equal(await refusedLine(COMPANY, southern), missingParent);
+          assert.deepEqual(
+            (JSON.parse(foreignRefusal) as unknown[]).slice(0, 3),
+            [
+              'MODULE_RELATION_TARGET_NOT_FOUND',
+              `${ns}:relation.custom_work_order_lines_parent`,
+              'relation target was not found',
+            ],
+            `the refusal names the parent link: ${foreignRefusal}`,
+          );
 
           // Reading: the work order's page lists its lines with the header's
           // code, and only North's.

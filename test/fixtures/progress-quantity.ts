@@ -106,5 +106,57 @@ export function progressFixture(
       undoTransition: ns + ':transition.' + key + '_reopen',
     };
   });
+  const get = (type: string) =>
+    authored.queries.find(
+      (q: Authored) =>
+        q.sourceEntity.targetId === type && q.queryType === 'get',
+    );
+  const detail = get(sourceLine);
+  const key = local(source) + '_remaining';
+  const scopeId = ns + ':parameter.' + key + '_legal_entity_scope';
+  const capability = 'northstar.progress:capability.remaining';
+  authored.capabilityRequirements.push({
+    ...authored.capabilityRequirements[0],
+    capabilityId: capability,
+    declaredEffects: ['read'],
+  });
+  authored.queries.push({
+    ...structuredClone(detail),
+    queryId: ns + ':query.' + key,
+    tier: 'q2',
+    parameters: detail.parameters.map((p: Authored) => ({
+      ...p,
+      parameterId: scopeId,
+    })),
+    legalEntityScope: {
+      ...detail.legalEntityScope,
+      operand: { ...detail.legalEntityScope.operand, parameterId: scopeId },
+    },
+    selections: detail.selections.map((s: Authored, i: number) => ({
+      ...s,
+      selectionId: ns + ':selection.' + key + '_' + String(i),
+    })),
+    readModel: {
+      capability: {
+        kind: 'capabilityReference',
+        schemaVersion: 'v6',
+        targetId: capability,
+      },
+      binding: measure.id,
+      queries: Object.fromEntries(
+        [source, ...targets]
+          .flatMap((label) => [entity(label), entity(label) + '_lines'])
+          .map((type) => [
+            type,
+            {
+              kind: 'queryReference',
+              schemaVersion: 'v6',
+              targetId: get(type).queryId,
+            },
+          ]),
+      ),
+      resultFields: { progress: ns + ':field.' + key },
+    },
+  });
   return authored;
 }

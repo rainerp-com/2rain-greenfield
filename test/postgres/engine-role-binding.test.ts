@@ -419,6 +419,7 @@ test(
                 await assert.rejects(line(parent, { company: companyB }), {
                   code: 'MODULE_RELATION_TARGET_NOT_FOUND',
                   message: 'relation target was not found',
+                  subjectId: PARENT,
                 });
               }
             },

@@ -4,7 +4,7 @@ import { type ProgressOperation } from './progress-schema.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
 export { ProgressOperation } from './progress-schema.js';
-export const PROGRESS_OPERATION_READER = 18;
+export const PROGRESS_OPERATION_READER = 21;
 
 type Revision = VersionedNormalizedApplicationPackage;
 type Binding =
@@ -120,7 +120,11 @@ export function bindProgress(
         op.lifecycle !== 'active' ||
         (op.effect.kind !== 'updateRecordEffect' &&
           op.effect.kind !== 'archiveRecordEffect') ||
-        op.effect.entity.targetId !== measure.sourceLineType
+        (op.effect.entity.targetId !== measure.sourceLineType &&
+          !(
+            op.effect.kind === 'archiveRecordEffect' &&
+            op.effect.entity.targetId === parent.targetEntity.targetId
+          ))
       )
         continue;
       const block = operations.get(op.operationId);
@@ -266,7 +270,7 @@ export function bindProgress(
     }
   }
   const governedTypes = new Set([
-    ...measures.map((m) => m.sourceLineType),
+    ...sourceTypes,
     ...links.flatMap((l) => [l.targetHeaderType, l.targetLineType]),
   ]);
   for (const op of revision.operations) {
@@ -308,7 +312,16 @@ function matchesProgressEffect(
     return (
       (effect.kind === 'updateRecordEffect' ||
         effect.kind === 'archiveRecordEffect') &&
-      block.measures.every((measure) => measure.sourceLineType === owner)
+      block.measures.every(
+        (measure) =>
+          measure.sourceLineType === owner ||
+          (effect.kind === 'archiveRecordEffect' &&
+            revision.relations.some(
+              (r) =>
+                r.relationId === measure.sourceParentRelation &&
+                r.targetEntity.targetId === owner,
+            )),
+      )
     );
   if (effect.kind !== 'transitionStateEffect' || !object(effect.transition))
     return false;

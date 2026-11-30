@@ -6,8 +6,8 @@
       "name": "line-totals-s1-derive-on-create",
       "claim": "A line create derives its stored amount before the write, read back by a plain GET.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  if (!derived?.length) return { input, overflow: null };",
-      "replacement": "  if (true) return { input, overflow: null };",
+      "original": "  if (!derived?.length) return { input, overflow: null, zoneMismatch: null };",
+      "replacement": "  if (true) return { input, overflow: null, zoneMismatch: null };",
       "test": {
         "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only$"
@@ -528,7 +528,7 @@
       "name": "line-totals-s1-zero-floor",
       "claim": "A zero comparison alone raises the operation floor (the compiler invariant refuses a lower one).",
       "file": "packages/compiler/src/projections.ts",
-      "original": "    zeroComparesStoredMoney(verificationPackageRevision)",
+      "original": "zeroComparesStoredMoney(\n                                verificationPackageRevision,\n                              )",
       "replacement": "    false",
       "test": {
         "files": ["test/unit/line-totals.test.ts"],
@@ -654,8 +654,8 @@
       "name": "line-totals-s1-header-lock-serializes",
       "claim": "The header lock is FOR NO KEY UPDATE, so two creates at max-1 serialize and one is refused.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        FOR NO KEY UPDATE`,\n      headerValues,",
-      "replacement": "        FOR SHARE`,\n      headerValues,",
+      "original": "        FOR NO KEY UPDATE`,\n      headerScope ? [parentId, company] : [parentId],",
+      "replacement": "        FOR SHARE`,\n      headerScope ? [parentId, company] : [parentId],",
       "test": {
         "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 maximum: a shared contract with unconstrained operands verifies, refuses line N\\+1 on create and restore, and its concurrent line writes serialize without deadlock$"
@@ -960,8 +960,8 @@
       "name": "line-totals-s1-template-member-derive",
       "claim": "A template member line stores its derived amount (the first template insert site writes the derived input).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                    derivedSeed.input,\n                    request.parentGuards,",
-      "replacement": "                    seed,\n                    request.parentGuards,",
+      "original": "                    expandDateTimeInputs(line, derivedSeed.input),\n                    request.parentGuards,",
+      "replacement": "                    expandDateTimeInputs(line, seed),\n                    request.parentGuards,",
       "test": {
         "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 template: a template member line and an entered line each store their derived amount, and the header total is their sum$"
@@ -978,8 +978,8 @@
       "name": "line-totals-s1-template-entered-derive",
       "claim": "An entered line of a template create stores its derived amount (the second template insert site writes the derived input).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                      derivedSeed.input,\n                      request.parentGuards,",
-      "replacement": "                      seed,\n                      request.parentGuards,",
+      "original": "                      expandDateTimeInputs(line, derivedSeed.input),\n                      request.parentGuards,",
+      "replacement": "                      expandDateTimeInputs(line, seed),\n                      request.parentGuards,",
       "test": {
         "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 template: a template member line and an entered line each store their derived amount, and the header total is their sum$"
