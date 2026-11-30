@@ -13,7 +13,7 @@ import {
 } from './line-rows.js';
 import { BillingPlansSchema } from './billing.js';
 import { RecordTemplateBindingSchema } from './record-template.js';
-import { SurfaceMapSchema } from './map-view.js';
+import { SurfaceMapSchema } from './map-schema.js';
 import { SurfaceBoardSchema } from './board.js';
 import { BookingOperationBinding } from './booking.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
@@ -2317,7 +2317,7 @@ export const ReportAgeBandSchema = z.strictObject({
   from: ageDay,
   through: ageDay,
 });
-export const ReportDimensionSchema = z.discriminatedUnion('kind', [
+const reportDimensionV2 = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('direct'), ...fieldPath }),
   z.strictObject({
     kind: z.literal('calendar'),
@@ -2330,6 +2330,15 @@ export const ReportDimensionSchema = z.discriminatedUnion('kind', [
     bands: z.array(ReportAgeBandSchema).min(2).max(12),
     absentLabel: LabelSchema,
   }),
+]);
+const reportLinkDimension = z.strictObject({
+  kind: z.literal('link'),
+  fieldId: CanonicalIdSchema,
+  via: z.tuple([CanonicalIdSchema]),
+});
+export const ReportDimensionSchema = z.discriminatedUnion('kind', [
+  ...reportDimensionV2.options,
+  reportLinkDimension,
 ]);
 export const ReportFilterV2Schema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('equals'), ...fieldPath }),
@@ -2392,7 +2401,7 @@ export const ReportBodyV2Schema = z.strictObject({
     parentRelationId: CanonicalIdSchema.optional(),
   }),
   // A named measure's body has no dimensions; a report has one to four.
-  dimensions: z.array(ReportDimensionSchema).max(4),
+  dimensions: z.array(reportDimensionV2).max(4),
   filters: z.array(ReportFilterV2Schema).max(16),
   measures: z.array(reportMeasureV2).min(1).max(8),
   outputs: reportOutputs,
@@ -2401,9 +2410,14 @@ export const ReportBodyV2Schema = z.strictObject({
     .array(reportField.extend({ via: ReportViaSchema.optional() }))
     .max(64),
 });
+export const ReportBodyV3Schema = ReportBodyV2Schema.extend({
+  version: z.literal('grouped-report/v3'),
+  dimensions: z.array(ReportDimensionSchema).min(1).max(4),
+});
 export const ReportBodySchema = z.discriminatedUnion('version', [
   ReportBodyV1Schema,
   ReportBodyV2Schema,
+  ReportBodyV3Schema,
 ]);
 export const ReportRevisionSchema = z.strictObject({
   reportId: CanonicalIdSchema,
@@ -2430,6 +2444,8 @@ export const MeasureRevisionSchema = z.strictObject({
 export type MeasureRevision = z.infer<typeof MeasureRevisionSchema>;
 export type ReportBodyV1 = z.infer<typeof ReportBodyV1Schema>;
 export type ReportBodyV2 = z.infer<typeof ReportBodyV2Schema>;
+export type ReportBodyV3 = z.infer<typeof ReportBodyV3Schema>;
+export type LinkedReportBody = ReportBodyV2 | ReportBodyV3;
 export type ReportDimension = z.infer<typeof ReportDimensionSchema>;
 export type ReportOperator = z.infer<typeof ReportOperatorSchema>;
 export type ReportLink = z.infer<typeof ReportLinkSchema>;
