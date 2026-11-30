@@ -40,8 +40,8 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 
-// Refresh when assigning the merge rungs.
-const predecessor = 'f980c37c2b41e389c534b15ad2d05854827b3cca';
+// Before X24 joined the commerce stack, this binary read operation 19 and surface 70.
+const predecessor = 'ae53d86c6a62722082f3c579f5c1118ab7e73169';
 const ns = 'northstar.app:';
 const truck = ns + 'entity.custom_truck';
 const link = ns + 'relation.custom_stop_truck';
