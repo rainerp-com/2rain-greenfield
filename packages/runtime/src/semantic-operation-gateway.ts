@@ -75,12 +75,7 @@ export const SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION =
   'northstar.semantic-gateway-policy-evaluator/v1' as const;
 
 export type TrustedInvocationChannel =
-  | 'AGENT'
-  | 'API'
-  | 'IMPORT'
-  | 'SYSTEM'
-  | 'UI'
-  | 'WORKFLOW';
+  'AGENT' | 'API' | 'IMPORT' | 'SYSTEM' | 'UI' | 'WORKFLOW';
 
 export const OPERATION_CATALOG_PAYLOAD_VERSION =
   'northstar.operation-catalog-payload/v0-provisional' as const;
@@ -225,8 +220,7 @@ export interface RegisteredOperationInputContract {
       | 'textFieldType'
       | 'timeFieldType';
     readonly normalization:
-      | 'none'
-      | 'unicodeCaseFoldNoCompatibilityNormalization';
+      'none' | 'unicodeCaseFoldNoCompatibilityNormalization';
     readonly required: boolean;
     readonly temporal: {
       readonly precision: 'millisecond' | 'second' | null;
@@ -866,12 +860,10 @@ export class SemanticOperationGateway {
   constructor(
     private readonly currentPolicy: CurrentPolicyGateway,
     private readonly executor:
-      | SemanticOperationExecutor
-      | undefined = undefined,
+      SemanticOperationExecutor | undefined = undefined,
     private readonly mediation: SemanticOperationMediationAuthority = new SemanticOperationMediationAuthority(),
     private readonly observePredicateReceipt:
-      | ((receipt: PredicateKernelReceipt) => void)
-      | undefined = undefined,
+      ((receipt: PredicateKernelReceipt) => void) | undefined = undefined,
     capabilityExecutors: readonly RegisteredCapabilityOperationExecutor[] = [],
   ) {
     const registrations = new Map<

@@ -1396,8 +1396,7 @@ interface VerificationRowQueryContract extends VerificationQueryContractBase {
 }
 
 type VerificationQueryContract =
-  | VerificationAggregateQueryContract
-  | VerificationRowQueryContract;
+  VerificationAggregateQueryContract | VerificationRowQueryContract;
 
 interface VerificationRelationContract {
   readonly archiveBehavior: string;
@@ -1925,8 +1924,7 @@ class SemanticVerificationExecutor {
 
   async #declaredEvidence(scenario: VerificationScenario, token: string) {
     const invocation = scenario.invocation as
-      | { operation?: { targetId?: string } }
-      | { query?: { targetId?: string } };
+      { operation?: { targetId?: string } } | { query?: { targetId?: string } };
     const queryId = 'query' in invocation ? invocation.query?.targetId : null;
     if (queryId) {
       const query = this.#requiredQuery(queryId);
@@ -2325,8 +2323,7 @@ class SemanticVerificationExecutor {
     record: VerificationRecord,
   ): Promise<{
     readonly included:
-      | SemanticAggregateResultEnvelope
-      | SemanticQueryResultEnvelope;
+      SemanticAggregateResultEnvelope | SemanticQueryResultEnvelope;
     readonly positiveFieldId: string;
     readonly search: VerificationQueryContract;
   }> {

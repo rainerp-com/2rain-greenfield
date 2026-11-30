@@ -232,10 +232,7 @@ interface SnapshotRow {
   artifact_content_hash: string | null;
   artifact_domain_tag: string | null;
   artifact_kind:
-    | 'projectionChunk'
-    | 'projectionManifest'
-    | 'releaseManifest'
-    | null;
+    'projectionChunk' | 'projectionManifest' | 'releaseManifest' | null;
   artifact_media_type: string | null;
   chunk_id: string | null;
   chunk_projection_instance_id: string | null;

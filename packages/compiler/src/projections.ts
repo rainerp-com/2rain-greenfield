@@ -1414,10 +1414,7 @@ function surfaceManifestField(field: NormalizedField): {
   readonly temporal?: {
     readonly precision: 'millisecond' | 'second' | null;
     readonly timezoneSemantics:
-      | 'calendarDate'
-      | 'localWallTime'
-      | 'offsetDateTime'
-      | 'utcInstant';
+      'calendarDate' | 'localWallTime' | 'offsetDateTime' | 'utcInstant';
   };
 } {
   return {
@@ -1960,8 +1957,7 @@ function surfaceManifestPayload(
                 const editor =
                   'documentEditor' in surface
                     ? (surface.documentEditor as
-                        | SurfaceDocumentEditor
-                        | undefined)
+                        SurfaceDocumentEditor | undefined)
                     : undefined;
                 return (
                   list?.searchChildren !== undefined ||
@@ -2034,8 +2030,7 @@ function surfaceManifestPayload(
                           'documentEditor' in surface &&
                           (
                             surface.documentEditor as
-                              | SurfaceDocumentEditor
-                              | undefined
+                              SurfaceDocumentEditor | undefined
                           )?.createValues !== undefined,
                       )
                     ? 16
@@ -2101,8 +2096,7 @@ function surfaceManifestPayload(
                                   const editor =
                                     'documentEditor' in surface
                                       ? (surface.documentEditor as
-                                          | SurfaceDocumentEditor
-                                          | undefined)
+                                          SurfaceDocumentEditor | undefined)
                                       : undefined;
                                   return (
                                     [
@@ -2135,8 +2129,7 @@ function surfaceManifestPayload(
                                       const editor =
                                         'documentEditor' in surface
                                           ? (surface.documentEditor as
-                                              | SurfaceDocumentEditor
-                                              | undefined)
+                                              SurfaceDocumentEditor | undefined)
                                           : undefined;
                                       const composition = compositions.get(
                                         surface.surfaceId,
@@ -2221,8 +2214,7 @@ interface SurfaceNavigationLeaf {
 
 interface SurfaceNavigationGroup {
   readonly children: readonly (
-    | SurfaceNavigationGroup
-    | SurfaceNavigationLeaf
+    SurfaceNavigationGroup | SurfaceNavigationLeaf
   )[];
   readonly icon?: string;
   readonly kind: 'navigationGroup';
