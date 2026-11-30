@@ -1,3 +1,8 @@
+import {
+  hasLineFills,
+  lineFillOperations,
+  LINE_FILL_OPERATION_READER,
+} from '../../canonical-model/src/line-fill.js';
 import { lowerDeclaredReports } from './declared-reports.js';
 import {
   DOCUMENT_TAX_OPERATION_READER,
@@ -410,60 +415,64 @@ export function lowerBaseProjectionPayloads(
   // G19: a booking class tops the operation ladder.
   // X7: date maths (a derived date, date-time or duration, or two
   // date-times compared) tops it.
-  // G13: a widened aggregate or a validation reading a total follows the booking rules.
+  // G13: a widened aggregate or a validation reading a total follows line fill and the booking rules.
   const operationFloor =
     hasBookingEligibility(verificationPackageRevision) ||
     hasBookingResourceBlocks(verificationPackageRevision)
       ? bookingReaderFloor(verificationPackageRevision)
-      : lineTotals.filteredAggregates ||
-          validatesAggregates(verificationPackageRevision)
-        ? FILTERED_AGGREGATE_OPERATION_READER
-        : lineTotals.dateMaths || comparesDateTimes(verificationPackageRevision)
-          ? DATE_MATHS_OPERATION_READER
-          : hasBookingClasses(verificationPackageRevision)
-            ? BOOKING_CLASS_OPERATION_READER
-            : hasTransitionGuards(verificationPackageRevision)
-              ? TRANSITION_GUARD_OPERATION_READER
-              : lineTotals.chained
-                ? DERIVED_CHAIN_OPERATION_READER
-                : hasOpenItemPostings(verificationPackageRevision)
-                  ? OPEN_ITEM_POSTING_READER
-                  : declaresDocumentTaxes(verificationPackageRevision)
-                    ? DOCUMENT_TAX_OPERATION_READER
-                    : lineTransitionGuards(verificationPackageRevision).size > 0
-                      ? LINE_TRANSITION_OPERATION_READER
-                      : hasDocumentPosting(verificationPackageRevision)
-                        ? DOCUMENT_POSTING_OPERATION_READER
-                        : declaresOpenItems(verificationPackageRevision)
-                          ? OPEN_ITEM_OPERATION_READER
-                          : lineTotals.derived.size ||
-                              lineTotals.createOnly.size ||
-                              lineTotals.totalled.size ||
-                              zeroComparesStoredMoney(
-                                verificationPackageRevision,
-                              )
-                            ? LINE_TOTALS_OPERATION_READER
-                            : hasRecordTemplateBinding(
+      : hasLineFills(verificationPackageRevision)
+        ? LINE_FILL_OPERATION_READER
+        : lineTotals.filteredAggregates ||
+            validatesAggregates(verificationPackageRevision)
+          ? FILTERED_AGGREGATE_OPERATION_READER
+          : lineTotals.dateMaths ||
+              comparesDateTimes(verificationPackageRevision)
+            ? DATE_MATHS_OPERATION_READER
+            : hasBookingClasses(verificationPackageRevision)
+              ? BOOKING_CLASS_OPERATION_READER
+              : hasTransitionGuards(verificationPackageRevision)
+                ? TRANSITION_GUARD_OPERATION_READER
+                : lineTotals.chained
+                  ? DERIVED_CHAIN_OPERATION_READER
+                  : hasOpenItemPostings(verificationPackageRevision)
+                    ? OPEN_ITEM_POSTING_READER
+                    : declaresDocumentTaxes(verificationPackageRevision)
+                      ? DOCUMENT_TAX_OPERATION_READER
+                      : lineTransitionGuards(verificationPackageRevision).size >
+                          0
+                        ? LINE_TRANSITION_OPERATION_READER
+                        : hasDocumentPosting(verificationPackageRevision)
+                          ? DOCUMENT_POSTING_OPERATION_READER
+                          : declaresOpenItems(verificationPackageRevision)
+                            ? OPEN_ITEM_OPERATION_READER
+                            : lineTotals.derived.size ||
+                                lineTotals.createOnly.size ||
+                                lineTotals.totalled.size ||
+                                zeroComparesStoredMoney(
                                   verificationPackageRevision,
                                 )
-                              ? RECORD_TEMPLATE_OPERATION_READER
-                              : hasBookingOperations(
+                              ? LINE_TOTALS_OPERATION_READER
+                              : hasRecordTemplateBinding(
                                     verificationPackageRevision,
                                   )
-                                ? bookingReaderFloor(
-                                    verificationPackageRevision,
-                                  )
-                                : formulaRules
-                                  ? requiredFormulaValidationOperationReader(
-                                      formulaRules.bindings.map(
-                                        ({ rule }) => rule,
-                                      ),
+                                ? RECORD_TEMPLATE_OPERATION_READER
+                                : hasBookingOperations(
+                                      verificationPackageRevision,
                                     )
-                                  : 'operationRoleNarrowings' in
-                                        verificationPackageRevision &&
-                                      verificationPackageRevision.operationRoleNarrowings
-                                    ? 2
-                                    : 1;
+                                  ? bookingReaderFloor(
+                                      verificationPackageRevision,
+                                    )
+                                  : formulaRules
+                                    ? requiredFormulaValidationOperationReader(
+                                        formulaRules.bindings.map(
+                                          ({ rule }) => rule,
+                                        ),
+                                      )
+                                    : 'operationRoleNarrowings' in
+                                          verificationPackageRevision &&
+                                        verificationPackageRevision.operationRoleNarrowings
+                                      ? 2
+                                      : 1;
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
@@ -2354,10 +2363,18 @@ function agentDiscoveryPayload(
   return {
     kind: 'agentDiscoveryPayload',
     ...(confirmationRequiredFor.length ? { confirmationRequiredFor } : {}),
-    operations: packageRevision.operations.map((operation) => ({
-      operationId: operation.operationId,
-      readBackQueryId: operation.readBack.targetId,
-    })),
+    operations: [
+      ...packageRevision.operations.map((operation) => ({
+        operationId: operation.operationId,
+        readBackQueryId: operation.readBack.targetId,
+      })),
+      ...lineFillOperations(original).map(
+        ({ operationId, readBackQueryId }) => ({
+          operationId,
+          readBackQueryId,
+        }),
+      ),
+    ],
     queries: packageRevision.queries.map((query) => ({
       fieldIds: [
         ...query.selections.map((selection) => selection.field.targetId),

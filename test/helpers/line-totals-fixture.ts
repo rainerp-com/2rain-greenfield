@@ -380,7 +380,10 @@ export function rentalContractAuthored(options: RentalOptions = {}): Authored {
  * path can declare these keys (ADR-0094 gaps b and c), and the sandbox gate
  * is not what this fixture tests.
  */
-export function compileRental(authored: Authored): CompileResult {
+export function compileRental(
+  authored: Authored,
+  permissionBindings = bindings,
+): CompileResult {
   const authoredPath = resolve('apps/web/release/app.authored.json');
   const { bootstrap } = parseCompiledApplication(
     JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
@@ -413,18 +416,23 @@ export function compileRental(authored: Authored): CompileResult {
       ...acknowledgement,
       evaluatorBindings: [
         ...(acknowledgement.evaluatorBindings ?? []),
-        ...(bindings as NonNullable<typeof acknowledgement.evaluatorBindings>),
+        ...(permissionBindings as NonNullable<
+          typeof acknowledgement.evaluatorBindings
+        >),
       ],
     },
   );
 }
 
 /** The installable compiled application for one fixture package. */
-export function rentalApplication(authored: Authored) {
+export function rentalApplication(
+  authored: Authored,
+  permissionBindings = bindings,
+) {
   const { bootstrap } = parseCompiledApplication(
     JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
   );
-  const compiled = compileRental(authored);
+  const compiled = compileRental(authored, permissionBindings);
   assert.ok(
     compiled.status === 'compiled',
     JSON.stringify(compiled.status === 'compiled' ? [] : compiled.diagnostics),

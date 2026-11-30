@@ -1,4 +1,9 @@
 import {
+  hasLineFills,
+  LINE_FILL_OPERATION_READER,
+  lineFillCatalogMatches,
+} from '../../canonical-model/src/line-fill.js';
+import {
   DOCUMENT_POSTING_OPERATION_READER,
   hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
@@ -976,6 +981,13 @@ function definitionFromSnapshotRows(
   } catch {
     throw malformedProjection('invalid dateTime field declaration');
   }
+  if (
+    !lineFillCatalogMatches(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+    )
+  )
+    throw malformedProjection('Line fill disagrees with its declaration.');
   const templateProblem = recordTemplateDeclarationProblem(
     declarations.definition,
     surface.payload,
@@ -1136,39 +1148,41 @@ function definitionFromSnapshotRows(
   // X3: the transition-guard reader tops the ladder (A11).
   const transitionGuards = hasTransitionGuards(declarations.definition);
   if (
-    // The booking rule readers follow G13's aggregate-gate reader and X7's date maths.
+    // The booking rule readers follow line fill, G13's aggregate-gate reader and X7's date maths.
     hasBookingEligibility(operation.payload) ||
     hasBookingResourceBlocks(operation.payload)
       ? operationFloor !== expectedBookingFloor
-      : lineTotals.aggregateGates
-        ? operationFloor !== FILTERED_AGGREGATE_OPERATION_READER
-        : lineTotals.dateMaths
-          ? operationFloor !== DATE_MATHS_OPERATION_READER
-          : hasBookingClasses(operation.payload)
-            ? operationFloor !== BOOKING_CLASS_OPERATION_READER
-            : transitionGuards
-              ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
-              : // X12: a derived chain's reader is next.
-                lineTotals.chained
-                ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-                : hasOpenItemPostings(declarations.definition)
-                  ? operationFloor !== OPEN_ITEM_POSTING_READER
-                  : documentTaxes
-                    ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-                    : lineTransitions
-                      ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-                      : documentPosting
-                        ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-                        : openItems
-                          ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                          : lineTotals.operation
-                            ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                            : templates
-                              ? operationFloor !==
-                                RECORD_TEMPLATE_OPERATION_READER
-                              : booking
-                                ? operationFloor !== expectedBookingFloor
-                                : operationFloor >= BOOKING_OPERATION_READER
+      : hasLineFills(declarations.definition)
+        ? operationFloor !== LINE_FILL_OPERATION_READER
+        : lineTotals.aggregateGates
+          ? operationFloor !== FILTERED_AGGREGATE_OPERATION_READER
+          : lineTotals.dateMaths
+            ? operationFloor !== DATE_MATHS_OPERATION_READER
+            : hasBookingClasses(operation.payload)
+              ? operationFloor !== BOOKING_CLASS_OPERATION_READER
+              : transitionGuards
+                ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
+                : // X12: a derived chain's reader is next.
+                  lineTotals.chained
+                  ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+                  : hasOpenItemPostings(declarations.definition)
+                    ? operationFloor !== OPEN_ITEM_POSTING_READER
+                    : documentTaxes
+                      ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+                      : lineTransitions
+                        ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+                        : documentPosting
+                          ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                          : openItems
+                            ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                            : lineTotals.operation
+                              ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                              : templates
+                                ? operationFloor !==
+                                  RECORD_TEMPLATE_OPERATION_READER
+                                : booking
+                                  ? operationFloor !== expectedBookingFloor
+                                  : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
@@ -1177,6 +1191,7 @@ function definitionFromSnapshotRows(
     transitionGuards,
     lineTransitions,
     otherFeature:
+      hasLineFills(declarations.definition) ||
       documentPosting ||
       openItems ||
       lineTotals.operation ||
@@ -1237,6 +1252,7 @@ function definitionFromSnapshotRows(
       documentPosting,
       openItems,
       otherFeature:
+        hasLineFills(declarations.definition) ||
         templates ||
         booking ||
         usage ||
@@ -1273,7 +1289,8 @@ function definitionFromSnapshotRows(
       )
         throw new Error('transition guards have no guard binding');
       if (
-        (!lineTransitions &&
+        (!hasLineFills(declarations.definition) &&
+          !lineTransitions &&
           !documentPosting &&
           !openItems &&
           !templates &&
