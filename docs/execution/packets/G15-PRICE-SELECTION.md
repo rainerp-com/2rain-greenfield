@@ -1,4 +1,4 @@
-# G15 price selection, slice 1 · operation rung 20 · no migration
+# G15 price selection, slice 1 · operation rung 24 · no migration
 
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46334393458
 
@@ -16,7 +16,7 @@ D1 and D2 in `resolveStoredValues`. A changed price on an automatic line is comp
 2. The declaration binds a stored decimal to ranked sources and retains the winning row, table, reference amount, basis and override actor. The mixed-feature unit test binds it only on Sales line create/update and removes it with the declaration.
 3. The closed schema has no date operands. Pricing dates belong to s2.
 4. An unpriced GBP line, a malformed numeric value and a failed SQL read refuse. At `4454fb5ef`, p95 across 20 warm PostgreSQL executions on 1.8M entries and two assigned lists was 32.70 ms with shipped indexes and 0.42 ms with a test-only composite index against a proposed 5 ms budget. [Original four-file evidence](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46303132721)
-5. The slice uses operation catalog reader 20 and adds three evidence columns with their grants. It takes no migration number. [Fresh-tenant replay snapshot](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46301395683)
+5. The slice uses operation catalog reader 24 and adds three evidence columns with their grants. It takes no migration number. [Fresh-tenant replay snapshot](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46301395683)
 6. The generic record effect and both template paths resolve before decimal derivation. The worker-verifier test rejects unattended Sales line creation and traces admitted dispatch to the interpreter, per the lead ruling.
 7. The fix-round files run covers every test matching the affected refusal. **Test it yourself** — Change the currency on a draft with a priced line, save its fresh preview, then cross a quantity break. Check the saved source and new price.
 8. All seven mutations failed at their declared assertion and passed after restoration. They preserve SQL parameter bindings. The header-preview control restores the erroneous override, and the quantity control removes override retention. [Original six controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46303136506)

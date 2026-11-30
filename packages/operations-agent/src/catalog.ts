@@ -275,6 +275,8 @@ export function describeEffect(
   const effect = (operation as unknown as { effect?: Record<string, unknown> })
     .effect;
   const name = localName(entity);
+  if ('lineFill' in operation && operation.lineFill)
+    return `adds the reviewed template lines to one ${name} record`;
   switch (effect?.kind) {
     case 'createRecordEffect':
       return `creates one ${name} record (a draft unless its state says otherwise)`;
@@ -441,7 +443,7 @@ export function queryContract(
     type: query.queryType,
     entity: query.sourceEntityId,
     arguments: isAvailabilityQuery(query)
-      ? '{"recordId": "<uuid>", "availability": {"from": "<ISO instant>", "until": "<ISO instant>", "quantity"?: "<decimal, default 1>", "among"?: ["<uuid of another record of this type>", ... up to 15]}} — answers which of these records are free, or how much of a pool remains, for [from, until); a snapshot, not a promise'
+      ? '{"recordId": "<uuid>", "availability": {"from": "<ISO instant>", "until": "<ISO instant>", "quantity"?: "<decimal, default 1>", "work"?: {"operationId": "<hold operation>", "recordId": "<work record UUID>", "companyId"?: "<work read scope UUID>"}, "among"?: ["<uuid of another record of this type>", ... up to 15]}} — answers which of these records are free, or how much of a pool remains, for [from, until); a snapshot, not a promise. Include work when the slot declares eligibility.'
       : (argumentsHelp[query.queryType] ?? '{}'),
     fields: query.selections.map((selection) => selection.fieldId),
     ...(calculatedFields?.length

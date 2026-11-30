@@ -60,6 +60,9 @@ export function startRuntime(
   > = { compiledApplication },
 ) {
   return createComposedApplicationRuntime({
+    // G13 fix round 4: this fixture deployment configures no query policy
+    // narrowing, and says so; a composition left unconfigured fails closed.
+    queryPolicyNarrowing: 'none',
     capabilityOperationExecutorFactories: [
       INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
       RECEIVING_CAPABILITY_EXECUTOR_FACTORY,

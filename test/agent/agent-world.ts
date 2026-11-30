@@ -50,6 +50,7 @@ export function seededId(name: string): string {
 }
 
 export interface AgentWorld {
+  readonly compiledApplication?: unknown;
   readonly runtime: ComposedApplicationRuntime;
   readonly databaseName: string;
   readonly databaseUrl: string;
@@ -81,7 +82,10 @@ export interface AgentWorld {
 
 export interface AgentWorlds {
   /** A fresh, uniquely named copy of the seeded base database. */
-  fresh(name: string): Promise<AgentWorld & { close(): Promise<void> }>;
+  fresh(
+    name: string,
+    compiledApplication?: unknown,
+  ): Promise<AgentWorld & { close(): Promise<void> }>;
 }
 
 const BASE_DATABASE = 'agent_base';
@@ -124,12 +128,13 @@ export async function withAgentWorlds<T>(
         await base.close();
       }
       return run({
-        async fresh(name) {
+        async fresh(name, compiledApplication) {
           const databaseName = `agent_${name.toLowerCase().replaceAll(/[^a-z0-9]+/g, '_')}_${randomUUID().slice(0, 8)}`;
           await pool.query(
             `CREATE DATABASE ${databaseName} TEMPLATE ${BASE_DATABASE}`,
           );
           const runtime = await openComposedApplicationRuntime({
+            compiledApplication,
             databaseUrl: url(databaseName),
             tenantSlug: TENANT_SLUG,
           });
@@ -138,6 +143,7 @@ export async function withAgentWorlds<T>(
           return Object.assign(
             worldOver(runtime, databaseName, url(databaseName), TENANT_SLUG),
             {
+              compiledApplication,
               close: async () => {
                 await runtime.close();
                 await pool.query(

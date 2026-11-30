@@ -89,7 +89,10 @@ import type {
   SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
-import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import type {
+  QueryPolicyNarrowingGateway,
+  SemanticQueryGateway,
+} from '../../runtime/src/semantic-query-gateway.js';
 import {
   capabilityEngineGrants,
   type PostgresCapabilityOperationExecutorFactory,
@@ -176,6 +179,12 @@ export type ComposedApplicationRuntimeOptions = (
    * nothing about whether the real source moves.
    */
   readonly monotonicMilliseconds?: () => number;
+  /**
+   * G13 fix round 2 (B3): the read ingress's query policy narrowing. Fix
+   * round 4: left out it stays unstated (a rule's read of a total fails
+   * closed); `'none'` only when the deployment configures no narrowing.
+   */
+  readonly queryPolicyNarrowing?: QueryPolicyNarrowingGateway | 'none';
   readonly migrationsDirectory: string;
   readonly providerErrorMappings: readonly ModuleProviderErrorMapping[];
   /** Capability-declared write invariants every record writer enforces. */

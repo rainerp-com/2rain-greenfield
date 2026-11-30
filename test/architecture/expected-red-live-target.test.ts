@@ -265,6 +265,7 @@ interface Effect {
   readonly supersedes: string[];
   /** A short description of the statement's object, for messages. */
   readonly object?: string;
+  readonly movedFunction?: { from: string; to: string };
 }
 
 function privilegeKeys(
@@ -449,6 +450,27 @@ export function effect(text: string): Effect {
     const name = unquote(at(match, 1));
     const key = `function ${name}(${signature(balanced(sql, at(match, 0).length - 1).inner)})`;
     return { defines: [key], supersedes: [key], object: key };
+  }
+  if ((match = new RegExp(`^alter function ${NAME}\\s*\\(`, 'u').exec(sql))) {
+    const { inner, close } = balanced(sql, at(match, 0).length - 1);
+    const move = new RegExp(`^ (rename to|set schema) ${NAME};?$`, 'u').exec(
+      sql.slice(close + 1),
+    );
+    if (move) {
+      const name = unquote(at(match, 1));
+      const target = unquote(at(move, 2));
+      const separator = name.lastIndexOf('.');
+      const nextName =
+        move[1] === 'rename to'
+          ? name.slice(0, separator + 1) + target
+          : target + '.' + name.slice(separator + 1);
+      const args = '(' + signature(inner) + ')';
+      return {
+        defines: [],
+        supersedes: [],
+        movedFunction: { from: name + args, to: nextName + args },
+      };
+    }
   }
   if (
     (match =
@@ -704,7 +726,7 @@ export function analyse(
       (statement) => at >= statement.start && at < statement.end,
     );
     const statement = migration.statements[statementIndex];
-    const defines =
+    let defines =
       statement === undefined
         ? []
         : (definesAt(
@@ -723,6 +745,18 @@ export function analyse(
       if (file < fileIndex) continue;
       const from = file === fileIndex ? statementIndex + 1 : 0;
       for (const later of laterMigration.statements.slice(from)) {
+        // PostgreSQL keeps the routine body and its ACL when it moves. A new
+        // routine under the old name cannot supersede either one.
+        const move = later.effect.movedFunction;
+        if (move) {
+          defines = defines.map((key) => {
+            if (key === `function ${move.from}`) return `function ${move.to}`;
+            const prefix = `revoke on-function ${move.from} `;
+            return key.startsWith(prefix)
+              ? `revoke on-function ${move.to} ${key.slice(prefix.length)}`
+              : key;
+          });
+        }
         const hit = later.effect.supersedes.some((key) =>
           defines.some((defined) => covers(key, defined)),
         );
@@ -769,7 +803,7 @@ function repositoryEntries(): ManifestEntry[] {
 }
 
 /** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 355;
+const CLASSIFIED = 373;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -857,6 +891,24 @@ test('a later CREATE OR REPLACE of the same function is refused, naming the rede
   assert.deepEqual(refused(migrations, 'IF amount < 0'), [
     'db/migrations/0002_b.sql',
   ]);
+});
+
+test('a moved function keeps its body through reuse of its name until the moved overload is replaced', () => {
+  const created = base(
+    'CREATE FUNCTION a.f(x int) RETURNS int AS $$ SELECT 101 $$ LANGUAGE sql;',
+  );
+  const check = entry('SELECT 101');
+  const moves =
+    'ALTER FUNCTION a.f(int) SET SCHEMA b; ALTER FUNCTION b.f(int) RENAME TO g; CREATE FUNCTION a.f(x int) RETURNS int AS $$ SELECT 102 $$ LANGUAGE sql;';
+  assert.deepEqual(analyse([created, later(moves)], [check]).offenders, []);
+  const changed = later(
+    moves +
+      ' CREATE OR REPLACE FUNCTION b.g(x int) RETURNS int AS $$ SELECT 103 $$ LANGUAGE sql;',
+  );
+  assert.equal(
+    analyse([created, changed], [check]).offenders[0]?.liveIn,
+    changed.path,
+  );
 });
 
 test('a same-file later redefinition, a DROP FUNCTION and a DROP+CREATE are refused', () => {

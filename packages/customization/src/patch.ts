@@ -25,6 +25,11 @@ import {
   type FormulaValidationRule,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
+import {
+  ResourceBlockPatch,
+  ResourceEligibilityPatch,
+} from './booking-rules.js';
+import { BookingClassPatch } from './booking-class.js';
 import { DocumentTemplateRevisionSchema } from '../../canonical-model/src/document-template-schema.js';
 import {
   DeclareOpenItemApplicationSchema,
@@ -397,6 +402,9 @@ const addRatePlanVersion = z.strictObject({
 });
 
 const ChangeMemberSchema = z.discriminatedUnion('kind', [
+  ResourceBlockPatch,
+  ResourceEligibilityPatch,
+  BookingClassPatch,
   addRatePlanVersion,
   DeclareOpenItemSchema,
   DeclareOpenItemApplicationSchema,
@@ -559,6 +567,9 @@ export type CustomizationPatch =
   SingleCustomizationPatch | z.infer<typeof changeSet>;
 export type CustomizationPatchKind = CustomizationPatch['kind'];
 export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
+  'declareResourceBlock',
+  'declareResourceEligibility',
+  'declareBookingClass',
   'addRatePlanVersion',
   'addDateTimeField',
   'addAddressField',

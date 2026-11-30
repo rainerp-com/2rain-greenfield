@@ -4,7 +4,7 @@ import { type ProgressOperation } from './progress-schema.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
 export { ProgressOperation } from './progress-schema.js';
-export const PROGRESS_OPERATION_READER = 21;
+export const PROGRESS_OPERATION_READER = 25;
 
 type Revision = VersionedNormalizedApplicationPackage;
 type Binding =

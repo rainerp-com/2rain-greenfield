@@ -78,8 +78,8 @@
       "name": "g15-header-change",
       "claim": "Changing a header with priced lines refuses before any customer or currency moves.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "if (live.rowCount)",
-      "replacement": "if (false && live.rowCount)",
+      "original": "if (live.rowCount)\n        throw failure(\n          'MODULE_RESOLUTION_HEADER_LOCKED'",
+      "replacement": "if (false && live.rowCount)\n        throw failure(\n          'MODULE_RESOLUTION_HEADER_LOCKED'",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
@@ -132,8 +132,8 @@
       "name": "g15-parent-company",
       "claim": "A released parent in the line’s company refuses despite a draft with the same UUID.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "...(company && target.legalEntity",
-      "replacement": "...(false && company && target.legalEntity",
+      "original": "`${quoted(targetScope)} = ${parameter(values, sourceCompany)}::uuid`",
+      "replacement": "`${parameter(values, sourceCompany)}::uuid IS NOT NULL`",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
@@ -204,8 +204,8 @@
       "name": "g15-overlap-isolation",
       "claim": "An overlapping snapshot writer cannot commit using an earlier view.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "if (isolation.rows[0]?.transaction_isolation !== 'read committed')",
-      "replacement": "if (false && isolation.rows[0]?.transaction_isolation !== 'read committed')",
+      "original": "if (isolation.rows[0]?.transaction_isolation !== 'read committed')\n      throw failure(\n        'MODULE_RESOLVED_VALUE_ISOLATION'",
+      "replacement": "if (false && isolation.rows[0]?.transaction_isolation !== 'read committed')\n      throw failure(\n        'MODULE_RESOLVED_VALUE_ISOLATION'",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
@@ -431,6 +431,24 @@
           "file": "test/postgres/price-lists.test.ts",
           "name": "a line takes its day when added across Edmonton midnight in either date control",
           "expected": "added line retained the editor opening day"
+        }
+      ]
+    },
+    {
+      "name": "g15-line-fill-resolved-price",
+      "claim": "A line fill that would write a template price into a line with a price resolver cannot compile.",
+      "file": "packages/canonical-model/src/line-fill.ts",
+      "original": "  if (pkg.resolvedValues?.some((rule) => rule.entityId === targetLineEntity))\n    refuse('resolvedPriceTarget');",
+      "replacement": "  // Admit the direct line-fill writer for price-resolved lines.",
+      "test": {
+        "files": ["test/unit/line-fill.test.ts"],
+        "namePattern": "^line fill refuses a target line whose price is resolved$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-fill.test.ts",
+          "name": "line fill refuses a target line whose price is resolved",
+          "expected": "line fill admitted a hand-copied resolved price"
         }
       ]
     }

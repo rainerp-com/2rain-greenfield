@@ -71,6 +71,7 @@ test('an availability get tells the model to send a window and candidates', () =
   const contract = queryContract(catalog, query);
   assert.match(String(contract.arguments), /"availability": \{"from"/u);
   assert.match(String(contract.arguments), /"among"/u);
+  assert.match(String(contract.arguments), /"work"\?: \{"operationId"/u);
   assert.match(String(contract.arguments), /not a promise/u);
 });
 

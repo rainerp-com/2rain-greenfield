@@ -48,6 +48,7 @@ interface Result {
   state: string;
   refused?: string;
   placeId?: string;
+  groupId?: string;
   unitId?: string;
   shortPlaces?: number;
   releasedPlaces?: number;
@@ -60,12 +61,42 @@ interface Entry {
   kind: string;
   available: string;
   fits: boolean;
+  blocked?: boolean;
+  segments?: { remaining: string }[];
   conflict?: boolean;
   limit?: boolean;
   rotating?: boolean;
   classMember?: boolean;
   freeUnits?: { start: string; end: string; free: string }[];
 }
+
+const classEligibilityWait =
+  'eligibility locks unnamed member attributes during class admission';
+const namedEligibility =
+  'eligibility rechecks a waiting hold against the committed candidate';
+const scopedEligibility =
+  'eligibility reads require the work grant in its own company';
+const relatedEligibility =
+  'eligibility offers use only live related records in the work company';
+const classEligibility =
+  'eligibility preserves a separate candidate set for each class promise';
+const statusRace = 'a hold waiting on a status write sees the committed block';
+const blockedMember = 'class admission and auto-pick exclude blocked members';
+
+const snapshotRace =
+  'a class holds one status snapshot across shortage allowance and admission';
+const blockedConfirm =
+  'anonymous confirmation cannot increase the class deficiency';
+const blockedWrites = 'new demand on blocked pool and class records is refused';
+const blockedHandover =
+  'a status block prevents handover and replacement but permits release';
+const blockedKit = 'a blocked kit member refuses the whole kit';
+const blockedImport =
+  'a blocked import destination refuses planned remainder but admits elapsed possession';
+const stalePick =
+  'automatic assignment retries a member blocked during its endpoint wait';
+const blockedRead =
+  'availability distinguishes status blocks, named conflicts and outages';
 
 // Each scenario runs alone on its own database, so a control's red names one test.
 const run = async (only: string): Promise<void> => {
@@ -86,7 +117,30 @@ const run = async (only: string): Promise<void> => {
           "'memberEntity',CASE WHEN verb='assignUnit' THEN owner_entity ELSE target_entity END",
         );
       }
+      if (only.startsWith('eligibility ')) {
+        await admin.query(
+          await readFile('test/fixtures/booking-eligibility.sql', 'utf8'),
+        );
+        fixture = fixture
+          .replace(
+            '    chunk :=',
+            `    payload:=pg_temp.work_matching_payload(family,payload,${only === relatedEligibility ? 'true' : 'false'});\n    chunk :=`,
+          )
+          .replace("'minimumVersion',22", "'minimumVersion',23")
+          .replace(
+            "'north_star.operation_reader','22'",
+            "'north_star.operation_reader','23'",
+          );
+      }
       await admin.query(fixture);
+      if (only.startsWith('eligibility ')) {
+        await admin.query(`ALTER TABLE north_star_module.test_booking_owners ADD COLUMN required_value text DEFAULT 'east', ADD COLUMN alternate_value text;
+          ALTER TABLE north_star_module.test_booking_resources ADD COLUMN offered_value text DEFAULT 'east';
+          CREATE TABLE north_star_module.test_qualifications (tenant_id uuid,environment_id uuid,record_id uuid PRIMARY KEY,
+            legal_entity_id uuid,candidate_id uuid,offered_value text,archived_at timestamptz);
+          INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+            VALUES(md5('tenant')::uuid,md5('env')::uuid,md5('role')::uuid,'example.booking:permission.qualification','example.booking:entity.qualification')`);
+      }
       await seedBusinessCalendar(admin, {
         tenantId: tenant,
         timeZone: 'America/Denver',
@@ -295,6 +349,573 @@ const run = async (only: string): Promise<void> => {
         WHERE role_id=$1 AND permission_id='example.booking:permission.asset'`,
           [fixtureId('shared-reader')],
         );
+
+      const status = (unit: number, state: string | null) =>
+        admin.query(
+          `UPDATE north_star_module.test_booking_resources SET service_state=$4,revision=revision+1
+         WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)`,
+          [tenant, environment, resource(unit), state],
+        );
+      const waitForBlock = async (
+        pid: number,
+        message = 'the writer never reached the expected lock',
+      ) => {
+        let waiting = false;
+        const deadline = performance.now() + 10000;
+        while (!waiting && performance.now() < deadline) {
+          waiting = (
+            await admin.query<{ waiting: boolean }>(
+              'SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS waiting',
+              [pid],
+            )
+          ).rows[0]!.waiting;
+          if (!waiting) await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        assert.ok(waiting, message);
+      };
+      const offer = async (n: number, kind: string, units: number[]) =>
+        (
+          await left.query<{ answer: { resources: Entry[] } }>(
+            'SELECT platform.booking_availability($1,1,$2,$3::uuid[],$4,$5,NULL,$6,$7) AS answer',
+            [
+              release,
+              'example.booking:query.availability',
+              units.map(resource),
+              ...MORNING,
+              'example.booking:operation.hold_' + kind,
+              owner(n),
+            ],
+          )
+        ).rows[0]!.answer.resources;
+      const offered = (unit: number, value: string) =>
+        admin.query(
+          'UPDATE north_star_module.test_booking_resources SET offered_value=$2 WHERE record_id=$1',
+          [resource(unit), value],
+        );
+      if (only === classEligibilityWait) {
+        await enroll(20, 1);
+        const pid = (
+          await left.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+        ).rows[0]!.pid;
+        await admin.query('BEGIN');
+        let pending: Promise<Result> | undefined;
+        try {
+          await offered(1, 'west');
+          pending = apply('hold', hold(2, 20, '09:00-11:00'));
+          void pending.catch(() => undefined);
+          await waitForBlock(
+            pid,
+            'class admission bypassed the unnamed member lock',
+          );
+          await admin.query('COMMIT');
+        } finally {
+          await admin.query('ROLLBACK');
+          await pending;
+        }
+        assert.equal((await pending).refused, 'booking.classCapacityTaken');
+        return;
+      }
+      if (only === namedEligibility) {
+        const pid = (
+          await left.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+        ).rows[0]!.pid;
+        await admin.query('BEGIN');
+        let pending: Promise<Result> | undefined;
+        try {
+          await offered(52, 'west');
+          pending = apply(
+            'hold',
+            { ...hold(3, 52, '09:00-11:00'), offered_value: 'east' },
+            'unit',
+          );
+          void pending.catch(() => undefined);
+          await waitForBlock(pid);
+          await admin.query('COMMIT');
+        } finally {
+          await admin.query('ROLLBACK');
+        }
+        assert.equal(
+          (await pending).refused,
+          'booking.resourceIneligible',
+          'waiting writer admitted an ineligible resource',
+        );
+        assert.deepEqual(await offer(3, 'unit', [52]), []);
+        await admin.query(
+          'UPDATE north_star_module.test_booking_owners SET alternate_value=$2 WHERE record_id=$1',
+          [owner(3), 'west'],
+        );
+        assert.equal((await offer(3, 'unit', [52]))[0]?.fits, true);
+        await ok('hold', hold(3, 52, '09:00-11:00'), 'unit');
+        assert.equal((await offer(3, 'unit', [52]))[0]?.fits, false);
+        return;
+      }
+      if (only === scopedEligibility) {
+        // Give the principal both reads on the shared asset. Only the company of the owner differs.
+        await admin.query(
+          `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+          VALUES ($1,$2,$3,'example.booking:permission.availability','example.booking:entity.asset')`,
+          [tenant, environment, fixtureId('shared-reader')],
+        );
+        await as(left, fixtureId('ordinary'));
+        assert.equal((await offer(2, 'unit', [1]))[0]?.fits, true);
+        await assert.rejects(
+          offer(3, 'unit', [1]),
+          /booking\.endpointUnavailable/u,
+          'foreign work grant was bypassed',
+        );
+        await assert.rejects(
+          read([1], MORNING),
+          /booking\.eligibilityWorkRequired/u,
+        );
+        return;
+      }
+      if (only === relatedEligibility) {
+        await admin.query(
+          `INSERT INTO north_star_module.test_qualifications VALUES
+          ($1,$2,gen_random_uuid(),$3,$5,'east',NULL),($1,$2,gen_random_uuid(),$4,$6,'east',NULL),
+          ($1,$2,gen_random_uuid(),$3,$6,'east',now())`,
+          [tenant, environment, company0, company1, resource(1), resource(2)],
+        );
+        assert.deepEqual(
+          (await offer(2, 'unit', [1, 2])).map((x) => x.recordId),
+          [resource(1)],
+          'foreign qualification leaked into offers',
+        );
+        // Direct named holds admit an advisory mismatch.
+        await ok('hold', hold(2, 2, '09:00-11:00'), 'unit');
+        await enroll(20, 1, 2);
+        const claim = await ok('hold', hold(4, 20, '09:00-11:00'));
+        assert.equal(
+          (await ok('assignUnit', assign(4, claim))).unitId,
+          resource(1),
+        );
+        return;
+      }
+      if (only === classEligibility) {
+        await offered(2, 'west');
+        await admin.query(
+          'UPDATE north_star_module.test_booking_owners SET required_value=$2 WHERE record_id=$1',
+          [owner(4), 'west'],
+        );
+        await enroll(20, 1, 2, 3);
+        const first = await ok('hold', hold(4, 20, '09:00-11:00'));
+        assert.equal(
+          (await offer(2, 'class', [20]))[0]?.available,
+          '2',
+          'other work lost its own eligible candidates',
+        );
+        assert.equal(
+          (await offer(4, 'class', [20]))[0]?.freeUnits?.[0]?.free,
+          '0',
+          'class offer counted an ineligible member',
+        );
+        const east = await ok('hold', hold(2, 20, '09:00-11:00', '2'));
+        assert.equal(
+          (await apply('assignUnit', assign(2, east, 2))).refused,
+          'booking.resourceIneligible',
+        );
+        assert.equal(
+          (await ok('assignUnit', assign(4, first))).unitId,
+          resource(2),
+          'auto-pick used an ineligible witness',
+        );
+        return;
+      }
+      if (only === statusRace) {
+        // The fixture owner issues only the physical status UPDATE. In particular
+        // it holds no booking diary or policy lock that could cause a false wait.
+        const pid = (
+          await left.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+        ).rows[0]!.pid;
+        const args = hold(3, 52, '09:00-11:00'); // owner and resource both in company1
+        await admin.query('BEGIN');
+        let contender: Promise<Result> | undefined;
+        try {
+          assert.equal((await status(52, 'down')).rowCount, 1);
+          contender = apply('hold', args, 'unit');
+          void contender.catch(() => undefined);
+          await waitForBlock(pid);
+          await admin.query('COMMIT');
+        } finally {
+          await admin.query('ROLLBACK');
+          await contender;
+        }
+        assert.equal(
+          (await contender).refused,
+          'booking.resourceBlocked',
+          'the waiting hold admitted a blocked resource',
+        );
+        assert.equal(
+          (
+            await admin.query(
+              'SELECT booking_id FROM platform.booking_commitments',
+            )
+          ).rowCount,
+          0,
+        );
+        who = fixtureId('ordinary'); // scoped to company0; same tenant, same valid company1 endpoints
+        await as(left, who);
+        await assert.rejects(
+          apply('hold', args, 'unit'),
+          /booking\.endpointUnavailable/u,
+        );
+        who = fixtureId('scoped');
+        await as(left, who);
+        assert.equal(
+          (await apply('hold', args, 'unit')).refused,
+          'booking.resourceBlocked',
+        );
+        await status(52, 'ready');
+        const key = randomUUID();
+        const accepted = await apply('hold', args, 'unit', left, key);
+        assert.equal(accepted.state, 'hold');
+        await status(52, 'inspection');
+        assert.deepEqual(
+          await apply('hold', args, 'unit', left, key),
+          accepted,
+        );
+        assert.equal(
+          (
+            await admin.query(
+              'SELECT state FROM platform.booking_commitments WHERE booking_id=$1',
+              [accepted.bookingId],
+            )
+          ).rows[0]!.state,
+          'hold',
+        );
+      }
+      if (only === snapshotRace) {
+        await enroll(70, 71, 72);
+        for (const n of [2, 4]) await ok('hold', hold(n, 70, '09:00-11:00'));
+        await status(72, 'down');
+        // Pause the third INSERT between the two class solves. Only the ready edit
+        // crosses the barrier. Neither serial order can admit three claims on two units.
+        await admin.query(`CREATE FUNCTION public.pause_class_hold() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN PERFORM pg_advisory_xact_lock(810020); RETURN NEW; END $$;
+          CREATE TRIGGER pause_class_hold BEFORE INSERT ON platform.booking_commitments
+          FOR EACH ROW WHEN (NEW.kind='class') EXECUTE FUNCTION public.pause_class_hold()`);
+        const pid = (await left.query('SELECT pg_backend_pid() AS pid'))
+          .rows[0]!.pid as number;
+        await admin.query('SELECT pg_advisory_lock(810020)');
+        const third = apply('hold', hold(6, 70, '09:00-11:00'));
+        void third.catch(() => undefined);
+        try {
+          await waitForBlock(pid);
+          await status(72, 'ready');
+        } finally {
+          await admin.query('SELECT pg_advisory_unlock(810020)');
+        }
+        assert.equal(
+          (await third).refused,
+          'booking.classCapacityTaken',
+          'three overlapping promises landed on two units',
+        );
+      }
+      if (only === blockedConfirm) {
+        await enroll(70, 71, 72);
+        await confirmed(2, 70, '09:00-11:00');
+        const second = await ok('hold', hold(4, 70, '09:00-11:00'));
+        await status(72, 'down');
+        assert.equal(
+          (await apply('confirm', terms(4, second))).refused,
+          'booking.classCapacityTaken',
+          'confirmed a promise that increased deficiency',
+        );
+        await status(72, 'ready');
+        await ok('confirm', terms(4, second));
+      }
+      if (only === blockedWrites) {
+        await ok(
+          'setCapacity',
+          {
+            recordId: resource(69),
+            resourceId: resource(69),
+            expectedOwnerRevision: 1,
+            expectedRevision: 0,
+            quantity: '5',
+            reason: 'capacity',
+          },
+          'pool',
+        );
+        await enroll(70, 71, 72, 73);
+        for (const [kind, r, n] of [
+          ['pool', 69, 2],
+          ['class', 70, 4],
+        ] as const) {
+          let held = await ok('hold', hold(n, r, '09:00-11:00', '2'), kind);
+          await status(r, 'down');
+          assert.equal(
+            (await apply('hold', hold(8, r, '12:00-13:00'), kind)).refused,
+            'booking.resourceBlocked',
+            'new demand admitted on blocked ' + kind,
+          );
+          assert.equal(
+            (await apply('confirm', terms(n, held), kind)).refused,
+            'booking.resourceBlocked',
+          );
+          assert.equal(
+            (
+              await apply(
+                'changeQuantity',
+                { ...terms(n, held), quantity: '3' },
+                kind,
+              )
+            ).refused,
+            'booking.resourceBlocked',
+          );
+          assert.equal(
+            (
+              await apply(
+                'changeInterval',
+                { ...terms(n, held), interval: local('09:00-12:00') },
+                kind,
+              )
+            ).refused,
+            'booking.resourceBlocked',
+          );
+          held = await ok(
+            'changeQuantity',
+            { ...terms(n, held), quantity: '1' },
+            kind,
+          );
+          held = await ok(
+            'changeInterval',
+            { ...terms(n, held), interval: local('10:00-11:00') },
+            kind,
+          );
+          await ok('cancel', terms(n, held), kind);
+          await status(r, 'ready');
+        }
+      }
+      if (only === blockedHandover) {
+        const claim = await confirmed(2, 71, '09:00-11:00', 'unit', true);
+        await status(71, 'down');
+        await clock('2030-02-12T16:05Z');
+        assert.equal(
+          (await apply('start', terms(2, claim), 'unit')).refused,
+          'booking.resourceBlocked',
+          'handed over a blocked unit',
+        );
+        await status(72, 'down');
+        const swap = {
+          ...terms(2, claim),
+          replacementResourceId: resource(72),
+        };
+        assert.equal(
+          (await apply('swap', swap, 'unit')).refused,
+          'booking.resourceBlocked',
+        );
+        await status(72, 'ready');
+        const changed = await ok('swap', swap, 'unit');
+        const started = await ok('start', terms(2, changed), 'unit');
+        await status(72, 'down');
+        const paused = await ok(
+          'pause',
+          { ...terms(2, started), pauseReason: 'operatorRequested' },
+          'unit',
+        );
+        const resumed = await ok('resume', terms(2, paused), 'unit');
+        await ok('return', terms(2, resumed), 'unit');
+      }
+      if (only === blockedKit) {
+        const members = [2, 4].map((n, i) => ({
+          ...hold(n, 71 + i, '09:00-11:00'),
+          operationId: 'example.booking:operation.hold_unit',
+        }));
+        const args = { recordId: owner(2), expectedOwnerRevision: 1, members };
+        await status(72, 'down');
+        assert.equal(
+          (await apply('kitHold', args, 'unit')).refused,
+          'booking.resourceBlocked',
+          'kit occupied a blocked member',
+        );
+        assert.equal(
+          (
+            await admin.query(
+              'SELECT booking_id FROM platform.booking_commitments',
+            )
+          ).rowCount,
+          0,
+        );
+        await status(72, 'ready');
+        const kit = await ok('kitHold', args, 'unit');
+        const facts = await admin.query<{
+          booking_id: string;
+          record_id: string;
+        }>(
+          'SELECT booking_id,record_id FROM platform.booking_commitments JOIN platform.booking_owner_cursors USING(owner_key)',
+        );
+        await status(71, 'down');
+        const change = {
+          recordId: owner(2),
+          expectedOwnerRevision: 1,
+          groupId: kit.groupId,
+          members: facts.rows.map((f) => ({
+            bookingId: f.booking_id,
+            bookingRevision: 1,
+            recordId: f.record_id,
+            expectedOwnerRevision: 1,
+            operationId: 'example.booking:operation.confirm_unit',
+          })),
+        };
+        assert.equal(
+          (await apply('kitConfirm', change, 'unit')).refused,
+          'booking.resourceBlocked',
+        );
+        assert.equal(
+          (
+            await admin.query(
+              "SELECT booking_id FROM platform.booking_commitments WHERE state='hold'",
+            )
+          ).rowCount,
+          2,
+        );
+      }
+      if (only === blockedImport) {
+        await clock('2030-02-12T17:00Z');
+        const args = {
+          ...hold(2, 71, '09:00-11:00'),
+          sourceKey: 'shop-use',
+          state: 'inUse',
+          evidence: 'register',
+          earliestEvidenceAt: '2030-02-12T14:00Z',
+          actuals: [
+            {
+              kind: 'use',
+              start: '2030-02-12T15:30Z',
+              end: null,
+              resourceId: resource(72),
+              quantity: '1',
+            },
+          ],
+        };
+        await status(72, 'down');
+        assert.equal(
+          (await apply('recordExisting', args, 'unit')).refused,
+          'booking.resourceBlocked',
+          'import added a blocked planned remainder',
+        );
+        assert.equal(
+          (
+            await admin.query(
+              'SELECT evidence_id FROM platform.booking_use_revisions',
+            )
+          ).rowCount,
+          0,
+        );
+        const elapsed = { ...args, interval: local('08:00-09:00') };
+        const imported = await ok('recordExisting', elapsed, 'unit');
+        assert.deepEqual(await ok('recordExisting', elapsed, 'unit'), imported);
+        await ok('return', terms(2, imported), 'unit');
+      }
+      if (only === stalePick) {
+        await enroll(70, 71);
+        const held = await ok('hold', hold(2, 70, '09:00-11:00'));
+        const pid = (await left.query('SELECT pg_backend_pid() AS pid'))
+          .rows[0]!.pid as number;
+        await admin.query('BEGIN');
+        await status(71, 'down');
+        const picking = apply('assignUnit', assign(2, held));
+        void picking.catch(() => undefined);
+        try {
+          await waitForBlock(pid);
+          await admin.query('COMMIT');
+        } finally {
+          await admin.query('ROLLBACK');
+        }
+        assert.equal(
+          (await picking).refused,
+          'booking.tryAgain',
+          'stale automatic assignment was not retriable',
+        );
+        await enroll(70, 72);
+        assert.equal(
+          (await ok('assignUnit', assign(2, held))).unitId,
+          resource(72),
+        );
+      }
+      if (only === blockedRead) {
+        await status(75, 'inspection');
+        const fresh = await one(75, MORNING);
+        assert.deepEqual(
+          [
+            fresh.blocked,
+            fresh.fits,
+            fresh.available,
+            fresh.segments?.map((s) => s.remaining),
+          ],
+          [true, false, '0', ['0']],
+        );
+        await enroll(70, 71, 72);
+        await status(71, null);
+        assert.equal(
+          (await apply('hold', hold(6, 71, '09:00-11:00'), 'unit')).refused,
+          'booking.invalidResourceBlock',
+        );
+        await ok('recordOutage', outage(2, 71, '09:00-11:00'));
+        const available = await one(70, MORNING);
+        assert.deepEqual(
+          [
+            available.blocked,
+            available.conflict,
+            available.available,
+            available.freeUnits?.map((x) => x.free),
+          ],
+          [false, false, '1', ['1']],
+        );
+        const held = await ok('hold', hold(4, 70, '09:00-11:00'));
+        const named = await ok('assignUnit', assign(4, held));
+        await status(72, 'down');
+        const target = await one(72, MORNING),
+          cls = await one(70, MORNING);
+        assert.deepEqual(
+          [target.blocked, target.conflict, cls.blocked, cls.conflict],
+          [true, true, false, true],
+        );
+        assert.equal(
+          (await apply('confirm', terms(4, named))).refused,
+          'booking.resourceBlocked',
+        );
+        await status(70, 'down');
+        await status(72, 'ready');
+        const blocked = await one(70, utc('12:00-13:00'));
+        assert.deepEqual(
+          [
+            blocked.blocked,
+            blocked.available,
+            blocked.fits,
+            blocked.freeUnits?.map((s) => s.free),
+          ],
+          [true, '0', false, ['0']],
+        );
+      }
+      if (only === blockedMember) {
+        await enroll(70, 71);
+        const claim = await ok('hold', hold(2, 70, '09:00-11:00'));
+        await status(71, 'inspection');
+        assert.equal(
+          (await apply('assignUnit', assign(2, claim))).refused,
+          'booking.classUnitTaken',
+          'auto-pick chose an ineligible member',
+        );
+        // A disjoint request would fit even with the first promise on this unit.
+        assert.equal(
+          (await apply('hold', hold(4, 70, '13:00-14:00'))).refused,
+          'booking.classCapacityTaken',
+          'class promised a blocked member',
+        );
+        assert.deepEqual(await places(claim.bookingId), []);
+        assert.equal(
+          (await apply('assignUnit', assign(2, claim, 71))).refused,
+          'booking.resourceBlocked',
+        );
+        assert.deepEqual(await places(claim.bookingId), []);
+        await enroll(70, 72);
+        assert.equal(
+          (await ok('assignUnit', assign(2, claim))).unitId,
+          resource(72),
+        );
+      }
 
       if (
         only ===
@@ -1078,6 +1699,21 @@ const run = async (only: string): Promise<void> => {
 };
 
 for (const name of [
+  classEligibilityWait,
+  namedEligibility,
+  scopedEligibility,
+  relatedEligibility,
+  classEligibility,
+  statusRace,
+  blockedMember,
+  snapshotRace,
+  blockedConfirm,
+  blockedWrites,
+  blockedHandover,
+  blockedKit,
+  blockedImport,
+  stalePick,
+  blockedRead,
   'overdue possession blocks a named promise and conflicts with an existing pin',
   'a reschedule cannot move an overdue shortfall to another promise',
   'an outage persists across a direct booking and blocks the rest of its window',

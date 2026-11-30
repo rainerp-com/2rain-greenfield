@@ -217,7 +217,12 @@ function rungCollision(
     ),
     ...(packetRaisesRuntime ? { [RUNTIME_FILE]: runtime(61) } : {}),
     'test/evidence/PACKET.expected-red.json': JSON.stringify({
-      entries: [{ original: 'export const PACKET_FEATURE_READER = 61;' }],
+      entries: [
+        {
+          file: `${RUNG_DIRECTORY}/packet.ts`,
+          original: 'export const PACKET_FEATURE_READER = 61;',
+        },
+      ],
     }),
   });
   fixture.commit('packet');

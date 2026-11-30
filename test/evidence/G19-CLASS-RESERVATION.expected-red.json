@@ -89,7 +89,7 @@
     {
       "name": "booking-class-company-eligibility",
       "claim": "F5: admission and the automatic pick use only members whose company is shared or the owner's, within one tenant.",
-      "file": "db/migrations/0088_booking_class_reservation.sql",
+      "file": "db/migrations/0091_booking_resource_eligibility.sql",
       "original": "WHERE (x.company IS NULL OR x.company=e.company)",
       "replacement": "WHERE (true OR x.company=e.company)",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "booking-class-place-command",
       "claim": "A class place is changed only by the class commands; a unit command naming a place's booking is refused.",
-      "file": "db/migrations/0088_booking_class_reservation.sql",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
       "original": "IF prior_fact.parent_id IS NOT NULL THEN RAISE EXCEPTION 'booking.classPlaceOperationRequired'; END IF;",
       "replacement": "/* the place guard is removed */",
       "test": {
@@ -125,7 +125,7 @@
     {
       "name": "booking-class-overdue-pin",
       "claim": "Possession past the agreed return prevents a new pin on that unit.",
-      "file": "db/migrations/0088_booking_class_reservation.sql",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
       "original": "IF NEW.parent_id IS NOT NULL AND NOT isempty(proposed)",
       "replacement": "IF false AND NEW.parent_id IS NOT NULL AND NOT isempty(proposed)",
       "test": {
@@ -143,7 +143,7 @@
     {
       "name": "booking-class-shortfall-identity",
       "claim": "An additive move must cover every previously serviceable customer.",
-      "file": "db/migrations/0088_booking_class_reservation.sql",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
       "original": "IF s.deficiency=0 THEN CONTINUE; END IF;",
       "replacement": "IF s.deficiency=0 OR (prior_answers->c::text <> '{}'::jsonb AND s.deficiency <=\n      (SELECT sum(value::int) FROM jsonb_each_text(prior_answers->c::text))) THEN CONTINUE; END IF;",
       "test": {
@@ -215,7 +215,7 @@
     {
       "name": "booking-class-member-read",
       "claim": "Class availability checks the member availability grant in its actual company.",
-      "file": "db/migrations/0088_booking_class_reservation.sql",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
       "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,company,member_reads.availability,member_diary.entity_id);",
       "replacement": "NULL; /* omit the member availability permission */",
       "test": {
@@ -233,8 +233,8 @@
     {
       "name": "booking-class-confirm-through-outage",
       "claim": "Confirming a hold kept through an outage cannot commit the broken unit.",
-      "file": "db/migrations/0088_booking_class_reservation.sql",
-      "original": "  IF unchanged AND NOT (OLD.state='hold' AND NEW.state='confirmed') THEN RETURN NEW; END IF;",
+      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "original": "  IF unchanged AND NEW.quantity<=OLD.quantity AND NOT (OLD.state='hold' AND NEW.state='confirmed') THEN RETURN NEW; END IF;",
       "replacement": "  IF unchanged THEN RETURN NEW; END IF;",
       "test": {
         "files": ["test/postgres/booking-class-reservation.test.ts"],

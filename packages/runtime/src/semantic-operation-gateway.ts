@@ -1,4 +1,9 @@
 import {
+  LINE_FILL_CAPABILITY,
+  LineFillBinding,
+  LineFillRefusal,
+} from '../../canonical-model/src/line-fill.js';
+import {
   compiledResolvedValuesSchema,
   type CompiledResolvedValue,
   parseCompiledDerivedFields,
@@ -123,6 +128,7 @@ export interface RegisteredRecordOperationDefinition extends RegisteredOperation
 }
 
 export interface RegisteredCapabilityOperationDefinition extends RegisteredOperationDefinitionBase {
+  readonly lineFill?: LineFillBinding;
   readonly booking?: BookingOperationBinding;
   /** OPEN-ITEM-1: the compiled binding an issue or apply executes by. */
   readonly openItem?: OpenItemOperationBinding;
@@ -356,7 +362,35 @@ export interface SemanticOperationParentGuard {
   readonly precondition: Readonly<Record<string, ImmutableJsonValue>>;
 }
 
+export interface LineFillRequest {
+  readonly binding: LineFillBinding;
+  readonly view: IssuedRequestRuntimeView;
+  readonly context: TrustedRequestContext;
+  readonly recordId: string;
+  readonly update: RegisteredRecordOperationDefinition;
+  readonly create: RegisteredRecordOperationDefinition;
+  readonly readBack: RegisteredQueryDefinition;
+  readonly parentGuards: readonly SemanticOperationParentGuard[];
+  readonly authorize: (company: string) => Promise<void>;
+}
+export interface LineFillPreview {
+  readonly rows: readonly {
+    values: Readonly<Record<string, ImmutableJsonValue>>;
+    relations: Readonly<Record<string, string>>;
+  }[];
+  readonly input: {
+    recordId: string;
+    expectedRevision: number;
+    arguments: { previewDigest: string };
+  };
+}
 export interface SemanticOperationExecutor {
+  previewLineFill?(request: LineFillRequest): Promise<LineFillPreview>;
+  executeLineFill?(
+    request: LineFillRequest,
+    confirmation: SemanticOperationRequestEnvelope,
+    channel: TrustedInvocationChannel,
+  ): Promise<SemanticOperationResultEnvelope>;
   executeWithRecordCompany?(
     request: SemanticOperationExecutionRequest,
     authorize: AuthorizeRecordCompany,
@@ -860,6 +894,144 @@ export class SemanticOperationGateway {
     return 'eligible';
   }
 
+  async previewLineFill(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+  ): Promise<LineFillPreview> {
+    assertRequestRuntimeView(view);
+    const op = readPinnedOperationCatalog(view).find(
+      (o) => o.operationId === operationId,
+    );
+    if (
+      !op ||
+      !isRegisteredCapabilityOperation(op) ||
+      !op.lineFill ||
+      !this.executor?.previewLineFill
+    )
+      throw new NoSuchRegisteredOperationError(operationId, view);
+    return this.executor.previewLineFill(
+      this.#lineFillRequest(view, op.lineFill, recordId),
+    );
+  }
+
+  #lineFillRequest(
+    view: IssuedRequestRuntimeView,
+    binding: LineFillBinding,
+    recordId: string | null,
+  ): LineFillRequest {
+    if (
+      !recordId ||
+      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(recordId)
+    )
+      throw new LineFillRefusal('lineFill.sourceUnavailable');
+    const ops = readPinnedOperationCatalog(view);
+    const writer = (id: string, entity: string, kind: string) => {
+      const op = ops.find((o) => o.operationId === id);
+      if (
+        !op ||
+        !('entity' in op.effect) ||
+        op.effect.kind !== kind ||
+        op.effect.entity.targetId !== entity ||
+        op.lifecycle !== 'active'
+      )
+        throw new LineFillRefusal('lineFill.sourceUnavailable');
+      return op as RegisteredRecordOperationDefinition;
+    };
+    const update = writer(
+      binding.updateOperation,
+      binding.targetEntity,
+      'updateRecordEffect',
+    );
+    const create = writer(
+      binding.createOperation,
+      binding.targetLineEntity,
+      'createRecordEffect',
+    );
+    const reads = binding.reads.map((r) => {
+      const query = registeredQueryFromPinnedView(view, r.query);
+      if (
+        !query ||
+        query.lifecycle !== 'active' ||
+        query.sourceEntityId !== r.entity ||
+        query.tier !== 'q0' ||
+        query.queryType !== 'get' ||
+        inspectPredicateForExecution(query.filter).outcome !== 'accepted'
+      )
+        throw new LineFillRefusal('lineFill.sourceUnavailable');
+      return query;
+    });
+    return {
+      binding,
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      recordId,
+      update,
+      create,
+      parentGuards: parentGuardsFromCatalog(ops),
+      readBack: reads.find((q) => q.queryId === update.readBackQueryId)!,
+      authorize: async (company) => {
+        const allow = async (id: string, input: ImmutableJsonValue) => {
+          const d = await authorizeCurrentPolicy(
+            this.currentPolicy,
+            view,
+            id,
+            input,
+          );
+          if (
+            d.decision !== 'ALLOW' ||
+            d.policyVersion !== view.entryPolicyVersion
+          )
+            throw new LineFillRefusal('lineFill.sourceUnavailable');
+        };
+        for (const op of [
+          { operationId: binding.id, permissionId: update.permissionId },
+          update,
+          create,
+        ]) {
+          const input = {
+            input: { legalEntityId: company },
+            operationId: op.operationId,
+            requestId: view.requestId,
+            schemaVersion: OPERATION_POLICY_INPUT_VERSION,
+          };
+          await allow(OPERATION_BOUNDARY_PERMISSION_ID, {
+            ...input,
+            kind: 'semanticOperationPolicyInput',
+          });
+          await allow(op.permissionId, {
+            ...input,
+            kind: 'registeredSemanticOperationPolicyInput',
+          });
+        }
+        await allow(LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID, {
+          legalEntityId: company,
+        });
+        for (const q of reads) {
+          const input = {
+            queryId: q.queryId,
+            requestId: view.requestId,
+            schemaVersion: 'northstar.semantic-query-policy-input/v1',
+            arguments: {
+              legalEntityId: company,
+              ...(q.legalEntityScope && {
+                [q.legalEntityScope.operand.parameterId]: company,
+              }),
+            },
+          };
+          await allow(QUERY_BOUNDARY_PERMISSION_ID, {
+            ...input,
+            kind: 'semanticQueryPolicyInput',
+          });
+          await allow(q.permissionId, {
+            ...input,
+            kind: 'registeredSemanticQueryPolicyInput',
+          });
+        }
+      },
+    };
+  }
+
   async invoke(
     view: IssuedRequestRuntimeView,
     requestInput: unknown,
@@ -1016,6 +1188,23 @@ export class SemanticOperationGateway {
         return unsupportedOperationResult(
           request.operationId,
           'operation-read-back-unsupported',
+        );
+      }
+      if (isRegisteredCapabilityOperation(definition) && definition.lineFill) {
+        if (!this.executor?.executeLineFill)
+          throw new NoSuchRegisteredCapabilityError(
+            LINE_FILL_CAPABILITY,
+            operationId,
+          );
+        const context = this.#lineFillRequest(
+          view,
+          definition.lineFill,
+          operationTargetBinding(request.input).targetRecordId,
+        );
+        return await this.executor.executeLineFill(
+          context,
+          request,
+          invocation.channel,
         );
       }
       const inputDigest = digestOperationInput(request.input);
@@ -1594,6 +1783,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'progress') ? ['progress'] : []),
       ...(Object.hasOwn(value, 'booking') ? ['booking'] : []),
       ...(Object.hasOwn(value, 'openItem') ? ['openItem'] : []),
+      ...(Object.hasOwn(value, 'lineFill') ? ['lineFill'] : []),
       ...(Object.hasOwn(value, 'parentStates') ? ['parentStates'] : []),
       ...(Object.hasOwn(value, 'documentPosting') ? ['documentPosting'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
@@ -1700,6 +1890,25 @@ export function assertPinnedOperationDefinition(
     )
       throw invalid(
         'document-posting operation requires its engine capability and the declared approval',
+      );
+  }
+  if (
+    Object.hasOwn(value, 'lineFill') ||
+    (isRecord(value.effect.capability) &&
+      value.effect.capability.targetId === LINE_FILL_CAPABILITY)
+  ) {
+    const parsed = LineFillBinding.safeParse(value.lineFill);
+    if (
+      !parsed.success ||
+      parsed.data.id !== value.operationId ||
+      value.tier !== 'o1' ||
+      value.confirmation !== 'humanRequired' ||
+      value.effect.kind !== 'registeredCapabilityEffect' ||
+      !isRecord(value.effect.capability) ||
+      value.effect.capability.targetId !== LINE_FILL_CAPABILITY
+    )
+      throw invalid(
+        'line fill requires its released human-confirmed operation',
       );
   }
   if (value.effect.kind === 'registeredCapabilityEffect') {
@@ -2387,7 +2596,7 @@ function cloneImmutableJson(
   throw error(`${path} must contain only immutable JSON values`);
 }
 
-function digestOperationInput(input: ImmutableJsonValue): string {
+export function digestOperationInput(input: ImmutableJsonValue): string {
   return createHash('sha256').update(canonicalJson(input)).digest('hex');
 }
 
@@ -2524,7 +2733,8 @@ function stableFailureCode(error: unknown): string {
 
 export function typedOperationFailure(error: unknown): Error {
   return error instanceof Error &&
-    (stableFailureCode(error) !== 'SEMANTIC_OPERATION_EXECUTION_FAILED' ||
+    (error instanceof LineFillRefusal ||
+      stableFailureCode(error) !== 'SEMANTIC_OPERATION_EXECUTION_FAILED' ||
       error instanceof RequestRuntimeViewIntegrityError)
     ? error
     : new SemanticOperationExecutionFailedError(error);
