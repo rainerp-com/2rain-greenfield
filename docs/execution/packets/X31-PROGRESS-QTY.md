@@ -1,6 +1,6 @@
 # X31 PROGRESS-QTY s1a · Critical · build tip `d48a8dc36` · migration 0100 · operation rung 27
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46447514322
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46482647895
 PR: #173 https://github.com/rainerp-com/2rain-greenfield/pull/173
 
 - Green on `d198b8dc9` for [five files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305221836), [all seven mutation controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305222426) and the [schema snapshot](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46305222938). [Migration replay and inventories](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46306004281) passed on `d48a8dc36`.
