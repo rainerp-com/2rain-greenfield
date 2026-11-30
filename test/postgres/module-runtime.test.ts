@@ -463,7 +463,12 @@ test('an unset optional restrict relation archives, restores, and verifies throu
         runtime.namespace,
       ),
       (error: unknown) =>
-        assertModuleError(error, 'MODULE_RELATION_TARGET_NOT_FOUND', null),
+        // G16 fix round: an unknown target is refused by the link's name.
+        assertModuleError(
+          error,
+          'MODULE_RELATION_TARGET_NOT_FOUND',
+          runtime.relationId,
+        ),
     );
 
     const recordId = randomUUID();
@@ -3139,7 +3144,7 @@ test('metamorphic random namespace executes the compiled declared-semantics cont
                       namespace,
                     ),
                     'MODULE_RELATION_TARGET_NOT_FOUND',
-                    null,
+                    `${namespace}:relation.master_role_parent`,
                   );
               return { negativeProbe: rejected, positiveProbe: read };
             }
