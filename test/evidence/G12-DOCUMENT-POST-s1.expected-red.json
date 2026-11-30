@@ -22,7 +22,7 @@
     {
       "name": "g12-mirror",
       "claim": "A void cancels the actual issued lines.",
-      "file": "db/migrations/0094_ledger_stock_gates.sql",
+      "file": "db/migrations/0102_ledger_stock_gates.sql",
       "original": "CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END",
       "replacement": "l.side",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "g12-balanced",
       "claim": "A balanced journal agrees with the issued subtotal.",
-      "file": "db/migrations/0093_ledger_cost_objects.sql",
+      "file": "db/migrations/0101_ledger_cost_objects.sql",
       "original": "IF subtotal IS NULL OR (subtotal,subtotal+tax_sum) IS DISTINCT FROM ((facts->>'subtotal')::numeric,(facts->>'total')::numeric) THEN",
       "replacement": "IF subtotal IS NULL OR subtotal+tax_sum IS DISTINCT FROM (facts->>'total')::numeric THEN",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "g12-closed",
       "claim": "A closed-period issue refuses even without journal legs.",
-      "file": "db/migrations/0094_ledger_stock_gates.sql",
+      "file": "db/migrations/0102_ledger_stock_gates.sql",
       "original": "IF day <= period.closed_through THEN",
       "replacement": "IF false THEN",
       "test": {

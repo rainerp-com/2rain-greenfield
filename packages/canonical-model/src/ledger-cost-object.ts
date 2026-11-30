@@ -1,7 +1,7 @@
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
-export const COST_OBJECT_OPERATION_READER = 21;
-export const COST_OBJECT_QUERY_READER = 9;
+export const COST_OBJECT_OPERATION_READER = 29;
+export const COST_OBJECT_QUERY_READER = 13;
 
 export function declaresJournalCostObject(op: object): boolean {
   if (!('documentPosting' in op)) return false;

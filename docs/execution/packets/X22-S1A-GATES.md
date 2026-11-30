@@ -1,5 +1,5 @@
 # X22-S1A-GATES · Ledger admission before stock posting
-Critical. Migration and writer `b60ea5cad`, verification tip `1f1e6c4b8`, provisional migration 0094. Stock-to-ledger posting has no issuer. The existing eight-argument writer owns the gate.
+Critical. Migration and writer `b60ea5cad`, verification tip `1f1e6c4b8`, migration 0102. Stock-to-ledger posting has no issuer. The existing eight-argument writer owns the gate.
 The shared planner refuses direct payable asset and cost-of-sales counters. The ledger protects designated account IDs in either direction. Distribution, field service and manufacturing use these same checks.
 Canadian starter v2 adds inventory asset and customer credit. Test it in a fresh company with books started using Set up chart, canada, version 2, CA. An existing chart uses account put/map.
 [SQL, chart, compiler and retained digests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46340805627) · [Payable, tax and architecture](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46340821775) · [CI snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46340813797) · [Document gateway, migration and isolation](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46341728798).

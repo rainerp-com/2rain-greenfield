@@ -1,7 +1,7 @@
 # X9-S2-RETURN · Return a posted stock issue in full
 A separately confirmed return restores every stored movement and its original cost object once. Any company-owned document can declare the same move. The issue stays posted. Slice 3 adds valued components and their exact monetary mirror.
 **Test it yourself.** Run `node --import tsx --test test/postgres/document-stock-return.test.ts` against the test database. Edit the original lines, submit two returns, and retry the winner. [Compiler and posting evidence](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307312975)
-Executable `ff145914b`. Provisional migration 0091 and operation reader 19. The platform snapshot changed and the fresh-tenant replay snapshot was byte-identical. [Generated snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307320837) · [Migrations and posting passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307658470)
+Executable `ff145914b`. Migration 0099 and operation reader 27. The platform snapshot changed and the fresh-tenant replay snapshot was byte-identical. [Generated snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307320837) · [Migrations and posting passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307658470)
 [Six return controls passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307316451) · [Seven issue controls passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307329722) · [Language and architecture](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46307386060). Local build, touched-file lint and format, and ten unit cases passed.
 CI tier: pending full
 checklist: pass

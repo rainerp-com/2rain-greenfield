@@ -28,11 +28,11 @@ export function stockDocumentMembers(namespace: string) {
     };
   }
 }
-export const STOCK_ISSUE_OPERATION_READER = 18;
+export const STOCK_ISSUE_OPERATION_READER = 26;
 
-export const STOCK_RETURN_OPERATION_READER = 19;
+export const STOCK_RETURN_OPERATION_READER = 27;
 
-export const STOCK_VALUED_OPERATION_READER = 20;
+export const STOCK_VALUED_OPERATION_READER = 28;
 
 export function declaresDocumentStock(operation: object): boolean {
   if (!('documentPosting' in operation)) return false;

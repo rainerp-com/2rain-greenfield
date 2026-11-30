@@ -5,7 +5,7 @@
     {
       "name": "x9-terminal-source",
       "claim": "Even a different operation, revision and companion cannot claim an issued document again.",
-      "file": "db/migrations/0090_document_stock_issue.sql",
+      "file": "db/migrations/0098_document_stock_issue.sql",
       "original": "CREATE UNIQUE INDEX inventory_document_terminal_source",
       "replacement": "CREATE INDEX inventory_document_terminal_source",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "x9-grant",
       "claim": "The kernel requires a matching durable human confirmation.",
-      "file": "db/migrations/0090_document_stock_issue.sql",
+      "file": "db/migrations/0098_document_stock_issue.sql",
       "original": "IF NOT FOUND THEN RAISE EXCEPTION 'inventory.documentApprovalRequired'; END IF;\n  IF NOT EXISTS",
       "replacement": "IF NOT FOUND THEN RETURN; END IF;\n  IF NOT EXISTS",
       "test": {

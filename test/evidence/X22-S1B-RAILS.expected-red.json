@@ -5,7 +5,7 @@
     {
       "name": "x22-empty-company",
       "claim": "Enrolment rejects existing movements.",
-      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "file": "db/migrations/0103_stock_accounting_rails.sql",
       "original": "IF used THEN RAISE",
       "replacement": "IF false AND used THEN RAISE",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "x22-stock-cutover",
       "claim": "Cutover waits for a stock writer holding the period row.",
-      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "file": "db/migrations/0103_stock_accounting_rails.sql",
       "original": "AND archived_at IS NULL FOR UPDATE',period_table",
       "replacement": "AND archived_at IS NULL FOR KEY SHARE',period_table",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "x22-live-entries",
       "claim": "Enrolment rejects live net-zero entries.",
-      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "file": "db/migrations/0103_stock_accounting_rails.sql",
       "original": "AND l.account_id IN (asset,clearing) AND NOT EXISTS",
       "replacement": "AND false AND l.account_id IN (asset,clearing) AND NOT EXISTS",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "x22-company-snapshot",
       "claim": "An older company snapshot cannot write across cutover.",
-      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "file": "db/migrations/0103_stock_accounting_rails.sql",
       "original": "UPDATE platform.ledger_companies SET books_start=books_start WHERE",
       "replacement": "UPDATE platform.ledger_companies SET books_start=books_start WHERE false AND",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "x22-movement-anchor",
       "claim": "A legacy movement without its facts and outcome cannot commit.",
-      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "file": "db/migrations/0103_stock_accounting_rails.sql",
       "original": "AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts m\n      JOIN platform.stock_accounting_obligations",
       "replacement": "AND EXISTS (SELECT FROM platform.inventory_movement_facts fact WHERE (fact.tenant_id,fact.environment_id,fact.company_id,fact.movement_id)=(t,e,c,NEW.record_id)) AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts m\n      JOIN platform.stock_accounting_obligations",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "x22-refuse-valued",
       "claim": "An enrolled company refuses a valued adjustment before append.",
-      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "file": "db/migrations/0103_stock_accounting_rails.sql",
       "original": "IF effect IS DISTINCT FROM 'transfer' THEN RAISE",
       "replacement": "IF false AND effect IS DISTINCT FROM 'transfer' THEN RAISE",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "x22-movement-outcome",
       "claim": "An enrolled transfer must have a durable neutral outcome at commit.",
-      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "file": "db/migrations/0103_stock_accounting_rails.sql",
       "original": "JOIN platform.stock_accounting_outcomes o USING (tenant_id,environment_id,company_id,transaction_id)",
       "replacement": "LEFT JOIN platform.stock_accounting_outcomes o USING (tenant_id,environment_id,company_id,transaction_id)",
       "test": {
@@ -124,7 +124,7 @@
     {
       "name": "x22-retained-coverage",
       "claim": "Cutover discovers retained tables independently of the new trigger.",
-      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "file": "db/migrations/0103_stock_accounting_rails.sql",
       "original": "WHERE tr.tgfoid IN ('north_star_internal.reserve_inventory_movement_effect()'::regprocedure,\n                           'north_star_internal.stock_movement_complete()'::regprocedure)",
       "replacement": "WHERE tr.tgfoid='north_star_internal.stock_movement_complete()'::regprocedure",
       "test": {
@@ -141,7 +141,7 @@
     {
       "name": "x22-enabled-coverage",
       "claim": "Each retained table needs an enabled completeness trigger.",
-      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "file": "db/migrations/0103_stock_accounting_rails.sql",
       "original": "AND tr.tgdeferrable AND tr.tginitdeferred AND tr.tgenabled IN ('O','A')",
       "replacement": "AND tr.tgdeferrable AND tr.tginitdeferred AND tr.tgenabled IN ('O','A','D')",
       "test": {
@@ -175,7 +175,7 @@
     {
       "name": "x22-transfer-fact-values",
       "claim": "A neutral pair has the signed quantity and stock identity of each physical movement.",
-      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "file": "db/migrations/0103_stock_accounting_rails.sql",
       "original": "AND (m.quantity_delta,m.item_id,m.base_unit_id,m.location_id)=(\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,quantityDelta}'))::numeric,\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,itemId}'))::uuid,\n          to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,unitId}'),\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,locationId}'))::uuid)",
       "replacement": "AND (true OR (m.quantity_delta,m.item_id,m.base_unit_id,m.location_id)=(\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,quantityDelta}'))::numeric,\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,itemId}'))::uuid,\n          to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,unitId}'),\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,locationId}'))::uuid))",
       "test": {
@@ -192,7 +192,7 @@
     {
       "name": "x22-designated-balances",
       "claim": "Cutover refuses nonzero balances independently of live journal entries.",
-      "file": "db/migrations/0095_stock_accounting_rails.sql",
+      "file": "db/migrations/0103_stock_accounting_rails.sql",
       "original": "HAVING sum(b.debit_total)<>sum(b.credit_total)",
       "replacement": "HAVING false AND sum(b.debit_total)<>sum(b.credit_total)",
       "test": {

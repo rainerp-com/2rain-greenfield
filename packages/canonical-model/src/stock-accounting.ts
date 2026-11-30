@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import routes from './stock-accounting-routes.json' with { type: 'json' };
 
-export const STOCK_ACCOUNTING_OPERATION_READER = 22;
+export const STOCK_ACCOUNTING_OPERATION_READER = 30;
 
 export const StockAccountingBinding = z.strictObject({
   bindingVersion: z.literal('stockAccounting/v1'),
