@@ -128,24 +128,24 @@ test('accounting dates come only from the company business-day resolver', () => 
 // record page, and only a Task that binds `arguments` admits them into the
 // operation's compiled contract (the gateway refuses any other key).
 test('the released books-start Task binds the operation arguments its contract admits', () => {
+  type Artifact = { domainTag: string; canonicalBytesBase64: string };
   const release = JSON.parse(
     readFileSync('apps/web/release/app.compiled.json', 'utf8'),
   ) as {
-    applications: {
-      artifacts: { domainTag: string; canonicalBytesBase64: string }[];
-    }[];
+    application?: { artifacts: Artifact[] };
+    applications?: { artifacts: Artifact[] }[];
   };
-  const chunks = release.applications
-    .at(-1)!
-    .artifacts.map(
-      (artifact) =>
-        [
-          artifact.domainTag,
-          JSON.parse(
-            Buffer.from(artifact.canonicalBytesBase64, 'base64').toString(),
-          ) as Record<string, unknown>,
-        ] as const,
-    );
+  const head = release.applications?.at(-1) ?? release.application;
+  assert.ok(head);
+  const chunks = head.artifacts.map(
+    (artifact) =>
+      [
+        artifact.domainTag,
+        JSON.parse(
+          Buffer.from(artifact.canonicalBytesBase64, 'base64').toString(),
+        ) as Record<string, unknown>,
+      ] as const,
+  );
   const operation = 'northstar.app:operation.bookkeeping_books_start_set';
   const declared = chunks
     .filter(([tag]) => tag.endsWith('projection-family.operation-catalog'))

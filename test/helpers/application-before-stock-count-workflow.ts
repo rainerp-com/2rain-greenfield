@@ -32,9 +32,19 @@ export function applicationBeforeStockCountWorkflow() {
 }
 
 function compileFixture() {
-  const authoredPath = resolve('apps/web/release/app.authored.json');
+  // These witnesses exercise pre-X14 protocols. Their readers must see the
+  // recorded base before Shipment gained a recipient relation and new forms.
   const authored = withoutStockCountWorkflow(
-    JSON.parse(readFileSync(authoredPath, 'utf8')),
+    JSON.parse(
+      execFileSync(
+        'git',
+        [
+          'show',
+          '22d825a62b25f3e4efdb47db6b6375f409c8e9df:apps/web/release/app.authored.json',
+        ],
+        { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
+      ),
+    ),
   );
   // The compatibility fixtures also predate DOCS-1's optional PO approval
   // dependencies. Keep those reads mandatory for their older query catalogs.

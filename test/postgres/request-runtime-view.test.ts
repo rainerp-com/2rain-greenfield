@@ -320,9 +320,14 @@ test(
       'reversibility-reader',
       async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+        // Re-baselines may change the shared physical table layout. Install the
+        // old lineage in its own database and exercise both readers normally.
+        await pool.query('CREATE DATABASE reversibility_prior');
+        const priorUrl = new URL(databaseUrl);
+        priorUrl.pathname = '/reversibility_prior';
         const priorApp = await startComposedApplication({
           compiledApplication: old,
-          databaseUrl,
+          databaseUrl: priorUrl.toString(),
           port: 0,
           tenantSlug: 'reversibility-prior',
         });
@@ -390,6 +395,7 @@ test(
               async (run) => {
                 const served = (await run(archivedStockCountQuery, {
                   ...request,
+                  databaseUrl: priorUrl.toString(),
                   identity: priorApp.runtime.identity,
                 })) as {
                   outcome: string;

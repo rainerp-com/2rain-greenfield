@@ -1133,7 +1133,7 @@ function composedApplicationBelowNavigationBudget(): Record<string, unknown> {
   );
   composed = withoutModule(
     composed,
-    salesModuleDefinition('northstar.app'),
+    salesModuleDefinition('northstar.app', 'northstar.app:entity.party'),
     'sales',
   );
   // SALES-EXTRAS' price lists are Catalog's third setup List, so Party,
