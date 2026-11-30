@@ -255,11 +255,12 @@ test(
                 },
               });
               assert.equal(createdCompany.outcome, 'succeeded');
-              for (const [other, recordId] of [
+              const pairs: ReadonlyArray<readonly [string, string]> = [
                 [secondCompany, request.recordId],
                 [secondCompany, randomUUID()],
                 [randomUUID(), request.recordId],
-              ]) {
+              ];
+              for (const [other, recordId] of pairs) {
                 const key = randomUUID();
                 keys.push(key);
                 await assert.rejects(

@@ -1,4 +1,4 @@
-import { CustodyBinding } from './custody.js';
+import { CustodyBinding } from './custody-schema.js';
 import { UniqueScopeSchema } from './unique-scope.js';
 import { PopupRevisionSchema } from './popup-actions.js';
 import {

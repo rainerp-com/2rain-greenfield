@@ -3,7 +3,10 @@ import { directlyWrittenEntityIds } from '../../packages/canonical-model/src/fil
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { custodyDeclarationProblem } from '../../packages/canonical-model/src/custody.js';
-import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  normalizeApplicationPackage,
+  type V6AuthoredApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
 import {
   custodyApplication,
   custodyFixture,
@@ -40,7 +43,9 @@ test('a second source cannot redirect attribution in a shared custody history', 
 
 test('the aggregate admits only the declared bounded writer on its own relation and cap', () => {
   const { authored } = custodyFixture();
-  const normalized = normalizeApplicationPackage(authored);
+  const normalized = normalizeApplicationPackage(
+    authored as V6AuthoredApplicationPackage,
+  );
   assert.equal(normalized.languageVersion, 'v6');
   if (normalized.languageVersion !== 'v6') throw new Error('expected v6');
   const bound = normalized.rollups!.find((r) =>
@@ -65,7 +70,9 @@ test('the aggregate admits only the declared bounded writer on its own relation 
   other.operationId = 'northstar.app:operation.custom_other_writer';
   other.readBack.targetId = 'northstar.app:query.custom_handback_get';
   authored.operations.push(other);
-  const revision = normalizeApplicationPackage(authored);
+  const revision = normalizeApplicationPackage(
+    authored as V6AuthoredApplicationPackage,
+  );
   if (revision.languageVersion !== 'v6') throw new Error('expected v6');
   assert.ok(directlyWrittenEntityIds(revision, bound).has(event));
   assert.equal(bindLineTotals(revision).status, 'refused');

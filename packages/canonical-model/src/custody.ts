@@ -1,57 +1,11 @@
-import { z } from 'zod';
 import { canonicalize } from './canonicalize.js';
+import { CustodyBinding } from './custody-schema.js';
+import { inspectPredicateForExecution } from './predicate-kernel.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
 export const CUSTODY_OPERATION_READER = 20;
 export const CUSTODY_CAPABILITY = 'northstar.custody:capability.record';
-const id = z
-  .string()
-  .max(180)
-  .regex(
-    /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u,
-  );
-const operand = z.strictObject({ relationId: id, queryId: id });
-export const CustodyBinding = z.strictObject({
-  bindingVersion: z.literal('custody/v1'),
-  action: z.enum(['issue', 'return', 'forfeit']),
-  direction: z.enum(['out', 'in']),
-  // The operation targets one record or one line. Its parent, if any,
-  // supplies the document identity and is checked under its own get grant.
-  recordQueryId: id,
-  parent: operand.optional(),
-  eligibleState: z.strictObject({ fieldId: id, value: id }),
-  holder: operand,
-  obligor: operand,
-  kind: operand,
-  lot: operand.optional(),
-  quantityFieldId: id,
-  effectiveFieldId: id,
-  reasonFieldId: id.optional(),
-  countUnitFieldId: id,
-  position: z.strictObject({
-    entityId: id,
-    queryId: id,
-    listQueryId: id,
-    holderRelationId: id,
-    kindRelationId: id,
-    directionFieldId: id,
-  }),
-  event: z.strictObject({
-    entityId: id,
-    positionRelationId: id,
-    deltaFieldId: id,
-    actionFieldId: id,
-    dateFieldId: id,
-    actorFieldId: id,
-    sourceFieldId: id,
-    lineFieldId: id,
-    lotFieldId: id,
-  }),
-  aggregateFieldId: id,
-  parentLock: z.literal('forNoKeyUpdate'),
-  maximumLines: z.int().min(2).max(100000),
-});
-export type CustodyBinding = z.infer<typeof CustodyBinding>;
+export { CustodyBinding } from './custody-schema.js';
 
 /** The completed writer contract consumed by aggregate admission. */
 export function declaredAggregateWrite(
@@ -208,7 +162,7 @@ export function custodyDeclarationProblem(
           query.selections.some((s) => s.field.targetId === fieldId)
         );
       });
-    const fromInput = (role: z.infer<typeof operand>) => {
+    const fromInput = (role: CustodyBinding['holder']) => {
       const r = relation(role.relationId);
       return r &&
         [input, header].includes(r.sourceEntity.targetId) &&
@@ -268,8 +222,7 @@ export function custodyDeclarationProblem(
           q.tier === 'q0' &&
           !('readModel' in q && q.readModel) &&
           q.sourceEntity.targetId === position.entityId &&
-          q.filter.kind === 'booleanPredicate' &&
-          q.filter.value === true,
+          inspectPredicateForExecution(q.filter).outcome === 'accepted',
       ) ||
       event.entityId === position.entityId ||
       !edge(event.positionRelationId, event.entityId, position.entityId) ||

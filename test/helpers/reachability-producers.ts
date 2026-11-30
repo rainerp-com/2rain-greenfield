@@ -44,6 +44,7 @@ export const reachabilityProducers = [
     'test/unit/catalog-definition.test.ts',
     'test/unit/catalog-extras.test.ts',
     'test/unit/commercial-amounts.test.ts',
+    'test/unit/custody.test.ts',
     'test/unit/customization-ai-draft-gates.test.ts',
     'test/unit/customization-ai-draft-slice2.test.ts',
     'test/unit/customization-ai-draft.test.ts',
