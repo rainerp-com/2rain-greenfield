@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { stagedScannerClient } from './staged-scanner-client.js';
 import { ObservabilityMetrics } from '../../../packages/observability/src/index.js';
 import { SYSTEM_EXECUTION_PRINCIPAL } from '../../../packages/platform-runtime/src/index.js';
 import { AuthenticatedRequestEntryAdapter } from '../../../packages/runtime/src/request-context.js';
@@ -37,6 +38,8 @@ export async function createPilotApplication(options: {
   runtimeDatabaseUrl: string;
   approvalDatabaseUrl?: string;
   identityCa?: Buffer;
+  contactEntry?: boolean;
+  scanner?: { socketPath: string; policyRevision: string };
   rateKey: Buffer;
   trustedIngress?: readonly string[];
   localDemoIdentity?: boolean;
@@ -53,6 +56,12 @@ export async function createPilotApplication(options: {
   const approvalPool = options.approvalDatabaseUrl
     ? new pg.Pool({ connectionString: options.approvalDatabaseUrl, max: 2 })
     : undefined;
+  const scanner =
+    options.scanner &&
+    stagedScannerClient(
+      options.scanner.socketPath,
+      options.scanner.policyRevision,
+    );
   const close = () =>
     Promise.all([pool.end(), evidence.end(), approvalPool?.end()]);
   try {
@@ -86,7 +95,7 @@ export async function createPilotApplication(options: {
         providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
         writeInvariants: INVENTORY_WRITE_INVARIANTS,
       },
-      {},
+      { scanner },
     );
     const entry = new AuthenticatedRequestRuntimeEntryAdapter(
       staffRequestEntry(pool, (request) => {
@@ -111,6 +120,9 @@ export async function createPilotApplication(options: {
     const server = createSurfaceRuntimeServer(
       entry,
       {
+        ...(options.contactEntry
+          ? { contactStaffOrigin: r.identityOrigin }
+          : {}),
         queryGateway,
         operationGateway,
         operationMediation,

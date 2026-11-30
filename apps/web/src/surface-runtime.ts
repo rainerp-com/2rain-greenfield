@@ -242,6 +242,7 @@ export interface SurfaceRuntimeGateways {
   readonly recordTemplates?: RecordTemplateLibrary;
   readonly addresses?: AddressGateway;
   readonly documents?: DocumentGateway;
+  readonly contactStaffOrigin?: string;
   /**
    * The request clock, read once per request: a List's "before today" views,
    * their counts and its overdue dates all use the same instant, as do a
@@ -1176,6 +1177,70 @@ async function renderSurfaceRuntimeWithDataInContext(
         !data.records[0].archived
       ) {
         const record = data.records[0];
+        const company = legalEntitySelection[0] ?? null;
+        if (
+          company &&
+          gateways.contactStaffOrigin &&
+          gateways.documents.contactAccess &&
+          selection.selected.slots.some((s) => s.slot === 'activity')
+        ) {
+          const target = {
+            surfaceId: selection.selected.surfaceId,
+            recordId: record.recordId,
+            companyId: company,
+          };
+          const access = await gateways.documents.contactAccess(view, target);
+          const actions = access.commands.flatMap((command) => {
+            const href = (
+              action: string,
+              version?: string,
+              predecessor?: string,
+            ) => {
+              const params = new URLSearchParams({
+                company,
+                record: record.recordId,
+                definition: command.definitionId,
+                action,
+              });
+              if (version) params.set('version', version);
+              if (predecessor) params.set('predecessor', predecessor);
+              return escapeHtml(
+                gateways.contactStaffOrigin +
+                  '/customer-links#' +
+                  params.toString(),
+              );
+            };
+            const button = (label: string, url: string) =>
+              `<a class="secondary-action" href="${url}">${escapeHtml(label)}</a>`;
+            return [
+              button('Enroll contact', href('enroll-start')),
+              button('Recover contact', href('recover')),
+              ...command.versions.map((v) =>
+                button(command.label + ' · ' + v.label, href('issue', v.id)),
+              ),
+              ...access.events
+                .filter(
+                  (ev) =>
+                    ev.grant &&
+                    (ev.event === 'issue' || ev.event === 'reissue') &&
+                    !access.events.some(
+                      (r) => r.event === 'revoke' && r.grant === ev.grant,
+                    ),
+                )
+                .map((ev) =>
+                  button(
+                    'Revoke invitation',
+                    href('revoke', undefined, ev.grant!),
+                  ),
+                ),
+            ];
+          });
+          data = {
+            ...data,
+            contactCommands: actions.join(' '),
+            contactEvents: access.events,
+          };
+        }
         data = {
           ...data,
           documentsSection: renderDocumentSection(

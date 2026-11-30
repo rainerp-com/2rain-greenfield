@@ -64,7 +64,26 @@ export function documentDeadline(
 
 export const DOCUMENT_PAGE_SIZE = 50;
 
+export interface ContactRecordEvent {
+  readonly event: string;
+  readonly actor: string;
+  readonly grant: string | null;
+  readonly version: string | null;
+  readonly at: string;
+}
+export interface ContactRecordAccess {
+  readonly events: readonly ContactRecordEvent[];
+  readonly commands: readonly {
+    definitionId: string;
+    label: string;
+    versions: readonly { id: string; label: string }[];
+  }[];
+}
 export interface DocumentGateway {
+  contactAccess?(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+  ): Promise<ContactRecordAccess>;
   readonly scannerLabel: string | null;
   generate?(
     view: RequestRuntimeView,

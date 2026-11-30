@@ -1056,7 +1056,26 @@ export function resolveLegalEntityRelationSemantics(
   packageId: string,
   source: OwnershipEntity,
   target: OwnershipEntity,
+  recipientScope?: unknown,
 ): LegalEntityRelationSemantics | null {
+  if (recipientScope !== undefined) {
+    const sourceFamily = resolveLegalEntityFamily(packageId, source);
+    const targetFamily = resolveLegalEntityFamily(packageId, target);
+    if (
+      sourceFamily.status !== 'classified' ||
+      sourceFamily.classification !== 'entityOwned' ||
+      targetFamily.status !== 'classified' ||
+      targetFamily.classification !== recipientScope
+    )
+      return null;
+    const semantics =
+      recipientScope === 'tenantShared' ? 'crossEntityAllowed' : 'sameEntity';
+    const pinned = resolvePinnedLegalEntityRelationSemantics(
+      sourceFamily.familyId,
+      targetFamily.familyId,
+    );
+    return pinned && pinned !== semantics ? null : semantics;
+  }
   if (isTenantRecordFamily(source.entityId)) {
     const targetFamily = resolveLegalEntityFamily(packageId, target);
     const targetOwnership = isTenantRecordFamily(target.entityId)
@@ -2839,6 +2858,27 @@ export function validateModuleConformance(
   for (const relation of packageRevision.relations) {
     const sourceEntity = entitiesById.get(relation.sourceEntity.targetId);
     const targetEntity = entitiesById.get(relation.targetEntity.targetId);
+    if ('recipientScope' in relation) {
+      if (
+        !sourceEntity ||
+        !targetEntity ||
+        relation.ownership !== 'reference' ||
+        resolveLegalEntityRelationSemantics(
+          packageRevision.package.packageId,
+          sourceEntity,
+          targetEntity,
+          relation.recipientScope,
+        ) === null
+      )
+        diagnostics.push(
+          inventoryModuleDiagnostic(
+            'INVENTORY_RELATION_ENTITY_SEMANTICS_UNDECLARED',
+            '$.relations.recipientScope',
+            relation.relationId,
+          ),
+        );
+      continue;
+    }
     if (
       sourceEntity &&
       targetEntity &&

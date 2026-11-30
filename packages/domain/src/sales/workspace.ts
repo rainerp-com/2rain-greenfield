@@ -1200,6 +1200,15 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
           perRowQuantity('ship_lines_quantity', 'Quantity to ship'),
           stockLocation('ship_lines_location', 'Ship from'),
           {
+            inputId: id('input', 'ship_lines_consignee'),
+            label: 'Named delivery contact',
+            orderKey: 60,
+            type: 'reference',
+            required: false,
+            query: q('party_list'),
+            labelField: ref('fieldReference', field('party_name')),
+          },
+          {
             inputId: id('input', 'ship_lines_carrier'),
             label: 'Carrier',
             orderKey: 30,
@@ -1265,7 +1274,10 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
                 ]),
               ),
             },
-            { order: record('recordId') },
+            {
+              order: record('recordId'),
+              consignee: input('ship_lines_consignee'),
+            },
           ),
           {
             ...reserveLine(

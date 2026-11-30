@@ -37,6 +37,7 @@ export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
   'addUploadCategory',
   'declareOpenItem',
   'declareOpenItemApplication',
+  'declareCustomerLink',
   'addDocumentTemplateRevision',
   'retireDocumentTemplate',
   'narrowPermission',

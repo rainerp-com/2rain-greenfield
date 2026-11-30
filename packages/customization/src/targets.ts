@@ -1,3 +1,5 @@
+import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
+import type { CustomerLinkTarget } from './customer-link.js';
 import { postingRoles, targetPostingShape } from './open-item-posting.js';
 import {
   bookingRuleTargets,
@@ -83,6 +85,7 @@ export interface DocumentTemplateTarget {
 }
 
 export interface CustomizationTargets {
+  readonly customerLinkTargets?: readonly CustomerLinkTarget[];
   readonly bookingRules?: BookingRuleTargets;
   readonly bookingClasses?: readonly BookingClassTarget[];
   readonly maps?: readonly MapTarget[];
@@ -416,6 +419,46 @@ export function customizationTargets(definition: {
           return [{ entityId, label, queries, tables, templates }];
         })
       : [];
+  const customerLinkTargets: CustomerLinkTarget[] =
+    documentTemplateTargets.flatMap((target) => {
+      const recipients = (definition.relations ?? []).flatMap((r) =>
+        r.lifecycle === 'active' &&
+        r.ownership === 'reference' &&
+        r.cardinality === 'manyToOne' &&
+        (r.sourceEntity as Json).targetId === target.entityId
+          ? [
+              {
+                relationId: String(r.relationId),
+                label: String(
+                  entityLabel.get(String((r.targetEntity as Json).targetId)) ??
+                    r.relationId,
+                ),
+              },
+            ]
+          : [],
+      );
+      if (!recipients.length) return [];
+      return target.templates
+        .filter((t) =>
+          recordQueries.some(
+            (q) => q.queryId === t.headerQueryId && q.legalEntityScope,
+          ),
+        )
+        .map((t) => ({
+          entityId: target.entityId,
+          label: target.label,
+          templateId: t.templateId,
+          revisionId: t.revisionId,
+          publication: t.label,
+          recipients,
+          fields: templateFieldIds(t).map((id) => ({
+            id,
+            label: String(
+              definition.fields.find((f) => f.fieldId === id)?.label ?? id,
+            ),
+          })),
+        }));
+    });
   const validationTargets =
     definition.languageVersion === 'v6'
       ? recordTypes.flatMap(({ entityId, label }) => {
@@ -927,6 +970,7 @@ export function customizationTargets(definition: {
     recordTypes,
     ...(documentTargets.length > 0 ? { documentTargets } : {}),
     ...(documentFields.length > 0 ? { documentFields } : {}),
+    ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
     ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
     ...(metricLists.length ? { metricLists } : {}),
   });

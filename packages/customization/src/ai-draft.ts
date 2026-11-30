@@ -1,3 +1,4 @@
+import { draftCustomerLink } from './customer-link.js';
 import { draftTemplateBinding } from './record-template-binding.js';
 import {
   draftResourceBlock,
@@ -203,6 +204,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     `Answer ONLY by calling the ${DRAFT_CUSTOMIZATION_TOOL} tool, exactly once. Never answer in text.`,
     'The kinds and their exact keys are in the tool description. Use only the IDs listed below, or the predictable ID of a record type created earlier in the same change set.',
     '',
+    ...(targets.customerLinkTargets?.length
+      ? [
+          'Published customer update choices',
+          ...targets.customerLinkTargets.map((t) => JSON.stringify(t)),
+        ]
+      : []),
     ...(targets.calculatedDisplayTargets?.length
       ? [
           'Calculated display targets:',
@@ -1174,6 +1181,8 @@ function convertMember(
       return [mapMember(req, local(), prior)];
     case 'addMapViewRevision':
       return [mapViewMember(req, base)];
+    case 'declareCustomerLink':
+      return [draftCustomerLink(local().customerLinkTargets ?? [], input)];
     case 'addDocumentField': {
       if (typeof req.entity !== 'string' || typeof req.label !== 'string')
         throw new Error('A files field names a record type and a label.');

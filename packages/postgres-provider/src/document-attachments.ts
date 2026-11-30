@@ -15,6 +15,7 @@ import { DocumentsProjectionSchema } from '../../canonical-model/src/schemas.js'
 import {
   DocumentRequestError,
   type DocumentGateway,
+  type ContactRecordAccess,
   type DocumentDeadline,
   DOCUMENT_PAGE_SIZE,
   documentDeadline,
@@ -46,6 +47,7 @@ import {
   documentDigest,
   validateDocumentContent,
   type DocumentScanner,
+  type StagedDocumentScanner,
 } from './document-content.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
@@ -119,7 +121,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
     private readonly release: (
       id: string,
     ) => DocumentRelease | Promise<DocumentRelease>,
-    private readonly scanner: DocumentScanner | undefined,
+    private readonly scanner:
+      DocumentScanner | StagedDocumentScanner | undefined,
     private readonly scannerPool: Pool | undefined,
     private readonly publication: PostgresDocumentPublication,
     private readonly operations: SemanticOperationGateway,
@@ -129,6 +132,55 @@ export class PostgresDocumentGateway implements DocumentGateway {
 
   get scannerLabel() {
     return this.scanner?.label ?? null;
+  }
+
+  async contactAccess(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+  ): Promise<ContactRecordAccess> {
+    return this.withRecord(
+      view,
+      target,
+      [DOCUMENT_PERMISSIONS.view],
+      documentDeadline(),
+      async (c, record) => {
+        const links =
+          documentDefinition(view)?.customerLinks?.filter(
+            (l) => l.entityId === record.entity.entityId,
+          ) ?? [];
+        const events = await c.query<{
+          event: string;
+          actor: string;
+          grant: string | null;
+          version: string | null;
+          at: Date;
+        }>(
+          'SELECT event_type AS event,actor_id AS actor,grant_id AS grant,version_id AS version,occurred_at AS at FROM platform.contact_record_activity($1,$2,$3)',
+          [record.scope, record.entity.entityId, record.recordId],
+        );
+        const commands = [];
+        for (const link of links) {
+          const choices = await c.query<{ id: string; label: string }>(
+            'SELECT version_id AS id,file_name AS label FROM platform.contact_publications($1,$2,$3,$4)',
+            [
+              record.scope,
+              record.entity.entityId,
+              record.recordId,
+              link.definitionId,
+            ],
+          );
+          commands.push({
+            label: link.label,
+            definitionId: link.definitionId,
+            versions: choices.rows,
+          });
+        }
+        return {
+          commands,
+          events: events.rows.map((e) => ({ ...e, at: e.at.toISOString() })),
+        };
+      },
+    );
   }
 
   async list(
@@ -244,7 +296,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       },
     );
     if (receipt) return receipt;
-    if (!this.scanner || !this.scannerPool)
+    if (!this.scanner || (!('scanStaged' in this.scanner) && !this.scannerPool))
       throw new DocumentRequestError(
         503,
         'PDF generation requires an active document content scanner.',
@@ -528,7 +580,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
     deadline: DocumentDeadline,
     generated: GeneratedDocumentSource | null,
   ): Promise<DocumentMetadata> {
-    if (!this.scanner || !this.scannerPool)
+    if (!this.scanner || (!('scanStaged' in this.scanner) && !this.scannerPool))
       throw new DocumentRequestError(
         503,
         'File uploads are unavailable until a malware scanner is configured.',
@@ -630,16 +682,28 @@ export class PostgresDocumentGateway implements DocumentGateway {
       { lockSources: generated !== null },
     );
     if (receipt) return receipt;
-    const clean = await scanStage(
-      scannerPool,
-      scanner,
-      view,
-      uploadId,
-      digest,
-      bytes,
-      contentType,
-      deadline,
-    );
+    const clean =
+      'scanStaged' in scanner
+        ? await scanner.scanStaged(
+            {
+              tenantId: view.tenantId,
+              environmentId: view.environmentId,
+              principalId: view.principalId,
+              uploadId,
+              digest,
+            },
+            deadline.signal,
+          )
+        : await scanStage(
+            scannerPool!,
+            scanner,
+            view,
+            uploadId,
+            digest,
+            bytes,
+            contentType,
+            deadline,
+          );
     if (!clean)
       throw new DocumentRequestError(
         422,

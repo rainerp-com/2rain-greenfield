@@ -122,3 +122,60 @@ export function addDocumentDeclaration(
   ];
   return null;
 }
+
+export function applyCustomerLink(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'declareCustomerLink' }>,
+): Outcome | null {
+  const links = authored.customerLinks ? list(authored, 'customerLinks') : [];
+  if (
+    !isTenantId(patch.definitionId) ||
+    patch.definitionId.split(':')[0] !== namespaceOf(authored)
+  )
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      'Use a stable tenant ID for the customer link.',
+    );
+  if (links.some((link) => link.definitionId === patch.definitionId))
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      'This customer link already exists.',
+    );
+  const recordQueries = list(authored, 'queries').filter(
+    (q) =>
+      (q.sourceEntity as Json).targetId === patch.entityId &&
+      q.queryType === 'get',
+  );
+  for (const surface of list(authored, 'surfaces').filter(
+    (s) =>
+      s.surfaceRole === 'record' &&
+      recordQueries.some((q) => q.queryId === (s.dataSource as Json).targetId),
+  )) {
+    const slots = surface.slots as Json[];
+    for (const name of ['commandBar', 'activity']) {
+      if (slots.length && !slots.some((s) => s.slot === name))
+        slots.push({
+          ...slots[0],
+          slot: name,
+          slotId:
+            String(surface.surfaceId).replace(':surface.', ':slot.') +
+            '_contact_' +
+            name.toLowerCase(),
+          orderKey: Math.max(...slots.map((s) => Number(s.orderKey))) + 10,
+        });
+    }
+  }
+  authored.customerLinks = [
+    ...links,
+    {
+      schemaVersion: version,
+      definitionId: patch.definitionId,
+      label: patch.label,
+      entityId: patch.entityId,
+      contactRelationId: patch.contactRelationId,
+      maximumLifetimeHours: patch.maximumLifetimeHours,
+      purpose: patch.purpose,
+    },
+  ];
+  return null;
+}

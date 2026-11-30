@@ -19,8 +19,14 @@ import { bookingAvailabilityReadModel } from './booking-availability.js';
 import { PostgresAddresses } from './address-geocodes.js';
 import { BILLING_QUOTE_CAPABILITY } from '../../canonical-model/src/billing.js';
 import { billingQuoteReadModel } from './billing-quote.js';
-import { LedgerDocumentBrandResolver } from './document-company-brand.js';
-import type { DocumentScanner } from './document-content.js';
+import {
+  LedgerDocumentBrandResolver,
+  companyNameFieldId,
+} from './document-company-brand.js';
+import type {
+  DocumentScanner,
+  StagedDocumentScanner,
+} from './document-content.js';
 import {
   PostgresDocumentGateway,
   documentPermissionBindings,
@@ -122,7 +128,7 @@ export function composeServingGateways(
     readonly queryPolicyNarrowing?: QueryPolicyNarrowingGateway | 'none';
   },
   documentOptions?: {
-    scanner?: DocumentScanner | undefined;
+    scanner?: DocumentScanner | StagedDocumentScanner | undefined;
     scannerPool?: pg.Pool | undefined;
   },
 ) {
@@ -806,5 +812,32 @@ export function releasePolicyBindings(
       ? [MAP_VIEWPORT_READ_BINDING]
       : []),
     ...(documents ? documentPermissionBindings(definition.entities) : []),
+    ...(documents &&
+    definition.languageVersion === 'v6' &&
+    definition.customerLinks
+      ? [
+          ...['issue', 'enroll'].map((action) => ({
+            action,
+            permissionId: 'northstar.contacts:permission.' + action,
+            resourceId: 'northstar.contacts:resource.links',
+          })),
+          ...Array.from(
+            new Set([
+              companyNameFieldId,
+              ...definition.customerLinks.flatMap(
+                (l) => l.purpose.disclosedFieldIds,
+              ),
+            ]),
+            (resourceId) => ({
+              action: 'disclose',
+              resourceId,
+              permissionId: resourceId.replace(
+                ':field.',
+                ':permission.customer_disclose_',
+              ),
+            }),
+          ),
+        ]
+      : []),
   ];
 }

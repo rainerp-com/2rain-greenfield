@@ -493,7 +493,39 @@ function retiredRuleField(
     code: 'RETIRED_TARGET',
   };
 }
+const linkedEquipment = applied(base, [
+  changeSet(record, {
+    kind: 'addLink',
+    entity: equipment,
+    target: item,
+    label: 'Recipient',
+    required: false,
+  }),
+]);
+const linkedPublication = applied(linkedEquipment, [template]);
 const cases = {
+  declareCustomerLink: {
+    source: linkedPublication,
+    conflict: linkedEquipment,
+    subject: template.templateId,
+    code: 'RETIRED_TARGET',
+    change: {
+      kind: 'declareCustomerLink',
+      schemaVersion: 'northstar.customer-link/v1',
+      definitionId: id('link.custom_publication'),
+      label: 'Read the issued sheet',
+      entityId: equipment,
+      contactRelationId: id('relation.custom_equipment_recipient'),
+      maximumLifetimeHours: 8,
+      purpose: {
+        kind: 'view',
+        templateId: template.templateId,
+        revisionId: template.revisionId,
+        disclosedFieldIds: [template.identityFieldId],
+        includeCompanyName: true,
+      },
+    },
+  },
   declareResourceBlock: retiredRuleField(block, statusId),
   declareResourceEligibility: retiredRuleField(eligibility, zoneId),
   addRecordTemplateBindingRevision: {

@@ -45,6 +45,10 @@ import {
   templatePatchFromForm,
   unsupportedTemplateLayout,
 } from './document-template-form.js';
+import {
+  draftCustomerLink,
+  type CustomerLinkTarget,
+} from '../../../packages/customization/src/customer-link.js';
 import type { DocumentTemplateTarget } from '../../../packages/customization/src/targets.js';
 import { slug } from '../../../packages/customization/src/apply.js';
 
@@ -103,6 +107,7 @@ interface CustomizationTargets {
   readonly maps?: readonly MapTarget[];
   readonly reports?: readonly ReportTarget[];
   readonly popupActions?: readonly PopupOption[];
+  readonly customerLinkTargets?: readonly CustomerLinkTarget[];
   readonly documentTemplateTargets?: readonly DocumentTemplateTarget[];
   readonly templateBindings?: readonly RecordTemplateOffer[];
   readonly calendars?: readonly CalendarTarget[];
@@ -437,6 +442,22 @@ export async function renderCustomizeScreen(
           );
         }
 
+        if (submission.kind === 'declareCustomerLink')
+          return drafted(
+            await service.draft(
+              draftCustomerLink(
+                (await loadTargets()).customerLinkTargets ?? [],
+                {
+                  kind: submission.kind,
+                  revisionId: submission.revisionId,
+                  contactRelationId: submission.contactRelationId,
+                  label: submission.label,
+                  maximumLifetimeHours: Number(submission.maximumLifetimeHours),
+                },
+              ),
+              'visualBuilder',
+            ),
+          );
         return drafted(
           await service.draft(
             submission.kind === 'addMapViewRevision'
@@ -732,6 +753,18 @@ function overviewGroups(
       content: [
         documentFieldForm(targets),
         documentTemplateSelector(targets.documentTemplateTargets ?? []),
+        ...(targets.customerLinkTargets ?? []).map(
+          (
+            target,
+          ) => `<form method="post"><fieldset class="panel"><legend>Share a published update</legend>
+          <p>${escapeHtml(target.label)} · ${escapeHtml(target.publication)}</p><p>Shared with the recipient: company name, ${escapeHtml(target.fields.map((f) => f.label).join(', '))}.</p>
+          <input type="hidden" name="kind" value="declareCustomerLink"><input type="hidden" name="action" value="draft">
+          <input type="hidden" name="revisionId" value="${escapeHtml(target.revisionId)}">
+          <label>Action label <input name="label" maxlength="80" required></label>
+          <label>Named recipient <select name="contactRelationId">${options(target.recipients.map((r) => [r.relationId, r.label + ' · ' + r.relationId]))}</select></label>
+          <label>Expires after (hours) <input name="maximumLifetimeHours" type="number" min="1" max="24" value="8" required></label>
+          <button>Review customer link</button></fieldset></form>`,
+        ),
         ...(targets.templateBindings ?? []).map(bindingForm),
         targets.reports?.length
           ? `<form method="get"><fieldset class="panel"><legend>Reports</legend><input type="hidden" name="customize" value=""><label>Record type <select name="report">${targets.reports.map((t) => `<option value="${escapeHtml(t.source.listSurfaceId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label> <button class="primary-action">Add report</button></fieldset></form>`
@@ -1589,6 +1622,8 @@ function describe(patch: PatchSummary): string {
       return 'Map placement on Record';
     case 'addDocumentField':
       return `New files field "${label}"`;
+    case 'declareCustomerLink':
+      return `Share a published update “${label}”`;
     case 'addDocumentTemplateRevision':
       return `Document template “${label}”`;
     case 'retireDocumentTemplate':

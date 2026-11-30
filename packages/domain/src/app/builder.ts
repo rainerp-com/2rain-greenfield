@@ -81,7 +81,11 @@ type CollectionName =
  * tree groups by module in that order.
  */
 const MODULE_REGISTRY = Object.freeze([
-  Object.freeze({ create: salesModuleDefinition, moduleName: 'sales' }),
+  Object.freeze({
+    create: (namespace: string) =>
+      salesModuleDefinition(namespace, `${namespace}:entity.party`),
+    moduleName: 'sales',
+  }),
   Object.freeze({
     create: (namespace: string) =>
       withPurchaseOrderApprovals(

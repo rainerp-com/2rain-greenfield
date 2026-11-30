@@ -1359,6 +1359,7 @@ export function lowerStorageTargetV1(
       packageRevision.package.packageId,
       authoredEntitiesById.get(relation.sourceEntity.targetId)!,
       authoredEntitiesById.get(relation.targetEntity.targetId)!,
+      'recipientScope' in relation ? relation.recipientScope : undefined,
     );
     registerRelation({
       archiveBehavior: relation.archiveBehavior,

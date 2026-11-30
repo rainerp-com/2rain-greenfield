@@ -227,6 +227,8 @@ export type SurfaceDataRenderState =
       readonly addressLayout?: LayoutBody;
       readonly addressMaps?: Readonly<Record<string, string>>;
       readonly documentsSection?: string;
+      readonly contactCommands?: string;
+      readonly contactEvents?: readonly import('../../../packages/runtime/src/document-gateway.js').ContactRecordEvent[];
       readonly receivingNavigation?: ReceivingNavigation;
       readonly composition?: CompositionData;
       readonly popupButtons?: string;
@@ -388,6 +390,38 @@ const surfaceSlotRegistry: Readonly<Record<string, SurfaceSlotRegistration>> =
     'record:breadcrumb': {
       className: 'breadcrumb-slot',
       renderer: renderBreadcrumb,
+    },
+    'record:activity': {
+      className: 'record-activity',
+      ownsDataResolution: true,
+      renderer: (context) => {
+        const events =
+          context.data?.status === 'READY'
+            ? context.data.contactEvents
+            : undefined;
+        if (!events?.length) return '';
+        const labels: Record<string, string> = {
+          'enroll-start': 'Enrollment started',
+          enroll: 'Passkey enrolled',
+          recover: 'Recovery started',
+          issue: 'Invitation issued',
+          reissue: 'Invitation replaced',
+          revoke: 'Access revoked',
+          redeem: 'Invitation redeemed',
+          disclose: 'Update released for delivery',
+          refuse: 'Access refused',
+        };
+        return (
+          '<section><h2>Customer access</h2><ol>' +
+          events
+            .map(
+              (e) =>
+                `<li>${escapeHtml(labels[e.event] ?? e.event)} · <time>${escapeHtml(e.at)}</time> · ${escapeHtml(e.actor)}${e.version ? ' · Version ' + escapeHtml(e.version) : ''}</li>`,
+            )
+            .join('') +
+          '</ol></section>'
+        );
+      },
     },
     'record:commandBar': {
       className: 'command-bar-slot',
@@ -1542,7 +1576,9 @@ function renderCommandBar(context: SurfaceComponentContext): string {
     ? `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, undefined, false, context))}">New</a>`
     : '';
   const popups =
-    context.data?.status === 'READY' ? (context.data.popupButtons ?? '') : '';
+    context.data?.status === 'READY'
+      ? (context.data.popupButtons ?? '') + (context.data.contactCommands ?? '')
+      : '';
   if (progressiveActions) {
     const secondary: string[] = [];
     const overflow = [popups, create];

@@ -16,6 +16,7 @@
     "@north-star/web": "workspace:*",
     "@simplewebauthn/server": "14.1.0",
     "pg": "^8.22.0",
-    "tldts": "7.5.4"
+    "tldts": "7.5.4",
+    "zod": "4.6.6"
   }
 }

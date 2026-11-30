@@ -94,7 +94,7 @@ DO $$ DECLARE tab text; BEGIN
         AND environment_id=nullif(current_setting(''north_star.environment_id'',true),'''')::uuid)',tab); END LOOP; END $$;
 GRANT SELECT ON platform.contact_realms,platform.contact_accounts,platform.contact_credentials,
   platform.contact_enrollments,platform.contact_grants,platform.contact_ceremonies TO north_star_identity;
-GRANT INSERT ON platform.contact_credentials,platform.contact_ceremonies TO north_star_identity;
+GRANT INSERT ON platform.contact_ceremonies TO north_star_identity;
 GRANT UPDATE(sign_count) ON platform.contact_credentials TO north_star_identity;
 GRANT UPDATE(consumed_at) ON platform.contact_ceremonies TO north_star_identity;
 
@@ -338,7 +338,6 @@ DECLARE i platform.contact_enrollments; a platform.contact_accounts; binding rec
     entity_id,record_id,definition_id,release_id) VALUES(t,e,i.company_id,'enroll',a.account_id,a.account_id,i.issuer_id,
     binding.entity,i.record_id,i.definition_id,i.release_id);
   RETURN true; END $$;
-REVOKE INSERT ON platform.contact_credentials FROM north_star_identity;
 REVOKE ALL ON FUNCTION platform.contact_staff_terms(uuid,uuid,bytea,uuid,text,uuid,uuid,text,uuid,uuid),
   platform.contact_staff_commit(uuid,uuid,bytea,jsonb,bytea,text,timestamptz),
   platform.contact_complete_enrollment(uuid,uuid,bytea,uuid,text,bytea,bigint,boolean) FROM PUBLIC;
@@ -358,3 +357,56 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION platform.contact_record_activity(uuid,text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.contact_record_activity(uuid,text,uuid) TO north_star_runtime;
+
+CREATE FUNCTION platform.contact_task(handle bytea,epoch uuid) RETURNS TABLE(task jsonb)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; BEGIN
+  SELECT * INTO s FROM platform.contact_sessions WHERE handle_digest=handle;
+  IF NOT FOUND THEN RETURN; END IF;
+  g:=platform.contact_live_grant(s.grant_id,epoch);
+  observed:=platform.staff_observed_time();
+  IF g.grant_id IS NULL OR observed IS NULL OR observed<s.authenticated_at OR observed>=s.expires_at THEN RETURN; END IF;
+  RETURN QUERY SELECT value FROM platform.tenant_release_projection_links p
+    JOIN platform.tenant_release_chunk_links c USING(tenant_id,environment_id,release_id,projection_instance_id)
+    JOIN platform.release_artifact_blobs b ON b.content_hash=c.chunk_hash AND b.artifact_kind='projectionChunk',
+    jsonb_array_elements((convert_from(b.canonical_bytes,'UTF8')::jsonb)->'contactTasks') value
+    WHERE (p.tenant_id,p.environment_id,p.release_id)=(g.tenant_id,g.environment_id,g.release_id)
+      AND p.projection_family_id='northstar.compiler:projection-family.documents' AND value->>'definitionId'=g.definition_id; END $$;
+REVOKE ALL ON FUNCTION platform.contact_task(bytea,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.contact_task(bytea,uuid) TO north_star_contact;
+
+-- A restore rotates this value outside the backup before the restored
+-- deployment starts. Both services require their external generation to match.
+CREATE FUNCTION platform.contact_realm_matches(t uuid,e uuid,contact_origin text,rp text,epoch uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS(SELECT FROM platform.contact_realms r WHERE (r.tenant_id,r.environment_id,r.origin,r.rp_id,r.restore_generation)=
+    (t,e,contact_origin,rp,epoch))
+$$;
+REVOKE ALL ON FUNCTION platform.contact_realm_matches(uuid,uuid,text,text,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.contact_realm_matches(uuid,uuid,text,text,uuid) TO north_star_identity,north_star_contact;
+
+CREATE FUNCTION platform.contact_publications(co uuid,entity text,record_key uuid,definition text)
+RETURNS TABLE(version_id uuid,file_name text,issued_at timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT v.version_id,v.file_name,v.created_at FROM platform.document_identity() i
+    JOIN platform.document_versions v USING(tenant_id,environment_id),
+    jsonb_array_elements(platform.document_app(i.tenant_id,i.environment_id)->'customerLinks') d
+    WHERE d->>'definitionId'=definition AND d->>'entityId'=entity
+      AND (v.owner_scope,v.record_id,v.entity_id)=(co::text,record_key,entity)
+      AND v.generated_source->>'templateId'=d #>> '{purpose,templateId}'
+      AND v.generated_source->>'revisionId'=d #>> '{purpose,revisionId}'
+      AND platform.document_fields(co::text,entity,'download') IS NOT NULL
+      AND platform.document_granted(co::text,'northstar.contacts:permission.issue','northstar.contacts:resource.links')
+      AND platform.document_generated_allowed(v.generated_source,v.release_id,co::text,entity,record_key,false)
+    ORDER BY v.created_at DESC,v.version_id LIMIT 20
+$$;
+REVOKE ALL ON FUNCTION platform.contact_publications(uuid,text,uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.contact_publications(uuid,text,uuid,text) TO north_star_runtime;
+
+-- The scanner reads the bytes behind the same locked stage it will attest.
+CREATE FUNCTION platform.document_scan_content(t uuid,e uuid,p uuid,upload uuid,hash text)
+RETURNS TABLE(bytes bytea,content_type text) LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT s.bytes,s.content_type FROM platform.document_scan_stage(t,e,p,upload,hash) s
+$$;
+REVOKE ALL ON FUNCTION platform.document_scan_content(uuid,uuid,uuid,uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.document_scan_content(uuid,uuid,uuid,uuid,text) TO north_star_document_scanner;

@@ -71,6 +71,9 @@ importers:
       tldts:
         specifier: 7.5.4
         version: 7.5.4
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
 
   apps/web:
     dependencies:

@@ -37,7 +37,10 @@ import {
   ResourceEligibilityPatch,
 } from './booking-rules.js';
 import { BookingClassPatch } from './booking-class.js';
-import { DocumentTemplateRevisionSchema } from '../../canonical-model/src/document-template-schema.js';
+import {
+  CustomerLinkDefinitionSchema,
+  DocumentTemplateRevisionSchema,
+} from '../../canonical-model/src/document-template-schema.js';
 import {
   DeclareOpenItemApplicationSchema,
   DeclareOpenItemSchema,
@@ -455,6 +458,10 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   }),
   arrangeLayout,
   saveListView,
+  CustomerLinkDefinitionSchema.extend({
+    kind: z.literal('declareCustomerLink'),
+    schemaVersion: z.literal('northstar.customer-link/v1'),
+  }),
   DocumentTemplateRevisionSchema.extend({
     kind: z.literal('addDocumentTemplateRevision'),
     schemaVersion: z.literal('northstar.document-template-revision/v1'),
@@ -616,6 +623,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addUploadCategory',
   'declareOpenItem',
   'declareOpenItemApplication',
+  'declareCustomerLink',
   'addDocumentTemplateRevision',
   'retireDocumentTemplate',
   'narrowPermission',
