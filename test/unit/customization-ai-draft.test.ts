@@ -222,6 +222,74 @@ test('plain English drafts a comparison with the declared parent location field'
   assert.equal(result.patch.rule.message, message);
 });
 
+test('plain English drafts a limit read through a company-owned link (G16)', async () => {
+  // The catalog offers a company-owned Account's field through its
+  // company-scoped get; the drafter binds it exactly like a shared one.
+  const entityId = 'northstar.app:entity.custom_job';
+  const fieldId = 'northstar.app:field.custom_job_amount';
+  const limitId = 'northstar.app:field.custom_account_credit_limit';
+  const relationId = 'northstar.app:relation.custom_job_account';
+  const message = 'The job amount is over the account credit limit.';
+  const seen: { system: string; toolNames: string[]; turns: number }[] = [];
+  const result = await draftPatchFromRequest(
+    scripted(
+      [
+        {
+          toolInput: {
+            kind: 'addValidation',
+            entity: entityId,
+            validation: {
+              fieldId,
+              check: 'compareFields',
+              operator: 'lessThanOrEqual',
+              otherFieldId: limitId,
+              relationId,
+              message,
+            },
+          },
+        },
+      ],
+      seen,
+    ),
+    "A job's amount can't be more than its account's credit limit.",
+    {
+      ...targets,
+      validationTargets: [
+        {
+          entityId,
+          label: 'Job',
+          operationIds: [
+            'northstar.app:operation.custom_job_create',
+            'northstar.app:operation.custom_job_update',
+          ],
+          fields: [
+            { fieldId, label: 'Amount', valueType: { kind: 'integer' } },
+          ],
+          relatedFields: [
+            {
+              relationId,
+              fieldId: limitId,
+              label: 'Account credit limit',
+              valueType: { kind: 'integer' },
+            },
+          ],
+        },
+      ],
+    },
+  );
+  assert.match(
+    seen[0]?.system ?? '',
+    /custom_job_account → northstar\.app:field\.custom_account_credit_limit/u,
+  );
+  assert.ok(
+    result.status === 'parsed' && result.patch.kind === 'addValidation',
+  );
+  const predicate = result.patch.rule.predicate;
+  assert.ok(predicate.kind === 'comparison' && predicate.right.kind === 'path');
+  assert.deepEqual(predicate.right.relationIds, [relationId]);
+  assert.equal(predicate.right.fieldId, limitId);
+});
+
 /** A model that answers each turn from a script and records what it saw. */
 function scripted(
   turns: readonly ({ text?: string; toolInput?: unknown } | null)[],

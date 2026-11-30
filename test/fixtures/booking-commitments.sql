@@ -75,9 +75,9 @@ BEGIN
     INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
       VALUES(t,e,md5(permission||'-only')::uuid,'example.booking:permission.'||permission,owner_entity);
   END LOOP;
-  FOREACH kind IN ARRAY ARRAY['unit','pool'] LOOP
+  FOREACH kind IN ARRAY ARRAY['unit','pool','class'] LOOP
     FOREACH verb IN ARRAY ARRAY['hold','holdTracked','confirm','changeInterval','cancel','setCapacity','start','return','swap','pause','resume','noShow','changeQuantity','correctActuals','recordExisting'] LOOP
-      IF verb='setCapacity' AND kind='unit' THEN CONTINUE; END IF;
+      IF verb='setCapacity' AND kind IN ('unit','class') THEN CONTINUE; END IF;
       scope := CASE WHEN verb='setCapacity' THEN target_entity ELSE owner_entity END;
       permission := 'example.booking:permission.'||lower(verb)||'_'||kind;
       INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
@@ -89,13 +89,30 @@ BEGIN
         'slotRevision',CASE WHEN verb='setCapacity' THEN 'example.booking:revision.capacity' WHEN verb='holdTracked' THEN 'example.booking:revision.tracked' ELSE 'example.booking:revision.slot' END,'slotId','example.booking:slot.visit','kind',kind,'operation',CASE WHEN verb='holdTracked' THEN 'hold' ELSE verb END,
         'fulfilmentMode',CASE WHEN verb IN ('holdTracked','recordExisting') THEN 'tracked' ELSE 'scheduled' END,'ownerEntity',scope,'resourceEntity',target_entity,
         'ownerReadPermission',CASE WHEN verb='setCapacity' THEN 'example.booking:permission.asset' ELSE 'example.booking:permission.visit' END,
-        'resourceReadPermission','example.booking:permission.asset','unit','each','scale',CASE WHEN kind='unit' THEN 0 ELSE 2 END,
+        'resourceReadPermission','example.booking:permission.asset','unit','each','scale',CASE WHEN kind='pool' THEN 2 ELSE 0 END,
         'maxBackdateDays',1,'holdSeconds',900));
       IF verb IN ('start','return','swap','pause','resume','noShow','changeQuantity','correctActuals','recordExisting') THEN
         op:=jsonb_set(op,'{booking}',(op->'booking')||jsonb_build_object('bindingVersion','booking.fulfilment/v1',
           'stewardPermission','example.booking:permission.steward','maxCorrectionAgeDays',90)); END IF;
       ops := ops||jsonb_build_array(op);
     END LOOP;
+  END LOOP;
+  -- G19: the class commands. A class and its members are both bookable assets here.
+  FOREACH verb IN ARRAY ARRAY['assignUnit','releaseUnit','addMember','removeMember','recordOutage'] LOOP
+    scope := CASE WHEN verb IN ('addMember','removeMember') THEN target_entity ELSE owner_entity END;
+    permission := 'example.booking:permission.'||lower(verb)||'_class';
+    INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+      VALUES(t,e,role,permission,scope);
+    ops := ops||jsonb_build_array(jsonb_build_object('operationId','example.booking:operation.'||lower(verb)||'_class',
+      'permissionId',permission,'lifecycle','active','confirmation','humanRequired',
+      'effect',jsonb_build_object('kind','registeredCapabilityEffect','capability',jsonb_build_object('targetId','northstar.booking:capability.commitments')),
+      'booking',jsonb_build_object('bindingVersion','booking.class/v1','declarationRevision','example.booking:revision.class',
+        'slotRevision',CASE WHEN verb IN ('addMember','removeMember') THEN 'example.booking:revision.capacity' ELSE 'example.booking:revision.slot' END,
+        'slotId','example.booking:slot.visit','kind','class','operation',verb,'fulfilmentMode','scheduled',
+        'ownerEntity',scope,'resourceEntity',target_entity,'memberEntity',target_entity,
+        'ownerReadPermission',CASE WHEN verb IN ('addMember','removeMember') THEN 'example.booking:permission.asset' ELSE 'example.booking:permission.visit' END,
+        'resourceReadPermission','example.booking:permission.asset','memberReadPermission','example.booking:permission.asset',
+        'unit','each','scale',0,'maxBackdateDays',1,'holdSeconds',900)));
   END LOOP;
   FOREACH verb IN ARRAY ARRAY['hold','confirm','cancel'] LOOP
     SELECT value INTO STRICT op FROM jsonb_array_elements(ops) WHERE value->>'operationId'='example.booking:operation.'||verb||'_unit';

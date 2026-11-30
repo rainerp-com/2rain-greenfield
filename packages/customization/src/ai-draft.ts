@@ -258,7 +258,8 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     'Record types you can add a field to:',
     ...targets.recordTypes.map(
-      (entity) => `- ${entity.entityId} — ${entity.label}`,
+      (entity) =>
+        `- ${entity.entityId} — ${entity.label}${entity.parent ? ` (line table on ${entity.parent.entityId})` : ''}`,
     ),
     'Linkable record types:',
     ...(targets.linkTargets ?? []).map(
@@ -308,6 +309,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
         // REPORTS-1 slice 2, generated from the same offer the compiler checks.
         grain: target.grain,
         links: target.links.map((l) => ({
+          titleFieldId: l.titleFieldId,
           via: l.link.via,
           label: l.label,
           parent: l.parent,
@@ -1313,7 +1315,12 @@ function readToolInput(
   if (parsed.status === 'invalid')
     return { issues: parsed.issues, status: 'invalid' };
   return (
-    checkCreateTimeLinks(parsed.patch) ?? {
+    checkCreateTimeLinks(
+      parsed.patch,
+      targets.recordTypes.flatMap((type) =>
+        type.parent ? [type.parent.entityId] : [],
+      ),
+    ) ?? {
       patch: parsed.patch,
       status: 'parsed',
     }

@@ -65,6 +65,23 @@ export function dimensionChoices(t: ReportTarget, edges: string) {
   return allFields(t).flatMap((f) => {
     const base = at(f);
     const direct = { label: f.label, value: { kind: 'direct', ...base } };
+    const link = t.links.find(
+      (link) =>
+        link.link.via.length === 1 &&
+        link.link.via[0] === base.via?.[0] &&
+        base.via?.length === 1 &&
+        link.titleFieldId === base.fieldId &&
+        f.operand.type === 'text' &&
+        (f.operand.maximumLength ?? 0) <= 512,
+    );
+    if (link)
+      return [
+        direct,
+        {
+          label: link.label + ' (linked record)',
+          value: { kind: 'link', ...base },
+        },
+      ];
     if (!f.operand.basis) return [direct];
     return [
       direct,

@@ -5,6 +5,7 @@ import { normalizeApplicationPackage } from '../../packages/canonical-model/src/
 import { RECORD_TEMPLATE_OPERATION_READER } from '../../packages/canonical-model/src/record-template.js';
 import {
   BOOKING_CAPABILITY,
+  BOOKING_CLASS_OPERATION_READER,
   BOOKING_OPERATION_READER,
 } from '../../packages/canonical-model/src/booking.js';
 import {
@@ -170,6 +171,63 @@ test('an authored booking operation compiles to the pinned gateway contract and 
   );
   assert.equal(
     compileApplication(input({ ...operation, confirmation: 'none' })).status,
+    'failed',
+  );
+});
+
+test('a class command compiles at the class operation reader, which tops the ladder above document posting', () => {
+  const { source, capabilityRequirements, capability, operation, read } =
+    bookingSource();
+  const classOperation = {
+    ...operation,
+    booking: {
+      ...operation.booking,
+      bindingVersion: 'booking.class/v1',
+      declarationRevision: 'northstar.app:revision.class',
+      kind: 'class',
+      operation: 'assignUnit',
+      memberEntity: operation.booking.resourceEntity,
+      memberReadPermission: read,
+    },
+  };
+  const input = (op: Record<string, unknown>) =>
+    compilerInput(
+      normalizedBytes({
+        ...source,
+        capabilityRequirements: [
+          ...capabilityRequirements,
+          { ...capability, capabilityId: BOOKING_CAPABILITY },
+        ],
+        // The composed base keeps Books' document-posting block (reader 11).
+        operations: [...(source.operations as unknown[]), op],
+      }),
+    );
+  const compiled = mustCompile(input(classOperation));
+  const family = PROJECTION_FAMILY_IDS.operationCatalog;
+  const declared = projectionPayload<{
+    operations: { operationId: string; booking?: unknown }[];
+  }>(compiled, family).operations.find(
+    (op) => op.operationId === operation.operationId,
+  )!;
+  assert.deepEqual(declared.booking, classOperation.booking);
+  assertPinnedOperationDefinition(declared);
+  assert.equal(
+    compiled.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === family,
+    )!.requiredRuntimeCapability.minimumVersion,
+    BOOKING_CLASS_OPERATION_READER,
+  );
+  // A member type needs its own released read.
+  assert.equal(
+    compileApplication(
+      input({
+        ...classOperation,
+        booking: {
+          ...classOperation.booking,
+          memberReadPermission: 'northstar.app:permission.nobody',
+        },
+      }),
+    ).status,
     'failed',
   );
 });
