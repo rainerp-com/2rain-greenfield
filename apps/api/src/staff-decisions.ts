@@ -26,19 +26,20 @@ interface ReleaseDecision {
   upgrade: MintedUuid | null;
 }
 type ReviewedDecision =
+  | { verifierAction: 'complete' }
   | {
-      kind: 'release' | 'customize';
+      verifierAction: 'record-release-approvals';
       principal: string;
       targets: ReleaseDecision[];
     }
   | {
-      kind: 'retry';
+      verifierAction: 'verify-retry-runtime';
       principal: string;
       targets: { engine: string; host: string; sdkVersion: string }[];
     };
 interface PendingDecision {
   proof_id: MintedUuid;
-  decision_kind: 'release' | 'customize' | 'retry';
+  decision_kind: string;
   company_id: string | null;
 }
 function contextFor(realm: StaffRealm, principalId: string) {
@@ -63,7 +64,7 @@ export async function applyStaffDecision(
   return withActivationVerifierTransaction(pool, system, async (client) => {
     const { rows } = await client.query<{
       facts: ReviewedDecision | { receipt: { attempts: MintedUuid[] } };
-    }>('SELECT platform.staff_consume_decision($1,$2,$3,$4,$5,$6) AS facts', [
+    }>('SELECT platform.staff_apply_decision($1,$2,$3,$4,$5,$6) AS facts', [
       realm.tenantId,
       realm.environmentId,
       pending.company_id,
@@ -73,7 +74,8 @@ export async function applyStaffDecision(
     ]);
     const facts = rows[0]!.facts;
     if ('receipt' in facts) return facts.receipt.attempts;
-    if (facts.kind === 'retry') {
+    if (facts.verifierAction === 'complete') return [];
+    if (facts.verifierAction === 'verify-retry-runtime') {
       // An unavailable replay runtime rolls back the decision, journal and run together.
       check(
         facts.targets.every(
@@ -85,6 +87,7 @@ export async function applyStaffDecision(
       );
       return [];
     }
+    check(facts.verifierAction === 'record-release-approvals');
     const actor = await contextFor(realm, facts.principal);
     await client.query("SELECT set_config('north_star.principal_id',$1,true)", [
       actor.principalId,
