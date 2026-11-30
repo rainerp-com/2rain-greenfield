@@ -1,3 +1,8 @@
+CREATE INDEX booking_window_agreed ON platform.booking_commitments USING gist (resource_key,agreed_interval)
+  WHERE state IN ('hold','confirmed','inUse','completed','returned');
+CREATE INDEX booking_window_overdue ON platform.booking_commitments (resource_key,upper(occupied_interval))
+  WHERE state='inUse';
+
 -- Read the typed unit diaries named by a released resource-window query.
 -- No row from the commitments table is exposed to the runtime role.
 CREATE FUNCTION platform.booking_resource_window(
@@ -17,8 +22,7 @@ DECLARE
   blocked_operand jsonb; class_id uuid; unit_key uuid; blocked_units uuid[]; capacity text;
   prior_fit record; next_fit record; resource_spec jsonb; owner_spec jsonb;
   resource_column text; field_id text; owner_column text; owner_values text := 'jsonb_build_object('; filter_sql text := 'true';
-  page_rows jsonb; has_more boolean; requested uuid[] := ids; row_scope text;
-BEGIN
+  page_rows jsonb; has_more boolean; requested uuid[] := ids; row_scope text; BEGIN
   IF actor IS NULL OR NOT EXISTS (SELECT FROM platform.active_release_pointers
       WHERE (tenant_id,environment_id,release_id,fence)=(t,e,r,fence_number)) THEN
     RAISE EXCEPTION 'booking.staleRelease';
@@ -148,7 +152,7 @@ BEGIN
       SELECT u.*,%2$s AS facts, ($17::jsonb IS NOT NULL AND %3$s AND $8 AND $9 AND u.owner_type=$10 AND u.company_id=$11 AND u.slot_id=ANY($6)
         AND u.binding->>'ownerReadPermission'=$12 AND j.record_id IS NOT NULL) AS visible
       FROM uses u LEFT JOIN north_star_module.%1$I j
-        ON (j.tenant_id,j.environment_id,j.legal_entity_id,j.record_id)=($1,$2,$11,u.owner_id) AND j.archived_at IS NULL
+        ON (j.tenant_id,j.environment_id,j.legal_entity_id,j.record_id)=($1,$2,u.company_id,u.owner_id) AND j.archived_at IS NULL
     ), hidden AS (
       SELECT resource_id,range_agg(occupied * $5) AS spans FROM classified
       WHERE visible IS NOT TRUE AND occupied && $5 GROUP BY resource_id
