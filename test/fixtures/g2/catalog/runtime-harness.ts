@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import pg from 'pg';
 
 import { createSurfaceRuntimeServer } from '../../../../apps/web/src/app-server.js';
+import { closeServer } from '../../../../apps/web/test/browser/close-server.js';
 
 import {
   CANONICALIZATION_PROFILE_VERSION,
@@ -646,7 +647,7 @@ async function runCatalogBrowserFixture(): Promise<void> {
       `CATALOG_BROWSER_READY ${JSON.stringify({ baseUrl, itemId })}\n`,
     );
     await shutdownSignal();
-    await close(server);
+    await closeServer(server);
   });
 }
 
@@ -678,11 +679,5 @@ async function shutdownSignal(): Promise<void> {
   await new Promise<void>((resolveShutdown) => {
     process.once('SIGINT', resolveShutdown);
     process.once('SIGTERM', resolveShutdown);
-  });
-}
-
-async function close(server: Server): Promise<void> {
-  await new Promise<void>((resolveClose, reject) => {
-    server.close((error) => (error ? reject(error) : resolveClose()));
   });
 }
