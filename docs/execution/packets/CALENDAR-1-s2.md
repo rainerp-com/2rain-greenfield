@@ -17,3 +17,4 @@ CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46430
 - Fix round: review finding 1 (continuation marks) and fail-closed company scope. The grammar checker now recognizes both Calendar slots in the plan. Ordinary date sources still apply the 513-row ceiling before window filtering.
 - Full-run fixes: Moved CivilCalendar from domain billing to the shared canonical model so runtime and billing use the same ADR-0083 A1 resolver. The draft gate pins Calendar conflicts as repairable, and F08 scores a new Locations calendar on its source field and zone.
 - The continuation test reads page 2 as the principal who fetched page 1, because the cursor is principal-bound.
+- Moved the Calendar test to PostgreSQL shard 31 after main added taxed posting to shard 38. Shard 31 totals 325 seconds against its 480-second budget.
