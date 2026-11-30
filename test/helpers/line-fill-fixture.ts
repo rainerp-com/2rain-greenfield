@@ -43,6 +43,7 @@ export const fill = {
 export function fillFixture(
   shared = false,
   units: { target?: string; batch?: string } = {},
+  extraPatches: readonly unknown[] = [],
 ) {
   const record = (
     label: string,
@@ -94,6 +95,7 @@ export function fillFixture(
       transitions: [{ label: 'Close', from: 'Draft', to: 'Closed' }],
     },
     lines('sheet'),
+    ...extraPatches,
   ];
   const result = applyCustomizationPatches(
     withoutDocumentPosting(

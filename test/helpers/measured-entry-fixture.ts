@@ -7,6 +7,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { withoutDocumentPosting } from './without-document-posting.js';
 import { type Authored } from './line-totals-fixture.js';
+import { fillFixture } from './line-fill-fixture.js';
 
 const id = (kind: string, local: string) =>
   'northstar.app:' + kind + '.custom_' + local;
@@ -93,7 +94,7 @@ const evidenceFields = [
 ];
 export const cut = group('cut_ticket', cuts),
   visit = group('pump_visit', visits);
-export function measuredFixture(baseOnlyHistory = false) {
+export function measuredFixture(baseOnlyHistory = false, base?: Authored) {
   const patches: unknown[] = [];
   const type = (label: string, shared: boolean, fields: unknown[]) =>
     patches.push({
@@ -130,11 +131,11 @@ export function measuredFixture(baseOnlyHistory = false) {
           ]),
     ]);
   }
-  const base = withoutDocumentPosting(
-    JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')),
-  );
   const result = applyCustomizationPatches(
-    base,
+    base ??
+      withoutDocumentPosting(
+        JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')),
+      ),
     patches.map((p) => CustomizationPatchSchema.parse(p)),
   );
   assert.ok(result.status === 'applied', JSON.stringify(result));
@@ -218,4 +219,35 @@ export function measuredTemplateFixture() {
     bindings: lines.permissionBindings,
     entry,
   };
+}
+
+export function measuredLineFillFixture(
+  fields: readonly { entity: string; quantity: string; unit: string }[],
+) {
+  const entries = fields.map(({ entity, quantity }) =>
+    group(entity, [quantity, 'Entered amount', 'Entered unit', 'Base code']),
+  );
+  const lineFill = fillFixture(
+    false,
+    {},
+    entries.flatMap(({ entityId }) =>
+      [
+        decimal('Entered amount', 2),
+        text('Entered unit'),
+        text('Base code'),
+        ...evidenceFields.map((label) => text(label)),
+      ].map((field) => ({ kind: 'addField', entity: entityId, field })),
+    ),
+  );
+  const { authored, bindings } = measuredFixture(true, lineFill.authored);
+  authored.quantityEntries = entries.map((entry, index) => {
+    delete entry.owner;
+    delete entry.conversion.ownerRelationId;
+    entry.fixed = {
+      unitId: authored.capabilityRequirements[0].capabilityId,
+      code: fields[index]!.unit,
+    };
+    return entry;
+  });
+  return { authored, bindings: [...lineFill.bindings, ...bindings] };
 }
