@@ -349,6 +349,7 @@ test(
           await f.pool.query(
             'DROP TRIGGER reject_read ON platform.contact_access_events',
           );
+          await f.pool.query('DROP FUNCTION public.fail_contact_access()');
         }
         assert.equal(await f.events(invitation.claims.grant, 'disclose'), 1);
       });

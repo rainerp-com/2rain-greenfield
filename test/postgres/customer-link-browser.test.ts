@@ -324,6 +324,7 @@ test(
               await f.pool.query(
                 'DROP TRIGGER deny_disclosure ON platform.contact_access_events',
               );
+              await f.pool.query('DROP FUNCTION public.reject_customer_read()');
             }
             const read = first.page.waitForResponse(
               (r) => r.url() === origin + '/read',
