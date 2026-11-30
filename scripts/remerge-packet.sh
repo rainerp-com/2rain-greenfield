@@ -90,12 +90,12 @@ prepare_merge() {
     git commit -m "merge(main): re-merge $(git rev-parse --short "$base"); renumber migrations/rungs (remerge bot)" -m "Packet: ${branch##*/}"
     if $moved; then
       # Validate all mutation subjects at the committed filenames before pushing.
-      node --input-type=module -e '
-        const { loadManifests } = await import(process.argv[1])
-        const { problems } = loadManifests(process.cwd())
+      (cd "$root" && node --input-type=module -e '
+        import { loadManifests } from "./test/helpers/expected-red.mjs"
+        const { problems } = loadManifests(process.argv[1])
         for (const problem of problems) console.error(problem)
         process.exitCode = Number(problems.length > 0)
-      ' "$root/test/helpers/expected-red.mjs" || exit 11
+      ' "$tmp/tree") || exit 11
     fi
     push_head
   fi
