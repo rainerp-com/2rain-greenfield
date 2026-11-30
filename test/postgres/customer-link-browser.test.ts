@@ -4,12 +4,14 @@ import { execFile } from 'node:child_process';
 import { randomBytes, createHash, X509Certificate } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { createServer, type Server } from 'node:https';
+import type { Server } from 'node:http';
+import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { chromium } from '@playwright/test';
+import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import { contactBackchannel } from '../../apps/api/src/contact-channel.js';
 import { contactHandler } from '../../apps/api/src/contact-http.js';
 import { StaffIdentity } from '../../apps/api/src/staff-identity.js';
@@ -89,6 +91,24 @@ test(
                 JSON.stringify(result),
               );
             },
+          );
+          const erp = createSurfaceRuntimeServer(f.app.runtime.entry, {
+            contactStaffOrigin: staffOrigin,
+            documents: f.app.runtime.documents!,
+            queryGateway: f.app.runtime.queryGateway,
+            operationGateway: f.app.runtime.operationGateway,
+            operationMediation: f.app.runtime.operationMediation,
+          });
+          servers.push(erp);
+          const recordUrl = new URL('http://127.0.0.1:' + (await listen(erp)));
+          recordUrl.searchParams.set(
+            'surface',
+            'northstar.app:surface.' + f.local + '_detail',
+          );
+          recordUrl.searchParams.set('record', f.job.recordId);
+          recordUrl.searchParams.set(
+            'northstar.app:parameter.' + f.local + '_get_legal_entity_scope',
+            company,
           );
           const key = randomBytes(32);
           id.on(
@@ -205,9 +225,31 @@ test(
               });
               if (version) fragment.set('version', version);
               if (previous) fragment.set('predecessor', previous);
-              await attending.page.goto(
-                staffOrigin + '/customer-links#' + fragment.toString(),
-              );
+              if (action === 'revoke') {
+                await attending.page.goto(recordUrl.href);
+                const activity = attending.page
+                  .getByRole('list')
+                  .filter({ hasText: 'Update released for delivery' });
+                await activity
+                  .getByText(/Morgan Ellison/)
+                  .first()
+                  .waitFor();
+                const revoke = attending.page.getByRole('link', {
+                  name: 'Revoke invitation',
+                  exact: true,
+                });
+                const target = new URL((await revoke.getAttribute('href'))!);
+                assert.equal(target.origin, staffOrigin);
+                assert.equal(
+                  new URLSearchParams(target.hash.slice(1)).get('predecessor'),
+                  previous,
+                );
+                await revoke.click();
+              } else {
+                await attending.page.goto(
+                  staffOrigin + '/customer-links#' + fragment.toString(),
+                );
+              }
               const preview = attending.page.waitForResponse(
                 (r) => r.url() === staffOrigin + '/contact-review',
               );

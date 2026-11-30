@@ -248,20 +248,27 @@ RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 DECLARE app jsonb:=platform.document_app(t,e,release_key); target jsonb; column_name text; caption text; scope text; BEGIN
   SELECT value INTO target FROM jsonb_array_elements(platform.document_storage(t,e)->'entities') WHERE value->>'entityId'=entity;
   scope:=CASE WHEN target ? 'legalEntity' THEN co::text ELSE 'shared' END;
-  IF platform.document_fields(scope,entity,'view',release_key) IS NULL THEN RETURN NULL; END IF;
+  IF NOT platform.document_boundary_granted('northstar.runtime:permission.semantic-query-boundary','northstar.runtime:gateway.semantic-query')
+    OR (scope<>'shared' AND NOT platform.document_granted(scope,'northstar.runtime:permission.legal-entity-read-scope','northstar.runtime:scope.legal-entity'))
+    THEN RETURN NULL; END IF;
+  -- A Record may present a composed read model. Its header declares the label.
+  -- A separately authorized direct get must expose that exact stored field.
   SELECT col->>'physicalName' INTO column_name FROM jsonb_array_elements(app->'surfaces') surface,
-    jsonb_array_elements(app->'queries') q,jsonb_array_elements(surface #> '{composition,fields}') display,
+    jsonb_array_elements(app->'queries') governing,jsonb_array_elements(surface #> '{composition,fields}') display,
     jsonb_array_elements(target->'columns') col,jsonb_array_elements(app->'fields') f
-    WHERE surface->>'surfaceRole'='record' AND surface->>'lifecycle'='active' AND q->>'tier'='q0' AND q->>'queryType'='get'
-      AND q->>'lifecycle'='active' AND NOT q ? 'readModel'
-      AND q #>> '{sourceEntity,targetId}'=entity AND q->>'queryId'=surface #>> '{dataSource,targetId}'
-      AND q #>> '{filter,kind}'='booleanPredicate' AND q #> '{filter,value}'='true'::jsonb
-      AND platform.document_granted(scope,q #>> '{permission,targetId}',entity)
+    WHERE surface->>'surfaceRole'='record' AND surface->>'lifecycle'='active'
+      AND governing->>'queryId'=surface #>> '{dataSource,targetId}' AND governing->>'lifecycle'='active'
+      AND governing #>> '{sourceEntity,targetId}'=entity
       AND display->>'columnId'=surface #>> '{composition,presentation,header,title}'
       AND col->>'canonicalFieldId'=display->>'field' AND f->>'fieldId'=display->>'field'
-      AND f->>'lifecycle'='active' AND f->>'classification' IN ('public','internal')
-      AND f #>> '{fieldType,kind}'='textFieldType'
-      AND EXISTS(SELECT FROM jsonb_array_elements(q->'selections') sel WHERE sel #>> '{field,targetId}'=display->>'field')
+      AND f->>'lifecycle'='active' AND f->>'classification' IN ('public','internal') AND f #>> '{fieldType,kind}'='textFieldType'
+      AND EXISTS(SELECT FROM jsonb_array_elements(app->'queries') q
+        WHERE q->>'tier'='q0' AND q->>'queryType'='get' AND q->>'lifecycle'='active' AND NOT q ? 'readModel'
+          AND q #>> '{sourceEntity,targetId}'=entity AND q #>> '{filter,kind}'='booleanPredicate' AND q #> '{filter,value}'='true'::jsonb
+          AND (q ? 'legalEntityScope')=(scope<>'shared')
+          AND jsonb_array_length(coalesce(q->'parameters','[]'::jsonb))=CASE WHEN scope='shared' THEN 0 ELSE 1 END
+          AND platform.document_record_query_granted(app,q,scope)
+          AND EXISTS(SELECT FROM jsonb_array_elements(q->'selections') sel WHERE sel #>> '{field,targetId}'=display->>'field'))
     ORDER BY surface->>'surfaceId' LIMIT 1;
   IF column_name IS NULL THEN RETURN NULL; END IF;
   EXECUTE format('SELECT left(%I,160) FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND %I=$3 AND %I IS NULL%s',
