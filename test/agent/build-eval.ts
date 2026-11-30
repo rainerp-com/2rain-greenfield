@@ -1366,6 +1366,31 @@ export async function runBuildCase(
         result.reasons.push(...score.reasons);
       }
     }
+    if (expect.outcome === 'journalCostObject' && result.activated) {
+      const parsed = parseCustomizationPatch(accepted);
+      const requested =
+        parsed.status === 'parsed' &&
+        parsed.patch.kind === 'declareJournalCostObject'
+          ? parsed.patch
+          : undefined;
+      const operation = (await catalog(world)).find(
+        (op) => op.operationId === requested?.operationId,
+      );
+      const binding =
+        operation && 'documentPosting' in operation
+          ? operation.documentPosting
+          : undefined;
+      result.e2e = result.behaviour =
+        !!requested &&
+        requested.entityId === NS + ':entity.' + expect.entity &&
+        binding?.bindingVersion === 'documentPosting/v2' &&
+        binding.costObject.scope === expect.scope &&
+        binding.costObject.relationId === requested.relationId;
+      if (!result.behaviour)
+        result.reasons.push(
+          'The active journal does not bind the requested cost-object type and source.',
+        );
+    }
     if (expect.outcome === 'openItemPosting' && result.activated) {
       const issues = (await catalog(world)).flatMap((op) =>
         'openItem' in op &&
