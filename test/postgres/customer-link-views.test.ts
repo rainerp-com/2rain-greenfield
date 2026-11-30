@@ -342,10 +342,26 @@ test(
       await verify(
         'the reader fixes tenant and environment at its own boundary',
         async () => {
-          for (const [tenant, env] of [
-            [randomUUID(), f.staff.environmentId],
-            [f.staff.tenantId, randomUUID()],
-          ]) {
+          const secondTenant = randomUUID(),
+            secondEnvironment = randomUUID();
+          await f.pool.query(
+            'INSERT INTO platform.tenants(id,slug) VALUES($1,$1::uuid::text)',
+            [secondTenant],
+          );
+          const deployments = [
+            [secondTenant, f.staff.environmentId],
+            [f.staff.tenantId, secondEnvironment],
+          ] as const;
+          const before = await f.events(invitation.claims.grant, 'disclose');
+          for (const [tenant, env] of deployments) {
+            await f.pool.query(
+              'INSERT INTO platform.environments(tenant_id,id,slug) VALUES($1,$2,$2::uuid::text)',
+              [tenant, env],
+            );
+            await f.pool.query(
+              'INSERT INTO platform.contact_realms(tenant_id,environment_id,origin,rp_id,restore_generation) VALUES($1,$2,$3,$4,$5)',
+              [tenant, env, f.realm.origin, f.realm.rpId, f.realm.generation],
+            );
             assert.equal(
               (
                 await f.reader.query(
@@ -357,6 +373,10 @@ test(
               'contact session crossed its deployment scope',
             );
           }
+          assert.equal(
+            await f.events(invitation.claims.grant, 'disclose'),
+            before,
+          );
         },
       );
       await verify('failed audit withholds the publication', async () => {
