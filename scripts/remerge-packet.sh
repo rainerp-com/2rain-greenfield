@@ -52,23 +52,36 @@ validate_controls() {
 # Keep the merge and both renumberers in one commit. A refusal discards all edits.
 prepare_merge() {
   local before path status tool
-  local -a conflicts
+  local -a conflicts counter_files=() registry_files=()
   git -c rerere.enabled=false -c merge.conflictStyle=diff3 merge --no-edit --no-commit --no-ff "$base" || {
     status=$?
     git diff --name-only --diff-filter=U -z > "$tmp/conflicts"
     [[ -s "$tmp/conflicts" ]] || exit "$status"
     mapfile -d '' -t conflicts < "$tmp/conflicts"
-    if ! node "$root/scripts/remerge-counters.mjs" "${conflicts[@]}"; then
-      git merge --abort
-      printf 'CONFLICT'
-      printf ' %q' "${conflicts[@]}"
-      printf '\n'
-      exit 10
-    fi
+    for path in "${conflicts[@]}"; do
+      if node "$root/scripts/remerge-counters.mjs" "$path"; then
+        counter_files+=("$path")
+      elif node "$root/scripts/remerge-registries.mjs" "$path"; then
+        registry_files+=("$path")
+      else
+        git merge --abort
+        printf 'CONFLICT'
+        printf ' %q' "${conflicts[@]}"
+        printf '\n'
+        exit 10
+      fi
+    done
     git --literal-pathspecs add -- "${conflicts[@]}"
-    printf 'COUNTER MERGE'
-    printf ' %q' "${conflicts[@]}"
-    printf '\n'
+    if ((${#counter_files[@]})); then
+      printf 'COUNTER MERGE'
+      printf ' %q' "${counter_files[@]}"
+      printf '\n'
+    fi
+    if ((${#registry_files[@]})); then
+      printf 'REGISTRY UNION'
+      printf ' %q' "${registry_files[@]}"
+      printf '\n'
+    fi
   }
   before=$(git write-tree)
   # The renumberers must not follow a packet symlink out of the detached tree.
