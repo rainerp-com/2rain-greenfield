@@ -3,6 +3,10 @@ import {
   CUSTODY_CAPABILITY,
 } from '../../canonical-model/src/custody.js';
 import {
+  quantityEntryPins,
+  type QuantityEntry,
+} from '../../canonical-model/src/quantity-entry.js';
+import {
   LINE_FILL_CAPABILITY,
   LineFillBinding,
   LineFillRefusal,
@@ -71,7 +75,12 @@ export const SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION =
   'northstar.semantic-gateway-policy-evaluator/v1' as const;
 
 export type TrustedInvocationChannel =
-  'AGENT' | 'API' | 'IMPORT' | 'SYSTEM' | 'UI' | 'WORKFLOW';
+  | 'AGENT'
+  | 'API'
+  | 'IMPORT'
+  | 'SYSTEM'
+  | 'UI'
+  | 'WORKFLOW';
 
 export const OPERATION_CATALOG_PAYLOAD_VERSION =
   'northstar.operation-catalog-payload/v0-provisional' as const;
@@ -216,7 +225,8 @@ export interface RegisteredOperationInputContract {
       | 'textFieldType'
       | 'timeFieldType';
     readonly normalization:
-      'none' | 'unicodeCaseFoldNoCompatibilityNormalization';
+      | 'none'
+      | 'unicodeCaseFoldNoCompatibilityNormalization';
     readonly required: boolean;
     readonly temporal: {
       readonly precision: 'millisecond' | 'second' | null;
@@ -247,6 +257,7 @@ export interface RegisteredOperationInputContract {
   /** Fields a create assigns on the server; none of them is an input. */
   readonly assignedFields?: readonly RegisteredOperationAssignedField[];
   /** ADR-0094: derived targets the server computes on create and update. */
+  readonly quantityEntries?: readonly QuantityEntry[];
   readonly derivedFields?: readonly CompiledDerivedField[];
   /** ADR-0094: fields an update refuses, named for the editor (update only). */
   readonly createOnlyFieldIds?: readonly string[];
@@ -855,10 +866,12 @@ export class SemanticOperationGateway {
   constructor(
     private readonly currentPolicy: CurrentPolicyGateway,
     private readonly executor:
-      SemanticOperationExecutor | undefined = undefined,
+      | SemanticOperationExecutor
+      | undefined = undefined,
     private readonly mediation: SemanticOperationMediationAuthority = new SemanticOperationMediationAuthority(),
     private readonly observePredicateReceipt:
-      ((receipt: PredicateKernelReceipt) => void) | undefined = undefined,
+      | ((receipt: PredicateKernelReceipt) => void)
+      | undefined = undefined,
     capabilityExecutors: readonly RegisteredCapabilityOperationExecutor[] = [],
   ) {
     const registrations = new Map<
@@ -2369,7 +2382,12 @@ function assertOperationInputContract(
   const hasSystemInput = Object.hasOwn(value, 'systemInput');
   const hasAssignedFields = Object.hasOwn(value, 'assignedFields');
   const lineTotalKeys = (
-    ['createOnlyFieldIds', 'derivedFields', 'totalledRelations'] as const
+    [
+      'createOnlyFieldIds',
+      'derivedFields',
+      'totalledRelations',
+      'quantityEntries',
+    ] as const
   ).filter((key) => Object.hasOwn(value, key));
   assertExactKeys(
     value,
@@ -2424,6 +2442,8 @@ function assertOperationInputContract(
   }
   // ADR-0094 keys, each read exactly by the one shared reader.
   if (
+    (Object.hasOwn(value, 'quantityEntries') &&
+      !quantityEntryPins.safeParse(value.quantityEntries).success) ||
     (Object.hasOwn(value, 'derivedFields') &&
       parseCompiledDerivedFields(value.derivedFields) === null) ||
     (Object.hasOwn(value, 'createOnlyFieldIds') &&

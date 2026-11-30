@@ -1,4 +1,5 @@
 import { CustodyBinding } from './custody-schema.js';
+import { quantityEntrySchema } from './quantity-entry-schema.js';
 import { UniqueScopeSchema } from './unique-scope.js';
 import { PopupRevisionSchema } from './popup-actions.js';
 import {
@@ -172,9 +173,14 @@ type PredicateExpressionShape<
     };
 
 type LegacyPredicateOperator =
-  'equals' | 'notEquals' | 'lessThan' | 'greaterThan';
+  | 'equals'
+  | 'notEquals'
+  | 'lessThan'
+  | 'greaterThan';
 type V3PredicateOperator =
-  LegacyPredicateOperator | 'greaterThanOrEqual' | 'lessThanOrEqual';
+  | LegacyPredicateOperator
+  | 'greaterThanOrEqual'
+  | 'lessThanOrEqual';
 
 export type PredicateExpression = PredicateExpressionShape<
   CanonicalLanguageVersion,
@@ -188,7 +194,8 @@ export type PredicateExpressionV3 = PredicateExpressionShape<
 >;
 
 export type VersionedPredicateExpression =
-  PredicateExpression | PredicateExpressionV3;
+  | PredicateExpression
+  | PredicateExpressionV3;
 
 export interface QueryParameterReference {
   readonly kind: 'queryParameterReference';
@@ -3505,6 +3512,11 @@ const v6NormalizedShape = {
     .max(128)
     .optional(),
   ...lineTotals,
+  quantityEntries: z
+    .array(quantityEntrySchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...openItems,
   ...documentTaxes,
   operationRoleNarrowings,
@@ -3662,6 +3674,11 @@ const v6AuthoredShape = {
     .max(128)
     .optional(),
   ...lineTotals,
+  quantityEntries: z
+    .array(quantityEntrySchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...openItems,
   ...documentTaxes,
   operationRoleNarrowings,

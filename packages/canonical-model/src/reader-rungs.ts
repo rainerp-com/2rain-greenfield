@@ -179,7 +179,9 @@ export const SURFACE_READER_RUNGS = rungTable({
 });
 
 /** operation-catalog reader rungs. */
+import { QUANTITY_ENTRY_OPERATION_READER } from './quantity-entry-schema.js';
 export const OPERATION_READER_RUNGS = rungTable({
+  QUANTITY_ENTRY_OPERATION_READER,
   BOOKING_CLASS_OPERATION_READER,
   BOOKING_ELIGIBILITY_OPERATION_READER,
   BOOKING_RESOURCE_BLOCK_OPERATION_READER,

@@ -1,3 +1,11 @@
+import { coupledScenarios } from './coupled-record-witness.js';
+import {
+  QUANTITY_ENTRY_OPERATION_READER,
+  quantityEntries,
+  quantityEntriesFor,
+  quantityOutputs,
+  type QuantityEntry,
+} from '../../canonical-model/src/quantity-entry.js';
 import {
   CUSTODY_OPERATION_READER,
   confirmedFactEntities,
@@ -429,38 +437,41 @@ export function lowerBaseProjectionPayloads(
                   ? DERIVED_CHAIN_OPERATION_READER
                   : 0;
   // X41: the custody reader tops the ladder.
-  const operationFloor = declaresCustody(verificationPackageRevision)
-    ? CUSTODY_OPERATION_READER
-    : (openItemPostingReaderFloors(
-        verificationPackageRevision,
-        concurrentFloor,
-      )[0] ??
-      (declaresDocumentTaxes(verificationPackageRevision)
-        ? DOCUMENT_TAX_OPERATION_READER
-        : lineTransitionGuards(verificationPackageRevision).size > 0
-          ? LINE_TRANSITION_OPERATION_READER
-          : hasDocumentPosting(verificationPackageRevision)
-            ? DOCUMENT_POSTING_OPERATION_READER
-            : declaresOpenItems(verificationPackageRevision)
-              ? OPEN_ITEM_OPERATION_READER
-              : lineTotals.derived.size ||
-                  lineTotals.createOnly.size ||
-                  lineTotals.totalled.size ||
-                  zeroComparesStoredMoney(verificationPackageRevision)
-                ? LINE_TOTALS_OPERATION_READER
-                : hasRecordTemplateBinding(verificationPackageRevision)
-                  ? RECORD_TEMPLATE_OPERATION_READER
-                  : hasBookingOperations(verificationPackageRevision)
-                    ? bookingReaderFloor(verificationPackageRevision)
-                    : formulaRules
-                      ? requiredFormulaValidationOperationReader(
-                          formulaRules.bindings.map(({ rule }) => rule),
-                        )
-                      : 'operationRoleNarrowings' in
-                            verificationPackageRevision &&
-                          verificationPackageRevision.operationRoleNarrowings
-                        ? 2
-                        : 1));
+  // X39: the measured-entry reader tops the ladder, then X41's custody reader.
+  const operationFloor = quantityEntries(verificationPackageRevision).length
+    ? QUANTITY_ENTRY_OPERATION_READER
+    : declaresCustody(verificationPackageRevision)
+      ? CUSTODY_OPERATION_READER
+      : (openItemPostingReaderFloors(
+          verificationPackageRevision,
+          concurrentFloor,
+        )[0] ??
+        (declaresDocumentTaxes(verificationPackageRevision)
+          ? DOCUMENT_TAX_OPERATION_READER
+          : lineTransitionGuards(verificationPackageRevision).size > 0
+            ? LINE_TRANSITION_OPERATION_READER
+            : hasDocumentPosting(verificationPackageRevision)
+              ? DOCUMENT_POSTING_OPERATION_READER
+              : declaresOpenItems(verificationPackageRevision)
+                ? OPEN_ITEM_OPERATION_READER
+                : lineTotals.derived.size ||
+                    lineTotals.createOnly.size ||
+                    lineTotals.totalled.size ||
+                    zeroComparesStoredMoney(verificationPackageRevision)
+                  ? LINE_TOTALS_OPERATION_READER
+                  : hasRecordTemplateBinding(verificationPackageRevision)
+                    ? RECORD_TEMPLATE_OPERATION_READER
+                    : hasBookingOperations(verificationPackageRevision)
+                      ? bookingReaderFloor(verificationPackageRevision)
+                      : formulaRules
+                        ? requiredFormulaValidationOperationReader(
+                            formulaRules.bindings.map(({ rule }) => rule),
+                          )
+                        : 'operationRoleNarrowings' in
+                              verificationPackageRevision &&
+                            verificationPackageRevision.operationRoleNarrowings
+                          ? 2
+                          : 1));
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
@@ -1325,6 +1336,10 @@ function operationCatalogPayload(
               templateOperations.has(operation.operationId),
               'entity' in operation.effect
                 ? {
+                    quantityEntries: quantityEntriesFor(
+                      original,
+                      operation.effect.entity.targetId,
+                    ),
                     derived: lineTotals.derived.get(
                       operation.effect.entity.targetId,
                     ),
@@ -2774,6 +2789,8 @@ function verificationPlanPayload(
       schemaVersion: VERIFICATION_SCENARIO_VERSION,
     });
   };
+  for (const scenario of coupledScenarios(packageRevision))
+    addScenario(scenario);
   for (const witness of formulaRules?.witnesses ?? []) {
     const operationId = witness.satisfying.invocation.operationId;
     const binding = formulaRules?.bindings.find(({ rule }) =>
@@ -2984,6 +3001,7 @@ function operationInputContract(
     /** G13: a child transition under a widened aggregate locks its parent. */
     readonly transitionLocked?: readonly CompiledTotalledRelation[] | undefined;
     /** OPEN-ITEM-1: core-written role fields, out of every input. */
+    readonly quantityEntries?: readonly QuantityEntry[];
     readonly protectedIds?: ReadonlySet<string> | undefined;
   },
 ): unknown {
@@ -3008,6 +3026,11 @@ function operationInputContract(
   );
   const fields = allFields.filter(
     (field) =>
+      !lineTotals.quantityEntries?.some(
+        (b) =>
+          b.entityId === field.entity.targetId &&
+          quantityOutputs(b).includes(field.fieldId),
+      ) &&
       !numberingOf(field) &&
       !derivedIds.has(field.fieldId) &&
       !createOnlyIds.has(field.fieldId) &&
@@ -3076,6 +3099,10 @@ function operationInputContract(
           : ['expectedRevision', 'recordId'];
   return {
     closedArgumentKeys,
+    ...(lineTotals.quantityEntries?.length &&
+    (writesFields || effectKind === 'restoreRecordEffect')
+      ? { quantityEntries: lineTotals.quantityEntries }
+      : {}),
     fields: writesFields
       ? fields.map((field) => ({
           bounds: {

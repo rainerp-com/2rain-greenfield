@@ -68670,6 +68670,25 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "lock_measured_entry_pointer",
+      "identity_arguments": "expected_pointer uuid, expected_fence bigint",
+      "kind": "f",
+      "language": "sql",
+      "owner": "postgres",
+      "result_type": "boolean",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.lock_measured_entry_pointer(expected_pointer uuid, expected_fence bigint)\n RETURNS boolean\n LANGUAGE sql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT EXISTS (\n    SELECT 1 FROM platform.active_release_pointers\n     WHERE tenant_id = north_star_internal.trusted_tenant_id()\n       AND environment_id = north_star_internal.trusted_environment_id()\n       AND nullif(current_setting('north_star.principal_id', true), '') IS NOT NULL\n       AND pointer_id = expected_pointer AND fence = expected_fence\n     FOR SHARE\n  )\n$function$\n",
+      "security_definer": true,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": false,
+      "volatility": "v",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 0,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "north_star_internal",
       "name": "module_storage_lock_backfill_attempt",
       "identity_arguments": "requested_tenant_id uuid, requested_environment_id uuid, requested_activation_attempt_id uuid, requested_preparation_id uuid",
       "kind": "f",
@@ -69104,6 +69123,25 @@
       "cost": 100,
       "estimated_rows": 0,
       "configuration": ["search_path=pg_catalog"]
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "release_holds_measured_entry",
+      "identity_arguments": "released uuid, destination text",
+      "kind": "f",
+      "language": "plpgsql",
+      "owner": "postgres",
+      "result_type": "boolean",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.release_holds_measured_entry(released uuid, destination text)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\n SET row_security TO 'off'\nAS $function$\nDECLARE\n  t uuid := north_star_internal.trusted_tenant_id();\n  e uuid := north_star_internal.trusted_environment_id();\n  tab text; col text; held boolean; BEGIN\n  IF t IS NULL OR e IS NULL OR nullif(current_setting('north_star.principal_id',true),'') IS NULL THEN\n    RAISE EXCEPTION 'module.trustedScopeRequired'; END IF;\n  SELECT ent->>'physicalTableName', fld->>'physicalName' INTO STRICT tab,col\n    FROM platform.tenant_releases r\n    JOIN platform.tenant_release_projection_links projection USING (tenant_id,environment_id,release_id)\n    JOIN platform.tenant_release_chunk_links chunk USING (tenant_id,environment_id,release_id,projection_instance_id)\n    JOIN platform.release_artifact_blobs blob ON blob.content_hash=chunk.chunk_hash AND blob.artifact_kind='projectionChunk'\n    JOIN platform.app_package_revisions rev ON rev.tenant_id=r.tenant_id AND rev.revision_id=r.app_package_revision_id\n    CROSS JOIN LATERAL jsonb_array_elements(convert_from(rev.desired_state,'UTF8')::jsonb->'quantityEntries') binding\n    CROSS JOIN LATERAL jsonb_array_elements(convert_from(blob.canonical_bytes,'UTF8')::jsonb->'entities') ent\n    CROSS JOIN LATERAL jsonb_array_elements(ent->'columns') fld\n   WHERE (r.tenant_id,r.environment_id,r.release_id)=(t,e,released)\n     AND projection.projection_family_id='northstar.compiler:projection-family.storage-target'\n     AND binding->>'fieldId'=destination AND ent->>'entityId'=binding->>'entityId'\n     AND fld->>'canonicalFieldId'=binding->>'enteredCodeId';\n  IF to_regclass(format('north_star_module.%I',tab)) IS NULL THEN RETURN false; END IF;\n  EXECUTE format('SELECT EXISTS (SELECT FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND %I IS NOT NULL)',tab,col)\n    INTO held USING t,e;\n  RETURN held; END $function$\n",
+      "security_definer": true,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": false,
+      "volatility": "v",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 0,
+      "configuration": ["row_security=off", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "north_star_internal",
@@ -75471,6 +75509,33 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "lock_measured_entry_pointer",
+      "identity_arguments": "expected_pointer uuid, expected_fence bigint",
+      "grantor": "postgres",
+      "grantee": "north_star_activation_verifier",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "lock_measured_entry_pointer",
+      "identity_arguments": "expected_pointer uuid, expected_fence bigint",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "lock_measured_entry_pointer",
+      "identity_arguments": "expected_pointer uuid, expected_fence bigint",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
       "name": "module_storage_lock_backfill_attempt",
       "identity_arguments": "requested_tenant_id uuid, requested_environment_id uuid, requested_activation_attempt_id uuid, requested_preparation_id uuid",
       "grantor": "postgres",
@@ -75824,6 +75889,33 @@
       "schema": "north_star_internal",
       "name": "reject_inventory_fact_mutation",
       "identity_arguments": "",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "release_holds_measured_entry",
+      "identity_arguments": "released uuid, destination text",
+      "grantor": "postgres",
+      "grantee": "north_star_activation_verifier",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "release_holds_measured_entry",
+      "identity_arguments": "released uuid, destination text",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "release_holds_measured_entry",
+      "identity_arguments": "released uuid, destination text",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",

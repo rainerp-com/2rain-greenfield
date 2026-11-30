@@ -1,3 +1,8 @@
+import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
+import {
+  quantityCatalogProblem,
+  QUANTITY_ENTRY_OPERATION_READER,
+} from '../../canonical-model/src/quantity-entry.js';
 import {
   CUSTODY_OPERATION_READER,
   declaresCustody,
@@ -1211,6 +1216,23 @@ function verifyCompiledRelease(
         'The custody operation disagrees with its declaration.',
       );
     if (
+      quantityCatalogProblem(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        catalog,
+        documentPostingPayloads.get(PROJECTION_FAMILY_IDS.queryCatalog),
+      ) ||
+      quantityStorageProblem(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        documentPostingPayloads.get(
+          PROJECTION_FAMILY_IDS.storageTarget,
+        ) as unknown as StorageTargetPayloadV1,
+      )
+    )
+      throw integrity(
+        'UNIT_ENTRY_CONTRACT_MISMATCH',
+        'Measured entry pins disagree with the release',
+      );
+    if (
       !lineFillCatalogMatches(
         layoutDefinition as VersionedNormalizedApplicationPackage,
         catalog,
@@ -1514,32 +1536,34 @@ function verifyFormulaProjectionReference(
   const highFloors = openItemPostingReaderFloors(normalized, concurrentFloor);
   if (
     references.length !== Number(Boolean(declaring)) ||
-    // X41: the custody reader tops the ladder.
-    (declaresCustody(normalized)
-      ? operationFloor !== CUSTODY_OPERATION_READER
-      : highFloors.length > 0
-        ? !highFloors.includes(operationFloor)
-        : hasDocumentTaxes(normalized)
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitionGuards(
-                parseNormalizedApplicationPackageJson(revision.desiredState),
-              ).size > 0
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : hasDocumentPosting(normalized)
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : openItems
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotals.operation
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : hasRecordTemplateBinding(normalized)
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : hasBookingOperations(normalized)
-                      ? operationFloor !== bookingReaderFloor(normalized)
-                      : rules.length
-                        ? operationFloor !==
-                          requiredFormulaValidationOperationReader(rules)
-                        : operationFloor >=
-                          LITERAL_VALIDATION_OPERATION_READER) ||
+    // X39: the measured-entry reader tops the ladder, then X41's custody reader.
+    (isRecord(normalized) && normalized.quantityEntries
+      ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
+      : declaresCustody(normalized)
+        ? operationFloor !== CUSTODY_OPERATION_READER
+        : highFloors.length > 0
+          ? !highFloors.includes(operationFloor)
+          : hasDocumentTaxes(normalized)
+            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+            : lineTransitionGuards(
+                  parseNormalizedApplicationPackageJson(revision.desiredState),
+                ).size > 0
+              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+              : hasDocumentPosting(normalized)
+                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                : openItems
+                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                  : lineTotals.operation
+                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                    : hasRecordTemplateBinding(normalized)
+                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                      : hasBookingOperations(normalized)
+                        ? operationFloor !== bookingReaderFloor(normalized)
+                        : rules.length
+                          ? operationFloor !==
+                            requiredFormulaValidationOperationReader(rules)
+                          : operationFloor >=
+                            LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     (catalogQueryFloor
       ? queryFloor !== catalogQueryFloor

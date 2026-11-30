@@ -6,6 +6,11 @@ import {
   custodyCatalogMatches,
 } from '../../canonical-model/src/custody.js';
 import {
+  QUANTITY_ENTRY_OPERATION_READER,
+  quantityEntries,
+  invalidQuantityEntry,
+} from '../../canonical-model/src/quantity-entry.js';
+import {
   hasLineFills,
   LINE_FILL_OPERATION_READER,
   lineFillOperations,
@@ -614,6 +619,19 @@ function compileApplicationInternal(
   }
 
   // ADR-0094: derived stored decimals, rollups and create-only fields.
+  const invalidQuantity = invalidQuantityEntry(packageRevision);
+  if (invalidQuantity)
+    return failure(
+      [
+        compilerDiagnostic(
+          'COMPILER_TYPE_INVALID',
+          'typeCheck',
+          '$.quantityEntries',
+          invalidQuantity,
+        ),
+      ],
+      maximumDiagnostics,
+    );
   try {
     lineFillOperations(packageRevision);
   } catch (error) {
@@ -2590,30 +2608,32 @@ function verifyCompleteness(
   if (
     ruleProjection.length !==
       Number(Boolean(declaredRules || declaredDisplays)) ||
-    // X41: the custody reader tops the ladder.
-    (declaresCustody(packageRevision)
-      ? operationFloor !== CUSTODY_OPERATION_READER
-      : highFloors.length > 0
-        ? !highFloors.includes(operationFloor)
-        : declaresDocumentTaxes(packageRevision)
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitionGuards(packageRevision).size > 0
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : hasDocumentPosting(packageRevision)
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : declaresOpenItems(packageRevision)
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotalsRaiseOperationFloor(packageRevision)
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : hasRecordTemplateBinding(packageRevision)
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : hasBookingOperations(packageRevision)
-                      ? operationFloor !== bookingReaderFloor(packageRevision)
-                      : declaredRules &&
-                        operationFloor !==
-                          requiredFormulaValidationOperationReader(
-                            declaredRules,
-                          )) ||
+    // X39: the measured-entry reader tops the ladder, then X41's custody reader.
+    (quantityEntries(packageRevision).length
+      ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
+      : declaresCustody(packageRevision)
+        ? operationFloor !== CUSTODY_OPERATION_READER
+        : highFloors.length > 0
+          ? !highFloors.includes(operationFloor)
+          : declaresDocumentTaxes(packageRevision)
+            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+            : lineTransitionGuards(packageRevision).size > 0
+              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+              : hasDocumentPosting(packageRevision)
+                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                : declaresOpenItems(packageRevision)
+                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                  : lineTotalsRaiseOperationFloor(packageRevision)
+                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                    : hasRecordTemplateBinding(packageRevision)
+                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                      : hasBookingOperations(packageRevision)
+                        ? operationFloor !== bookingReaderFloor(packageRevision)
+                        : declaredRules &&
+                          operationFloor !==
+                            requiredFormulaValidationOperationReader(
+                              declaredRules,
+                            )) ||
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
     (catalogQueryFloor

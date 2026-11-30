@@ -5,6 +5,10 @@ import {
   custodyCatalogMatches,
 } from '../../canonical-model/src/custody.js';
 import {
+  quantityCatalogProblem,
+  QUANTITY_ENTRY_OPERATION_READER,
+} from '../../canonical-model/src/quantity-entry.js';
+import {
   hasLineFills,
   LINE_FILL_OPERATION_READER,
   lineFillCatalogMatches,
@@ -1118,6 +1122,15 @@ function definitionFromSnapshotRows(
   );
   const operationFloor =
     operation.requiredRuntimeCapability?.minimumVersion ?? 0;
+  if (
+    quantityCatalogProblem(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+      query.payload,
+    )
+  )
+    throw malformedProjection('Measured entry pins disagree with the release');
+  const measured = 'quantityEntries' in declarations.definition;
   const templates = hasRecordTemplateBinding(declarations.definition);
   const expectedBookingFloor = bookingReaderFloor(operation.payload);
   const booking = expectedBookingFloor > 0;
@@ -1183,26 +1196,28 @@ function definitionFromSnapshotRows(
     concurrentFloor,
   );
   if (
-    // X41: the custody reader tops the ladder.
-    custody
-      ? operationFloor !== CUSTODY_OPERATION_READER
-      : highFloors.length > 0
-        ? !highFloors.includes(operationFloor)
-        : documentTaxes
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitions
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : documentPosting
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : openItems
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotals.operation
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : templates
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : booking
-                      ? operationFloor !== expectedBookingFloor
-                      : operationFloor >= BOOKING_OPERATION_READER
+    // X39: the measured-entry reader tops the ladder, then X41's custody reader.
+    measured
+      ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
+      : custody
+        ? operationFloor !== CUSTODY_OPERATION_READER
+        : highFloors.length > 0
+          ? !highFloors.includes(operationFloor)
+          : documentTaxes
+            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+            : lineTransitions
+              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+              : documentPosting
+                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                : openItems
+                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                  : lineTotals.operation
+                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                    : templates
+                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                      : booking
+                        ? operationFloor !== expectedBookingFloor
+                        : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
@@ -1212,6 +1227,7 @@ function definitionFromSnapshotRows(
     lineTransitions,
     otherFeature:
       custody ||
+      measured ||
       hasLineFills(declarations.definition) ||
       documentPosting ||
       openItems ||
@@ -1275,6 +1291,7 @@ function definitionFromSnapshotRows(
       openItems,
       otherFeature:
         custody ||
+        measured ||
         hasLineFills(declarations.definition) ||
         templates ||
         booking ||
@@ -1313,6 +1330,7 @@ function definitionFromSnapshotRows(
         throw new Error('transition guards have no guard binding');
       if (
         (!custody &&
+          !measured &&
           !hasLineFills(declarations.definition) &&
           !lineTransitions &&
           !documentPosting &&
