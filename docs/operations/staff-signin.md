@@ -52,3 +52,18 @@ Use **Manage sign-in → Review a decision** on the identity host. Choose **Find
 Give the separate activation verifier service account its own `STAFF_ACTIVATION_DATABASE_URL` for the `north_star_activation_verifier` login and the same realm settings as the identity process. Run `corepack pnpm --filter @north-star/api staff decisions` to apply pending confirmations. Each result gives the decision reference and its prebound attempt IDs. Run `corepack pnpm --filter @north-star/api staff activate <attempt-id>` to activate an approved release or resume its verification. The verifier reads the committed pointer, swap and candidate evidence before it records the outcome.
 
 Retry writes the operator decision and journal entry and restores the run to its approved fence in one transaction. The scheduler stays disabled outside the local demo. When a worker later steps a run, it checks committed effect receipts before dispatch. Provider enablement and outward-send confirmation await CONNECT-1’s canonical pending records and writers.
+
+## Customer updates
+
+The contact origin serves a single issued PDF. Set `CONTACT_ORIGIN` to its fixed HTTPS origin and `CONTACT_RP_ID` to its permanent registrable domain. Use a domain separate from the staff RP. Generate a random UUID for `CONTACT_RESTORE_GENERATION` and store it in deployment configuration outside the database backup. The installer runs `corepack pnpm --filter @north-star/api staff contact-provision` against the installed staff realm.
+
+| Process | Configuration for customer access |
+| --- | --- |
+| ERP (`staff erp`) | Set `CONTACT_ORIGIN` to enable the staff Record actions. Set `DOCUMENT_SCANNER_SOCKET` and `DOCUMENT_SCANNER_POLICY_REVISION` for document issuance. |
+| Identity (`staff identity`) | Set the contact origin, RP and restore generation. Supply an Ed25519 private key through `CONTACT_SIGNING_KEY_FILE` and a random backchannel key of at least 32 bytes through `CONTACT_CHANNEL_KEY_FILE`. |
+| Contact (`staff contact`) | Set the same contact origin, RP and restore generation. Use `CONTACT_READER_DATABASE_URL` for the dedicated `north_star_contact` login, the shared channel key file, and the identity TLS trust anchor. Use the contact host's certificate and private key for this process's `STAFF_TLS_CERT_FILE` and `STAFF_TLS_KEY_FILE`. |
+| Scanner (`staff scanner`) | Supply `DOCUMENT_SCANNER_DATABASE_URL` for `north_star_document_scanner`, the worker socket and policy revision, and `DOCUMENT_CLAMD_SOCKET` for the local ClamAV daemon. The worker socket directory is accessible to the scanner and ERP service accounts. Advance the revision when the approved scan policy changes. |
+
+In Customize, select a published document template and the stored relation that identifies its recipient. Review its disclosed fields, company branding and lifetime before approval. The attending staff member needs live company and Record access, the contact issue and enroll permissions, and a disclosure grant for each printed field and the company name. Scope those role grants to the intended companies. Select the actual individual as recipient. The enrollment and invitation links are separate, single-use handoffs.
+
+After restoring a backup, keep both contact entry points offline. Generate a new restore UUID outside the restored database. Run `staff contact-restore` with the installer login and the new generation. The installer checks retained document digests before installing it. Start identity and contact with that same generation. Prior invitations, ceremonies and sessions will then be refused. Existing audit and publication records retain their original identities.

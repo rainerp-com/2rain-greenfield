@@ -20,7 +20,7 @@ import {
 import { scoped } from '../../apps/api/src/staff-identity.js';
 import { digest, secret } from '../../apps/api/src/staff-protocol.js';
 import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
-import { worldOver } from '../agent/agent-world.js';
+import { worldOver, seededId } from '../agent/agent-world.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 
 const id = (suffix: string) => 'northstar.app:' + suffix;
@@ -30,6 +30,7 @@ export async function withCustomerLink<T>(
   run: (fixture: Awaited<ReturnType<typeof prepare>>) => Promise<T>,
   origin = 'https://contact.customer.test',
   identityOrigin = 'https://login.staff.test',
+  fiveBusinesses = false,
 ) {
   return withEphemeralPostgres(
     name,
@@ -100,6 +101,8 @@ export async function withCustomerLink<T>(
             identityPool,
             reader,
             String(connection.database),
+            options.databaseUrl,
+            fiveBusinesses,
             origin,
             identityOrigin,
             scan,
@@ -128,6 +131,8 @@ async function prepare(
   identityPool: pg.Pool,
   reader: pg.Pool,
   db: string,
+  databaseUrl: string,
+  fiveBusinesses: boolean,
   origin: string,
   identityOrigin: string,
   scan: { reply: string; inspected: number },
@@ -156,7 +161,7 @@ async function prepare(
     realm,
     new ContactInvitations(generateKeyPairSync('ed25519').privateKey),
   );
-  const world = worldOver(app.runtime, db);
+  const world = worldOver(app.runtime, db, databaseUrl);
   const local = 'custom_bench_card',
     entity = id('entity.' + local);
   const live = async (change: unknown) => {
@@ -193,6 +198,60 @@ async function prepare(
     ],
     pageNumbers: true,
   };
+  const cases = (
+    fiveBusinesses
+      ? [
+          {
+            type: 'shipment',
+            label: 'Shipment',
+            relation: 'consignee',
+            recipient: 'Consignee',
+            heading: 'Packing bulletin',
+          },
+          {
+            type: 'custom_plate_register',
+            label: 'Plate register',
+            relation: 'checker',
+            recipient: 'Checker',
+            heading: 'Cut sheet issued',
+          },
+          {
+            type: 'custom_drop_point',
+            label: 'Drop point',
+            relation: 'delegate',
+            recipient: 'Delegate',
+            heading: 'Stop notice',
+          },
+          {
+            type: 'custom_call_sheet',
+            label: 'Call sheet',
+            relation: 'representative',
+            recipient: 'Representative',
+            heading: 'Visit bulletin',
+          },
+        ]
+      : []
+  ).map((c) => {
+    const field = id(
+      'field.' + c.type + (c.type === 'shipment' ? '_number' : '_name'),
+    );
+    return {
+      ...c,
+      publication: {
+        ...template,
+        entityId: id('entity.' + c.type),
+        label: c.heading,
+        templateId: id('template.custom_' + c.type + '_sheet'),
+        revisionId: id('revision.custom_' + c.type + '_1'),
+        headerQueryId: id('query.' + c.type + '_get'),
+        identityFieldId: field,
+        layout: [
+          { kind: 'heading', text: c.heading },
+          { kind: 'field', fieldId: field, label: 'Reference' },
+        ],
+      },
+    };
+  });
   await live({
     kind: 'changeSet',
     patches: [
@@ -210,6 +269,26 @@ async function prepare(
         required: false,
       },
       template,
+      ...cases.flatMap((c) => [
+        ...(c.type === 'shipment'
+          ? []
+          : [
+              {
+                kind: 'addRecordType',
+                label: c.label,
+                companyOwnership: 'entityOwned',
+                fields: [{ label: 'Name', type: 'text', required: true }],
+              },
+              {
+                kind: 'addLink',
+                entity: c.publication.entityId,
+                target: id('entity.party'),
+                label: c.recipient,
+                required: false,
+              },
+            ]),
+        c.publication,
+      ]),
     ],
   });
   const targets = (await customize.service.targets()).customerLinkTargets ?? [];
@@ -220,7 +299,20 @@ async function prepare(
     contactRelationId: id('relation.' + local + '_recipient'),
     maximumLifetimeHours: 2,
   });
-  await live(link);
+  const otherLinks = cases.map((c) =>
+    draftCustomerLink(targets, {
+      kind: 'declareCustomerLink',
+      revisionId: c.publication.revisionId,
+      label: c.heading,
+      contactRelationId: id('relation.' + c.type + '_' + c.relation),
+      maximumLifetimeHours: 2,
+    }),
+  );
+  await live(
+    otherLinks.length
+      ? { kind: 'changeSet', patches: [link, ...otherLinks] }
+      : link,
+  );
   const person = async (name: string) => {
     const recordId = randomUUID();
     const result = await world.invoke('party_create', {
@@ -246,20 +338,77 @@ async function prepare(
       { name: 'Unrelated second repair' },
       { recipient: taylor },
     );
-  const publish = (recordId: string) =>
+  const publish = (
+    recordId: string,
+    recordType = local,
+    templateId = template.templateId,
+  ) =>
     app.runtime.entry.run({}, (v) =>
       app.runtime.documents!.generate!(
         v,
         {
-          surfaceId: id('surface.' + local + '_detail'),
+          surfaceId: id('surface.' + recordType + '_detail'),
           recordId,
           companyId: company,
         },
-        template.templateId,
+        templateId,
         randomUUID(),
         new AbortController().signal,
       ),
     );
+  const publications = [];
+  for (const [index, c] of cases.entries()) {
+    let record;
+    if (c.type === 'shipment') {
+      const shipTo = {
+        ship_to_name: 'Receiving dock',
+        ship_to_street: '100 Industrial Way',
+        ship_to_city: 'Calgary',
+        ship_to_region: 'AB',
+        ship_to_postal_code: 'T2P 0A1',
+        ship_to_country: 'Canada',
+      };
+      const date = '2026-11-30T12:00:00.000Z';
+      const order = await world.create('sales_order', {
+        currency: 'CAD',
+        customer_party_id: seededId('Okanagan Welding Supply'),
+        notes: 'Named drop',
+        order_date: date,
+        requested_date: date,
+        ...shipTo,
+      });
+      record = await world.create(
+        'shipment',
+        {
+          effective_at: date,
+          external_reference: 'Bench shipment',
+          kind: id('option.shipment_kind_initial'),
+          state: id('option.shipment_state_draft'),
+          location_id: seededId('Calgary warehouse'),
+          reason_code: 'SHIP',
+          reason_narrative: 'Warehouse handoff',
+          ...shipTo,
+        },
+        { order: order.recordId, consignee: morgan },
+      );
+    } else
+      record = await world.create(
+        c.type,
+        { name: c.heading },
+        { [c.relation]: morgan },
+      );
+    const published = await publish(
+      record.recordId,
+      c.type,
+      c.publication.templateId,
+    );
+    publications.push({
+      record: record.recordId,
+      definition: otherLinks[index]!.definitionId,
+      heading: c.heading,
+      version: published.versionId,
+    });
+  }
   const publication = await publish(job.recordId);
   const otherPublication = await publish(other.recordId);
   await pool.query(
@@ -293,10 +442,11 @@ async function prepare(
       'northstar.contacts:permission.enroll',
       'northstar.contacts:resource.links',
     ],
-    ...[statusField, id('field.legal_entity_name')].map((f) => [
-      f.replace(':field.', ':permission.customer_disclose_'),
-      f,
-    ]),
+    ...[
+      statusField,
+      id('field.legal_entity_name'),
+      ...cases.map((c) => c.publication.identityFieldId),
+    ].map((f) => [f.replace(':field.', ':permission.customer_disclose_'), f]),
   ];
   for (const [permission, resource] of permissions)
     await pool.query(
@@ -424,7 +574,8 @@ async function prepare(
       )
       .then((r) => r.rows[0]!.count);
   return {
-    databaseUrl: world.databaseUrl,
+    databaseUrl,
+    publications,
     pool,
     scan,
     publish,

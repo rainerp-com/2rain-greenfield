@@ -214,7 +214,7 @@
         {
           "file": "test/postgres/customer-link-views.test.ts",
           "name": "one named contact reads one published version",
-          "expected": "the independent scanner withholds rejected and unscanned publications"
+          "expected": "rejected upload created a version"
         }
       ]
     }

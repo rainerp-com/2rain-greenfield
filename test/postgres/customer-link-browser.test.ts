@@ -75,6 +75,13 @@ test(
                 identity: f.app.runtime.identity,
                 queryId: 'northstar.app:query.' + f.local + '_get',
               });
+              assert.ok(
+                result &&
+                  typeof result === 'object' &&
+                  'outcome' in result &&
+                  'code' in result,
+                JSON.stringify(result),
+              );
               assert.equal(result.outcome, 'refused', JSON.stringify(result));
               assert.equal(
                 result.code,
@@ -188,11 +195,12 @@ test(
               record: string,
               version?: string,
               previous?: string,
+              definition = f.link.definitionId,
             ) => {
               const fragment = new URLSearchParams({
                 action,
                 company,
-                definition: f.link.definitionId,
+                definition,
                 record,
               });
               if (version) fragment.set('version', version);
@@ -291,6 +299,32 @@ test(
             await first.page
               .getByRole('heading', { name: f.link.label })
               .waitFor();
+            await f.pool.query(
+              "CREATE FUNCTION public.reject_customer_read() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'simulated audit outage'; END $$",
+            );
+            await f.pool.query(
+              "CREATE TRIGGER deny_disclosure BEFORE INSERT ON platform.contact_access_events FOR EACH ROW WHEN(NEW.event_type='disclose') EXECUTE FUNCTION public.reject_customer_read()",
+            );
+            try {
+              const unavailable = first.page.waitForResponse(
+                (r) => r.url() === origin + '/read',
+              );
+              await first.page
+                .getByRole('button', { name: 'Read published update' })
+                .click();
+              const result = await unavailable;
+              assert.equal(result.status(), 403);
+              assert.equal(result.headers()['x-access-receipt'], undefined);
+              assert.ok(
+                !(await result.body()).includes(Buffer.from('%PDF-')),
+                'audit failure delivered PDF bytes',
+              );
+              assert.equal(await f.events(invited.claims.grant, 'disclose'), 0);
+            } finally {
+              await f.pool.query(
+                'DROP TRIGGER deny_disclosure ON platform.contact_access_events',
+              );
+            }
             const read = first.page.waitForResponse(
               (r) => r.url() === origin + '/read',
             );
@@ -353,12 +387,47 @@ test(
               ),
               false,
             );
+            for (const publication of f.publications) {
+              const separatelyIssued = await confirm(
+                'issue',
+                publication.record,
+                publication.version,
+                undefined,
+                publication.definition,
+              );
+              assert.ok(separatelyIssued.contactInvitation);
+              await recovered.page.goto(separatelyIssued.contactInvitation);
+              await recovered.page
+                .getByRole('button', { name: 'Continue with passkey' })
+                .click();
+              await recovered.page
+                .getByRole('heading', { name: publication.heading })
+                .waitFor();
+              const request = recovered.page.waitForResponse(
+                (r) => r.url() === origin + '/read',
+              );
+              await recovered.page
+                .getByRole('button', { name: 'Read published update' })
+                .click();
+              const response = await request;
+              assert.equal(response.status(), 200);
+              const event = await f.pool.query(
+                'SELECT version_id FROM platform.contact_access_events WHERE event_id=$1 AND record_id=$2 AND event_type=$3',
+                [
+                  response.headers()['x-access-receipt'],
+                  publication.record,
+                  'disclose',
+                ],
+              );
+              assert.equal(event.rows[0]?.version_id, publication.version);
+            }
           } finally {
             await browser.close();
           }
         },
         origin,
         staffOrigin,
+        true,
       );
     } finally {
       for (const server of servers) {

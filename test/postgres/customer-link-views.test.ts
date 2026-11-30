@@ -70,11 +70,20 @@ test(
             );
           try {
             f.scan.reply = 'stream: CI fixture FOUND\0';
-            await assert.rejects(upload(), { status: 422 });
+            const rejected = await upload().then(
+              () => null,
+              (error: unknown) => error,
+            );
             assert.equal(
               await count(),
               before,
               'rejected upload created a version',
+            );
+            assert.ok(
+              rejected &&
+                typeof rejected === 'object' &&
+                'status' in rejected &&
+                rejected.status === 422,
             );
             f.scan.reply = 'stream: scanner unavailable ERROR\0';
             await assert.rejects(f.publish(f.job.recordId), { status: 503 });
