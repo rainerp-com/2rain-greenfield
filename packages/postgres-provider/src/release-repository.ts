@@ -39,6 +39,7 @@ import { lowerDeclaredReports } from '../../compiler/src/declared-reports.js';
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
 import {
   REPORT_ANALYSIS_READER,
+  REPORT_LINK_GROUP_SURFACE_READER,
   REPORT_MEASURE_READER,
 } from '../../canonical-model/src/declared-report-v2.js';
 import { PRESENTATION_READER } from '../../canonical-model/src/surface-presentation-schema.js';
@@ -741,7 +742,7 @@ function verifyCompiledRelease(
       isRecord(s) &&
       isRecord(s.report) &&
       isRecord(s.report.body) &&
-      s.report.body.version === 'grouped-report/v2',
+      s.report.body.version !== 'grouped-report/v1',
   );
   if (
     hasAnalysis
@@ -751,6 +752,22 @@ function verifyCompiledRelease(
     throw integrity(
       'REPORT_ANALYSIS_READER_MISMATCH',
       'Analysed reports and the surface reader floor disagree.',
+    );
+  const hasLinkGroup = declaredSurfaces.some(
+    (s) =>
+      isRecord(s) &&
+      isRecord(s.report) &&
+      isRecord(s.report.body) &&
+      s.report.body.version === 'grouped-report/v3',
+  );
+  if (
+    hasLinkGroup
+      ? surfaceFloor < REPORT_LINK_GROUP_SURFACE_READER
+      : surfaceFloor === REPORT_LINK_GROUP_SURFACE_READER
+  )
+    throw integrity(
+      'REPORT_ANALYSIS_READER_MISMATCH',
+      'Link-grouped reports and the surface reader floor disagree.',
     );
   const hasMeasure = declaredSurfaces.some((s) => isRecord(s) && s.measure);
   if (

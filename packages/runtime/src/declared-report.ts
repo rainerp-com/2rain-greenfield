@@ -124,9 +124,11 @@ export function displayGroupKey(
   report: RegisteredReport,
   i: number,
   value: GroupKey,
+  title?: string | null,
 ) {
   const dim = report.revision.body.dimensions[i];
   if (value !== null && typeof value === 'object') return 'Restricted';
+  if (dim?.kind === 'link' && value !== null) return title || 'Unnamed';
   if (dim?.kind === 'age')
     return value === null
       ? dim.absentLabel
@@ -187,7 +189,9 @@ export function reportCsv(
       snapshot.horizon.readInstant,
     ];
     const keys = body.dimensions.map((_, i) =>
-      kind === 'Total' ? '' : displayGroupKey(report, i, r.keys[i] ?? null),
+      kind === 'Total'
+        ? ''
+        : displayGroupKey(report, i, r.keys[i] ?? null, r.keyLabels?.[i]),
     );
     return [
       ...[...context, ...keys, partitionLabel(r)].map((v) => csvCell(v)),

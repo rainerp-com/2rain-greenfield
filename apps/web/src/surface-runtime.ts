@@ -90,6 +90,7 @@ import {
 
 import {
   FORM_EMPTY_INTENT_PREFIX,
+  entityLabel,
   recordWorkspaceOwners,
   renderRegisteredSurfaceComponent,
   groupedReportHtml,
@@ -2056,6 +2057,22 @@ async function submitSurfaceRuntimeIntentInContext(
     }
     throw error;
   }
+  // UX-FORM-QUIET: a required text field left blank on create is refused
+  // beside the field before anything is invoked; the provider refuses the same
+  // input by name for every other caller (validateMutationInput).
+  const blankRequired =
+    selection.selected.surfaceRole === 'form' && intent === 'create'
+      ? blankRequiredTextRefusal(operation, input)
+      : null;
+  if (blankRequired) {
+    const page = await renderSurfaceRuntimeWithData(
+      view,
+      requestUrl,
+      gateways,
+      { validation: blankRequired },
+    );
+    return { ...page, statusCode: 422 };
+  }
   if (
     operation.confirmation === 'humanRequired' &&
     typeof submission.confirmationGrant !== 'string'
@@ -3307,6 +3324,51 @@ function readEmptyIntent(
   return value as EmptyIntent;
 }
 
+type FormFieldRefusal = {
+  fieldIds: readonly string[];
+  message: string;
+  proposedValues: Readonly<Record<string, unknown>>;
+  proposedRelations?: Readonly<Record<string, unknown>>;
+};
+
+function formFieldRefusal(
+  fieldIds: readonly string[],
+  input: SurfaceOperationInput,
+): FormFieldRefusal {
+  // The existing catalog entry for a form input the contract refuses; the
+  // field itself is named by aria-invalid beside its control.
+  const message = surfaceMessage('OPERATION_INPUT_INVALID');
+  const values = (input.values ?? input.patch) as
+    Readonly<Record<string, unknown>> | undefined;
+  const relations = input.relations;
+  return {
+    fieldIds,
+    message: `${message.sentence}.${message.nextAction ? ` ${message.nextAction}` : ''}`,
+    proposedValues: values ?? {},
+    ...(relations && typeof relations === 'object' && !Array.isArray(relations)
+      ? { proposedRelations: relations as Readonly<Record<string, unknown>> }
+      : {}),
+  };
+}
+
+/** The required text fields a create states as blank, refused by name. */
+function blankRequiredTextRefusal(
+  operation: CompiledSurfaceDataBinding['operations'][number],
+  input: SurfaceOperationInput,
+): FormFieldRefusal | null {
+  const values = input.values as Readonly<Record<string, unknown>> | undefined;
+  const blank = (operation.inputFields ?? [])
+    .filter(
+      (field) =>
+        field.required &&
+        field.kind === 'textFieldType' &&
+        typeof values?.[field.fieldId] === 'string' &&
+        (values[field.fieldId] as string).trim() === '',
+    )
+    .map((field) => field.fieldId);
+  return blank.length ? formFieldRefusal(blank, input) : null;
+}
+
 /**
  * A refused date-time entry (ADR-0087) comes back as a field error on the
  * same form with the typed values preserved; a repeated hour carries both
@@ -3449,7 +3511,7 @@ function renderConfirmationTransition(
     )
     .join('');
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">Operation preview</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Review this ${escapeHtml(surface.label)} operation before it is executed.</p>${operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button type="submit">Confirm ${escapeHtml(operation.label)}</button></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">Cancel</a></form></main></body></html>`,
     statusCode: 200,
   });
 }
