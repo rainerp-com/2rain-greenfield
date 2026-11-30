@@ -85,6 +85,7 @@ const suiteDefinitions = [
       'test/unit/observability.test.ts',
       'test/unit/open-item-customize.test.ts',
       'test/unit/openai-model.test.ts',
+      'test/unit/packet-citation.test.ts',
       'test/unit/party-definition.test.ts',
       'test/unit/production-start.test.ts',
       'test/unit/purchasing-definition.test.ts',
