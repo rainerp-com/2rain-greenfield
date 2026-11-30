@@ -566,7 +566,11 @@ test(
         valid_from: activeDay,
         valid_to: activeDay,
       };
-      await tenant('price_list_entry', datedRow, relation);
+      const contractEntry = await tenant(
+        'price_list_entry',
+        datedRow,
+        relation,
+      );
       await assert.rejects(
         tenant(
           'price_list_entry',
@@ -632,6 +636,33 @@ test(
         refused('PRICE_ROW_AMBIGUOUS'),
         'equal ranked rows were admitted',
       );
+      // Previously imported data may already have a tie: the read must refuse
+      // regardless of the identities or values of the two rows.
+      const twinEntry = randomUUID();
+      const datedEntity = entity('price_list_entry');
+      const listLink = storage.relations.find(
+        (r) => r.relationId === ns + ':relation.price_list_entry_price_list',
+      )!;
+      await copyRelationFixtureRow(
+        fixture.pool,
+        datedEntity.physicalTableName,
+        contractEntry.recordId,
+        {
+          record_id: twinEntry,
+          [listLink.relationColumn.physicalName]: twin,
+          [fulfillmentColumn(datedEntity, 'price_list_entry_unit_price')]:
+            '6.9',
+        },
+      );
+      await assert.rejects(
+        create(historic.recordId, '5'),
+        refused('PRICE_ROW_AMBIGUOUS'),
+        'an existing tie was broken by identity or price',
+      );
+      await fixture.invoke('price_list_entry_archive', {
+        recordId: twinEntry,
+        expectedRevision: contractEntry.revision,
+      });
       const companyRow = storage.entities.find((e) => e.legalEntityMaster)!;
       const listsOnly = async (enabled: boolean) =>
         fixture.invoke('legal_entity_update', {

@@ -109,6 +109,24 @@
           "expected": "below-floor override accepted"
         }
       ]
+    },
+    {
+      "name": "g15-existing-tie",
+      "claim": "A pre-existing tie cannot select a winner by row identity or price.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "DESC NULLS LAST FETCH FIRST 1 ROW WITH TIES",
+      "replacement": "DESC NULLS LAST, r.${pk(rows)} LIMIT 1",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "an existing tie was broken by identity or price"
+        }
+      ]
     }
   ]
 }
